@@ -22,6 +22,12 @@ it('writes one layer back to source and reloads its note, sound and automation',
   set('scoop', '-2');
   set('vowel', 'a');
   set('vowelto', 'e');
+  set('onset', 'sh');
+  set('coda', 'n');
+  set('material', 'glass');
+  set('lowwidth', '0');
+  set('Vocoder source', 'kick');
+  set('vocair', '0.3');
   set('throat', '-3');
   set('room predelay', '0');
   set('hall fade', '5.2');
@@ -36,6 +42,8 @@ it('writes one layer back to source and reloads its note, sound and automation',
   expect(edited.tracks[1]).toEqual(score.tracks[1]);
   const layer = edited.tracks[0].layers[0];
   expect(layer.notes[1]).toMatchObject({ n: 67, s: 'wavetable', p: { velocity: 0.35, attack: 0.1 } });
+  expect(layer.bus).toMatchObject({ lowwidth: 0, vocodeBy: 'kick', vocair: 0.3 });
+  expect(layer.notes[0].p).toMatchObject({ material: 'glass', onset: 'sh', coda: 'n' });
   expect(layer.bus.volume.curve[0]).toBe(0.4);
 });
 

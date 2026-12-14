@@ -149,3 +149,84 @@ it('catches peaks between samples on a phase-offset quarter-rate tone', () => {
   expect(peak(true)).toBeLessThanOrEqual(ceiling);
   expect(peak(true)).toBeGreaterThan(ceiling * 0.85);
 });
+
+function synthAudio(parts) {
+  const code = 'export default song({bpm:120,bars:1},{' + parts + '});';
+  const checked = validateStudioScore(compileSongSynth(code), code);
+  expect(checked.error).toBeUndefined();
+  const audio = renderSongSynth(checked.score, { sampleRate: 16000, seconds: 1 });
+  expect(audio.left.every(Number.isFinite) && audio.right.every(Number.isFinite)).toBe(true);
+  return audio;
+}
+
+const energy = (samples) => samples.reduce((sum, value) => sum + value * value, 0);
+
+it('vocodes from a silent pre-fader lane in either track order and rejects missing or self routing', () => {
+  const carrier = 'keys:note("c3").sound("sawtooth").vocode("speech")';
+  const speech = 'speech:note("a3 e3").sound("sawtooth").vowel("i a").onset("s t").volume(0)';
+  const wet = synthAudio(carrier + ',' + speech).left;
+  expect(energy(wet)).toBeGreaterThan(0.1);
+  expect(synthAudio(speech + ',' + carrier).left).toEqual(wet);
+  expect(energy(synthAudio(carrier + ',' + speech + '.gain(0)').left)).toBe(0);
+  expect(synthAudio(carrier + ',' + speech.replace('i a', 'o e')).left).not.toEqual(wet);
+  expect(check({ vocodeBy: 'missing' }).ok).toBe(false);
+  expect(check({ vocodeBy: 'keys' }).ok).toBe(false);
+  expect(check({ vocodeBy: null }).ok).toBe(true);
+});
+
+it('places the onset and coda at opposite ends of the note and repeats deterministically', () => {
+  const voice = 'v:note("a3 a3").sound("sawtooth").vowel("o")';
+  const plain = synthAudio(voice).left;
+  const syllable = voice + '.onset("sh").coda("n")';
+  const spoken = synthAudio(syllable).left;
+  expect(spoken).toEqual(synthAudio(syllable).left);
+  expect(spoken.slice(0, 900)).not.toEqual(plain.slice(0, 900));
+  expect(spoken.slice(7000, 9000)).toEqual(plain.slice(7000, 9000));
+  expect(spoken.slice(-900)).not.toEqual(plain.slice(-900));
+});
+
+it('excites distinct decaying materials and sustains a reed', () => {
+  const modes = ['metal', 'wood', 'glass', 'skin'].map((material) =>
+    synthAudio('v:note("d4").sound("modal").material("' + material + '").ringtime(0.4)').left);
+  for (const samples of modes) {
+    expect(energy(samples.slice(0, 2000))).toBeGreaterThan(1);
+    expect(energy(samples.slice(-2000))).toBeLessThan(0.00001);
+  }
+  expect(new Set(modes.map((samples) => energy(samples))).size).toBe(4);
+  const reed = synthAudio('v:note("d4").sound("reed").bore(0.3).breath(0.2)').left;
+  expect(energy(reed.slice(-2000))).toBeGreaterThan(0.1);
+});
+
+it('reconstructs neutral bands, folds bass independently and drives layer and group signals', () => {
+  const neutral = render({});
+  expect(render({ effects: { lowwidth: 1, midwidth: 1, highdrive: 0 } })).toEqual(neutral);
+  const side = (note) => {
+    const { left, right } = synthAudio('v:note("' + note + '").sound("sine").pan(0).lowwidth(0).lowcross(400)');
+    return energy(left.map((v, i) => v - right[i]));
+  };
+  expect(side('c2')).toBeLessThan(side('c7') / 10);
+  const effects = { middrive: 0.8 };
+  const driven = render({ effects });
+  expect(driven).not.toEqual(neutral);
+  for (const key of ['bias', 'sag', 'wander']) expect(render({ effects: { ...effects, [key]: 0.5 } })).not.toEqual(driven);
+  expect(render({ group: 0 }, { groups: [effects] })).not.toEqual(neutral);
+});
+
+it('previews an overlay without restarting voices or changing the saved mix', () => {
+  const { score } = check({});
+  const engine = createSongSynthEngine(score, 12000);
+  const left = new Float32Array(1200);
+  const advance = () => engine.process(left, new Float32Array(left.length), left.length);
+  advance();
+  expect(energy(left)).toBeGreaterThan(0.1);
+  engine.setRemix('keys', 0, { volume: 0, delay: 0.3, middrive: 0.5 });
+  advance();
+  // The master still holds 96 frames from before the fader move.
+  expect(energy(left.slice(0, 96))).toBeGreaterThan(0);
+  expect(energy(left.slice(96))).toBe(0);
+  engine.setRemix('keys', 0, null);
+  advance();
+  expect(energy(left)).toBeGreaterThan(0.1);
+  expect(engine.position()).toBeCloseTo(0.3);
+  expect(score.tracks[0].layers[0].bus).toEqual({});
+});

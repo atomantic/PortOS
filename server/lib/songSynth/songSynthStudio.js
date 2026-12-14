@@ -56,6 +56,8 @@ export function validateStudioScore(raw, source) {
       if (!layer) throw new Error('A studio patch targets a missing layer.');
       if (seen.has(layer)) throw new Error('Duplicate layer patch.');
       seen.add(layer);
+      if (patch.vocodeBy === null) delete layer.bus.vocodeBy;
+      else if (patch.vocodeBy !== undefined) layer.bus.vocodeBy = patch.vocodeBy;
       if (patch.sound !== undefined && !SONG_SYNTH_DRUMS.includes(patch.sound) && !SONG_SYNTH_WAVES.includes(patch.sound)) throw new Error('Unknown layer sound.');
       for (const key of ['automation', 'notes', 'curves', 'effects', 'voice', 'sample', 'groove']) {
         const item = patch[key];

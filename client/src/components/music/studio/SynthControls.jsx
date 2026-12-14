@@ -6,6 +6,9 @@ import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import toast from '../../ui/Toast';
 
 const initial = {
+  consonant: 0.075, consonantgain: 1, hardness: 0.6, strike: 0.32, ringtime: 1.4,
+  inharmonic: 1, breath: 0.24, bore: 0.5, vocoder: 1, vocattack: 0.006, vocrelease: 0.067,
+  lowcross: 180, highcross: 3200, lowwidth: 1, midwidth: 1, highwidth: 1,
   scooptime: 0.16, voweltime: 0.25, predelay: 0.018, fade: 2.6,
   gain: 1, velocity: 1, pan: 0.5, attack: 0.003, decay: 0.2, sustain: 0.8, release: 0.08,
   morph: 0.5, morphrate: 0.5, damping: 0.18, modrate: 1, modattack: 0.01, moddecay: 0.4, modrelease: 0.1,
@@ -46,7 +49,11 @@ export function Parameters({ specs, values = {}, inherited = {}, onChange, prefi
 const families = [
   ['Voicing & envelopes', 'attack decay sustain release gain velocity pan glide articulation scoop scooptime vibrato vibrate tune velattack velcut velmorph'],
   ['Oscillators & FM', 'osc2 blend interval sync ring drift unison detune spread sub noise pw fm fmh fmdecay morph morphdepth morphrate damping fmfeedback'],
-  ['Filters & resonance', 'ftype lpf lpq hpf lpenv lpattack lpdecay cutoff2 filter2 resonance2 parallel resonate vowel vowelto voweltime throat drive'],
+  ['Filters & resonance', 'ftype lpf lpq hpf lpenv lpattack lpdecay cutoff2 filter2 resonance2 parallel resonate drive'],
+  ['Phonemes', 'onset vowel vowelto voweltime coda consonant consonantgain throat', 'Choose the start and end consonants. Consonant length and vowel transition use seconds.'],
+  ['Physical models', 'material strike hardness ringtime inharmonic breath bore', 'Choose modal for struck materials or reed for breath and bore. Strike position, hardness, ring time in seconds and inharmonicity apply at note start.'],
+  ['Three-band width and drive', 'lowcross highcross lowwidth midwidth highwidth lowdrive middrive highdrive bias sag wander', 'Crossovers use Hz. Width 0 folds to mono, 1 keeps stereo. Raise a drive to hear bias, sag and wander.'],
+  ['Vocoder', 'vocoder vocattack vocrelease vocair', 'Select a lane to shape this sound. Set its volume to zero to hear only the carrier. Adjust mix, attack and release in seconds, and air.'],
   ['Modulation', 'modrate modattack moddecay modsustain modrelease lfofilter lfopitch lfomorph lfoamp envpitch envmorph envfilter'],
   ['Channel & dynamics', 'volume width midgain eqfreq eqgain eqq threshold ratio compattack comprelease makeup transient duck duckrelease cut'],
   ['Effects & sends', 'buslpf bushpf busq evolve chorus wow saturate coarse crush phaser phaserrate delay delaytime delaysync delayfeedback room hall'],
@@ -86,12 +93,19 @@ export function SoundRack({ draft, update, note, layer, score }) {
   return <div className="space-y-2">
     <Presets draft={draft} update={update} note={note} />
     <p>Accent color marks overrides. Set blend to hear oscillator 2, ratio above 1 for compression and eqgain for bell EQ.</p>
-    {families.map(([title, keys]) => {
+    {families.map(([title, keys, hint]) => {
       const list = keys.split(' ');
       const fx = Object.hasOwn(bus, list[0]);
       const field = fx ? 'effects' : 'voice';
       return <details key={title} className="rounded border border-port-border px-2">
         <summary className="cursor-pointer py-2 font-medium">{title}</summary>
+        {hint && <p className="mb-2">{hint}</p>}
+        {list[0] === 'vocoder' && <label>Vocoder source<select aria-label="Vocoder source" className={FIELD_CLASS}
+          value={draft.vocodeBy === null ? '' : draft.vocodeBy ?? layer.bus.vocodeBy ?? ''}
+          onChange={(e) => update({ vocodeBy: e.target.value || null })}>
+          <option value="">Off</option>
+          {score.tracks.filter((t) => t.name !== draft.track).map((t) => <option key={t.name}>{t.name}</option>)}
+        </select></label>}
         <Parameters specs={Object.fromEntries(list.map((key) => [key, (fx ? bus : voice)[key]]))} inherited={fx ? layer.bus : note.p}
           values={draft[field]} onChange={(value) => update({ [field]: value })} />
       </details>;

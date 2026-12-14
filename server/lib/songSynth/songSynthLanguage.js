@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.8.0';
+export const SONG_SYNTH_VERSION = '1.9.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   // Bound the expanded grid, including silent bars, just like note expansion.
@@ -273,7 +273,7 @@ const baseSignal = (shape) => makeSignal({ shape, period: 1, low: 0, high: 1, ex
 const VOWELS = ['a', 'e', 'i', 'o', 'u'];
 const FILTER_TYPES = ['svf', 'ladder', 'band', 'high', 'notch'];
 
-export const SONG_SYNTH_WAVES = Object.freeze(['sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'noise', 'crackle', 'wavetable', 'string']);
+export const SONG_SYNTH_WAVES = Object.freeze(['sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'noise', 'crackle', 'wavetable', 'string', 'modal', 'reed']);
 export const SONG_SYNTH_DRUMS = Object.freeze(['kick', 'snare', 'clap', 'hat', 'openhat', 'rim', 'tom', 'crash', 'ride', 'cowbell', 'shaker']);
 const SOUND_ALIASES = {
   bd: 'kick', sd: 'snare', cp: 'clap', hh: 'hat', oh: 'openhat', cr: 'crash', rd: 'ride', cb: 'cowbell', sh: 'shaker',
@@ -287,6 +287,11 @@ const SOUND_ALIASES = {
  * follow the Walzer sound list so songs written for it play here.
  */
 export const SONG_SYNTH_PRESETS = Object.freeze({
+  coin: { sound: 'modal', values: { material: 'metal', strike: 0.24, hardness: 0.94, ringtime: 0.52, attack: 0, sustain: 1, release: 0.54 } },
+  ceramic: { sound: 'modal', values: { material: 'glass', strike: 0.36, ringtime: 2.9, attack: 0.001, sustain: 1, release: 2 } },
+  hollowWood: { sound: 'modal', values: { material: 'wood', hardness: 0.3, ringtime: 0.39, attack: 0, sustain: 1 } },
+  wind: { sound: 'reed', values: { breath: 0.32, bore: 0.53, attack: 0.08, sustain: 0.82, release: 0.27, vibrato: 0.09 } },
+  syllable: { sound: 'sawtooth', values: { onset: 's', vowel: 'a', vowelto: 'i', coda: 'n', attack: 0.003, release: 0.04 } },
   kick808: { sound: 'kick', values: { tune: -4, decay: 0.9 } },
   snareElectronic: { sound: 'snare', values: { tune: 3, decay: 0.16 } },
   lt: { sound: 'tom', values: { tune: -5 } },
@@ -323,8 +328,15 @@ const resolveSound = (value) => {
 const numberControl = (min, max) => ({ min, max });
 const enumControl = (values) => ({ values });
 
+const CONSONANTS = ['none', 's', 'sh', 'f', 'h', 't', 'k', 'p', 'ch', 'm', 'n', 'l', 'r', 'w', 'z'];
+
 /** Per-note settings, read when each note starts. */
 export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
+  onset: enumControl(CONSONANTS), coda: enumControl(CONSONANTS),
+  consonant: numberControl(0.005, 0.3), consonantgain: numberControl(0, 2),
+  material: enumControl(['metal', 'wood', 'glass', 'skin']),
+  strike: numberControl(0.01, 0.99), hardness: numberControl(0, 1), ringtime: numberControl(0.03, 12),
+  inharmonic: numberControl(0, 1), breath: numberControl(0, 1), bore: numberControl(0, 1),
   osc2: enumControl(['sine', 'triangle', 'sawtooth', 'square']),
   blend: numberControl(0, 1), interval: numberControl(-36, 36), sync: numberControl(0, 1),
   ring: numberControl(0, 1), drift: numberControl(0, 1), fmfeedback: numberControl(0, 1),
@@ -374,6 +386,11 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
 
 /** Per-part settings that run for the whole song: a number or a signal. */
 export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
+  vocoder: numberControl(0, 1), vocattack: numberControl(0.001, 0.2), vocrelease: numberControl(0.005, 1), vocair: numberControl(0, 1),
+  lowcross: numberControl(40, 800), highcross: numberControl(900, 12000),
+  lowwidth: numberControl(0, 2), midwidth: numberControl(0, 2), highwidth: numberControl(0, 2),
+  lowdrive: numberControl(0, 1), middrive: numberControl(0, 1), highdrive: numberControl(0, 1),
+  bias: numberControl(-1, 1), sag: numberControl(0, 1), wander: numberControl(0, 1),
   eqfreq: numberControl(20, 20000), eqq: numberControl(0.2, 12), eqgain: numberControl(-18, 18),
   threshold: numberControl(-60, 0), ratio: numberControl(1, 20), compattack: numberControl(0.001, 1),
   comprelease: numberControl(0.005, 2), makeup: numberControl(-12, 24),
@@ -575,6 +592,11 @@ function makePart(leaves) {
     roomfade: (seconds) => (isNumber(seconds) ? each((leaf) => ({ room: { ...leaf.room, fade: clampNumber(seconds, 0.1, 12) } })) : fail('.roomfade() takes a number.')),
     roompredelay: (seconds) => (isNumber(seconds) ? each((leaf) => ({ room: { ...leaf.room, predelay: clampNumber(seconds, 0, 0.5) } })) : fail('.roompredelay() takes a number.')),
     adsr: (attack, decay, sustain, release) => part.attack(attack).decay(decay).sustain(sustain).release(release),
+    vocode: (source, amount = 1) => {
+      if (typeof source !== 'string' || !source.trim()) fail('.vocode() needs a modulator track name.');
+      const vocoder = toSetting('vocoder', SONG_SYNTH_BUS_CONTROLS.vocoder, amount, { busOnly: true });
+      return each((leaf) => ({ bus: { ...leaf.bus, vocoder }, vocodeBy: source.trim() }));
+    },
     /** Dips the part whenever the kick (or the track named `by`) plays. */
     duck: (amount = 0.5, release = 0.18, by = 'kick') => {
       if (typeof by !== 'string' || !by) fail('.duck(): the third value is a track name.');
@@ -840,6 +862,7 @@ const busSettings = (leaf, barSeconds) => {
     bus.delaytime = clampNumber(bus.delaysync * barSeconds, 0.001, 2);
   }
   delete bus.delaysync;
+  if (leaf.vocodeBy) bus.vocodeBy = leaf.vocodeBy;
   if (leaf.duckBy && bus.duck !== undefined) bus.duckBy = leaf.duckBy;
   if (bus.cut !== undefined) bus.cut = Math.round(bus.cut);
   return bus;

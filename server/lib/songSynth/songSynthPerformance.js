@@ -4,7 +4,7 @@ import { hashUnit, SONG_SYNTH_BUS_CONTROLS as bus, SONG_SYNTH_VOICE_CONTROLS as 
 export const EXPRESSION = { bend: { min: -24, max: 24 }, pressure: { min: 0, max: 2 }, brightness: { min: -6, max: 6 } };
 export const MOD_SOURCES = ['envelope', 'velocity', 'lfo', 'key', 'pressure'];
 export const MOD_TARGETS = ['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', 'fm'];
-export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'duck', 'duckrelease'].includes(key)));
+export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'duck', 'duckrelease', 'vocoder', 'vocattack', 'vocrelease', 'vocair'].includes(key)));
 export const AUTOMATION = Object.fromEntries(Object.entries({ ...voice, ...bus }).filter(([key, spec]) => !spec.values && !['cut', 'delaysync'].includes(key)));
 
 function number(value, min, max) {

@@ -37,6 +37,7 @@ import SectionEditor, { BlankScore } from './studio/SectionEditor';
 import { scoreStarter } from './studio/scoreStarters';
 import { ImportSample } from './studio/StudioInputs';
 import TakeComparison from './studio/TakeComparison';
+import LiveRemix from './studio/LiveRemix';
 import StudioRoll from './studio/StudioRoll';
 import StemAndAnalysis from './studio/StemAndAnalysis';
 import CodeSongLibrary from './studio/CodeSongLibrary';
@@ -425,6 +426,8 @@ function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLi
       {children}
       {compiled && scorePlayback.engineScore && (
         <>
+          <LiveRemix key={code} score={scorePlayback.engineScore} source={code} onChange={applyStudio}
+            controls={scorePlayback.controls} playing={scorePlayback.playing} disabled={disabled} />
           <SectionEditor key={code} original={scorePlayback.original ?? scorePlayback.engineScore} score={scorePlayback.engineScore}
             loop={loop} source={code} disabled={disabled} onChange={applyStudio} />
           <StudioRoll key={focus?.name} focusLane={focus?.name} focusPart={focus?.part}

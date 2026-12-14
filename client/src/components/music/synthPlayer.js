@@ -51,6 +51,7 @@ class PortosSongSynthProcessor extends AudioWorkletProcessor {
       else if (msg.type === 'range') this.engine.setLoop(...(msg.range || []));
       else if (msg.type === 'seek') this.engine.seek(msg.seconds);
       else if (msg.type === 'intensity') this.engine.setIntensity(msg.value);
+      else if (msg.type === 'remix') this.engine.setRemix(msg.name, msg.layer, msg.values);
       else if (msg.type === 'level') this.engine.setTrackLevel(msg.name, msg.level);
     };
   }
@@ -291,6 +292,7 @@ export function createSynthSession({
         send({ type: 'level', name, level: silent.has(name) ? 0 : levels.get(name) });
       }
     },
+    setRemix: (name, layer, values) => send({ type: 'remix', name, layer, values }),
     setTrackLevel: (name, level) => {
       if (typeof name !== 'string' || !name) return;
       if (typeof level === 'number' && Number.isFinite(level)) levels.set(name, level);

@@ -7,8 +7,8 @@
  * The engine never fetches files.
  *
  * Signal path: each note is a voice (oscillators → filter → envelope → drive
- * → pan) summed into its part's bus (filters → phaser → chorus → tape wobble
- * → saturation → sample-rate and bit crush → sidechain duck → delay), parts sum into their track (level and intensity fades), and
+ * → pan) summed into its part's bus (vocoder → filters → phaser → chorus → tape wobble
+ * → multiband width and drive → saturation → sample-rate and bit crush → sidechain duck → delay), parts sum into their track (level and intensity fades), and
  * tracks, mix groups and shared reverbs sum into the master limiter.
  *
  * `score` must already be validated (`validateSongSynthScore`): the engine
@@ -211,7 +211,7 @@ function sampled(v) {
     + (1 - weight) * readSlice(v, (v.age - other) * speed + other * rate);
 }
 
-const busValue = (setting, bars, fallback) => (
+export const busValue = (setting, bars, fallback) => (
   setting === undefined ? fallback : typeof setting === 'number' ? setting : setting.points ? automationValue(setting, bars, busValue(setting.base, bars, fallback)) : signalValue(setting, bars)
 );
 
@@ -287,12 +287,105 @@ function pluck(model, damping) {
   return current;
 }
 
+// A mallet impulse excites a finite set of damped normal modes. Strike position
+// suppresses modes at their nodes. Rotations preserve phase during pitch bends.
+const MODE_RATIOS = {
+  metal: [1, 1.47, 2.09, 2.56, 3.74, 4.19, 5.43, 6.79],
+  wood: [1, 2.76, 5.4, 8.93, 13.34, 18.64],
+  glass: [1, 2.32, 4.25, 6.63, 9.38, 12.56],
+  skin: [1, 1.59, 2.14, 2.3, 2.65, 2.92, 3.16, 3.5],
+};
+
+function makeModes(p, skipSeconds, step, rate) {
+  const hard = p.hardness ?? 0.6;
+  return MODE_RATIOS[p.material ?? 'metal'].map((ratio, i) => {
+    const partial = i + 1 + (ratio - i - 1) * (p.inharmonic ?? 1);
+    const time = (p.ringtime ?? 1.4) / (1 + i * (0.65 - hard * 0.55));
+    const gain = Math.sin(Math.PI * (i + 1) * (p.strike ?? 0.32)) * (0.25 + hard * 0.62) ** i;
+    const amplitude = gain * Math.exp(-6.9078 * skipSeconds / time);
+    const phase = TWO_PI * step * partial * skipSeconds * rate;
+    return { partial, decay: decayCoef(time, rate), re: amplitude * Math.cos(phase), im: amplitude * Math.sin(phase), step: 0, cos: 0, sin: 0 };
+  });
+}
+
+function strikeModes(modes, step) {
+  let out = 0;
+  for (const mode of modes) {
+    const rate = step * mode.partial;
+    if (mode.step !== rate) {
+      mode.step = rate;
+      mode.cos = Math.cos(TWO_PI * rate) * mode.decay;
+      mode.sin = Math.sin(TWO_PI * rate) * mode.decay;
+    }
+    const real = mode.re * mode.cos - mode.im * mode.sin;
+    mode.im = mode.im * mode.cos + mode.re * mode.sin;
+    mode.re = real;
+    if (rate < 0.48) out += mode.im * Math.min(1, (0.48 - rate) * 25);
+  }
+  return out * 0.72;
+}
+
+// Fractional-delay bore. A low-pass reflection and a nonlinear reed sustain
+// a pressure wave. The glottal pulse and turbulence feed the same resonator.
+function reedSample(v, phase, step) {
+  const reed = v.reed;
+  const { line, head } = reed;
+  const bore = v.p.bore ?? 0.5;
+  const breath = v.p.breath ?? 0.24;
+  const loss = 0.25 + bore * 0.7;
+  const delay = clamp(1 / step - (1 - loss) / loss, 2, line.length - 2);
+  const pos = (head - delay + line.length) % line.length;
+  const i = Math.floor(pos);
+  const back = line[i] + (line[(i + 1) % line.length] - line[i]) * (pos - i);
+  reed.reflection += (back - reed.reflection) * loss;
+  v.rng = (Math.imul(v.rng, 1664525) + 1013904223) >>> 0;
+  const turbulence = (v.rng / 2147483648 - 1) * breath * 0.42;
+  const air = Math.sin(TWO_PI * phase) * 0.22 + turbulence;
+  const pressure = Math.tanh(air + reed.reflection * (0.87 + 0.22 * bore));
+  line[head] = pressure;
+  reed.head = (head + 1) % line.length;
+  return pressure + turbulence * 0.32;
+}
+
+// Noise center, noise level, voicing and resonant center respectively.
+// Plosives close the voiced path before a brief burst, nasals keep pitch.
+const CONSONANT_SHAPES = {
+  s: [6900, 1.4, 0, 0], sh: [3200, 1.35, 0, 0], f: [4900, 0.82, 0, 0],
+  h: [1500, 0.7, 0.18, 0], z: [5600, 0.87, 0.35, 0], ch: [3600, 1.48, 0, 0],
+  t: [5700, 1.8, 0, 0], k: [2200, 1.72, 0, 0], p: [850, 2, 0, 0],
+  m: [800, 0.04, 0.07, 250], n: [1700, 0.08, 0.1, 340], l: [1650, 0.05, 0.35, 460],
+  r: [1500, 0.13, 0.3, 1150], w: [800, 0.07, 0.35, 370],
+};
+
+function makeConsonant(name, rate) {
+  const shape = CONSONANT_SHAPES[name];
+  if (!shape) return null;
+  const [freq, hiss, voiced, resonance] = shape;
+  const noise = makeSvf();
+  const formant = makeSvf();
+  tuneSvf(noise, freq, 1.3, rate);
+  tuneSvf(formant, resonance || freq, 3, rate);
+  return { noise, formant, hiss, voiced, resonance, burst: ['t', 'k', 'p', 'ch'].includes(name) };
+}
+
+function articulate(v, state, progress, excitation) {
+  v.rng = (Math.imul(v.rng, 1664525) + 1013904223) >>> 0;
+  runSvf(state.noise, v.rng / 2147483648 - 1);
+  const envelope = state.burst ? (progress < 0.23 ? 0 : Math.exp(-7 * (progress - 0.23))) : Math.sin(Math.PI * progress);
+  let sound = state.noise.band * state.hiss * envelope;
+  if (state.resonance) {
+    runSvf(state.formant, excitation);
+    sound += state.formant.band * 0.39;
+  }
+  return sound * (v.p.consonantgain ?? 1);
+}
+
 function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   const p = note.p || {};
   const sound = note.s;
   const supersaw = sound === 'supersaw';
   const wave = supersaw ? 'sawtooth' : sound;
-  const unison = layer.sample ? 1 : Math.round(clamp(p.unison ?? (supersaw ? 7 : 1), 1, 9));
+  const unison = layer.sample || wave === 'reed' ? 1 : Math.round(clamp(p.unison ?? (supersaw ? 7 : 1), 1, 9));
   const detune = p.detune ?? (supersaw ? 0.22 : unison > 1 ? 0.12 : 0);
   const spread = p.spread ?? (unison > 1 ? 0.7 : 0);
   const pan = p.pan ?? 0.5;
@@ -349,6 +442,9 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     drive: p.drive ?? 0,
     sub: p.sub ?? 0, subPhase: 0, subInc: (freq * 0.5) / sampleRate,
     noise: p.noise ?? 0, rng: (seed | 1) >>> 0, crackleOdds: Math.round((14 / sampleRate) * 4294967296),
+    modes: wave === 'modal' ? Array.from(inc, (step) => makeModes(p, skipSeconds, step, sampleRate)) : null,
+    reed: wave === 'reed' ? { line: new Float32Array(Math.ceil(sampleRate / 8) + 2), reflection: 0, head: 0 } : null,
+    initial: makeConsonant(p.onset, sampleRate), final: makeConsonant(p.coda, sampleRate),
     strings: wave === 'string' ? Array.from(inc, (step) => stringModel(1 / step, next)) : null,
     damping: p.damping ?? 0.18,
     mod: motion || p.lfofilter || p.lfopitch || p.lfomorph || p.lfoamp || p.envpitch || p.envmorph || p.envfilter ? p : null,
@@ -485,6 +581,8 @@ function renderSynthVoice(voice, left, right, frames) {
       if (voice.layer.sample) sample = u === 0 ? sampled(voice) : 0;
       else if (voice.layer.table) sample = cycle(voice.layer.table, t);
       else if (wave === 'sawtooth') sample = 2 * t - 1 - polyBlep(t, dt);
+      else if (voice.modes) sample = strikeModes(voice.modes[u], dt);
+      else if (voice.reed) sample = reedSample(voice, t, dt);
       else if (wave === 'string') sample = pluck(voice.strings[u], voice.damping);
       else if (wave === 'wavetable') {
         const morph = voice.morphDepth ? voice.morph + voice.morphDepth * Math.sin(TWO_PI * voice.age * voice.morphRate) : voice.morph;
@@ -560,6 +658,20 @@ function renderSynthVoice(voice, left, right, frames) {
       let formed = 0;
       for (let f = 0; f < 3; f += 1) { runSvf(voice.vowelFilters[f], mid); formed += voice.vowelFilters[f].band * (f === 0 ? 1 : f === 1 ? 0.7 : 0.35); }
       l = formed * voice.panL * 0.6; r = formed * voice.panR * 0.6;
+    }
+    if (voice.initial || voice.final) {
+      const span = Math.min(voice.gate * 0.4, (voice.p.consonant ?? 0.075) * sampleRate);
+      const opening = voice.age < span;
+      const closing = voice.age > voice.gate - span;
+      const state = opening ? voice.initial : closing ? voice.final : null;
+      if (state) {
+        const progress = clamp((opening ? voice.age : voice.age - voice.gate + span) / span, 0, 1);
+        const mix = Math.min(1, (opening ? 1 - progress : progress) * 3);
+        const sound = articulate(voice, state, progress, (dryL + dryR) * 0.5) * mix;
+        const voiced = 1 - mix * (1 - state.voiced);
+        l = l * voiced + sound * voice.panL;
+        r = r * voiced + sound * voice.panR;
+      }
     }
     if (voice.drive > 0) {
       const amount = 1 + voice.drive * 7;
@@ -679,6 +791,121 @@ function renderDrumVoice(voice, left, right, frames) {
 // ---------------------------------------------------------------------------
 // Part bus effects and the shared reverb.
 
+// The carrier keeps its stereo image. Each analysis band follows the absolute
+// modulator level and applies its envelope to the matching synthesis band.
+function makeVocoder(input, rate) {
+  const tuned = (freq, q) => {
+    const filter = makeSvf();
+    tuneSvf(filter, freq, q, rate);
+    return filter;
+  };
+  const bands = Array.from({ length: 16 }, (_, i) => {
+    const hz = 95 * (Math.min(rate * 0.41, 8400) / 95) ** (i / 15);
+    return { analysis: tuned(hz, 3.4), left: tuned(hz, 3.4), right: tuned(hz, 3.4), envelope: 0 };
+  });
+  return { input, bands, air: tuned(4700, 0.707) };
+}
+
+function vocodeBlock(layer, frames, bars, rate) {
+  const { input, bands, air } = layer.vocoder;
+  const { left, right, bus } = layer;
+  const wet = busValue(bus.vocoder, bars, 1);
+  const attack = 1 - Math.exp(-1 / (rate * busValue(bus.vocattack, bars, 0.006)));
+  const release = 1 - Math.exp(-1 / (rate * busValue(bus.vocrelease, bars, 0.067)));
+  const sibilance = busValue(bus.vocair, bars, 0);
+  for (let i = 0; i < frames; i += 1) {
+    runSvf(air, input[i]);
+    let l = air.high * sibilance;
+    let r = l;
+    for (const band of bands) {
+      runSvf(band.analysis, input[i]);
+      const value = Math.abs(band.analysis.band);
+      band.envelope += (value - band.envelope) * (value > band.envelope ? attack : release);
+      runSvf(band.left, left[i]);
+      runSvf(band.right, right[i]);
+      // Normalize the resonant synthesis peak before summing overlapping bands.
+      const gain = Math.min(3.5, band.envelope * 10) / 3.4;
+      l += band.left.band * gain;
+      r += band.right.band * gain;
+    }
+    left[i] += (l - left[i]) * wet;
+    right[i] += (r - right[i]) * wet;
+  }
+}
+
+const BAND_KEYS = ['low', 'mid', 'high'];
+const usesBands = (bus) => BAND_KEYS.some((key) => bus[key + 'width'] !== undefined || bus[key + 'drive'] !== undefined);
+function makeBands(bus) {
+  if (!usesBands(bus)) return null;
+  return {
+    lowL: 0, lowR: 0, bodyL: 0, bodyR: 0, follower: 0, phase: 0,
+    bands: BAND_KEYS.map((key) => ({ widthKey: key + 'width', driveKey: key + 'drive', prevL: 0, prevR: 0 })),
+  };
+}
+
+// Evaluate at the midpoint as well as the sample, removing the offset of
+// the biased transfer curve so an undriven band always stays silent.
+function colorBand(band, left, right, voltage, bias, zero) {
+  const side = (left - right) * 0.5 * (band.width - 1);
+  left += side;
+  right -= side;
+  const amount = band.amount;
+  band.l = left;
+  band.r = right;
+  if (amount > 0) {
+    const drive = 1 + voltage * amount;
+    const trim = 0.5 / Math.sqrt(drive);
+    const l = Math.tanh(left * drive + bias) + Math.tanh((left + band.prevL) * 0.5 * drive + bias);
+    const r = Math.tanh(right * drive + bias) + Math.tanh((right + band.prevR) * 0.5 * drive + bias);
+    band.l += amount * ((l - zero) * trim - left);
+    band.r += amount * ((r - zero) * trim - right);
+  }
+  band.prevL = left;
+  band.prevR = right;
+}
+
+function processBands(layer, frames, bars, rate) {
+  const { left, right, bus, color } = layer;
+  const [low, mid, high] = color.bands;
+  for (const band of color.bands) {
+    band.width = busValue(bus[band.widthKey], bars, 1);
+    band.amount = busValue(bus[band.driveKey], bars, 0);
+  }
+  const pole = (freq) => 1 - Math.exp(-TWO_PI * Math.min(freq, 0.45 * rate) / rate);
+  const bass = pole(busValue(bus.lowcross, bars, 180));
+  const top = pole(busValue(bus.highcross, bars, 3200));
+  const sag = busValue(bus.sag, bars, 0);
+  const wander = busValue(bus.wander, bars, 0);
+  const motion = wander * (Math.sin(color.phase) + 0.37 * Math.sin(color.phase * 4.71));
+  color.phase += TWO_PI * 0.37 * frames / rate;
+  const bias = busValue(bus.bias, bars, 0) * 0.78 + motion * 0.26;
+  const zero = 2 * Math.tanh(bias);
+  const attack = 1 - Math.exp(-1 / (rate * 0.008));
+  const release = 1 - Math.exp(-1 / (rate * 0.21));
+  for (let i = 0; i < frames; i += 1) {
+    const l = left[i];
+    const r = right[i];
+    const size = Math.max(Math.abs(l), Math.abs(r));
+    color.follower += (size - color.follower) * (size > color.follower ? attack : release);
+    const voltage = (15 + motion * 3) / (1 + sag * 6 * color.follower);
+    // Subtract the two low passes to form a complementary mid band.
+    color.lowL += bass * (l - color.lowL);
+    color.lowR += bass * (r - color.lowR);
+    color.bodyL += top * (l - color.bodyL);
+    color.bodyR += top * (r - color.bodyR);
+    colorBand(low, color.lowL, color.lowR, voltage, bias, zero);
+    colorBand(mid, color.bodyL - color.lowL, color.bodyR - color.lowR, voltage, bias, zero);
+    colorBand(high, l - color.bodyL, r - color.bodyR, voltage, bias, zero);
+    left[i] = low.l + mid.l + high.l;
+    right[i] = low.r + mid.r + high.r;
+  }
+}
+
+const makeDelay = (sampleRate) => ({
+  left: new Float32Array(Math.ceil(sampleRate * 2.1)), right: new Float32Array(Math.ceil(sampleRate * 2.1)),
+  write: 0, dampL: 0, dampR: 0, lowL: 0, lowR: 0,
+});
+
 function makeLayer(spec, sampleRate) {
   const bus = spec.bus || {};
   if (spec.sample && !spec.pcm?.length) throw new Error('Relink the local sample before playing.');
@@ -687,8 +914,9 @@ function makeLayer(spec, sampleRate) {
   spec.notes.forEach((note, index) => { times[index] = note.t; });
   const layer = {
     sample: spec.sample, pcm: spec.pcm, routes: spec.routes, table: spec.table, motion: spec.motion, motionKeys: Object.keys(spec.motion ?? {}), bar: 0,
+    color: makeBands(bus),
     eq: bus.eqgain === undefined ? null : [makeSvf(), makeSvf()], detector: 0,
-    notes: spec.notes, times, next: 0, voices: [], bus, lastFreq: 0,
+    notes: spec.notes, times, next: 0, voices: [], bus, originalBus: bus, lastFreq: 0,
     left: new Float32Array(BLOCK), right: new Float32Array(BLOCK),
     lp: bus.buslpf === undefined && bus.evolve === undefined ? null : [makeSvf(), makeSvf()],
     hp: bus.bushpf === undefined ? null : [makeSvf(), makeSvf()],
@@ -696,10 +924,7 @@ function makeLayer(spec, sampleRate) {
     chorus: bus.chorus ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
     wow: bus.wow ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
     coarse: bus.coarse === undefined ? null : { count: 0, holdL: 0, holdR: 0 },
-    delay: bus.delay ? {
-      left: new Float32Array(Math.ceil(sampleRate * 2.1)), right: new Float32Array(Math.ceil(sampleRate * 2.1)),
-      write: 0, dampL: 0, dampR: 0, lowL: 0, lowR: 0,
-    } : null,
+    delay: bus.delay ? makeDelay(sampleRate) : null,
     duckEnv: 0, duckAttack: 0, duckTrack: -1,
     cut: Math.round(typeof bus.cut === 'number' ? bus.cut : 0),
     transient: bus.transient === undefined ? null : { fast: 0, slow: 0 },
@@ -709,6 +934,7 @@ function makeLayer(spec, sampleRate) {
 
 function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
   const { left, right, bus } = layer;
+  if (layer.vocoder) vocodeBlock(layer, frames, bars, sampleRate);
   const depth = busValue(bus.evolve, bars, 0);
   const drift = depth ? depth * (Math.sin(layer.driftPhase + elapsedBars * layer.driftRate) + 1) * 0.5 : 0;
   if (layer.hp) {
@@ -805,6 +1031,7 @@ function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
       left[i] *= gain; right[i] *= gain;
     }
   }
+  if (layer.color) processBands(layer, frames, bars, sampleRate);
   const saturate = busValue(bus.saturate, bars, 0);
   if (saturate > 0) {
     // Driven into a soft clipper, then turned back down so more grit is not simply more level.
@@ -1087,7 +1314,15 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
         return made;
       }),
     }));
-    for (const track of tracks) track.gain = targetGain(track);
+    for (const track of tracks) {
+      track.gain = targetGain(track);
+      for (const layer of track.layers) {
+        if (!layer.bus.vocodeBy) continue;
+        const source = tracks[names.indexOf(layer.bus.vocodeBy)];
+        source.modulator ??= new Float32Array(BLOCK);
+        layer.vocoder = makeVocoder(source.modulator, sampleRate);
+      }
+    }
     peakHold = 0;
     ceiling = typeof score.master?.ceiling === 'number' ? Math.min(0.999, 10 ** (score.master.ceiling / 20)) : DEFAULT_CEILING;
     const comp = score.master?.compressor;
@@ -1144,16 +1379,11 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     reverb.inL.fill(0, 0, frames); reverb.inR.fill(0, 0, frames);
     if (hall) { hall.inL.fill(0); hall.inR.fill(0); }
     for (const group of groups) { group.left.fill(0); group.right.fill(0); }
-    // Pass 2: voices → part bus → track → mix.
-    for (let t = 0; t < tracks.length; t += 1) {
-      const track = tracks[t];
-      trackL.fill(0, 0, frames); trackR.fill(0, 0, frames);
-      const target = targetGain(track);
-      const from = track.gain;
-      // Level moves settle in ~30 ms; intensity fades take about half a second.
-      const rate = (levels.has(track.name) && Math.abs(target - from) < 1 ? 0.08 : 0.004) * (frames / BLOCK);
-      const to = Math.abs(target - from) < 1e-4 ? target : from + (target - from) * Math.min(1, rate);
-      track.gain = to;
+    // Collect dry modulation before processing any buses. A source can
+    // appear after its carrier, be muted or feed multiple carriers.
+    for (const track of tracks) {
+      const input = track.modulator;
+      if (input) input.fill(0, 0, frames);
       for (const layer of track.layers) {
         layer.bar = bars;
         const { left, right, voices } = layer;
@@ -1165,6 +1395,23 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
           if (alive) { voices[kept] = voice; kept += 1; }
         }
         voices.length = kept;
+        if (input) {
+          for (let i = 0; i < frames; i += 1) input[i] += (left[i] + right[i]) * 0.5;
+        }
+      }
+    }
+    // Pass 3: part bus → track → mix.
+    for (let t = 0; t < tracks.length; t += 1) {
+      const track = tracks[t];
+      trackL.fill(0, 0, frames); trackR.fill(0, 0, frames);
+      const target = targetGain(track);
+      const from = track.gain;
+      // Level moves settle in ~30 ms; intensity fades take about half a second.
+      const rate = (levels.has(track.name) && Math.abs(target - from) < 1 ? 0.08 : 0.004) * (frames / BLOCK);
+      const to = Math.abs(target - from) < 1e-4 ? target : from + (target - from) * Math.min(1, rate);
+      track.gain = to;
+      for (const layer of track.layers) {
+        const { left, right } = layer;
         runBus(layer, frames, bars, sampleRate, layer.duckTrack >= 0 ? tracks[layer.duckTrack].onset : -1, elapsedBars);
         const aux = busValue(layer.bus.hall, bars, 0) * to;
         const send = busValue(layer.bus.room, bars, 0) * to;
@@ -1275,6 +1522,18 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   engine.loops = () => loopCount;
   engine.setIntensity = (value) => { intensity = clamp(Number(value) || 0, 0, 1); };
   engine.intensity = () => intensity;
+  // A monitor pass overlays the bus only. Keep voices, playback clock and
+  // effect tails running while a control moves, and never mutate the score.
+  engine.setRemix = (name, index, values) => {
+    const layer = tracks.find((track) => track.name === name)?.layers[index];
+    if (!layer) return;
+    const bus = values ? { ...layer.originalBus, ...values } : layer.originalBus;
+    layer.bus = bus;
+    if (bus.delay) layer.delay ??= makeDelay(sampleRate);
+    else if (bus.delay === undefined) layer.delay = null;
+    layer.color ??= makeBands(bus);
+    if (!values && !usesBands(bus)) layer.color = null;
+  };
   engine.setTrackLevel = (name, level) => {
     if (typeof level === 'number' && Number.isFinite(level)) levels.set(name, clamp(level, 0, 2));
     else levels.delete(name);

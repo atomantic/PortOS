@@ -65,6 +65,10 @@ function cleanBus(raw) {
       bus[name] = signal;
     }
   }
+  if (raw.vocodeBy !== undefined) {
+    if (typeof raw.vocodeBy !== 'string' || !raw.vocodeBy || raw.vocodeBy.length > SONG_SYNTH_LIMITS.name) return null;
+    bus.vocodeBy = raw.vocodeBy;
+  }
   if (typeof raw.duckBy === 'string' && raw.duckBy && raw.duckBy.length <= SONG_SYNTH_LIMITS.name) bus.duckBy = raw.duckBy;
   return bus;
 }
@@ -159,6 +163,14 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
     }
     const windows = cleanWindows(rawTrack.windows);
     tracks.push({ name, ...(within(rawTrack.intensity, 0, 1) ? { intensity: rawTrack.intensity } : {}), ...(windows ? { windows } : {}), layers });
+  }
+
+  for (const track of tracks) {
+    for (const { bus } of track.layers) {
+      if (bus.vocodeBy && (!names.has(bus.vocodeBy) || bus.vocodeBy === track.name)) {
+        return reject('Choose another existing lane as the vocoder source for "' + track.name + '".');
+      }
+    }
   }
 
   return {

@@ -10,6 +10,26 @@ Open **Music → Code → PortOS Synth** (`/music/code/synth`). Search for the *
 - **Export stems** renders one full-length 48 kHz stereo WAV per click for the full arrangement. Synth takes default to the exact song length. Type a shorter length for an excerpt or a longer length to repeat. Each WAV needs about 11 MiB per minute and must fit in browser memory and a single RIFF file. A stem plays at unity fader level with all intensity layers enabled. Silent parts can still trigger sidechains. Master processing runs independently for each stem, so the sum can differ from the full mix.
 - **Arrangement** lists passages worth hearing again. It compares note attacks, pitches and activity. A shared bass register can be an intentional doubling. Listen before deciding to change it.
 
+## Perform a remix
+
+Start playback and open **Live remix**. Choose a layer and drag a dial vertically or use the arrow keys. Echo and Room feed the delay and reverb. Heat saturates the part. Mid drive colors the middle band. Move the Level and Width levers or switch Mono bass and Bit crush on and off.
+
+Changes initially affect monitoring only. **Record moves** captures the current overrides and subsequent gestures against the performed bar grid, including tempo changes. **Finish pass** holds the last settings. **Replay pass** auditions from the song or loop start. **Discard / reset** restores the song. **Apply pass to song** replaces timed lanes for the controls you touched in one undoable revision. Open **Timed automation** to edit points or interpolation. Use **Save as take** to store the result in the library. Apply or discard before switching layers or editing the song. Each lane supports 1,024 points within the song source budget.
+
+## Shape a sound
+
+Under the piano roll instrument controls, use **Phonemes** to put consonants around a vowel. Consonant length is in seconds. These are synthetic syllables. Route the lane through **Vocoder** on a different layer to articulate a bright, sustained chord. The 16 frequency bands follow the dry source before its effects and fader. Setting source volume to zero keeps the modulation. Setting note gain to zero silences it.
+
+```js
+const mouth = note("d3 f3 ~ a3").sound("sawtooth").onset("sh k").vowel("a i").coda("n s").volume(0);
+const choir = chord("<Dm7 Bbmaj7>").voicing("d4").sound("sawtooth").vocode("mouth", 0.92).vocair(0.1);
+export default song({ bpm: 96, bars: 8 }, { mouth, choir });
+```
+
+Choose **modal** under Sound and adjust **Physical models** to hit metal, skin, wood or glass. Strike position, hardness, ring time and inharmonicity shape each new hit. Choose **reed** to vary breath and bore on sustained notes. Try **coin**, **ceramic**, **hollowWood**, **wind** and **syllable** in Load instrument.
+
+Under **Three-band width and drive**, set the two crossover frequencies in Hz. Try lowwidth 0, highwidth 1.3 and middrive 0.35. Bias makes the drive asymmetric, sag reduces drive on loud peaks, and wander varies the tone over time. These controls also work on mix groups. At neutral width and zero drive the three bands reconstruct the input.
+
 ## Develop a phrase
 
 Open a saved take, including a Daily Synth Sketch, and loop a passage. Choose **Favorite loop** under **Favorite passages**. The browser holds up to twelve favorites. **Develop** opens the selected bars as a new arrangement, leaving the original take alone. The source patterns remain available. Append or duplicate sections to build a longer piece.
