@@ -1,4 +1,6 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// test-memo: git-fixture — Git only runs in this suite's temporary repository.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -62,6 +64,7 @@ describe('trusted CI test-memo cache reuse', () => {
     const save = step(jobs[jobId], 'Save the test memo');
     // The save reuses the restore's primary key rather than restating it.
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
+    expect(save).toContain('uses: ./.github/actions/save-test-memo');
     const key = restoreKey(restore);
     if (jobId === 'windows-server') expect(key).toContain('-windows-server-1of1-');
     const context = {
@@ -80,7 +83,9 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(restoreFrom(restore, seeded, { ...context, 'runner.os': 'OtherOS' })).toBeUndefined();
     const foreign = seeded.map(value => value.replace(`-${jobId}-`, '-other-job-'));
     expect(restoreFrom(restore, foreign, context)).toBeUndefined();
-    expect(save).toContain("github.event_name != 'pull_request'");
+    const publish = step(jobs[jobId], 'Publish the memo cache');
+    expect(publish).toContain("github.event_name != 'pull_request'");
+    expect(publish).toContain('uses: actions/cache/save@');
     const stepId = jobId === 'windows-server' ? 'windows-tests' : `${jobId}-tests`;
     expect(save).toContain(`steps.${stepId}.outcome == 'success' && steps.${stepId}.outputs.memo-written == 'true'`);
   });
@@ -103,7 +108,8 @@ describe('trusted CI test-memo cache reuse', () => {
     const countKey = family === 'browser' ? 'needs.impact.outputs.browser_shard_count' : 'strategy.job-total';
     const scopedRestore = initialRestore(rawJob, family, { preferMerged: true });
     const fullRestore = initialRestore(rawJob, family, { preferMerged: false });
-    expect(memoPath(scopedRestore)).toBe(memoPath(save));
+    expect(save).toContain('uses: ./.github/actions/save-test-memo');
+    expect(memoPath(scopedRestore)).toBe(memoPath(step(rawJob, 'Publish the memo cache')));
 
     const mergedKey = `test-memo-Linux-X64-${family}-merged-123`;
     const shardKeys = Array.from({ length: count }, (_, index) => expand(restoreKey(fullRestore), {
@@ -134,6 +140,7 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(job).toBeTruthy();
     expect(job).toContain("if: always() && github.event_name != 'pull_request' && needs.impact.result == 'success'");
     expect(job).toContain('needs: [impact, server, client, browser]');
+    expect(job).toContain('sparse-checkout: |\n            scripts\n            .github/actions/restore-memo-shard\n            .github/actions/save-test-memo');
     // Outside CI Gate and Full CI Gate so merging never adds latency to merges.
     expect(jobs.gate).not.toContain('publish-merged-memo');
     expect(jobs['full-gate']).not.toContain('publish-merged-memo');
@@ -149,10 +156,11 @@ describe('trusted CI test-memo cache reuse', () => {
     // Every shard up to max(FULL_SUITE_SHARDS) has a restore+park slot using the exact shard key lineage.
     const maxShards = Math.max(...Object.values(FULL_SUITE_SHARDS));
     const save = step(job, 'Save merged test memo');
+    const publish = step(job, 'Publish the memo cache');
     for (let shard = 1; shard <= maxShards; shard += 1) {
       const restore = step(job, `Restore shard ${shard}/\${{ steps.suite.outputs.count }}`);
       expect(restore).toContain('uses: actions/cache/restore@');
-      expect(memoPath(restore)).toBe(memoPath(save));
+      expect(memoPath(restore)).toBe(memoPath(publish));
       expect(restoreKey(restore)).toBe(`test-memo-\${{ runner.os }}-\${{ runner.arch }}-\${{ matrix.suite }}-${shard}of\${{ steps.suite.outputs.count }}-\${{ github.run_id }}`);
       expect(restorePrefixes(restore)).toEqual([
         `test-memo-\${{ runner.os }}-\${{ runner.arch }}-\${{ matrix.suite }}-${shard}of\${{ steps.suite.outputs.count }}-`,
@@ -165,15 +173,32 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(merge).toContain('node scripts/merge-test-memo.js --prune "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP"/portos-test-memo-shards/*');
     expect(save).toContain("if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.merge.outputs.sources || '0') > 0");
     expect(save).toContain('key: test-memo-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-merged-${{ github.run_id }}');
-    expect(memoPath(save)).toBe('${{ runner.temp }}/portos-test-memo');
+    expect(save).toContain('uses: ./.github/actions/save-test-memo');
+    expect(memoPath(publish)).toBe('${{ runner.temp }}/portos-test-memo');
   });
 
-  it('merges and prunes shard memos in mergeTestMemoDirs when prune is enabled', () => {
+  it('prunes shard memos against HEAD from a sparse checkout', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'portos-merge-memo-'));
     try {
       const repoRoot = join(fixture, 'repo');
       mkdirSync(join(repoRoot, 'server'), { recursive: true });
+      mkdirSync(join(repoRoot, 'scripts'));
       writeFileSync(join(repoRoot, 'server', 'kept.test.js'), '// live test\n');
+      writeFileSync(join(repoRoot, 'server', 'deleted.test.js'), '// old test\n');
+      writeFileSync(join(repoRoot, 'scripts', 'fixture.js'), '// keep this directory\n');
+      const git = (...args) => execFileSync('git', [
+        '-c', 'user.name=Example', '-c', 'user.email=ci@example.com', '-c', 'commit.gpgsign=false',
+        '-c', 'core.hooksPath=disabled-hooks', ...args,
+      ], { cwd: repoRoot });
+      git('init', '--quiet');
+      git('add', '.');
+      git('commit', '--quiet', '-m', 'Add test files');
+      git('rm', '--quiet', 'server/deleted.test.js');
+      git('commit', '--quiet', '-m', 'Delete old test');
+      git('sparse-checkout', 'set', 'scripts');
+      expect(existsSync(join(repoRoot, 'server', 'kept.test.js'))).toBe(false);
+      mkdirSync(join(repoRoot, 'server'), { recursive: true });
+      writeFileSync(join(repoRoot, 'server', 'deleted.test.js'), '// stale untracked copy\n');
 
       const shard1 = join(fixture, 'shard1');
       const shard2 = join(fixture, 'shard2');
@@ -228,8 +253,8 @@ describe('trusted CI test-memo cache reuse', () => {
     const restore = step(job, 'Restore from the trusted memo cache');
     const save = step(job, 'Save the test memo');
     expect(restoreKey(restore)).toBe('test-memo-${{ runner.os }}-${{ runner.arch }}-db-${{ github.run_id }}');
-    expect(memoPath(restore)).toBe(memoPath(save));
+    expect(memoPath(restore)).toBe(memoPath(step(job, 'Publish the memo cache')));
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
-    expect(save).toContain("steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'");
+    expect(save).toContain("steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'");
   });
 });
