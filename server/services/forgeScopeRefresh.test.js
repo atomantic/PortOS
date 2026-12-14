@@ -2,11 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 
 const spawnMock = vi.fn();
+const { killWithEscalationMock } = vi.hoisted(() => ({ killWithEscalationMock: vi.fn() }));
 vi.mock('../lib/childProcess.js', () => ({ spawn: (...args) => spawnMock(...args) }));
 vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
+vi.mock('../lib/killWithEscalation.js', () => ({ killWithEscalation: (...args) => killWithEscalationMock(...args) }));
 
 import { SSE_CLEANUP_DELAY_MS } from '../lib/sseUtils.js';
 import { execGh } from './github/github.js';
+import { runShutdownHook, hasShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import {
   startForgeScopeRefresh,
   attachForgeScopeRefreshClient,
@@ -45,6 +48,12 @@ beforeEach(() => {
   child = fakeChild();
   spawnMock.mockReset().mockReturnValue(child);
   execGh.mockReset();
+  killWithEscalationMock.mockClear();
+  killWithEscalationMock.mockImplementation((proc, { stillRunning }) => {
+    proc.kill('SIGTERM');
+    const timer = setTimeout(() => { if (stillRunning()) proc.kill('SIGKILL'); }, 25);
+    return timer;
+  });
 });
 
 afterEach(() => {
@@ -107,11 +116,42 @@ describe('startForgeScopeRefresh', () => {
     expect(cancelForgeScopeRefresh(jobId, APP_ID)).toEqual({ ok: true, canceled: true });
     await vi.advanceTimersByTimeAsync(10);
 
+    expect(killWithEscalationMock).toHaveBeenCalledOnce();
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     expect(frames.at(-1)).toEqual({ type: 'canceled' });
     expect(cancelForgeScopeRefresh(jobId, APP_ID)).toEqual({ ok: false, code: 'ALREADY_TERMINAL' });
     await vi.advanceTimersByTimeAsync(SSE_CLEANUP_DELAY_MS);
     expect(cancelForgeScopeRefresh(jobId, APP_ID)).toBeNull();
+  });
+
+  it('escalates a canceled child to SIGKILL while it remains active', async () => {
+    child.kill.mockImplementation(() => true);
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
+    cancelForgeScopeRefresh(jobId, APP_ID);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(child.kill.mock.calls.map(([signal]) => signal)).toEqual(['SIGTERM', 'SIGKILL']);
+    child.emit('close', null);
+  });
+
+  it('terminates active refreshes from the registered shutdown hook', async () => {
+    child.kill.mockImplementation(() => true);
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
+    expect(hasShutdownHook('forgeScopeRefresh:stop')).toBe(true);
+    expect(runShutdownHook('forgeScopeRefresh:stop')).toBeUndefined();
+    expect(killWithEscalationMock).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(25);
+    expect(child.kill.mock.calls.map(([signal]) => signal)).toEqual(['SIGTERM', 'SIGKILL']);
+    child.emit('close', null);
+    expect(hasForgeScopeRefresh(jobId, APP_ID)).toBe(true);
+  });
+
+  it('retains only the bounded stderr tail', async () => {
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
+    const frames = attachFrames(jobId);
+    child.stderr.emit('data', Buffer.from(`${'x'.repeat(20 * 1024)}\n`));
+    child.emit('close', 1);
+    expect(frames.at(-1)).toMatchObject({ type: 'error' });
+    expect(frames.at(-1).error.length).toBeLessThanOrEqual(16 * 1024);
   });
 
   it('gives up when the one-time code expires unapproved', async () => {
@@ -120,7 +160,8 @@ describe('startForgeScopeRefresh', () => {
 
     await vi.advanceTimersByTimeAsync(FORGE_REFRESH_TIMEOUT_MS + 1);
 
-    expect(child.kill).toHaveBeenCalled();
+    expect(killWithEscalationMock).toHaveBeenCalledOnce();
+    child.emit('close', null);
     expect(frames.at(-1)).toMatchObject({ type: 'error', error: expect.stringContaining('expired') });
   });
 
