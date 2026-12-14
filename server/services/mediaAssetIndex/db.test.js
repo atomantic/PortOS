@@ -76,6 +76,21 @@ describe.skipIf(!runDb)('media asset index DB round-trip', () => {
     await close();
   });
 
+  it('reads full image prompts only for the requested refs and distinguishes absent rows', async () => {
+    const withPrompt = `${PFX}prompt.png`;
+    const withoutPrompt = `${PFX}no-prompt.png`;
+    const absent = `${PFX}absent.png`;
+    const prompt = 'a lighthouse in the fog '.repeat(100);
+    const createdAt = '2026-01-01T00:00:00.000Z';
+    for (const [ref, data] of [[withPrompt, { prompt }], [withoutPrompt, { prompt: { invalid: true } }]]) {
+      await db.upsertAsset({ mediaKey: `image:${ref}`, kind: 'image', ref, data, createdAt });
+    }
+    await db.upsertAsset({ mediaKey: `video:${absent}`, kind: 'video', ref: absent, data: { prompt }, createdAt });
+    expect(await db.listImagePrompts([withPrompt, withoutPrompt, absent])).toEqual(new Map([
+      [withPrompt, prompt], [withoutPrompt, null],
+    ]));
+  });
+
   it('upserts, lists, and removes an asset (lossless data)', async () => {
     const data = { filename: `${PFX}a.png`, prompt: 'p', createdAt: '2026-01-01T00:00:00.000Z' };
     await db.upsertAsset({ mediaKey: `image:${PFX}a.png`, kind: 'image', ref: `${PFX}a.png`, data, createdAt: data.createdAt });
