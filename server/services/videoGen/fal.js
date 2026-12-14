@@ -201,20 +201,10 @@ async function verifyFalRefinementImages(paths, model) {
 
 export const generateVideo = (params) => runner.prepare(params, generateVideoPrepared);
 
-async function generateVideoPrepared({
-  apiKey: providedApiKey, settings, modelId: requestedModelId,
-  prompt = '', negativePrompt, duration, aspectRatio, width, height,
-  sourceImagePath = null, lastImagePath = null, jobId,
-  audioFilePath = null, lipSync = null, shotInstruction = null,
-  uploadedTempPath = null, uploadedTempPaths = [],
-  resolution = null, generateAudio = false, frameAspect = null, promptAdditions = [], musicVideo = null,
-  guidanceImagePath = null, referenceImagePaths = [], clipReferenceLabels = null,
-  sourceVideoPath = null, extendedFrom = null, extendSourceSec = null, extension = null, lookAround = null,
-  refinement = null, castReferences = [],
+async function validateFalRenderInputs({
+  modelId: requestedModelId, sourceImagePath, sourceVideoPath, extension, refinement,
+  castReferences = [], prompt, audioFilePath,
 }) {
-  await ensureDir(PATHS.videos);
-  const renderStartedAtMs = Date.now();
-
   const modelId = requestedModelId || (sourceImagePath ? FAL_DEFAULT_IMAGE_MODEL : FAL_DEFAULT_TEXT_MODEL);
   const catalogModel = getFalVideoModel(modelId);
   const editing = Boolean(refinement);
@@ -244,6 +234,10 @@ async function generateVideoPrepared({
   if (audioFilePath && !sourceImagePath) {
     throw new ServerError('A fal.ai source-audio render needs a reference frame', { status: 400, code: 'VALIDATION_ERROR' });
   }
+  return { modelId, catalogModel, editing, editReferencePaths, editSource };
+}
+
+async function requireFalApiKey({ settings, apiKey: providedApiKey }) {
   // The queue only persists the resolved provider CONFIG a job needs (mirrors
   // grokPath on the grok lane) — never a secret — so the key is re-resolved
   // from live settings here, exactly like mediaJobQueue's own pythonPath
@@ -254,8 +248,14 @@ async function generateVideoPrepared({
   if (!apiKey) {
     throw new ServerError('No fal.ai API key configured — set it in Settings → Credentials or the FAL_KEY env var', { status: 400, code: 'FAL_NOT_CONFIGURED' });
   }
+  return apiKey;
+}
 
-  const filename = `${jobId}.mp4`;
+async function resolveFalRequestPlan({
+  prompt = '', negativePrompt, duration, aspectRatio, width, height, resolution = null,
+  sourceImagePath, sourceVideoPath, lastImagePath, audioFilePath, shotInstruction, generateAudio,
+  lipSync, extension, musicVideo, guidanceImagePath, referenceImagePaths = [], promptAdditions, clipReferenceLabels,
+}, { modelId, catalogModel, editing, editSource, editReferencePaths }) {
   // An explicit aspectRatio always wins (e.g. FableLoom's visualConditioning
   // render parameters); otherwise derive the nearest fal-supported ratio from
   // the request's width/height, same as grok's deriveAspectRatio. Legacy body
@@ -287,30 +287,41 @@ async function generateVideoPrepared({
   });
   // The guided render sends the prompt with its role lines, exactly as the record shows.
   if (guidanceImagePath || clipReferenceLabels != null) requestSpec.prompt = guidedPrompt;
+  return { planned, requestSpec, effectiveAspectRatio, guidanceImages, audioAsReference, sentRecord };
+}
 
-  const meta = {
+function falOutputMeta(planned, duration, effectiveAspectRatio) {
+  if (!planned) {
+    return {
+      ...(duration ? { duration } : {}),
+      ...(effectiveAspectRatio ? { aspectRatio: effectiveAspectRatio } : {}),
+    };
+  }
+  return {
+    ...(planned.seconds != null ? { duration: planned.seconds } : {}),
+    ...(planned.body.aspect_ratio ? { aspectRatio: planned.body.aspect_ratio } : {}),
+    ...(planned.resolution ? { resolution: planned.resolution } : {}),
+    ...(planned.model.audio ? { generateAudio: planned.generateAudio } : {}),
+  };
+}
+
+function buildFalVideoMeta({
+  jobId, prompt, negativePrompt, duration, sourceImagePath, referenceImagePaths = [], extendedFrom, extendSourceSec,
+  extension, refinement, lookAround, guidanceImagePath, clipReferenceLabels, audioFilePath, shotInstruction,
+}, { modelId, catalogModel, editing, editReferencePaths }, { planned, effectiveAspectRatio, audioAsReference, sentRecord }) {
+  return {
     id: jobId,
     prompt: (prompt || '').trim(),
     negativePrompt: negativePrompt || '',
     modelId: `fal:${modelId}`,
-    ...(planned
-      ? {
-        ...(planned.seconds != null ? { duration: planned.seconds } : {}),
-        ...(planned.body.aspect_ratio ? { aspectRatio: planned.body.aspect_ratio } : {}),
-        ...(planned.resolution ? { resolution: planned.resolution } : {}),
-        ...(planned.model.audio ? { generateAudio: planned.generateAudio } : {}),
-      }
-      : {
-        ...(duration ? { duration } : {}),
-        ...(effectiveAspectRatio ? { aspectRatio: effectiveAspectRatio } : {}),
-      }),
+    ...falOutputMeta(planned, duration, effectiveAspectRatio),
     // What PortOS expected this render to cost at fal's list price, or null for
     // an uncurated model — recorded so spend can be audited per clip.
     estimatedCostUsd: planned?.estimatedCostUsd ?? null,
     ...(modelId === 'minimax/h3-max/reference-to-video' && referenceImagePaths.length
       ? { estimatedCostExcludesReferenceInputs: true } : {}),
     ...sentRecord,
-    filename,
+    filename: `${jobId}.mp4`,
     createdAt: new Date().toISOString(),
     mode: sourceImagePath ? 'image' : 'text',
     // #16150: the clip this render continues.
@@ -325,6 +336,22 @@ async function generateVideoPrepared({
     ...(audioFilePath ? (catalogModel?.kind === 'a2v' || audioAsReference ? { audioDriven: true } : { lipSync: true }) : {}),
     ...(shotInstruction?.audioWindow ? { audioWindow: shotInstruction.audioWindow } : {}),
   };
+}
+
+async function generateVideoPrepared(params) {
+  await ensureDir(PATHS.videos);
+  const renderStartedAtMs = Date.now();
+
+  const inputs = await validateFalRenderInputs(params);
+  const apiKey = await requireFalApiKey(params);
+  const plan = await resolveFalRequestPlan(params, inputs);
+  const meta = buildFalVideoMeta(params, inputs, plan);
+  const { modelId, editSource } = inputs;
+  const { planned, requestSpec, effectiveAspectRatio, guidanceImages } = plan;
+  const {
+    jobId, prompt = '', negativePrompt, duration, sourceImagePath = null, lastImagePath = null,
+    audioFilePath = null, uploadedTempPath = null, uploadedTempPaths = [], lipSync, frameAspect = null, sourceVideoPath = null,
+  } = params;
   const costNote = meta.estimatedCostUsd != null ? ` ~$${meta.estimatedCostUsd.toFixed(2)}` : ' cost unknown';
   return runner.start({
     meta, renderStartedAtMs, logDetail: `${modelId}${meta.resolution ? ` ${meta.resolution}` : ''}${costNote}`,

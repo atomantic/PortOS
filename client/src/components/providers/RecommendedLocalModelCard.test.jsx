@@ -96,6 +96,43 @@ afterEach(() => {
 });
 
 describe('RecommendedLocalModelCard', () => {
+  it.each([
+    ['Qwen selected, only Qwen prepared', true, false, false, 'Select Inkling 2 Mini on the Splash card in Runtimes.'],
+    ['Qwen selected, Inkling prepared', true, true, false, 'Select Inkling 2 Mini on the Splash card in Runtimes.'],
+    ['Qwen selected, Splash missing', false, false, false, 'Select Inkling 2 Mini on the Splash card in Runtimes.'],
+    ['Inkling selected, weights missing', true, false, false, 'Use Prepare Inkling 2 Mini on the Splash card in Runtimes.'],
+    ['Qwen serving, Inkling prepared', true, true, true, 'Splash is running without serving Inkling 2 Mini. Use the Splash card in Runtimes to select and start it.'],
+  ])('links to the Splash card when %s', async (_state, installed, modelPresent, running, guidance) => {
+    providerApi.getRecommendedLocalSetup.mockResolvedValue({
+      ...appleSplashStatus,
+      runtime: {
+        ...appleSplashStatus.runtime,
+        installed, modelPresent, running, serving: false,
+        setup: running ? null : { action: null, blockedReason: guidance },
+      },
+    });
+    render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+
+    expect(await screen.findByText(guidance)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Manage Splash in Runtimes/ })).toHaveAttribute('href', '/models/llms-runtimes/splash');
+    expect(screen.queryByRole('button', { name: /start Splash/i })).not.toBeInTheDocument();
+  });
+
+  it('offers a cached Start for prepared and selected Inkling', async () => {
+    providerApi.getRecommendedLocalSetup.mockResolvedValue({
+      ...appleSplashStatus,
+      runtime: {
+        ...appleSplashStatus.runtime,
+        installed: true, modelPresent: true,
+        setup: { action: 'start', actionLabel: 'Start Splash', provisions: false },
+      },
+    });
+    render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+
+    expect(await screen.findByRole('button', { name: 'Start Splash' })).toBeEnabled();
+    expect(screen.getByText(/Splash and Inkling 2 Mini are installed/)).toBeVisible();
+  });
+
   it('walks through Claude Code + Splash + Inkling 2 Mini at 1M context, harness install, Pi/OpenCode switching, and federated client link', async () => {
     const onInstallRuntime = vi.fn();
     const onApplied = vi.fn();

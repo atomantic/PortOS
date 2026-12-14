@@ -113,11 +113,13 @@ describe('smoke child lifecycle', () => {
     vi.useRealTimers();
   });
 
-  const start = () => {
+  const start = ({ connected = false } = {}) => {
     vi.useFakeTimers();
     const child = new EventEmitter();
     child.pid = 123;
+    child.connected = connected;
     child.kill = vi.fn();
+    child.send = vi.fn((_message, callback) => callback(null));
     const result = monitorSmokeChild(child, {
       startupMs: 1000, windowMs: 100, shutdownMs: 200, postKillMs: 50
     });
@@ -126,19 +128,33 @@ describe('smoke child lifecycle', () => {
   };
 
   it('lets slow startup finish before timing survival and requires clean shutdown', async () => {
-    const { child, result, ready } = start();
+    const { child, result, ready } = start({ connected: true });
     child.emit('message', { type: 'unrelated' });
     vi.advanceTimersByTime(900);
+    expect(child.send).not.toHaveBeenCalled();
     expect(child.kill).not.toHaveBeenCalled();
     ready();
     vi.advanceTimersByTime(99);
     ready(); // Duplicate readiness cannot extend the window.
+    expect(child.send).not.toHaveBeenCalled();
     expect(child.kill).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM');
+    expect(child.send).toHaveBeenCalledExactlyOnceWith({ type: 'portos:smoke-shutdown' }, expect.any(Function));
+    expect(child.kill).not.toHaveBeenCalled();
     child.emit('exit', 0, null);
     expect(await result).toEqual({ ok: true, error: null });
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([false, true])('falls back to SIGTERM when IPC is unavailable (initially connected: %s)', async (connected) => {
+    const { child, result, ready } = start({ connected });
+    child.send.mockImplementationOnce((_message, callback) => callback(new Error('IPC channel closed')));
+    ready();
+    vi.advanceTimersByTime(100);
+    expect(child.send).toHaveBeenCalledTimes(connected ? 1 : 0);
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM');
+    child.emit('exit', 0, null);
+    expect(await result).toEqual({ ok: true, error: null });
   });
 
   it('fails a never-ready child even when timeout cleanup exits cleanly', async () => {
@@ -170,10 +186,11 @@ describe('smoke child lifecycle', () => {
   });
 
   it.each([true, false])('fails forced cleanup whether SIGKILL produces an exit event (%s)', async (exits) => {
-    const { child, result, ready } = start();
+    const { child, result, ready } = start({ connected: true });
     ready();
     vi.advanceTimersByTime(300);
-    expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+    expect(child.send).toHaveBeenCalledOnce();
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
     if (exits) child.emit('exit', null, 'SIGKILL');
     else vi.advanceTimersByTime(50);
     expect(await result).toMatchObject({ ok: false, error: expect.stringContaining('SIGKILL') });

@@ -8,7 +8,7 @@
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { listSlotstreamCachedModels } from '../lib/slotstreamModels.js';
-import { collapseSplashModelAliases, SPLASH_MODEL } from '../lib/splashRuntime.js';
+import { collapseSplashModelAliases } from '../lib/splashRuntime.js';
 import {
   ASSESSABLE_RUNTIMES,
   LOCAL_RUNTIMES,
@@ -75,8 +75,9 @@ export async function durableRuntimeModels(runtime) {
     return (cache.models || []).map(({ id }) => ({ id, params: null, quantization: null }));
   }
   if (runtime === 'splash') {
-    const { readInstalledSplashVersion } = await import('./splashManagedRuntime.js');
-    return await readInstalledSplashVersion() ? [{ id: SPLASH_MODEL, params: null, quantization: null }] : [];
+    const { readInstalledSplashVersion, readPreparedSplashModels } = await import('./splashManagedRuntime.js');
+    const ids = await readPreparedSplashModels(await readInstalledSplashVersion());
+    return ids.map((id) => ({ id, params: null, quantization: null }));
   }
   if (runtime === 'mkserve') {
     const { MKSERVE_MODEL, readMkserveInstall } = await import('./mkserveRuntimeInstall.js');

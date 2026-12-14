@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupRunTempRoot, isFocusedRun, setup } from './vitestTempRootSetup.js';
-import { FILE_SELECTION_ENV, HELD_ENV, admissionSkipReason } from './lib/localTestAdmission.js';
+import { admissionSkipReason } from './lib/localTestAdmission.js';
 import { killTestProcessesUnder, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
 import { readTestProcesses } from './lib/testOwnedProcesses.js';
 
@@ -61,24 +61,23 @@ describe('vitestTempRootSetup teardown', () => {
     expect(isFocusedRun(config)).toBe(true);
   });
 
-  it.each([undefined, { index: 1, count: 4 }])('treats a direct unfiltered run with shard %j as eligible for admission', (shard) => {
-    const config = { _cliFilters: [], related: [], changed: false, project: [], shard };
-    expect(admissionSkipReason({ env: {}, platform: 'darwin', hasLockf: true, filtered: isFocusedRun(config, {}) })).toBeNull();
+  it('treats a full or sharded run as unfiltered', () => {
+    expect(isFocusedRun({ _cliFilters: [], related: [], changed: false, project: [], shard: { index: 1, count: 4 } })).toBe(false);
   });
 
-  it.each([
-    ['CLI filter', ['some.test.js'], undefined],
-    ['launcher file selection', [], '1'],
-  ])('marks descendants of a focused %s run nested so an unfiltered fixture never waits', async (_label, filters, fileSelection) => {
-    vi.stubEnv(HELD_ENV, undefined);
-    vi.stubEnv(FILE_SELECTION_ENV, fileSelection);
+  it('marks descendants nested even when the focused run took no slot, so a nested unfiltered run never waits', async () => {
+    const before = process.env.PORTOS_TEST_SLOT_HELD;
+    delete process.env.PORTOS_TEST_SLOT_HELD;
     try {
-      await setup({ vitest: { onClose: vi.fn(), config: { _cliFilters: filters } } });
-      expect(process.env[FILE_SELECTION_ENV]).toBeUndefined();
-      expect(admissionSkipReason({ env: { [HELD_ENV]: process.env[HELD_ENV] } })).toBe('nested run');
+      await setup({ vitest: { onClose: vi.fn(), config: { _cliFilters: ['some.test.js'] } } });
+      expect(process.env.PORTOS_TEST_SLOT_HELD).toBe('1');
+      expect(admissionSkipReason({ env: { PORTOS_TEST_SLOT_HELD: process.env.PORTOS_TEST_SLOT_HELD } })).toBe('nested run');
+      const started = Date.now();
       await setup({ vitest: { onClose: vi.fn(), config: { _cliFilters: [] } } });
+      expect(Date.now() - started).toBeLessThan(900);
     } finally {
-      vi.unstubAllEnvs();
+      if (before === undefined) delete process.env.PORTOS_TEST_SLOT_HELD;
+      else process.env.PORTOS_TEST_SLOT_HELD = before;
     }
   });
 

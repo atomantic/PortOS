@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import ScoreLink from '../music/studio/ScoreLink';
 import { shotCues } from '../music/studio/scoreStarters';
 import { useSearchParams } from '../../lib/router/index.js';
@@ -19,6 +20,7 @@ const FILTERS = [['all', 'All'], ['fix', 'Needs a fix']];
  * their length and sound. `?shots=fix` narrows the list to the shots with a problem.
  */
 export default function PlanShotList({ project, readiness, onOpenShot }) {
+  const idPrefix = useId();
   const rows = planShotRows(project, readiness);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -68,14 +70,15 @@ export default function PlanShotList({ project, readiness, onOpenShot }) {
         {listed.map(({ scene, name, number, coldOpen, durationSec, lyric, action, camera, flags }) => (
           <li key={scene.sceneId}>
             <button type="button" onClick={() => onOpenShot(scene.sceneId)} aria-label={`Edit ${number || coldOpen ? name : `untimed shot ${name}`}`}
+              aria-describedby={`${idPrefix}-${scene.sceneId}-time ${idPrefix}-${scene.sceneId}-summary`}
               className={`grid w-full min-w-0 grid-cols-[3.75rem_4.5rem_minmax(0,1fr)_1rem] items-center gap-2 rounded border p-1.5 text-left ${flags.length ? 'border-port-warning bg-port-warning/5' : 'border-port-border bg-port-card'}`}>
-              <span className="text-xs tabular-nums text-port-text-muted">
+              <span id={`${idPrefix}-${scene.sceneId}-time`} className="text-xs tabular-nums text-port-text-muted">
                 <span className="block font-medium text-port-text">{coldOpen ? 'Before song' : number ? formatTimecode(scene.startSec) : 'Untimed'}</span>
                 {coldOpen ? <span className="block">{durationSec.toFixed(2)}s</span>
                   : number && Number.isFinite(scene.endSec) && <span className="block">{(scene.endSec - scene.startSec).toFixed(2)}s</span>}
               </span>
               <ScenePoster scene={scene} src={musicVideoImageSrc(scene.panelArt) || scenePosterSrc(scene, project.scenes)} className="aspect-video w-full rounded" iconSize={16} />
-              <span className="min-w-0">
+              <span id={`${idPrefix}-${scene.sceneId}-summary`} className="min-w-0">
                 <span className={`block truncate text-sm ${lyric && !coldOpen ? 'italic text-port-text' : 'text-port-text-muted'}`}>{coldOpen ? preMusicSoundSummary(scene.preMusic) : lyric ? `“${lyric}”` : 'Instrumental'}</span>
                 <span className="block truncate text-xs text-port-text-muted">{[name, camera, action].filter(Boolean).join(' · ')}</span>
                 {flags.map((text) => (

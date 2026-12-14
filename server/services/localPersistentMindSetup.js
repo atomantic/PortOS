@@ -393,7 +393,7 @@ export async function applyLocalPersistentMindSetup(options = {}) {
           : 'Splash and Inkling are not ready for this setup. Refresh and review the Splash API preset.',
       };
     }
-    const provider = await enableSplashApiPreset();
+    const provider = await enableSplashApiPreset(SPLASH_MODEL);
     if (!provider) return { success: false, status, error: 'Review the Splash Direct API preset in Providers.' };
     const profile = await pinUnconfiguredMind(SPLASH_API_PRESET_ID, SPLASH_MODEL);
     const nextStatus = await describeLocalPersistentMindSetup({ providerId });

@@ -39,6 +39,7 @@ node <repo-root>/scripts/portos-api.js decide --question "Is this a bug report?"
 `npm run --silent api -- <args>` from the repo root is the same command. Bodies can be inline JSON, `@file`, or `-` for stdin. A path without `/api/` or `/data/` gets `/api` prepended. Output is the response body; a non-2xx exits 1 with the body on stderr.
 
 `PORTOS_API_TOKEN` and `PORTOS_URL`, when set, win over the key file, so the same command works inside a PortOS-spawned agent.
+Both CLI clients require HTTPS to send a Bearer credential to a remote host. HTTP with a Bearer credential is allowed at `127.0.0.1`, `localhost`, and `[::1]`.
 
 Requests wait up to 30 minutes for long-running AI routes, including reading the response body. Pass `--timeout <seconds>` to change that deadline, for example `portos-api post /api/music-video/autonomous @brief.json --timeout 3600`. A timeout closes the client connection and reports the elapsed limit; the server may still be working, so check the outcome before submitting the same operation again.
 

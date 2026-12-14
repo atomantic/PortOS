@@ -342,10 +342,15 @@ describe.skipIf(!canRun)('Environment greybox in Chromium', () => {
               import CatalogIngredient from '/src/pages/CatalogIngredient.jsx';
               import { THEMES } from '/src/themes/portosThemes.js';
               import '/src/index.css';
+              // This fixture applies theme metadata directly, so include the sheets
+              // ThemeProvider would load for Glass Day before mounting the page.
+              import '/src/styles/themes/glass.css';
+              import '/src/styles/themes/day.css';
               window.setFixtureTheme = id => {
                 const theme = THEMES[id];
                 document.documentElement.dataset.portTheme = id;
                 document.documentElement.dataset.portThemeFamily = theme.family;
+                document.documentElement.dataset.portThemeMode = theme.mode;
                 for (const [key, value] of Object.entries({ ...theme.colors, ...theme.tokens })) document.documentElement.style.setProperty(key, value);
               };
               window.setFixtureTheme('lumen-glass-day');

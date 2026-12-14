@@ -44,6 +44,16 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
     canvasRef, dims, tool, brushSize, onPointAt,
   });
 
+  // A new clip invalidates every coordinate captured against the previous one.
+  useEffect(() => {
+    setDims(null);
+    setDuration(0);
+    setCurrentTime(0);
+    setPlaying(false);
+    clear({ hideInProgress: true });
+    setKeypoints((prev) => (prev.length > 0 ? [] : prev));
+  }, [videoSrc, clear]);
+
   useEffect(() => {
     if (!allowKeypoints && (tool === 'point-pos' || tool === 'point-neg')) {
       setTool('brush');
@@ -174,33 +184,36 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
         </div>
       </div>
 
-      <div className="relative bg-black rounded border border-port-border overflow-hidden select-none">
-        <video
-          ref={videoRef}
-          src={videoSrc}
-          preload="auto"
-          muted
-          playsInline
-          onLoadedMetadata={(e) => {
-            const v = e.currentTarget;
-            if (v.videoWidth > 0 && v.videoHeight > 0) setDims({ w: v.videoWidth, h: v.videoHeight });
-            if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration);
-          }}
-          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          className="block w-full max-h-[360px] object-contain"
-        />
-        {dims && (
-          <canvas
-            ref={canvasRef}
-            width={dims.w}
-            height={dims.h}
-            {...pointerHandlers}
-            aria-label="Paint mask over the object to erase"
-            className="absolute inset-0 w-full h-full touch-none cursor-crosshair"
+      <div className="flex justify-center bg-black rounded border border-port-border overflow-hidden select-none">
+        {/* Shrink-wrap the video so the canvas box equals the rendered frame (no letterbox offset). */}
+        <div className="relative inline-block max-w-full">
+          <video
+            ref={videoRef}
+            src={videoSrc}
+            preload="auto"
+            muted
+            playsInline
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth > 0 && v.videoHeight > 0) setDims({ w: v.videoWidth, h: v.videoHeight });
+              if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration);
+            }}
+            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            className="block max-w-full max-h-[360px] w-auto h-auto"
           />
-        )}
+          {dims && (
+            <canvas
+              ref={canvasRef}
+              width={dims.w}
+              height={dims.h}
+              {...pointerHandlers}
+              aria-label="Paint mask over the object to erase"
+              className="absolute inset-0 w-full h-full touch-none cursor-crosshair"
+            />
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">

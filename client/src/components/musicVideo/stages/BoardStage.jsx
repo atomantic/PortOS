@@ -241,9 +241,10 @@ export default function BoardStage({ board }) {
             ref={element => { if (element) thumbnailsRef.current.set(scene.sceneId, element); else thumbnailsRef.current.delete(scene.sceneId); }}
             onClick={() => { board.seekToScene?.(scene); onToggleSceneExpand?.(scene.sceneId, true); }}
             aria-label={`Open ${shotName(scene)}`}
-            aria-describedby={[(sceneMediaKind(scene, { layered, scenes }) || sceneActiveEndImageId(scene) || sceneClipIsFinal(scene) || sceneFinalApproved(scene)) && `scene-media-${scene.sceneId}`,
+            aria-describedby={[`scene-summary-${scene.sceneId}`,
+              (sceneMediaKind(scene, { layered, scenes }) || sceneActiveEndImageId(scene) || sceneClipIsFinal(scene) || sceneFinalApproved(scene)) && `scene-media-${scene.sceneId}`,
               scene.shotSheet?.checked && `scene-done-${scene.sceneId}`,
-              Object.values(effectsById.get(scene.sceneId)).some((list) => list.length) && `scene-effects-${scene.sceneId}`].filter(Boolean).join(' ') || undefined}
+              Object.values(effectsById.get(scene.sceneId)).some((list) => list.length) && `scene-effects-${scene.sceneId}`].filter(Boolean).join(' ')}
             className={`min-w-0 rounded border p-2 text-left ${scene.shotSheet?.checked ? 'border-port-success bg-port-success/10' : 'border-port-border bg-port-card'} ${activeSceneId === scene.sceneId ? 'ring-2 ring-port-accent' : ''}`}>
             <span className="relative block">
               <ScenePoster src={blenderPosters.get(scene.sceneId)} scene={scene} scenes={scenes} className="aspect-video w-full rounded" />
@@ -252,13 +253,15 @@ export default function BoardStage({ board }) {
             </span>
             <span className="mt-1 block truncate text-sm">{shotName(scene)}</span>
             {scene.shotSheet?.checked && <span id={`scene-done-${scene.sceneId}`} className="flex items-center gap-1 text-xs font-medium text-port-success"><CheckCircle2 size={12} aria-hidden="true" />Done</span>}
-            {/* Run time first, then where it sits in the song. */}
-            <span className="block text-xs text-port-text-muted">
-              {Number.isFinite(scene.startSec) && Number.isFinite(scene.endSec) && <span className="font-medium text-port-text">{(scene.endSec - scene.startSec).toFixed(2)}s · </span>}
-              {formatTimecode(scene.startSec)}–{formatTimecode(scene.endSec)}
+            <span id={`scene-summary-${scene.sceneId}`}>
+              {/* Run time first, then where it sits in the song. */}
+              <span className="block text-xs text-port-text-muted">
+                {Number.isFinite(scene.startSec) && Number.isFinite(scene.endSec) && <span className="font-medium text-port-text">{(scene.endSec - scene.startSec).toFixed(2)}s · </span>}
+                {formatTimecode(scene.startSec)}–{formatTimecode(scene.endSec)}
+              </span>
+              {codesById.get(scene.sceneId).length > 0 && <span className="block text-xs text-port-warning">{SCENE_ATTENTION_LABELS[codesById.get(scene.sceneId)[0]]}</span>}
+              {PANEL_NOTICES[panelOf(scene)?.state] && <span className="block text-xs text-port-warning">{PANEL_NOTICES[panelOf(scene).state]}</span>}
             </span>
-            {codesById.get(scene.sceneId).length > 0 && <span className="block text-xs text-port-warning">{SCENE_ATTENTION_LABELS[codesById.get(scene.sceneId)[0]]}</span>}
-            {PANEL_NOTICES[panelOf(scene)?.state] && <span className="block text-xs text-port-warning">{PANEL_NOTICES[panelOf(scene).state]}</span>}
           </button>)}
           {scenes.length > 0 && filter === 'all' && !mapFilter && (
             <EndingThumbnail project={project} open={endingOpen} onOpen={endingOpen ? closeEnding : () => openEnding('1')} />

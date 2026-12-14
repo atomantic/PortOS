@@ -1,8 +1,8 @@
 /**
  * What a local one-model-per-process runtime has on disk but is not serving: the
  * `cachedModelIds` hook `lib/aiToolkit` calls on each model refresh (wired in
- * `services/bootstrap.js`). Only MTPLX and Slotstream qualify (one checkpoint per
- * process, PortOS-readable cache in the served id namespace). Readers import lazily.
+ * `services/bootstrap.js`). Readers import lazily and return ids in the runtime's
+ * served namespace.
  */
 
 import { isLocalInstanceEndpoint, localRuntimeKind } from '../lib/localProviderRuntime.js';
@@ -11,6 +11,12 @@ import { isLocalInstanceEndpoint, localRuntimeKind } from '../lib/localProviderR
 const CACHED_MODEL_PROBES = {
   mtplx: mtplxCachedModelIds,
   slotstream: async (provider) => (await import('./slotstreamServerManager.js')).slotstreamCachedModelIds(provider),
+  async splash() {
+    const { readInstalledSplashVersion, readPreparedSplashModels } = await import('./splashManagedRuntime.js');
+    return readInstalledSplashVersion({ strict: true })
+      .then((version) => version ? readPreparedSplashModels(version) : null)
+      .catch(() => null);
+  },
 };
 
 /**
