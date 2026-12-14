@@ -51,6 +51,8 @@ of the requested overflow windows. The runner now explicitly disables
 truncation while encoding the complete input and slices overlapping windows
 from those tokens, preserving full coverage and the pinned special tokens.
 
+
+For pull request review, PortOS retries a timed-out or failed Prompt Guard worker once per attempt with the same screening scope. A completed low-confidence verdict is not retried automatically. When the author is on the app’s repository-scoped PR Reviewer list, Review Hub shows the held commit and lowest benign score. The list does not waive screening or grant GitHub permissions. Use the pull request’s existing **Review** action to request a fresh screen, or inspect the exact revision independently.
 ## Deterministic checks
 
 Every screen runs fixed, content-only checks before Prompt Guard

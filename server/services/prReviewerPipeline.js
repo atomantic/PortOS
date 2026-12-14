@@ -37,6 +37,8 @@ import { persistState, readState } from './issueWatcher/state.js';
 import { writePublicReviewInputSnapshot } from './modelAbuseGuard.js';
 import { ON_DEMAND_ORIGINS } from './taskScheduleConstants.js';
 
+const RETRYABLE_GUARD_FAILURES = new Set(['security-guard-timeout', 'security-guard-process-failed']);
+
 const HEAD_SHA_RE = /^[a-f0-9]{40}$/i;
 const MAX_REASON_CHARS = 2_000;
 
@@ -458,12 +460,19 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   }
 
   await step('security-scan', { detail: `Screening ${target.prs.length} pull request${target.prs.length === 1 ? '' : 's'} through the abuse guard` });
-  const scan = await runPrReviewerSecurityScan({
+  const scanOptions = {
     app,
     target,
     largeInputFallback: securityStage.largeInputFallback,
     ...(allowPatchFeedback && targetPullRequest ? { detectPatchDefects: true } : {}),
-  });
+  };
+  let scan = await runPrReviewerSecurityScan(scanOptions);
+  // Retry an unavailable worker, never a completed verdict. The second pass
+  // has to satisfy the same guard and downstream evidence checks.
+  if (!scan.ok && RETRYABLE_GUARD_FAILURES.has(scan.code)) {
+    await step('security-scan', { detail: 'Abuse Guard did not complete; retrying once' });
+    scan = await runPrReviewerSecurityScan(scanOptions);
+  }
   if (scan.code === 'patch-conflict-markers' && allowPatchFeedback && targetPullRequest) {
     const { publishConflictReview } = await import('./prConflictReview.js');
     const outcome = await publishConflictReview({ app, target, pr: target.prs[0] });
@@ -557,6 +566,20 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   ))) {
     const reason = 'security-guard-low-confidence';
     const note = 'The abuse guard completed without confirming malicious content, but did not clear every content window. No review was posted.';
+    // The repository-scoped author list routes a notice, not clearance.
+    for (const report of reports) {
+      const pr = target.prs.find(candidate => candidate.number === report.number && candidate.headRefOid === report.headRefOid);
+      if (!app.id || !repoFullName || !pr?.eligibilityFacts?.operatorListedAuthor) continue;
+      const referenceId = `pr-review-withheld:${app.id}:${repoFullName}:${report.number}:${report.headRefOid}`;
+      const { addNotificationOnce, NOTIFICATION_TYPES } = await import('./notifications.js');
+      await addNotificationOnce('referenceId', referenceId, {
+        type: NOTIFICATION_TYPES.CODE_REVIEW,
+        title: `Review withheld: ${repoFullName} #${report.number}`,
+        description: `Commit ${report.headRefOid.slice(0, 12)}: lowest benign confidence ${(report.minBenignScore * 100).toFixed(1)}%. No malicious classification was confirmed. Inspect this revision independently or use the PR’s Review action for a fresh screen. No review was posted.`,
+        link: `/apps/${encodeURIComponent(app.id)}/pull-requests`,
+        metadata: { referenceId, appId: app.id, headSha: report.headRefOid, minBenignScore: report.minBenignScore },
+      }).catch(() => emitLog('warn', 'Could not record withheld PR review in Review Hub', { appId: app.id }));
+    }
     await step('security-scan', { status: 'done', detail: note });
     emitLog('info', `PR review withheld for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
     if (metadata.pipeline.sweepContinue) await queueSweepContinuation(app.id);
