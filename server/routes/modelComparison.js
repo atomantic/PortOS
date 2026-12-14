@@ -11,7 +11,9 @@ import { modelComparisonImportSchema, modelComparisonQuerySchema } from '../lib/
 import { captureLiveEnvironments, loadAssessments } from '../services/localModelAssessmentStore.js';
 import { localPerformanceFromAssessments } from '../lib/localModelAssessment.js';
 
-const anchors = [CURRENT_COMPARISON_ANCHOR, COMPARISON_ANCHOR];
+// Keep the full API pair and broad default stable while v5.0.2 covers only Astra.
+const fullAnchors = [CURRENT_COMPARISON_ANCHOR, COMPARISON_ANCHOR];
+const anchors = ['Artificial Analysis Intelligence Index v5.0.2', ...fullAnchors];
 
 export function createModelComparisonRoutes(providerService = { getSelectableProviders }) {
   const router = Router();
@@ -36,7 +38,7 @@ export function createModelComparisonRoutes(providerService = { getSelectablePro
       const [composite] = getModelComparisonComposites(catalog, inventory, localPerformance, [selectedAnchor]);
       return res.json({ ...metadata, inventory, anchors, composite });
     }
-    const [currentComposite, composite] = getModelComparisonComposites(catalog, inventory, localPerformance, anchors)
+    const [currentComposite, composite] = getModelComparisonComposites(catalog, inventory, localPerformance, fullAnchors)
       .map(expandModelComparisonMethods);
     res.json({ ...metadata, observations, inventory, composite, currentComposite });
   }));

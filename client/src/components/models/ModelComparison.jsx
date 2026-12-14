@@ -258,6 +258,9 @@ export default function ModelComparison() {
   const efforts = useMemo(() => [...new Set(scoped.map(row => row.effort))].sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b)), [scoped]);
   const selected = useMemo(() => scoped.filter(row => (settings.models === null || settings.models.includes(row.model)) && (settings.efforts === null || settings.efforts.includes(row.effort))), [scoped, settings.models, settings.efforts]);
   const axis = AXES.find(({ id }) => id === settings.priceId) || AXES[0];
+  const astraAnchor = anchors.find(anchor => anchor === 'Artificial Analysis Intelligence Index v5.0.2');
+  const offerAstraCosts = axis.id === 'costPerTask' && astraAnchor && composite?.anchor !== astraAnchor
+    && selected.some(row => row.model === 'gpt-6.3-astra' && !row.costPerTask);
   const money = axis.kind === 'money';
   const axisNoun = AXIS_NOUN[axis.kind];
   const axisTitle = AXIS_TITLE[axis.kind];
@@ -367,6 +370,9 @@ export default function ModelComparison() {
       })}</div>
       <ModelPicker models={models} selectedModels={settings.models} modelProvider={modelProvider} providerColorMap={providerColorMap}
         onSelect={models => update({ models })} onToggleModel={model => toggle('models', model, models)} />
+      {offerAstraCosts && <button type="button" className={buttonClass} disabled={loading} onClick={() => update({ anchor: astraAnchor })}>
+        Show GPT-6.3 Astra task costs on v5.0.2
+      </button>}
     </section>
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3" aria-label={`${axisTitle} versus intelligence chart`}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">PortOS intelligence index vs. {axis.label.toLowerCase()}</h3><div className="flex flex-wrap gap-2"><button type="button" className={toggleButtonClass(zoom)} aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? 'Reset axes' : 'Fit visible'}</button>{[420, 600, 720].map(height => <button key={height} type="button" className={toggleButtonClass(settings.height === height)} aria-pressed={settings.height === height} onClick={() => update({ height })}>{height}px</button>)}</div></div>

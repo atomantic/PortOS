@@ -26,7 +26,7 @@
     "jira-sprint-manager": "1f2242d64027f2041620325eb395e2b9",
     "jira-status-report": "bc9278070f3d6c119301b3aec0a41617",
     "media-render-research": "3fbacbe64040b901d5ea74d988285f9e",
-    "model-comparison-refresh": "39fe161cc111664e860a2447a9afddb1",
+    "model-comparison-refresh": "4c083b7676cdcdaccade92bf8592a21b",
     "performance-efficiency": "629fddf942e005847197e864f66483c2",
     "plan-feature": "d02a718a0ad5199403f6c23339c84257",
     "plan-task": "e7879372d0fa074e80b3ee29bebff3f9",
@@ -75,7 +75,7 @@
     "jira-sprint-manager": 3,
     "jira-status-report": 4,
     "media-render-research": 3,
-    "model-comparison-refresh": 7,
+    "model-comparison-refresh": 8,
     "performance-efficiency": 2,
     "plan-feature": 8,
     "plan-task": 33,
@@ -547,7 +547,8 @@
       "219ed3aac32a878ee6f78a90e98daec1",
       "f66e070fa08e30edda2c3020289f0c67",
       "d20535b87ecc953056b0d24750b749b4",
-      "8bf1212a8cd7403b19a5e54f42f5d699"
+      "8bf1212a8cd7403b19a5e54f42f5d699",
+      "39fe161cc111664e860a2447a9afddb1"
     ],
     "performance-efficiency": [
       "c8224243c15f6897ee04be25d172f021",

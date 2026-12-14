@@ -10,6 +10,7 @@ import { createModelComparisonRoutes } from './modelComparison.js';
 import { importModelComparison } from '../services/modelComparison.js';
 import { saveAssessment } from '../services/localModelAssessmentStore.js';
 import { buildModelComparisonComposite, COMPARISON_ANCHOR, CURRENT_COMPARISON_ANCHOR } from '../lib/modelComparisonComposite.js';
+import astra63Migration from '../../scripts/migrations/498-codex-astra-63.js';
 import codex62Migration from '../../scripts/migrations/462-codex-gpt-62.js';
 
 vi.mock('../lib/modelComparisonComposite.js', { spy: true });
@@ -22,6 +23,7 @@ let seed;
 let observation;
 let providers;
 
+const astraAnchor = 'Artificial Analysis Intelligence Index v5.0.2';
 const summaryPath = '/comparison?view=summary';
 
 beforeEach(async () => {
@@ -93,7 +95,7 @@ it('serves one summary anchor with a current fallback and preserves the full res
   expect(summary.body).toEqual({
     schemaVersion: 1,
     inventory: full.body.inventory,
-    anchors: [CURRENT_COMPARISON_ANCHOR, COMPARISON_ANCHOR],
+    anchors: [astraAnchor, CURRENT_COMPARISON_ANCHOR, COMPARISON_ANCHOR],
     composite: expect.objectContaining({ anchor: CURRENT_COMPARISON_ANCHOR, methods: expect.any(Array) }),
   });
   expect(unknown.body).toEqual(summary.body);
@@ -216,10 +218,35 @@ it('exposes every supported GPT-6.2 effort after upgrading an existing Codex cat
   expect(providers.codex.defaultModel).toBe('custom');
 });
 
-it('ships both GPT-6.2 models in the Codex preset lists', async () => {
+it('plots all five Astra 6.3 efforts only on the matching task workload after an upgrade', async () => {
+  const model = 'gpt-6.3-astra';
+  await mkdir(join(dir, 'data'));
+  const path = join(dir, 'data/providers.json');
+  const codex = { id: 'codex', name: 'Codex', command: 'codex', models: ['custom'], defaultModel: 'custom' };
+  await writeFile(path, JSON.stringify({ providers: { codex, 'codex-tui': { models: [model] } } }));
+  expect(await astra63Migration.up({ rootDir: dir })).toMatchObject({ updated: 1 });
+  expect(await astra63Migration.up({ rootDir: dir })).toMatchObject({ updated: 0 });
+  const updated = JSON.parse(await readFile(path, 'utf8')).providers;
+  expect(updated.codex).toEqual({ ...codex, models: ['custom', model] });
+  providers = [updated.codex];
+  const result = await request(app).get(summaryPath + '&anchor=' + encodeURIComponent(astraAnchor));
+  expect(result.status).toBe(200);
+  const { composite } = result.body;
+  expect(composite.anchor).toBe(astraAnchor);
+  const rows = composite.rows.filter(row => row.model === model);
+  expect(rows.map(row => [row.effort, row.quality.value.toFixed(1), row.costPerTask.value.toFixed(2)])).toEqual([
+    ['low', '43.2', '0.39'], ['medium', '57.2', '1.01'], ['high', '61.1', '1.95'],
+    ['xhigh', '62.2', '2.74'], ['max', '64.0', '6.13'],
+  ]);
+  expect(rows.every(row => !row.quality.estimated && !row.costPerTask.estimated)).toBe(true);
+  const previous = await request(app).get(summaryPath + '&anchor=' + encodeURIComponent(CURRENT_COMPARISON_ANCHOR));
+  expect(previous.body.composite.rows.filter(row => row.model === model).map(row => row.costPerTask)).toEqual(Array(5).fill(null));
+});
+
+it('ships GPT-6.3 Astra and both GPT-6.2 models in the Codex preset lists', async () => {
   const { providers } = JSON.parse(await readFile(join(PATHS.root, 'data.reference/providers.json'), 'utf8'));
   for (const id of ['codex', 'codex-tui']) {
-    expect(providers[id].models).toEqual(expect.arrayContaining(['gpt-6.2-astra', 'gpt-6.2-sol']));
+    expect(providers[id].models).toEqual(expect.arrayContaining(['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol']));
   }
 });
 

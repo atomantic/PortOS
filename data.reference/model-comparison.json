@@ -63591,19 +63591,19 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 43.2,
+        "value": 43.2449427404596,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-low",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Low variant, read from the public model page data and rounded to one decimal (the page displays 43). Independent publisher measurement, not a PortOS run."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 score for low effort from the model page variant data (intelligenceIndex)."
         }
       },
       "costPerTask": {
-        "value": 0.39,
+        "value": 0.3853994194389304,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-low",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Low variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task for low effort from the model page variant data (intelligenceIndexCostPerTask.cost.total), including input, cache and output charges at OpenAI API rates."
         }
       },
       "inputPerMillion": {
@@ -63658,19 +63658,19 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 57.2,
+        "value": 57.2415063948594,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-medium",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Medium variant, read from the public model page data and rounded to one decimal (the page displays 57). Independent publisher measurement, not a PortOS run."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 score for medium effort from the model page variant data (intelligenceIndex)."
         }
       },
       "costPerTask": {
-        "value": 1.01,
+        "value": 1.0135746106825076,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-medium",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Medium variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task for medium effort from the model page variant data (intelligenceIndexCostPerTask.cost.total), including input, cache and output charges at OpenAI API rates."
         }
       },
       "inputPerMillion": {
@@ -63725,19 +63725,19 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 61.1,
+        "value": 61.0519718589323,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-high",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the High variant, read from the public model page data and rounded to one decimal (the page displays 61). Independent publisher measurement, not a PortOS run."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 score for high effort from the model page variant data (intelligenceIndex)."
         }
       },
       "costPerTask": {
-        "value": 1.95,
+        "value": 1.9509681150025477,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-high",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the High variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task for high effort from the model page variant data (intelligenceIndexCostPerTask.cost.total), including input, cache and output charges at OpenAI API rates."
         }
       },
       "inputPerMillion": {
@@ -63792,19 +63792,19 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 62.2,
+        "value": 62.1655488842943,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-xhigh",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Xhigh variant, read from the public model page data and rounded to one decimal (the page displays 62). Independent publisher measurement, not a PortOS run."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 score for xhigh effort from the model page variant data (intelligenceIndex)."
         }
       },
       "costPerTask": {
-        "value": 2.74,
+        "value": 2.737131988448035,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-xhigh",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Xhigh variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task for xhigh effort from the model page variant data (intelligenceIndexCostPerTask.cost.total), including input, cache and output charges at OpenAI API rates."
         }
       },
       "inputPerMillion": {
@@ -63859,19 +63859,19 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 64,
+        "value": 64.0301395661311,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Max variant, read from the public model page data and rounded to one decimal (the page displays 64). Independent publisher measurement, not a PortOS run."
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 score for max effort from the model page variant data (intelligenceIndex)."
         }
       },
       "costPerTask": {
-        "value": 6.13,
+        "value": 6.130935592778814,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-13T06:43:57.911Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Max variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+          "retrievedAt": "2026-12-14T05:04:53.315Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task for max effort from the model page variant data (intelligenceIndexCostPerTask.cost.total), including input, cache and output charges at OpenAI API rates."
         }
       },
       "inputPerMillion": {
