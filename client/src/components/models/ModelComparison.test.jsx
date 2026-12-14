@@ -389,3 +389,16 @@ it('avoids a duplicate h1, collapses model toggles until searched, and styles ac
   expect(inactiveHeight).toHaveAttribute('aria-pressed', 'false');
   expect(inactiveHeight.className).not.toContain('border-port-accent');
 });
+
+it('offers the matching workload for missing Astra costs and plots the returned measurement', async () => {
+  const anchor = 'Artificial Analysis Intelligence Index v5.0.2';
+  const anchors = [anchor, 'Reference v1'];
+  const astra = row('gpt-6.3-astra', 'max', 64, 6.13);
+  api.getModelComparison.mockResolvedValueOnce({ anchors, composite: { anchor: anchors[1], rows: [{ ...astra, costPerTask: null }] } })
+    .mockResolvedValueOnce({ anchors, composite: { anchor, rows: [astra] } });
+  render(<ModelComparison />);
+  fireEvent.click(await screen.findByRole('button', { name: /Show GPT-6.3 Astra task costs/ }));
+  expect(await screen.findByTestId('scatter-example:gpt-6.3-astra')).toHaveAttribute('data-values', '[[6.13,64]]');
+  expect(api.getModelComparison).toHaveBeenLastCalledWith(anchor, { silent: true });
+  expect(screen.queryByText(/Show GPT-6.3 Astra task costs/)).toBeNull();
+});
