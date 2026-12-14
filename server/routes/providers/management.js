@@ -1,8 +1,7 @@
 import { Router } from '../../lib/http/index.js';
 import { providerModeGroups } from '../../lib/aiToolkit/internal/providerModes.js';
 import { tuiModeAddition } from '../../lib/provider/providerModePairing.js';
-import { findConnectionByRef, providerGraphEnabled } from '../../services/provider/providerGraph.js';
-import { readGraph } from '../../services/provider/providerGraphStore.js';
+import { providerGraphEnabled } from '../../services/provider/providerGraph.js';
 import { refreshServiceCatalog } from '../../services/provider/providerServices.js';
 import { requestHasHostControl } from '../../services/authGate.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
@@ -18,12 +17,9 @@ import { harnessCatalogRuntime, refreshHarnessModels } from '../../services/harn
 import { getProviderPrerequisiteMap } from '../../services/provider/providerPrerequisites.js';
 import { isCodexSubscriptionProvider } from '../../lib/codexAccount.js';
 import { peekCodexAccountReadiness, peekCodexModelCatalog } from '../../services/codexAppServer.js';
-import { isLocalInstanceEndpoint, LOCAL_RUNTIMES } from '../../lib/localProviderRuntime.js';
-import { expandPageToken } from '../../lib/navManifest.js';
 import { isMaskedEnvVar } from '../../lib/credentialEnvVars.js';
 import { isDerivedPreset } from '../../lib/provider/providerGraphRecords.js';
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
-import { serviceDefinitionById } from '../../lib/serviceDefinitions.js';
 import { presentProvider } from './presenter.js';
 import { isUntrustedContentProvider } from '../../lib/untrustedContentSelection.js';
 import { untrustedContentWindowsFor } from '../../lib/untrustedContentWindow.js';
@@ -44,52 +40,6 @@ import { untrustedContentWindowsFor } from '../../lib/untrustedContentWindow.js'
  * `data/providers.json`, or a config write could choose the exec target.
  */
 const RUNNER_ALLOWED_COMMANDS = [...ALLOWED_COMMANDS].sort();
-
-/**
- * Bring a managed MTPLX up before its catalog is probed (#17439).
- *
- * A derived preset's catalog is its service's catalog, and a service pointed at
- * a stopped local MTPLX answers `ECONNREFUSED` — the same failure the card
- * then renders as a bare connection error. A routed inference request goes
- * through `ensureMtplxRunning` first, and the refresh path does the same.
- * Only the install's OWN daemon is woken: a managed MTPLX row pointed at a
- * remote port, or a service with another definition, is left exactly as it is.
- * A stop with no saved launch line is a typed refusal, not a connection
- * failure — the card renders the refusal with a link to Models → Runtimes.
- *
- * The managed daemon is lazy-imported so no suite that never refreshes a
- * managed MTPLX pays for the process-manager graph (server/AGENTS.md
- * "Import scoping").
- */
-async function wakeManagedMtpxForRefresh(serviceSlug) {
-  const graph = await readGraph();
-  const connection = findConnectionByRef(graph, serviceSlug);
-  if (!connection) return;
-  const definition = connection.definitionId ? serviceDefinitionById(connection.definitionId) : null;
-  if (definition?.localRuntime !== 'mtplx') return;
-  const endpoint = connection.transports?.openai?.baseUrl;
-  if (!endpoint || !isLocalInstanceEndpoint(endpoint)) return;
-  const { getMtplxSavedLaunch, ensureMtplxRunning } = await import('../../services/mtplxServerManager.js');
-  const saved = await getMtplxSavedLaunch();
-  if (!saved || Object.keys(saved.raw ?? {}).length === 0) {
-    console.log('🚄 MTPLX catalog refresh refused — the server is stopped and has no saved launch line');
-    throw new ServerError(
-      expandPageToken('MTPLX is stopped and has no saved launch line — open the MTPLX card in {page} to start it and save its launch line, then refresh again.', LOCAL_RUNTIMES.mtplx),
-      {
-        status: 409,
-        code: 'MTPLX_STOPPED',
-        context: { refreshNotice: { runtime: 'mtplx', manageUrl: LOCAL_RUNTIMES.mtplx.manageUrl } },
-      },
-    );
-  }
-  const { ready, reason } = await ensureMtplxRunning();
-  if (!ready) {
-    throw new ServerError(
-      `MTPLX is stopped and PortOS could not start it: ${reason || 'unknown error'}`,
-      { status: 502, code: 'MTPLX_START_FAILED' },
-    );
-  }
-}
 
 /**
  * Carry a gateway-backed wrapper's RESOLVED model-access policy from the read
@@ -271,10 +221,8 @@ export function createProviderManagementRoutes(providerService, readProviders) {
       // A DERIVED preset's models are its service's catalog (#7565). Writing a
       // probe onto the record alone leaves that catalog stale, so the next
       // derivation discards what was found — refresh the service instead, which
-      // re-derives every preset on it. A stopped managed MTPLX is woken first,
-      // exactly as a routed request would wake it.
-      await wakeManagedMtpxForRefresh(stored.serviceId);
-      const { service } = await refreshServiceCatalog(stored.serviceId, { resetPresetId: stored.id });
+      // re-derives every preset on it.
+      const { service } = await refreshServiceCatalog(stored.serviceId, { resetPresetId: stored.id, wakeLocalDaemon: true });
       if (service.catalog?.state === 'failed') {
         throw new ServerError(service.catalog.error || 'The service could not list its models; its catalog was preserved.', { status: 502 });
       }
