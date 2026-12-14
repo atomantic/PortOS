@@ -1,13 +1,14 @@
 /**
  * Request-body schemas for the CoS runner's HTTP API (#10024).
  *
- * The runner is a separate PM2 process with its own Express app, so it cannot
+ * The runner is a separate PM2 process with its own HTTP app, so it cannot
  * use `validateRequest` (which throws through the main server's error
  * middleware). Its handlers call `schema.safeParse(req.body)` and answer a
  * failure with the same `{ error }` 400 shape the hand-written field checks
  * already used, via `bodyErrorMessage`.
  *
- * The schemas pin TYPES only. Presence checks stay in the handlers because
+ * The schemas check types and constrain IDs used as directory names.
+ * Presence checks for nullish fields stay in the handlers because
  * their messages name the missing field (a single opaque "invalid body" once
  * sent a grok-tui agent to the zombie reaper with no clue why), and
  * `JSON.stringify` on the server side drops `undefined`, so every field is
@@ -16,8 +17,10 @@
 
 import { z } from '../lib/schema/index.js';
 import { securityScanGrantSchema } from '../lib/securityScanEvidence.js';
+import { runnerAgentIdSchema } from './agentIdValidation.js';
 
 const optionalString = z.string().nullish();
+const optionalAgentId = runnerAgentIdSchema.nullish();
 // Free-form maps composed server-side (provider env, auth descriptor); the
 // downstream env builder owns their contents, the schema only rejects a
 // wrong-typed top level (array, string).
@@ -25,7 +28,7 @@ const looseRecord = z.record(z.string(), z.unknown()).nullish();
 
 export const spawnTuiBodySchema = z.object({
   securityScanGrant: securityScanGrantSchema.nullish(),
-  agentId: optionalString,
+  agentId: optionalAgentId,
   maintenanceParentId: z.string().uuid().nullish(),
   taskId: optionalString,
   sessionId: optionalString,
@@ -42,7 +45,7 @@ export const spawnTuiBodySchema = z.object({
 
 export const spawnBodySchema = z.object({
   securityScanGrant: securityScanGrantSchema.nullish(),
-  agentId: optionalString,
+  agentId: optionalAgentId,
   maintenanceParentId: z.string().uuid().nullish(),
   taskId: optionalString,
   prompt: optionalString,
