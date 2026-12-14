@@ -1209,3 +1209,15 @@ describe('strudelFrame controller', () => {
     expect(writeMusicCode.mock.calls[1][0].current).toBeUndefined();
   });
 });
+
+it('expands the Synth workspace without unmounting or clearing the editor', () => {
+  render(<CodePanel layout="studio" initialLanguage="synth" loadDemo />);
+  const editor = screen.getByLabelText(/PortOS Synth code/i);
+  const code = editor.value;
+  fireEvent.click(screen.getByText('Collapse code editor'));
+  expect(editor).not.toBeVisible();
+  fireEvent.click(screen.getByText('Show code editor'));
+  expect(screen.getByLabelText(/PortOS Synth code/i)).toBe(editor);
+  expect(editor).toHaveValue(code);
+  cleanup();
+});

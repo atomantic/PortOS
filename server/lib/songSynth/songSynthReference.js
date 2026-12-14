@@ -30,12 +30,13 @@ export default song(
   { kick, hats, bass, keys, 0.5: { lead } },
 );`;
 
-const names = (controls) => Object.keys(controls).join(', ');
+const names = (controls) => Object.entries(controls).map(([key, spec]) =>
+  key + '(' + (spec.values?.join('|') ?? (spec.min + '..' + spec.max)) + ')').join(', ');
 
 export const SONG_SYNTH_REFERENCE = `A song is one JavaScript module. Each constant is a part; song() names the parts as tracks and is the default export.
 
 SONG
-- export default song({ title, bpm, bars }, { trackName: part, ... }). bpm 30-300, bars a positive integer, four beats a bar (beats: 3 for a waltz). The song is one loop of that many bars. Optional section arrangement: append a final line after the module like // @synth-studio {"sections":[{"name":"Build","from":0,"to":8,"bpm":100,"endBpm":120,"beats":4}]}. Each section plays source bars [from,to), in listed order, changing BPM once per bar. Use source bars inside the song length. Optional: master: { gain, ceiling (dBFS, the limiter's top), compressor: { threshold (dB), ratio, attack, release (seconds), knee, makeup } }, room: { size, damp } (0-1) for the shared reverb, seed (a whole number: every random choice follows it), each: (part) => part.room(0.2) to pass every track through one treatment.
+- export default song({ title, bpm, bars }, { trackName: part, ... }). bpm 30-300, bars a positive integer, four beats a bar (beats: 3 for a waltz). The song is one loop of that many bars. Optional section arrangement: append a final line after the module like // @synth-studio {"sections":[{"name":"Build","from":0,"to":8,"bpm":100,"endBpm":120,"beats":4}]}. Each section plays source bars [from,to), in listed order, changing BPM once per bar. Optional transpose shifts pitches by -36..36 semitones and dynamics scales velocity by 0..2. Use source bars inside the song length. Optional: master: { gain, ceiling (dBFS, the limiter's top), compressor: { threshold (dB), ratio, attack, release (seconds), knee, makeup } }, room: { size, damp } (0-1) for the shared reverb, seed (a whole number: every random choice follows it), each: (part) => part.room(0.2) to pass every track through one treatment.
 - A numeric key groups tracks that join once the listener raises the intensity to it: { kick, bass, 0.5: { lead } }. Tracks written directly always play. .intensity(0.5) on a part does the same for one track.
 
 PARTS
@@ -53,7 +54,7 @@ SOUNDS
 - .sound("wavetable").morph(0.5).morphdepth(0.4).morphrate(0.25) sweeps from sine to bright harmonics during held notes (rate in Hz). .sound("string").damping(0.2) plucks a modeled string. Higher damping shortens the ring.
 - Synths (for note and chord parts, .sound("...")): ${SONG_SYNTH_WAVES.join(', ')}.
 - Drums (in sound("...")): ${SONG_SYNTH_DRUMS.join(', ')} (bd, sd, cp, hh, oh also work).
-- Instruments (shaped presets of the above, for either): ${Object.keys(SONG_SYNTH_PRESETS).join(', ')}. There are no samples: use only these names.
+- Instruments (shaped presets of the above, for either): ${Object.keys(SONG_SYNTH_PRESETS).join(', ')}. Only those names work as sound methods. Local samples use studio settings.
 
 TIME METHODS
 - .atSeconds([0, 1.25, 3]) triggers the first step at those exact seconds (up to 1024, inside the song). .evolve(0.7) adds slow seeded filter and level movement that continues across repeats.
@@ -67,8 +68,17 @@ WHOLE-PART EFFECTS (a number, or a signal that keeps moving while notes hold)
 - ${names(SONG_SYNTH_BUS_CONTROLS)}, and .duck(amount, release, "kick").
 - buslpf/bushpf filter the whole part: sweep them for builds. chorus, phaser, delay and room are amounts from 0 to 1. delaysync is the echo time in bars (3 / 16 is a dotted eighth). duck dips the part on every hit of the named track (the kick by default): the pumping sidechain sound.
 - transient (-1 to 1) sharpens or softens each hit's attack. cut(1) puts the part in a cut group: a new note in the group silences the ones still ringing (closed hat over open hat). .vib(rate, depth), .phaser(rate, depth), .delay(amount, seconds, feedback) set several values at once. .shape(), .distort() and .triode() are saturate. .roomsize(seconds) and .roomlp(Hz) shape the shared reverb.
-- volume is a whole-part gain multiplier after effects. For revisions preserve any final // @synth-studio JSON line verbatim. It stores the visual editor's layer and note overrides.
+- volume is a whole-part gain multiplier after effects. Keep existing visual edits on revision. Change only requested fields, retaining one final // @synth-studio JSON line. Layer overrides win over method calls.
 - Grit for the whole part: saturate (0 to 1) drives it into a soft clipper, crush (0 to 1) lowers the bit depth, coarse (1 to 64) lowers the sample rate, and wow (0 to 1) makes the pitch drift and flutter like worn tape. The "crackle" sound is record surface noise: hold one long note of it under a slow beat.
+
+STUDIO EDITS
+- A single final line can combine sections, lanes, groups, master, room, hall and patches. Example:
+// @synth-studio {"lanes":["Echo"],"groups":[{"width":1.2}],"patches":[{"track":"Echo","layer":0,"sound":"triangle","add":[{"t":0,"d":1,"n":60,"velocity":0.8}],"group":0,"voice":{"osc2":"square","blend":0.2,"interval":7},"effects":{"eqfreq":500,"eqgain":-2,"hall":0.2},"automation":{"volume":{"points":[[0,0.2],[1,1]],"shape":"linear"}}}]}
+- lanes appends a layer for each name (creates lane if new). Patch once per track name and zero-based layer. voice accepts per-note methods as scalar keys, effects accepts whole-part methods as scalar keys. duckBy names a sidechain lane. intensity sets the lane entry threshold 0..1. group routes an entire track to a zero-based group with numeric bus settings. room and hall use size and damp 0..1. master matches song options.
+- add appends notes in seconds with MIDI pitch n. notes maps original zero-based note index to {at,pitch,t,n,d,velocity,remove,voice,expression}. at and pitch must match original seconds and MIDI pitch (omit pitch for drums). All changes optional. expression lanes are bend (±24 semitones), pressure (0..2), brightness (±6 octaves), times are fractions of note duration.
+- automation accepts numeric voice or bus keys except cut and delaysync. Each lane has points [[time,value,optionalBezierHandle0to1],...] in increasing order, shape linear/step/bezier/exp (positive), optional from/to in performed bars, repeat in bars. Times relative to from. Bus lanes move continuously. Synth lanes follow held notes. Unison count and drum parameters are sampled on attack.
+- groove {grid:4,quantize:0.5,swing:0.2,human:0.01,accent:0.1,crescendo:0.2} uses subdivisions per beat, timing jitter in seconds and a signed level ramp. routes is up to 16 {source,target,amount} with source envelope/velocity/lfo/key/pressure, target pitch/filter/amp/morph/blend/pan/fm, amount -1..1. modattack/decay/sustain/release control an independent envelope. velcut shifts cutoff in octaves with velocity. legato articulation glides only across connected notes. osc2 uses blend, semitone interval, sync and ring. cutoff2 enables the second filter. parallel crossfades routing. ratio above one enables compression, eqgain in dB enables bell EQ.
+- table is one custom oscillator cycle (2..256 values -1..1). sample uses an existing id, origin import/recording, root MIDI pitch, start/end slice fractions, reverse boolean, stretch 0.1..8 and grain seconds 0..1. Never embed audio, paths or URLs.
 
 SIGNALS
 - sine, saw, tri, square, rand move from 0 to 1 once per bar. .range(low, high), .exp(low, high) (for Hz), .slow(bars), .fast(times), .phase(0-1), .seed(n) (another random stream). Example: .buslpf(saw.exp(300, 8000).slow(8)) opens a filter over eight bars.

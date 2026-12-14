@@ -144,7 +144,7 @@ Compose real music: a memorable melody, a bassline that moves, harmony, and perc
 /** The PortOS Synth writing contract: the whole language reference, since no model has seen this language. */
 function buildSynthPrompt(input) {
   const error = trimTo(input.compileError, 2000);
-  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. There is no audio model, no DAW and no samples.${briefSections(input)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
+  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. Use the supplied score and any measured mix report. Never claim to have listened. Only reuse local sample IDs already in the score.${briefSections(input)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
 
 Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only what this reference lists; it is the complete language, and anything else fails to compile.
 

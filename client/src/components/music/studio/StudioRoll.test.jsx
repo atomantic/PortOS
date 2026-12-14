@@ -27,3 +27,36 @@ it('writes one layer back to source and reloads its note, sound and automation',
   expect(layer.notes[1]).toMatchObject({ n: 67, s: 'wavetable', p: { velocity: 0.35, attack: 0.1 } });
   expect(layer.bus.volume.curve[0]).toBe(0.4);
 });
+
+it('creates a playable lane without code and reopens the new instrument with a modulation route and a group', () => {
+  const source = 'export default song({bpm:120,bars:2},{lead:note("e4")});';
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code).engineScore;
+  const onChange = vi.fn();
+  const view = render(<StudioRoll source={source} score={load(source)} onChange={onChange} />);
+  const set = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  set('New lane name', 'Strings');
+  fireEvent.click(screen.getByText('Add lane'));
+  const [next] = onChange.mock.calls[0];
+  view.rerender(<StudioRoll source={next} score={load(next)} onChange={onChange} />);
+  fireEvent.click(screen.getByText('Add note'));
+  set('Pitch', '71');
+  set('osc2', 'triangle');
+  set('blend', '0.4');
+  fireEvent.click(screen.getByText('Add route'));
+  fireEvent.click(screen.getByText('Add group'));
+  set('Mix group', '0');
+  set('Group 1 ratio', '4');
+  set('Expression', 'pressure');
+  set('pressure point', '0.5');
+  set('Timed destination', 'buslpf');
+  set('buslpf point', '330');
+  fireEvent.click(screen.getByText('Apply to song'));
+  const result = load(onChange.mock.calls[1][0]);
+  expect(result.groups).toEqual([{ ratio: 4 }]);
+  expect(result.tracks[1]).toMatchObject({ name: 'Strings', group: 0 });
+  const layer = result.tracks[1].layers[0];
+  expect(layer.routes[0]).toMatchObject({ target: 'filter' });
+  expect(layer.notes[1]).toMatchObject({ n: 71, p: { blend: 0.4, osc2: 'triangle' } });
+  expect(layer.notes[1].expression.pressure.points[0][1]).toBe(0.5);
+  expect(layer.bus.buslpf.points[0][1]).toBe(330);
+});

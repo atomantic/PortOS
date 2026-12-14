@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
+import { SONG_SYNTH_LIMITS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { arrangeScore } from '../../../../../server/lib/songSynth/songSynthArrangement.js';
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 
 const fields = [
   ['from', 'First bar', 1], ['to', 'Last bar', 1],
   ['bpm', 'BPM', 30, 300], ['endBpm', 'End BPM', 30, 300], ['beats', 'Beats', 1, 16],
+  ['transpose', 'Transpose', -36, 36], ['dynamics', 'Dynamics', 0, 2],
 ];
 
 export default function SectionEditor({ source, original, score, loop, onChange, disabled }) {
@@ -51,8 +53,8 @@ export default function SectionEditor({ source, original, score, loop, onChange,
             <div className="grid grid-cols-2 gap-1 @lg:grid-cols-5">
               {fields.map(([key, label, min, max]) => (
                 <label key={key} className="min-w-0">{label}
-                  <input className={FIELD_CLASS} type="number" min={min} max={key === 'from' || key === 'to' ? original.bars : max}
-                    value={key === 'from' ? section.from + 1 : section[key] ?? original[key === 'endBpm' ? 'bpm' : key]}
+                  <input className={FIELD_CLASS} type="number" step={key === 'dynamics' ? 0.05 : 1} min={min} max={key === 'from' || key === 'to' ? original.bars : max}
+                    value={key === 'from' ? section.from + 1 : section[key] ?? (key === 'dynamics' ? 1 : key === 'transpose' ? 0 : original[key === 'endBpm' ? 'bpm' : key])}
                     onChange={(e) => set(index, { [key]: Number(e.target.value) - (key === 'from' ? 1 : 0) })} />
                 </label>
               ))}
@@ -68,4 +70,26 @@ export default function SectionEditor({ source, original, score, loop, onChange,
       </fieldset>
     </details>
   );
+}
+
+export function BlankScore({ disabled, onLoad }) {
+  const [config, setConfig] = useState({ title: '', bpm: 120, bars: 16, beats: 4, seed: 1 });
+  const [lane, setLane] = useState('Keys');
+  const create = (event) => {
+    event.preventDefault();
+    const code = 'export default song(' + JSON.stringify(config) + ', { [' + JSON.stringify(lane.trim()) + ']: note("~") });';
+    onLoad({ language: 'synth', title: config.title, code });
+  };
+  return <details className="rounded border border-port-border p-2 text-xs">
+    <summary className="cursor-pointer">Start a blank score</summary>
+    <form onSubmit={create}>
+      <fieldset disabled={disabled} className="mt-2 grid min-w-0 grid-cols-2 gap-2 @lg:grid-cols-3">
+        <label>Title<input value={config.title} maxLength={160} className={FIELD_CLASS} onChange={(e) => setConfig({ ...config, title: e.target.value })} /></label>
+        <label>First lane<input value={lane} maxLength={60} className={FIELD_CLASS} onChange={(e) => setLane(e.target.value)} /></label>
+        {[['bpm', 'Tempo', 30, 300], ['bars', 'Bars', 1, SONG_SYNTH_LIMITS.bars], ['beats', 'Beats per bar', 1, 16], ['seed', 'Seed', 0, 2147483647]].map(([key, label, min, max]) =>
+          <label key={key}>{label}<input type="number" required min={min} max={max} value={config[key]} className={FIELD_CLASS} onChange={(e) => setConfig({ ...config, [key]: Number(e.target.value) })} /></label>)}
+        <button className={PRIMARY_BTN} disabled={!lane.trim()} type="submit">Create blank score</button>
+      </fieldset>
+    </form>
+  </details>;
 }

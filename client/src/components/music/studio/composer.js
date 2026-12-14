@@ -7,8 +7,10 @@ import { trimSectionTrailingComments } from './trackWindows';
 export function checkRevision(original, candidate, { locked, target, range }) {
   if (!locked.length && !target && !range) return '';
   if (!candidate || !original) return 'Compile the original before constraining a revision.';
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'loop', 'barTimes', 'meters']) {
+  // PCM is local and derived from the content ID, which is compared below.
+  const comparable = (value) => JSON.stringify(value, (key, item) => key === 'pcm' ? undefined : item);
+  const same = (a, b) => comparable(a) === comparable(b);
+  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'hall', 'groups', 'loop', 'barTimes', 'meters']) {
     if (!same(original[key], candidate[key])) return `Revision changed protected setting: ${key}.`;
   }
   const names = (score) => score.tracks.map((track) => track.name);
@@ -19,9 +21,9 @@ export function checkRevision(original, candidate, { locked, target, range }) {
       if (!same(track, next)) return `Revision changed locked lane: ${track.name}.`;
     } else if (range) {
       const outside = (item) => ({
-        intensity: item.intensity,
-        layers: item.layers.map(({ notes, bus }) => ({
-          bus, notes: notes.filter(({ t, d }) => t < barTime(original, range[0]) || t + d > barTime(original, range[1]) + 1e-6),
+        intensity: item.intensity, group: item.group,
+        layers: item.layers.map(({ notes, ...settings }) => ({
+          ...settings, notes: notes.filter(({ t, d }) => t < barTime(original, range[0]) || t + d > barTime(original, range[1]) + 1e-6),
         })),
       });
       if (!same(outside(track), outside(next))) return `Revision changed ${track.name} outside the selected bars or altered a shared effect.`;

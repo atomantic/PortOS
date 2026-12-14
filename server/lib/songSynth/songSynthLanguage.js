@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.6.0';
+export const SONG_SYNTH_VERSION = '1.7.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   // Bound the expanded grid, including silent bars, just like note expansion.
@@ -271,7 +271,7 @@ const baseSignal = (shape) => makeSignal({ shape, period: 1, low: 0, high: 1, ex
 // Controls: every sound setting a part method can set.
 
 const VOWELS = ['a', 'e', 'i', 'o', 'u'];
-const FILTER_TYPES = ['svf', 'ladder'];
+const FILTER_TYPES = ['svf', 'ladder', 'band', 'high', 'notch'];
 
 export const SONG_SYNTH_WAVES = Object.freeze(['sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'noise', 'crackle', 'wavetable', 'string']);
 export const SONG_SYNTH_DRUMS = Object.freeze(['kick', 'snare', 'clap', 'hat', 'openhat', 'rim', 'tom', 'crash', 'ride', 'cowbell', 'shaker']);
@@ -325,6 +325,15 @@ const enumControl = (values) => ({ values });
 
 /** Per-note settings, read when each note starts. */
 export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
+  osc2: enumControl(['sine', 'triangle', 'sawtooth', 'square']),
+  blend: numberControl(0, 1), interval: numberControl(-36, 36), sync: numberControl(0, 1),
+  ring: numberControl(0, 1), drift: numberControl(0, 1), fmfeedback: numberControl(0, 1),
+  velcut: numberControl(-6, 6), velattack: numberControl(0, 1), velmorph: numberControl(-1, 1),
+  articulation: enumControl(['poly', 'legato', 'mono']),
+  filter2: enumControl(['low', 'high', 'band', 'notch']), cutoff2: numberControl(20, 20000),
+  resonance2: numberControl(0, 20), parallel: numberControl(0, 1), resonate: numberControl(0, 1),
+  modattack: numberControl(0, 10), moddecay: numberControl(0.001, 20),
+  modsustain: numberControl(0, 1), modrelease: numberControl(0.001, 20),
   morph: numberControl(0, 1), morphdepth: numberControl(0, 1), morphrate: numberControl(0, 30),
   damping: numberControl(0, 1),
   modrate: numberControl(0, 30), lfofilter: numberControl(-6, 6), lfopitch: numberControl(-12, 12),
@@ -363,6 +372,10 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
 
 /** Per-part settings that run for the whole song: a number or a signal. */
 export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
+  eqfreq: numberControl(20, 20000), eqq: numberControl(0.2, 12), eqgain: numberControl(-18, 18),
+  threshold: numberControl(-60, 0), ratio: numberControl(1, 20), compattack: numberControl(0.001, 1),
+  comprelease: numberControl(0.005, 2), makeup: numberControl(-12, 24),
+  width: numberControl(0, 2), midgain: numberControl(-24, 12), hall: numberControl(0, 1),
   buslpf: numberControl(20, 20000),
   bushpf: numberControl(10, 16000),
   volume: numberControl(0, 2),

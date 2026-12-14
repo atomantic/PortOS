@@ -24,6 +24,25 @@ In **Composer**, pick a foundation, motif, arrangement or mix pass. Each click o
 - **Sections** uses one-based, inclusive source bars. Name, duplicate and reorder sections, or append a loop. Tempo moves from the first BPM to the ending BPM in per-bar steps. Changing beats stretches each source bar. Section boundaries cut off held notes, while effects can ring across them. The ruler follows the resulting performance. Edit the original notes once to change all their repeats.
 - The final `// @synth-studio` line carries visual edits and arrangements. The first `// PortOS mix` line on a non-default take carries the saved faders and intensity. Keep both lines when copying a song. If a source change invalidates a note override, undo it and reset the layer before changing the pattern.
 
+## Work with the visual studio
+
+Choose **Collapse code editor** to give the lanes the whole width. Click a lane name to open its piano roll. **Show code editor** brings the same source back. **Start a blank score** sets the title, tempo, meter, bars, seed and first lane. Add a note, stack another for a chord, or capture a performance from a connected Web MIDI input during playback. Capture uses the source arrangement and records pitch, velocity, start time and duration. Apply the draft before switching layers or requesting a revision. The source limit includes studio edits.
+
+- **Note expression** uses fractions of the note duration. Bend moves in semitones, pressure scales amplitude and brightness moves the filter in octaves. Use note overrides to vary a single attack or timbre. For connected lines, choose legato articulation and raise glide.
+- **Instrument** loads a preset or saves one locally. Blend in the second oscillator, tune its interval, try sync or ring modulation, draw a cycle, or route the independent modulation envelope to the filter. Use a sine carrier for FM. Turn up velocity sensitivity to vary attack, filter and wavetable brightness.
+- **Sampler** accepts local audio up to 32 MiB and two minutes. Microphone capture requires browser support and permission. Root is the MIDI pitch at original speed. Slice with start and end, reverse the slice, or vary grain size and stretch. The browser decodes to 48 kHz mono. The score records the content digest and source kind. Keep an exported original to relink in another browser or after clearing site storage. The server sketch renderer cannot resolve browser samples. Saved audio includes the audible result.
+- **Timed automation** takes offsets from the range start in performed bars, starting at zero. Choose a section or enter a range, set Repeat for a recurring pattern, click to place points, zoom and adjust values. Exponential segments require positive values. The Bézier handle controls the outgoing segment. Arm the write fader to capture movement during playback. Timed curves override the simpler whole-song curves inside their range. Drum parameters and unison count take effect on note attacks.
+- **Groove** adjusts timing, accent and a phrase crescendo. In **Sections**, transpose a repeated passage and change its dynamics without changing the theme.
+- **Mix groups** routes the entire lane through a shared bus. Layer sends go to room and hall before group processing. Group sends use the processed signal. Turn ratio above one for compression. Set bell frequency, Q and gain for EQ. Width scales the side channel and midgain adjusts the center.
+
+## Compare and refine
+
+Under **Listen & compare**, measure the current mix as A. Load a saved take, another mix or a local reference as B. Listen A and Listen B switch between synchronized, loudness-matched signals starting at the playhead. The shorter clip sets the common end. Snapshots stay fixed as you edit. **Edit take** loads a prior Synth source without changing saved audio.
+
+Measurements use gated K-weighted loudness, a 4× interpolated peak estimate, stereo correlation and approximate band levels. The loudness contour divides the recording into eight intervals. **Check masking** compares average band levels of unity-gain stems. Overlap is a listening cue and can occur even when instruments play at different times.
+
+**Add measurements to AI guidance** copies the displayed findings. Enter a musical brief, inspect **Revision input** and click **Revise code**. The model receives text and score settings, including any sample IDs. Audio stays out of the prompt. Listen to the proposal and measure again after keeping it. Measurements alone cannot judge the performance.
+
 ## Score another workspace
 
 Choose **Compose** on a Music Video shot list or a saved Code Animation production with timed events. Open the offered sketch in the studio. Hits follow song-relative shot starts or frame-rounded animation events. Synth can follow the full film length. The originating project stays unchanged. Use the saved audio as a separate soundtrack or layer.

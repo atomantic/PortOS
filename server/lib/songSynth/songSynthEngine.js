@@ -3,13 +3,13 @@
  *
  * No imports and no platform APIs: the same code runs in an AudioWorklet for
  * live playback, in a worker for offline renders and lane pictures, and in
- * Node for tests. Every sound is synthesized (oscillators, noise, filters,
- * envelopes), so no sample files are fetched or shipped.
+ * Node for tests. Decoded local samples arrive with the score.
+ * The engine never fetches files.
  *
  * Signal path: each note is a voice (oscillators → filter → envelope → drive
  * → pan) summed into its part's bus (filters → phaser → chorus → tape wobble
  * → saturation → sample-rate and bit crush → sidechain duck → delay), parts sum into their track (level and intensity fades), and
- * tracks plus one shared reverb sum into the master limiter.
+ * tracks, mix groups and shared reverbs sum into the master limiter.
  *
  * `score` must already be validated (`validateSongSynthScore`): the engine
  * trusts its shapes and ranges.
@@ -57,8 +57,162 @@ function signalValue(spec, bars) {
   return spec.exp ? spec.low * (spec.high / spec.low) ** unit : spec.low + (spec.high - spec.low) * unit;
 }
 
+export function automationValue(lane, time, fallback) {
+  if (!lane || time < lane.from || time > lane.to) return fallback;
+  const x = lane.repeat ? (time - lane.from) % lane.repeat : time - lane.from;
+  const pts = lane.points;
+  let lo = 0;
+  let hi = pts.length - 1;
+  if (x <= pts[0][0]) return pts[0][1];
+  if (x >= pts[hi][0]) return pts[hi][1];
+  while (hi - lo > 1) {
+    const mid = (hi + lo) >> 1;
+    if (pts[mid][0] <= x) lo = mid;
+    else hi = mid;
+  }
+  const [start, a, tension = 0.5] = pts[lo];
+  const [end, b] = pts[hi];
+  let t = (x - start) / (end - start);
+  if (lane.shape === 'step') return a;
+  if (lane.shape === 'exp') return a * (b / a) ** t;
+  if (lane.shape === 'bezier') t = 2 * t * (1 - t) * tension + t * t;
+  return a + (b - a) * t;
+}
+
+// Motion belongs to the performed bar grid. Only the voice-local parameter
+// copy is mutable, so seeking, replay and a second render share the same score.
+function followMotion(v) {
+  const { layer, p, base, sampleRate, freq, unison } = v;
+  const m = layer.motion;
+  for (const key of layer.motionKeys) p[key] = automationValue(m[key], layer.bar, base[key]);
+  if (m.lpf) v.lpf = p.lpf ?? 20000;
+  if (m.lpq) v.lpq = 0.707 + (p.lpq ?? 0) * 0.5;
+  if (m.lpenv) v.lpenv = p.lpenv ?? 0;
+  if (m.lpdecay) v.fenvMul = decayCoef(p.lpdecay ?? 0.2, sampleRate) ** CONTROL;
+  if (m.lpattack) v.fenvInc = CONTROL / Math.max(1, (p.lpattack ?? 0) * sampleRate);
+  if (m.hpf && p.hpf) for (const state of v.hpFilters) tuneSvf(state, p.hpf, 0.707, sampleRate);
+  if (v.secondary && (m.cutoff2 || m.resonance2)) {
+    for (const state of v.secondary) tuneSvf(state, p.cutoff2 ?? freq, p.resonance2 ?? 0.707, sampleRate);
+  }
+  if (m.pan || m.detune || m.spread) {
+    const pan = p.pan ?? 0.5;
+    const spread = p.spread ?? (unison > 1 ? 0.7 : 0);
+    const norm = 1 / Math.sqrt(unison);
+    for (let i = 0; i < unison; i += 1) {
+      const offset = unison === 1 ? 0 : i / (unison - 1) * 2 - 1;
+      const angle = clamp(pan + offset * spread * 0.5, 0, 1) * Math.PI / 2;
+      v.gainL[i] = Math.cos(angle) * norm;
+      v.gainR[i] = Math.sin(angle) * norm;
+      if (m.detune) v.inc[i] = freq * 2 ** (offset * (p.detune ?? 0.12) / 12) / sampleRate;
+    }
+    v.panL = Math.cos(pan * Math.PI / 2);
+    v.panR = Math.sin(pan * Math.PI / 2);
+  }
+  if (m.attack || m.velattack) v.attackInc = 1 / Math.max(1, (p.attack ?? 0.003) * (1 + (1 - (p.velocity ?? 1)) * (p.velattack ?? 0)) * sampleRate);
+  if (m.decay) v.decayMul = decayCoef(p.decay ?? 0.2, sampleRate);
+  if (m.release) v.releaseMul = decayCoef(p.release ?? 0.08, sampleRate);
+  if (m.sustain) v.sustain = p.sustain ?? 0.8;
+  if (m.fmdecay) v.fmMul = p.fmdecay ? decayCoef(p.fmdecay, sampleRate) : 1;
+  if (m.fmh) v.fmInc = freq * (p.fmh ?? 2) / sampleRate;
+  if (m.glide) v.glideMul = Math.exp(-CONTROL / (Math.max(0.005, p.glide ?? 0) * 0.35 * sampleRate));
+  v.morph = p.morph ?? 0.5;
+  v.morphDepth = p.morphdepth ?? 0;
+  v.morphRate = (p.morphrate ?? 0.5) / sampleRate;
+  v.pw = p.pw ?? 0.5;
+  v.drive = p.drive ?? 0;
+  v.sub = p.sub ?? 0;
+  v.noise = p.noise ?? 0;
+  v.damping = p.damping ?? 0.18;
+  v.vibrato = p.vibrato ?? 0;
+  v.vibInc = ((p.vibrate ?? 5.5) * CONTROL) / sampleRate;
+  v.level = SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1);
+}
+
+function modulate(v) {
+  const { p, sampleRate, age, expression, routes, layer } = v;
+  const seconds = age / sampleRate;
+  const fraction = Math.min(1, age / v.gate);
+  const vel = p.velocity ?? 1;
+  const pressure = automationValue(expression?.pressure, fraction, 1);
+  let pitch = automationValue(expression?.bend, fraction, 0) + (p.drift ?? 0) * Math.sin(3.17 * seconds + v.noteTime * 7.7) * 0.3;
+  if (layer.motion?.tune) pitch += p.tune ?? 0;
+  let filter = automationValue(expression?.brightness, fraction, 0) + (vel - 1) * (p.velcut ?? 0);
+  let morph = (vel - 1) * (p.velmorph ?? 0);
+  let amp = pressure;
+  let pan = 0;
+  let blend = p.blend ?? 0;
+  let fm = p.fm ?? 0;
+  if (routes) {
+    const attack = p.modattack ?? 0.01;
+    const sustain = p.modsustain ?? 0;
+    const held = Math.min(seconds, v.gate / sampleRate);
+    const envelope = (held < attack ? held / attack : sustain + (1 - sustain) * Math.exp(-6.9 * (held - attack) / (p.moddecay ?? 0.4)))
+      * Math.exp(-6.9 * (seconds - held) / (p.modrelease ?? 0.1));
+    for (const route of routes) {
+      const x = route.amount * (route.source === 'envelope' ? envelope : route.source === 'velocity' ? vel :
+        route.source === 'lfo' ? Math.sin(TWO_PI * seconds * (p.modrate ?? 1)) : route.source === 'key' ? v.key : pressure);
+      if (route.target === 'pitch') pitch += x * 12;
+      if (route.target === 'filter') filter += x * 6;
+      if (route.target === 'amp') amp *= Math.max(0, 1 + x);
+      if (route.target === 'morph') morph += x;
+      if (route.target === 'blend') blend += x;
+      if (route.target === 'pan') pan += x;
+      if (route.target === 'fm') fm += x * 10;
+    }
+  }
+  v.balance = clamp(pan, -1, 1);
+  v.blend = clamp(blend, 0, 1);
+  v.fm = clamp(fm, 0, 30);
+  v.modMorph = clamp(v.modMorph + morph, -1, 1);
+  v.modAmp *= clamp(amp, 0, 4);
+  v.pitch *= 2 ** (clamp(pitch, -72, 72) / 12);
+  return clamp(filter, -12, 12);
+}
+
+function filterSample(state, input, mode) {
+  const low = runSvf(state, input);
+  if (mode === 'band') return state.band;
+  if (mode === 'high') return state.high;
+  if (mode === 'notch') return low + state.high;
+  return low;
+}
+
+function cycle(data, t) {
+  const at = t * data.length;
+  const i = Math.floor(at);
+  return data[i] + (data[(i + 1) % data.length] - data[i]) * (at - i);
+}
+
+function readSlice(v, position) {
+  const { pcm, sample } = v.layer;
+  const start = Math.floor(sample.start * pcm.length);
+  const end = Math.ceil(sample.end * pcm.length);
+  if (position < 0 || position >= end - start) return 0;
+  const at = sample.reverse ? Math.max(start, end - 1 - position) : start + position;
+  const i = Math.floor(at);
+  return pcm[i] + (pcm[Math.min(end - 1, i + 1)] - pcm[i]) * (at - i);
+}
+
+// Two overlapping Hann windows decouple playback speed from grain pitch.
+function sampled(v) {
+  const { stretch, grain } = v.layer.sample;
+  const rate = v.rate * v.pitch;
+  if (grain === 0 && stretch === 1) {
+    const value = readSlice(v, v.cursor);
+    v.cursor += rate;
+    return value;
+  }
+  const size = Math.max(32, Math.round((grain || 0.08) * v.sampleRate / 2)) * 2;
+  const phase = v.age % size;
+  const other = (phase + size / 2) % size;
+  const weight = 0.5 - 0.5 * Math.cos(TWO_PI * phase / size);
+  const speed = 48000 / v.sampleRate / stretch;
+  return weight * readSlice(v, (v.age - phase) * speed + phase * rate)
+    + (1 - weight) * readSlice(v, (v.age - other) * speed + other * rate);
+}
+
 const busValue = (setting, bars, fallback) => (
-  setting === undefined ? fallback : typeof setting === 'number' ? setting : signalValue(setting, bars)
+  setting === undefined ? fallback : typeof setting === 'number' ? setting : setting.points ? automationValue(setting, bars, busValue(setting.base, bars, fallback)) : signalValue(setting, bars)
 );
 
 // A state-variable filter (Simper's trapezoidal form): stable when swept fast.
@@ -138,7 +292,7 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   const sound = note.s;
   const supersaw = sound === 'supersaw';
   const wave = supersaw ? 'sawtooth' : sound;
-  const unison = Math.round(clamp(p.unison ?? (supersaw ? 7 : 1), 1, 9));
+  const unison = layer.sample ? 1 : Math.round(clamp(p.unison ?? (supersaw ? 7 : 1), 1, 9));
   const detune = p.detune ?? (supersaw ? 0.22 : unison > 1 ? 0.12 : 0);
   const spread = p.spread ?? (unison > 1 ? 0.7 : 0);
   const pan = p.pan ?? 0.5;
@@ -159,13 +313,24 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     gainL[u] = Math.cos(position * Math.PI * 0.5) * norm;
     gainR[u] = Math.sin(position * Math.PI * 0.5) * norm;
   }
-  const attack = p.attack ?? 0.003;
+  const attack = (p.attack ?? 0.003) * (1 + (1 - (p.velocity ?? 1)) * (p.velattack ?? 0));
   const sustain = p.sustain ?? 0.8;
-  const lpf = p.lpf ?? (p.lfofilter || p.envfilter ? 1500 : null);
+  const motion = layer.motion;
+  const modFilter = p.lfofilter || p.envfilter || p.velcut || note.expression?.brightness || layer.routes?.some((r) => r.target === 'filter');
+  const lpf = p.lpf ?? (modFilter || motion?.velcut || motion?.lfofilter || motion?.envfilter ? 1500 :
+    motion?.lpf || ['high', 'band', 'notch'].includes(p.ftype) ? 20000 : null);
   const ladder = p.ftype === 'ladder';
-  const glideFrom = (p.glide ?? 0) > 0 && layer.lastFreq ? layer.lastFreq / freq : 1;
+  const linked = p.articulation === 'legato' && layer.lastEnd >= note.t - 1e-6;
+  const previous = layer.voices.at(-1);
+  const glideFrom = (p.glide ?? 0) > 0 && layer.lastFreq && (p.articulation !== 'legato' || linked) ? layer.lastFreq / freq : 1;
   layer.lastFreq = freq;
+  layer.lastEnd = note.t + note.d;
   const voice = {
+    p, base: note.original ?? {}, layer, routes: layer.routes, expression: note.expression, key: (note.n ?? 60) / 127,
+    extended: layer.motion || layer.routes || note.expression || p.drift || p.velcut || p.velmorph,
+    freq, balance: 0, blend: p.blend ?? 0, second: new Float64Array(unison), feedback: 0,
+    rate: layer.sample ? 48000 / sampleRate * 2 ** (((note.n ?? 60) - layer.sample.root) / 12) : 1,
+    cursor: 0, secondary: p.cutoff2 || p.filter2 || p.resonate || motion?.cutoff2 || motion?.resonate ? [makeSvf(), makeSvf()] : null,
     kind: 'synth', wave, unison, inc, phase, gainL, gainR, delay, noteTime: note.t,
     level: SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1),
     stage: 0, env: 0, age: 0,
@@ -180,13 +345,13 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     fenvMul: decayCoef(p.lpdecay ?? 0.2, sampleRate) ** CONTROL,
     filters: lpf === null ? null : ladder ? [makeSvf(), makeSvf(), makeSvf(), makeSvf()] : [makeSvf(), makeSvf()],
     ladder,
-    hpf: p.hpf ?? null, hpFilters: p.hpf ? [makeSvf(), makeSvf()] : null,
+    hpf: p.hpf ?? null, hpFilters: p.hpf || motion?.hpf ? [makeSvf(), makeSvf()] : null,
     drive: p.drive ?? 0,
     sub: p.sub ?? 0, subPhase: 0, subInc: (freq * 0.5) / sampleRate,
     noise: p.noise ?? 0, rng: (seed | 1) >>> 0, crackleOdds: Math.round((14 / sampleRate) * 4294967296),
     strings: wave === 'string' ? Array.from(inc, (step) => stringModel(1 / step, next)) : null,
     damping: p.damping ?? 0.18,
-    mod: p.lfofilter || p.lfopitch || p.lfomorph || p.lfoamp || p.envpitch || p.envmorph || p.envfilter ? p : null,
+    mod: motion || p.lfofilter || p.lfopitch || p.lfomorph || p.lfoamp || p.envpitch || p.envmorph || p.envfilter ? p : null,
     modAmp: 1, modMorph: 0,
     morph: p.morph ?? 0.5, morphDepth: p.morphdepth ?? 0, morphRate: (p.morphrate ?? 0.5) / sampleRate,
     pw: p.pw ?? 0.5,
@@ -199,7 +364,14 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     vibrato: p.vibrato ?? 0, vibPhase: 0, vibInc: ((p.vibrate ?? 5.5) * CONTROL) / sampleRate,
     control: 0, sampleRate,
   };
-  if (voice.hpFilters) for (const svf of voice.hpFilters) tuneSvf(svf, voice.hpf, 0.707, sampleRate);
+  if (voice.secondary) for (const svf of voice.secondary) tuneSvf(svf, p.cutoff2 ?? freq, p.resonance2 ?? (p.resonate ? 15 : 0.707), sampleRate);
+  if (previous?.kind === 'synth' && (linked || p.articulation === 'mono')) {
+    if (linked) voice.env = previous.env;
+    previous.gate = previous.age + Math.max(1, delay - previous.delay);
+    previous.releaseMul = decayCoef(0.008, sampleRate);
+  }
+  voice.cursor = skipSeconds * sampleRate * voice.rate;
+  if (voice.hpf) for (const svf of voice.hpFilters) tuneSvf(svf, voice.hpf, 0.707, sampleRate);
   if (voice.vowelFilters) voice.vowelFilters.forEach((svf, index) => tuneSvf(svf, voice.vowel[index], 9, sampleRate));
   if (skipSeconds > 0) {
     // A held note joined part-way (after a seek): start in its sustain.
@@ -225,6 +397,7 @@ function renderSynthVoice(voice, left, right, frames) {
   }
   const { wave, unison, inc, phase, gainL, gainR, sampleRate } = voice;
   const filters = voice.filters;
+  if (voice.layer.motion) followMotion(voice);
   for (; index < frames; index += 1) {
     if (voice.control === 0) {
       voice.control = CONTROL;
@@ -248,6 +421,10 @@ function renderSynthVoice(voice, left, right, frames) {
         voice.modAmp = 1 - Math.abs(mod.lfoamp ?? 0) * 0.5 + lfo * (mod.lfoamp ?? 0) * 0.5;
       }
       voice.pitch = pitch;
+      if (voice.extended) {
+        if (!mod) { voice.modMorph = 0; voice.modAmp = 1; }
+        cutoffShift += modulate(voice);
+      }
       if (filters) {
         if (voice.fenvRising) {
           voice.fenv += voice.fenvInc;
@@ -279,12 +456,15 @@ function renderSynthVoice(voice, left, right, frames) {
     let l = 0;
     let r = 0;
     for (let u = 0; u < unison; u += 1) {
-      const dt = inc[u] * pitch;
+      const dt = voice.extended ? Math.min(0.49, inc[u] * pitch) : inc[u] * pitch;
       let t = phase[u] + dt;
-      if (t >= 1) t -= 1;
+      const wrapped = t >= 1;
+      if (wrapped) t -= Math.floor(t);
       phase[u] = t;
       let sample;
-      if (wave === 'sawtooth') sample = 2 * t - 1 - polyBlep(t, dt);
+      if (voice.layer.sample) sample = u === 0 ? sampled(voice) : 0;
+      else if (voice.layer.table) sample = cycle(voice.layer.table, t);
+      else if (wave === 'sawtooth') sample = 2 * t - 1 - polyBlep(t, dt);
       else if (wave === 'string') sample = pluck(voice.strings[u], voice.damping);
       else if (wave === 'wavetable') {
         const morph = voice.morphDepth ? voice.morph + voice.morphDepth * Math.sin(TWO_PI * voice.age * voice.morphRate) : voice.morph;
@@ -307,11 +487,23 @@ function renderSynthVoice(voice, left, right, frames) {
       } else if (voice.fm > 0) {
         if (u === 0) {
           voice.fmPhase += voice.fmInc * pitch;
-          if (voice.fmPhase >= 1) voice.fmPhase -= 1;
+          if (voice.fmPhase >= 1) voice.fmPhase %= 1;
           voice.fmEnv *= voice.fmMul;
         }
-        sample = Math.sin(t * TWO_PI + voice.fm * voice.fmEnv * Math.sin(voice.fmPhase * TWO_PI));
+        voice.feedback = Math.sin(voice.fmPhase * TWO_PI + voice.feedback * (voice.p.fmfeedback ?? 0) * 3);
+        sample = Math.sin(t * TWO_PI + voice.fm * voice.fmEnv * voice.feedback);
       } else sample = Math.sin(t * TWO_PI);
+      const p = voice.p;
+      if (voice.blend || p.ring) {
+        const step = Math.min(0.49, dt * 2 ** ((p.interval ?? 0) / 12));
+        let b = (voice.second[u] + step) % 1;
+        if (wrapped && p.sync) b *= 1 - p.sync;
+        voice.second[u] = b;
+        const osc = p.osc2 === 'sawtooth' ? 2 * b - 1 - polyBlep(b, step) :
+          p.osc2 === 'triangle' ? 1 - 4 * Math.abs(b - 0.5) : p.osc2 === 'square' ?
+            (b < 0.5 ? 1 : -1) + polyBlep(b, step) - polyBlep((b + 0.5) % 1, step) : Math.sin(TWO_PI * b);
+        sample += (osc - sample) * voice.blend + sample * (osc - 1) * (p.ring ?? 0);
+      }
       l += sample * gainL[u];
       r += sample * gainR[u];
     }
@@ -326,11 +518,20 @@ function renderSynthVoice(voice, left, right, frames) {
       const hiss = (voice.rng / 2147483648 - 1) * voice.noise;
       l += hiss * voice.panL; r += hiss * voice.panR;
     }
+    const dryL = l;
+    const dryR = r;
     if (filters) {
-      l = runSvf(filters[0], l); r = runSvf(filters[1], r);
+      l = filterSample(filters[0], l, voice.p.ftype); r = filterSample(filters[1], r, voice.p.ftype);
       if (voice.ladder) { l = runSvf(filters[2], l); r = runSvf(filters[3], r); }
     }
-    if (voice.hpFilters) {
+    if (voice.secondary && (voice.p.cutoff2 || voice.p.filter2 || voice.p.resonate)) {
+      const parallel = voice.p.parallel ?? 0;
+      const mode = voice.p.resonate ? 'band' : voice.p.filter2;
+      const wet = voice.p.resonate ?? (1 - parallel * 0.5);
+      l += (filterSample(voice.secondary[0], l + (dryL - l) * parallel, mode) - l) * wet;
+      r += (filterSample(voice.secondary[1], r + (dryR - r) * parallel, mode) - r) * wet;
+    }
+    if (voice.hpFilters && voice.p.hpf) {
       runSvf(voice.hpFilters[0], l); l = voice.hpFilters[0].high;
       runSvf(voice.hpFilters[1], r); r = voice.hpFilters[1].high;
     }
@@ -346,8 +547,8 @@ function renderSynthVoice(voice, left, right, frames) {
       l = Math.tanh(l * amount) * makeup * 0.6; r = Math.tanh(r * amount) * makeup * 0.6;
     }
     const amp = voice.env * voice.env * voice.level * voice.modAmp;
-    left[index] += l * amp;
-    right[index] += r * amp;
+    left[index] += l * amp * (1 - Math.max(0, voice.balance));
+    right[index] += r * amp * (1 + Math.min(0, voice.balance));
   }
   return true;
 }
@@ -459,9 +660,13 @@ function renderDrumVoice(voice, left, right, frames) {
 
 function makeLayer(spec, sampleRate) {
   const bus = spec.bus || {};
+  if (spec.sample && !spec.pcm?.length) throw new Error('Relink the local sample before playing.');
+
   const times = new Float64Array(spec.notes.length);
   spec.notes.forEach((note, index) => { times[index] = note.t; });
   const layer = {
+    sample: spec.sample, pcm: spec.pcm, routes: spec.routes, table: spec.table, motion: spec.motion, motionKeys: Object.keys(spec.motion ?? {}), bar: 0,
+    eq: bus.eqgain === undefined ? null : [makeSvf(), makeSvf()], detector: 0,
     notes: spec.notes, times, next: 0, voices: [], bus, lastFreq: 0,
     left: new Float32Array(BLOCK), right: new Float32Array(BLOCK),
     lp: bus.buslpf === undefined && bus.evolve === undefined ? null : [makeSvf(), makeSvf()],
@@ -635,6 +840,37 @@ function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
       left[i] += echoL; right[i] += echoR;
     }
   }
+  if (layer.eq) {
+    const center = busValue(bus.eqfreq, bars, 1000);
+    const q = busValue(bus.eqq, bars, 1);
+    const gain = (10 ** (busValue(bus.eqgain, bars, 0) / 20) - 1) / q;
+    const [a, b] = layer.eq;
+    tuneSvf(a, center, q, sampleRate);
+    tuneSvf(b, center, q, sampleRate);
+    for (let i = 0; i < frames; i += 1) {
+      runSvf(a, left[i]); runSvf(b, right[i]);
+      left[i] += gain * a.band;
+      right[i] += gain * b.band;
+    }
+  }
+  if (bus.ratio !== undefined || bus.width !== undefined || bus.midgain !== undefined || bus.makeup !== undefined) {
+    const width = busValue(bus.width, bars, 1);
+    const midGain = 10 ** (busValue(bus.midgain, bars, 0) / 20);
+    const attack = 1 - Math.exp(-1 / (busValue(bus.compattack, bars, 0.01) * sampleRate));
+    const release = 1 - Math.exp(-1 / (busValue(bus.comprelease, bars, 0.15) * sampleRate));
+    const slope = 1 / busValue(bus.ratio, bars, 1) - 1;
+    const threshold = 10 ** (busValue(bus.threshold, bars, -18) / 20);
+    const makeup = 10 ** (busValue(bus.makeup, bars, 0) / 20);
+    for (let i = 0; i < frames; i += 1) {
+      const mid = (left[i] + right[i]) * 0.5 * midGain;
+      const side = (left[i] - right[i]) * 0.5 * width;
+      const peak = Math.abs(mid) + Math.abs(side);
+      layer.detector += (peak - layer.detector) * (peak > layer.detector ? attack : release);
+      const gain = makeup * (layer.detector > threshold ? (layer.detector / threshold) ** slope : 1);
+      left[i] = (mid + side) * gain;
+      right[i] = (mid - side) * gain;
+    }
+  }
   if (bus.volume !== undefined || bus.evolve !== undefined) {
     const gain = busValue(bus.volume, bars, 1) * (1 - 0.7 * drift);
     for (let i = 0; i < frames; i += 1) {
@@ -722,6 +958,8 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   let range = null;
   let tracks;
   let reverb;
+  let hall;
+  let groups;
   let position = 0;
   let loopCount = 0;
   let elapsedBars = 0;
@@ -766,7 +1004,13 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   const spawn = (layer, note, delay, skipSeconds) => {
     if (layer.cut > 0 && skipSeconds === 0) chokeGroup(layer.cut, note.t);
     if (layer.voices.length >= MAX_VOICES_PER_LAYER) layer.voices.shift();
-    if (DRUM_SOUNDS.has(note.s)) {
+    if (layer.motion) {
+      const p = { ...note.p };
+      const onset = musicalPosition(note.t);
+      for (const key of layer.motionKeys) p[key] = automationValue(layer.motion[key], onset, p[key]);
+      note = { ...note, p, original: note.p };
+    }
+    if (!layer.sample && !layer.table && DRUM_SOUNDS.has(note.s)) {
       if (skipSeconds > 0) return;
       if (note.s === 'hat') for (const voice of layer.voices) if (voice.kind === 'drum' && voice.sound === 'openhat') voice.choke = 0.994;
       layer.voices.push(makeDrumVoice(note, sampleRate, delay));
@@ -777,8 +1021,9 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     score = next;
     loopFrames = Math.max(BLOCK, Math.round(score.seconds * sampleRate));
     const names = score.tracks.map((track) => track.name);
+    groups = (score.groups ?? []).map((bus) => makeLayer({ bus, notes: [] }, sampleRate));
     tracks = score.tracks.map((track, trackIndex) => ({
-      name: track.name,
+      name: track.name, group: groups[track.group],
       intensity: typeof track.intensity === 'number' ? track.intensity : null,
       gain: 0,
       onset: -1,
@@ -800,7 +1045,9 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       threshold: comp.threshold, slope: 1 - 1 / comp.ratio, knee: comp.knee, makeup: 10 ** (comp.makeup / 20),
       attack: 1 - Math.exp(-1 / (comp.attack * sampleRate)), release: 1 - Math.exp(-1 / (comp.release * sampleRate)),
     } : null;
-    if (!reverb) reverb = makeReverb(score.room || { size: 0.5, damp: 0.5 }, sampleRate);
+    hall = groups.some((g) => g.bus.hall) || tracks.some((t) => t.layers.some((l) => l.bus.hall))
+      ? makeReverb(score.hall ?? { size: 0.94, damp: 0.3 }, sampleRate) : null;
+    reverb = makeReverb(score.room || { size: 0.5, damp: 0.5 }, sampleRate);
     engine.trackPeaks = new Float32Array(tracks.length);
   };
 
@@ -845,6 +1092,8 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     }
     mixL.fill(0, 0, frames); mixR.fill(0, 0, frames);
     reverb.inL.fill(0, 0, frames); reverb.inR.fill(0, 0, frames);
+    if (hall) { hall.inL.fill(0); hall.inR.fill(0); }
+    for (const group of groups) { group.left.fill(0); group.right.fill(0); }
     // Pass 2: voices → part bus → track → mix.
     for (let t = 0; t < tracks.length; t += 1) {
       const track = tracks[t];
@@ -856,6 +1105,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       const to = Math.abs(target - from) < 1e-4 ? target : from + (target - from) * Math.min(1, rate);
       track.gain = to;
       for (const layer of track.layers) {
+        layer.bar = bars;
         const { left, right, voices } = layer;
         left.fill(0, 0, frames); right.fill(0, 0, frames);
         let kept = 0;
@@ -866,9 +1116,11 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
         }
         voices.length = kept;
         runBus(layer, frames, bars, sampleRate, layer.duckTrack >= 0 ? tracks[layer.duckTrack].onset : -1, elapsedBars);
+        const aux = busValue(layer.bus.hall, bars, 0) * to;
         const send = busValue(layer.bus.room, bars, 0) * to;
         for (let i = 0; i < frames; i += 1) {
           trackL[i] += left[i]; trackR[i] += right[i];
+          if (aux > 0) { hall.inL[i] += left[i] * aux; hall.inR[i] += right[i] * aux; }
           if (send > 0) { reverb.inL[i] += left[i] * send; reverb.inR[i] += right[i] * send; }
         }
       }
@@ -880,12 +1132,25 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
         const gain = from + slope * (i + 1);
         const l = trackL[i] * gain;
         const r = trackR[i] * gain;
-        mixL[i] += l; mixR[i] += r;
-        const size = l < 0 ? -l : l;
+        if (track.group) { track.group.left[i] += l; track.group.right[i] += r; }
+        else { mixL[i] += l; mixR[i] += r; }
+        const size = Math.max(Math.abs(l), Math.abs(r));
         if (size > peak) peak = size;
       }
       engine.trackPeaks[t] = peak;
     }
+    for (const group of groups) {
+      runBus(group, frames, bars, sampleRate, -1, elapsedBars);
+      for (let i = 0; i < frames; i += 1) {
+        const l = group.left[i];
+        const r = group.right[i];
+        mixL[i] += l; mixR[i] += r;
+        reverb.inL[i] += l * (group.bus.room ?? 0);
+        reverb.inR[i] += r * (group.bus.room ?? 0);
+        if (hall) { hall.inL[i] += l * (group.bus.hall ?? 0); hall.inR[i] += r * (group.bus.hall ?? 0); }
+      }
+    }
+    if (hall) runReverb(hall, mixL, mixR, frames);
     runReverb(reverb, mixL, mixR, frames);
     const masterGain = score.master?.gain ?? 1;
     for (let i = 0; i < frames; i += 1) {
