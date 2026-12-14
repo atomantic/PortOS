@@ -36,6 +36,9 @@ import { JEV_LABELS, JEV_MODEL } from '../lib/jev.js';
 import { JEV_HEAD_POOLING, JEV_HEAD_SCHEMA_VERSION, jevHeadFileName } from '../lib/jevHead.js';
 import { getNicotineSummary } from './meatspace/meatspaceNicotine.js';
 import { mutateDailyLog } from './meatspace/meatspaceDailyLog.js';
+import { updateLifestyle } from './meatspace/meatspace.js';
+import { updateEyeExam } from './meatspace/meatspaceHealth.js';
+import * as review from './review.js';
 
 vi.mock('../lib/jevPaths.js', async importOriginal => ({
   ...(await importOriginal()),
@@ -68,6 +71,84 @@ describe('live file restore caches', () => {
 
     expect(await fileRevision(path)).toBe(revision);
     expect(await listCollections()).toMatchObject([{ name: 'acuity' }]);
+  });
+
+  it.each([
+    {
+      subdirFilter: 'MeatSpace/Config.json',
+      name: 'config.json',
+      original: { lifestyle: { sleepHoursPerNight: 6 } },
+      restored: { lifestyle: { sleepHoursPerNight: 8 } },
+      edit: () => updateLifestyle({ exerciseMinutesPerWeek: 90 }),
+      expected: { lifestyle: { sleepHoursPerNight: 8, exerciseMinutesPerWeek: 90 } },
+    },
+    {
+      subdirFilter: 'MeatSpace/Eyes.json',
+      name: 'eyes.json',
+      original: { exams: [{ id: 'exam', date: '2025-01-01', leftSphere: -1 }] },
+      restored: { exams: [{ id: 'exam', date: '2025-01-01', leftSphere: -2 }] },
+      edit: () => updateEyeExam('exam', { rightSphere: -3 }),
+      expected: { exams: [{ id: 'exam', leftSphere: -2, rightSphere: -3 }] },
+    },
+  ])('applies a concurrent MeatSpace edit to restored $name', async ({ subdirFilter, name, original, restored, edit, expected }) => {
+    const path = join(PATHS.meatspace, name);
+    await fs.mkdir(PATHS.meatspace, { recursive: true });
+    await fs.writeFile(path, JSON.stringify(original));
+    const proc = fakeProc();
+    spawn.mockReturnValueOnce(proc);
+    const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter });
+    let edited;
+    try {
+      await Promise.race([flush(), pending]);
+      edited = edit();
+      await fs.writeFile(path, JSON.stringify(restored));
+    } finally {
+      proc.emit('close', 0);
+      await Promise.allSettled([pending, edited]);
+    }
+    await pending;
+    await edited;
+    expect(JSON.parse(await fs.readFile(path, 'utf8'))).toMatchObject(expected);
+  });
+
+  it('refreshes both Review Hub caches before a queued edit resumes after a partial restore', async () => {
+    const dir = join(testDataRoot(), 'review');
+    const mtime = new Date('2025-01-01T00:00:00Z');
+    const item = (id, status) => ({ id, status, title: 'Example', type: 'todo', createdAt: mtime.toISOString() });
+    const install = async (suffix) => {
+      for (const [file, record] of [
+        ['items.json', item(`active-${suffix}`, 'pending')],
+        ['archive.json', item(`closed-${suffix}`, 'completed')],
+      ]) {
+        const path = join(dir, file);
+        // Keep the same inode, mtime and size to exercise explicit invalidation.
+        await fs.writeFile(path, JSON.stringify([record]));
+        await fs.utimes(path, mtime, mtime);
+      }
+    };
+    await fs.mkdir(dir, { recursive: true });
+    await install('old');
+    expect((await review.getItems()).map(item => item.id)).toEqual(['active-old', 'closed-old']);
+
+    const proc = fakeProc();
+    spawn.mockReturnValueOnce(proc);
+    const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter: 'Review' });
+    const failed = expect(pending).rejects.toThrow(/Some files may already have been overwritten/);
+    let edited;
+    try {
+      await Promise.race([flush(), pending]);
+      edited = review.updateItem('closed-new', { title: 'Edited' });
+      const editResult = Promise.allSettled([edited]);
+      await install('new');
+      proc.emit('close', 1);
+      await failed;
+      expect(await editResult).toEqual([{ status: 'fulfilled', value: expect.objectContaining({ id: 'closed-new', title: 'Edited' }) }]);
+      expect((await review.getItems()).map(item => item.id)).toEqual(['active-new', 'closed-new']);
+    } finally {
+      proc.emit('close', 1);
+      await Promise.allSettled([failed, edited]);
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('reads and edits the files installed by a full live restore', async () => {

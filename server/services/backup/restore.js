@@ -5,7 +5,7 @@
  */
 
 import { walkTree } from '../../lib/walkTree.js';
-import { lstat, realpath, rename, stat } from 'fs/promises';
+import { lstat, readdir, realpath, rename, stat } from 'fs/promises';
 import { basename, dirname, join, isAbsolute } from 'path';
 import { PATHS, readJSONFileStrict, safeJSONParse, sha256File, sha256Text } from '../../lib/fileUtils.js';
 import { acquireBackupSnapshotCut } from '../../lib/backupSnapshotBoundary.js';
@@ -59,33 +59,37 @@ function describeReconcileFailure(reason) {
 
 const touchesDirectory = (scope, dir) => !scope || scope === dir || scope.startsWith(`${dir}/`);
 
-const restoresMediaScope = (subdirFilter) => !subdirFilter || ['images', 'videos', 'video-thumbnails', 'video-history.json', 'media-collections', 'media-collections.json']
-  .some(path => subdirFilter === path || subdirFilter.startsWith(`${path}/`));
+const restoresFile = (scope, path) => !scope || scope === path || path.startsWith(`${scope}/`);
+
+const restoresMediaScope = scope => ['images', 'videos', 'video-thumbnails', 'video-history.json', 'media-collections', 'media-collections.json']
+  .some(path => touchesDirectory(scope, path));
+
+const containsCosFiles = paths => [...paths.keys()].some(path => path.toLowerCase().startsWith('cos/'));
 
 // A restored gallery image's `restoredAt` stamp is a sidecar write under the
 // backup asset-publication lease, which would wait out the snapshot cut the
 // restore holds while it reconciles, so this pass runs once the owners release.
-async function clearRestoredImageTombstones(subdirFilter) {
-  if (!restoresMediaScope(subdirFilter)) return;
+async function clearRestoredImageTombstones(scope) {
+  if (!restoresMediaScope(scope)) return;
   const { clearRestoredMediaTombstones } = await import('../mediaRestoreTombstones.js');
   await clearRestoredMediaTombstones().catch((error) => {
     throw new Error(`Live restore cache reconciliation failed (restored image delete records: ${describeReconcileFailure(error)}). Restart PortOS before relying on restored media.`, { cause: error });
   });
 }
 
-async function reconcileLiveFileRestore(subdirFilter, ownerRefreshes) {
-  const restoresMedia = restoresMediaScope(subdirFilter);
+async function reconcileLiveFileRestore(scope, ownerRefreshes) {
+  const restoresMedia = restoresMediaScope(scope);
   // Restored cron registrations read the configured timezone from the settings cache.
   // Still refresh every owner if settings fail, and report each failure once.
   const settingsReload = Promise.resolve().then(reloadSettings);
   const settingsSettled = Promise.allSettled([settingsReload]);
   const refreshes = [
     ...ownerRefreshes.map(({ label, run }) => ({ label, run: () => settingsSettled.then(() => run()) })),
-    ...(touchesDirectory(subdirFilter, 'brain')
+    ...(touchesDirectory(scope, 'brain')
       ? [{ label: 'Brain cache invalidation', run: invalidateBrainCaches }]
       : []),
     { label: 'settings reload', run: () => settingsReload },
-    ...(touchesDirectory(subdirFilter, 'media-collections')
+    ...(touchesDirectory(scope, 'media-collections')
       ? [{ label: 'media collections cache invalidation', run: async () => {
         const { invalidateMediaCollectionCache } = await import('../mediaCollections/collectionStore.js');
         invalidateMediaCollectionCache();
@@ -107,7 +111,7 @@ async function reconcileLiveFileRestore(subdirFilter, ownerRefreshes) {
     // pre-359 snapshot would otherwise stay legacy and unrunnable: a folder
     // restore keeps the live ledger (359 never re-runs), and a full restore's
     // ledger only re-runs it on the next boot.
-    ...(!subdirFilter || subdirFilter === 'cos' || subdirFilter === 'cos/quota-burn.json'
+    ...(restoresFile(scope, 'cos/quota-burn.json')
       ? [{ label: 'quota-burn plan conversion', run: async () => {
         const { reconcileRestoredQuotaBurnPlan } = await import('../quotaBurnConversion.js');
         await reconcileRestoredQuotaBurnPlan();
@@ -274,8 +278,8 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
         largestFileBytes: legacyInventory?.largestFileBytes ?? 0,
       },
       restoresCosFiles: legacyInventory
-        ? [...legacyInventory.paths.keys()].some(path => path.startsWith('cos/'))
-        : touchesDirectory(subdirFilter, 'cos'),
+        ? containsCosFiles(legacyInventory.paths)
+        : touchesDirectory(subdirFilter?.toLowerCase(), 'cos'),
     };
   }
 
@@ -321,7 +325,7 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
 
   return {
     verification: { status: 'verified', checkedFiles: selected.length, largestFileBytes },
-    restoresCosFiles: [...snapshotPaths.keys()].some(path => path.startsWith('cos/')),
+    restoresCosFiles: containsCosFiles(snapshotPaths),
   };
 }
 
@@ -389,14 +393,37 @@ async function restoreSnapshotAdmitted(destPath, snapshotId, { dryRun, requested
     () => restoreHeldSnapshot(resolved, snapshotId, { dryRun, subdirFilter, adoptIdentity: adoptIdentity === true }));
 }
 
+// rsync's filters and manifest keys match the snapshot entry's spelling.
+// Resolve aliases recognized by the source filesystem without following links.
+async function snapshotFilterSpelling(srcDir, filter) {
+  if (!filter) return filter;
+  const parts = filter.split('/');
+  const spelling = [];
+  for (const [index, part] of parts.entries()) {
+    const dir = join(srcDir, ...spelling);
+    const entry = await lstat(join(dir, part)).catch(error => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw error;
+    });
+    if (!entry || (index < parts.length - 1 && !entry.isDirectory())) return filter;
+    const names = await readdir(dir);
+    const name = names.includes(part) ? part : names.find(name =>
+      isSafeSubdirFilter(name) && name.toLowerCase() === part.toLowerCase()
+    );
+    if (!name) return filter;
+    spelling.push(name);
+  }
+  return spelling.join('/');
+}
+
 async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, { dryRun, subdirFilter, adoptIdentity }) {
   await assertSnapshotRestorable(snapshotDir, snapshotId, currentSource);
   const srcDir = join(snapshotDir, 'data');
   // Older snapshots stored media collections in one JSON file. The folder
   // alias remains useful for those snapshots, but the file must be the scope
   // verified and transferred so conversion 059 receives the restored bytes.
-  let effectiveFilter = subdirFilter;
-  if (subdirFilter === 'media-collections') {
+  let effectiveFilter = await snapshotFilterSpelling(srcDir, subdirFilter);
+  if (effectiveFilter === 'media-collections') {
     const [legacyFile, currentDirectory] = await Promise.all([
       lstat(join(srcDir, 'media-collections.json')).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error)),
       lstat(join(srcDir, 'media-collections')).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error)),
@@ -407,7 +434,7 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   // Run the preflight independently for preview and execution. A preview is an
   // aid to confirmation, not an integrity lease: snapshot bytes may change
   // between requests, especially on removable or network-backed destinations.
-  const credentials = await readSnapshotCredentials(srcDir, effectiveFilter);
+  const credentials = await readSnapshotCredentials(srcDir, subdirFilter);
   // Decide adoption from the same bytes integrity verification and publication
   // use. The identity fence rechecks the live side against those staged bytes.
   const snapshotIdentity = credentials.get(IDENTITY_FILE);
@@ -517,15 +544,15 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
     return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...conflictNotes(), ...restoreNotes(describeLegacySplitStores(legacyStores)) };
   }
 
-  const scope = effectiveFilter;
-  console.log(`💾 Restore starting: snapshot ${snapshotId}${scope ? ` (filter ${scope})` : ''}`);
+  const scope = effectiveFilter?.toLowerCase();
+  console.log(`💾 Restore starting: snapshot ${snapshotId}${effectiveFilter ? ` (filter ${effectiveFilter})` : ''}`);
   let restoredLegacy = { stores: [], migrations: null };
   let restoredLegacyLedger = legacyLedger;
   // Conversion parks live stores, so it runs only after a successful transfer,
   // and before reconciliation so the Brain caches drop the parked records. It
   // follows ledger adoption so a replay reads the ledger the boot would read.
-  const changedFiles = await withLiveFileRestoreOwners(scope, srcDir, ownerRefreshes => transferAndReconcileLiveFiles({
-    subdirFilter: effectiveFilter, ownerRefreshes,
+  const changedFiles = await withLiveFileRestoreOwners(scope, srcDir, effectiveFilter, ownerRefreshes => transferAndReconcileLiveFiles({
+    scope, ownerRefreshes,
     transfer: async () => {
       const eventLog = restoresCosFiles ? await import('../agent/agentRunEventLog.js') : null;
       const changed = await transferWithIdentityFence({
@@ -550,7 +577,7 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
       return changed;
     },
   }));
-  await clearRestoredImageTombstones(effectiveFilter);
+  await clearRestoredImageTombstones(scope);
   console.log(`💾 Restore complete: snapshot ${snapshotId}, ${changedFiles.length} files changed`);
   return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...conflictNotes(), ...restoreNotes(restoredLegacy, restoredLegacyLedger) };
 }
@@ -647,6 +674,8 @@ async function migrationLedgerGap(srcDir) {
 }
 
 const COS_RESTORE_SCOPES = ['cos', 'cos/config.json', 'cos/state.json', 'cos/agents'];
+const MEATSPACE_HEALTH_RESTORE_PATHS = ['blood-tests.json', 'epigenetic-tests.json', 'eyes.json', 'health-metrics.json', 'workouts.json']
+  .map(name => `meatspace/${name}`);
 
 /**
  * The CoS config a restore of `scope` installs from a snapshot taken before the
@@ -654,14 +683,16 @@ const COS_RESTORE_SCOPES = ['cos', 'cos/config.json', 'cos/state.json', 'cos/age
  * the `config` slice of cos/state.json. Null when the snapshot carries its own
  * config.json or the scope leaves cos/state.json alone.
  */
-async function snapshotLegacyCosConfig(srcDir, scope) {
+async function snapshotLegacyCosConfig(srcDir, scope, filter) {
   if (scope && scope !== 'cos' && scope !== 'cos/state.json') return null;
-  const carriesConfigFile = await stat(join(srcDir, 'cos', 'config.json')).then(
+  const cosDir = filter?.split('/')[0] ?? 'cos';
+  const carriesConfigFile = await stat(join(srcDir, cosDir, 'config.json')).then(
     info => info.isFile(),
     error => { if (error.code === 'ENOENT') return false; throw error; },
   );
   if (carriesConfigFile) return null;
-  const { ok, value } = await readJSONFileStrict(join(srcDir, 'cos', 'state.json'), null, { logError: false });
+  const stateFile = scope === 'cos/state.json' ? filter : `${cosDir}/state.json`;
+  const { ok, value } = await readJSONFileStrict(join(srcDir, stateFile), null, { logError: false });
   const config = ok ? value?.config : null;
   return config && typeof config === 'object' && !Array.isArray(config) ? config : null;
 }
@@ -670,7 +701,7 @@ function cachedStoreOwner(path, loadOwner) {
   return {
     name: path,
     refreshLabel: `${path} cache invalidation`,
-    appliesTo: scope => !scope || path === scope.toLowerCase() || path.startsWith(`${scope.toLowerCase()}/`),
+    appliesTo: scope => restoresFile(scope, path),
     hold: async inner => (await loadOwner()).withLiveRestore(inner),
   };
 }
@@ -679,8 +710,8 @@ function cachedStoreOwner(path, loadOwner) {
  * Owners a live file restore holds, OUTERMOST FIRST — this array order IS the
  * acquisition order, and each owner is released in reverse after everything
  * inside it (transfer plus partial-failure reconciliation) has settled.
- * `appliesTo` receives the normalized scope (`''`/undefined = full restore);
- * `hold(inner, { srcDir, scope })` acquires the owner, runs `inner`, and
+ * `appliesTo` receives the lowercased scope (undefined = full restore);
+ * `hold(inner, { srcDir, scope, filter })` acquires the owner, runs `inner`, and
  * releases on every exit; `srcDir` is the verified snapshot's data directory. Domain
  * modules are imported only once every outer owner is held. An owner can pass
  * a reload callback to `inner` to reconcile inside its write fence after a
@@ -748,8 +779,8 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   {
     name: 'CoS config and runtime',
     appliesTo: scope => !scope || COS_RESTORE_SCOPES.includes(scope) || scope.startsWith('cos/agents/'),
-    hold: async (inner, { srcDir, scope }) => {
-      const snapshotLegacyConfig = await snapshotLegacyCosConfig(srcDir, scope);
+    hold: async (inner, { srcDir, scope, filter }) => {
+      const snapshotLegacyConfig = await snapshotLegacyCosConfig(srcDir, scope, filter);
       const { withLiveCosRestore } = await import('../cos/cosState.js');
       return withLiveCosRestore(inner, { snapshotLegacyConfig });
     },
@@ -808,7 +839,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   {
     name: 'tools',
     refreshLabel: 'tools cache invalidation',
-    appliesTo: scope => !scope || scope.toLowerCase() === 'tools' || scope.toLowerCase().startsWith('tools/'),
+    appliesTo: scope => touchesDirectory(scope, 'tools'),
     hold: async inner => (await import('../tools.js')).withLiveRestore(inner),
   },
   {
@@ -847,12 +878,28 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   cachedStoreOwner('local-llm/abuse-guard-shadow.json', () => import('../modelAbuseGuardShadow.js')),
   cachedStoreOwner('local-llm/jev-shadow.json', () => import('../jevRouter.js')),
   cachedStoreOwner('meatspace/daily-log.json', () => import('../meatspace/meatspaceDailyLog.js')),
+  {
+    name: 'MeatSpace config',
+    appliesTo: scope => restoresFile(scope, 'meatspace/config.json'),
+    hold: async inner => (await import('../meatspace/meatspaceWriteQueues.js')).queueConfigWrite(inner),
+  },
+  {
+    name: 'MeatSpace health',
+    appliesTo: scope => MEATSPACE_HEALTH_RESTORE_PATHS.some(path => restoresFile(scope, path)),
+    hold: async inner => (await import('../meatspace/meatspaceWriteQueues.js')).queueHealthWrite(inner),
+  },
+  {
+    name: 'Review Hub',
+    refreshLabel: 'Review Hub cache invalidation',
+    appliesTo: scope => restoresFile(scope, 'review/items.json') || restoresFile(scope, 'review/archive.json'),
+    hold: async inner => (await import('../review.js')).withLiveRestore(inner),
+  },
   cachedStoreOwner('notifications.json', () => import('../notifications.js')),
   cachedStoreOwner('feeds.json', () => import('../feeds.js')),
   cachedStoreOwner('github-repos.json', () => import('../github/github.js')),
   {
     name: 'Apple Health day files',
-    appliesTo: scope => !scope || scope === 'health' || scope.startsWith('health/'),
+    appliesTo: scope => touchesDirectory(scope, 'health'),
     hold: async (inner) => {
       const { withLiveHealthRestore } = await import('../appleHealthIngest.js');
       return withLiveHealthRestore(inner);
@@ -861,7 +908,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
 ]);
 
 /** Run `operation` inside every live-restore owner that applies to `scope`, in table order. */
-function withLiveFileRestoreOwners(scope, srcDir, operation) {
+function withLiveFileRestoreOwners(scope, srcDir, filter, operation) {
   const ownerRefreshes = [];
   const nested = LIVE_FILE_RESTORE_OWNERS.reduceRight(
     (inner, owner) => {
@@ -869,7 +916,7 @@ function withLiveFileRestoreOwners(scope, srcDir, operation) {
       return () => owner.hold(run => {
         if (owner.refreshLabel && run) ownerRefreshes.push({ label: owner.refreshLabel, run });
         return inner();
-      }, { srcDir, scope });
+      }, { srcDir, scope, filter });
     },
     () => operation(ownerRefreshes),
   );
@@ -908,9 +955,9 @@ async function transferWithIdentityFence({ installsIdentity, assertIdentityUncha
  * failure stays the primary error (keeping its code); a reconciliation failure
  * is appended to it, or thrown on its own after a successful transfer.
  */
-async function transferAndReconcileLiveFiles({ subdirFilter, ownerRefreshes, transfer }) {
+async function transferAndReconcileLiveFiles({ scope, ownerRefreshes, transfer }) {
   const [result] = await Promise.allSettled([transfer()]);
-  const reconciliationError = await reconcileLiveFileRestore(subdirFilter, ownerRefreshes).then(() => null, error => error);
+  const reconciliationError = await reconcileLiveFileRestore(scope, ownerRefreshes).then(() => null, error => error);
   if (result.status === 'rejected') {
     if (result.reason?.beforeTransfer) throw result.reason;
     const partialRestoreError = new Error(
