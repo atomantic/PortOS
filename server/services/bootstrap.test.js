@@ -561,7 +561,7 @@ const registerTestShutdown = ({
   expect(hostProcess.listenerCount('SIGTERM')).toBe(1);
   expect(hostProcess.listenerCount('SIGINT')).toBe(1);
   return {
-    httpServer, localHttpServer, io, exit: hostProcess.exit,
+    httpServer, localHttpServer, io, hostProcess, exit: hostProcess.exit,
     signal: (signal = 'SIGTERM') => hostProcess.listeners(signal)[0](),
   };
 };
@@ -579,8 +579,32 @@ const hold = (step) => {
 const slowShutdownLogs = () => console.log.mock.calls.map(([line]) => line)
   .filter(line => line.startsWith('🐢 Graceful shutdown slow'));
 
-describe('signal-driven shutdown', () => {
+describe('graceful shutdown', () => {
   beforeEach(() => vi.useFakeTimers());
+
+  it('ignores a smoke shutdown message outside smoke mode', () => {
+    const { hostProcess, exit } = registerTestShutdown();
+    expect(hostProcess.emit('message', { type: 'portos:smoke-shutdown' })).toBe(false);
+    expect(isHostShuttingDown()).toBe(false);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('runs graceful shutdown once for the smoke IPC message', async () => {
+    vi.stubEnv('PORTOS_SMOKE_BOOT', '1');
+    const { hostProcess, io, exit } = registerTestShutdown();
+    hostProcess.emit('message', null);
+    hostProcess.emit('message', { type: 'portos:smoke-ready' });
+    expect(isHostShuttingDown()).toBe(false);
+
+    const message = { type: 'portos:smoke-shutdown' };
+    hostProcess.emit('message', message);
+    expect(isHostShuttingDown()).toBe(true);
+    hostProcess.emit('message', message);
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0));
+    expect(io.close).toHaveBeenCalledOnce();
+    expect(steps.closeDb).toHaveBeenCalledOnce();
+    expect(steps.writeMarker).toHaveBeenCalledExactlyOnceWith({ agentIds: [], signal: 'IPC' });
+  });
 
   it('latches immediately, snapshots owned agents, and disarms background work before any await', async () => {
     const forwards = hold(steps.stopTailcatForwards);
