@@ -31,6 +31,9 @@ vi.mock('../integrations/x/index.js', () => ({
   executeXBrowserRead,
 }));
 
+const screenUntrustedContent = vi.hoisted(() => vi.fn(async () => ({ ok: true, safe: true })));
+vi.mock('../services/untrustedContent.js', () => ({ screenUntrustedContent }));
+
 const fetchPublicText = vi.hoisted(() => vi.fn());
 vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({ ...await importOriginal(), fetchPublicText }));
 
@@ -80,7 +83,7 @@ beforeEach(() => {
   fetchPublicText.mockResolvedValue(JSON.stringify({ id_str: '123', text: 'Example public post' }));
   storage.query.mockImplementation(async (sql, params = []) => {
     if (sql.includes('FROM x_saved_posts') || sql.includes('UPDATE x_saved_posts SET signals')) {
-      return { rows: [{ account_id: account.id, remote_id: '123', state: 'done' }], rowCount: 1 };
+      return { rows: [{ account_id: account.id, remote_id: '123', state: 'done', body: 'Example public post' }], rowCount: 1 };
     }
     if (/SELECT \* FROM x_accounts WHERE id=\$1/.test(sql)) {
       return { rows: [account], rowCount: 1 };
@@ -198,6 +201,21 @@ describe('X (Twitter) review, browser handoff and sync authority', () => {
     await expectAuthorizedWorkflows({
       auth, mounts, workflows: [['post', refresh, undefined, fetchPublicText, 200]],
     });
+    expect(screenUntrustedContent).toHaveBeenCalledExactlyOnceWith({ source: 'x-saved', content: expect.stringContaining('Example public post') });
+  });
+
+  it('withholds a flagged preview from a delegated session even on the refresh response', async () => {
+    auth.enabled = true;
+    const { createSession } = await import('../services/auth.js');
+    const agent = await createSession({ label: 'agent' });
+    screenUntrustedContent.mockResolvedValueOnce({ ok: false, safe: false, code: 'security-guard-low-confidence' });
+    const app = await hostControlApp('192.0.2.10', mounts);
+    const response = await callRoute(app, ['post', `/api/x/accounts/${account.id}/saved/123/refresh`], {
+      Authorization: `Bearer ${agent.token}`,
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('X_SAVED_SCREENING_HELD');
+    expect(response.text).not.toContain('Example public post');
   });
 
   it('keeps remote reads open', async () => {

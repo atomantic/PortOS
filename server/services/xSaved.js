@@ -87,6 +87,51 @@ const postView = (row) => ({
   updatedAt: row.updated_at,
 });
 
+// Screen the complete preview (including nested context and every link) before
+// any excerpting. A prior pass is never authority for a refreshed preview.
+// Only the verdict code survives a refusal, never guard output or a second copy
+// of the text. A successful preview refresh replaces signals and allows retry.
+async function screenSavedPost(post) {
+  const { screeningHold, ...signals } = post.signals;
+  const { body, authorHandle, sourceUrl, suggestions } = post;
+  const content = JSON.stringify({ body, authorHandle, sourceUrl, signals, suggestions });
+  const verdict = await import('./untrustedContent.js')
+    .then(({ screenUntrustedContent }) => screenUntrustedContent({ source: 'x-saved', content }))
+    .catch(() => null);
+  const safe = verdict?.ok === true && verdict.safe === true;
+  const hold = safe ? null : {
+    blocked: verdict?.screening?.ok === true,
+    code: verdict?.code || 'untrusted-content-screening-failed',
+  };
+  if (screeningHold?.code !== hold?.code || screeningHold?.blocked !== hold?.blocked) {
+    // A slow scan must not attach its verdict to a different preview or
+    // overwrite a newer decision on the same post.
+    const { rowCount } = await query(
+      `UPDATE x_saved_posts SET signals = $3, updated_at = NOW()
+       WHERE account_id = $1 AND remote_id = $2 AND signals = $4 AND body = $5`,
+      [post.accountId, post.remoteId, toPgJson(hold ? { ...signals, screeningHold: hold } : signals), toPgJson(post.signals), body],
+    );
+    if (rowCount) notify(post.accountId);
+  }
+  return safe ? { ...post, signals } : null;
+}
+
+export async function requireScreenedSavedPost(post) {
+  const screened = await screenSavedPost(post);
+  if (!screened) throw new ServerError('Abuse Guard held this saved X post for review', { status: 409, code: 'X_SAVED_SCREENING_HELD' });
+  return screened;
+}
+
+// Guard scans may start a classifier process. Keep them serial within a batch.
+async function screenedPosts(posts) {
+  const accepted = [];
+  for (const post of posts) {
+    const screened = await screenSavedPost(post);
+    if (screened) accepted.push(screened);
+  }
+  return accepted;
+}
+
 const watchView = (row) => ({
   ...normalizeXSavedWatch(row.saved_watch),
   checkedAt: row.saved_checked_at || null,
@@ -147,6 +192,11 @@ const SAVED_POST_READY = `NOT (p.sources = ARRAY['like']::text[] AND (
   OR p.signals->>'readable' IS DISTINCT FROM 'true'
 ))`;
 
+// A completed block leaves the item in the operator inbox. Transient guard
+// failures retry after unheld items, so neither can starve the next batch.
+const AUTOMATION_READY = `${SAVED_POST_READY} AND p.signals#>>'{screeningHold,blocked}' IS DISTINCT FROM 'true'`;
+const AUTOMATION_ORDER = "(p.signals->'screeningHold' IS NOT NULL), p.first_seen_at ASC";
+
 const SAVED_POST_VISIBLE = `(p.state <> 'new' OR ${SAVED_POST_READY}
   OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`;
 const PENDING_SAVED_STATES = ['new', 'triaging'];
@@ -194,15 +244,16 @@ async function countSavedPostTabs(accountId) {
   };
 }
 
-export async function listSavedPostPage(accountId, filters) {
+export async function listSavedPostPage(accountId, filters, { agent = false } = {}) {
   const [rows, counts] = await Promise.all([
     readSavedPostRows(accountId, { ...filters, limit: SAVED_POST_PAGE_SIZE + 1 }),
     countSavedPostTabs(accountId),
   ]);
   const page = rows.slice(0, SAVED_POST_PAGE_SIZE);
   const last = page.at(-1);
+  const posts = (await reconcileListedRows(page)).map(postView);
   return {
-    posts: (await reconcileListedRows(page)).map(postView),
+    posts: agent ? await screenedPosts(posts) : posts,
     counts,
     nextBefore: rows.length > SAVED_POST_PAGE_SIZE ? `${last.cursor_at}/${last.remote_id}` : null,
   };
@@ -435,12 +486,12 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     : [];
   const candidates = [...new Set([...added, ...promoted, ...newlyInspectedLikes])];
   const { rows: fresh } = candidates.length ? await query(
-    `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS}
+    `SELECT p.* ${ACCOUNT_SAVED_POSTS}
        WHERE p.account_id = $1 AND p.remote_id = ANY($2::text[]) AND p.state = 'new'
          AND p.triage_task_id IS NULL AND ${SAVED_POST_READY}`,
     [accountId, candidates],
   ) : { rows: [] };
-  const triage = await dispatchTriage(accountId, account, watch, { fresh: fresh.length > 0 });
+  const triage = await dispatchTriage(accountId, account, watch, fresh);
   console.log(`🐦 X saved check @${account.username} (${trigger}): ${fresh.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
   notify(accountId);
   if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
@@ -469,6 +520,7 @@ export async function addSavedPost(accountId, url) {
 export async function updateSavedPost(accountId, remoteId, { state, note }, { actor = 'operator' } = {}) {
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await requirePostRow(accountId, remoteId);
+    if (actor !== 'operator') await requireScreenedSavedPost(postView(row));
     const { rows } = await query(
       `UPDATE x_saved_posts SET state = $3, note = $4, decided_by = $5,
          triage_task_id = CASE WHEN $3 = 'new' THEN NULL ELSE triage_task_id END, updated_at = NOW()
@@ -486,20 +538,23 @@ export async function updateSavedPost(accountId, remoteId, { state, note }, { ac
  * the owner (`manual`). Posts a finished triage task left undecided are not
  * re-queued automatically; they stay `new` for a person or the Mind.
  */
-async function dispatchTriage(accountId, account, watch, { fresh = true } = {}) {
+async function dispatchTriage(accountId, account, watch, fresh) {
+  if (watch.triage === 'manual') return { mode: 'manual', queued: 0 };
+  if (watch.triage === 'mind') {
+    // A Mind wake is a billable turn. Only a clean, fresh save earns one.
+    for (const row of fresh) {
+      if (await screenSavedPost(postView(row))) return { mode: 'mind', queued: 0, woke: await wakeMindIfRunning() };
+    }
+    return { mode: 'mind', queued: 0, woke: false };
+  }
   const { rows } = await query(
-    `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS}
-     WHERE p.account_id = $1 AND p.state = 'new' AND p.triage_task_id IS NULL AND ${SAVED_POST_READY}
-     ORDER BY p.first_seen_at ASC LIMIT $2`,
+    `SELECT p.* ${ACCOUNT_SAVED_POSTS}
+     WHERE p.account_id = $1 AND p.state = 'new' AND p.triage_task_id IS NULL AND ${AUTOMATION_READY}
+     ORDER BY ${AUTOMATION_ORDER} LIMIT $2`,
     [accountId, MAX_TRIAGE_BATCH],
   );
-  const remoteIds = rows.map((row) => row.remote_id);
-  if (!remoteIds.length || watch.triage === 'manual') return { mode: watch.triage, queued: 0 };
-  if (watch.triage === 'mind') {
-    // A Mind wake is a billable turn: only new saves earn one, not every tick.
-    const woke = fresh ? await wakeMindIfRunning() : false;
-    return { mode: 'mind', queued: 0, woke };
-  }
+  const remoteIds = (await screenedPosts(rows.map(postView))).map(post => post.remoteId);
+  if (!remoteIds.length) return { mode: 'agent', queued: 0 };
   const [{ addTask }, { PORTOS_APP_ID }] = await Promise.all([import('./cos/cosTaskStore.js'), import('../lib/appIdentity.js')]);
   const task = await addTask({
     description: buildXSavedTriagePrompt({ accountId, handle: account.username, remoteIds }),
@@ -748,6 +803,7 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
   }
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await reconcilePendingDownloads(await requirePostRow(accountId, remoteId));
+    if (actor !== 'operator' || investigationActions.has(input.action)) await requireScreenedSavedPost(postView(row));
     const entry = { action: input.action, actor, at: new Date().toISOString(), note: (input.note || '').slice(0, 500) };
     const skip = automaticInvestigationSkip(row, input.action, actor, entry.note);
     if (skip) return { post: postView(row), result: { ...entry, status: 'skipped', ...skip } };
@@ -904,17 +960,20 @@ export async function checkDueSavedWatches(now = Date.now()) {
 // both liked and bookmarked is one item.
 const MIND_QUEUE = `${ACCOUNT_SAVED_POSTS}
   WHERE p.state = 'new' AND COALESCE(a.saved_watch->>'triage', '${DEFAULT_X_SAVED_WATCH.triage}') = 'mind'
-    AND ${SAVED_POST_READY}`;
+    AND ${AUTOMATION_READY}`;
 
 /** Oldest-first posts waiting for the Persistent Mind, with the queue's full size. */
 export async function listMindSavedPosts({ limit = 20 } = {}) {
   const [{ rows }, count] = await Promise.all([
-    query(`SELECT p.*, a.username, a.saved_watch->'allowMindRenders' = 'true'::jsonb AS allow_mind_renders ${MIND_QUEUE} ORDER BY p.first_seen_at ASC LIMIT $1`, [limit]),
+    query(`SELECT p.*, a.username, a.saved_watch->'allowMindRenders' = 'true'::jsonb AS allow_mind_renders ${MIND_QUEUE} ORDER BY ${AUTOMATION_ORDER} LIMIT $1`, [limit]),
     query(`SELECT COUNT(*)::int AS count ${MIND_QUEUE}`),
   ]);
+  const posts = await screenedPosts((await reconcileListedRows(rows)).map(row => ({
+    ...postView(row), account: row.username, allowMindRenders: row.allow_mind_renders === true,
+  })));
   return {
-    total: count.rows[0]?.count ?? 0,
-    posts: (await reconcileListedRows(rows)).map((row) => ({ ...postView(row), body: row.body.slice(0, 600), account: row.username, allowMindRenders: row.allow_mind_renders === true })),
+    total: Math.max(posts.length, count.rows[0].count - (rows.length - posts.length)),
+    posts: posts.map(post => ({ ...post, body: post.body.slice(0, 600) })),
   };
 }
 
@@ -933,6 +992,7 @@ export async function queueSavedPostRender(accountId, remoteId, { kind, backend,
     if (row.state !== 'new') {
       throw new ServerError('Only a post still awaiting Mind triage can queue a draft', { status: 409, code: 'X_SAVED_POST_NOT_PENDING' });
     }
+    await requireScreenedSavedPost(postView(row));
     const { queueMindMediaDraft } = await import('./persistent/mindMediaDrafts.js');
     const receipt = await queueMindMediaDraft({ kind, backend, prompt, accountId, remoteId, review, allowHosted: watch.allowMindHostedRenders });
     const ref = receipt.proposalId ? { proposalId: receipt.proposalId, kind, backend: receipt.backend } : { mediaJobId: receipt.mediaJobId, kind, backend: receipt.backend };
