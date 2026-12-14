@@ -394,13 +394,23 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
       const plan = await planShotSegments(project({ id: 'mv-segments-failfast-test', filmLook: { preset: 'vhs', grain: 0.71 } }));
       const [a, b] = plan.segments;
       let aAborted = false;
-      applyFilmLookFinish.mockClear().mockImplementation((opts) => shotOf(opts) === a.sceneId.slice(0, 8)
-        ? hangUntilAborted(opts, () => { aAborted = true; })
-        : Promise.reject(new Error('stalled')));
+      let aStarted;
+      const aInFlight = new Promise((r) => { aStarted = r; });
+      // b fails only once a's look pass is in flight, so the terminal failure
+      // always has a running sibling to stop (a's ffmpeg base render can be slow).
+      applyFilmLookFinish.mockClear().mockImplementation((opts) => {
+        if (shotOf(opts) === a.sceneId.slice(0, 8)) {
+          aStarted();
+          return hangUntilAborted(opts, () => { aAborted = true; });
+        }
+        return aInFlight.then(() => { throw new Error('stalled'); });
+      });
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const outcome = renderMissingSegments(plan, { concurrency: 2, segments: [a, b] }).then(() => null, (err) => err);
       let err = null;
-      for (let i = 0; i < 100 && !err; i++) {
+      // Bounded by wall time (Date.now is not faked): the real ffmpeg base render is slow on a loaded host.
+      const deadline = Date.now() + 45000;
+      while (!err && Date.now() < deadline) {
         await tick();
         await vi.advanceTimersByTimeAsync(1000);
         err = await Promise.race([outcome, tick().then(() => null)]);
@@ -441,8 +451,10 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
       });
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const rendered = renderMissingSegments(plan, { concurrency: 1, segments: only });
-      while (calls < 1) await tick();
-      await tick();
+      // Wait on wall time, not timers: vi.waitFor would advance the faked backoff timer.
+      const retryLogged = () => log.mock.calls.some(([line]) => String(line).startsWith('🔁 '));
+      const deadline = Date.now() + 45000;
+      while (!retryLogged() && Date.now() < deadline) await tick();
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/^🔁 .*render seek timed out; trying it again/));
       expect(warn).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(999);
