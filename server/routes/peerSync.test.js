@@ -3,6 +3,9 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
+import { requestHasHostControl } from '../services/authGate.js';
+
+vi.mock('../services/authGate.js', () => ({ requestHasHostControl: vi.fn() }));
 
 vi.mock('../services/sharing/peerSync.js', () => ({
   listPeerSubscriptions: vi.fn(),
@@ -38,10 +41,11 @@ vi.mock('../services/sharing/sidecarSync.js', () => ({
 // and strict outcomes explicitly.
 vi.mock('../services/sharing/peerPullAuthorization.js', () => ({
   authorizePeerPull: vi.fn(),
+  resolveCallerInstanceId: vi.fn(),
 }));
 
 import * as svc from '../services/sharing/peerSync.js';
-import { authorizePeerPull } from '../services/sharing/peerPullAuthorization.js';
+import { authorizePeerPull, resolveCallerInstanceId } from '../services/sharing/peerPullAuthorization.js';
 import * as integritySvc from '../services/sharing/integrity.js';
 import * as sidecarSvc from '../services/sharing/sidecarSync.js';
 import peerSyncRoutes from './peerSync.js';
@@ -63,10 +67,12 @@ const serviceError = (msg, code) => Object.assign(new Error(msg), { code });
 describe('peer-sync routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(requestHasHostControl).mockReturnValue(true);
     integritySvc.buildLocalManifest.mockResolvedValue([]);
     integritySvc.getPeerIntegrity.mockResolvedValue({ available: false, reason: 'peer-not-found', records: [] });
     // Default: warn-only mode resolves for every caller (nothing is blocked).
     vi.mocked(authorizePeerPull).mockResolvedValue({ allowed: true, reason: null, peer: null, callerId: null });
+    vi.mocked(resolveCallerInstanceId).mockResolvedValue('peer-caller');
   });
 
   describe('POST /api/peer-sync/push', () => {
@@ -511,6 +517,36 @@ describe('peer-sync routes', () => {
         .get('/api/peer-sync/subscriptions?peerId=array&peerId=value');
       expect(res.status).toBe(200);
       expect(svc.listPeerSubscriptions).toHaveBeenCalledWith({});
+    });
+
+    it('refuses unauthenticated remote callers while allowing a local operator', async () => {
+      vi.mocked(requestHasHostControl).mockReturnValue(false);
+      const denied = await request(buildApp()).get('/api/peer-sync/subscriptions');
+      expect(denied.status).toBe(403);
+      expect(denied.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+      expect(svc.listPeerSubscriptions).not.toHaveBeenCalled();
+
+      vi.mocked(requestHasHostControl).mockReturnValue(true);
+      svc.listPeerSubscriptions.mockResolvedValue([]);
+      const operator = await request(buildApp()).get('/api/peer-sync/subscriptions');
+      expect(operator.status).toBe(200);
+      expect(svc.listPeerSubscriptions).toHaveBeenCalledWith({});
+    });
+
+    it('scopes verified peer callers to their own subscriptions', async () => {
+      const peerApp = express();
+      peerApp.use((req, _res, next) => {
+        req.portosAuthContext = { method: 'peer' };
+        next();
+      });
+      peerApp.use(express.json({ limit: JSON_BODY_LIMIT }));
+      peerApp.use('/api/peer-sync', peerSyncRoutes);
+      peerApp.use(errorMiddleware);
+      svc.listPeerSubscriptions.mockResolvedValue([]);
+      const res = await request(peerApp).get('/api/peer-sync/subscriptions?peerId=other-peer');
+      expect(res.status).toBe(200);
+      expect(svc.listPeerSubscriptions).toHaveBeenCalledWith({ peerId: 'peer-caller' });
+      expect(requestHasHostControl).not.toHaveBeenCalled();
     });
   });
 
