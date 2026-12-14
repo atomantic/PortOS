@@ -105,7 +105,7 @@ function bundleRow(status, action) {
     onRepair: canChangeInstall && status.repairRecommended && !updateAvailable ? action('repair') : null,
     onUpgrade: canChangeInstall && updateAvailable ? action('upgrade') : null,
     onStart: idle && status.installed && !occupied && status.canStart !== false && status.selectedModelPrepared !== false ? action('start') : null,
-    onUninstall: idle && !occupied && status.canUninstall ? action('uninstall') : null,
+    onUninstall: idle && status.canUninstall && (!occupied || (id === 'omlx' && status.managed)) ? action('uninstall') : null,
     onStop: idle && status.managed === true && occupied ? action('stop') : null,
   };
 }
@@ -279,10 +279,26 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
     capabilities: BUNDLE_CAPABILITIES,
     copy: {
       uninstallDetail: 'Removes the PortOS-managed mkserve runtime files. Downloaded models and provider presets are kept for reinstall. Existing providers for this server will not work until a server is available again.',
+      model: 'Inkling 2 Mini',
       requirement: 'Requires macOS 26 or later and an Apple M5 Max with at least 36 GiB of unified memory.',
       download: 'Downloads about 19 GiB of Inkling 2 Mini weights, plus the runtime and its Python environment.',
       repair: 'Clear and rebuild the mkserve engine cache using the checkpoint already on this machine.',
       provider: 'When it is ready, enable an existing mkserve preset under AI Providers.',
+    },
+    toRow: bundleRow,
+  },
+  omlx: {
+    id: 'omlx',
+    label: LOCAL_RUNTIME_LABELS.omlx,
+    icon: Zap,
+    kind: 'bundle',
+    api: bundleApi('omlx'),
+    capabilities: BUNDLE_CAPABILITIES,
+    copy: {
+      uninstallDetail: 'Stops the PortOS-managed oMLX server and removes its app bundles. Models, settings, SSD cache, and provider presets are kept for reinstall.',
+      requirement: 'Requires Apple Silicon and macOS 15, 26, or 27.',
+      download: 'Downloads the oMLX app bundle (about 400 MB). Add compatible MLX models separately.',
+      provider: 'Once a model is available, add an OpenAI-compatible provider using the endpoint below.',
     },
     toRow: bundleRow,
   },

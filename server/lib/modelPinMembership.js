@@ -33,7 +33,7 @@ export const LOCAL_RUNTIME_MANAGE_URLS = Object.freeze({
   slotstream: '/models/llms-runtimes/slotstream',
   splash: '/models/llms-runtimes/splash',
   mkserve: '/models/llms-runtimes/mkserve',
-  omlx: '/settings/software',
+  omlx: '/models/llms-runtimes/omlx',
   mtplx: '/models/llms-runtimes/mtplx',
 });
 

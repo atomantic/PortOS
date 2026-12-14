@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { installPinnedOmlx, omlxExecutable, omlxRelease, readInstalledOmlxVersion, OMLX_VERSION } from './omlxManagedRuntime.js';
+import { installPinnedOmlx, omlxExecutable, omlxRelease, readInstalledOmlxVersion, removeOmlxReleases, OMLX_VERSION } from './omlxManagedRuntime.js';
 
 const roots = [];
 afterEach(async () => {
@@ -82,6 +82,20 @@ describe('pinned oMLX bundle', () => {
     ]);
     await expect(readFile(f.oldCli, 'utf8')).resolves.toBe('old bundle');
     for (const relative of f.state) await expect(readFile(join(f.root, relative), 'utf8')).resolves.toBe(relative);
+  });
+
+  it('removes current and previous managed bundles while preserving all runtime state', async () => {
+    const f = await fixture();
+    await installPinnedOmlx(f);
+    const activeCli = omlxExecutable(OMLX_VERSION, f.root);
+    await rm(activeCli); // Uninstall also handles a partially removed bundle.
+
+    await removeOmlxReleases(f.root);
+    await expect(readFile(join(f.root, 'active-version'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(f.oldCli)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(dirname(activeCli))).rejects.toMatchObject({ code: 'ENOENT' });
+    for (const relative of f.state) await expect(readFile(join(f.root, relative), 'utf8')).resolves.toBe(relative);
+    await expect(removeOmlxReleases(f.root)).resolves.toBeUndefined();
   });
 
   it('recovers a crash-stranded target without replacing the active version or state early', async () => {
