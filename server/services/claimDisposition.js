@@ -113,7 +113,7 @@ async function verifyQueueOwnership({ task, agent, source, inFlight, target, run
     for (const number of priorReleasedIssues) {
       const disposition = await githubDisposition({ number, target, run });
       if (disposition.status !== 'verified') return false;
-      if (NO_CODE_DISPOSITIONS.has(disposition.disposition) && !/^[a-f0-9]{40,64}$/i.test(disposition.defaultCommit || '')) return false;
+      if (NO_CODE_DISPOSITIONS.has(disposition.disposition) && !isCommitSha(disposition.defaultCommit)) return false;
     }
   }
 
@@ -187,7 +187,7 @@ const CLAIM_QUERY = `query($owner:String!,$name:String!,$number:Int!) {
 function deliveredPr(pr, number, target, defaultBranch, closedAt) {
   return pr?.__typename === 'PullRequest' && pr.merged === true
     && Number.isSafeInteger(pr.number) && pr.number > 0
-    && /^[a-f0-9]{40,64}$/i.test(pr.mergeCommit?.oid || '')
+    && isCommitSha(pr.mergeCommit?.oid)
     && sameRepo(pr.baseRepository?.nameWithOwner, target.fullName) && pr.baseRefName === defaultBranch
     && Number.isFinite(Date.parse(pr.mergedAt)) && Date.parse(pr.mergedAt) <= Date.parse(closedAt)
     && pr.closingIssuesReferences?.nodes?.some(issue => issue.number === number
@@ -253,10 +253,14 @@ async function githubDisposition({ number, target, run }) {
     closedAt: closed.createdAt, closedBy: closed.actor.login };
 }
 
+const isCommitSha = value => /^[a-f0-9]{40,64}$/i.test(value || '');
+
+const createGitlabReader = (target, run) => async endpoint =>
+  safeJSONParse(await run(['api', '--hostname', target.webHost, '--method', 'GET', endpoint]), null, { logError: false });
+
 async function gitlabDisposition({ number, target, run }) {
   const project = `projects/${encodeURIComponent(target.fullName)}`;
-  const read = async endpoint => safeJSONParse(await run(['api', '--hostname', target.webHost,
-    '--method', 'GET', endpoint]), null, { logError: false });
+  const read = createGitlabReader(target, run);
   const repository = await read(project);
   const issue = await read(`${project}/issues/${number}`);
   if (!sameRepo(repository?.path_with_namespace, target.fullName) || !Number.isSafeInteger(repository?.id)
@@ -295,7 +299,7 @@ async function gitlabDisposition({ number, target, run }) {
     if (!Number.isSafeInteger(mr?.iid) || mr.iid < 1 || mr.project_id !== repository.id
       || mr.target_project_id !== repository.id || mr.state !== 'merged'
       || !repository.default_branch || mr.target_branch !== repository.default_branch
-      || !/^[a-f0-9]{40,64}$/i.test(mr.merge_commit_sha || '')
+      || !isCommitSha(mr.merge_commit_sha)
       || !Number.isFinite(Date.parse(mr.merged_at)) || Date.parse(mr.merged_at) > Date.parse(issue.closed_at)) continue;
     const closes = await read(`${project}/merge_requests/${mr.iid}/closes_issues?per_page=100`);
     if (Array.isArray(closes) && closes.some(row => row.iid === number && row.project_id === repository.id)) {
@@ -342,7 +346,7 @@ export async function verifyCleanupClaimDisposition({ task, agent }) {
   return inspectClaimDisposition(task, agent);
 }
 
-async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false) {
+async function resolveClaimContext(task, agent) {
   if (!task?.id || agent?.taskId !== task.id) return unverified('task-binding-unverified');
   const app = await getAppDataForTask(task);
   const source = agent.metadata?.sourceWorkspace || agent.metadata?.workspacePath;
@@ -352,28 +356,72 @@ async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false
   if (!['github', 'gitlab'].includes(tracker) || target?.forge !== tracker || !target?.fullName?.includes('/')) {
     return unverified('tracker-unsupported');
   }
-  const selected = await selectedIssues(task, agent, { repoPath: source, tracker, target });
-  const numbers = selected?.numbers || null;
+  return { app, source, tracker, target };
+}
+
+const isFreshUnboundClaim = metadata => metadata?.claimTarget == null && !metadata?.deliveryRecovery
+  && !metadata?.resumedFromAgentId && !metadata?.existingBranch && !metadata?.resumeWorktreePath;
+
+function isEligibleForQueueExhaustion({ task, agent, source, tracker, allowQueueExhaustion }) {
   const type = task.metadata?.analysisType || task.metadata?.taskAnalysisType || task.taskType;
-  const checkQueue = allowQueueExhaustion && tracker === 'github' && ['claim-issue', 'claim-work'].includes(type)
-    && task.metadata?.claimTarget == null && !task.metadata?.deliveryRecovery && !task.metadata?.resumedFromAgentId
-    && !task.metadata?.existingBranch && !task.metadata?.resumeWorktreePath
+  return allowQueueExhaustion && tracker === 'github' && ['claim-issue', 'claim-work'].includes(type)
+    && isFreshUnboundClaim(task.metadata)
     && typeof agent.metadata?.instanceId === 'string' && Boolean(agent.metadata.instanceId)
     && unboundPicker(agent, source, agent.metadata?.instanceId);
-  if ((!numbers?.length && !checkQueue) || numbers?.length > 50) return unverified('selected-issue-unverified');
+}
+
+async function resolveForgeRunner({ app, source, tracker, target }) {
   const { resolveForgeForRepo } = await import('./forgeAuth.js');
   const forge = await resolveForgeForRepo(source, { forgeAccount: app.forgeAccount || null });
-  if (forge?.cli !== (tracker === 'github' ? 'gh' : 'glab')) return unverified('forge-mismatched');
-  const run = tracker === 'github'
+  if (forge?.cli !== (tracker === 'github' ? 'gh' : 'glab')) return null;
+  return tracker === 'github'
     ? async args => (await import('./github/github.js')).execGh(args, undefined, { cwd: source, env: forge.env || null, backoffKey: target.repoSpec })
     : async args => (await import('./gitlab.js')).execGlab(args, source, undefined, { env: forge.env || null });
-  if (!numbers?.length) return verifyGithubQueueDisposition({ task, agent, source, target, run });
-  const issues = [];
-  for (const number of numbers) {
-    const result = await (tracker === 'github' ? githubDisposition : gitlabDisposition)({ number, target, run });
-    if (result.status !== 'verified') return result;
-    issues.push(result);
+}
+
+/** Ask the forge whether a just-merged default head (absent locally) contains the checkout HEAD. */
+async function remoteContainsHead({ tracker, target, run, head, defaultCommit }) {
+  if (tracker === 'gitlab') {
+    const project = `projects/${encodeURIComponent(target.fullName)}`;
+    const read = createGitlabReader(target, run);
+    const comparison = await read(`${project}/repository/compare?from=${head}&to=${defaultCommit}`);
+    const base = await read(`${project}/repository/merge_base?refs[]=${head}&refs[]=${defaultCommit}`);
+    return comparison?.commit?.id === defaultCommit && base?.id === head;
   }
+  const comparison = safeJSONParse(await run(['api', '--hostname', target.apiHost, '--method', 'GET',
+    `repos/${target.fullName}/compare/${head}...${defaultCommit}`]), null, { logError: false });
+  return ['ahead', 'identical'].includes(comparison?.status) && comparison.base_commit?.sha === head
+    && comparison.merge_base_commit?.sha === head;
+}
+
+/** Returns an unverified result, or null when this no-code issue's checkout is clean and contained. */
+async function verifyNoCodeCheckoutAncestry({ issue, agent, trees, tracker, target, run }) {
+  const branch = `claim/issue-${issue.issue}`;
+  const holders = trees.filter(tree => tree.branch?.replace(/^refs\/heads\//, '') === branch);
+  if (!agent.metadata?.claimBranches?.length) {
+    if (!holders.length) return null;
+    if (holders.length !== 1 || !isOwnCheckout(agent.metadata, branch, holders[0].path)) {
+      return unverified('checkout-has-undelivered-work');
+    }
+  }
+  if (holders.length !== 1) return unverified('checkout-unavailable');
+  const workspace = holders[0].path;
+  if (typeof workspace !== 'string' || !workspace) return unverified('checkout-unavailable');
+  const status = await execGit(['status', '--porcelain', '--untracked-files=all'], workspace);
+  if (status.stdout.trim()) return unverified('checkout-has-undelivered-work');
+  const ancestry = await execGit(['merge-base', '--is-ancestor', 'HEAD', issue.defaultCommit], workspace, { ignoreExitCode: true });
+  if (ancestry.exitCode === 0) return null;
+  if (ancestry.exitCode === 1) return unverified('checkout-has-undelivered-work');
+  // A just-merged default head may not exist locally yet. Ask the forge about
+  // these exact commits instead of fetching or retrying a correct stand-down.
+  const head = (await execGit(['rev-parse', '--verify', 'HEAD'], workspace)).stdout.trim();
+  if (!isCommitSha(head)) return unverified('checkout-has-undelivered-work');
+  return await remoteContainsHead({ tracker, target, run, head, defaultCommit: issue.defaultCommit })
+    ? null : unverified('checkout-has-undelivered-work');
+}
+
+/** Returns an unverified result, or null when every claimed checkout is safe to stand down. */
+async function verifyClaimCheckouts({ selected, numbers, issues, source, agent, tracker, target, run }) {
   let cachedTrees = null;
   const readWorktrees = async () => {
     if (cachedTrees !== null) return cachedTrees;
@@ -393,41 +441,33 @@ async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false
   // runs own no checkout: never inspect the shared primary checkout's unrelated
   // work.
   for (const issue of issues.filter(issue => NO_CODE_DISPOSITIONS.has(issue.disposition))) {
-    if (!/^[a-f0-9]{40,64}$/i.test(issue.defaultCommit || '')) return unverified('default-branch-unavailable');
+    if (!isCommitSha(issue.defaultCommit)) return unverified('default-branch-unavailable');
     const trees = await readWorktrees();
     if (!Array.isArray(trees)) return unverified('checkout-unavailable');
-    const branch = `claim/issue-${issue.issue}`;
-    const holders = trees.filter(tree => tree.branch?.replace(/^refs\/heads\//, '') === branch);
-    if (!agent.metadata?.claimBranches?.length) {
-      if (!holders.length) continue;
-      if (holders.length !== 1 || !isOwnCheckout(agent.metadata, branch, holders[0].path)) {
-        return unverified('checkout-has-undelivered-work');
-      }
-    }
-    if (holders.length !== 1) return unverified('checkout-unavailable');
-    const workspace = holders[0].path;
-    if (typeof workspace !== 'string' || !workspace) return unverified('checkout-unavailable');
-    const status = await execGit(['status', '--porcelain', '--untracked-files=all'], workspace);
-    if (status.stdout.trim()) return unverified('checkout-has-undelivered-work');
-    const ancestry = await execGit(['merge-base', '--is-ancestor', 'HEAD', issue.defaultCommit], workspace, { ignoreExitCode: true });
-    if (ancestry.exitCode === 0) continue;
-    if (ancestry.exitCode === 1) return unverified('checkout-has-undelivered-work');
-    // A just-merged default head may not exist locally yet. Ask the forge about
-    // these exact commits instead of fetching or retrying a correct stand-down.
-    const head = (await execGit(['rev-parse', '--verify', 'HEAD'], workspace)).stdout.trim();
-    if (!/^[a-f0-9]{40,64}$/i.test(head)) return unverified('checkout-has-undelivered-work');
-    if (tracker === 'gitlab') {
-      const project = `projects/${encodeURIComponent(target.fullName)}`;
-      const read = async endpoint => safeJSONParse(await run(['api', '--hostname', target.webHost, '--method', 'GET', endpoint]), null, { logError: false });
-      const comparison = await read(`${project}/repository/compare?from=${head}&to=${issue.defaultCommit}`);
-      const base = await read(`${project}/repository/merge_base?refs[]=${head}&refs[]=${issue.defaultCommit}`);
-      if (comparison?.commit?.id !== issue.defaultCommit || base?.id !== head) return unverified('checkout-has-undelivered-work');
-    } else {
-      const comparison = safeJSONParse(await run(['api', '--hostname', target.apiHost, '--method', 'GET',
-        `repos/${target.fullName}/compare/${head}...${issue.defaultCommit}`]), null, { logError: false });
-      if (!['ahead', 'identical'].includes(comparison?.status) || comparison.base_commit?.sha !== head
-        || comparison.merge_base_commit?.sha !== head) return unverified('checkout-has-undelivered-work');
-    }
+    const failure = await verifyNoCodeCheckoutAncestry({ issue, agent, trees, tracker, target, run });
+    if (failure) return failure;
   }
+  return null;
+}
+
+async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false) {
+  const context = await resolveClaimContext(task, agent);
+  if (context.status) return context;
+  const { app, source, tracker, target } = context;
+  const selected = await selectedIssues(task, agent, { repoPath: source, tracker, target });
+  const numbers = selected?.numbers || null;
+  const checkQueue = isEligibleForQueueExhaustion({ task, agent, source, tracker, allowQueueExhaustion });
+  if ((!numbers?.length && !checkQueue) || numbers?.length > 50) return unverified('selected-issue-unverified');
+  const run = await resolveForgeRunner({ app, source, tracker, target });
+  if (!run) return unverified('forge-mismatched');
+  if (!numbers?.length) return verifyGithubQueueDisposition({ task, agent, source, target, run });
+  const issues = [];
+  for (const number of numbers) {
+    const result = await (tracker === 'github' ? githubDisposition : gitlabDisposition)({ number, target, run });
+    if (result.status !== 'verified') return result;
+    issues.push(result);
+  }
+  const failure = await verifyClaimCheckouts({ selected, numbers, issues, source, agent, tracker, target, run });
+  if (failure) return failure;
   return { status: 'verified', tracker, repository: `${target.webHost}/${target.fullName}`, taskId: task.id, issues };
 }
