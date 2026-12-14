@@ -155,10 +155,10 @@ async function pullMtplxDefaultCheckpoint({ emit, isCancelled }) {
   return result;
 }
 
-async function runManagedStep(run, { emit, isCancelled }, onProgress = emit) {
+async function runManagedStep(run, { emit, isCancelled, signal }, onProgress = emit) {
   if (isCancelled()) return { success: false, error: 'Setup was cancelled.' };
   try {
-    return await run({ onProgress });
+    return await run({ onProgress, signal });
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -166,7 +166,7 @@ async function runManagedStep(run, { emit, isCancelled }, onProgress = emit) {
 
 /**
  * One row per local runtime PortOS can set up. `platforms` is the HARD gate (empty/absent = every platform). `install` and
- * `start` are async steps taking `({ emit, endpoint, isCancelled })` returning `{ success, error?, note? }`; `start: null`
+ * `start` are async steps taking `({ emit, endpoint, isCancelled, signal })` returning `{ success, error?, note? }`; `start: null`
  * means PortOS cannot start it unattended. `provision: { action, run }` is the optional gigabyte-spending step (`action`
  * names its PROVISION_STEPS entry; `run` takes `({ emit, isCancelled })`). Multi-step work belongs in a manager module.
  */
@@ -464,14 +464,14 @@ export function describeRuntimeSetup(kind, { installed, running, weights = 'unkn
  * is an SSE route with headers already flushed, so failures return as a value.
  *
  * @param {string} kind
- * @param {{endpoint: string, emit: (line: string) => void, isCancelled?: () => boolean, action?: string}} ctx
- *   `isCancelled` is checked between steps so a closed modal doesn't start a daemon nobody watches. `action` is the one the
+ * @param {{endpoint: string, emit: (line: string) => void, isCancelled?: () => boolean, signal?: AbortSignal, action?: string}} ctx
+ *   Cancellation is checked between steps. The signal also stops supported installs in progress. `action` is the one the
  *   button named. `io` lets the post-start provider-model refresh announce `providers:changed`. A PROVISION_STEPS action
  *   adds a separate provisioning step. Splash and mkserve require an explicit install action for their bundled checkpoint.
  *   Omit the action (`null`) to resolve other steps from the current state.
  * @returns {Promise<{success: boolean, error?: string, message?: string}>}
  */
-export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, isCancelled = () => false, action = null, io = null }) {
+export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, isCancelled: checkCancelled = () => false, signal, action = null, io = null }) {
   const row = SETUP_ROWS[kind];
   const runtime = LOCAL_RUNTIMES[kind];
   if (!row || !runtime) return { success: false, error: `PortOS has no automatic setup for \`${String(kind)}\`.` };
@@ -479,6 +479,8 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   // Probe BEFORE the platform gate: an already-answering daemon is running whatever the platform, and the gate is about what
   // PortOS may INSTALL.
   const target = endpoint || runtime.defaultBaseUrl;
+  const isCancelled = signal ? () => signal.aborted || checkCancelled() : checkCancelled;
+  const ctx = { emit, endpoint: target, isCancelled, signal };
   const probe = await probeOpenAiModels(target, { timeoutMs: PROBE_TIMEOUT_MS });
   if (probe.reachable) {
     return { success: true, message: `${runtime.label} is already running at ${target} — nothing to do.` };
@@ -510,7 +512,7 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   const resolved = action || (provision && installed && weightsBlockStart(await row.weights()) ? provision : 'install-start');
 
   if (!installed) {
-    const result = await row.install({ emit, endpoint: target, isCancelled });
+    const result = await row.install(ctx);
     if (!result.success) return { success: false, error: `${runtime.label} install failed: ${result.error}` };
     emit(`${runtime.label} is installed.`);
     if (result.note) emit(result.note);
@@ -539,7 +541,7 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   // re-probe rather than launching a second copy onto the same port.
   const afterInstall = await probeOpenAiModels(target, { timeoutMs: PROBE_TIMEOUT_MS });
   if (!afterInstall.reachable) {
-    const started = await row.start({ emit, endpoint: target, isCancelled });
+    const started = await row.start(ctx);
     if (!started.success) return { success: false, error: `${runtime.label} did not start: ${started.error}` };
   }
 

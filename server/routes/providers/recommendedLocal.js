@@ -54,12 +54,12 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
       });
     }
 
+    if (res.destroyed) return;
     const { send, safeEnd } = openSseStream(res);
     const installLog = createInstallLogger({ installer: recRuntime.label, target: recRuntime.defaultEndpoint });
-    let clientGone = false;
-    let holdsLock = false;
+    const controller = new AbortController();
     onClientDisconnect(req, res, () => {
-      clientGone = true;
+      controller.abort();
       installLog.cancel();
       safeEnd();
     });
@@ -73,9 +73,7 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
       });
       return safeEnd();
     }
-    if (clientGone) return safeEnd();
     runtimeSetup.holder = { runId: randomUUID(), kind: recRuntime.kind };
-    holdsLock = true;
 
     send({ type: 'stage', stage: 'setup', message: `Setting up ${recRuntime.label} for ${recRuntime.defaultEndpoint}.` });
     installLog.start();
@@ -106,17 +104,14 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
     const result = await runLocalRuntimeSetup(recRuntime.kind, {
       endpoint: recRuntime.defaultEndpoint,
       emit,
-      isCancelled: () => clientGone,
+      signal: controller.signal,
       action,
       io: req.app.get('io'),
     }).catch((err) => ({ success: false, error: err.message }));
 
-    if (holdsLock) {
-      runtimeSetup.holder = null;
-      holdsLock = false;
-    }
+    runtimeSetup.holder = null;
     resetProviderReadinessCache();
-    if (clientGone) return safeEnd();
+    if (controller.signal.aborted) return safeEnd();
 
     const terminal = result.success
       ? { type: 'complete', message: result.message || `${recRuntime.label} is ready.` }
