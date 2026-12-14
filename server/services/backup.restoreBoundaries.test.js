@@ -312,9 +312,9 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       await runRestore('/dest', 'snap-1', options);
       expect(withLiveCosRestore).not.toHaveBeenCalled();
     });
-    it('refuses unsafe CoS restore before rsync', async () => {
-      withLiveCosRestore.mockRejectedValueOnce(new Error('Stop CoS before restoring'));
-      await expect(restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter: 'cos' })).rejects.toThrow('Stop CoS');
+    it.each(['cos', 'Cos'])('refuses unsafe CoS restore of %s before rsync', async subdirFilter => {
+      withLiveCosRestore.mockRejectedValueOnce(Object.assign(new Error('Stop CoS before restoring'), { code: 'COS_RESTORE_BUSY' }));
+      await expect(restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter })).rejects.toMatchObject({ code: 'COS_RESTORE_BUSY' });
       expect(spawn).not.toHaveBeenCalled();
     });
   });
@@ -464,7 +464,7 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
     const quantities = () => JSON.parse(readFileSync(dayPath(), 'utf8')).metrics.heart_rate.map(p => p.qty).sort();
     beforeEach(() => { withLiveHealthRestore.mockClear(); });
 
-    it.each([undefined, 'health', 'health/', `health/${day}.json`])('holds health admission for affected live scope %s', async subdirFilter => {
+    it.each([undefined, 'health', 'Health', 'health/', `health/${day}.json`])('holds health admission for affected live scope %s', async subdirFilter => {
       await runRestore('/dest', 'snap-1', { dryRun: false, subdirFilter });
       expect(withLiveHealthRestore).toHaveBeenCalledTimes(1);
     });
@@ -652,8 +652,8 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       expect(spawn.mock.calls[0][1]).not.toContain('--dry-run');
     });
 
-    it('invalidates Brain projections after a nested selective live Brain restore', async () => {
-      await runRestore('/dest', 'snap-1', { dryRun: false, subdirFilter: 'brain/inbox' });
+    it.each(['brain/inbox', 'Brain/Inbox'])('invalidates Brain projections after a restore of %s', async subdirFilter => {
+      await runRestore('/dest', 'snap-1', { dryRun: false, subdirFilter });
 
       expect(invalidateBrainCaches).toHaveBeenCalledTimes(1);
       // Only a restore covering media re-checks restored media delete records (#14087).

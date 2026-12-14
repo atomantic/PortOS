@@ -667,11 +667,14 @@ describe('restoreSnapshot manifest verification', () => {
 
       // A selected file needs an exact include rule on rsync 3.x; the
       // directory-only /file/*** pattern silently skips it there.
+      const alias = 'Brain/Example.json';
+      const subdirFilter = existsSync(joinPath(snapshotDataDir, alias)) ? alias : relativePath;
       await realFs.writeFile(livePath, liveContent);
-      const filePreview = await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: true, subdirFilter: relativePath });
+      const filePreview = await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: true, subdirFilter });
+      expect(filePreview.verification).toMatchObject({ status: 'verified', checkedFiles: 1 });
       expect(filePreview.changedFiles.some(line => line.includes(relativePath))).toBe(true);
       expect(await realFs.readFile(livePath, 'utf8')).toBe(liveContent);
-      await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: false, subdirFilter: relativePath });
+      await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: false, subdirFilter });
       expect(await realFs.readFile(livePath, 'utf8')).toBe(snapshotContent);
     } finally {
       if (previousRsync === undefined) delete process.env.PORTOS_RSYNC;
