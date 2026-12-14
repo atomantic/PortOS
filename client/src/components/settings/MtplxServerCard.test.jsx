@@ -40,6 +40,9 @@ describe('MtplxServerCard', () => {
 
     fireEvent.change(screen.getByLabelText('Checkpoint'), { target: { value: 'Example/Other-MTP' } });
     fireEvent.change(screen.getByLabelText('Port'), { target: { value: '8010' } });
+    expect(screen.getByLabelText('Port')).toHaveAttribute('aria-describedby', 'mtplx-port-help');
+    expect(screen.getByRole('button', { name: /Start MTPLX/ })).toHaveAttribute('type', 'button');
+    expect(screen.getByRole('button', { name: /Start MTPLX/ }).parentElement).toHaveClass('flex', 'flex-wrap', 'gap-2');
     fireEvent.click(screen.getByRole('button', { name: /Save configuration/ }));
 
     expect(handlers.onSaveLaunch).toHaveBeenCalledWith({ model: 'Example/Other-MTP', port: 8010 });
