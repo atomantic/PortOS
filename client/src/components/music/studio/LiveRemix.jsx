@@ -142,7 +142,7 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
       </label>)}
       <div className="grid gap-2">{Object.entries(switches).map(([key, [label, on, off]]) => {
         const active = key === 'lowwidth' ? current(key) === 0 : current(key) > 0;
-        return <button key={key} type="button" role="switch" aria-checked={active} className={GHOST_BTN}
+        return <button key={key} type="button" role="switch" aria-checked={active} className={`${GHOST_BTN} min-h-[44px]`}
           onClick={() => change(key, active ? off : on)}>
           <span className={'flex w-9 rounded-full p-1 ' + (active ? 'justify-end bg-port-accent' : 'bg-port-border')}>
             <span className="size-3 rounded-full bg-port-card" />
