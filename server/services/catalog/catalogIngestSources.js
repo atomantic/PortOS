@@ -34,6 +34,7 @@ import { lookup } from 'dns/promises';
 import { PATHS, ensureDir, safeJSONParse, writeFileGuarded } from '../../lib/fileUtils.js';
 import { isSafeIngestUrl, isBlockedIngestHost } from '../../lib/safeUrlFetch.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { ServerError } from '../../lib/errorHandler.js';
 
 // Cap fetched/transcribed bodies at the scrap column boundary (the Zod
 // rawText max). A runaway page or a multi-hour memo can't blow past the DB.
@@ -78,14 +79,14 @@ async function createScrapAndExtract({ title, rawText, sourceKind, metadata, pro
  */
 async function assertIngestUrlSafe(target) {
   if (!isSafeIngestUrl(target)) {
-    throw new Error('refusing to ingest a non-http(s) or loopback/link-local URL');
+    throw new ServerError('refusing to ingest a non-http(s) or loopback/link-local URL', { status: 400, code: 'INVALID_INGEST_URL' });
   }
   const { hostname } = new URL(target);
   const isIpLiteral = /^[\d.]+$/.test(hostname) || hostname.includes(':');
   if (!isIpLiteral) {
     const resolved = await lookup(hostname).catch(() => null);
     if (resolved?.address && isBlockedIngestHost(resolved.address)) {
-      throw new Error('refusing to ingest a host that resolves to a blocked (loopback/link-local) address');
+      throw new ServerError('refusing to ingest a host that resolves to a blocked (loopback/link-local) address', { status: 400, code: 'INVALID_INGEST_URL' });
     }
   }
 }
@@ -304,15 +305,15 @@ export function brainRecordToIngestText(brainType, record) {
  */
 export async function ingestFromBrain({ brainType, brainId, providerOverride } = {}) {
   const getter = BRAIN_INGEST_GETTERS[brainType];
-  if (!getter) throw new Error(`unsupported brain type for catalog ingest: ${brainType}`);
+  if (!getter) throw new ServerError(`unsupported brain type for catalog ingest: ${brainType}`, { status: 400, code: 'UNSUPPORTED_BRAIN_TYPE' });
   const record = await getter(brainId);
-  if (!record) throw new Error(`brain ${brainType} entry not found: ${brainId}`);
+  if (!record) throw new ServerError(`brain ${brainType} entry not found: ${brainId}`, { status: 404, code: 'NOT_FOUND' });
   // rawText is already trimmed by brainRecordToIngestText (and folds in the
   // title), so a falsy check is sufficient to catch a record with no usable
   // text at all (no title AND no body). A title-only record is intentionally
   // ingestible — the user explicitly chose to send it.
   const { title, rawText, tags } = brainRecordToIngestText(brainType, record);
-  if (!rawText) throw new Error('brain entry had no text to ingest');
+  if (!rawText) throw new ServerError('brain entry had no text to ingest', { status: 400, code: 'EMPTY_BRAIN_ENTRY' });
   return createScrapAndExtract({
     title,
     rawText,
