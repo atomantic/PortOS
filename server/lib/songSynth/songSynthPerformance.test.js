@@ -304,3 +304,73 @@ it('leaves a dry signal untouched before the first filter punch', () => {
   expect(cut.subarray(0, 12000 * 4)).toEqual(dry.subarray(0, 12000 * 4));
   expect(cut.equals(dry)).toBe(false);
 });
+
+it('preserves stereo reverb sends and shapes tails with mod, lowcut and shimmer on room and hall', () => {
+  const play = (opts) => {
+    const code = `export default song({bpm:120,bars:1,${opts}},{p:note("c2").legato(0.1).pan(0).room(0.7).hall(0.5)});`;
+    const checked = validateStudioScore(compileSongSynth(code), code);
+    expect(checked.ok).toBe(true);
+    return renderSongSynth(checked.score, { sampleRate: 12000, seconds: 1 });
+  };
+  const base = play('room:{size:0.7,damp:0.3},hall:{size:0.9,damp:0.25}');
+  expect(energy(base.left)).toBeGreaterThan(energy(base.right));
+  const cut = play('room:{size:0.7,damp:0.3,lowcut:900},hall:{size:0.9,damp:0.25,lowcut:900}');
+  expect(energy(cut.right)).toBeLessThan(energy(base.right) * 0.6);
+  const lush = play('room:{size:0.7,damp:0.3,mod:0.6,shimmer:0.4},hall:{size:0.9,damp:0.25,mod:0.5,shimmer:0.45}');
+  expect(lush.left.every(Number.isFinite) && lush.right.every(Number.isFinite)).toBe(true);
+  expect(Buffer.from(lush.left.buffer).equals(Buffer.from(base.left.buffer))).toBe(false);
+});
+
+it('supports language .route(), .echo(), keytrack, vibdelay, lfodelay, detune2, second EQ band and stereo delay', () => {
+  const mk = (extra) => synthAudio(`v:note("c3 c6").sound("pulse").pw(0.4).lpf(800).osc2("sawtooth").blend(0.3)${extra}`);
+  const plain = mk('');
+  for (const mod of [
+    '.route("lfo","pw",0.4).modrate(4)',
+    '.route("envelope","resonance",0.4)',
+    '.route("envelope","drive",0.5)',
+    '.keytrack(1)',
+    '.detune2(0.15)',
+    '.vib(5,0.4).vibdelay(0.5)',
+    '.route("lfo","filter",0.5).lfodelay(0.4)',
+    '.eq2freq(2400).eq2gain(6).eq2q(1.5)',
+  ]) {
+    const out = mk(mod);
+    expect(Buffer.from(out.left.buffer).equals(Buffer.from(plain.left.buffer))).toBe(false);
+  }
+  const stereo = synthAudio('v:note("c4 ~").pan(0).delay(0.6,0.1,0.4).delayping(0).delaytone(0.8)');
+  const pingpong = synthAudio('v:note("c4 ~").pan(0).delay(0.6,0.1,0.4).delayping(1).delaytone(0.2)');
+  expect(energy(stereo.right)).toBeLessThan(1e-6);
+  expect(energy(pingpong.right)).toBeGreaterThan(0.001);
+
+  const echoed = 'export default song({bpm:120,bars:1},{v:note("c4").delay(0.5).echo("beat",0.75)});';
+  const checked = validateStudioScore(compileSongSynth(echoed), echoed);
+  expect(checked.ok).toBe(true);
+  expect(checked.score.tracks[0].layers[0].echo).toEqual({ unit: 'beat', amount: 0.75 });
+});
+
+it('band-limits custom wavetables of 8+ samples and supports live group remix macros', () => {
+  const sawTable = Array.from({ length: 32 }, (_, i) => (i / 16) - 1);
+  const high = check({ table: sawTable, notes: { 0: { at: 0, pitch: 60, n: 108 } } });
+  expect(high.ok).toBe(true);
+  const { left } = renderSongSynth(high.score, { sampleRate: 12000, seconds: 0.25 });
+  expect(left.every(Number.isFinite)).toBe(true);
+  expect(energy(left)).toBeGreaterThan(0.01);
+
+  const groupMacro = [{ name: 'Bus', targets: [{ group: 0, key: 'buslpf', low: 300, high: 6000 }] }];
+  const withGroup = check({ group: 0 }, { groups: [{ name: 'Keys' }], macros: groupMacro });
+  expect(withGroup.ok).toBe(true);
+  expect(withGroup.score.macros).toEqual(groupMacro);
+  expect(check({ group: 0 }, { groups: [{ name: 'Keys' }], macros: [{ name: 'Bad', targets: [{ group: 1, key: 'buslpf', low: 300, high: 6000 }] }] }).ok).toBe(false);
+
+  const engine = createSongSynthEngine(withGroup.score, 12000);
+  const bufL = new Float32Array(1200);
+  const bufR = new Float32Array(1200);
+  engine.process(bufL, bufR, bufL.length);
+  expect(energy(bufL)).toBeGreaterThan(0.1);
+  engine.setGroupRemix(0, { volume: 0 });
+  engine.process(bufL, bufR, bufL.length);
+  expect(energy(bufL.slice(96))).toBe(0);
+  engine.setGroupRemix(0, null);
+  engine.process(bufL, bufR, bufL.length);
+  expect(energy(bufL)).toBeGreaterThan(0.1);
+});

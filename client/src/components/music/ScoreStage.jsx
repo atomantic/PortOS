@@ -104,6 +104,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       stem: (name) => sessionRef.current?.stem(name),
       setSilent: (names) => sessionRef.current?.setSilent(names),
       setRemix: (name, layer, values) => sessionRef.current?.setRemix(name, layer, values),
+      setGroupRemix: (group, values) => sessionRef.current?.setGroupRemix(group, values),
       setTrackLevel: (name, level) => sessionRef.current?.setTrackLevel(name, level),
       analyser: () => sessionRef.current?.analyser() ?? null,
       trackPeaks: () => sessionRef.current?.trackPeaks() ?? null,

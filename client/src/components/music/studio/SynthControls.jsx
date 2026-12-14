@@ -9,12 +9,12 @@ const initial = {
   consonant: 0.075, consonantgain: 1, hardness: 0.6, strike: 0.32, ringtime: 1.4,
   inharmonic: 1, breath: 0.24, bore: 0.5, vocoder: 1, vocattack: 0.006, vocrelease: 0.067,
   lowcross: 180, highcross: 3200, lowwidth: 1, midwidth: 1, highwidth: 1,
-  scooptime: 0.16, voweltime: 0.25, predelay: 0.018, fade: 2.6,
+  scooptime: 0.16, voweltime: 0.25, predelay: 0.018, fade: 2.6, mod: 0, lowcut: 0, shimmer: 0,
   gain: 1, velocity: 1, pan: 0.5, attack: 0.003, decay: 0.2, sustain: 0.8, release: 0.08,
-  morph: 0.5, morphrate: 0.5, damping: 0.18, modrate: 1, modattack: 0.01, moddecay: 0.4, modrelease: 0.1,
-  lpf: 20000, lpdecay: 0.2, cutoff2: 20000, pw: 0.5, fmh: 2, vibrate: 5.5, width: 1,
-  volume: 1, buslpf: 20000, bushpf: 20, delayfeedback: 0.4, delaytime: 0.25, phaserrate: 0.35,
-  duckrelease: 0.18, eqfreq: 1000, eqq: 1, threshold: -18, compattack: 0.01, comprelease: 0.15,
+  morph: 0.5, morphrate: 0.5, damping: 0.18, modrate: 1, lfodelay: 0, modattack: 0.01, moddecay: 0.4, modrelease: 0.1,
+  lpf: 20000, lpdecay: 0.2, cutoff2: 20000, pw: 0.5, fmh: 2, vibrate: 5.5, vibdelay: 0.25, keytrack: 0, detune2: 0, width: 1,
+  volume: 1, buslpf: 20000, bushpf: 20, delayfeedback: 0.4, delaytime: 0.25, delaytone: 0.45, delayping: 1, phaserrate: 0.35,
+  duckrelease: 0.18, eqfreq: 1000, eqq: 1, eq2freq: 3200, eq2q: 1, threshold: -18, compattack: 0.01, comprelease: 0.15,
 };
 
 export const defaultValue = (key, spec) => initial[key] ?? spec.values?.[0] ?? Math.max(0, spec.min);
@@ -47,16 +47,16 @@ export function Parameters({ specs, values = {}, inherited = {}, onChange, prefi
 }
 
 const families = [
-  ['Voicing & envelopes', 'attack decay sustain release gain velocity pan glide articulation scoop scooptime vibrato vibrate tune velattack velcut velmorph'],
-  ['Oscillators & FM', 'osc2 blend interval sync ring drift unison detune spread sub noise pw fm fmh fmdecay morph morphdepth morphrate damping fmfeedback'],
-  ['Filters & resonance', 'ftype lpf lpq hpf lpenv lpattack lpdecay cutoff2 filter2 resonance2 parallel resonate drive'],
+  ['Voicing & envelopes', 'attack decay sustain release gain velocity pan glide articulation scoop scooptime vibrato vibrate vibdelay tune velattack velcut velmorph'],
+  ['Oscillators & FM', 'osc2 blend interval detune2 sync ring drift unison detune spread sub noise pw fm fmh fmdecay morph morphdepth morphrate damping fmfeedback'],
+  ['Filters & resonance', 'ftype lpf lpq hpf keytrack lpenv lpattack lpdecay cutoff2 filter2 resonance2 parallel resonate drive'],
   ['Phonemes', 'onset vowel vowelto voweltime coda consonant consonantgain throat', 'Choose the start and end consonants. Consonant length and vowel transition use seconds.'],
   ['Physical models', 'material strike hardness ringtime inharmonic breath bore', 'Choose modal for struck materials or reed for breath and bore. Strike position, hardness, ring time in seconds and inharmonicity apply at note start.'],
   ['Three-band width and drive', 'lowcross highcross lowwidth midwidth highwidth lowtrim midtrim hightrim lowdrive middrive highdrive bias sag wander', 'Crossovers use Hz and trims use dB. Width 0 folds to mono, 1 keeps stereo. Raise a drive to hear bias, sag and wander.'],
   ['Vocoder', 'vocoder vocattack vocrelease vocair', 'Select a lane to shape this sound. Set its volume to zero to hear only the carrier. Adjust mix, attack and release in seconds, and air.'],
-  ['Modulation', 'modrate modattack moddecay modsustain modrelease lfofilter lfopitch lfomorph lfoamp envpitch envmorph envfilter'],
-  ['Channel & dynamics', 'volume width midgain eqfreq eqgain eqq threshold ratio compattack comprelease makeup transient duck duckrelease cut'],
-  ['Effects & sends', 'buslpf bushpf busq evolve chorus wow saturate coarse crush phaser phaserrate delay delaytime delaysync delayfeedback room hall'],
+  ['Modulation', 'modrate lfodelay modattack moddecay modsustain modrelease lfofilter lfopitch lfomorph lfoamp envpitch envmorph envfilter'],
+  ['Channel & dynamics', 'volume width midgain eqfreq eqgain eqq eq2freq eq2gain eq2q threshold ratio compattack comprelease makeup transient duck duckrelease cut'],
+  ['Effects & sends', 'buslpf bushpf busq evolve chorus wow saturate coarse crush phaser phaserrate delay delaytime delaysync delayfeedback delaytone delayping room hall'],
 ];
 
 const bankKey = 'portos.synth.instruments';
@@ -150,7 +150,10 @@ export const grooveSpecs = { grid: { min: 1, max: 16 }, quantize: { min: 0, max:
 export function MixerRack({ settings, score, draft, update, change, children, groupMotion }) {
   const groups = settings.groups ?? [];
   const group = settings.patches?.find((p) => p.track === draft.track && p.group !== undefined)?.group;
-  const roomSpecs = { size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 }, fade: { min: 0.1, max: 12 } };
+  const roomSpecs = {
+    size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 },
+    fade: { min: 0.1, max: 12 }, mod: { min: 0, max: 1 }, lowcut: { min: 0, max: 2000 }, shimmer: { min: 0, max: 0.7 },
+  };
   const master = settings.master ?? {};
   return <details><summary className="cursor-pointer py-2">Mix groups · spaces · master</summary>
     <Parameters specs={{ intensity: { min: 0, max: 1 } }} values={draft.intensity === undefined ? {} : { intensity: draft.intensity }}

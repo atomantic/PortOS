@@ -4,7 +4,7 @@ import { hashUnit, SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_BUS_CONTROLS as bus, S
 
 export const EXPRESSION = { bend: { min: -24, max: 24 }, pressure: { min: 0, max: 2 }, brightness: { min: -6, max: 6 } };
 export const MOD_SOURCES = ['envelope', 'velocity', 'lfo', 'key', 'pressure'];
-export const MOD_TARGETS = ['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', 'fm'];
+export const MOD_TARGETS = ['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', 'fm', 'pw', 'resonance', 'drive'];
 export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'duck', 'duckrelease', 'vocoder', 'vocattack', 'vocrelease', 'vocair'].includes(key)));
 export const AUTOMATION = Object.fromEntries(Object.entries({ ...voice, ...bus }).filter(([key, spec]) => !spec.values && !['cut', 'delaysync'].includes(key)));
 
@@ -54,11 +54,20 @@ export function linkedControls(macros, score) {
       throw new Error('Name the control and choose 1–16 targets.');
     }
     const seen = new Set();
-    return { name, targets: targets.map(({ track, layer, key, low, high }) => {
+    return { name, targets: targets.map(({ track, layer, group, key, low, high }) => {
+      if (group !== undefined) {
+        const id = JSON.stringify(['group', group, key]);
+        if (!Number.isInteger(group) || group < 0 || group >= (score.groups?.length ?? 0) || typeof key !== 'string' || !Object.hasOwn(GROUP_CONTROLS, key) || seen.has(id)) {
+          throw new Error('Choose distinct linked effects on existing layers or groups.');
+        }
+        seen.add(id);
+        const { min, max } = GROUP_CONTROLS[key];
+        return { group, key, low: number(low, min, max), high: number(high, min, max) };
+      }
       const part = score.tracks.find((t) => t.name === track);
       const id = JSON.stringify([track, layer, key]);
       if (!Number.isInteger(layer) || !part?.layers[layer] || typeof key !== 'string' || !Object.hasOwn(LIVE_EFFECTS, key) || seen.has(id)) {
-        throw new Error('Choose distinct linked effects on existing layers.');
+        throw new Error('Choose distinct linked effects on existing layers or groups.');
       }
       seen.add(id);
       const { min, max } = LIVE_EFFECTS[key];
@@ -69,7 +78,6 @@ export function linkedControls(macros, score) {
 
 export function applyPerformance(score, settings) {
   const { groups = [], hall } = settings;
-  if (settings.macros !== undefined) score.macros = linkedControls(settings.macros, score);
   const motion = settings.master?.automation;
   if (motion !== undefined) {
     if (!motion || typeof motion !== 'object' || Array.isArray(motion)) throw new Error('Expected master automation lanes.');
@@ -92,8 +100,10 @@ export function applyPerformance(score, settings) {
     }
     return mix;
   });
-  if (hall) score.hall = { size: 0.94, damp: 0.3, ...controls(hall, {
+  if (settings.macros !== undefined) score.macros = linkedControls(settings.macros, score);
+  if (hall) score.hall = { size: 0.94, damp: 0.3, ...score.hall, ...controls(hall, {
     size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 }, fade: { min: 0.1, max: 12 },
+    mod: { min: 0, max: 1 }, lowcut: { min: 0, max: 2000 }, shimmer: { min: 0, max: 0.7 },
   }) };
   for (const patch of settings.patches ?? []) {
     const track = score.tracks.find(({ name }) => name === patch.track);

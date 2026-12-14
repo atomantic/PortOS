@@ -49,15 +49,36 @@ function motion(points) {
   return { shape: 'step', from, points: points.map(([time, value]) => [Number((time - from).toFixed(5)), value]) };
 }
 
-function buildPass(source, parts, macros, pass, end, punch) {
+function buildPass(source, parts, groups, macros, pass, end, punch) {
   const settings = readStudio(source);
   const preview = {};
   const replaced = [];
   let start = Infinity;
   if (macros.length || settings.macros) settings.macros = macros;
   const patches = settings.patches ?? [];
-  if (Object.keys(pass).length) settings.patches = patches;
+  const layerIds = Object.keys(pass).filter((id) => !String(id).startsWith('g:'));
+  if (layerIds.length) settings.patches = patches;
   for (const [id, moves] of Object.entries(pass)) {
+    if (String(id).startsWith('g:')) {
+      const g = Number(id.slice(2));
+      const groupSettings = settings.groups?.[g];
+      const groupScore = groups[g];
+      if (!groupSettings || !groupScore) continue;
+      preview[id] = {};
+      for (const [key, points] of Object.entries(moves)) {
+        const lane = motion(points);
+        start = Math.min(start, lane.from);
+        const original = groupScore[key];
+        if (punch && end <= points.at(-1)[0]) return { error: 'Finish after the last move. For a wrapped pass, use the loop end or turn off Punch in.' };
+        if (!punch && original?.points) replaced.push((groupScore.name || 'Group ' + (g + 1)) + ' · ' + key);
+        const ranged = punch ? { ...lane, to: end } : lane;
+        (groupSettings.automation ??= {})[key] = ranged;
+        let base = original;
+        while (base?.points) base = base.base;
+        preview[id][key] = { ...ranged, to: punch ? end : Infinity, base };
+      }
+      continue;
+    }
     const { name, layer, part, label } = parts[id];
     let patch = patches.find((p) => p.track === name && p.layer === layer);
     if (!patch) {
@@ -111,8 +132,12 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
   const count = Object.values(pass).reduce((n, moves) => n + Object.keys(moves).length, 0);
   const dirty = count > 0 || Object.keys(held).length > 0;
   const edited = JSON.stringify(macros) !== JSON.stringify(score.macros ?? []);
+  const groups = score.groups ?? [];
   const clear = () => {
-    for (const { name, layer } of touched.current.values()) controls.setRemix(name, layer, null);
+    for (const entry of touched.current.values()) {
+      if (entry.group !== undefined) controls.setGroupRemix?.(entry.group, null);
+      else controls.setRemix(entry.name, entry.layer, null);
+    }
     touched.current.clear();
   };
   useEffect(() => clear, [controls]);
@@ -130,12 +155,18 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
       removed += points.length - reduced[id][key].length;
     }
   }
-  const result = buildPass(source, parts, macros, reduced, writing ? score.bars : end, punch);
+  const result = buildPass(source, parts, groups, macros, reduced, writing ? score.bars : end, punch);
   const monitor = (values) => {
     for (const [id, changes] of Object.entries(values)) {
-      const p = parts[id];
-      touched.current.set(id, p);
-      controls.setRemix(p.name, p.layer, changes);
+      if (String(id).startsWith('g:')) {
+        const group = Number(id.slice(2));
+        touched.current.set(id, { group });
+        controls.setGroupRemix?.(group, changes);
+      } else {
+        const p = parts[id];
+        touched.current.set(id, p);
+        controls.setRemix(p.name, p.layer, changes);
+      }
     }
   };
   const current = (key) => held[index]?.[key] ?? busValue(part.bus[key], playheadBar(score, controls), defaultValue(key, bus[key]));
@@ -236,7 +267,7 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
         onChange={(e) => change(effect, log ? Math.exp(Number(e.target.value)) : Number(e.target.value))} />
     </div>
     <p className="mb-2 text-gray-400">Filter cutoff uses Hz. Delay feedback needs Echo. Enable the relevant effect before adjusting its rate or tone.</p>
-    <LinkedControls key={resetId} {...{ parts, index, macros, move }} change={edit} disabled={locked || !!invalid} editing={!disabled && !dirty && !writing} />
+    <LinkedControls key={resetId} {...{ parts, groups, index, macros, move }} change={edit} disabled={locked || !!invalid} editing={!disabled && !dirty && !writing} />
     {edited && <button type="button" className={PRIMARY_BTN} disabled={disabled || dirty || writing || !!invalid || !!result.error}
       onClick={() => onChange(result.code)}>Save mappings to song</button>}
     <p className="mt-2">{!playing && 'Start playback to perform. '}Drag dials vertically. Switch layers during a pass. Apply, then Save as take to keep the remix.</p>

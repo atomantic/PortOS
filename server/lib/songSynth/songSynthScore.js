@@ -13,6 +13,37 @@ import {
 
 const SOUNDS = new Set([...SONG_SYNTH_WAVES, ...SONG_SYNTH_DRUMS]);
 const SIGNAL_SHAPES = new Set(['sine', 'saw', 'tri', 'square', 'rand']);
+const ROUTE_SOURCES = new Set(['envelope', 'velocity', 'lfo', 'key', 'pressure']);
+const ROUTE_TARGETS = new Set(['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', 'fm', 'pw', 'resonance', 'drive']);
+
+function cleanReverb(raw, defaults) {
+  return {
+    ...(within(raw?.predelay, 0, 0.5) ? { predelay: raw.predelay } : {}),
+    ...(within(raw?.fade, 0.1, 12) ? { fade: raw.fade } : {}),
+    ...(within(raw?.mod, 0, 1) ? { mod: raw.mod } : {}),
+    ...(within(raw?.lowcut, 0, 2000) ? { lowcut: raw.lowcut } : {}),
+    ...(within(raw?.shimmer, 0, 0.7) ? { shimmer: raw.shimmer } : {}),
+    size: within(raw?.size, 0, 1) ? raw.size : defaults.size,
+    damp: within(raw?.damp, 0, 1) ? raw.damp : defaults.damp,
+  };
+}
+
+function cleanRoutes(raw) {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length > 16) return null;
+  const routes = [];
+  for (const route of raw) {
+    if (!route || typeof route !== 'object' || !ROUTE_SOURCES.has(route.source) || !ROUTE_TARGETS.has(route.target) || !within(route.amount, -1, 1)) return null;
+    routes.push({ source: route.source, target: route.target, amount: route.amount });
+  }
+  return routes;
+}
+
+function cleanEcho(raw) {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || !['beat', 'bar'].includes(raw.unit) || !within(raw.amount, 1 / 64, 4)) return null;
+  return { unit: raw.unit, amount: raw.amount };
+}
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const within = (value, min, max) => finite(value) && value >= min && value <= max;
@@ -159,7 +190,11 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
         notes.push(note);
       }
       notes.sort((a, b) => a.t - b.t);
-      layers.push({ bus, notes });
+      const routes = cleanRoutes(rawLayer?.routes);
+      if (routes === null) return reject(`Track "${name}" has an unusable modulation route.`);
+      const echo = cleanEcho(rawLayer?.echo);
+      if (echo === null) return reject(`Track "${name}" has an unusable echo setting.`);
+      layers.push({ bus, notes, ...(routes ? { routes } : {}), ...(echo ? { echo } : {}) });
     }
     const windows = cleanWindows(rawTrack.windows);
     tracks.push({ name, ...(within(rawTrack.intensity, 0, 1) ? { intensity: rawTrack.intensity } : {}), ...(windows ? { windows } : {}), layers });
@@ -187,12 +222,8 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
       loop: raw.loop !== false,
       seed: Number.isInteger(raw.seed) ? raw.seed : 1,
       master: cleanMaster(raw.master),
-      room: {
-        ...(within(raw.room?.predelay, 0, 0.5) ? { predelay: raw.room.predelay } : {}),
-        ...(within(raw.room?.fade, 0.1, 12) ? { fade: raw.room.fade } : {}),
-        size: within(raw.room?.size, 0, 1) ? raw.room.size : 0.5,
-        damp: within(raw.room?.damp, 0, 1) ? raw.room.damp : 0.5,
-      },
+      room: cleanReverb(raw.room, { size: 0.5, damp: 0.5 }),
+      ...(raw.hall && typeof raw.hall === 'object' ? { hall: cleanReverb(raw.hall, { size: 0.94, damp: 0.3 }) } : {}),
       tracks,
     },
   };
