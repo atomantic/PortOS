@@ -67,6 +67,10 @@ vi.mock('../services/apiDecks.js', () => ({
   listDecks: vi.fn(async () => [{ id: 'deck-1', name: 'Night Deck' }]),
 }));
 vi.mock('../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
+vi.mock('../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
 vi.mock('../components/decks/DeckLlmPinPicker', () => ({ default: () => null }));
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: { mode: 'local' }, backends: [] }) }));
 
@@ -98,6 +102,7 @@ vi.mock('../lib/tabletop.js', async (importOriginal) => {
 });
 
 import * as api from '../services/apiTabletop.js';
+import socket from '../services/socket';
 import { listDecks } from '../services/apiDecks.js';
 import { downloadBlob } from '../lib/downloadBlob';
 import { starterTabletopRules } from '../lib/tabletop.js';
@@ -118,6 +123,22 @@ describe('Tabletop page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     Object.assign(failures, { newMatch: null, bot: null });
+    socket.removeAllListeners();
+  });
+
+  it('shows art filed by a render this page did not start, and ignores other games', async () => {
+    renderAt('/tabletop/tabletop-1/components');
+    expect(await screen.findByRole('button', { name: 'Render missing art (1)' })).toBeInTheDocument();
+    const rendered = { ...baseGame, components: [{ ...baseGame.components[0], imageRefs: ['job-a.png'], primaryImageRef: 'job-a.png', render: { jobId: 'job-a', status: 'completed' } }] };
+    api.getTabletopGame.mockResolvedValueOnce(rendered);
+
+    await act(async () => { socket.emit('tabletop:changed', { id: 'tabletop-other' }); });
+    expect(api.getTabletopGame).toHaveBeenCalledTimes(1);
+
+    await act(async () => { socket.emit('tabletop:changed', { id: 'tabletop-1' }); });
+    expect(await screen.findByText(/1 with art/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Render missing art (0)' })).toBeInTheDocument();
+    expect(api.getTabletopGame).toHaveBeenCalledTimes(2);
   });
 
   it('lists games and creates a new one', async () => {

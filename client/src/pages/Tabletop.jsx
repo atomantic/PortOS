@@ -10,9 +10,10 @@
  * (sections, curated draft → approved), rules (the machine-playable rules
  * spec), play (hot-seat and bot matches on the shared engine), simulate
  * (bot-vs-bot balance runs) and print (print-ready PDF). Every mutation
- * returns the whole game, which replaces local state, so the panels never
- * re-fetch. Component renders settle through each slot's live media-job
- * subscription; the server files the finished image on the component itself.
+ * returns the whole game, which replaces local state. Component renders settle
+ * through each slot's live media-job subscription; the server files the finished
+ * image on the component itself and announces every save as `tabletop:changed`,
+ * so a change made elsewhere (another tab, an API client) refetches the game.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import TabPills from '../components/ui/TabPills.jsx';
 import toast from '../components/ui/Toast';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import TabletopOverview from '../components/tabletop/TabletopOverview.jsx';
 import TabletopComponentsPanel from '../components/tabletop/TabletopComponentsPanel.jsx';
 import TabletopRulebookPanel from '../components/tabletop/TabletopRulebookPanel.jsx';
@@ -57,6 +59,22 @@ const START_EMPTY = '';
 const START_PLAYING = 'roster:playing';
 const START_TAROT = 'roster:tarot';
 
+// Run `read` now, or once more after the read in flight when one is running, so a burst of
+// `tabletop:changed` events (a batch of renders settling) costs at most two reads.
+function useCoalescedRead(read) {
+  const state = useRef({ running: false, again: false });
+  const run = useCallback(() => {
+    if (state.current.running) { state.current.again = true; return; }
+    state.current = { running: true, again: false };
+    Promise.resolve(read()).finally(() => {
+      const again = state.current.again;
+      state.current = { running: false, again: false };
+      if (again) run();
+    });
+  }, [read]);
+  return run;
+}
+
 export default function Tabletop() {
   const { id } = useParams();
   // Route changes replace the editor so drafts and in-flight state belong to one game.
@@ -82,6 +100,8 @@ function TabletopIndex() {
     else setGames(rows);
   }, []);
   useEffect(() => { load(); }, [load]);
+  const refresh = useCoalescedRead(load);
+  useSocketEvent('tabletop:changed', refresh, { reconcile: refresh });
 
   const create = async (event) => {
     event.preventDefault();
@@ -231,11 +251,17 @@ function TabletopEditor({ id }) {
     setLoading(false);
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  // A save made anywhere else (another tab, an API client, a render the server filed) refetches this game.
+  const refresh = useCoalescedRead(load);
+  useSocketEvent('tabletop:changed', (payload) => { if (payload?.id === id) refresh(); }, { reconcile: refresh });
 
   // Run a mutation that returns the whole game; the response replaces local state.
   const mutate = useCallback(async (fn, successMessage) => {
     const next = await fn().catch((err) => { toast.error(err.message); return null; });
     if (!next) return null;
+    // This response is newer than any read still in flight; drop that read.
+    loadSeq.current += 1;
+    setLoading(false);
     setGame(next);
     if (successMessage) toast.success(successMessage);
     return next;

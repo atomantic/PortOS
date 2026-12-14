@@ -11,6 +11,7 @@ import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { sanitizeLlmRoutePin } from '../../lib/llmRoutePin.js';
 import { persistedRenderPinFields } from '../../lib/renderTargets.js';
+import { emitToOperators } from '../socketIo.js';
 import {
   TABLETOP_COMPONENT_KIND, TABLETOP_COMPONENT_KINDS, TABLETOP_FORMAT, TABLETOP_FORMATS, TABLETOP_ITEM_STATUS,
   TABLETOP_ITEM_STATUSES, TABLETOP_LIMITS as L, TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN,
@@ -188,6 +189,7 @@ export async function createTabletopGame({ name, pitch = '', format = TABLETOP_F
     id: newId('tabletop'), name, pitch, format, components: [], rulebook: [], writerHistory: [], createdAt: now, updatedAt: now,
   });
   await writeRaw(game.id, game);
+  emitToOperators('tabletop:changed', { id: game.id });
   console.log(`🎲 tabletop ${game.format} game created "${game.name}" (${game.id})`);
   return game;
 }
@@ -207,6 +209,8 @@ export function mutateTabletop(id, mutator, { touch = true } = {}) {
     const next = sanitizeTabletopGame({ ...changed, id, updatedAt: touch ? new Date().toISOString() : current.updatedAt });
     if (!next) throw new ServerError('Invalid tabletop game record', { status: 400, code: 'VALIDATION_ERROR' });
     await writeRaw(id, next);
+    // Open editors refetch on this, so a change made elsewhere (another tab, an API client, a render) shows up live.
+    emitToOperators('tabletop:changed', { id });
     return next;
   });
 }
@@ -230,6 +234,7 @@ export async function deleteTabletopGame(id) {
   return queueTabletopWrite(id, async () => {
     if (!sanitizeTabletopGame(await readRaw(id))) throw notFound();
     await deleteRaw(id);
+    emitToOperators('tabletop:changed', { id });
     console.log(`🎲 tabletop game deleted ${id}`);
     return { id };
   });
