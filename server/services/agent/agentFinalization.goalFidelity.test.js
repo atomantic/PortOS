@@ -687,6 +687,24 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       expect(completion().goalFidelity.verdict).toBe('rethink');
     });
 
+    it.each(['diff probe', 'reviewer'])('retains an advisory finding without follow-up when clipped by the %s', async source => {
+      runWindowDiffMock.mockResolvedValue({
+        diff: 'diff --git a/a.js b/a.js', base: 'abc', truncated: source === 'diff probe', reason: null,
+      });
+      runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({
+        verdict: 'fix-first', missing: ['the retry'], diffTruncated: source === 'reviewer',
+      }));
+
+      await finalize();
+
+      expect(completion()).toMatchObject({
+        success: true,
+        goalFidelity: { verdict: 'fix-first', diffTruncated: true, missing: ['the retry'] },
+      });
+      expect(completion().goalFidelity).not.toHaveProperty('followUp');
+      expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
+    });
+
     it('hands the follow-up the review, and records what it did on the run', async () => {
       runGoalFidelityFollowUpMock.mockResolvedValue({
         ran: true,

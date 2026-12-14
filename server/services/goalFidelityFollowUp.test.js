@@ -98,6 +98,17 @@ describe('runGoalFidelityFollowUp — when it runs at all', () => {
     expect(execGh).not.toHaveBeenCalled();
   });
 
+  it.each(['fix-first', 'rethink'])('skips filing and investigation for a truncated %s review', async verdict => {
+    settings({ fileIssue: true, queueTask: true, followUpOn: 'any-finding' });
+
+    await expect(runGoalFidelityFollowUp({
+      agentId: 'agent-1', task: TASK, review: { ...REVIEW, verdict, diffTruncated: true }, context: CONTEXT,
+    })).resolves.toEqual({ ran: false });
+
+    expect(execGh).not.toHaveBeenCalled();
+    expect(fileInvestigationTask).not.toHaveBeenCalled();
+  });
+
   it('acts on fix-first once the wider trigger is chosen', async () => {
     settings({ fileIssue: true, followUpOn: 'any-finding' });
     execGh.mockResolvedValueOnce(ghRows([])).mockResolvedValue('https://github.com/acme/comics/issues/12');
