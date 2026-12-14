@@ -179,7 +179,8 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'docker-containment', label: 'Docker containment', instanceFeatureId: 'docker-containment',
     codeGlobs: [
       'server/{lib,routes,services}/dockerContainment*',
-      'client/src/components/settings/DockerContainmentCard.jsx',
+      'server/lib/dockerContainment/**',
+      'client/src/components/settings/{DockerContainmentCard.jsx,DockerContainmentSettings.jsx,dockerContainmentForm.js}',
       'client/src/services/apiDockerContainment.js',
     ],
   }),

@@ -1509,6 +1509,35 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
   const patch = (app, slicePath, partial) => request(app).patch('/api/settings/slice').send({ slicePath, partial });
   const persisted = () => JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
 
+  it('updates and clears only the supplied Docker containment fields', async () => {
+    const app = buildApp();
+    const save = (dockerContainment) => request(app).put('/api/settings').send({ dockerContainment });
+    const imageOverrides = { 25: `registry.example/node@sha256:${'a'.repeat(64)}` };
+    expect((await save({
+      limits: { cpus: 3.5, memoryMb: 8192, pids: 2048, wallTimeoutMinutes: 60 },
+      extraEgressHosts: [' REGISTRY.Example '],
+      imageOverrides,
+    })).status).toBe(200);
+    expect((await save({ limits: { memoryMb: 512.5 } })).status).toBe(400);
+    expect(persisted().dockerContainment).toEqual({
+      limits: { cpus: 3.5, memoryMb: 8192, pids: 2048, wallTimeoutMinutes: 60 },
+      extraEgressHosts: ['registry.example'],
+      imageOverrides,
+    });
+
+    const cleared = await save({ limits: {}, imageOverrides: {} });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.dockerContainment).toEqual({
+      limits: {}, extraEgressHosts: ['registry.example'], imageOverrides: {},
+    });
+    expect(persisted()).toMatchObject({
+      timezone: 'UTC',
+      secrets: { example: 'private-placeholder' },
+      localLlm: { ollama: { disabled: true } },
+    });
+    expect((await actual.getSettings()).dockerContainment).toEqual(cleared.body.dockerContainment);
+  });
+
   it('persists normalized PUT fields with unknown settings intact', async () => {
     const response = await request(buildApp()).put('/api/settings').send({
       imageGen: { grok: { grokPath: ' /example/bin/grok ', aspectRatio: ' 16:9 ' }, agy: { enabled: false, agyPath: '' } },

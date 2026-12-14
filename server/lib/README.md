@@ -34,6 +34,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `cos/` | Chief of Staff validation, issue context, persistence projections, federation policy, and tool contracts. Orchestration lives in `server/services/cos/`. |
 | `decisionClassifiers/` | Leaf path constants shared between navigation and the decision-classifier engine registry without pulling engine metadata into the client shell. |
 | `digitalTwin/` | Digital Twin analysis input limit and the joins the analyzers send, shared by request schemas, services and the client counters. Schemas stay flat in `digitalTwin*Validation.js`. `digitalTwin/moduleSummaries.test.js` enforces its headers. |
+| `dockerContainment/` | Docker containment settings schema and browser-safe validation rules shared with the settings editor. |
 | `eidoverse/` | Eidoverse world, city, foundation, observation, and loopback helpers. Orchestration lives in `server/services/eidoverse/`. |
 | `fableLoom/` | Fable Loom graph, playback, validation, and production helpers. Orchestration lives in `server/services/fableLoom/`. |
 | `github/` | Pull-request actions shared by the GitHub inbox and notification automation. |
