@@ -66,6 +66,18 @@ describe('<StudioDeck>', () => {
     return { ...view, controls };
   };
 
+  it('combines group audition with independent lane mutes', () => {
+    const score = { ...TWO_PART, groupNames: ['Kit'], tracks: [{ name: 'kick', group: 0 }, { name: 'lead' }] };
+    const controls = controlsFor({ setSilent: vi.fn(), setLoop: vi.fn() });
+    renderPreview({ score, controls });
+    fireEvent.click(screen.getByLabelText('Solo group Kit'));
+    expect(controls.setSilent).toHaveBeenLastCalledWith(['lead']);
+    fireEvent.click(screen.getByLabelText('Mute kick'));
+    expect(controls.setSilent).toHaveBeenLastCalledWith(['kick', 'lead']);
+    fireEvent.click(screen.getByLabelText('Solo group Kit'));
+    expect(controls.setSilent).toHaveBeenLastCalledWith(['kick']);
+  });
+
   it('loops a reverse ruler drag and solos without destroying the fader', () => {
     const controls = controlsFor({ setLoop: vi.fn(), setSilent: vi.fn() });
     renderPreview({ controls });

@@ -100,3 +100,11 @@ export function scoreSeekSeconds(preview, ratio) {
   const fraction = Math.min(1, Math.max(0, finite(ratio) ?? 0));
   return Math.min(preview.seconds * fraction, Math.max(0, preview.seconds - 0.001));
 }
+
+/** Membership is by index, so labels can be changed without rerouting audio. */
+export function mixGroups(score) {
+  const labels = score?.groupNames ?? score?.groups?.map((group, i) => group.name || 'Group ' + (i + 1)) ?? [];
+  return labels.map((name, i) => ({
+    name, index: i, members: score.tracks.filter((t) => t.group === i).map((t) => t.name),
+  })).filter((g) => g.members.length);
+}

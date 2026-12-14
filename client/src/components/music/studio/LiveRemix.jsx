@@ -1,3 +1,6 @@
+import { linkedControls } from '../../../../../server/lib/songSynth/songSynthPerformance.js';
+import LinkedControls, { EffectChoice } from './LinkedControls';
+import { barTime } from './scoreLanes';
 import { useEffect, useRef, useState } from 'react';
 import { MUSIC_CODE_MAX } from '../../../../../server/lib/musicCodeLimits.js';
 import { SONG_SYNTH_BUS_CONTROLS as bus } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
@@ -46,7 +49,47 @@ function motion(points) {
   return { shape: 'step', from, points: points.map(([time, value]) => [Number((time - from).toFixed(5)), value]) };
 }
 
-export default function LiveRemix({ score, controls, source, playing, disabled, onChange }) {
+function buildPass(source, parts, macros, pass, end, punch) {
+  const settings = readStudio(source);
+  const preview = {};
+  const replaced = [];
+  let start = Infinity;
+  if (macros.length || settings.macros) settings.macros = macros;
+  const patches = settings.patches ?? [];
+  if (Object.keys(pass).length) settings.patches = patches;
+  for (const [id, moves] of Object.entries(pass)) {
+    const { name, layer, part, label } = parts[id];
+    let patch = patches.find((p) => p.track === name && p.layer === layer);
+    if (!patch) {
+      patch = { track: name, layer };
+      patches.push(patch);
+    }
+    preview[id] = {};
+    for (const [key, points] of Object.entries(moves)) {
+      const lane = motion(points);
+      start = Math.min(start, lane.from);
+      const original = part.bus[key];
+      if (punch) {
+        if (end <= points.at(-1)[0]) return { error: 'Finish after the last move. For a wrapped pass, use the loop end or turn off Punch in.' };
+        (patch.punches ??= []).push({ key, from: lane.from, to: end, points: lane.points });
+        if (patch.punches.length > 64) return { error: 'Remove a punch in the piano roll before adding another.' };
+        preview[id][key] = { ...lane, to: end, punch: true, base: original };
+      } else {
+        if (original?.points) replaced.push(label + ' · ' + key);
+        if (patch.punches) patch.punches = patch.punches.filter((p) => p.key !== key);
+        (patch.automation ??= {})[key] = lane;
+        let base = original;
+        while (base?.points) base = base.base;
+        preview[id][key] = { ...lane, to: Infinity, base };
+      }
+    }
+  }
+  if (patches.length > 64) return { error: 'All 64 layer patches are in use. Free one before applying.' };
+  const code = writeStudio(source, settings);
+  return { preview, start, code, replaced, error: code.length > MUSIC_CODE_MAX ? 'Pass exceeds the song source limit. Reduce points or shorten the pass.' : '' };
+}
+
+export default function LiveRemix({ score, controls, source, playing, disabled, onChange, loop }) {
   const parts = score.tracks.flatMap((t) => t.layers.map((part, i) => ({
     name: t.name, layer: i, part, label: t.name + (t.layers.length > 1 ? ' · ' + (i + 1) : ''),
   })));
@@ -55,84 +98,119 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
   const [pass, store] = useState({});
   const [mode, setMode] = useState('live');
   const [notice, notify] = useState('');
-  const { name, layer, part } = parts[index] ?? parts[0] ?? {};
+  const [effect, pick] = useState('buslpf');
+  const [macros, edit] = useState(score.macros ?? []);
+  const [punch, setPunch] = useState(!!loop);
+  const [reduction, reduce] = useState(1);
+  const [end, stopAt] = useState(score.bars);
+  const [resetId, bump] = useState(0);
+  const touched = useRef(new Map());
+  const { part } = parts[index] ?? {};
   const writing = mode === 'write';
   const audition = mode === 'preview';
-  const keys = Object.keys(pass);
-  const dirty = keys.length > 0 || Object.keys(held).length > 0;
-  useEffect(() => () => controls?.setRemix?.(name, layer, null), [controls, name, layer]);
+  const count = Object.values(pass).reduce((n, moves) => n + Object.keys(moves).length, 0);
+  const dirty = count > 0 || Object.keys(held).length > 0;
+  const edited = JSON.stringify(macros) !== JSON.stringify(score.macros ?? []);
+  const clear = () => {
+    for (const { name, layer } of touched.current.values()) controls.setRemix(name, layer, null);
+    touched.current.clear();
+  };
+  useEffect(() => clear, [controls]);
   if (!part || !controls?.setRemix) return null;
-  const settings = readStudio(source);
-  const patches = settings.patches ?? [];
-  const patch = patches.find((p) => p.track === name && p.layer === layer);
-  const replaced = keys.filter((key) => patch?.automation?.[key]);
-  const monitor = (values) => controls.setRemix(name, layer, values);
-  const current = (key) => held[key] ?? busValue(part.bus[key], playheadBar(score, controls), defaultValue(key, bus[key]));
+  let invalid = '';
+  try { linkedControls(macros, score); } catch (error) { invalid = error.message; }
+  // Keep the original recording in memory until Apply. Thin the preview and
+  // export together, retaining both endpoints and each target's first touch.
+  let removed = 0;
+  const reduced = {};
+  for (const [id, moves] of Object.entries(pass)) {
+    reduced[id] = {};
+    for (const [key, points] of Object.entries(moves)) {
+      reduced[id][key] = points.filter((_, i) => i % reduction === 0 || i === points.length - 1);
+      removed += points.length - reduced[id][key].length;
+    }
+  }
+  const result = buildPass(source, parts, macros, reduced, writing ? score.bars : end, punch);
+  const monitor = (values) => {
+    for (const [id, changes] of Object.entries(values)) {
+      const p = parts[id];
+      touched.current.set(id, p);
+      controls.setRemix(p.name, p.layer, changes);
+    }
+  };
+  const current = (key) => held[index]?.[key] ?? busValue(part.bus[key], playheadBar(score, controls), defaultValue(key, bus[key]));
   const add = (values) => {
     const time = Number(playheadBar(score, controls).toFixed(5));
     const next = { ...pass };
-    for (const [key, value] of Object.entries(values)) {
-      const points = (pass[key] ?? []).filter(([at]) => at !== time);
-      if (points.length >= 1024) {
-        notify('Point limit reached. Finish this pass before recording more.');
-        setMode('live');
-        return false;
+    for (const [id, moves] of Object.entries(values)) {
+      next[id] = { ...pass[id] };
+      for (const [key, value] of Object.entries(moves)) {
+        const points = (pass[id]?.[key] ?? []).filter(([at]) => at !== time);
+        if (points.length >= 1024) {
+          notify('Point limit reached. Finish this pass before recording more.');
+          return false;
+        }
+        points.push([time, value]);
+        next[id][key] = points.sort(([a], [b]) => a - b);
       }
-      points.push([time, value]);
-      next[key] = points.sort(([a], [b]) => a - b);
     }
     store(next);
     return true;
   };
-  const change = (key, value) => {
-    const move = { [key]: Number(value.toFixed(3)) };
-    if (writing && !add(move)) return;
-    const updated = { ...held, ...move };
-    hold(updated);
-    monitor(updated);
-  };
-  const automation = Object.fromEntries(keys.map((key) => [key, motion(pass[key])]));
-  const preview = () => {
-    const values = {};
-    for (const key of keys) {
-      const original = part.bus[key];
-      values[key] = { ...automation[key], to: score.bars, base: original?.points ? original.base : original };
+  const move = (targets) => {
+    const delta = {};
+    const next = { ...held };
+    for (const [id, key, value] of targets) {
+      (delta[id] ??= {})[key] = Number(value.toFixed(5));
+      next[id] = { ...held[id], ...delta[id] };
     }
+    if (writing && !add(delta)) return;
+    hold(next);
+    monitor(Object.fromEntries(Object.keys(delta).map((id) => [id, next[id]])));
+  };
+  const change = (key, value) => move([[index, key, value]]);
+  const preview = () => {
     setMode('preview');
-    monitor(values);
-    controls.seek(0);
+    monitor(result.preview);
+    const bar = Math.floor(result.start);
+    const seconds = barTime(score, bar) + (result.start - bar) * (barTime(score, bar + 1) - barTime(score, bar));
+    controls.seek(Math.max(0, seconds - 1));
   };
   const reset = () => {
-    monitor(null);
+    clear();
     hold({});
     store({});
     setMode('live');
     notify('');
+    reduce(1);
+    stopAt(score.bars);
+    bump(resetId + 1);
   };
-  const apply = () => {
-    if (!patch && patches.length >= 64) return notify('All 64 layer patches are in use. Free one before applying.');
-    const next = { ...patch, track: name, layer, automation: { ...patch?.automation, ...automation } };
-    const code = writeStudio(source, { ...settings, patches: patch ? patches.map((p) => p === patch ? next : p) : [...patches, next] });
-    if (code.length > MUSIC_CODE_MAX) return notify('Pass exceeds the song source limit. Discard and record a shorter pass.');
-    onChange(code);
-  };
-  return <details className="rounded-lg border border-port-border bg-port-bg p-3 text-xs">
-    <summary className="cursor-pointer font-medium">Live remix · {writing ? 'Recording' : audition ? 'Preview' : 'Monitor'} · {keys.length} recorded controls</summary>
+  const locked = !playing || disabled || count > 0 && !writing;
+  const { min, max } = bus[effect];
+  const log = min > 0 && max / min >= 100;
+  const value = current(effect);
+  return <details className="@container rounded-lg border border-port-border bg-port-bg p-3 text-xs">
+    <summary className="cursor-pointer font-medium">Live remix · {writing ? 'Recording' : audition ? 'Preview' : 'Monitor'} · {count} recorded controls</summary>
     <div className="my-3 flex flex-wrap items-center gap-2">
-      <select aria-label="Remix layer" className={FIELD_CLASS} value={index} disabled={dirty || writing || disabled}
+      <select aria-label="Remix layer" className={FIELD_CLASS + ' max-w-full'} value={index} disabled={disabled}
         onChange={(e) => choose(Number(e.target.value))}>
         {parts.map((p, i) => <option value={i} key={i}>{p.label}</option>)}
       </select>
-      <button type="button" className={writing ? PRIMARY_BTN : GHOST_BTN} disabled={disabled || !writing && (!playing || keys.length > 0)}
+      <button type="button" className={writing ? PRIMARY_BTN : GHOST_BTN} disabled={disabled || !writing && (!playing || count > 0 || !!invalid)}
         onClick={() => {
-          if (writing) setMode('live');
-          else if (add(held)) setMode('write');
+          if (writing) {
+            stopAt(loop?.[1] ?? Number(playheadBar(score, controls).toFixed(5)));
+            setMode('live');
+          } else if (add(held)) setMode('write');
         }}>{writing ? 'Finish pass' : 'Record moves'}</button>
-      <button type="button" className={GHOST_BTN} disabled={!playing || writing || !keys.length || disabled} onClick={preview}>Replay pass</button>
-      <button type="button" className={PRIMARY_BTN} disabled={disabled || writing || !keys.length} onClick={apply}>Apply pass to song</button>
+      <button type="button" className={GHOST_BTN} disabled={!playing || writing || !count || disabled || !!result.error} onClick={preview}>Replay pass</button>
+      <button type="button" className={PRIMARY_BTN} disabled={disabled || writing || !count || !!result.error} onClick={() => onChange(result.code)}>Apply pass to song</button>
       <button type="button" className={GHOST_BTN} disabled={!dirty && !writing} onClick={reset}>Discard / reset</button>
+      <label><input type="checkbox" checked={punch} disabled={audition} onChange={(e) => setPunch(e.target.checked)} /> Punch in</label>
+      <span>{punch ? 'Restore earlier automation after ' + (loop ? 'the loop ends' : 'Finish pass') : 'Replace touched lanes'}</span>
     </div>
-    <fieldset disabled={!playing || disabled || keys.length > 0 && !writing}
+    <fieldset disabled={locked}
       className="flex min-w-0 flex-wrap items-center justify-evenly gap-4 rounded-lg border border-port-border bg-port-card p-3 disabled:opacity-60">
       {Object.entries(dials).map(([key, label]) => <Dial key={key} label={label} value={current(key)} change={(v) => change(key, v)} />)}
       {Object.entries(levers).map(([key, label]) => <label className="flex flex-col items-center gap-1" key={key}>
@@ -150,8 +228,27 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
         </button>;
       })}</div>
     </fieldset>
-    <p className="mt-2">{!playing && 'Start playback to perform. '}Drag dials vertically. Record moves captures held settings and new changes on this layer. Apply, then Save as take to keep the remix. Discard to switch layers.</p>
-    {!!replaced.length && <p role="status">Applying replaces timed automation for {replaced.join(', ')}. Undo revision restores it.</p>}
-    {notice && <p role="alert">{notice}</p>}
+    <div className="my-2 grid grid-cols-2 items-center gap-2 @lg:grid-cols-4">
+      <EffectChoice label="Live effect" value={effect} onChange={pick} />
+      <span className="tabular-nums">{Number(value.toFixed(4))}</span>
+      <input aria-label={'Live ' + effect} type="range" disabled={locked} className="col-span-2 h-9 w-full touch-none accent-port-accent"
+        min={log ? Math.log(min) : min} max={log ? Math.log(max) : max} step="any" value={log ? Math.log(value) : value}
+        onChange={(e) => change(effect, log ? Math.exp(Number(e.target.value)) : Number(e.target.value))} />
+    </div>
+    <p className="mb-2 text-gray-400">Filter cutoff uses Hz. Delay feedback needs Echo. Enable the relevant effect before adjusting its rate or tone.</p>
+    <LinkedControls key={resetId} {...{ parts, index, macros, move }} change={edit} disabled={locked || !!invalid} editing={!disabled && !dirty && !writing} />
+    {edited && <button type="button" className={PRIMARY_BTN} disabled={disabled || dirty || writing || !!invalid || !!result.error}
+      onClick={() => onChange(result.code)}>Save mappings to song</button>}
+    <p className="mt-2">{!playing && 'Start playback to perform. '}Drag dials vertically. Switch layers during a pass. Apply, then Save as take to keep the remix.</p>
+    <p className="my-1 tabular-nums">{MUSIC_CODE_MAX - (result.code?.length ?? source.length)} characters left · {Object.keys(pass).length} layers recorded</p>
+    {count > 0 && !writing && <div className="flex flex-wrap items-center gap-2">Point density
+      <select aria-label="Point density" className={FIELD_CLASS + ' max-w-36'} disabled={audition} value={reduction} onChange={(e) => reduce(Number(e.target.value))}>
+        {[1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024].map((n) => <option key={n} value={n}>{n === 1 ? 'Original' : '1 in ' + n}</option>)}
+      </select>
+      {removed > 0 && <span>{removed} points omitted</span>}
+      {audition && <button type="button" className={GHOST_BTN} onClick={() => { monitor(held); setMode('live'); }}>Return to settings</button>}
+    </div>}
+    {!!result.replaced?.length && <p role="status">Applying replaces timed automation for {result.replaced.join(', ')}. Punch in to preserve it outside this pass.</p>}
+    {(invalid || result.error || notice) && <p role="alert">{invalid || result.error || notice}</p>}
   </details>;
 }

@@ -148,3 +148,12 @@ describe('synth worklet and lane peaks', () => {
     expect(peaks[0]).toHaveLength(48);
   });
 });
+
+it('exports a group with both members even when the monitor is muted', async () => {
+  const session = createSynthSession(fakeAudio());
+  session.load(validateSynthScore(compiled()));
+  session.setSilent(['kick', 'lead']);
+  const stem = Buffer.from(await session.stem(['kick', 'lead']));
+  for (const name of ['kick', 'lead']) expect(stem.equals(Buffer.from(await session.stem(name)))).toBe(false);
+  expect(() => session.stem(['lead', 'missing'])).toThrow(/Select a lane/);
+});

@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
 import StudioRoll from './StudioRoll';
@@ -83,4 +83,52 @@ it('creates a playable lane without code and reopens the new instrument with a m
   expect(layer.notes[1]).toMatchObject({ n: 71, p: { blend: 0.4, osc2: 'triangle' } });
   expect(layer.notes[1].expression.pressure.points[0][1]).toBe(0.5);
   expect(layer.bus.buslpf.points[0][1]).toBe(330);
+});
+
+it('snaps and transposes only the source phrase and reopens the named mix and synced echo', () => {
+  const source = 'export default song({bpm:120,bars:3},{keys:note("c4 e4").nudge(0.05)});\n// @synth-studio {"sections":[{"name":"Turn","from":1,"to":2,"beats":3}]}';
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code);
+  const { original, engineScore } = load(source);
+  const onChange = vi.fn();
+  render(<StudioRoll source={source} score={original} performed={engineScore} onChange={onChange} />);
+  const set = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  const click = (text) => fireEvent.click(screen.getByText(text));
+  click('Fit Turn');
+  click('Snap phrase');
+  click('Transpose +1');
+  set(/Echo timing/, 'beat');
+  click('Add group');
+  set('Mix group', '0');
+  set('Group 1 name', 'Glass');
+  set('Group 1 volume point', '0.3');
+  click('Apply to song');
+  const edited = load(onChange.mock.calls[0][0]);
+  expect(edited.engineScore.groups[0]).toMatchObject({ name: 'Glass', volume: { points: [[0, 0.3, 0.5], [1, 1, 0.5]] } });
+  const layer = edited.original.tracks[0].layers[0];
+  expect(layer.echo).toEqual({ unit: 'beat', amount: 0.75 });
+  expect(layer.notes[0].t).toBe(original.tracks[0].layers[0].notes[0].t);
+  expect(layer.notes[2]).toMatchObject({ t: 2, n: 61 });
+  expect(layer.notes[4].n).toBe(60);
+});
+
+it('maps performed MIDI to source pitch and time, clipping across a section change', async () => {
+  const code = 'export default song({bpm:120,bars:3},{keys:note("c4")});\n// @synth-studio {"sections":[{"name":"Turn","from":1,"to":2,"beats":3,"bpm":180,"transpose":7},{"name":"End","from":2,"to":3}]}';
+  const { original, engineScore } = validateSynthScore({ score: compileSongSynth(code) }, code);
+  const input = new EventTarget();
+  const controls = { position: vi.fn(() => 0.5) };
+  const onChange = vi.fn();
+  const midi = (data) => act(() => input.dispatchEvent(Object.assign(new Event('midimessage'), { data })));
+  vi.stubGlobal('navigator', { requestMIDIAccess: async () => ({ inputs: new Map([['input', input]]) }) });
+  try {
+    render(<StudioRoll source={code} score={original} performed={engineScore} playing {...{ controls, onChange }} />);
+    await act(async () => { fireEvent.click(screen.getByText('Capture MIDI during playback')); });
+    midi([144, 72, 127]);
+    controls.position.mockReturnValue(1.25);
+    midi([128, 72, 0]);
+    fireEvent.click(screen.getByText('Apply to song'));
+    const edited = onChange.mock.calls[0][0];
+    const score = validateSynthScore({ score: compileSongSynth(edited) }, edited);
+    expect(score.original.tracks[0].layers[0].notes).toContainEqual(expect.objectContaining({ n: 65, t: 3, d: 1 }));
+    expect(score.engineScore.tracks[0].layers[0].notes).toContainEqual(expect.objectContaining({ n: 72, t: 0.5, d: 0.5 }));
+  } finally { vi.unstubAllGlobals(); }
 });

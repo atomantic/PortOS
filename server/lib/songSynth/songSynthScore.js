@@ -215,7 +215,9 @@ export function songSynthPreview(score) {
     bars: score.bars,
     seconds: score.seconds,
     seed: score.seed,
+    ...(score.groups ? { groupNames: score.groups.map((g, i) => g.name || 'Group ' + (i + 1)) } : {}),
     tracks: score.tracks.map((track) => ({
+      ...(track.group === undefined ? {} : { group: track.group }),
       name: track.name,
       ...(track.intensity === undefined ? {} : { intensity: track.intensity }),
       ...(track.windows ? { windows: track.windows } : {}),

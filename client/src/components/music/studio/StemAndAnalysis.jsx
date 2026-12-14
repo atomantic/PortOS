@@ -1,4 +1,4 @@
-import { barTime } from './scoreLanes';
+import { barTime, mixGroups } from './scoreLanes';
 import { useMemo, useState } from 'react';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { GHOST_BTN } from '../designerStyles';
@@ -10,12 +10,12 @@ export default function StemAndAnalysis({ score, controls, disabled }) {
   const hints = useMemo(() => analyzeSong(score), [score]);
   const [rendering, setRendering] = useState('');
   const mounted = useMounted();
-  const exportStem = async (name, index) => {
+  const exportStem = async (name, index, members) => {
     setRendering(name);
     try {
-      const wav = await controls.stem(name);
+      const wav = await controls.stem(members ?? name);
       const safe = name.replace(/[^a-z0-9_-]/gi, '_');
-      if (mounted.current) downloadBlob(wav, `${index + 1}-${safe}.wav`, 'audio/wav');
+      if (mounted.current) downloadBlob(wav, `${members ? 'group-' : ''}${index + 1}-${safe}.wav`, 'audio/wav');
     } catch (error) {
       if (mounted.current) toast.error(error?.message || 'Stem export failed');
     } finally {
@@ -36,8 +36,12 @@ export default function StemAndAnalysis({ score, controls, disabled }) {
       </details>
       <details className="rounded border border-port-border p-2">
         <summary className="cursor-pointer">Export stems · 48 kHz stereo WAV</summary>
-        <p className="my-2 text-gray-400">One full-length lane at unity level with its effects. Mix and audition controls are ignored.</p>
+        <p className="my-2 text-gray-400">One full-length lane or group at unity level with its effects. Mix and audition controls are ignored.</p>
         <div className="flex flex-wrap gap-1">
+          {mixGroups(score).map(({ name, index, members }) => (
+            <button type="button" className={GHOST_BTN + ' max-w-full break-all'} disabled={!!rendering || disabled}
+              onClick={() => exportStem(name, index, members)} key={'group-' + index}>Group · {name} ({members.length})</button>
+          ))}
           {score.tracks.map(({ name }, index) => (
             <button type="button" className={`${GHOST_BTN} max-w-full break-all`} disabled={!!rendering || disabled}
               onClick={() => exportStem(name, index)} key={name}>{rendering === name ? 'Rendering…' : name}</button>

@@ -258,3 +258,49 @@ it('bounds master band trims and applies the same gain at the part, group or mas
   expect(render({ effects: tone })).toEqual(render({}, { master: tone }));
   expect(render({ group: 0 }, { groups: [tone] })).toEqual(render({}, { master: tone }));
 });
+
+it('configures dry layers on first touch and matches the same offline effects', () => {
+  const effects = { buslpf: 430, bushpf: 60, phaser: 0.4, chorus: 0.45, eqgain: -3, hall: 0.5, wow: 0.2, evolve: 0.3, transient: 0.4 };
+  const take = (live, baked) => {
+    const engine = createSongSynthEngine(check({ effects: baked }).score, 12000);
+    if (live) engine.setRemix('keys', 0, live);
+    const left = new Float32Array(12000);
+    engine.process(left, new Float32Array(left.length), left.length);
+    expect(left.every(Number.isFinite)).toBe(true);
+    return Buffer.from(left.buffer);
+  };
+  const live = take(effects);
+  expect(live).toEqual(take(null, effects));
+  expect(live.equals(take())).toBe(false);
+});
+
+it('supports named wet groups and rejects malformed mappings and punches', () => {
+  const target = { track: 'keys', layer: 0, key: 'buslpf', low: 8000, high: 300 };
+  const macros = [{ name: 'Close', targets: [target] }];
+  const groups = [{ name: 'Keys', automation: { hall: { points: [[0, 0.4]] }, room: { points: [[0, 0.2]] } } }];
+  expect(render({ group: 0 }, { groups, macros })).toEqual(render({ group: 0 }, { groups: [{ hall: 0.4, room: 0.2 }] }));
+  expect(check({}, { macros }).score.macros).toEqual(macros);
+  for (const invalid of [{ track: 'missing' }, { low: -1 }, { layer: 1 }, { key: 'cut' }]) {
+    expect(check({}, { macros: [{ name: 'Bad', targets: [{ ...target, ...invalid }] }] }).ok).toBe(false);
+  }
+  expect(check({ punches: [{ key: 'volume', from: 1, to: 2, points: [[0, 1], [2, 0]] }] }).ok).toBe(false);
+  expect(check({}, { groups: [{ automation: { duck: { points: [[0, 0]] } } }] }).ok).toBe(false);
+});
+
+it('distinguishes beat from bar echo timing across a meter change', () => {
+  const settings = { sections: [{ name: 'Intro', from: 0, to: 1, bpm: 240 }, { name: 'Turn', from: 1, to: 2, bpm: 240, beats: 3 }] };
+  const echo = (unit, amount) => render({ effects: { delay: 0.6 }, echo: { unit, amount } }, settings);
+  const beats = echo('beat', 0.5);
+  const bars = echo('bar', 0.125);
+  expect(beats).toEqual(render({ effects: { delay: 0.6, delaytime: 0.125 } }, settings));
+  expect(beats.subarray(0, 11800 * 4)).toEqual(bars.subarray(0, 11800 * 4));
+  expect(beats.equals(bars)).toBe(false);
+  expect(check({ echo: { unit: 'bar', amount: 0 } }).ok).toBe(false);
+});
+
+it('leaves a dry signal untouched before the first filter punch', () => {
+  const dry = render({});
+  const cut = render({ punches: [{ key: 'buslpf', from: 0.5, to: 0.7, points: [[0, 120]] }] });
+  expect(cut.subarray(0, 12000 * 4)).toEqual(dry.subarray(0, 12000 * 4));
+  expect(cut.equals(dry)).toBe(false);
+});

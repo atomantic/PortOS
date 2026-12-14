@@ -10,7 +10,7 @@ export function checkRevision(original, candidate, { locked, target, range }) {
   // PCM is local and derived from the content ID, which is compared below.
   const comparable = (value) => JSON.stringify(value, (key, item) => key === 'pcm' ? undefined : item);
   const same = (a, b) => comparable(a) === comparable(b);
-  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'hall', 'groups', 'loop', 'barTimes', 'meters']) {
+  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'hall', 'groups', 'macros', 'loop', 'barTimes', 'meters']) {
     if (!same(original[key], candidate[key])) return `Revision changed protected setting: ${key}.`;
   }
   const names = (score) => score.tracks.map((track) => track.name);
@@ -36,7 +36,7 @@ export const PASSES = {
   Foundation: 'Establish the harmonic progression, drum groove and bass. Leave room for the hook.',
   Motif: 'Identify the main motif, repeat it, then answer it with inversion, transposition or rhythmic displacement. Keep its identity audible.',
   Arrangement: 'Develop the motif across contrasting sections. Use call and response, transitions, breaks and a deliberate ending.',
-  Mix: 'Refine patches, dynamics, register, panning and effects. Preserve pitches and rhythms.',
+  Mix: 'Refine patches, dynamics, register, panning and effects. Preserve pitches and rhythms. Balance complementary layers by ear, leave space for answers and preserve linked control assignments.',
 };
 export const DIMENSIONS = ['Rhythm complexity', 'Harmonic tension', 'Density', 'Brightness', 'Creative freedom'];
 

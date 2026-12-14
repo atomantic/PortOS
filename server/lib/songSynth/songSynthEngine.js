@@ -912,6 +912,25 @@ const makeDelay = (sampleRate) => ({
   write: 0, dampL: 0, dampR: 0, lowL: 0, lowR: 0,
 });
 
+const makeStereoFilter = () => [makeSvf(), makeSvf()];
+const makeModDelay = () => ({ left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 });
+
+// Live gestures can introduce effects on a dry layer. Retain existing filter
+// histories and delay buffers across moves, and release them on reset.
+function configureEffects(layer, bus, sampleRate) {
+  layer.bus = bus;
+  layer.color = usesBands(bus) ? layer.color ?? makeBands(bus) : null;
+  layer.eq = bus.eqgain === undefined ? null : layer.eq ?? makeStereoFilter();
+  layer.lp = bus.buslpf === undefined && bus.evolve === undefined ? null : layer.lp ?? makeStereoFilter();
+  layer.hp = bus.bushpf === undefined ? null : layer.hp ?? makeStereoFilter();
+  layer.phaser = bus.phaser ? layer.phaser ?? { stages: new Float32Array(16), lfo: 0, feedbackL: 0, feedbackR: 0 } : null;
+  layer.chorus = bus.chorus ? layer.chorus ?? makeModDelay() : null;
+  layer.wow = bus.wow ? layer.wow ?? makeModDelay() : null;
+  layer.coarse = bus.coarse === undefined ? null : layer.coarse ?? { count: 0, holdL: 0, holdR: 0 };
+  layer.delay = bus.delay === undefined ? null : layer.delay ?? (bus.delay ? makeDelay(sampleRate) : null);
+  layer.transient = bus.transient === undefined ? null : layer.transient ?? { fast: 0, slow: 0 };
+}
+
 function makeLayer(spec, sampleRate) {
   const bus = spec.bus || {};
   if (spec.sample && !spec.pcm?.length) throw new Error('Relink the local sample before playing.');
@@ -920,30 +939,28 @@ function makeLayer(spec, sampleRate) {
   spec.notes.forEach((note, index) => { times[index] = note.t; });
   const layer = {
     sample: spec.sample, pcm: spec.pcm, routes: spec.routes, table: spec.table, motion: spec.motion, motionKeys: Object.keys(spec.motion ?? {}), bar: 0,
-    color: makeBands(bus),
-    eq: bus.eqgain === undefined ? null : [makeSvf(), makeSvf()], detector: 0,
-    notes: spec.notes, times, next: 0, voices: [], bus, originalBus: bus, lastFreq: 0,
+    echo: spec.echo, detector: 0, notes: spec.notes, times, next: 0, voices: [], bus, originalBus: bus, lastFreq: 0,
     left: new Float32Array(BLOCK), right: new Float32Array(BLOCK),
-    lp: bus.buslpf === undefined && bus.evolve === undefined ? null : [makeSvf(), makeSvf()],
-    hp: bus.bushpf === undefined ? null : [makeSvf(), makeSvf()],
-    phaser: bus.phaser ? { stages: new Float32Array(16), lfo: 0, feedbackL: 0, feedbackR: 0 } : null,
-    chorus: bus.chorus ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
-    wow: bus.wow ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
-    coarse: bus.coarse === undefined ? null : { count: 0, holdL: 0, holdR: 0 },
-    delay: bus.delay ? makeDelay(sampleRate) : null,
     duckEnv: 0, duckAttack: 0, duckTrack: -1,
     cut: Math.round(typeof bus.cut === 'number' ? bus.cut : 0),
-    transient: bus.transient === undefined ? null : { fast: 0, slow: 0 },
   };
+  configureEffects(layer, bus, sampleRate);
   return layer;
 }
 
-function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
+// A default cutoff or sample hold is not a bypass. Inserting a filter on a
+// dry part must leave earlier audio alone, even with overlapping punches.
+function enabledAt(setting, bars) {
+  while (setting?.punch && (bars < setting.from || bars > setting.to)) setting = setting.base;
+  return setting !== undefined;
+}
+
+function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars, score) {
   const { left, right, bus } = layer;
   if (layer.vocoder) vocodeBlock(layer, frames, bars, sampleRate);
   const depth = busValue(bus.evolve, bars, 0);
   const drift = depth ? depth * (Math.sin(layer.driftPhase + elapsedBars * layer.driftRate) + 1) * 0.5 : 0;
-  if (layer.hp) {
+  if (layer.hp && enabledAt(bus.bushpf, bars)) {
     const cutoff = busValue(bus.bushpf, bars, 20);
     tuneSvf(layer.hp[0], cutoff, 0.707, sampleRate); tuneSvf(layer.hp[1], cutoff, 0.707, sampleRate);
     for (let i = 0; i < frames; i += 1) {
@@ -951,7 +968,7 @@ function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
       runSvf(layer.hp[1], right[i]); right[i] = layer.hp[1].high;
     }
   }
-  if (layer.lp) {
+  if (layer.lp && (enabledAt(bus.buslpf, bars) || enabledAt(bus.evolve, bars))) {
     const cutoff = busValue(bus.buslpf, bars, 20000) * (drift ? 2 ** (-4 * drift) : 1);
     const q = 0.707 + busValue(bus.busq, bars, 0) * 0.5;
     tuneSvf(layer.lp[0], cutoff, q, sampleRate); tuneSvf(layer.lp[1], cutoff, q, sampleRate);
@@ -1045,7 +1062,7 @@ function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
     const trim = 1 / push ** 0.55;
     for (let i = 0; i < frames; i += 1) { left[i] = Math.tanh(left[i] * push) * trim; right[i] = Math.tanh(right[i] * push) * trim; }
   }
-  if (layer.coarse) {
+  if (layer.coarse && enabledAt(bus.coarse, bars)) {
     // Sample-rate reduction: hold each sample for several frames (counted at 44.1 kHz so it sounds alike at any rate).
     const state = layer.coarse;
     const hold = Math.max(1, busValue(bus.coarse, bars, 1) * (sampleRate / 44100));
@@ -1076,12 +1093,29 @@ function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
     const send = busValue(bus.delay, bars, 0);
     const feedback = busValue(bus.delayfeedback, bars, 0.4);
     const size = state.left.length;
-    const time = Math.min(size - 2, Math.max(1, Math.round(busValue(bus.delaytime, bars, 0.25) * sampleRate)));
+    const bar = Math.floor(bars);
+    const seconds = layer.echo
+      ? layer.echo.amount * 60 / (score.tempos?.[bar] ?? score.bpm) * (layer.echo.unit === 'bar' ? score.meters?.[bar] ?? score.beats : 1)
+      : busValue(bus.delaytime, bars, 0.25);
+    const time = Math.min(size - 2, Math.max(1, Math.round(Math.min(2, seconds) * sampleRate)));
+    // Crossfade taps at tempo/meter boundaries without clearing the echo tail.
+    if (layer.echo && time !== state.time) {
+      state.previous = state.time ?? time;
+      state.time = time;
+      state.fade = Math.round(sampleRate * 0.012);
+      state.remaining = state.fade;
+    }
     for (let i = 0; i < frames; i += 1) {
       let read = state.write - time;
       if (read < 0) read += size;
       let echoL = state.left[read];
       let echoR = state.right[read];
+      if (state.remaining) {
+        const old = (state.write - state.previous + size) % size;
+        const weight = state.remaining-- / state.fade;
+        echoL += (state.left[old] - echoL) * weight;
+        echoR += (state.right[old] - echoR) * weight;
+      }
       // Echoes lose highs and lows each pass, like tape.
       state.dampL += (echoL - state.dampL) * 0.45; state.dampR += (echoR - state.dampR) * 0.45;
       state.lowL += (state.dampL - state.lowL) * 0.02; state.lowR += (state.dampR - state.lowR) * 0.02;
@@ -1312,12 +1346,10 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       onset: -1,
       layers: track.layers.map((layer, index) => {
         const made = makeLayer(layer, sampleRate);
-        if (layer.bus?.evolve !== undefined) {
-          const hash = Math.imul((score.seed ^ ((trackIndex + 1) * 131 + index)), 2654435761) >>> 0;
-          made.driftPhase = hash / 4294967296 * TWO_PI;
-          made.driftRate = 0.11 + (hash % 127) / 700;
-        }
-        made.duckTrack = layer.bus?.duck !== undefined ? names.indexOf(layer.bus.duckBy || 'kick') : -1;
+        const hash = Math.imul((score.seed ^ ((trackIndex + 1) * 131 + index)), 2654435761) >>> 0;
+        made.driftPhase = hash / 4294967296 * TWO_PI;
+        made.driftRate = 0.11 + (hash % 127) / 700;
+        made.duckTrack = names.indexOf(layer.bus.duckBy || 'kick');
         return made;
       }),
     }));
@@ -1422,7 +1454,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       track.gain = to;
       for (const layer of track.layers) {
         const { left, right } = layer;
-        runBus(layer, frames, bars, sampleRate, layer.duckTrack >= 0 ? tracks[layer.duckTrack].onset : -1, elapsedBars);
+        runBus(layer, frames, bars, sampleRate, layer.duckTrack >= 0 ? tracks[layer.duckTrack].onset : -1, elapsedBars, score);
         const aux = busValue(layer.bus.hall, bars, 0) * to;
         const send = busValue(layer.bus.room, bars, 0) * to;
         for (let i = 0; i < frames; i += 1) {
@@ -1448,13 +1480,15 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     }
     for (const group of groups) {
       runBus(group, frames, bars, sampleRate, -1, elapsedBars);
+      const roomSend = busValue(group.bus.room, bars, 0);
+      const hallSend = busValue(group.bus.hall, bars, 0);
       for (let i = 0; i < frames; i += 1) {
         const l = group.left[i];
         const r = group.right[i];
         mixL[i] += l; mixR[i] += r;
-        reverb.inL[i] += l * (group.bus.room ?? 0);
-        reverb.inR[i] += r * (group.bus.room ?? 0);
-        if (hall) { hall.inL[i] += l * (group.bus.hall ?? 0); hall.inR[i] += r * (group.bus.hall ?? 0); }
+        reverb.inL[i] += l * roomSend;
+        reverb.inR[i] += r * roomSend;
+        if (hall) { hall.inL[i] += l * hallSend; hall.inR[i] += r * hallSend; }
       }
     }
     if (hall) runReverb(hall, mixL, mixR, frames);
@@ -1540,11 +1574,8 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     const layer = tracks.find((track) => track.name === name)?.layers[index];
     if (!layer) return;
     const bus = values ? { ...layer.originalBus, ...values } : layer.originalBus;
-    layer.bus = bus;
-    if (bus.delay) layer.delay ??= makeDelay(sampleRate);
-    else if (bus.delay === undefined) layer.delay = null;
-    layer.color ??= makeBands(bus);
-    if (!values && !usesBands(bus)) layer.color = null;
+    configureEffects(layer, bus, sampleRate);
+    if (bus.hall) hall ??= makeReverb(score.hall ?? { size: 0.94, damp: 0.3 }, sampleRate);
   };
   engine.setTrackLevel = (name, level) => {
     if (typeof level === 'number' && Number.isFinite(level)) levels.set(name, clamp(level, 0, 2));

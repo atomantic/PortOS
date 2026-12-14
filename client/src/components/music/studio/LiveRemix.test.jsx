@@ -59,3 +59,51 @@ it('discards the preview and clears the selected layer on exit', () => {
   expect(controls.setRemix).toHaveBeenLastCalledWith('pad', 0, null);
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it('performs across layers, punch previews preserve the repeating source and reset clears every monitor', () => {
+  const settings = readStudio(source);
+  settings.patches[0].automation.delay = { shape: 'bezier', repeat: 1, points: [[0, 0.1, 0.3], [1, 0.7]] };
+  settings.macros = [{ name: 'Bloom', targets: [
+    { track: 'bass', layer: 0, key: 'delay', low: 0, high: 1 },
+    { track: 'pad', layer: 0, key: 'buslpf', low: 9000, high: 1000 },
+  ] }];
+  const code = writeStudio(source, settings);
+  const score = load(code);
+  const controls = { setRemix: vi.fn(), position: vi.fn(() => 4), seek: vi.fn() };
+  const onChange = vi.fn();
+  render(<LiveRemix playing source={code} {...{ score, controls, onChange }} />);
+  click('Punch in');
+  click('Record moves');
+  turn('Perform Bloom', '0.75');
+  expect(controls.setRemix).toHaveBeenCalledWith('pad', 0, { buslpf: 3000 });
+  turn('Remix layer', '1');
+  controls.position.mockReturnValue(5);
+  turn('Room', '0.4');
+  controls.position.mockReturnValue(6);
+  click('Finish pass');
+  click('Replay pass');
+  expect(controls.seek).toHaveBeenCalledWith(3);
+  click('Apply pass to song');
+  const mix = load(onChange.mock.calls[0][0]);
+  const delay = mix.tracks[0].layers[0].bus.delay;
+  const pad = mix.tracks[1].layers[0].bus;
+  expect(busValue(delay, 2.2, 0)).toBe(0.75);
+  for (const bar of [1.9, 3.2]) expect(busValue(delay, bar, 0)).toBe(busValue(score.tracks[0].layers[0].bus.delay, bar, 0));
+  expect(busValue(pad.room, 2.4, 0)).toBe(0);
+  expect(busValue(pad.room, 2.6, 0)).toBe(0.4);
+  expect(busValue(pad.buslpf, 2.4, 20000)).toBe(3000);
+  click('Discard / reset');
+  for (const track of ['bass', 'pad']) expect(controls.setRemix).toHaveBeenCalledWith(track, 0, null);
+});
+
+it('creates reusable links and prevents ambiguous targets before saving', () => {
+  const { onChange } = setup();
+  click('Add linked control');
+  turn('Control name', 'Distance');
+  click('Link target');
+  fireEvent.change(screen.getAllByLabelText('Linked effect')[1], { target: { value: 'buslpf' } });
+  expect(screen.getByText('Save mappings to song').disabled).toBe(true);
+  fireEvent.change(screen.getAllByLabelText('Linked layer')[1], { target: { value: '1' } });
+  click('Save mappings to song');
+  expect(load(onChange.mock.calls[0][0]).macros[0]).toMatchObject({ name: 'Distance', targets: [{ track: 'bass' }, { track: 'pad' }] });
+});
