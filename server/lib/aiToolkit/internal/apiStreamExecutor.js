@@ -206,7 +206,7 @@ export function createApiStreamExecutor({
     const mtplxEffort = provider?.mtplxBacked === true && thinkLevel;
     const generation = { ...apiGenerationOptions(provider), ...(thinkLevel && !mtplxEffort ? { think: thinkLevel } : {}) };
     const requestBody = nativeOllamaUrl
-      ? buildOllamaNativeChatBody({ model: requestModel, messageContent, provider: windowProvider, generation, maxTokens })
+      ? buildOllamaNativeChatBody({ model: requestModel, messageContent, provider: windowProvider, generation, maxTokens, responseFormat })
       : {
           model: requestModel,
           messages: [{ role: 'user', content: messageContent }],
