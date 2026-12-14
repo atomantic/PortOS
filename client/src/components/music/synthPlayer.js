@@ -15,6 +15,7 @@ import { renderSongSynth } from '../../../../server/lib/songSynth/songSynthEngin
 import { validateStudioScore } from '../../../../server/lib/songSynth/songSynthStudio.js';
 import { songSynthPreview } from '../../../../server/lib/songSynth/songSynthScore.js';
 import { moduleSourceAsScript } from './synthFrame';
+import { acquireAudioSession, resumeAudioContext } from '../../lib/audioContext.js';
 
 export const SYNTH_DEFAULT_INTENSITY = 1;
 const RENDER_SAMPLE_RATE = 48000;
@@ -181,6 +182,14 @@ export function createSynthSession({
   const levels = new Map();
   let range = null;
   let silent = new Set();
+  let releaseOutput = null;
+  // Web Audio's default iOS session can run the clock while the speaker is muted.
+  const claimOutput = () => (releaseOutput ??= acquireAudioSession('playback'));
+  const dropOutput = (claim = releaseOutput) => {
+    if (claim !== releaseOutput) return;
+    releaseOutput = null;
+    claim?.();
+  };
   const monitorLevels = () => [...levels, ...Array.from(silent, (name) => [name, 0])];
 
   let serial = 0;
@@ -257,13 +266,20 @@ export function createSynthSession({
     cancelFade();
     loaded = validated;
     const startAt = Number.isFinite(from) ? Math.max(0, from) : 0;
-    const { ctx, active } = await ensureNode();
-    active.port.postMessage({ type: 'load', score: validated.engineScore, position: startAt, intensity, range, levels: monitorLevels() });
-    reported = { position: startAt, at: ctx.currentTime };
-    heldAt = startAt;
-    if (ctx.state === 'suspended') await ctx.resume();
-    playing = true;
-    paused = false;
+    const claim = claimOutput();
+    try {
+      const { ctx, active } = await ensureNode();
+      active.port.postMessage({ type: 'load', score: validated.engineScore, position: startAt, intensity, range, levels: monitorLevels() });
+      reported = { position: startAt, at: ctx.currentTime };
+      heldAt = startAt;
+      await resumeAudioContext(ctx);
+      if (ctx !== context || claim !== releaseOutput) return;
+      playing = true;
+      paused = false;
+    } catch (error) {
+      dropOutput(claim);
+      throw error;
+    }
   };
 
   const update = async (validated) => {
@@ -289,17 +305,27 @@ export function createSynthSession({
     heldAt = at;
     playing = false;
     paused = true;
-    await context.suspend();
+    const suspended = context.suspend();
+    dropOutput();
+    await suspended;
   };
 
   const resume = async () => {
     cancelFade();
     send({ type: 'wake' });
     if (!context || playing) return;
-    reported = { position: heldAt, at: context.currentTime };
-    await context.resume();
-    playing = true;
-    paused = false;
+    const ctx = context;
+    const claim = claimOutput();
+    reported = { position: heldAt, at: ctx.currentTime };
+    try {
+      await resumeAudioContext(ctx);
+      if (ctx !== context || claim !== releaseOutput) return;
+      playing = true;
+      paused = false;
+    } catch (error) {
+      dropOutput(claim);
+      throw error;
+    }
   };
 
   const seek = async (seconds) => {
@@ -319,6 +345,7 @@ export function createSynthSession({
     analyserNode = null;
     moduleReady = null;
     trackPeaks = null;
+    dropOutput();
     if (context) {
       const ctx = context;
       context = null;
