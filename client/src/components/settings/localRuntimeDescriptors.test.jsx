@@ -51,7 +51,7 @@ vi.mock('../../services/apiProviders', () => ({
   getFleetLlmHost: vi.fn(async () => null),
   stopFleetLlmHost: vi.fn(),
 }));
-vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
+vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('./LocalPersistentMindSetupCard.jsx', () => ({ default: () => null }));
 vi.mock('./HardwareLlmRecommendation.jsx', () => ({ default: () => null }));
 

@@ -1,10 +1,11 @@
 # oMLX on Apple Silicon
 
-In **Settings → Software → Local AI**, expand **Show not installed** to install
-[oMLX 0.8.5](https://github.com/jundot/omlx/releases/tag/v0.8.5). Select **Start
-oMLX** or **Stop oMLX** to manage the private, loopback-only server. To upgrade,
-stop it first and choose the offered version. PortOS does not replace an
-external oMLX server or take over an existing desktop install.
+In **Models → Runtimes → oMLX**, select **Install** to download
+[oMLX 0.8.5](https://github.com/jundot/omlx/releases/tag/v0.8.5). Use **Start**
+and **Stop** to manage the private, loopback-only server. Stop it before
+selecting **Update**. **Uninstall** stops the managed server and removes its
+app bundles. Models, settings, SSD cache and provider presets stay available
+for reinstall.
 
 PortOS uses the release's checksum-pinned and developer-signed macOS 15 or
 26/27 app bundle and its embedded headless CLI. It does not run pip, Homebrew,

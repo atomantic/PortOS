@@ -9,6 +9,8 @@ import * as slotstream from '../services/slotstreamServerManager.js';
 import * as slotstreamModels from '../services/slotstreamModelManager.js';
 import * as splash from '../services/splashServerManager.js';
 import * as mkserve from '../services/mkserveRuntimeManager.js';
+import * as omlx from '../services/omlxServerManager.js';
+import { hostControlRouteGate } from '../services/authGate.js';
 import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js';
 import { saveProcessList } from '../services/pm2.js';
 import { resetProviderReadinessCache } from '../services/provider/providerReadiness.js';
@@ -78,6 +80,13 @@ vi.mock('../services/mkserveRuntimeManager.js', () => ({
   stopMkserveServer: vi.fn(),
   uninstallMkserve: vi.fn(),
 }));
+vi.mock('../services/omlxServerManager.js', () => ({
+  getOmlxRuntimeStatus: vi.fn(),
+  installOmlxRuntime: vi.fn(),
+  startOmlxServer: vi.fn(),
+  stopOmlxServer: vi.fn(),
+  uninstallOmlxRuntime: vi.fn(),
+}));
 vi.mock('../services/pm2.js', () => ({ saveProcessList: vi.fn() }));
 vi.mock('../services/provider/providerReadiness.js', () => ({ resetProviderReadinessCache: vi.fn() }));
 vi.mock('../services/localRuntimeProviderSync.js', () => ({ syncRuntimeProviderModels: vi.fn() }));
@@ -96,6 +105,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   getSplashRuntimeStatus.mockResolvedValue(bundleStatus);
   mkserve.getMkserveRuntimeStatus.mockResolvedValue(bundleStatus);
+  omlx.getOmlxRuntimeStatus.mockResolvedValue(bundleStatus);
 });
 
 function makeApp(auth = operator, io = recordingOperatorIo()) {
@@ -106,6 +116,7 @@ function makeApp(auth = operator, io = recordingOperatorIo()) {
     req.portosAuthContext = auth;
     next();
   });
+  app.use(hostControlRouteGate);
   app.use(base, localLlmRuntimes);
   app.use(errorMiddleware);
   return {
@@ -562,6 +573,13 @@ it.each([
   expect(syncRuntimeProviderModels).not.toHaveBeenCalled();
 });
 
+it.each([peer, null])('refuses oMLX uninstall without host control (%j)', async (auth) => {
+  const response = await makeApp(auth).post('omlx/uninstall');
+  expect(response.status).toBe(403);
+  expect(response.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+  expect(omlx.uninstallOmlxRuntime).not.toHaveBeenCalled();
+});
+
 describe.each([
   {
     kind: 'splash', label: 'Splash', install: splash.installSplashRuntime, start: splash.startSplashServer,
@@ -570,6 +588,10 @@ describe.each([
   {
     kind: 'mkserve', label: 'mkserve', install: mkserve.installMkserve, start: mkserve.startMkserveServer,
     stop: mkserve.stopMkserveServer, uninstall: mkserve.uninstallMkserve,
+  },
+  {
+    kind: 'omlx', label: 'oMLX', install: omlx.installOmlxRuntime, start: omlx.startOmlxServer,
+    stop: omlx.stopOmlxServer, uninstall: omlx.uninstallOmlxRuntime,
   },
 ])('$kind background lifecycle', ({ kind, label, install, start, stop, uninstall }) => {
   it.each([
