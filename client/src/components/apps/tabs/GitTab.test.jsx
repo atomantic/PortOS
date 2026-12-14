@@ -85,6 +85,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -295,10 +296,40 @@ describe('GitTab clean-on-origin action gating', () => {
 });
 
 describe('GitTab managed repository sources', () => {
+  it.each([
+    ['Open PR with agent', null, 'Pull request agent queued for Example App — check CoS Agents', 409, 'COS_PAUSED'],
+    ['Reconcile', null, 'Branch reconcile queued for Example App — check CoS Agents', 403, 'HOST_CONTROL_FORBIDDEN'],
+    ['Create Release PR', 'Start Release', 'Release task queued for Example App — check CoS Agents tab', 503, 'COS_UNAVAILABLE'],
+  ])('keeps the queue success visible for %s when the background evaluation is refused', async (action, confirm, message, status, code) => {
+    const actual = await vi.importActual('../../../services/apiAgents.js');
+    forceCosEvaluate.mockImplementationOnce(actual.forceCosEvaluate);
+    const evaluate = vi.fn().mockResolvedValue({
+      ok: false,
+      status,
+      json: async () => ({ error: 'Cannot evaluate tasks', code }),
+    });
+    vi.stubGlobal('fetch', evaluate);
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/srv/example-app" />);
+
+    const actionButton = await screen.findByRole('button', { name: action });
+    await waitFor(() => expect(actionButton).toBeEnabled());
+    await act(async () => { fireEvent.click(actionButton); });
+    if (confirm) {
+      const confirmButton = await screen.findByRole('button', { name: confirm });
+      await act(async () => { fireEvent.click(confirmButton); });
+    }
+
+    expect(evaluate).toHaveBeenCalledExactlyOnceWith('/api/cos/evaluate', expect.objectContaining({ method: 'POST' }));
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(message);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it('queues an agent to deliver current work through a reviewed pull request', async () => {
     render(<GitTab appId="app-example" appName="Example App" repoPath="/srv/example-app" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Open PR with agent' }));
+    const button = screen.getByRole('button', { name: 'Open PR with agent' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
 
     await waitFor(() => expect(addCosTask).toHaveBeenCalledWith(
       expect.objectContaining({
