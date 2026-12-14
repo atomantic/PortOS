@@ -309,12 +309,12 @@ export const browserProfileArgs = () => (process.env.PORTOS_BROWSER_TEST_PROFILE
 
 // `scope` here is the workspace npm runs in; `name` is only the runner scope shown on the duration line.
 export async function spawnNpm(scope, script, extraArgs, label, {
-  run = runNpm, diagnose = reportWindowsCrashDiagnostics, onResult = () => {}, name = scope, signal,
+  run = runNpm, diagnose = reportWindowsCrashDiagnostics, onResult = () => {}, name = scope, signal, env,
 } = {}) {
   // An expired shared deadline between passes must not start another run (runNpm throws on an aborted signal).
   if (signal?.aborted) return 143;
   console.log(`Running ${scope} ${label}${extraArgs.length ? ` (${extraArgs.length} selector argument(s))` : ''}.`);
-  const runOptions = signal ? [{ signal }] : [];
+  const runOptions = signal || env ? [{ ...(signal && { signal }), ...(env && { env }) }] : [];
   const startedAt = Date.now();
   const profileArgs = browserProfileArgs();
   const result = await run(scope, script, [...extraArgs, ...profileArgs], ...runOptions);
