@@ -114,7 +114,7 @@ export const MindTurnIndicator = ({ progress }) => {
 
 export function MindStateButton({ icon: Icon, label, value, detail, onClick }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="group rounded-2xl border border-port-border bg-port-card p-3 text-left transition-colors hover:border-port-accent/60 hover:bg-port-accent/5">
+    <button type="button" onClick={onClick} className="group rounded-2xl border border-port-border bg-port-card p-3 text-left transition-colors hover:border-port-accent/60 hover:bg-port-accent/5">
       <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-port-text-muted group-hover:text-port-accent">
         <Icon size={14} aria-hidden="true" /> {label}
       </span>
@@ -137,11 +137,11 @@ export function ConversationItem({ event, selectedEventId, onSelect }) {
           type="button"
           onClick={() => onSelect(event.eventId)}
           aria-current={selected ? 'true' : undefined}
-          aria-label={`${eventLabel(event.kind)} · ${formatDateTime(event.at)}`}
           className={`max-w-[92%] rounded-full border border-port-border bg-port-bg/70 px-3 py-1.5 text-center text-xs text-port-text-muted transition-colors hover:bg-port-border/30 ${selected ? 'ring-2 ring-port-accent/70' : ''}`}
         >
           <span className="font-medium text-port-text">{eventLabel(event.kind)}</span>
-          {eventText(event) && <><span aria-hidden="true"> · </span><span>{eventText(event)}</span></>}
+          {eventText(event) && <><span> · </span><span>{content}</span></>}
+          <span className="sr-only">{` · ${formatDateTime(event.at)}`}</span>
         </button>
       </li>
     );
@@ -155,10 +155,10 @@ export function ConversationItem({ event, selectedEventId, onSelect }) {
           type="button"
           onClick={() => onSelect(event.eventId)}
           aria-current={selected ? 'true' : undefined}
-          aria-label={`${eventLabel(event.kind)} · ${formatDateTime(event.at)}`}
           className="block w-full whitespace-pre-wrap break-words px-3.5 py-2.5 text-left text-[15px] leading-5"
         >
-          {content}
+          <span className="sr-only">{`${eventLabel(event.kind)} · ${formatDateTime(event.at)} · `}</span>
+          <span>{content}</span>
         </button>
         <MessageImages images={safeMessageImages(event)} compact />
 
