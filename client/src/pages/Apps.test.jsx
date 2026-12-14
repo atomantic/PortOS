@@ -343,14 +343,15 @@ describe('Apps archived filter', () => {
     render(<MemoryRouter initialEntries={['/apps?view=archived']}><Apps /></MemoryRouter>);
 
     await screen.findByRole('link', { name: 'Example App' });
-    expect(screen.getByRole('button', { name: /Active \(0\)/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Archived (1)', pressed: true })).toHaveAttribute('type', 'button');
   });
 
   it('leaves a way back to the active list after the last archived app is unarchived', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/apps']}><Apps /></MemoryRouter>);
 
-    await user.click(await screen.findByRole('button', { name: /Archived \(1\)/ }));
+    await user.click(await screen.findByRole('button', { name: 'Archived (1)', pressed: false }));
+    expect(screen.getByRole('button', { name: 'Archived (1)', pressed: true })).toBeInTheDocument();
     await screen.findByRole('link', { name: 'Example App' });
 
     await user.click(screen.getByRole('button', { name: 'More actions for Example App' }));
@@ -363,7 +364,7 @@ describe('Apps archived filter', () => {
     await emitAppsChanged();
 
     expect(screen.getByText('No archived apps')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Active \(1\)/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Archived (0)', pressed: true })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Back to active apps' }));
     await screen.findByRole('link', { name: 'Example App' });
