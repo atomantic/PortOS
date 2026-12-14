@@ -87,6 +87,12 @@ describe('CredentialsTab', () => {
     expect(container.querySelector('.max-w-3xl')).toBeNull();
   });
 
+  it('announces a failed credential inventory read', async () => {
+    mock.getCredentialInventory.mockRejectedValueOnce(new Error('Credential inventory unavailable'));
+    render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Credential inventory unavailable');
+  });
+
   it('renders verification failures as unknown instead of not configured', async () => {
     mock.getCredentialInventory.mockResolvedValue({
       headline: 'Credential status',

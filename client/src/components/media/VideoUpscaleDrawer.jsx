@@ -65,7 +65,7 @@ export default function VideoUpscaleDrawer({
     if (!itemId || submitting || item?.upscaledFrom) return;
     if (methodUnavailable) return;
     setSubmitting(true);
-    toast.loading(method === 'topaz'
+    const toastId = toast.loading(method === 'topaz'
       ? 'Queueing Topaz upscale…'
       : method === 'fal-seedvr2'
         ? `Queueing fal.ai SeedVR2 ${targetResolution} upscale…`
@@ -75,6 +75,7 @@ export default function VideoUpscaleDrawer({
             ? 'Upscaling 2× (generative)…'
             : 'Upscaling 2× — typically 10-30s…');
     const options = { silent: true, ...(shotTarget && sceneId ? { musicVideoProjectId: shotTarget, sceneId } : {}) };
+    let failed = false;
     const result = await (method === 'topaz'
       ? startTopazUpscale(itemId, quote?.token, options)
       : upscaleVideo(itemId, {
@@ -83,7 +84,8 @@ export default function VideoUpscaleDrawer({
         ...(method === 'realesrgan' ? { realesrganModel } : {}),
         ...options,
       })).catch((err) => {
-      toast.error(err.message || 'Upscale failed');
+      failed = true;
+      toast.error(err.message || 'Upscale failed', { id: toastId });
       return null;
     });
     setSubmitting(false);
@@ -93,16 +95,18 @@ export default function VideoUpscaleDrawer({
     // with the queued job and lands in history when it completes.
     if (result?.job) {
       onQueued?.(result.job);
-      toast.success('Queued — watch it in the render queue');
+      toast.success('Queued — watch it in the render queue', { id: toastId });
       onClose();
       return;
     }
     if (result?.video) {
       if (result.scene) onUpscaled?.(result.video, result.scene);
       else onUpscaled?.(result.video);
-      toast.success('Upscaled 2×');
+      toast.success('Upscaled 2×', { id: toastId });
       onClose();
+      return;
     }
+    if (!failed) toast.dismiss(toastId);
   }, [itemId, item?.upscaledFrom, method, quote, submitting, methodUnavailable, realesrganModel, shotTarget, sceneId, targetResolution, onUpscaled, onQueued, onClose]);
 
   return (

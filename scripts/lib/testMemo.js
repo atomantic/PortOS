@@ -69,7 +69,7 @@
  * `constants.js` (tables), `tokens.js` (token helpers), `pathValues.js`
  * (path algebra), `evaluator.js` (path expressions), `scopes.js`
  * (`createScopes`), `fileFacts.js` (`extractFileFacts`), `gitFixture.js`
- * (the git-fixture declaration), `specifiers.js` and `analyzer.js` (closures
+ * (the git-fixture declaration), `resolveFacts.js`, `closure.js` and `analyzer.js` (closures
  * and keys). Every module stays builtins-only so the
  * memo runs before `npm ci`.
  */

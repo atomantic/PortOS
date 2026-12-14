@@ -10,7 +10,8 @@ import { usesInstallSidecars, ISOLATED_SIDECARS_REASON } from '../lib/runtimeEnv
 import { ServerError } from '../lib/errorHandler.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
 import {
-  installPinnedOmlx, omlxData, omlxExecutable, omlxRelease, readInstalledOmlxVersion, OMLX_UNSUPPORTED_REASON, OMLX_VERSION,
+  installPinnedOmlx, listOmlxReleaseDirectories, omlxData, omlxExecutable, omlxRelease,
+  readInstalledOmlxVersion, removeOmlxReleases, OMLX_UNSUPPORTED_REASON, OMLX_VERSION,
 } from './omlxManagedRuntime.js';
 
 const HOST = '127.0.0.1';
@@ -56,11 +57,15 @@ export async function getOmlxRuntimeStatus() {
   const online = managed && await probeOmlxEndpoint(status.app.pid);
   // An HTTP error or a non-oMLX listener still occupies this port.
   const occupied = !managed && await daemon.hasListener();
+  const nameAvailable = status.owned || status.app?.status === 'not_found';
+  const operation = daemon.operation();
   return {
     supported: true, installed: version != null, version, targetVersion: OMLX_VERSION,
     updateAvailable: version != null && version !== OMLX_VERSION,
-    managed, installing: daemon.operation() === 'install',
-    operation: daemon.operation(), endpoint: `${ENDPOINT}/v1`,
+    canUninstall: Boolean(!operation && nameAvailable && !occupied && (version || (await listOmlxReleaseDirectories()).length)),
+    canInstall: nameAvailable, canStart: nameAvailable,
+    managed, installing: operation === 'install',
+    operation, endpoint: `${ENDPOINT}/v1`,
     state: !status.app ? 'unknown' : managed ? (online ? 'running' : 'starting')
       : occupied ? 'external' : version ? 'stopped' : 'missing',
   };
@@ -114,5 +119,20 @@ export function stopOmlxServer() {
     const status = await daemon.requireStatus(await readInstalledOmlxVersion());
     await daemon.remove(status);
     return { success: true };
+  });
+}
+
+export function uninstallOmlxRuntime({ onProgress } = {}) {
+  return perform('uninstall', async () => {
+    const status = await daemon.requireStatus(await readInstalledOmlxVersion());
+    daemon.assertNameAvailable(status);
+    if (status.owned) {
+      onProgress?.('Stopping the managed oMLX server.');
+      await daemon.remove(status);
+    }
+    await daemon.assertPortFree();
+    onProgress?.('Removing managed app bundles.');
+    await removeOmlxReleases();
+    return { success: true, message: 'oMLX uninstalled. Model files were kept.' };
   });
 }

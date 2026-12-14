@@ -758,7 +758,7 @@ const TUPLES = [
   },
   {
     id: 'lmstudio', harnessId: 'direct', method: 'api', service: { definitionId: 'lmstudio', slug: 'lmstudio', credentials: { apiKey: 'lm-studio' }, transports: { openai: { baseUrl: 'http://localhost:1234/v1' } } },
-    overrides: { name: 'LM Studio', enabled: false, timeout: 300000, endpoint: 'http://localhost:1234/v1', apiKey: 'lm-studio', envVars: {}, lmstudioBacked: OMIT },
+    overrides: { name: 'LM Studio', enabled: false, timeout: 300000, endpoint: 'http://localhost:1234/v1', apiKey: 'lm-studio', envVars: {}, lmstudioBacked: true },
   },
   {
     id: 'ollama', harnessId: 'direct', method: 'api', service: { definitionId: 'ollama', slug: 'ollama', credentials: { apiKey: '' }, transports: { openai: { baseUrl: DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } } },
@@ -768,7 +768,7 @@ const TUPLES = [
     id: 'mtplx', harnessId: 'direct', method: 'api', service: { definitionId: 'mtplx', slug: 'mtplx', credentials: { apiKey: '' }, transports: { openai: { baseUrl: 'http://127.0.0.1:8000/v1' } } },
     overrides: {
       name: 'MTPLX (local MTP)', enabled: false, timeout: 300000, endpoint: 'http://127.0.0.1:8000/v1', apiKey: '',
-      models: ['mtplx-qwen38-27b-optimized-speed'], defaultModel: 'mtplx-qwen38-27b-optimized-speed', envVars: {}, mtplxBacked: OMIT,
+      models: ['mtplx-qwen38-27b-optimized-speed'], defaultModel: 'mtplx-qwen38-27b-optimized-speed', envVars: {}, mtplxBacked: true,
     },
   },
   {

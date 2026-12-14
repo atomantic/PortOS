@@ -38,11 +38,12 @@ connection and rerun `--install`. For `certificate-failed`, repair certificate
 trust rather than disabling TLS verification. Gated Hugging Face access still
 requires account approval; a stored token alone does not grant it.
 
-A helper process failure marks the classifier unhealthy until repair succeeds.
-Status remains observational and never starts inference or downloads. Run the
-existing `--install` command for automated recovery after updating PortOS; it
-returns failure if verification fails, so automation must not proceed to review
-on a nonzero exit. No repair can bypass a classifier finding.
+A helper process failure marks the classifier unhealthy. After a 30-second
+cooldown, the next content scan first runs a local canary on synthetic text.
+A passing canary restores readiness, then Prompt Guard screens the requested
+content. A failed canary blocks the scan and restarts the cooldown. Status
+reads remain observational. If recovery keeps failing, run the existing
+`--install` command to repair and verify the runtime.
 
 A previous runner passed the short install canary but failed long PRs with
 `security-guard-process-failed`: the installed tokenizer returned only a prefix

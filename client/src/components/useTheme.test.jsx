@@ -21,18 +21,18 @@ afterEach(() => {
 });
 
 describe('useTheme applies the manifest to <html>', () => {
-  const withEffects = THEMES['kestrel-neon'];
+  const withEffects = THEMES['black-ice-terminal'];
   const withoutEffects = THEMES['classic-midnight'];
   // Declared only by the effects theme — it must not survive the switch.
   const privateToken = '--port-fx-overlay-blend';
 
-  it('publishes the effects list and clears it again for a theme with none', () => {
+  it('publishes the effects list and clears it again for a theme with none', async () => {
     const { result } = renderHook(() => useTheme());
     act(() => result.current.setTheme(withEffects.id));
-    expect(document.documentElement.dataset.portThemeEffects).toBe(withEffects.effects.join(' '));
+    await waitFor(() => expect(document.documentElement.dataset.portThemeEffects).toBe(withEffects.effects.join(' ')));
 
     act(() => result.current.setTheme(withoutEffects.id));
-    expect(document.documentElement.dataset.portThemeEffects).toBeUndefined();
+    await waitFor(() => expect(document.documentElement.dataset.portThemeEffects).toBeUndefined());
   });
 
   it('removes custom properties the next theme does not declare', async () => {
@@ -71,10 +71,9 @@ describe('useTheme applies the manifest to <html>', () => {
   it('hydrates an uncached saved non-default theme dynamically and caches it', async () => {
     window.localStorage.setItem('portos-theme', withoutEffects.id);
     const { result } = renderHook(() => useTheme());
-    expect(result.current.themeId).toBe(withoutEffects.id);
-    expect(document.documentElement.dataset.portTheme).toBe(withoutEffects.id);
-
     await waitFor(() => {
+      expect(result.current.themeId).toBe(withoutEffects.id);
+      expect(document.documentElement.dataset.portTheme).toBe(withoutEffects.id);
       expect(document.documentElement.style.getPropertyValue('--port-accent'))
         .toBe(withoutEffects.colors['--port-accent']);
     });
@@ -105,8 +104,8 @@ describe('useTheme localStorage resilience', () => {
     expect(result.current.themeId).toBe(DEFAULT_THEME_ID);
   });
 
-  it('falls back to the default theme when stored value is invalid', () => {
-    window.localStorage.setItem('portos-theme', 'not-a-real-theme');
+  it.each(['not-a-real-theme', '__proto__', 'constructor'])('falls back to the default for unknown theme %s', invalid => {
+    window.localStorage.setItem('portos-theme', invalid);
     const { result } = renderHook(() => useTheme());
     expect(result.current.themeId).toBe(DEFAULT_THEME_ID);
   });

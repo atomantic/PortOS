@@ -1,0 +1,408 @@
+import { describe, it, expect } from 'vitest';
+import { pinPlatform } from '../../server/lib/testHelper.js';
+import { buildCiTestPlan } from '../ci-test-plan.js';
+import { getAlwaysRunTests } from './ciPlanRules.js';
+import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
+import {
+  planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand, suiteSelected,
+  uncoveredSuites, workflowLintSelected, UNCOVERED_SUITES,
+} from './pregateStages.js';
+import { downgradeFullPlan } from './pregateFocusedPlan.js';
+import { stageSpawnEnv } from './pregateProcessGroup.js';
+import { TEST_DATABASE } from './pregateResources.js';
+import { BROWSER_SUITES } from './browserSuites.js';
+import { BROWSER_FIDELITY_FILES } from './browserTestProfiles.js';
+
+import { planWith, DEFAULT_OPTIONS } from './pregateTestFixtures.js';
+
+describe('resolvePlanStages', () => {
+  it('runs only the scopes the plan selected', () => {
+    const stages = resolvePlanStages(planWith());
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'server tests']);
+  });
+
+  it('hands each runner the plan\'s own selector lists', () => {
+    const [, , stage] = resolvePlanStages(planWith({
+      server: { mode: 'related', files: ['server/lib/a.test.js'], sources: ['server/lib/a.js'] },
+    }));
+    expect(stage.script).toBe('run-ci-tests.js');
+    expect(stage.args).toEqual(['server']);
+    expect(stage.env).toEqual({
+      PORTOS_CI_BROWSER_OWNER: 'unit',
+      PORTOS_TEST_QUIET: '1',
+      CI_TEST_MODE: 'related',
+      CI_TEST_FILES: '["server/lib/a.test.js"]',
+      CI_TEST_SOURCES: '["server/lib/a.js"]',
+    });
+  });
+
+  it('scans hidden content before lint and tests using the resolved base', () => {
+    const stages = resolvePlanStages(planWith({
+      lint: { mode: 'files', files: ['client/src/App.jsx'] },
+      client: { mode: 'files', files: ['client/src/App.test.jsx'], sources: [] },
+    }), { baseSha: 'resolved-base' });
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'client/server lint', 'server tests', 'client tests']);
+    expect(stages[0]).toEqual({
+      name: 'hidden-content scan', suite: 'scan', script: 'scan-diff-hidden-content.js',
+      args: ['--base', 'resolved-base', '--worktree'], env: {},
+    });
+    expect(stages[2].env).toEqual({ CI_LINT_MODE: 'files', CI_LINT_FILES: '["client/src/App.jsx"]' });
+    for (const stage of stages.filter((item) => item.script === 'run-ci-tests.js')) {
+      expect(stage.env.CI_BASE_SHA).toBe('resolved-base');
+    }
+  });
+
+  it('drops the lint stage under --skip-lint but keeps the test stages', () => {
+    const stages = resolvePlanStages(
+      planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }),
+      { skipLint: true },
+    );
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'server tests']);
+  });
+
+  it('runs each focused structural guard once while retaining direct regressions in both workspaces', () => {
+    const plan = planWith({
+      server: { mode: 'files', files: ['server/guard.test.js', 'server/service.test.js'], sources: [] },
+      client: { mode: 'files', files: ['client/src/guard.test.js'], sources: [] }
+    });
+    const guardPlan = {
+      server: { files: ['server/guard.test.js'] },
+      client: { files: ['client/src/guard.test.js'] }
+    };
+    const stages = resolvePlanStages(plan, { guardPlan });
+    expect(stages.map(stage => stage.name)).toEqual([
+      'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards', 'server tests'
+    ]);
+    for (const scope of ['server', 'client']) {
+      const files = stages.filter(stage => stage.suite === scope).flatMap(stage => JSON.parse(stage.env.CI_TEST_FILES));
+      expect(files).toEqual(plan[scope].files);
+    }
+    expect(plan.server.files).toEqual(['server/guard.test.js', 'server/service.test.js']);
+  });
+
+  describe('shared local guard slot', () => {
+    const REPO_GUARD = 'server/test/guards/repo.guard.test.js';
+    const RUNTIME_GUARD = 'server/test/guards/runtime.guard.test.js';
+    const ORDINARY = 'server/lib/a.test.js';
+    const ci = process.env.CI;
+    const planLocal = (platformName, files) => {
+      const restorePlatform = pinPlatform(platformName);
+      delete process.env.CI;
+      try {
+        return planPregateStages(planWith({ server: { mode: 'files', files, sources: [] } }), { options: DEFAULT_OPTIONS, downgraded: true }).stages;
+      } finally {
+        restorePlatform();
+        if (ci === undefined) delete process.env.CI;
+        else process.env.CI = ci;
+      }
+    };
+    const selections = stages => stages.filter(stage => stage.suite === 'server')
+      .map(({ name, sharedTestSlot, env }) => ({ name, sharedTestSlot, files: JSON.parse(env.CI_TEST_FILES) }));
+
+    it('queues both selected aggregate guards in one slot stage and drops them from the later stage on macOS', () => {
+      expect(selections(planLocal('darwin', [ORDINARY, RUNTIME_GUARD, REPO_GUARD]))).toEqual([
+        { name: 'server structural guards', sharedTestSlot: true, files: [REPO_GUARD, RUNTIME_GUARD] },
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY] },
+      ]);
+    });
+
+    it('queues only the aggregate guard a macOS plan selected', () => {
+      expect(selections(planLocal('darwin', [ORDINARY, RUNTIME_GUARD]))).toEqual([
+        { name: 'server structural guards', sharedTestSlot: true, files: [RUNTIME_GUARD] },
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY] },
+      ]);
+    });
+
+    it('adds no guard stage when a macOS plan selects neither aggregate guard', () => {
+      expect(selections(planLocal('darwin', [ORDINARY]))).toEqual([
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY] },
+      ]);
+    });
+
+    it('keeps the aggregate guards in the ordinary stage off macOS', () => {
+      expect(selections(planLocal('linux', [ORDINARY, RUNTIME_GUARD, REPO_GUARD]))).toEqual([
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY, RUNTIME_GUARD, REPO_GUARD] },
+      ]);
+    });
+  });
+
+  it.each(['related', 'full'])('runs shared guards before every costly %s stage without changing the broad selection', (mode) => {
+    const tracked = ['server/lib/moduleSummaries.test.js', getAlwaysRunTests()[0], 'client/src/fooConventions.guard.test.js'];
+    const plan = planWith({
+      server: { mode, files: tracked.slice(0, 2), sources: ['server/lib/helper.js'] },
+      client: { mode, files: tracked.slice(2), sources: [] },
+      lint: { mode: 'full', files: [] },
+      build: true, smoke: true, db: true, browser: { files: BROWSER_SUITES.slice(0, 1) },
+    });
+    const stages = resolvePlanStages(plan, { guardPlan: downgradeFullPlan(plan, tracked, ['server/lib/helper.js', 'client/src/App.jsx']) });
+    // A full plan runs CI's shard split one shard per stage; related stays whole.
+    const unit = (scope) => mode === 'full'
+      ? Array.from({ length: FULL_SUITE_SHARDS[scope] }, (_, index) => `${scope} tests (shard ${index + 1}/${FULL_SUITE_SHARDS[scope]})`)
+      : [`${scope} tests`];
+    expect(stages.map(stage => stage.name)).toEqual([
+      'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards',
+      'client/server lint', 'workflow lint (actionlint)', ...unit('server'), ...unit('client'), 'client build',
+      'boot smoke', 'browser suites', 'DB provision (portos_test)', 'DB suite (portos_test)',
+    ]);
+    for (const scope of ['server', 'client']) {
+      for (const name of unit(scope)) {
+        expect(stages.find(stage => stage.name === name).env).toMatchObject({
+          CI_TEST_MODE: mode, CI_TEST_FILES: JSON.stringify(plan[scope].files), CI_TEST_SOURCES: JSON.stringify(plan[scope].sources),
+        });
+      }
+    }
+    expect(stages.filter(stage => stage.guard).flatMap(stage => stage.files).sort()).toEqual(tracked.sort());
+  });
+});
+
+describe('UNCOVERED_SUITES', () => {
+  /**
+   * The gate reports these by reading `plan[key]`. A rename in ci-test-plan.js
+   * would make every one of them read `undefined` — the warnings would just
+   * stop appearing, and a DB-risk diff would leave here looking fully covered.
+   */
+  it('names plan fields the planner actually emits', () => {
+    const plan = buildCiTestPlan([], { trackedFiles: BROWSER_SUITES, forceFull: true, forceFullReason: 'test' });
+    Object.keys(UNCOVERED_SUITES).forEach((key) => {
+      if (key === 'browser') {
+        expect(Array.isArray(plan.browserFiles)).toBe(true);
+        return;
+      }
+      // actionlint is a tool probe over the lint selection, not a plan flag.
+      if (key === 'actionlint') {
+        expect(typeof workflowLintSelected(plan)).toBe('boolean');
+        return;
+      }
+      expect(plan, `plan has no '${key}' field`).toHaveProperty(key);
+      expect(typeof plan[key]).toBe('boolean');
+    });
+    const normalized = { ...plan, browser: { files: plan.browserFiles } };
+    expect(Object.keys(UNCOVERED_SUITES).filter((key) => key !== 'actionlint').every((key) => suiteSelected(normalized, key))).toBe(true);
+  });
+});
+
+describe('describeBrowserSelection', () => {
+  const selected = BROWSER_SUITES.slice(0, 10);
+  const fidelity = BROWSER_FIDELITY_FILES[0];
+
+  it('distinguishes no selection from a selection with fidelity cases', () => {
+    expect(describeBrowserSelection([]).join('\n')).toContain('none selected');
+    const some = describeBrowserSelection([fidelity, ...selected]).join('\n');
+    expect(some).toContain('selected');
+    expect(some).toContain('nightly and on the release PR');
+    expect(describeBrowserSelection(selected.filter((file) => !BROWSER_FIDELITY_FILES.includes(file))).join('\n'))
+      .not.toContain('Fidelity cases');
+  });
+
+
+});
+
+describe('full-suite unit shards', () => {
+  const fullPlan = planWith({
+    server: { mode: 'full', files: [], sources: [] },
+    client: { mode: 'full', files: [], sources: [] },
+    browser: { files: BROWSER_SUITES.slice(0, 1) },
+  });
+  const unitStages = (stages, scope) => stages.filter((stage) => stage.suite === scope && stage.script === 'run-ci-tests.js' && !stage.guard);
+
+  it('runs CI\'s documented shard split sequentially with one shared per-scope env', () => {
+    const stages = resolvePlanStages(fullPlan, { baseSha: 'base' });
+    for (const scope of ['server', 'client']) {
+      const shards = unitStages(stages, scope);
+      const count = FULL_SUITE_SHARDS[scope];
+      expect(shards.map((stage) => stage.env.CI_SHARD)).toEqual(Array.from({ length: count }, (_, index) => `${index + 1}/${count}`));
+      expect(shards.map((stage) => stage.name)).toEqual(shards.map((_, index) => `${scope} tests (shard ${index + 1}/${count})`));
+      const { CI_SHARD: _shard, ...shared } = shards[0].env;
+      for (const stage of shards) expect({ ...stage.env, CI_SHARD: undefined }).toEqual({ ...shared, CI_SHARD: undefined });
+    }
+    expect(unitStages(stages, 'server')[0].env).toMatchObject({ PORTOS_CI_BROWSER_OWNER: 'unit', PORTOS_TEST_QUIET: '1' });
+    expect(unitStages(stages, 'client')[0].env).not.toHaveProperty('PORTOS_CI_BROWSER_OWNER');
+  });
+
+  it('keeps scoped plans, guards and the browser stage on one unslice invocation', () => {
+    const scoped = resolvePlanStages(planWith({ server: { mode: 'related', files: [], sources: ['server/lib/a.js'] } }), { baseSha: 'base' });
+    expect(unitStages(scoped, 'server')).toHaveLength(1);
+    const browser = resolvePlanStages(fullPlan, { baseSha: 'base' }).find((stage) => stage.suite === 'browser');
+    expect(browser.env).toHaveProperty('CI_SHARD', undefined);
+    // An inherited matrix shard cannot slice a non-sharded stage.
+    expect(stageSpawnEnv({ CI_SHARD: '1/2' }, browser.env, { ownsGroup: false })).not.toHaveProperty('CI_SHARD');
+    expect(stageSpawnEnv({ CI_SHARD: '1/2' }, unitStages(scoped, 'server')[0].env, { ownsGroup: false })).not.toHaveProperty('CI_SHARD');
+    const guards = resolvePlanStages(planWith(), { baseSha: 'base', guardPlan: { server: { files: ['server/lib/a.test.js'] }, client: { files: [] } } })
+      .find((stage) => stage.guard);
+    expect(stageSpawnEnv({ CI_SHARD: '1/2' }, guards.env, { ownsGroup: false })).not.toHaveProperty('CI_SHARD');
+  });
+});
+
+describe('resource suite stages', () => {
+  const fullPlan = planWith({
+    lint: { mode: 'full', files: [] },
+    client: { mode: 'files', files: ['client/src/App.test.jsx'], sources: [] },
+    browser: { files: BROWSER_SUITES.slice(0, 2) },
+    db: true, build: true, smoke: true, windows: true,
+  });
+  const databaseEnv = { PGDATABASE: TEST_DATABASE, TEST_DB_OK: undefined };
+
+  it('orders every selected stage the way CI depends on them, DB suite last', () => {
+    const stages = resolvePlanStages(fullPlan, { baseSha: 'base', databaseEnv });
+    expect(stages.map((stage) => stage.name)).toEqual([
+      'hidden-content scan', 'repository hygiene', 'client/server lint', 'workflow lint (actionlint)', 'server tests', 'client tests',
+      'client build', 'boot smoke', 'browser suites',
+      'DB provision (portos_test)', 'DB suite (portos_test)',
+    ]);
+    expect(stages.map(describeStageCommand)).toEqual([
+      'node scripts/scan-diff-hidden-content.js --base base --worktree',
+      'node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced',
+      'node scripts/run-ci-lint.js',
+      'node scripts/run-actionlint.js',
+      'node scripts/run-ci-tests.js server',
+      'node scripts/run-ci-tests.js client',
+      'npm run build --prefix client',
+      'node scripts/smoke-boot.js',
+      'node scripts/run-ci-tests.js server',
+      'npm run setup:db:test --prefix server',
+      'npm run test:db:ci --prefix server',
+    ]);
+  });
+
+  it('gives the browser stage the exact env CI\'s browser job sets', () => {
+    const browser = resolvePlanStages(fullPlan, { baseSha: 'base' }).find((stage) => stage.name === 'browser suites');
+    expect(browser.env).toEqual({
+      CI_TEST_MODE: 'files',
+      CI_TEST_FILES: JSON.stringify(BROWSER_SUITES.slice(0, 2)),
+      CI_TEST_SOURCES: '[]',
+      PORTOS_BROWSER_TEST_PROFILE: 'smoke',
+      PORTOS_REQUIRE_BROWSER_SUITES: '1',
+      PORTOS_TEST_QUIET: '1',
+      CI_BASE_SHA: 'base',
+    });
+  });
+
+  it('hands both DB stages the pinned portos_test environment', () => {
+    const dbStages = resolvePlanStages(fullPlan, { databaseEnv }).filter((stage) => stage.suite === 'db');
+    expect(dbStages).toHaveLength(2);
+    for (const stage of dbStages) {
+      expect(stage.env).toBe(databaseEnv);
+      expect(stage.npm).toContain('server');
+    }
+  });
+
+  it('drops each skipped suite\'s stages and nothing else', () => {
+    const names = (skip) => resolvePlanStages(fullPlan, { skip }).map((stage) => stage.suite);
+    expect(names({ db: true })).not.toContain('db');
+    expect(names({ browser: true })).not.toContain('browser');
+    expect(names({ build: true })).not.toContain('build');
+    expect(names({ smoke: true })).not.toContain('smoke');
+    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'server', 'client']);
+    expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
+  });
+
+  it('plans no resource stage the planner did not select', () => {
+    expect(resolvePlanStages(planWith(), { databaseEnv }).map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
+  });
+});
+
+describe('uncoveredSuites', () => {
+  const selected = planWith({ browser: { files: [BROWSER_SUITES[0]] }, db: true, build: true, smoke: true, windows: true });
+
+  it('reports only the CI-only jobs when every selected suite can run', () => {
+    expect(uncoveredSuites(selected, { prerequisites: { db: { ok: true }, browser: { ok: true } } }))
+      .toEqual([{ suite: 'windows', reason: 'a Windows runner has no local equivalent', remedy: UNCOVERED_SUITES.windows }]);
+    expect(uncoveredSuites(planWith({ linuxContainment: true })))
+      .toEqual([{ suite: 'linuxContainment', reason: 'needs a Linux host with bubblewrap namespaces', remedy: UNCOVERED_SUITES.linuxContainment }]);
+    expect(uncoveredSuites(planWith({ supercolliderLive: true })))
+      .toEqual([{ suite: 'supercolliderLive', reason: 'needs a native Linux Docker engine on amd64 and arm64', remedy: UNCOVERED_SUITES.supercolliderLive }]);
+    expect(uncoveredSuites(planWith({ dockerContainmentLive: true })))
+      .toEqual([{ suite: 'dockerContainmentLive', reason: 'needs a real Docker engine and pulls the pinned Node image', remedy: UNCOVERED_SUITES.dockerContainmentLive }]);
+    expect(uncoveredSuites(planWith({ macosNative: true })))
+      .toEqual([{ suite: 'macosNative', reason: 'a dedicated macOS CI job; the focused local stages do not select it', remedy: UNCOVERED_SUITES.macosNative }]);
+    expect(uncoveredSuites(planWith())).toEqual([]);
+  });
+
+  it('keeps a suite with CI for a flag, a downgraded full plan, or a failed probe — in that precedence', () => {
+    const flagged = uncoveredSuites(selected, { options: { skipDb: true, skipBuild: true }, downgraded: true });
+    expect(flagged.map(({ suite, reason }) => [suite, reason])).toEqual([
+      ['build', 'skipped by --skip-build'],
+      ['smoke', 'local focused mode; hosted CI determines coverage (opt in locally with --full)'],
+      ['browser', 'local focused mode; hosted CI determines coverage (opt in locally with --full)'],
+      ['db', 'skipped by --skip-db'],
+      ['windows', 'a Windows runner has no local equivalent'],
+    ]);
+    const probed = uncoveredSuites(selected, {
+      prerequisites: {
+        db: { ok: false, reason: 'Postgres not reachable (ECONNREFUSED)' },
+        browser: { ok: false, reason: 'missing ffmpeg' },
+      },
+    });
+    expect(probed.map(({ suite, reason }) => [suite, reason])).toEqual([
+      ['browser', 'prerequisite missing: missing ffmpeg'],
+      ['db', 'prerequisite missing: Postgres not reachable (ECONNREFUSED)'],
+      ['windows', 'a Windows runner has no local equivalent'],
+    ]);
+    expect(probed.find(({ suite }) => suite === 'db').remedy).toBe(UNCOVERED_SUITES.db);
+  });
+
+  it('reports a probe lifecycle failure apart from a missing prerequisite and keeps browser uncovered', () => {
+    const probeFailed = uncoveredSuites(selected, {
+      prerequisites: { browser: { ok: false, reason: 'Chrome with H.264 probe failed (teardown-failed)', category: 'probe-failed' } },
+    }).find(({ suite }) => suite === 'browser');
+    expect(probeFailed.reason).toBe('probe failed: Chrome with H.264 probe failed (teardown-failed)');
+    expect(probeFailed.category).toBe('probe-failed');
+    expect(probeFailed.remedy).not.toBe(UNCOVERED_SUITES.browser);
+    expect(probeFailed.remedy).not.toMatch(/installed/);
+
+    const missing = uncoveredSuites(selected, {
+      prerequisites: { browser: { ok: false, reason: 'missing ffmpeg', category: 'missing' } },
+    }).find(({ suite }) => suite === 'browser');
+    expect(missing).toMatchObject({ reason: 'prerequisite missing: missing ffmpeg', category: 'missing', remedy: UNCOVERED_SUITES.browser });
+
+    const skip = Object.fromEntries([probeFailed].map(({ suite }) => [suite, true]));
+    expect(resolvePlanStages(selected, { skip }).some((stage) => stage.suite === 'browser')).toBe(false);
+  });
+
+  it('turns a failed probe into a skipped stage with the prerequisite diagnostic', () => {
+    const prerequisites = { db: { ok: false, reason: 'Postgres not reachable (ECONNREFUSED)' } };
+    const uncovered = uncoveredSuites(selected, { prerequisites, options: { skipBrowser: true, skipBuild: true, skipSmoke: true } });
+    const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
+    const stages = resolvePlanStages(selected, { skip });
+    expect(stages.map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
+    expect(uncovered.map(({ suite }) => suite)).toEqual(['build', 'smoke', 'browser', 'db', 'windows']);
+    expect(uncovered.find(({ suite }) => suite === 'db').reason).toBe('prerequisite missing: Postgres not reachable (ECONNREFUSED)');
+  });
+});
+
+describe('workflow lint (actionlint) stage', () => {
+  const workflowPlan = planWith({ lint: { mode: 'files', files: ['.github/workflows/ci.yml'] } });
+  const available = { actionlint: { ok: true, bin: 'actionlint', version: '1.7.12' } };
+  const missing = { actionlint: { ok: false, bin: 'actionlint', reason: 'no actionlint at PATH (need 1.7.12)' } };
+
+  it('selects the stage only when the plan lints a workflow file', () => {
+    expect(workflowLintSelected(workflowPlan)).toBe(true);
+    expect(workflowLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
+    expect(workflowLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
+  });
+
+  it('runs actionlint with the same CI lint env as the client/server lint stage', () => {
+    const stage = resolvePlanStages(workflowPlan, { skip: {} }).find((item) => item.suite === 'actionlint');
+    expect(stage).toEqual({
+      name: 'workflow lint (actionlint)', suite: 'actionlint', script: 'run-actionlint.js', args: [],
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '[".github/workflows/ci.yml"]' },
+    });
+  });
+
+  it('is reported as not covered, with no stage, when the pinned tool is unavailable', () => {
+    const uncovered = uncoveredSuites(workflowPlan, { prerequisites: missing });
+    expect(uncovered).toEqual([{
+      suite: 'actionlint', reason: 'prerequisite missing: no actionlint at PATH (need 1.7.12)', remedy: UNCOVERED_SUITES.actionlint,
+    }]);
+    const stages = resolvePlanStages(workflowPlan, { skip: { actionlint: true } });
+    expect(stages.map((stage) => stage.suite)).not.toContain('actionlint');
+  });
+
+  it('stays out of a JavaScript-only plan and under --skip-lint', () => {
+    const jsPlan = planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } });
+    expect(uncoveredSuites(jsPlan, { prerequisites: missing })).toEqual([]);
+    expect(uncoveredSuites(workflowPlan, { options: { skipLint: true }, prerequisites: missing })).toEqual([]);
+    expect(resolvePlanStages(workflowPlan, { skipLint: true }).map((stage) => stage.suite)).not.toContain('actionlint');
+    expect(uncoveredSuites(workflowPlan, { prerequisites: available })).toEqual([]);
+  });
+});

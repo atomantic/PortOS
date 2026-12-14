@@ -24,8 +24,9 @@
  *
  * Reads stay open unless listed in HOST_CONTROL_GET_ROUTES: a GET that streams
  * live capture, reveals sealed records, exports private archives or host listings,
- * steers or reads the signed-in managed browser, or runs a process per request. A GET that only
- * needs host control for part of its answer checks `requestHasHostControl` in
+ * exposes private communications or search results, steers or reads the signed-in
+ * managed browser, or runs a process per request. A GET that only needs host
+ * control for part of its answer checks `requestHasHostControl` in
  * its handler instead (GET /api/browser strips page and download listings).
  * The socket twin is HOST_CONTROL_SOCKET_EVENTS in lib/socketAccessPolicy.js; voice and
  * palette tools that reach these operations without HTTP carry `hostControl: true`.
@@ -42,20 +43,111 @@ import { escapeRegExp } from './textUtils.js';
 
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/system/gpu-quiet-hours',
+  // Managed credential inventory includes private scopes and app identifiers.
+  'GET /api/managed-untrusted-admin',
+  'GET /api/managed-visitor-admin',
   'GET /api/review/required-ci-migrations/:id',
   // Workbench retains private idea snapshots, provider choices and exact prompts.
   'GET /api/brain/workbench/providers',
   'GET /api/brain/workbench/drafts',
   'GET /api/brain/workbench/drafts/:draftId',
-  // Listing Slack channels may reconnect the bridge with its stored OAuth session.
+  // Full imported conversation transcripts and personal health and identity records.
+  'GET /api/brain/import/chatgpt/archive/:name',
+  'GET /api/meatspace',
+  'GET /api/meatspace/activities',
+  'GET /api/meatspace/birth-date',
+  'GET /api/meatspace/blood',
+  'GET /api/meatspace/blood-pressure',
+  'GET /api/meatspace/body',
+  'GET /api/meatspace/calendar',
+  'GET /api/meatspace/config',
+  'GET /api/meatspace/death-clock',
+  'GET /api/meatspace/epigenetic',
+  'GET /api/meatspace/export/mortalloom',
+  'GET /api/meatspace/eyes',
+  'GET /api/meatspace/genome',
+  'GET /api/meatspace/genome/clinvar/status',
+  'GET /api/meatspace/genome/epigenetic',
+  'GET /api/meatspace/genome/epigenetic/compliance',
+  'GET /api/meatspace/genome/epigenetic/recommendations',
+  'GET /api/meatspace/logging-stats',
+  'GET /api/meatspace/workouts',
+  'GET /api/health/correlation',
+  'GET /api/health/metrics/available',
+  'GET /api/health/metrics/latest',
+  'GET /api/health/metrics/:metricName',
+  'GET /api/health/metrics/:metricName/daily',
+  'GET /api/digital-twin/autobiography',
+  'GET /api/digital-twin/autobiography/config',
+  'GET /api/digital-twin/autobiography/prompt',
+  'GET /api/digital-twin/autobiography/prompt/:id',
+  'GET /api/digital-twin/autobiography/stories',
+  'GET /api/digital-twin/autobiography/suggestions',
+  'GET /api/digital-twin/autobiography/themes',
+  'GET /api/digital-twin/documents',
+  'GET /api/digital-twin/documents/:id',
+  'GET /api/digital-twin/identity',
+  'GET /api/digital-twin/identity/chronotype',
+  'GET /api/digital-twin/identity/chronotype/energy-schedule',
+  'GET /api/digital-twin/identity/cross-insights',
+  'GET /api/digital-twin/identity/goals',
+  'GET /api/digital-twin/identity/goals/tree',
+  'GET /api/digital-twin/identity/longevity',
+  'GET /api/insights/genome-health',
+  'GET /api/insights/goal-scorecard',
+  'GET /api/insights/goal-scorecard/rules',
+  'GET /api/insights/goal-scorecard/settings',
+  'GET /api/insights/narrative',
+  'GET /api/insights/themes',
+  // Messages, calendar, contacts and Tribe contain the operator's private records (#23134).
+  'GET /api/messages/accounts',
   'GET /api/messages/accounts/:id/bridge/slack/channels',
+  'GET /api/messages/inbox',
+  'GET /api/messages/drafts',
+  'GET /api/messages/selectors',
+  'GET /api/messages/thread/:accountId/:threadId',
+  'GET /api/messages/debug/token-status',
+  'GET /api/messages/:accountId/:messageId',
+  'GET /api/imessage/status',
+  'GET /api/imessage/conversations',
+  'GET /api/imessage/conversations/:chatKey/events',
+  'GET /api/imessage/blocklist',
+  'GET /api/imessage/stats',
+  'GET /api/signal/status',
+  'GET /api/signal/conversations',
+  'GET /api/signal/blocklist',
+  'GET /api/calendar/accounts',
+  'GET /api/calendar/agenda',
+  'GET /api/calendar/events',
+  'GET /api/calendar/google/auth/status',
+  'GET /api/calendar/review/:date',
+  'GET /api/calendar/debug/token-status',
+  'GET /api/contacts/status',
+  'GET /api/contacts/suggest-tribe',
+  'GET /api/tribe/people',
+  'GET /api/tribe/care',
+  'GET /api/tribe/duplicate-identifiers',
+  'GET /api/tribe/outreach',
+  'GET /api/tribe/people/:id/touchpoints',
+  'GET /api/tribe/people/:id/memories',
+  // Cross-source search includes private Brain, memory, Tribe and Obsidian records.
+  'GET /api/search',
   // Live camera and microphone feeds (#11272) and host device enumeration (#19025).
+  // This diagnostic fetches credentialed peer manifests and bypasses share filters (#23137).
+  'GET /api/peer-sync/integrity',
   'GET /api/media/video',
   'GET /api/media/audio',
   'GET /api/media/devices',
   // Tailcat serve capabilities (the remote ingress and its bearer address) and device trust.
   'GET /api/instances/peers/tailcat/serve',
   'GET /api/instances/peers/tailcat/devices',
+  // Managed app detail probes and private operator files and run output.
+  'GET /api/apps/:id',
+  'GET /api/uploads',
+  'GET /api/uploads/:filename',
+  'GET /api/attachments/:filename',
+  'GET /api/screenshots/:filename',
+  'GET /api/feature-agents/:id/output',
   // Progress of a forge sign-in the operator started on the host.
   'GET /api/apps/:id/forge-auth/refresh/:jobId/events',
   // Reads files and planning metadata from managed host repositories (#19495).
@@ -63,13 +155,30 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/apps/:id/documents/*docPath',
   'GET /api/apps/:id/vite-host-check',
   'GET /api/cos/mind/responsibilities/rehearsal',
+  // The Persistent Mind's trajectory, curated memories, journal and workspace probes are
+  // machine-local. `/mind`, `/mind/runtime` and `/mind/visibility` stay readable to a
+  // direct loopback monitor through authGate's status allowlist, where `/mind` omits
+  // the conversation (#23091).
+  'GET /api/cos/mind',
+  'GET /api/cos/mind/stream',
+  'GET /api/cos/mind/context',
+  'GET /api/cos/mind/journal',
+  'GET /api/cos/mind/signals',
+  'GET /api/cos/mind/tools',
+  'GET /api/cos/mind/runtime',
+  'GET /api/cos/mind/visibility',
+  'GET /api/cos/mind/maintainer',
+  'GET /api/cos/mind/maintainer/watchdog',
+  'GET /api/cos/mind/reflection',
+  // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
+  'GET /api/cos/agents/:id',
+  'GET /api/cos/agents/:id/prompt',
   'GET /api/cos/gsd/projects',
   'GET /api/cos/gsd/projects/:appId',
   'GET /api/cos/gsd/projects/:appId/phases',
   'GET /api/cos/gsd/projects/:appId/documents/:docName',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
-  'GET /api/github/accounts/:id/status',
   'GET /api/apps/:id/issues',
   'GET /api/apps/:id/pull-requests',
   'GET /api/apps/:id/work-items',
@@ -82,6 +191,46 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music/setup/runtime-install',
   'GET /api/music/suno/status',
   'GET /api/remote-desktop/status',
+  // Forge probes and private repository, account, inbox and audit data (#23136).
+  'GET /api/github/repos',
+  'GET /api/github/secrets',
+  'GET /api/github/status',
+  'GET /api/github/accounts',
+  'GET /api/github/accounts/:id/status',
+  'GET /api/github/notifications',
+  'GET /api/github/notifications/:accountId/:threadId',
+  'GET /api/github/notifications/:accountId/:threadId/deployment',
+  'GET /api/github/automations',
+  'GET /api/github/automations/activity',
+  'GET /api/github/automations/rules',
+  'GET /api/github/audit-changes',
+  'GET /api/github/audit/:accountId',
+  // Jira and OpenClaw use stored credentials and return private records.
+  'GET /api/jira/instances',
+  'GET /api/jira/instances/:id/projects',
+  'GET /api/jira/instances/:instanceId/tickets/:ticketId',
+  'GET /api/jira/instances/:instanceId/tickets/:ticketId/transitions',
+  'GET /api/jira/instances/:instanceId/my-sprint-tickets/:projectKey',
+  'GET /api/jira/instances/:instanceId/board-columns/:projectKey',
+  'GET /api/jira/instances/:instanceId/boards/:boardId/sprints',
+  'GET /api/jira/instances/:instanceId/epics/:epicKey/children',
+  'GET /api/jira/instances/:instanceId/projects/:projectKey/boards',
+  'GET /api/jira/instances/:instanceId/issues/:issueKey',
+  'GET /api/jira/instances/:instanceId/projects/:projectKey/epics',
+  'GET /api/jira/reports',
+  'GET /api/jira/reports/:appId/:date',
+  'GET /api/openclaw/status',
+  'GET /api/openclaw/sessions',
+  'GET /api/openclaw/sessions/:id/messages',
+  // Host probes and private storage inventory. Match exact paths before categories.
+  'GET /api/database/status',
+  'GET /api/database/maintenance/status',
+  'GET /api/data',
+  'GET /api/data/backups',
+  'GET /api/data/retired',
+  'GET /api/data/cos/storage',
+  'GET /api/data/:category',
+  'GET /api/network-exposure/status',
   // Host version, iTerm and Python probes; image/video setup also return host paths (#20300).
   'GET /api/local-llm/llama-server/update-status',
   'GET /api/iterm/status',
@@ -110,7 +259,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Inspects host git repositories and enumerates live PTY shell sessions and host paths.
   'GET /api/workspace-contexts',
   'GET /api/workspace-contexts/:appId',
-  // Materializes generated HTML on demand and returns its host path.
+  // Both reads materialize generated HTML on demand.
+  'GET /api/html-pages/runs/:id/pages/:index/file',
   'GET /api/html-pages/runs/:id/pages/:index/path',
   // Raw backup archives export private records and credentials (#8772).
   'GET /api/backup/snapshots/:snapshotId/download',
@@ -149,6 +299,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/dcp/:jobId/events',
   'GET /api/music-video/:id/dcp/:artifactId/report',
   'GET /api/music-video/:id/dcp/:artifactId/location',
+  // PDF export probes or launches the browser and materializes files on disk.
+  'GET /api/music-video/pdf-export/availability',
+  'GET /api/music-video/:id/dev-artifacts/:artifactId/pdf',
   // Probes local editing media and serves a private package.
   'GET /api/music-video/:id/otio/preflight',
   'GET /api/music-video/:id/otio/:jobId/events',
@@ -283,6 +436,9 @@ export const hostControlGetRouteFor = (method, path) => {
   if (typeof method !== 'string' || typeof path !== 'string') return null;
   const verb = method.toUpperCase();
   if (verb !== 'GET' && verb !== 'HEAD') return null;
+  // This literal federation route precedes the managed-app detail handler and
+  // checks the paired peer's grants itself.
+  if (/^\/api\/apps\/quality-federation\/?$/i.test(path)) return null;
   return COMPILED_GET_ROUTES.find((entry) => entry.pattern.test(path))?.route ?? null;
 };
 

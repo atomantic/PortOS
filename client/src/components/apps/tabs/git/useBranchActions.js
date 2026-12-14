@@ -43,7 +43,7 @@ export default function useBranchActions({ appId, appName, repoPath, setBranches
     setReconciling(false);
     if (result) {
       toast.success(`Branch reconcile queued for ${appName} — check CoS Agents`);
-      await forceCosEvaluate().catch(() => null);
+      await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
     }
   };
 

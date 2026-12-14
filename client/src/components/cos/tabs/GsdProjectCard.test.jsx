@@ -43,6 +43,23 @@ describe('GsdProjectCard header row (nested-interactive regression)', () => {
     expect(await screen.findByText('No phases found')).toBeInTheDocument();
   });
 
+  it('reports whether a concerns section is expanded', async () => {
+    getGsdProject.mockResolvedValueOnce({
+      phases: [],
+      concerns: { sections: [{ title: 'Maintenance', severity: 'MEDIUM', items: [{ id: 'example', summary: 'Review the checklist' }] }] },
+    });
+    renderCard();
+    fireEvent.click(screen.getByText('Example App'));
+
+    const toggle = await screen.findByRole('button', { name: /Maintenance/ });
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('counts completed phases and labels every timeline entry', async () => {
     getGsdProject.mockResolvedValueOnce({
       phases: [

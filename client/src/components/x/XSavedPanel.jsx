@@ -166,7 +166,7 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
   const [pickingBoard, setPickingBoard] = useState(false);
   const signals = post.signals || {};
   const storedVersion = Number.isInteger(signals.v) ? signals.v : 0;
-  const canRefresh = signals.readable !== true || storedVersion < signalsVersion;
+  const canRefresh = Boolean(signals.screeningHold) || signals.readable !== true || storedVersion < signalsVersion;
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
   const run = (action, extra = {}) => onAction(post, { action, ...extra });
   const lastDownload = post.actions.findLastIndex((entry) => entry.action === 'download-video');
@@ -183,6 +183,11 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
         <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={post.sourceUrl} target="_blank" rel="noreferrer">{signals.partialText ? 'Read full post on X' : 'Open on X'}<ExternalLink size={12} /></a>
       </div>
       {post.body ? <CollapsibleText className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-gray-200" text={post.body} lines={3} /> : <p className="mt-2 text-sm text-gray-500">(no text captured)</p>}
+      {signals.screeningHold && (
+        <p className="mt-2 text-sm wrap-anywhere text-amber-400">
+          Automation held by Abuse Guard ({signals.screeningHold.code}). Review here or refresh the preview to retry on the next check.
+        </p>
+      )}
       <ReplyParentContext parent={signals.replyParent} />
       <QuotedPostContext quoted={signals.quotedPost} quotesPost={signals.quotesPost} />
       <div className="mt-2 flex flex-wrap gap-2">

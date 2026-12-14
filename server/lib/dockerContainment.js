@@ -25,6 +25,11 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { AUTOFIX_VERIFY_PROTECTED_HOME_PATHS } from './autofixVerifyContainment.js';
+import {
+  DOCKER_CONTAINMENT_DEFAULT_TIMEOUT_MINUTES, DOCKER_CONTAINMENT_LIMIT_RULES, isDigestPinnedImage, isEgressHostname,
+} from './dockerContainment/settingsRules.js';
+
+export { isDigestPinnedImage, isEgressHostname };
 
 /** Bump when the boundary below changes meaning. */
 export const DOCKER_CONTAINMENT_POLICY_VERSION = 1;
@@ -62,13 +67,13 @@ export const DOCKER_CONTAINMENT_DEFAULT_NODE_MAJOR = 24;
 const DOCKER_CONTAINMENT_DEFAULT_EGRESS_HOSTS = Object.freeze(['registry.npmjs.org', 'registry.yarnpkg.com']);
 
 export const DOCKER_CONTAINMENT_DEFAULT_LIMITS = Object.freeze({
-  cpus: 2,
-  memoryMb: 4096,
-  pids: 1024,
+  cpus: DOCKER_CONTAINMENT_LIMIT_RULES.cpus.defaultValue,
+  memoryMb: DOCKER_CONTAINMENT_LIMIT_RULES.memoryMb.defaultValue,
+  pids: DOCKER_CONTAINMENT_LIMIT_RULES.pids.defaultValue,
   tmpfsMb: 1024,
   maxFileBytes: 2 * 1024 * 1024 * 1024,
-  installTimeoutMs: 20 * 60_000,
-  validateTimeoutMs: 30 * 60_000,
+  installTimeoutMs: DOCKER_CONTAINMENT_DEFAULT_TIMEOUT_MINUTES.install * 60_000,
+  validateTimeoutMs: DOCKER_CONTAINMENT_DEFAULT_TIMEOUT_MINUTES.validate * 60_000,
   maxLogBytes: 512 * 1024,
   maxPatchBytes: 2 * 1024 * 1024,
 });
@@ -95,13 +100,9 @@ export const DOCKER_CONTAINMENT_PATCH_FILE = 'changes.patch';
 export const DOCKER_CONTAINMENT_DATA_WORKTREE_ROOTS = Object.freeze(['cos/worktrees', 'autofixer/worktrees']);
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-const DIGEST_IMAGE_RE = /^[a-z0-9][a-z0-9._/:-]{0,200}@sha256:[a-f0-9]{64}$/;
-const HOSTNAME_RE = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(?:\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
 const SOCKET_BASENAME_RE = /(?:docker|containerd|podman|buildkitd?)(?:[._-][a-z0-9]+)*\.sock$/i;
 
 export const isDockerContainmentPhase = (phase) => DOCKER_CONTAINMENT_PHASES.includes(phase);
-export const isEgressHostname = (host) => typeof host === 'string' && HOSTNAME_RE.test(host) && !/^\d+(\.\d+)*$/.test(host);
-export const isDigestPinnedImage = (ref) => typeof ref === 'string' && DIGEST_IMAGE_RE.test(ref);
 
 /** Stable short key for a worktree realpath; names its work volume. */
 export const dockerContainmentWorktreeKey = (worktree) => createHash('sha256').update(String(worktree)).digest('hex').slice(0, 16);
@@ -116,16 +117,19 @@ export function dockerContainmentUser({ uid, gid } = {}) {
 
 /** Merge operator overrides onto the defaults, clamped to sane bounds. */
 export function resolveDockerContainmentLimits(overrides = {}) {
-  const pick = (value, min, max, fallback) => (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback);
+  const pick = (key, value, fallback) => {
+    const { min, max } = DOCKER_CONTAINMENT_LIMIT_RULES[key];
+    return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  };
   const d = DOCKER_CONTAINMENT_DEFAULT_LIMITS;
   const o = overrides && typeof overrides === 'object' ? overrides : {};
   return Object.freeze({
     ...d,
-    cpus: pick(o.cpus, 0.5, 64, d.cpus),
-    memoryMb: Math.round(pick(o.memoryMb, 512, 65_536, d.memoryMb)),
-    pids: Math.round(pick(o.pids, 64, 32_768, d.pids)),
-    installTimeoutMs: Number.isFinite(o.wallTimeoutMinutes) ? pick(o.wallTimeoutMinutes, 1, 240, 0) * 60_000 : d.installTimeoutMs,
-    validateTimeoutMs: Number.isFinite(o.wallTimeoutMinutes) ? pick(o.wallTimeoutMinutes, 1, 240, 0) * 60_000 : d.validateTimeoutMs,
+    cpus: pick('cpus', o.cpus, d.cpus),
+    memoryMb: Math.round(pick('memoryMb', o.memoryMb, d.memoryMb)),
+    pids: Math.round(pick('pids', o.pids, d.pids)),
+    installTimeoutMs: Number.isFinite(o.wallTimeoutMinutes) ? pick('wallTimeoutMinutes', o.wallTimeoutMinutes, 0) * 60_000 : d.installTimeoutMs,
+    validateTimeoutMs: Number.isFinite(o.wallTimeoutMinutes) ? pick('wallTimeoutMinutes', o.wallTimeoutMinutes, 0) * 60_000 : d.validateTimeoutMs,
   });
 }
 

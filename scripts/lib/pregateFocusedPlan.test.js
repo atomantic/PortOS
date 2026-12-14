@@ -1,0 +1,610 @@
+import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'child_process';
+import { mkdirSync, readFileSync, rmSync } from 'fs';
+import { dirname, join } from 'path';
+import { getAlwaysRunTests } from './ciPlanRules.js';
+import { resolvePlanStages, uncoveredSuites, workflowLintSelected } from './pregateStages.js';
+import { downgradeFullPlan, focusedLocalPlan, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
+
+import { planWith, usePregateFixture } from './pregateTestFixtures.js';
+
+describe('downgradeFullPlan', () => {
+  it('replaces the full suite with the tracked always-run guards', () => {
+    const serverGuards = getAlwaysRunTests().slice(0, 3);
+    const clientGuards = [
+      'client/src/components/ui/fooPanel.guard.test.jsx',
+      'client/src/test/guards/a11y.guard.test.js',
+      'client/src/test/guards/ui.guard.test.js',
+    ];
+    // A convention-sounding name without the suffix is not a tree guard.
+    const tracked = [...serverGuards, ...clientGuards,
+      'client/src/App.test.jsx', 'client/src/fooConventions.js', 'client/src/fooConventions.test.js',
+      'server/fooConventions.test.js',
+    ];
+    const downgraded = downgradeFullPlan(planWith({ full: true }), tracked);
+    expect(downgraded.full).toBe(false);
+    expect(downgraded.server).toEqual({ mode: 'files', files: serverGuards, sources: [] });
+    expect(downgraded.client).toEqual({ mode: 'files', files: clientGuards, sources: [] });
+    const stages = resolvePlanStages(downgraded);
+    expect(stages.map((stage) => stage.name)).toContain('client tests');
+    expect(stages.find((stage) => stage.name === 'client tests').env).toMatchObject({
+      CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(clientGuards), CI_TEST_SOURCES: '[]',
+    });
+  });
+
+  it('drops a guard this checkout does not track, so Vitest is never given a missing path', () => {
+    // A fork that deleted a guard, or a branch predating one, still has it in
+    // getAlwaysRunTests(); passing that path to Vitest is an error, not a skip.
+    const downgraded = downgradeFullPlan(planWith({ full: true }), []);
+    expect(downgraded.server.files).toEqual([]);
+  });
+
+  it('keeps structural guards selected by a large diff when downgrading a full plan', () => {
+    const tracked = [...getAlwaysRunTests(), 'server/lib/moduleSummaries.test.js'];
+    const changedFiles = Array.from({ length: 31 }, (_, index) => `server/lib/module-${index}.js`);
+    const downgraded = downgradeFullPlan(planWith({ full: true }), tracked, changedFiles);
+
+    expect(downgraded.server.files).toContain('server/lib/moduleSummaries.test.js');
+  });
+});
+
+describe('downgradeFullPlan scoped plans', () => {
+  const tracked = [
+    'client/src/test/guards/a11y.guard.test.js',
+    'client/src/test/guards/ui.guard.test.js',
+    'client/src/App.jsx',
+    'server/lib/foo.js',
+  ];
+  const scoped = (lint) => planWith({ full: false, lint });
+
+  it('keeps a scoped plan lint, skips client guards and no actionlint on a server-only diff', () => {
+    const lint = { mode: 'files', files: ['server/lib/foo.js'] };
+    const downgraded = downgradeFullPlan(scoped(lint), tracked, ['server/lib/foo.js']);
+    expect(downgraded.lint).toEqual(lint);
+    expect(downgraded.client).toEqual({ mode: 'skip', files: [], sources: [] });
+    expect(workflowLintSelected(downgraded)).toBe(false);
+  });
+
+  it('keeps a skipped lint on a docs-only diff', () => {
+    const downgraded = downgradeFullPlan(scoped({ mode: 'skip', files: [] }), tracked, ['docs/README.md']);
+    expect(downgraded.lint.mode).toBe('skip');
+    expect(downgraded.client.mode).toBe('skip');
+  });
+
+  it('adds the client guards when a client source changed', () => {
+    const downgraded = downgradeFullPlan(scoped({ mode: 'files', files: ['client/src/App.jsx'] }), tracked, ['client/src/App.jsx']);
+    expect(downgraded.client.files).toEqual(expect.arrayContaining([
+      'client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js',
+    ]));
+  });
+
+  it('still lints everything and runs client guards for a full plan', () => {
+    const downgraded = downgradeFullPlan(planWith({ full: true }), tracked, []);
+    expect(downgraded.lint).toEqual({ mode: 'full', files: [] });
+    expect(downgraded.client.files.length).toBeGreaterThan(0);
+    expect(workflowLintSelected(downgraded)).toBe(true);
+  });
+});
+
+describe('focused local policy', () => {
+  it('adds focused tests to the supplied guard plan without changing its original scopes', async () => {
+    const guard = 'server/test/guards/existing.guard.test.js';
+    const edited = 'server/lib/edited.test.js';
+    const plan = planWith();
+    const guardPlan = downgradeFullPlan(plan, [guard]);
+
+    const local = await focusedLocalPlan(plan, [edited], [edited], () => null, { basePlan: { ...guardPlan } });
+
+    expect(local.server.files).toEqual([guard, edited]);
+    expect(guardPlan.server.files).toEqual([guard]);
+  });
+
+  it('runs direct behavior owners and edited unit tests without transitive or resource suites', async () => {
+    const tracked = ['server/lib/a.js', 'server/lib/a.test.js', 'server/lib/unrelated.test.js', 'server/lib/a.db.test.js', 'server/lib/a.browser.test.js', 'client/src/Card.jsx', 'client/src/Card.test.jsx', 'scripts/tool.test.js', 'server/services/htmlComposition/index.test.js'];
+    const changed = ['server/lib/a.js', 'client/src/Card.jsx', 'scripts/tool.test.js', 'server/lib/a.db.test.js', 'server/lib/a.browser.test.js', 'docs/README.md', 'server/services/htmlComposition/index.test.js'];
+    const local = await focusedLocalPlan(planWith({ browser: { files: ['server/services/htmlComposition/index.test.js'] }, server: { mode: 'related', files: ['server/lib/unrelated.test.js'], sources: ['server/lib/a.js'] } }), tracked, changed);
+    expect(local.server).toEqual({ mode: 'files', files: ['server/lib/a.test.js', 'scripts/tool.test.js'], sources: [] });
+    expect(local.client.files).toContain('client/src/Card.test.jsx');
+    expect(resolvePlanStages(local, { skip: { db: true, browser: true, build: true, smoke: true } }).every(stage => !['db', 'browser', 'build', 'smoke'].includes(stage.suite))).toBe(true);
+  });
+});
+
+describe('focused local policy: referencing suites within two import hops', () => {
+  const plan = () => planWith({ browser: { files: [] }, server: { mode: 'related', files: [], sources: [] } });
+  const reader = files => path => files[path] ?? null;
+  const plant = (files, extraTracked = []) => ({ tracked: [...new Set([...Object.keys(files), ...extraTracked])], read: reader(files) });
+
+  it('bounds concurrent reads and preserves selection when reads finish out of order', async () => {
+    const files = {
+      'server/lib/source.js': '',
+      'server/lib/mid.js': "import './source.js';",
+      'config.json': '{}',
+      ...Object.fromEntries(Array.from({ length: 70 }, (_, index) => [
+        `server/lib/reader-${String(index).padStart(2, '0')}.test.js`,
+        index % 3 === 0 ? "import './mid.js';" : "readFileSync('config.json');",
+      ])),
+    };
+    const { tracked, read } = plant(files);
+    const changed = ['server/lib/source.js', 'config.json'];
+    const ordered = await focusedLocalPlan(plan(), tracked, changed, read);
+    const reads = new Map();
+    let active = 0;
+    let peak = 0;
+    const unordered = await focusedLocalPlan(plan(), tracked, changed, async path => {
+      reads.set(path, (reads.get(path) ?? 0) + 1);
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, path.endsWith('0.test.js') ? 10 : 1));
+      active -= 1;
+      return read(path);
+    });
+
+    expect(peak).toBe(32);
+    expect([...reads.values()].every(count => count === 1)).toBe(true);
+    expect(unordered).toEqual(ordered);
+  });
+
+  it('selects a differently named suite that mocks or imports a changed source, but not an unresolved or lookalike one', async () => {
+    const files = {
+      'server/routes/x.test.js': "vi.mock('../services/x.js', () => ({}));",
+      'server/routes/lazy.test.js': "const m = await import('../services/x');",
+      'server/routes/direct.test.js': "import { a } from '../services/x.js';",
+      'server/routes/unresolved.test.js': "import { r } from './routeUsingX.js';",
+      'server/routes/lookalike.test.js': "import { a } from '../other/x.js';",
+    };
+    const { tracked, read } = plant(files, ['server/services/x.js', 'server/other/x.js']);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files.sort()).toEqual(['server/routes/direct.test.js', 'server/routes/lazy.test.js', 'server/routes/x.test.js']);
+    expect(local.relatedOverflow).toEqual([]);
+  });
+
+  it('hands a structural guard check to its runner, never to Vitest directly (#16996)', async () => {
+    const runner = 'client/src/test/guards/a11y.guard.test.js';
+    const files = {
+      'client/src/lib/x.js': 'export const x = 1;',
+      'client/src/test/guards/a11y/reader.test.js': "import { x } from '../../../lib/x.js';",
+      'client/src/test/guards/a11y/edited.test.js': 'export {};',
+      [runner]: 'export {};',
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['client/src/lib/x.js', 'client/src/test/guards/a11y/edited.test.js'], read);
+    expect(local.client.files).toContain(runner);
+    expect(local.client.files.filter(path => path.startsWith('client/src/test/guards/a11y/'))).toEqual([]);
+  });
+
+  // The two pre-fix heads from #16863 whose failing suite sits two imports from the edit.
+  it.each([
+    ['server/lib/dispatchLabels.js', 'server/lib/quotaBurnPresets.js', 'server/lib/quotaBurnPresets.test.js', "import { LABELS } from './dispatchLabels.js';", "import { presets } from './quotaBurnPresets.js';"],
+    ['server/services/promptSections/prAttribution.js', 'server/services/agent/agentPromptBuilder.js', 'server/services/cos/cosTaskClaimWork.composition.test.js', "import { attribution } from '../promptSections/prAttribution.js';", "import { buildAgentPrompt } from '../agent/agentPromptBuilder.js';"],
+  ])('selects the suite two hops from %s through %s', async (source, importer, test, importerText, testText) => {
+    const files = { [source]: 'export const x = 1;', [importer]: importerText, [test]: testText };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, [source], read);
+    expect(local.server.files).toContain(test);
+    expect(local.relatedOverflow).toEqual([]);
+  });
+
+  it('follows a non-test helper that mocks or lazily imports the source, and stops at the second hop', async () => {
+    const files = {
+      'server/lib/a.js': '',
+      'server/lib/viaLazy.js': "export const load = () => import('./a.js');",
+      'server/lib/viaMock.js': "vi.mock('./a.js');",
+      'server/lib/hop3.js': "import { load } from './viaLazy.js';",
+      'server/lib/lazy.test.js': "import { load } from './viaLazy.js';",
+      'server/lib/mock.test.js': "import './viaMock.js';",
+      'server/lib/deep.test.js': "import './hop3.js';",
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/lib/a.js'], read);
+    expect(local.server.files.sort()).toEqual(['server/lib/lazy.test.js', 'server/lib/mock.test.js']);
+  });
+
+  it('follows a directory import of a changed index module at both hops', async () => {
+    const files = {
+      'client/src/components/micrographics/index.js': '',
+      'client/src/components/Widget.jsx': "import { Spark } from './micrographics';",
+      'client/src/components/Widget.test.jsx': "import Widget from './Widget.jsx';",
+      'client/src/components/micrographics/Sub.jsx': "import { Spark } from '.';",
+      'client/src/components/micrographics/Sub.test.jsx': "import Sub from './Sub.jsx';",
+      'client/src/components/direct.test.jsx': "import { Spark } from './micrographics';",
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['client/src/components/micrographics/index.js'], read);
+    expect(local.client.files.sort()).toEqual(['client/src/components/Widget.test.jsx', 'client/src/components/direct.test.jsx', 'client/src/components/micrographics/Sub.test.jsx']);
+  });
+
+  it('leaves a heavy suite out of the second hop but keeps it when it references the source directly', async () => {
+    const files = {
+      'scripts/lib/tool.js': '',
+      'scripts/lib/toolUser.js': "import './tool.js';",
+      'scripts/run-ci-tests.test.js': "import './lib/toolUser.js';",
+      'scripts/ci-test-plan.test.js': "import './lib/toolUser.js';",
+      'scripts/lib/toolUser.test.js': "import './toolUser.js';",
+    };
+    const { tracked, read } = plant(files);
+    expect((await focusedLocalPlan(plan(), tracked, ['scripts/lib/tool.js'], read)).server.files).toEqual(['scripts/lib/toolUser.test.js']);
+    const direct = { ...files, 'scripts/run-ci-tests.test.js': "import './lib/tool.js';" };
+    const withDirect = plant(direct);
+    expect((await focusedLocalPlan(plan(), withDirect.tracked, ['scripts/lib/tool.js'], withDirect.read)).server.files.sort())
+      .toEqual(['scripts/lib/toolUser.test.js', 'scripts/run-ci-tests.test.js']);
+  });
+
+  it('does not count a suite already selected for another reason against the second hop', async () => {
+    const files = {
+      'server/lib/a.js': '',
+      'server/lib/mid.js': "import './a.js';",
+      'server/lib/both.test.js': "import './a.js'; import './mid.js';",
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/lib/a.js'], read);
+    expect(local.server.files).toEqual(['server/lib/both.test.js']);
+    expect(local.relatedOverflow).toEqual([]);
+  });
+
+  it('caps suites per changed source and reports the overflow as skipped', async () => {
+    const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + 3 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"]));
+    const { tracked, read } = plant(files, ['server/services/x.js']);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
+    expect(local.relatedOverflow).toEqual([{ source: 'server/services/x.js', count: 3, hop: 1 }]);
+    const skipped = uncoveredSuites(local);
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toMatchObject({ suite: 'related tests' });
+    expect(skipped[0].reason).toContain('3 suite(s) referencing server/services/x.js');
+  });
+
+  it('caps the second hop per source, ranks the importer\'s own suite first and reports the overflow', async () => {
+    const files = {
+      'server/lib/a.js': '',
+      'server/lib/mid.js': "import './a.js';",
+      ...Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + 2 }, (_, i) => [`server/aaa/s${String(i).padStart(2, '0')}.test.js`, "import '../lib/mid.js';"])),
+      'server/lib/mid.test.js': "import './mid.js';",
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/lib/a.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
+    expect(local.server.files).toContain('server/lib/mid.test.js');
+    expect(local.relatedOverflow).toEqual([{ source: 'server/lib/a.js', count: 3, hop: 2 }]);
+    const [skipped] = uncoveredSuites(local);
+    expect(skipped.reason).toContain('3 suite(s) two imports away from server/lib/a.js');
+  });
+
+  it('keeps a suite that factory-mocks a module the changed source imports when the first-hop cap bites', async () => {
+    const files = {
+      'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
+      'server/lib/fileUtils.js': '',
+      ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+    };
+    files['server/routes/s39.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));";
+    files['server/routes/s38.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js');";
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
+    expect(local.server.files).toContain('server/routes/s39.test.js');
+    expect(local.server.files).not.toContain('server/routes/s38.test.js');
+    expect(local.relatedOverflow).toEqual([{ source: 'server/services/x.js', count: 40 - RELATED_SUITE_CAP, hop: 1 }]);
+  });
+
+  it('does not rank a passthrough factory (importOriginal spread) as a load-breaking mock', async () => {
+    const files = {
+      'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
+      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+    };
+    files['server/routes/s29.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', async (importOriginal) => ({ ...(await importOriginal()), readJSONFile: vi.fn() }));";
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).not.toContain('server/routes/s29.test.js');
+  });
+
+  it('bounds a sealed factory at the next mock call of any shape, so a later passthrough does not hide it', async () => {
+    const files = {
+      'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
+      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+    };
+    files['server/routes/s29.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));\nvi.mock(import('../lib/other.js'), async (importOriginal) => ({ ...(await importOriginal()) }));";
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).toContain('server/routes/s29.test.js');
+  });
+
+  it('ranks same-directory suites after factory mocks and before the rest', async () => {
+    const files = {
+      'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
+      'server/services/x.test.js': "import './x.js';",
+      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+      'server/services/zzNeighbor.test.js': "vi.mock('./x.js');",
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP + 1);
+    expect(local.server.files).toContain('server/services/zzNeighbor.test.js');
+  });
+
+  it('selects a suite two imports away that mocks a shared module with a factory ahead of unrelated second-hop suites (#22473)', async () => {
+    const files = {
+      'server/services/github.js': "import { createCachedStore } from '../lib/fileUtils.js';",
+      'server/services/jobs.js': "import './github.js';",
+      ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`server/aaa/s${String(i).padStart(2, '0')}.test.js`, "import '../services/jobs.js';"])),
+      'server/zzz/jobs.test.js': "vi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));\nimport '../services/jobs.js';",
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/github.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
+    expect(local.server.files.length).toBeLessThanOrEqual(SECOND_HOP_RUN_CAP);
+    expect(local.server.files).toContain('server/zzz/jobs.test.js');
+    expect(local.relatedOverflow).toEqual([{ source: 'server/services/github.js', count: 40 + 1 - RELATED_SUITE_CAP, hop: 2 }]);
+  });
+
+  it('names the command that runs the dropped suites from the owning workspace', async () => {
+    const overflow = [
+      { source: 'server/services/x.js', count: 2, hop: 1 },
+      { source: 'scripts/lib/tool.js', count: 1, hop: 2 },
+      { source: 'client/src/a.js', count: 1, hop: 1 },
+    ];
+    const remedies = uncoveredSuites({ ...plan(), relatedOverflow: overflow }).map(entry => entry.remedy);
+    expect(remedies[0]).toContain('cd server && PORTOS_TEST_MEMO=off npx vitest related --run services/x.js');
+    expect(remedies[1]).toContain('cd server && PORTOS_TEST_MEMO=off npx vitest related --run ../scripts/lib/tool.js');
+    expect(remedies[2]).toContain('cd client && PORTOS_TEST_MEMO=off npx vitest related --run src/a.js');
+  });
+
+  it('caps the second hop per run across sources and never displaces a first-hop suite', async () => {
+    const sources = Array.from({ length: 4 }, (_, i) => `server/lib/src${i}.js`);
+    const files = {};
+    for (const [i, source] of sources.entries()) {
+      files[source] = '';
+      files[`server/lib/mid${i}.js`] = `import './src${i}.js';`;
+      for (let n = 0; n < RELATED_SUITE_CAP; n += 1) files[`server/hop2/${i}/t${String(n).padStart(2, '0')}.test.js`] = `import '../../lib/mid${i}.js';`;
+    }
+    files['server/hop1/direct.test.js'] = "import '../lib/src3.js';";
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, sources, read);
+    const added = local.server.files.filter(file => file.startsWith('server/hop2/'));
+    expect(local.server.files).toContain('server/hop1/direct.test.js');
+    expect(added).toHaveLength(SECOND_HOP_RUN_CAP);
+    expect(local.relatedOverflow.every(entry => entry.hop === 2)).toBe(true);
+    expect(local.relatedOverflow.reduce((sum, entry) => sum + entry.count, 0)).toBe(4 * RELATED_SUITE_CAP - SECOND_HOP_RUN_CAP);
+    expect(uncoveredSuites(local).every(entry => entry.reason.includes('-per-run caps'))).toBe(true);
+  });
+
+  describe('suites that read a changed non-module file as text', () => {
+    it('selects the suite reading package.json and setup.ps1 through a joined path, but not a lookalike or an import-only suite', async () => {
+      const files = {
+        'scripts/checkNpmVersion.test.js': "const readJson = rel => JSON.parse(readFileSync(join(REPO_ROOT, rel)));\nreadJson('package.json');\nreadFileSync(join(ROOT, \"setup.ps1\"));",
+        'scripts/lookalike.test.js': "readFileSync(join(ROOT, 'package.json.bak')); // setup.ps1 in a comment, unquoted",
+        'scripts/imports.test.js': "import './lib/tool.js';",
+        'server/lib/viaName.test.js': 'readFileSync(`package.json`);',
+      };
+      const { tracked, read } = plant(files, ['package.json', 'setup.ps1']);
+      const local = await focusedLocalPlan(plan(), tracked, ['package.json', 'setup.ps1'], read);
+      expect(local.server.files.sort()).toEqual(['scripts/checkNpmVersion.test.js', 'server/lib/viaName.test.js']);
+      expect(local.relatedOverflow).toEqual([]);
+    });
+
+    it('ignores an untracked or deleted changed file and a heavy suite', async () => {
+      const files = { 'scripts/gone.test.js': "readFileSync('gone.json')", 'scripts/pregate.test.js': "readFileSync('package.json')" };
+      const { tracked, read } = plant(files, ['package.json']);
+      expect((await focusedLocalPlan(plan(), tracked, ['gone.json'], read)).server.files).toEqual([]);
+      expect((await focusedLocalPlan(plan(), tracked, ['package.json'], read)).server.files).not.toContain('scripts/pregate.test.js');
+    });
+
+    it('caps readers per changed file, prefers suites spelling more changed files, and reports the overflow', async () => {
+      const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + 4 }, (_, i) => [`server/lib/a${String(i).padStart(2, '0')}.test.js`, "readFileSync('package.json')"]));
+      files['server/lib/zz.test.js'] = "readFileSync('package.json'); readFileSync('setup.ps1');";
+      const { tracked, read } = plant(files, ['package.json', 'setup.ps1']);
+      const local = await focusedLocalPlan(plan(), tracked, ['package.json', 'setup.ps1'], read);
+      expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
+      expect(local.server.files).toContain('server/lib/zz.test.js');
+      expect(local.relatedOverflow).toEqual([{ source: 'package.json', count: 5, hop: 'text' }]);
+      const [skipped] = uncoveredSuites(local);
+      expect(skipped).toMatchObject({ suite: 'related tests' });
+      expect(skipped.reason).toContain('5 suite(s) reading package.json as text');
+    });
+
+    it('answers a nested file by its full path, and by base name only while the name is rare', async () => {
+      const nested = { 'client/package.json': '' };
+      const rare = { ...nested, 'scripts/full.test.js': "readFileSync('client/package.json')", 'scripts/name.test.js': "readFileSync(join(dir, 'package.json'))" };
+      const { tracked, read } = plant(rare);
+      expect((await focusedLocalPlan(plan(), tracked, ['client/package.json'], read)).server.files.sort()).toEqual(['scripts/full.test.js', 'scripts/name.test.js']);
+      const common = { ...nested, 'scripts/full.test.js': "readFileSync('client/package.json')" };
+      for (let i = 0; i <= RELATED_SUITE_CAP; i += 1) common[`scripts/n${String(i).padStart(2, '0')}.test.js`] = "readFileSync('package.json')";
+      const planted = plant(common);
+      expect((await focusedLocalPlan(plan(), planted.tracked, ['client/package.json'], planted.read)).server.files).toEqual(['scripts/full.test.js']);
+    });
+  });
+});
+
+describe('focused CLI selection', () => {
+  const fixture = usePregateFixture();
+  const { trackedPath, clean, git, write, run, prepareGuardFixture } = fixture;
+
+  it.each(['tracked', 'untracked', 'missing'])('plans and runs Python changes with a %s contract', (contractState) => {
+    prepareGuardFixture();
+    rmSync(join(fixture.root, 'server/lib/helper.js'));
+    const script = 'scripts/ml/sample_runner.py';
+    const wrapper = 'server/lib/sampleRunner.test.js';
+    const clientGuard = 'client/src/ui.guard.test.js';
+    mkdirSync(join(fixture.root, 'scripts/ml'), { recursive: true });
+    mkdirSync(join(fixture.root, 'client/src'), { recursive: true });
+    write(script, 'VALUE = 1\n');
+    write(clientGuard, 'export {};\n');
+    // The basename appears inside a longer literal, where the generic
+    // quoted-path selector would miss the tracked wrapper.
+    const wrapperText = 'export const contract = "usage: sample_runner.py --help";\n';
+    if (contractState === 'tracked') write(wrapper, wrapperText);
+    git('add', '--all');
+    git('commit', '-qm', 'python contract fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    write(script, 'VALUE = 2\n');
+    if (contractState === 'untracked') write(wrapper, wrapperText);
+
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    const selections = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
+    if (contractState === 'missing') {
+      expect(result.stdout).toContain(`python script with no parsing contract: ${script}`);
+      expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('full');
+      expect(selections).toContain(clientGuard);
+      return;
+    }
+    expect(result.stdout).toContain('python script parsing contracts');
+    if (contractState === 'tracked') {
+      expect(result.stdout).not.toContain('▶️ client/server lint');
+    } else {
+      expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('files');
+    }
+    expect(result.stdout).not.toContain('▶️ client tests');
+    expect(selections).toContain(wrapper);
+    expect(selections).not.toContain(clientGuard);
+  });
+
+  it('runs each focused guard and test once without guard timing advisories', () => {
+    prepareGuardFixture();
+    for (const path of [
+      'server/test/guards/modules.guard.test.js',
+      'server/test/guards/repo.guard.test.js',
+      'server/test/guards/runtime.guard.test.js',
+      'scripts/ensure-deps.test.js',
+      'scripts/ensure-deps.js',
+      'scripts/generate-prompt-stage-call-sites.test.js',
+    ]) {
+      mkdirSync(dirname(join(fixture.root, path)), { recursive: true });
+      write(path, 'export {};\n');
+    }
+    mkdirSync(join(fixture.root, 'client/src'));
+    const clientGuard = 'client/src/ui.guard.test.js';
+    const clientTest = 'client/src/helper.test.js';
+    write(clientGuard, 'export {};\n');
+    write(clientTest, 'export {};\n');
+    write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
+    write('scripts/ensure-deps.js', 'export {};\n');
+    write('scripts/ensure-deps.js', `${readFileSync(join(fixture.root, 'scripts/ensure-deps.js'), 'utf8')} `);
+    write('server/lib/expensive.test.js', 'export const serverFixture = true;\n');
+    const slotGuards = ['server/test/guards/repo.guard.test.js', 'server/test/guards/runtime.guard.test.js'];
+    const serverFiles = [
+      'scripts/ensure-deps.test.js',
+      'scripts/generate-prompt-stage-call-sites.test.js',
+      'server/lib/expensive.test.js',
+      'server/lib/moduleSummaries.test.js',
+      'server/test/guards/modules.guard.test.js',
+    ];
+    const clientFiles = [clientTest, clientGuard];
+    const sharedSlot = process.platform === 'darwin' && !process.env.CI;
+    const expectedSelections = sharedSlot
+      ? [slotGuards, serverFiles, clientFiles]
+      : [[...serverFiles, ...slotGuards], clientFiles];
+    const expectedStages = ['hidden-content scan', 'repository hygiene'];
+    if (sharedSlot) expectedStages.push('server structural guards');
+    expectedStages.push('client/server lint', 'server tests', 'client tests');
+
+    for (let runNumber = 1; runNumber <= 2; runNumber += 1) {
+      const result = run();
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain(`Pregate passed: ${expectedStages.join(', ')}.`);
+      expect(result.stdout).not.toContain('🐢');
+      const selections = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').map(JSON.parse);
+      expect(selections).toHaveLength(expectedSelections.length * runNumber);
+      expect(selections.slice(-expectedSelections.length).map(files => files.sort())).toEqual(
+        expectedSelections.map(files => files.toSorted()),
+      );
+      const slotSelections = sharedSlot
+        ? readFileSync(join(fixture.root, '.cache/slot-selections'), 'utf8').trim().split('\n').map(JSON.parse)
+        : [];
+      expect(slotSelections).toEqual(sharedSlot ? Array.from({ length: runNumber }, () => slotGuards) : []);
+      const events = readFileSync(join(fixture.root, '.cache/events'), 'utf8').trim().split('\n');
+      expect(events.filter(event => event === 'catalog')).toHaveLength(runNumber);
+      expect(events.filter(event => event === 'lint')).toHaveLength(runNumber);
+    }
+  });
+
+  it.each([false, true])('keeps focused Git work bounded and reserves the planner subprocess for full mode (dirty: %s)', (dirty) => {
+    git('update-ref', 'refs/remotes/origin/development', fixture.base);
+    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/development');
+    mkdirSync(join(fixture.root, 'client/src'), { recursive: true });
+    write('client/src/example.js', 'export const example = true;\n');
+    git('add', 'client/src/example.js');
+    git('commit', '-qm', 'focused source change');
+    if (dirty) {
+      write(trackedPath, `${clean}worktree change\n`);
+      write('docs/untracked note.md', '# Untracked\n');
+    }
+    const preload = `
+      import childProcess from 'node:child_process';
+      import { syncBuiltinESMExports } from 'node:module';
+      for (const name of ['execFileSync', 'spawnSync']) {
+        const original = childProcess[name];
+        childProcess[name] = (command, args, options) => {
+          if (command === 'git') console.log('fixture-git ' + args[0]);
+          if (command === process.execPath && args[0]?.endsWith('ci-test-plan.js')) console.log('fixture-planner');
+          return original(command, args, options);
+        };
+      }
+      syncBuiltinESMExports();
+    `;
+    const invoke = (...args) => spawnSync(process.execPath, [
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--skip-lint', ...args,
+    ], { cwd: fixture.root, encoding: 'utf8' });
+    const focused = invoke();
+    expect(focused.status, focused.stderr).toBe(0);
+    expect(focused.stdout).toContain('Planning against origin/development');
+    expect(focused.stdout).not.toContain('fixture-planner');
+    const gitCommands = focused.stdout.split('\n').filter(line => line.startsWith('fixture-git '));
+    expect(gitCommands).toHaveLength(dirty ? 7 : 5);
+    expect(gitCommands.filter(cmd => cmd === 'fixture-git grep')).toHaveLength(1);
+    expect(gitCommands).not.toContain('fixture-git check-attr');
+    expect(gitCommands.filter(cmd => cmd === 'fixture-git write-tree')).toHaveLength(dirty ? 1 : 0);
+    git('add', '-A');
+    const tree = git('write-tree').slice(0, 12);
+    const head = git('rev-parse', 'HEAD').slice(0, 9);
+    expect(focused.stdout).toContain(`Validating working tree ${tree} at HEAD ${head}.`);
+    expect(focused.stdout).toContain('Pregate passed');
+    const full = invoke('--full', '--plan-only');
+    expect(full.status, full.stderr).toBe(0);
+    expect(full.stdout).toContain('fixture-planner');
+  });
+
+  it.each([false, true])('keeps both import hops with tracked and dirty paths (grep failure: %s)', (grepFailure) => {
+    prepareGuardFixture();
+    const direct = 'server/lib/direct consumer.test.js';
+    const modified = 'server/lib/modified consumer.test.js';
+    const modifiedModule = 'server/lib/modified consumer.js';
+    const indirect = 'server/lib/indirect consumer.test.js';
+    const untrackedConsumer = 'server/lib/untracked consumer.test.js';
+    write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
+    write(direct, "import './helper.js';\n");
+    write(modifiedModule, 'export {};\n');
+    write(modified, "import './modified consumer.js';\n");
+    write('server/lib/bridge.js', "import './helper.js';\n");
+    write(indirect, "import './bridge.js';\n");
+    write(untrackedConsumer, "import './untracked.js';\n");
+    write('server/lib/unrelated.test.js', 'export {};\n');
+    git('add', '--all');
+    git('commit', '-qm', 'import inventory fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    write('server/lib/helper.js', '// Helper.\nexport const helper = 2;\n');
+    write(modifiedModule, "import './helper.js';\n");
+    write('server/lib/untracked.js', "import './helper.js';\n");
+    const preload = `
+      import childProcess from 'node:child_process';
+      import fsPromises from 'node:fs/promises';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      const { readFile } = fsPromises;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'git' && args[0] === 'grep' && ${grepFailure}) return { status: 128 };
+        return spawnSync(command, args, ...options);
+      };
+      fsPromises.readFile = (path, ...args) => {
+        if (path.endsWith('unrelated.test.js')) console.log('fixture-unrelated-read');
+        return readFile(path, ...args);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = spawnSync(process.execPath, [
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', fixture.base, '--skip-lint',
+    ], { cwd: fixture.root, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
+    expect(selected.sort()).toEqual([direct, indirect, 'server/lib/moduleSummaries.test.js', modified, untrackedConsumer].sort());
+    expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
+  });
+
+});

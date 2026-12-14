@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
@@ -203,9 +204,55 @@ it('rehearses the responsibility without enabling it, and saves only the explici
 });
 
 
-it('retains over-limit identity and disables saving', () => {
+it('surfaces the playbook save bar for responsibility-only edits and clears it after saving', async () => {
+  const id = 'scheduled-failures';
+  const label = 'Investigate failed scheduled tasks';
+  const data = {
+    playbook: { mode: 'default', responsibilities: [] },
+    responsibilitiesCatalog: [{ id, label }],
+  };
+  const savedPlaybook = { schemaVersion: 1, mode: 'default', customInstructions: '', responsibilities: [id] };
+  updateCosConfig.mockResolvedValue({ persistentMindPlaybook: savedPlaybook });
+  const refetch = vi.fn();
+  function Context() {
+    const [current, updateData] = useState(data);
+    return <PersistentMindContextPanel limits={{ playbook: 6000 }} view="role" context={{ data: current, refetch, updateData }} />;
+  }
+  render(<MemoryRouter><Context /></MemoryRouter>);
+  const control = screen.getByRole('switch', { name: label });
+  const save = screen.getByRole('button', { name: 'Save playbook' });
+
+  expect(save).toBeDisabled();
+  fireEvent.click(control);
+  expect(save).toBeEnabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Unsaved changes');
+  expect(save.parentElement).toHaveClass('sticky', 'bottom-0');
+
+  fireEvent.click(control);
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+  fireEvent.click(control);
+  fireEvent.click(save);
+  expect(updateCosConfig).toHaveBeenCalledExactlyOnceWith({
+    persistentMindPlaybook: savedPlaybook,
+  }, { silent: true });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save playbook' })).toBeDisabled());
+  expect(control).toBeChecked();
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+});
+
+it('only enables prompt saving for valid changes', () => {
   render(<MemoryRouter><PersistentMindContextPanel limits={{ playbook: 6, identity: 4, instructions: 12 }} view="identity" context={{ data: { prompt: {}, playbook: {} } }} /></MemoryRouter>);
-  const input = screen.getByLabelText('Identity');
+  const input = screen.getByRole('textbox', { name: 'Identity' });
+  const save = screen.getByRole('button', { name: 'Save prompt' });
+  expect(save).toBeDisabled();
+  fireEvent.change(input, { target: { value: '1234' } });
+  expect(save).toBeEnabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Unsaved changes');
+  fireEvent.change(input, { target: { value: '' } });
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
   fireEvent.change(input, { target: { value: '12345' } });
   expect(input).toHaveValue('12345');
   expect(screen.getByText('5 / 4 · 1 character over the limit')).toBeInTheDocument();

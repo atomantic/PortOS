@@ -32,6 +32,13 @@ const playbookDraft = (data) => ({
   ...(Array.isArray(data?.playbook?.responsibilities) && { responsibilities: data.playbook.responsibilities }),
 });
 
+const samePrompt = (first, second) => first.identity === second.identity && first.instructions === second.instructions;
+
+const samePlaybook = (first, second) => first.mode === second.mode
+  && first.customInstructions === second.customInstructions
+  && first.responsibilities?.length === second.responsibilities?.length
+  && !first.responsibilities?.some(id => !second.responsibilities?.includes(id));
+
 const recoveryLabel = {
   pending: 'Recovery queued', in_progress: 'Recovery running', challenged: 'Recovery needs review',
   blocked: 'Recovery blocked', completed: 'Diagnosis completed', unverified: 'Could not check recovery', 'not-observed': 'No matching recovery observed',
@@ -112,10 +119,21 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
   const [savingPlaybook, setSavingPlaybook] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
-  const draft = promptEdit ?? promptDraft(data);
-  const playbook = playbookEdit ?? playbookDraft(data);
+  const savedPrompt = promptDraft(data);
+  const savedPlaybook = playbookDraft(data);
+  const draft = promptEdit ?? savedPrompt;
+  const playbook = playbookEdit ?? savedPlaybook;
+  const promptDirty = !samePrompt(draft, savedPrompt);
+  const playbookDirty = !samePlaybook(playbook, savedPlaybook);
+  const changePrompt = (next) => setPromptEdit(samePrompt(next, savedPrompt) ? null : next);
+  const changePlaybook = (next) => setPlaybookEdit(samePlaybook(next, savedPlaybook) ? null : next);
+  const playbookOverLimit = overMindLimit(playbook.customInstructions, limits?.playbook);
+  const promptOverLimit = overMindLimit(draft.identity, limits?.identity) || overMindLimit(draft.instructions, limits?.instructions);
+  const canSavePlaybook = data && playbookDirty && !savingPlaybook && !playbookOverLimit;
+  const canSavePrompt = data && promptDirty && !saving && !promptOverLimit;
   const playbookOptions = data?.playbookCatalog || [];
   const roleGroup = useId();
+  const panelPrefix = `mind-context-panel-${roleGroup}`;
   const roleLabels = {
     'development-maintainer': 'Maintain selected apps',
     'instance-operator': 'Run this PortOS instance',
@@ -127,7 +145,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
   const roleOptions = playbookOptions.length ? playbookOptions : [{ id: playbook.mode, label: 'Current role' }];
 
   const savePlaybook = async () => {
-    if (savingPlaybook || overMindLimit(playbook.customInstructions, limits?.playbook)) return;
+    if (!canSavePlaybook) return;
     setSavingPlaybook(true);
     setSaveError(null);
     await updateCosConfig({ persistentMindPlaybook: playbook }, { silent: true })
@@ -144,7 +162,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
   };
 
   const savePrompt = async () => {
-    if (saving || overMindLimit(draft.identity, limits?.identity) || overMindLimit(draft.instructions, limits?.instructions)) return;
+    if (!canSavePrompt) return;
     setSaving(true);
     setSaveError(null);
     await updateCosConfig({ persistentMindPrompt: draft }, { silent: true })
@@ -161,31 +179,32 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
 
   if (loading && !data) return <div className="flex justify-center p-10"><BrailleSpinner text="Loading mind context" /></div>;
 
+  const roleView = view === 'role';
+  const dirty = roleView ? playbookDirty : promptDirty;
+  const savingCurrent = roleView ? savingPlaybook : saving;
+  const overLimit = roleView ? playbookOverLimit : promptOverLimit;
+
   return (
     <div className="space-y-4">
       {error && <Banner tone="error" title="Context unavailable">{error.message}</Banner>}
       {saveError && <Banner tone="error" title="Context changes could not be saved">{saveError}</Banner>}
 
       <TabPills
-        variant="filter"
+        variant="pills"
         tabs={MIND_CONTEXT_VIEWS}
         activeTab={view}
         onChange={onViewChange}
         ariaLabel="Mind context sections"
         mobileCompact
+        mobileSelectId={`mind-context-sections-${roleGroup}`}
+        controlsIdPrefix={panelPrefix}
       />
 
-      {view === 'role' && <div className="space-y-4">
+      <div id={`${panelPrefix}-${view}`} role="tabpanel" aria-labelledby={`tab-${view}`} className="space-y-4">
+      {roleView && <div className="space-y-4">
       <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-playbook-heading">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">What do you want Mind to do?</h3>
-            <p className="mt-1 text-xs text-port-text-muted">Choose a role. Saving starts no wakes and grants no tools.</p>
-          </div>
-          <button type="button" onClick={savePlaybook} disabled={savingPlaybook || !data || overMindLimit(playbook.customInstructions, limits?.playbook)} title={overMindLimit(playbook.customInstructions, limits?.playbook) ? 'Notes exceed the limit or limits are unavailable' : undefined} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
-            <Save size={14} aria-hidden="true" /> {savingPlaybook ? 'Saving…' : 'Save playbook'}
-          </button>
-        </div>
+        <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">What do you want Mind to do?</h3>
+        <p className="mt-1 text-xs text-port-text-muted">Choose a role. Saving starts no wakes and grants no tools.</p>
         <fieldset className="mt-3 grid gap-2 sm:grid-cols-2" disabled={!data || savingPlaybook}>
           <legend className="sr-only">Operating playbook</legend>
           {roleOptions.map(entry => (
@@ -195,7 +214,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
                   setUnsavedRoleNotes(current => ({ ...current, [playbook.mode]: playbook.customInstructions }));
                   const saved = data?.playbook;
                   const notes = entry.id === saved?.mode ? saved.customInstructions : saved?.roleNotes?.[entry.id];
-                  setPlaybookEdit({ ...playbook, mode: entry.id, customInstructions: unsavedRoleNotes[entry.id] ?? notes ?? '',
+                  changePlaybook({ ...playbook, mode: entry.id, customInstructions: unsavedRoleNotes[entry.id] ?? notes ?? '',
                     ...(data?.responsibilitiesCatalog?.length && { responsibilities: entry.responsibilities || [] }),
                   });
                 }} className="mt-1 accent-port-accent" />
@@ -215,7 +234,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
           <label className="mt-2 block text-xs font-medium text-port-text">
             Extra playbook notes
             <LimitedTextarea requireLimit limit={limits?.playbook} rows={4} disabled={savingPlaybook} value={playbook.customInstructions}
-              onChange={(event) => setPlaybookEdit({ ...playbook, customInstructions: event.target.value })}
+              onChange={(event) => changePlaybook({ ...playbook, customInstructions: event.target.value })}
               className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
         </details>
@@ -224,7 +243,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
       {data?.responsibilitiesCatalog?.length > 0 && <MindResponsibilities
         catalog={data.responsibilitiesCatalog} selected={playbook.responsibilities || []} saving={savingPlaybook}
         inheritsDefaults={!Array.isArray(playbook.responsibilities)}
-        onChange={responsibilities => setPlaybookEdit({ ...playbook, responsibilities })} />}
+        onChange={responsibilities => changePlaybook({ ...playbook, responsibilities })} />}
 
       <GuidedSteps label="Next steps for Mind" steps={[
         { id: 'profile', title: 'Choose a model and wake cadence', status: 'todo', statusLabel: 'Profile', detail: 'Pick when Mind wakes and which provider answers.' },
@@ -240,23 +259,16 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
 
       {view === 'identity' && (
       <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-prompt-heading">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 id="mind-prompt-heading" className="text-sm font-semibold text-port-text">Identity and operating prompt</h3>
-            <p className="mt-1 text-xs text-port-text-muted">These are injected verbatim on every wake. Saving changes context only; it never starts inference.</p>
-          </div>
-          <button type="button" onClick={savePrompt} disabled={saving || !data || overMindLimit(draft.identity, limits?.identity) || overMindLimit(draft.instructions, limits?.instructions)} title={overMindLimit(draft.identity, limits?.identity) || overMindLimit(draft.instructions, limits?.instructions) ? 'Prompt exceeds the limit or limits are unavailable' : undefined} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
-            <Save size={14} aria-hidden="true" /> {saving ? 'Saving…' : 'Save prompt'}
-          </button>
-        </div>
+        <h3 id="mind-prompt-heading" className="text-sm font-semibold text-port-text">Identity and operating prompt</h3>
+        <p className="mt-1 text-xs text-port-text-muted">These are injected verbatim on every wake. Saving changes context only; it never starts inference.</p>
         <div className="mt-3 grid gap-3 lg:grid-cols-2">
           <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-identity">
             Identity
-            <LimitedTextarea requireLimit limit={limits?.identity} id="persistent-mind-identity" rows={7} value={draft.identity} onChange={(event) => setPromptEdit({ ...draft, identity: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
+            <LimitedTextarea requireLimit limit={limits?.identity} id="persistent-mind-identity" rows={7} value={draft.identity} onChange={(event) => changePrompt({ ...draft, identity: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
           <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-instructions">
             Operating instructions
-            <LimitedTextarea requireLimit limit={limits?.instructions} id="persistent-mind-instructions" rows={7} value={draft.instructions} onChange={(event) => setPromptEdit({ ...draft, instructions: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
+            <LimitedTextarea requireLimit limit={limits?.instructions} id="persistent-mind-instructions" rows={7} value={draft.instructions} onChange={(event) => changePrompt({ ...draft, instructions: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
         </div>
       </section>
@@ -322,6 +334,17 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
         </details>
       </section>
       </div>}
+      {view !== 'inspect' && (
+        <div className={`${dirty ? 'sticky bottom-0 z-10 ' : ''}flex flex-wrap items-center justify-end gap-x-3 gap-y-1 rounded border border-port-border bg-port-card p-2`}>
+          <p role="status" className="mr-auto text-xs text-port-text-muted">{dirty ? 'Unsaved changes' : ''}</p>
+          <button type="button" onClick={roleView ? savePlaybook : savePrompt} disabled={!(roleView ? canSavePlaybook : canSavePrompt)}
+            title={overLimit ? 'Text exceeds the limit or limits are unavailable' : undefined}
+            className="flex min-h-11 items-center gap-2 rounded bg-port-accent px-3 text-sm font-medium text-white disabled:opacity-50">
+            <Save size={14} aria-hidden="true" /> {savingCurrent ? 'Saving…' : roleView ? 'Save playbook' : 'Save prompt'}
+          </button>
+        </div>
+      )}
+      </div>
     </div>
   );
 }

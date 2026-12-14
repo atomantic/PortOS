@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from '../lib/router/index.js';
+import socket from '../services/socket';
 import { typeSettled } from '../test/settledInput';
+
+vi.mock('../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
 
 // ── Spy on the shared cancelable-debounce boundary ───────────────────────────
 // Wraps the REAL hook (not a stand-in) so its actual schedule/cancel
@@ -117,6 +123,60 @@ describe('MediaCollections', () => {
     // clearAllMocks resets calls, not implementations — restore the shared
     // fixture so a test that emptied it can't leak into the next one.
     mockUnsortedItems = [{ kind: 'image', ref: 'loose.png', addedAt: '2024-01-02' }];
+  });
+
+  it.each([
+    'media:history:changed',
+    'media:collection-primary:changed',
+    'image-gen:completed',
+    'video-gen:completed',
+    'peerSync:asset-arrived',
+    'connect',
+  ])('refreshes counts and covers on %s', async (event) => {
+    const { listGalleryCollectionSummaries } = await import('../services/apiImageVideo.js');
+    renderPage();
+    await screen.findByText('Alpha');
+    listGalleryCollectionSummaries.mockResolvedValueOnce([
+      { id: 'unsorted', total: 2, counts: { image: 0, video: 2 }, cover: '/data/images/cover.png' },
+    ]);
+
+    await act(async () => { socket.emit(event); });
+
+    const unsorted = screen.getByTitle('Unsorted').closest('.bg-port-card');
+    expect(within(unsorted).getByText('2')).toBeInTheDocument();
+    expect(within(unsorted).getByRole('img', { name: 'Unsorted' })).toHaveAttribute('src', '/data/images/cover.png');
+    expect(listGalleryCollectionSummaries).toHaveBeenCalledTimes(2);
+  });
+
+  it('coalesces events into one trailing refresh and discards the superseded snapshot', async () => {
+    const { listMediaCollectionSummaries, listGalleryCollectionSummaries } = await import('../services/apiImageVideo.js');
+    const stale = Promise.withResolvers();
+    const fresh = Promise.withResolvers();
+    renderPage();
+    await screen.findByText('Alpha');
+    listMediaCollectionSummaries.mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise);
+
+    await act(async () => {
+      socket.emit('image-gen:completed');
+      socket.emit('media:history:changed');
+    });
+    expect(listMediaCollectionSummaries).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      socket.emit('peerSync:asset-arrived');
+      socket.emit('media:collection-primary:changed');
+    });
+    expect(listMediaCollectionSummaries).toHaveBeenCalledTimes(2);
+    expect(listGalleryCollectionSummaries).toHaveBeenCalledTimes(2);
+
+    await act(async () => { stale.resolve([{ id: 'old', name: 'Stale', itemCount: 1 }]); });
+    expect(listMediaCollectionSummaries).toHaveBeenCalledTimes(3);
+    expect(listGalleryCollectionSummaries).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
+    expect(screen.getByText('Alpha')).toBeInTheDocument();
+
+    await act(async () => { fresh.resolve([{ id: 'new', name: 'Fresh', itemCount: 1 }]); });
+    expect(screen.getByText('Fresh')).toBeInTheDocument();
+    expect(screen.queryByText('Alpha')).not.toBeInTheDocument();
   });
 
   it('runs auto-organize once and refreshes the collection list after it settles', async () => {
@@ -378,7 +438,7 @@ describe('MediaCollections', () => {
     listMediaCollectionSummaries.mockRejectedValueOnce(new Error('Server error (500)'));
     renderPage();
     await screen.findByRole('button', { name: 'Retry' });
-    expect(listMediaCollectionSummaries).toHaveBeenCalledWith({}, { silent: true });
+    expect(listMediaCollectionSummaries).toHaveBeenCalledWith({}, { silent: true, signal: expect.any(AbortSignal) });
   });
 
   it('recovers the grid when Retry succeeds', async () => {
@@ -424,7 +484,7 @@ describe('MediaCollections', () => {
     mockUnsortedItems = [];
     listMediaCollectionSummaries.mockResolvedValueOnce([
       { id: 'col-1', name: 'Alpha', itemCount: 1 },
-    ]);
+    ]).mockResolvedValueOnce([]);
     listGalleryCollectionSummaries.mockResolvedValueOnce([
       { id: 'unsorted', total: 0, counts: { image: 0, video: 0 }, cover: null },
       { id: 'col-1', total: 1, counts: { image: 1, video: 0 }, cover: '/data/images/img1.png' },
@@ -448,7 +508,7 @@ describe('MediaCollections', () => {
     expect(unsorted).toHaveAttribute('href', '/media/collections/unsorted');
     await waitFor(() => expect(screen.queryByText('Alpha')).not.toBeInTheDocument());
     expect(within(unsorted.closest('.bg-port-card')).getByText('1')).toBeInTheDocument();
-    expect(listMediaCollectionSummaries).toHaveBeenCalledTimes(1);
+    expect(listMediaCollectionSummaries).toHaveBeenCalledTimes(2);
   });
 
   it('joins selected collections under the entered name and opens the result', async () => {

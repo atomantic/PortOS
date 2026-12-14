@@ -27,6 +27,7 @@ const net = vi.hoisted(() => ({ fetchPublicText: vi.fn() }));
 vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({ ...await importOriginal(), fetchPublicText: net.fetchPublicText }));
 const cos = vi.hoisted(() => ({ addTask: vi.fn(), getTaskById: vi.fn() }));
 vi.mock('./cos/cosTaskStore.js', () => cos);
+vi.mock('./untrustedContent.js', () => ({ screenUntrustedContent: vi.fn(async () => ({ ok: true, safe: true })) }));
 const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn(), getVideoDownloadOutcome: vi.fn(async () => ({ outcome: 'running' })) }));
 vi.mock('./videoDownload.js', () => downloads);
 const videoHistory = vi.hoisted(() => ({ getHistoryItem: vi.fn() }));
@@ -46,6 +47,8 @@ const cosState = vi.hoisted(() => ({ loadState: vi.fn(async () => ({ config: {} 
 vi.mock('./cos/cosState.js', () => cosState);
 
 const xSaved = await import('./xSaved.js');
+const { screenUntrustedContent } = await import('./untrustedContent.js');
+const { xSavedAdapterHandlers } = await import('./cos/tools/xSavedTools.js');
 
 let dbReady = false;
 let skipReason = '';
@@ -75,6 +78,90 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     cos.addTask.mockResolvedValue({ id: 'task-x-saved-1' });
     cos.getTaskById.mockResolvedValue({ id: 'task-x-saved-1', status: 'pending' });
     cosState.loadState.mockResolvedValue({ config: {} });
+  });
+
+  it('dispatches only screened posts, checks delegated re-reads, and keeps held previews for manual review', async () => {
+    const other = randomUUID();
+    const base = `/api/x/accounts/${other}/saved`;
+    const app = express();
+    app.use(express.json());
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)", [other, `${handle}s`]);
+    try {
+      const held = { ok: false, safe: false, code: 'security-guard-classified-malicious', screening: { ok: true, safe: false } };
+      screenUntrustedContent.mockImplementation(async ({ content }) => content.includes('Example quote') ? held : { ok: true, safe: true });
+      await xSaved.updateSavedWatch(other, { sources: ['bookmark'], triage: 'agent' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      const preview = {
+        ...videoPost, id_str: '812',
+        entities: { urls: [{ expanded_url: 'https://example.com/main' }] },
+        parent: { id_str: '813', text: 'Example reply parent' },
+        quoted_tweet: { id_str: '814', text: 'Example quote', entities: { urls: [{ expanded_url: 'https://example.com/quote' }] } },
+      };
+      net.fetchPublicText.mockImplementation(async url => JSON.stringify(url.includes('812') ? preview : videoPost));
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('811'), { ...post('812'), body: 'Example body' }] });
+      expect((await xSaved.checkSavedPosts(other)).triage.queued).toBe(1);
+      expect(cos.addTask.mock.calls[0][0].metadata.xSaved.remoteIds).toEqual(['811']);
+      const input = screenUntrustedContent.mock.calls.find(([item]) => item.content.includes('Example body'))[0];
+      expect(input.source).toBe('x-saved');
+      for (const text of ['Example reply parent', 'Example quote', 'https://example.com/main', 'https://example.com/quote', '/status/812']) {
+        expect(input.content).toContain(text);
+      }
+
+      const read = () => request(app).get(`${base}?state=triaging&remoteId=811`).set('X-PortOS-Saved-Agent', '1');
+      expect((await read()).body.posts).toMatchObject([{ remoteId: '811' }]);
+      net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...preview, id_str: '811' }));
+      await xSaved.refreshSavedPost(other, '811');
+      expect((await read()).body.posts).toEqual([]);
+      expect((await request(app).get(`${base}?remoteId=812`).set('Authorization', 'Bearer example-agent')).body.posts).toEqual([]);
+      for (const action of ['research-software', 'study-video-style']) {
+        const res = await request(app).post(`${base}/812/actions`).send({ action });
+        expect(res.status).toBe(409);
+        expect(res.text).not.toContain('Example quote');
+      }
+      expect(cos.addTask).toHaveBeenCalledTimes(1);
+      const manual = await request(app).get(`${base}?remoteId=812`);
+      expect(manual.body.posts).toMatchObject([{ body: 'Example body', state: 'new', signals: {
+        screeningHold: { code: held.code, blocked: true }, quotedPost: { text: 'Example quote' },
+      } }]);
+      expect((await request(app).patch(`${base}/812`).send({ state: 'done' })).body.state).toBe('done');
+    } finally {
+      screenUntrustedContent.mockReset();
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('withholds failed and blocked reads from Mind before truncation and retries transient failures', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)", [other, `${handle}m`]);
+    try {
+      await xSaved.updateSavedWatch(other, { sources: ['bookmark'], triage: 'mind' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      const record = { ...post('821'), body: 'a'.repeat(610) + 'Example tail' };
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [record] });
+      screenUntrustedContent.mockRejectedValueOnce(new Error('example failure'));
+      expect((await xSaved.checkSavedPosts(other)).triage.woke).toBe(false);
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+      expect((await xSaved.listSavedPosts(other))[0].signals.screeningHold).toEqual({ blocked: false, code: 'untrusted-content-screening-failed' });
+
+      await xSaved.addSavedPost(other, 'https://x.com/example/status/822');
+      screenUntrustedContent.mockImplementation(async ({ content }) => content.includes('Example tail')
+        ? { ok: false, safe: false, screening: { ok: true, safe: false }, code: 'security-guard-low-confidence' }
+        : { ok: true, safe: true });
+      const list = () => xSavedAdapterHandlers['x-saved.list'](null, { limit: 30 });
+      const mine = async () => (await list()).posts.filter(p => p.accountId === other).map(p => p.remoteId);
+      expect(await mine()).toEqual(['822']);
+      expect(await mine()).toEqual(['822']);
+      const ref = { accountId: other, remoteId: '821' };
+      await expect(xSavedAdapterHandlers['x-saved.close'](null, { ...ref, note: 'Reviewed' })).rejects.toMatchObject({ code: 'X_SAVED_SCREENING_HELD' });
+      expect((await xSaved.listSavedPosts(other, { remoteId: '821' }))[0].signals.screeningHold).toMatchObject({ blocked: true });
+    } finally {
+      screenUntrustedContent.mockReset();
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('retries an indeterminate syndication read and does not wake the Mind while unread', async () => {

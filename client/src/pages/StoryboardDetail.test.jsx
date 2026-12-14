@@ -178,7 +178,7 @@ describe('StoryboardDetail', () => {
       </MemoryRouter>,
     );
     const panelDialog = await screen.findByRole('dialog', { name: 'Panel 1' });
-    expect(screen.getByRole('tab', { name: /Board/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Board', { selector: '[role=tab] *' }).closest('[role=tab]')).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByLabelText('Logline')).toBeNull();
     expect(within(panelDialog).queryByLabelText('Camera move')).toBeNull();
     expect(within(panelDialog).queryByLabelText('Seconds (estimate)')).toBeNull();
@@ -205,9 +205,11 @@ describe('StoryboardDetail', () => {
         <LocationProbe />
       </MemoryRouter>,
     );
+    const source = await screen.findByRole('link', { name: 'Open in Storyboards' });
     fireEvent.click(await screen.findByRole('button', { name: /^Open panel 1/ }));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/music-video/mv-1/board/panel/panel-1?mvPanel=render&view=board'));
-    expect(screen.getByRole('link', { name: 'Open in Storyboards' }).getAttribute('href')).toBe('/storyboards/sb-1');
+    expect(source).toHaveAttribute('href', '/storyboards/sb-1');
+    expect(source.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('button', { name: /Song brief/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Make video/ })).toBeNull();
   });
@@ -306,7 +308,7 @@ describe('StoryboardDetail', () => {
     fireEvent.change(action, { target: { value: 'She laces her skates' } });
     fireEvent.blur(action);
     await waitFor(() => expect(api.updateStoryboardPanel).toHaveBeenCalledWith('sb-1', 'panel-2', { action: 'She laces her skates' }));
-    expect(await screen.findByRole('button', { name: 'Open panel 2: She laces her skates' })).toBeTruthy();
+    expect(await screen.findByLabelText('Open panel 2: She laces her skates')).toBeInTheDocument();
   });
 
   it.each([

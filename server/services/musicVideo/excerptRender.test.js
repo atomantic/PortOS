@@ -35,6 +35,7 @@ vi.mock('./projects.js', () => ({
   getProject: vi.fn(async (id) => h.store.get(id)),
   listProjects: vi.fn(async () => []),
   mutateProjectRecord: vi.fn(async (id, transform) => {
+    if (!h.store.has(id)) throw Object.assign(new Error('Project not found'), { status: 404, code: 'NOT_FOUND' });
     const outcome = transform(h.store.get(id));
     h.store.set(id, outcome.project);
     return outcome;
@@ -81,6 +82,7 @@ vi.mock('./titleCardFinish.js', () => ({ applyTitleCardFinish: vi.fn(async () =>
 
 import { startExcerptRender, cancelExcerptRender } from './excerptRender.js';
 import { unlink } from 'fs/promises';
+import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
 import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes } from './render.js';
 import { encodeFileContactSheetAtTimes } from '../htmlComposition/encode.js';
@@ -499,5 +501,81 @@ describe('composed excerpt from shot segments (#21616)', () => {
     await expect(startExcerptRender(id, { startSec: 1, endSec: 3.1 })).rejects.toMatchObject({ code: 'INVALID_EXCERPT_RANGE' });
     expect(h.store.get(id).excerpts).toEqual([]);
     expect(renderMissingSegments).not.toHaveBeenCalled();
+  });
+});
+
+// A deleted project has no record to settle: its excerpt ends as an expected abort (stdout, no
+// unsettled maintenance permit, nothing announced), and its partial output goes.
+describe('excerpt render of a deleted project', () => {
+  const deleteProject = (id) => {
+    h.store.delete(id);
+    musicVideoEvents.emit('project-deleted', { projectId: id });
+  };
+  const quietly = () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const events = [];
+    const onRender = (event) => events.push(event);
+    musicVideoEvents.on('excerpt-render', onRender);
+    return { events, stop: () => musicVideoEvents.off('excerpt-render', onRender) };
+  };
+
+  it('kills the running encode, removes its output and settles as canceled without an error', async () => {
+    const id = 'excerpt-deleted-mid-encode';
+    prime(id);
+    const watch = quietly();
+    const { jobId } = await startExcerptRender(id, { startSec: 0, endSec: 2 });
+    const partialFilename = h.store.get(id).excerpts[0].partialFilename;
+    const proc = lastProc();
+    proc.emit('spawn');
+    deleteProject(id);
+    expect(killWithEscalation).toHaveBeenCalledOnce();
+    proc.emit('close', 255, null);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    watch.stop();
+    expect(terminalFrames(jobId)).toEqual([{ type: 'canceled', error: 'Render cancelled' }]);
+    expect(unlink.mock.calls).toEqual([[join('/test/videos', partialFilename)]]);
+    expect(console.error).not.toHaveBeenCalled();
+    expect(watch.events).toEqual([]);
+  });
+
+  it('cancels a composed excerpt mid-shot through its abort signal', async () => {
+    const id = 'excerpt-deleted-mid-shot';
+    prime(id, { mode: 'composed' });
+    seg.render = null;
+    seg.plan = {
+      ffmpeg: 'ffmpeg', fps: 24, width: 64, height: 64, totalDuration: 3, songSec: 3, outro: null, deferredTitleCard: null,
+      segments: [{ index: 0, sceneId: 'a', layer: 'footage', startSec: 0, endSec: 3, frames: 72, path: '/cache/a.mp4' }],
+      sections: [{ sceneId: 'a', layer: 'footage', startSec: 0, endSec: 3 }], cues: [],
+    };
+    const watch = quietly();
+    const { jobId } = await startExcerptRender(id, { startSec: 0.5, endSec: 2.5 });
+    await vi.waitFor(() => expect(seg.render).not.toBeNull());
+    deleteProject(id);
+    expect(seg.render.signal.aborted).toBe(true);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    watch.stop();
+    expect(terminalFrames(jobId)).toEqual([{ type: 'canceled', error: 'Render cancelled' }]);
+    expect(stitchSegments).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+    expect(watch.events).toEqual([]);
+  });
+
+  it('removes a finished encode and its sheet, and settles as canceled, when the project went before the save', async () => {
+    const id = 'excerpt-deleted-before-save';
+    prime(id);
+    const watch = quietly();
+    const { jobId } = await startExcerptRender(id, { startSec: 0, endSec: 2 });
+    const partialFilename = h.store.get(id).excerpts[0].partialFilename;
+    lastProc().emit('spawn');
+    // The encode finished cleanly; only the record is gone.
+    h.store.delete(id);
+    lastProc().emit('close', 0, null);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    watch.stop();
+    expect(terminalFrames(jobId)).toEqual([{ type: 'canceled' }]);
+    expect(unlink).toHaveBeenCalledWith(join('/test/videos', partialFilename));
+    expect(console.error).not.toHaveBeenCalled();
+    expect(watch.events).toEqual([]);
   });
 });

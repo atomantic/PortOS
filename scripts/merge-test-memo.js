@@ -9,8 +9,9 @@
  * see docs/TEST_MEMO.md.
  */
 
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { writeStepOutput } from './lib/githubOutput.js';
 import { mergeMemoStore, pruneMemoStore } from './lib/testMemoStore.js';
@@ -25,9 +26,12 @@ export function mergeTestMemoDirs(target, sources, { prune = false, repoRoot = n
     total.sources += 1;
   }
   if (prune && total.sources > 0) {
-    const testExists = repoRoot
-      ? (_workspace, test) => existsSync(join(repoRoot, ...test.split('/')))
-      : null;
+    // CI checks out only the publisher's scripts and actions. Read the full
+    // commit tree so tests outside that sparse checkout can keep their memo.
+    const tracked = repoRoot ? new Set(execFileSync('git', ['ls-tree', '-r', '--name-only', '-z', 'HEAD'], {
+      cwd: repoRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+    }).split('\0')) : null;
+    const testExists = tracked ? (_workspace, test) => tracked.has(test) : null;
     total.pruned = pruneMemoStore(target, { now, testExists });
   }
   return total;

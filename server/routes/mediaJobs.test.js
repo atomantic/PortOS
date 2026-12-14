@@ -787,6 +787,17 @@ describe('mediaJobs routes', () => {
     expect(stubs.enqueueJob).not.toHaveBeenCalled();
   });
 
+  it('POST /:id/retry 409s for a masked video-erase job whose staged mask was cleaned up', async () => {
+    jobStore.set('j-erase', {
+      id: 'j-erase', kind: 'video-erase', owner: null, status: 'failed',
+      params: { historyId: 'h1', eraseMethod: 'fal-bria', maskFilename: 'mask-1.png' },
+    });
+    const r = await request(makeApp()).post('/api/media-jobs/j-erase/retry').send({});
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('JOB_RETRY_TEMP_UPLOAD');
+    expect(stubs.enqueueJob).not.toHaveBeenCalled();
+  });
+
   it('POST /:id/retry allows retry when uploadedTempPaths is an empty array', async () => {
     jobStore.set('j-empty', {
       id: 'j-empty', kind: 'video', owner: null, status: 'failed',

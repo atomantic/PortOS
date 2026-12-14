@@ -43,6 +43,7 @@ import { encodeFileContactSheetAtTimes } from '../htmlComposition/encode.js';
 import { getProject, listProjects, mutateProjectRecord } from './projects.js';
 import { createProjectJobRunner, terminal } from './projectJobRunner.js';
 import { requireProject } from './requireProject.js';
+import { isProjectGoneError } from './projectGone.js';
 import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes, isLocalRenderMark, resolveMasterAudioPath, sweepPartialSiblings } from './render.js';
 import { SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { writeCodeProofSheet } from './codeRender.js';
@@ -65,6 +66,8 @@ const projectExcerptRenders = admittedRenderMap('music-video-excerpt', { noun: '
 const runner = createProjectJobRunner({
   label: 'Music-video excerpt render',
   active: projectExcerptRenders,
+  // A deleted project's excerpt render is stopped like a cancel: the encoder is killed, not left to run on.
+  cancelJob: (job) => cancelMusicVideoRenderJob(job, { label: 'music-video excerpt render' }),
   errorCode: false,
   busyError: ({ jobId }) => new ServerError('An excerpt render is already in progress for this project', {
     status: 409, code: 'EXCERPT_RENDER_IN_PROGRESS', context: { jobId },
@@ -84,7 +87,7 @@ export function cancelExcerptRender(jobId) {
 // first, then this emits the `excerpt-render` event an auto-review run waiting on the draft
 // continues from (#8988), then sends the frame. A record that never settled announces nothing.
 const settledExcerpt = (frame, { projectId, excerptId, status, persisted }) => terminal(frame, {
-  beforeFrame: () => { if (persisted) musicVideoEvents.emit('excerpt-render', { projectId, excerptId, status }); },
+  beforeFrame: () => { if (persisted === true) musicVideoEvents.emit('excerpt-render', { projectId, excerptId, status }); },
 });
 
 const sheetFilenameFor = (filename) => `${filename.replace(/\.mp4$/, '')}-sheet.png`;
@@ -95,6 +98,10 @@ const unlinkUnder = (root, filename) => {
   return path ? unlink(path).catch(() => {}) : Promise.resolve();
 };
 
+// What the settling write answers when the project was deleted: there is no record to settle,
+// which is neither a landed write nor a failed one. It is answered inside the lease: a lease whose
+// work threw is journaled unsettled, and a deleted project has nothing to recover.
+const PROJECT_DELETED = Symbol('project-deleted');
 // The encoder wrote the excerpt and its contact sheet in place; the settling
 // row that first names them commits under a backup lease (#9982), so a
 // snapshot never dumps a row naming bytes its file copy missed.
@@ -102,7 +109,10 @@ const unlinkUnder = (root, filename) => {
 // delete the excerpt: wait out a whole cut (see backupPublicationWait.js).
 const settleExcerptRecord = (projectId, excerptId, patch) => withBackupAssetPublication(() => mutateProjectRecord(projectId, (current) => ({
   project: settleRevisionRender(applyExcerptPatch(current, excerptId, { ...patch, partialFilename: null, renderingOn: null }), excerptId, patch),
-})), {
+})).then(() => true, (err) => {
+  if (isProjectGoneError(err)) return PROJECT_DELETED;
+  throw err;
+}), {
   timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
   onWait: () => console.log(`⏸️ Music-video excerpt ${excerptId.slice(0, 8)} waiting for the backup to finish before saving`),
 });
@@ -117,14 +127,23 @@ const writeContactSheet = (filename, jobId, label, write) => {
   });
 };
 
+// The terminal answer of a completed render whose record the settling write did not take.
+const unsavedExcerpt = (persisted) => terminal(persisted === PROJECT_DELETED
+  ? { type: 'canceled' }
+  : { type: 'error', error: 'The excerpt rendered, but saving the result failed — reload the project and try again' });
+
 /**
- * The job's settling write. Resolves whether it landed: a caller gates its
+ * The job's settling write. Resolves `true` when it landed (a caller gates its
  * 'complete' frame on it, so a director is never told an excerpt is ready when
- * the record never recorded it. Boot recovery clears a record whose write failed.
+ * the record never recorded it), `false` when it failed (boot recovery clears
+ * that record) or `PROJECT_DELETED` when the project is gone, which ends quietly.
  * The runner then frees the slot (a caller that sees the excerpt complete may
  * start the next one at once) and sends the frame.
  */
-const excerptPersister = ({ projectId, excerptId }, label) => (patch) => settleExcerptRecord(projectId, excerptId, patch).then(() => true, (err) => {
+const excerptPersister = ({ projectId, excerptId }, label) => (patch) => settleExcerptRecord(projectId, excerptId, patch).then((written) => {
+  if (written === PROJECT_DELETED) console.log(`⏭️ Music-video ${label} excerpt [${excerptId.slice(4, 12)}] project ${projectId.slice(0, 8)} was deleted, status→${patch.status} not written`);
+  return written;
+}, (err) => {
   console.error(`❌ Music-video ${label} excerpt [${excerptId.slice(4, 12)}] project ${projectId.slice(0, 8)} status→${patch.status} write failed: ${err.message}`);
   projectExcerptRenders.markUnsettled(projectId);
   return false;
@@ -150,11 +169,11 @@ function driveExcerptJob({ projectId, excerptId, totalDuration, handOff, label, 
       const contactSheetFilename = await writeContactSheet(filename, jobId, label, (sheetPath) => writeSheet(sheetPath, encoded));
       const patch = { status: 'complete', filename, contactSheetFilename, error: null, jobId: null, width: encoded.width ?? null, height: encoded.height ?? null, ...(encoded.footageVisibility ? { footageVisibility: encoded.footageVisibility } : {}) };
       const persisted = await persist(patch);
-      if (!persisted) {
+      if (persisted !== true) {
         // The record never named these files, so nothing else can reference them.
         await unlink(outputPath).catch(() => {});
         if (contactSheetFilename) await unlink(join(PATHS.videoThumbnails, contactSheetFilename)).catch(() => {});
-        return terminal({ type: 'error', error: 'The excerpt rendered, but saving the result failed — reload the project and try again' });
+        return unsavedExcerpt(persisted);
       }
       console.log(`✅ ${Label} music-video excerpt rendered [${jobId.slice(4, 12)}]: ${filename}`);
       return settledExcerpt({ type: 'complete', result: { excerptId, filename, path: `/data/videos/${filename}`, contactSheetFilename, contactSheetPath: contactSheetFilename ? `/data/video-thumbnails/${contactSheetFilename}` : null } },
@@ -496,13 +515,13 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
             excerptBoundaryTimes(probe.sections, [], startSec, endClamped, { fps: probe.fps }), { width: probe.canonW, height: probe.canonH, fps: probe.fps }));
           const patch = { status: 'complete', filename, contactSheetFilename, error: null, jobId: null };
           const persisted = await persist(patch);
-          if (!persisted) {
+          if (persisted !== true) {
             // The record write never landed, so nothing else could have
             // learned these filenames to reference them — clean up rather
             // than leaving them as permanently unreferenced orphans on disk.
             await unlink(outputPath).catch(() => {});
             if (contactSheetFilename) await unlink(join(PATHS.videoThumbnails, contactSheetFilename)).catch(() => {});
-            return terminal({ type: 'error', error: 'The excerpt rendered, but saving the result failed — reload the project and try again' });
+            return unsavedExcerpt(persisted);
           }
           console.log(`✅ Music-video excerpt rendered [${jobId.slice(4, 12)}]: ${filename}`);
           return settledExcerpt({ type: 'complete', result: { excerptId, filename, path: `/data/videos/${filename}`, contactSheetFilename, contactSheetPath: contactSheetFilename ? `/data/video-thumbnails/${contactSheetFilename}` : null } },

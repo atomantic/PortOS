@@ -10,15 +10,6 @@ import {
   systemStageUsedBy
 } from '../lib/promptSystemStages.js';
 import {
-  listJobSkillTemplates,
-  loadJobSkillTemplate,
-  saveJobSkillTemplate,
-  deleteJobSkillTemplate,
-  getJobEffectivePrompt,
-  getJob,
-  LEGACY_JOB_SKILL_OVERRIDES
-} from '../services/autonomousJobs.js';
-import {
   promptStageNameSchema, promptVariableKeySchema, promptStageCreateBodySchema, promptStageUpdateBodySchema,
   promptVariableCreateBodySchema, promptVariableUpdateBodySchema, promptJobSkillBodySchema,
   promptPreviewBodySchema
@@ -90,12 +81,14 @@ export function createPortOSPromptsRoutes(aiToolkit) {
 
   // GET /api/prompts/skills/jobs - List all job skill templates
   router.get('/skills/jobs', asyncHandler(async (req, res) => {
+    const { listJobSkillTemplates } = await import('../services/autonomousJobs.js');
     const skills = await listJobSkillTemplates();
     res.json({ skills });
   }));
 
   // GET /api/prompts/skills/jobs/:name - Get a job skill template
   router.get('/skills/jobs/:name', asyncHandler(async (req, res) => {
+    const { loadJobSkillTemplate, LEGACY_JOB_SKILL_OVERRIDES, getJob } = await import('../services/autonomousJobs.js');
     const content = await loadJobSkillTemplate(req.params.name);
     if (!content) {
       throw new ServerError('Job skill template not found', { status: 404, code: 'NOT_FOUND' });
@@ -118,12 +111,14 @@ export function createPortOSPromptsRoutes(aiToolkit) {
   // PUT /api/prompts/skills/jobs/:name - Update a job skill template
   router.put('/skills/jobs/:name', asyncHandler(async (req, res) => {
     const { content } = validateRequest(promptJobSkillBodySchema, req.body);
+    const { saveJobSkillTemplate } = await import('../services/autonomousJobs.js');
     await saveJobSkillTemplate(req.params.name, content);
     res.json({ success: true });
   }));
 
   // DELETE /api/prompts/skills/jobs/:name - Remove an override; the job runs its own prompt again
   router.delete('/skills/jobs/:name', asyncHandler(async (req, res) => {
+    const { deleteJobSkillTemplate } = await import('../services/autonomousJobs.js');
     const removed = await deleteJobSkillTemplate(req.params.name);
     if (!removed) {
       throw new ServerError('Job skill template not found', { status: 404, code: 'NOT_FOUND' });
@@ -133,6 +128,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
 
   // GET /api/prompts/skills/jobs/:name/preview - Preview the effective prompt from a job skill
   router.get('/skills/jobs/:name/preview', asyncHandler(async (req, res) => {
+    const { LEGACY_JOB_SKILL_OVERRIDES, getJob, getJobEffectivePrompt } = await import('../services/autonomousJobs.js');
     const jobId = Object.entries(LEGACY_JOB_SKILL_OVERRIDES).find(([, name]) => name === req.params.name)?.[0];
     if (!jobId) {
       throw new ServerError('No job associated with this skill', { status: 404, code: 'NOT_FOUND' });

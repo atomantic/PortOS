@@ -666,6 +666,8 @@ export function createPersistentMindTurnRunner({
       // A local window's adapter bounds the recalled context so the wake
       // prompt leaves room for its tool rounds; absent means the default cap.
       ...(Number.isInteger(prepared.contextMaxChars) && prepared.contextMaxChars > 0 ? { maxChars: prepared.contextMaxChars } : {}),
+      // The same window bounds each journal extraction prompt, chunked to fit.
+      ...(Number.isInteger(prepared.maxPromptChars) && prepared.maxPromptChars > 0 ? { journalMaxPromptChars: prepared.maxPromptChars } : {}),
       providerId: target.providerId,
       model: target.model,
       requireCompleteInput: true,
@@ -723,6 +725,9 @@ export function createPersistentMindTurnRunner({
         });
       },
     });
+    // A pause/stop that landed while the adapter ran already requeued the
+    // message; writing the reply now would duplicate it on the next wake.
+    if (!await alive()) return;
     await recordPersistentMindRecallAccess(context.memoryRecall?.includedIds);
     for (const event of Array.isArray(result?.events) ? result.events : []) {
       await appendMindEvent({

@@ -230,12 +230,8 @@ export function createCosRunner(deps = {}) {
         // This ensures completion events reach the main server for task retry
         if (orphanCleanupDelayMs >= 0) {
           orphanCleanupTimer = setTimeout(async () => {
-            // Same rule, and this body is the one that reads and rewrites the agent
-            // state file: a truncated/corrupt `agents.json` or an EACCES rejects out of
-            // an async timer callback with no owner, killing the runner seconds after
-            // boot and leaving PM2 to restart-loop it against the same bad file.
-            // Log and continue — a corrupt state file must not stop the runner from
-            // accepting new work, and the sweep re-runs on the next restart.
+            // The state loader recovers malformed JSON. Filesystem failures still
+            // reject, so catch them here to keep the runner accepting work.
             try {
               if (lifecycle.isStopping()) return;
               const orphaned = await lifecycle.trackWork(cleanupOrphanedAgents);

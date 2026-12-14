@@ -10,6 +10,7 @@ vi.mock('../../services/apiSystem.js', () => ({
   getBackupSnapshots: vi.fn(),
   downloadBackupSnapshot: vi.fn(),
   recheckFolderAccessHealth: vi.fn().mockResolvedValue(undefined),
+  restoreBackup: vi.fn(),
   restoreDatabase: vi.fn(),
   recoverDatabaseRestore: vi.fn(),
   deleteBackupSnapshot: vi.fn(),
@@ -33,6 +34,7 @@ import {
   getBackupSnapshots,
   downloadBackupSnapshot,
   recheckFolderAccessHealth,
+  restoreBackup,
   restoreDatabase,
   recoverDatabaseRestore,
   deleteBackupSnapshot,
@@ -66,6 +68,11 @@ const renderTab = async ({ openExclusions = true, openSnapshots = true, initialH
 };
 
 describe('BackupTab', () => {
+  it('shows midnight as the default even when the saved schedule runs at a different time', async () => {
+    await renderTab({ openExclusions: false, openSnapshots: false });
+    expect(screen.getByText('Default schedule at 00:00. Times use the configured timezone.')).toBeVisible();
+  });
+
   it('replays a backup:changed that arrived during a visible snapshot load', async () => {
     getBackupSnapshots.mockResolvedValue([{ id: 'snap-old', selectionKey: 'local/snap-old' }]);
     await renderTab();
@@ -102,6 +109,7 @@ describe('BackupTab', () => {
 
     const download = screen.getByRole('button', { name: 'Download snapshot snap-failed' });
     expect(download).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: 'Restore files' })[0]).toBeDisabled();
     expect(screen.getAllByRole('button', { name: /Restore DB/i })[0]).toBeDisabled();
     fireEvent.click(download);
 
@@ -109,6 +117,66 @@ describe('BackupTab', () => {
     expect(screen.getByRole('button', { name: 'Download snapshot snap-other' })).toBeDisabled();
     await act(async () => { finishDownload({ filename: 'snapshot.tar.gz' }); });
     expect(toast.success).toHaveBeenCalledWith('Snapshot downloaded');
+  });
+
+  it('previews and confirms a file restore for the selected snapshot source and folder', async () => {
+    getBackupSnapshots.mockResolvedValue([
+      { id: 'snap-example', source: 'local', selectionKey: 'local/snap-example', sourceLabel: 'Current machine' },
+      { id: 'snap-example', source: '@legacy', selectionKey: '@legacy/snap-example', sourceLabel: 'Legacy' },
+    ]);
+    let finishRestore;
+    restoreBackup
+      .mockResolvedValueOnce({ changedFiles: ['brain/example.json'] })
+      .mockReturnValueOnce(new Promise(resolve => { finishRestore = resolve; }));
+    await renderTab();
+
+    const restoreDb = screen.getAllByRole('button', { name: 'Restore DB' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    const legacyRow = screen.getByText('Source: Legacy').closest('li');
+    fireEvent.click(within(legacyRow).getByRole('button', { name: 'Restore files' }));
+    const dialog = within(screen.getByRole('dialog', { name: /Restore files from snapshot.*snap-example/ }));
+    expect(dialog.getByText('Source: Legacy')).toBeVisible();
+    expect(restoreBackup).not.toHaveBeenCalled();
+    expect(dialog.queryByRole('button', { name: /Restore \d/ })).not.toBeInTheDocument();
+
+    fireEvent.change(dialog.getByRole('textbox', { name: 'File restore folder (optional)' }), { target: { value: 'brain' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Preview changes' }));
+    expect(await dialog.findByText('brain/example.json')).toBeVisible();
+    const request = { snapshotId: 'snap-example', source: '@legacy', subdirFilter: 'brain' };
+    expect(restoreBackup).toHaveBeenCalledExactlyOnceWith({ ...request, dryRun: true }, { silent: true });
+    expect(restoreDatabase).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Restore 1 file(s)' }));
+    expect(restoreBackup).toHaveBeenNthCalledWith(2, { ...request, dryRun: false }, { silent: true });
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(restoreDb.every(button => button.disabled)).toBe(true);
+    expect(save).toBeDisabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await act(async () => { finishRestore({ changedFiles: ['brain/example.json'] }); });
+    expect(toast.success).toHaveBeenCalledWith('File restore complete — 1 file(s) restored');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('discards a file preview when cancelled and refreshes the history for a deferred backup change', async () => {
+    getBackupSnapshots.mockResolvedValue([{ id: 'snap-old', selectionKey: 'local/snap-old' }]);
+    restoreBackup.mockResolvedValueOnce({ changedFiles: ['settings.json'] });
+    await renderTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore files' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Preview changes' }));
+    await dialog.findByRole('button', { name: 'Restore 1 file(s)' });
+
+    getBackupSnapshots.mockResolvedValue([{ id: 'snap-new', selectionKey: 'local/snap-new' }]);
+    await act(async () => { socket.listeners('backup:changed').forEach(listener => listener()); });
+    expect(getBackupSnapshots).toHaveBeenCalledTimes(1);
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await screen.findByRole('button', { name: 'Download snapshot snap-new' });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore files' }));
+    expect(screen.queryByRole('button', { name: 'Restore 1 file(s)' })).not.toBeInTheDocument();
+    expect(restoreBackup).toHaveBeenCalledTimes(1);
   });
 
   it('starts a snapshot rehearsal, displays progress, requests cancellation and renders its saved scope', async () => {

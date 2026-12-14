@@ -180,8 +180,10 @@ describe('ActionableInsightsBanner (presentational)', () => {
       onRefresh,
       onTaskUnblocked,
     });
-    // Expand to reveal the per-task Unblock button, then click it.
-    fireEvent.click(screen.getByText('View Tasks'));
+    const toggle = screen.getByRole('button', { name: 'View Tasks' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByText('Unblock'));
 
     await waitFor(() =>

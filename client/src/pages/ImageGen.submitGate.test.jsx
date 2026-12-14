@@ -43,6 +43,46 @@ describe('ImageGen submit gate', () => {
     resetImageGenMockState();
   });
 
+  it('ignores repeated submits during both the initial POST and a follow-up queue POST', async () => {
+    let acknowledge;
+    let acknowledgeQueued;
+    state.generateImage
+      .mockImplementationOnce(() => new Promise((resolve) => { acknowledge = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { acknowledgeQueued = resolve; }))
+      .mockResolvedValueOnce({ jobId: 'job-3' });
+
+    await mount({});
+    const button = generateButton();
+    const form = button.form;
+    await waitFor(() => expect(button).toBeEnabled());
+
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(state.generateImage).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+    fireEvent.submit(form);
+    expect(state.generateImage).toHaveBeenCalledTimes(1);
+
+    await act(async () => acknowledge({ jobId: 'job-1' }));
+    expect(button).toHaveTextContent('Queue');
+    expect(button).toBeEnabled();
+
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(state.generateImage).toHaveBeenCalledTimes(2);
+    expect(button).toBeDisabled();
+
+    await act(async () => acknowledgeQueued({ jobId: 'job-2' }));
+    expect(button).toBeEnabled();
+    fireEvent.submit(form);
+    expect(state.generateImage).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(button).toBeEnabled());
+  });
+
   it.each([
     { name: 'a ready local render' },
     { name: 'a peer render while the local edit model lacks a source image', arrange: selectEditModel, peer: true },

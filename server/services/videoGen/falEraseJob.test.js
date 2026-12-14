@@ -140,6 +140,47 @@ describe('falEraseJob cancel contract and lifecycle', () => {
     }
   });
 
+  it('fails closed before any fal.ai call when the staged mask is gone', async () => {
+    const failed = vi.fn();
+    videoGenEvents.once('failed', failed);
+    try {
+      expect(await runVideoErase({
+        jobId: 'job-erase-mask-missing',
+        historyId: SOURCE_ID,
+        eraseMethod: 'fal-bria',
+        maskFilename: 'already-deleted-mask.png',
+      })).toBeNull();
+      expect(failed).toHaveBeenCalledWith({
+        generationId: 'job-erase-mask-missing',
+        error: expect.stringContaining('staged erase mask is no longer available'),
+      });
+      expect(mocks.hostFalDataUri).not.toHaveBeenCalled();
+      expect(mocks.submitFalRequest).not.toHaveBeenCalled();
+    } finally {
+      videoGenEvents.off('failed', failed);
+    }
+  });
+
+  it('refuses to submit when no mask, keypoints or prompt names what to erase', async () => {
+    const failed = vi.fn();
+    videoGenEvents.once('failed', failed);
+    try {
+      expect(await runVideoErase({
+        jobId: 'job-erase-no-target',
+        historyId: SOURCE_ID,
+        eraseMethod: 'fal-void',
+      })).toBeNull();
+      expect(failed).toHaveBeenCalledWith({
+        generationId: 'job-erase-no-target',
+        error: expect.stringContaining('Select a mask, keypoints or a prompt'),
+      });
+      expect(mocks.hostFalDataUri).not.toHaveBeenCalled();
+      expect(mocks.submitFalRequest).not.toHaveBeenCalled();
+    } finally {
+      videoGenEvents.off('failed', failed);
+    }
+  });
+
   it('cancels synchronously during getSettings() before upload or submission and cleans up staged mask', async () => {
     const stagingDir = join(PATHS.videos, '.erase-staging');
     await mkdir(stagingDir, { recursive: true });

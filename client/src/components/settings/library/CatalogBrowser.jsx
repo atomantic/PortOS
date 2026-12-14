@@ -53,10 +53,12 @@ export default memo(function CatalogBrowser({
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h2 id="llm-library-heading" className="text-sm font-medium text-gray-300">Models</h2>
         <div className="flex items-center gap-2 flex-wrap justify-end">
-          <div className="flex items-center gap-1.5 pointer-coarse:gap-2">
+          <div role="group" aria-label="Catalog source" className="flex items-center gap-1.5 pointer-coarse:gap-2">
             {['recommended', 'huggingface'].map((source) => (
               <button
                 key={source}
+                type="button"
+                aria-pressed={catalogSource === source}
                 onClick={() => { setCatalogSource(source); setActiveCategory('all'); }}
                 className={`px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded transition-colors ${catalogSource === source ? 'bg-port-accent/20 text-port-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
               >
@@ -64,10 +66,12 @@ export default memo(function CatalogBrowser({
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1.5 pointer-coarse:gap-2">
+          <div role="group" aria-label="Model backend" className="flex items-center gap-1.5 pointer-coarse:gap-2">
             {BACKENDS.map((b) => (
               <button
                 key={b.id}
+                type="button"
+                aria-pressed={selected === b.id}
                 onClick={() => { setSelected(b.id); setActiveCategory('all'); }}
                 className={`px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded transition-colors ${selected === b.id ? 'bg-port-accent/20 text-port-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
               >

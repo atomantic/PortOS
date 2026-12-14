@@ -29,6 +29,9 @@ const VIDEO_QUEUE_LANES = Object.freeze([
   { id: 'remote', label: 'Remote machines', description: 'Each selected peer owns the queue for work it receives.' },
 ]);
 
+// Video edit kinds keep completed rows in the reel: their output is a derived
+// video with no preview card on the gen page, so the queue is its only record.
+const keepsCompletedRows = (kind) => kind === 'video-upscale' || kind === 'video-erase';
 
 // Embeds the live render queue inline on the Image / Video gen pages so the
 // user can watch in-flight jobs (and cancel them) without leaving the page.
@@ -110,7 +113,7 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
       if (j.status === 'queued' || j.status === 'running') {
         liveJobs.push(j);
         if (j.status === 'queued') queued += 1;
-      } else if ((j.status === 'failed' || j.status === 'canceled' || (kind === 'video-upscale' && j.status === 'completed')) && (j.result?.topazUncertain || j.result?.topazRecoveryAvailable || recentJobs.length < recentLimit)) {
+      } else if ((j.status === 'failed' || j.status === 'canceled' || (keepsCompletedRows(kind) && j.status === 'completed')) && (j.result?.topazUncertain || j.result?.topazRecoveryAvailable || recentJobs.length < recentLimit)) {
         recentJobs.push(j);
         if (j.status === 'failed') failed += 1;
       }
@@ -224,14 +227,14 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
 
   const displayedRecent = [...recent];
   for (const entry of exitingJobs) displayedRecent.splice(Math.min(entry.index, displayedRecent.length), 0, entry.job);
-  // Completed upscales can fill the bounded reel while older failures remain.
-  const canClearFailed = allowClearFailed && (kind === 'video-upscale'
+  // Completed upscales and erases can fill the bounded reel while older failures remain.
+  const canClearFailed = allowClearFailed && (keepsCompletedRows(kind)
     ? recent.length > 0
     : recent.some((job) => job.status === 'failed' || job.status === 'canceled'));
   useEffect(() => {
     if (!clearing && !canClearFailed) setConfirmClear(false);
   }, [clearing, canClearFailed]);
-  const KIND_LABEL = { image: 'Image', video: 'Video', 'video-upscale': 'Upscale', training: 'Training' };
+  const KIND_LABEL = { image: 'Image', video: 'Video', 'video-upscale': 'Upscale', 'video-erase': 'Object Erase', training: 'Training' };
   const headerLabel = kind
     ? `${KIND_LABEL[kind] || ''} ${kind === 'training' ? 'Queue' : kind === 'video' ? 'Render Queues' : 'Render Queue'}`.trim()
     : 'Render Queue';
@@ -347,10 +350,11 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
                 type="button"
                 disabled={clearing}
                 onClick={() => setShowRecent((s) => !s)}
-                className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-300 pt-1 disabled:opacity-50"
+                aria-expanded={showRecent}
+                className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-300 pt-1 pointer-coarse:min-h-11 disabled:opacity-50"
               >
                 {showRecent ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-                {showRecent ? 'Hide' : 'Show'} {kind === 'video-upscale' ? 'completed / failed / canceled' : 'failed / canceled'} ({displayedRecent.length})
+                {showRecent ? 'Hide' : 'Show'} {keepsCompletedRows(kind) ? 'completed / failed / canceled' : 'failed / canceled'} ({displayedRecent.length})
               </button>
               {(canClearFailed || confirmClear) && (
                 <div ref={clearControlsRef} tabIndex={-1}>

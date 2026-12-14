@@ -328,9 +328,9 @@ const REVIEWER_COPY = {
   cursor: { label: 'Cursor Agent', description: 'Cursor Agent CLI (cursor-agent) reviews the PR diff' },
   opencode: { label: 'OpenCode', description: `OpenCode CLI reviews the PR diff (optional provider/model on ${CODE_REVIEWERS_PAGE})` },
   kimi: { label: 'Kimi', description: `Kimi CLI reviews the PR diff (optional model on ${CODE_REVIEWERS_PAGE})` },
-  lmstudio: { label: LOCAL_RUNTIME_LABELS.lmstudio, description: 'Local LM Studio model reviews the diff (set model on AI Providers)' },
-  ollama: { label: LOCAL_RUNTIME_LABELS.ollama, description: 'Local Ollama model reviews the diff (set model on AI Providers)' },
-  mtplx: { label: LOCAL_RUNTIME_LABELS.mtplx, description: 'Local MTPLX model reviews the diff (set model on AI Providers)' }
+  lmstudio: { label: LOCAL_RUNTIME_LABELS.lmstudio, description: `Local LM Studio model reviews the diff (set model on ${CODE_REVIEWERS_PAGE})` },
+  ollama: { label: LOCAL_RUNTIME_LABELS.ollama, description: `Local Ollama model reviews the diff (set model on ${CODE_REVIEWERS_PAGE})` },
+  mtplx: { label: LOCAL_RUNTIME_LABELS.mtplx, description: `Local MTPLX model reviews the diff (set model on ${CODE_REVIEWERS_PAGE})` }
 };
 
 // Derived from the roster rather than mirroring it, so a reviewer added

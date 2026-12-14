@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { createProjectJobRunner, terminal } from './projectJobRunner.js';
+import { musicVideoEvents } from './events.js';
 
 const frames = (job) => {
   const out = [];
@@ -302,5 +303,42 @@ describe('job record', () => {
 
   it('rejects an unknown busy policy', () => {
     expect(() => createProjectJobRunner({ label: 'x', onBusy: 'queue' })).toThrow(/onBusy/);
+  });
+});
+
+describe('a deleted project', () => {
+  const abortable = (signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), { once: true }));
+
+  it('cancels its running job and leaves other projects\' jobs alone', async () => {
+    const runner = createProjectJobRunner({ label: 'test job' });
+    const doomed = runner.start('p', ({ signal }) => abortable(signal));
+    const other = runner.start('q', ({ signal }) => abortable(signal));
+    musicVideoEvents.emit('project-deleted', { projectId: 'p' });
+    await settled(runner, doomed.jobId);
+    expect(runner.jobs.get(doomed.jobId)).toMatchObject({ status: 'canceled', settled: true });
+    expect(runner.jobs.get(other.jobId)).toMatchObject({ status: 'running', settled: false });
+    expect(runner.activeJobId('p')).toBeNull();
+    expect(runner.cancel(other.jobId)).toBe(true);
+    await settled(runner, other.jobId);
+  });
+
+  it('leaves a job that is committing its result to settle', async () => {
+    const runner = createProjectJobRunner({ label: 'test job' });
+    const gate = deferred();
+    const { jobId } = runner.start('p', async ({ job }) => { job.committing = true; await gate.promise; });
+    musicVideoEvents.emit('project-deleted', { projectId: 'p' });
+    expect(runner.jobs.get(jobId).controller.signal.aborted).toBe(false);
+    gate.resolve();
+    await settled(runner, jobId);
+    expect(runner.jobs.get(jobId).status).toBe('complete');
+  });
+
+  it('stops a job through the module\'s own cancel when it supplies one', async () => {
+    const cancelJob = vi.fn((job) => { job.controller.abort(); return true; });
+    const runner = createProjectJobRunner({ label: 'test job', cancelJob });
+    const { jobId } = runner.start('p', ({ signal }) => abortable(signal));
+    musicVideoEvents.emit('project-deleted', { projectId: 'p' });
+    await settled(runner, jobId);
+    expect(cancelJob).toHaveBeenCalledExactlyOnceWith(runner.jobs.get(jobId));
   });
 });

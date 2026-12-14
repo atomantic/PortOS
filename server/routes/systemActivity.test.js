@@ -9,7 +9,7 @@ vi.mock('../services/imageTo3d/models.js', () => ({ listGeneratingModelSummaries
 vi.mock('../services/persistent/persistentMindSupervisor.js', () => ({ isPersistentMindTurnRunning: () => false }));
 vi.mock('../services/cos/cosRunnerClient.js', () => ({ getActiveAgentsFromRunner: async () => [] }));
 vi.mock('../services/ollamaManager.js', () => ({ getLoadedModels: deps.loaded, getLastLoadedModelsError: deps.loadedError }));
-vi.mock('../services/cos/cos.js', () => ({}));
+vi.mock('../services/cos/cosStatusRead.js', () => ({}));
 vi.mock('../services/cos/cosTaskStore.js', () => ({ getPendingTaskIds: async () => [] }));
 vi.mock('../services/cos/cosAgentLifecycle.js', () => ({ getAgents: async () => [] }));
 vi.mock('../services/cos/cosState.js', () => ({ readPersistentMindStateForSafetyCheck: async () => ({ trusted: true }) }));

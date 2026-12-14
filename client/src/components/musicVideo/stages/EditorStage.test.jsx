@@ -2,12 +2,15 @@
  * Music Video page suite for the Editor page: the shots on a timeline under the player, opening a shot in place.
  * Drives the real page through the shared scaffold in `test/musicVideoPageMocks.jsx`.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import { PROJECT_WITH_CLIP, PROJECT_ANALYZED, MV_ROUTES, LocationProbe, NavTo, installMusicVideoPageHooks } from '../../../test/musicVideoPageMocks.jsx';
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { listMusicVideoProjects, renderMusicVideoExcerpt } from '../../../services/apiMusicVideo.js';
+
+// The effects library's canvas thumbnails need a real 2D context.
+vi.mock('../../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({ createMusicVideoGlitchPainter: () => () => {} }));
 
 installMusicVideoPageHooks();
 
@@ -45,13 +48,55 @@ describe('MusicVideo editor page', () => {
     // The shot opens in the slide-in drawer over the editor; the timeline keeps the page.
     const shot = screen.getByRole('dialog', { name: 'Shot 2' });
     await waitFor(() => expect(within(shot).getByRole('button', { name: 'Close shot' })).toBeInTheDocument());
-    expect(within(screen.getByRole('region', { name: 'Timeline' })).getByRole('button', { name: /^Open Shot 2/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('heading', { level: 3, name: 'Editor' })).toBeInTheDocument();
+    expect(timeline.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    expect(clips[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Editor', { selector: 'h3' })).toBeInTheDocument();
 
     await act(async () => { fireEvent.click(within(shot).getByRole('button', { name: 'Close shot' })); });
     expect(screen.getByTestId('loc')).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Timeline' })).toBeInTheDocument();
+  });
+
+  it('reflows at the stage width and keeps the same preview mounted', async () => {
+    const observers = new Map();
+    vi.stubGlobal('ResizeObserver', vi.fn(function observer(callback) {
+      return {
+        observe: (element) => observers.set(element, callback),
+        disconnect: () => {
+          for (const [element, registered] of observers) {
+            if (registered === callback) observers.delete(element);
+          }
+        },
+      };
+    }));
+    try {
+      listMusicVideoProjects.mockResolvedValue([{
+        ...PROJECT, excerpts: [{ id: 'fixture', startSec: 2, endSec: 9, status: 'complete', filename: 'fixture.mp4' }],
+      }]);
+      renderAt('/music-video/mv-1/editor?play=excerpt:fixture');
+      const video = await screen.findByLabelText('Draft excerpt preview');
+      const preview = screen.getByRole('complementary', { name: 'Preview' });
+      const timeline = screen.getByRole('region', { name: 'Timeline' });
+      const stage = [...observers.keys()].find((element) => element.parentElement?.role === 'tabpanel' &&
+        element.contains(preview) && element.contains(timeline));
+      expect(stage).toBeDefined();
+      const resizeStage = (width) => act(() => observers.get(stage)([{ target: stage, contentRect: { width } }]));
+
+      resizeStage(899);
+      expect(screen.queryByRole('region', { name: 'Effects' })).not.toBeInTheDocument();
+      resizeStage(900);
+      const effects = screen.getByRole('region', { name: 'Effects' });
+      expect(effects).not.toHaveClass('w-[24rem]');
+      expect(preview.parentElement).not.toHaveClass('min-w-[20rem]');
+      expect(screen.getByLabelText('Draft excerpt preview')).toBe(video);
+
+      resizeStage(320);
+      expect(effects).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Draft excerpt preview')).toBe(video);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('seeks and loops a final on its encoded song clock after the cold open', async () => {

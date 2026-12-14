@@ -1,7 +1,6 @@
 import { emitToOperatorsOn, PEER_SOCKET_ROOM } from '../services/socketIo.js';
 import * as pm2Standardizer from '../services/pm2Standardizer.js';
 import * as appsService from '../services/apps.js';
-import { runAppUpdate } from '../services/appUpdateRunner.js';
 import { activeOperationsPayload, appOperationResource, claimAppOperation, claimRepoOperation, endAppOperation, endRepoOperation, recordOperationStep, runAppOperation } from '../services/appOperations.js';
 import { usesAppLifecycle } from '../services/appProcessTypes.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
@@ -98,6 +97,7 @@ export const registerAppHandlers = (socket, io) => {
       appId = data.appId;
 
       const session = eidoverseSessionFromHandshake(socket.handshake);
+      const { runAppUpdate } = await import('../services/appUpdateRunner.js');
       const outcome = await runAppUpdate({
         ...(session && { eidoverseSession: session }),
         io,

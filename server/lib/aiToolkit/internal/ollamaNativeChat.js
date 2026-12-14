@@ -1,3 +1,4 @@
+import { isPlainObject } from '../../objects.js';
 import { isOllamaBackedProvider, ollamaBaseFromProvider } from './ollamaBacked.js';
 
 /**
@@ -71,14 +72,19 @@ function toNativeMessage(messageContent) {
  * `generation` is the `apiGenerationOptions(provider)` result: sampling knobs
  * move under `options`, Ollama's own `think` flag stays top-level.
  *
- * @param {{ model: string, messageContent: string|Array<object>, provider: object, generation?: object, maxTokens?: number }} args
+ * @param {{ model: string, messageContent: string|Array<object>, provider: object, generation?: object, maxTokens?: number, responseFormat?: object }} args
  */
-export function buildOllamaNativeChatBody({ model, messageContent, provider, generation = {}, maxTokens }) {
+export function buildOllamaNativeChatBody({ model, messageContent, provider, generation = {}, maxTokens, responseFormat }) {
   const { think, temperature, top_p: topP } = generation;
+  const schema = responseFormat?.json_schema?.schema;
+  let format;
+  if (responseFormat?.type === 'json_object') format = 'json';
+  else if (responseFormat?.type === 'json_schema' && isPlainObject(schema)) format = schema;
   return {
     model,
     messages: [toNativeMessage(messageContent)],
     stream: true,
+    ...(format === undefined ? {} : { format }),
     ...(typeof think === 'boolean' || (typeof think === 'string' && think) ? { think } : {}),
     options: {
       num_ctx: requestedNumCtx(provider),

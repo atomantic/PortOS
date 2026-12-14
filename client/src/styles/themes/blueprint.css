@@ -1,0 +1,22 @@
+html[data-port-theme="blueprint-ops"] :is(h1, h2, h3) {
+  border-left: 3px solid rgb(var(--port-accent) / 0.72);
+  padding-left: 0.55rem;
+}
+
+html[data-port-theme="blueprint-ops"] aside :is(h1, h2, h3),
+html[data-port-theme="blueprint-ops"] header :is(h1, h2, h3) {
+  border-left: 0;
+  padding-left: 0;
+}
+
+/* === Drafting Paper (Blueprint Day) === */
+html[data-port-theme="blueprint-ops-day"] :is(h1, h2, h3) {
+  border-left: 3px solid rgb(var(--port-accent) / 0.72);
+  padding-left: 0.55rem;
+}
+
+html[data-port-theme="blueprint-ops-day"] aside :is(h1, h2, h3),
+html[data-port-theme="blueprint-ops-day"] header :is(h1, h2, h3) {
+  border-left: 0;
+  padding-left: 0;
+}

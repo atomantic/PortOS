@@ -1,6 +1,4 @@
-import { refreshFolderAccessHealth } from '../services/folderAccessHealth.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
-import { getSystemHealthSnapshot } from '../services/systemHealthSnapshot.js';
 import { Router } from '../lib/http/index.js';
 import os from 'os';
 
@@ -14,7 +12,6 @@ import { getSettingsWithStatus, updateSettingsWith } from '../services/settings.
 
 import { isAuthEnabled } from '../services/auth.js';
 import { getHttpsEnabledAtBoot } from '../lib/httpsState.js';
-import { getActiveProcessing } from '../services/activeProcessing.js';
 
 import { getBuildIdentity } from '../lib/buildIdentity.js';
 import {
@@ -41,6 +38,7 @@ const patchHealth = (current, patch) => ({ ...current, health: { ...(current.hea
 const router = Router();
 
 router.get('/processing', asyncHandler(async (req, res) => {
+  const { getActiveProcessing } = await import('../services/activeProcessing.js');
   res.json(await getActiveProcessing());
 }));
 
@@ -101,6 +99,7 @@ router.get('/health', asyncHandler(async (req, res) => {
  * Returns system metrics, app status, and CoS status for dashboard display
  */
 router.get('/health/details', asyncHandler(async (req, res) => {
+  const { getSystemHealthSnapshot } = await import('../services/systemHealthSnapshot.js');
   const snapshot = await getSystemHealthSnapshot();
   snapshot.peerAuth.accepted = req.portosAuthContext?.method === 'peer';
   res.json(snapshot);
@@ -109,6 +108,7 @@ router.get('/health/details', asyncHandler(async (req, res) => {
 // Recheck probes configured folders only. Keep paths and per-folder results local.
 router.post('/health/folder-access/recheck', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
+  const { refreshFolderAccessHealth } = await import('../services/folderAccessHealth.js');
   await refreshFolderAccessHealth();
   res.status(204).end();
 }));

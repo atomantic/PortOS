@@ -24,6 +24,7 @@ import { formatCount, middleTruncate } from '../lib/formatters';
 import MediaImage from '../components/MediaImage';
 import SyncBadge from '../components/sync/SyncBadge';
 import { useSyncIntegrity, syncBadgeStatus } from '../hooks/useSyncIntegrity';
+import { useSocketResource } from '../hooks/useSocketResource';
 import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
@@ -34,20 +35,41 @@ import { useConfirmDelete } from '../hooks/useConfirmDelete';
 // end-clip (`line-clamp`) always eats.
 const TITLE_MAX_CHARS = 34;
 
+const COLLECTION_EVENTS = [
+  'media:history:changed',
+  'media:collection-primary:changed',
+  'image-gen:completed',
+  'video-gen:completed',
+  'peerSync:asset-arrived',
+];
+
+async function readCollections({ signal }) {
+  // Wait for both legs even if one fails, so a queued refresh can't overlap
+  // the other request. Keep the previous snapshot on a partial failure.
+  const options = { signal, silent: true };
+  const [collections, summaries] = await Promise.allSettled([
+    listMediaCollectionSummaries({}, options),
+    listGalleryCollectionSummaries(options),
+  ]);
+  if (collections.status === 'rejected') throw collections.reason;
+  if (!Array.isArray(collections.value)) throw new Error('The collections list could not be loaded.');
+  if (summaries.status === 'rejected' || !Array.isArray(summaries.value)) {
+    throw new Error('Could not load collection covers and counts.');
+  }
+  return { collections: collections.value, summaries: summaries.value };
+}
+
 export default function MediaCollections() {
   // Focus target for the empty state's call to action — the create form sits
   // above the list, so the button has to point back up at it.
   const nameInputRef = useRef(null);
   const navigate = useNavigate();
   const [searchParams, updateParams] = useUrlParams();
-  // `null` = collections were never successfully fetched (initial state, or a
-  // first-load failure); `[]` = the server really has none. Collapsing the two
-  // is what let a failed fetch render the "No collections yet" onboarding copy
-  // and hand every image/video in the library to the synthetic "Unsorted"
-  // bucket, reading as "all my collections were deleted" (#6019).
-  const [collections, setCollections] = useState(null);
-  const [collectionsError, setCollectionsError] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { data, error, loading, refetch: refresh, updateData } = useSocketResource(readCollections, {
+    events: COLLECTION_EVENTS,
+  });
+  const { collections, summaries } = data ?? {};
+  const collectionsError = error && (error.message || 'The collections list could not be loaded.');
   const [creating, setCreating] = useState(false);
   const [organizing, setOrganizing] = useState(false);
   const [name, setName] = useState('');
@@ -58,7 +80,6 @@ export default function MediaCollections() {
   const [deletingId, setDeletingId] = useState(null);
   const [removedId, setRemovedId] = useState(null);
   const { isConfirming, requestDelete, cancelDelete } = useConfirmDelete();
-  const [summaries, setSummaries] = useState([]);
   // null is the ordinary browsing mode. Selection survives changes to the
   // search and sort, but only collections still present in the list can join.
   const selecting = selectedIds !== null;
@@ -68,35 +89,6 @@ export default function MediaCollections() {
   // Sync integrity — no peers prop (the page doesn't fetch peers itself),
   // so the hook fetches instances internally.
   const sync = useSyncIntegrity('mediaCollection');
-
-  const refresh = async () => {
-    setLoading(true);
-    // The collections leg resolves to an array on success and to an
-    // `{ error }` envelope on failure, so the failure survives `Promise.all`
-    // as data instead of being flattened into an indistinguishable `[]`.
-    // `silent: true` because this page owns the failure UI below — the shared
-    // `request()` toast would fade and leave the banner as the only signal.
-    const [cols, mediaSummaries] = await Promise.all([
-      listMediaCollectionSummaries({}, { silent: true }).then(
-        (list) => (Array.isArray(list) ? list : []),
-        (err) => ({ error: err?.message || 'The collections list could not be loaded.' }),
-      ),
-      listGalleryCollectionSummaries({ silent: true }).catch(() => null),
-    ]);
-    if (Array.isArray(cols)) {
-      setCollections(cols);
-      setCollectionsError(null);
-    } else {
-      // Deliberately leave `collections` alone: the sentinel on a first-load
-      // failure, or the last good list on a refresh failure. Either way the
-      // grid never claims the library is unfiled.
-      setCollectionsError(cols.error);
-    }
-    if (mediaSummaries) setSummaries(mediaSummaries);
-    else setCollectionsError('Could not load collection covers and counts.');
-    setLoading(false);
-  };
-  useEffect(() => { refresh(); }, []);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -112,7 +104,7 @@ export default function MediaCollections() {
       // Only extend a list we actually have — fabricating one from a single
       // record while the fetch is still failed would clear the sentinel and
       // resurrect the "everything is unsorted" lie.
-      setCollections((prev) => (prev ? [...prev, created] : prev));
+      updateData((prev) => prev && { ...prev, collections: [...prev.collections.filter(c => c.id !== created.id), created] });
       setName('');
       toast.success(`Created "${created.name}"`);
       // Open the new collection instead of dropping the user back on the grid.
@@ -164,17 +156,15 @@ export default function MediaCollections() {
     }
     setRemovedId(collection.id);
     cancelDelete();
-    // Removing the last membership makes its media Unsorted. Counts and covers
-    // are server-owned now, so update that projection after the delete commits.
-    const nextSummaries = await listGalleryCollectionSummaries().catch(() => null);
-    if (nextSummaries) setSummaries(nextSummaries);
     setDeletingId(null);
   };
 
   const finishDelete = useCallback((id) => {
-    setCollections((prev) => prev?.filter((c) => c.id !== id) ?? prev);
+    updateData((prev) => prev && { ...prev, collections: prev.collections.filter(c => c.id !== id) });
     setRemovedId(null);
-  }, []);
+    // The server projection moves media with no remaining membership to Unsorted.
+    refresh();
+  }, [refresh, updateData]);
 
   const toggleSelection = (id) => {
     setSelectedIds((prev) => {
@@ -196,9 +186,10 @@ export default function MediaCollections() {
         keepOriginals,
       }, { silent: true });
       const removed = new Set(removedCollectionIds);
-      setCollections((prev) => prev
-        ? [...prev.filter((c) => c.id !== joined.id && !removed.has(c.id)), joined]
-        : prev);
+      updateData((prev) => prev && {
+        ...prev,
+        collections: [...prev.collections.filter((c) => c.id !== joined.id && !removed.has(c.id)), joined],
+      });
       setSelectedIds(null);
       setJoinedName('');
       const retired = removed.size ? `; merged and removed ${formatCount(removed.size)} original${removed.size === 1 ? '' : 's'}` : '';
@@ -215,7 +206,7 @@ export default function MediaCollections() {
   };
 
   const unsorted = useMemo(() => ({ ...buildUnsortedCollection([], [], []),
-    ...(summaries.find(s => s.id === 'unsorted') || {}),
+    ...(summaries?.find(s => s.id === 'unsorted') || {}),
   }), [summaries]);
 
   const enriched = useMemo(() => {
@@ -443,7 +434,7 @@ export default function MediaCollections() {
           actions={(
             <button
               type="button"
-              onClick={refresh}
+              onClick={() => refresh()}
               disabled={loading || joining || deleting}
               className="px-2.5 py-1 bg-port-error/20 hover:bg-port-error/40 text-port-error rounded text-xs disabled:opacity-40"
             >

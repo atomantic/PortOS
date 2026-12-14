@@ -27,12 +27,13 @@ vi.mock('./privacyOptOut.js', () => ({ runOptOutPass: runOptOutPassMock }));
 vi.mock('../eventScheduler.js', async (importOriginal) => {
   const real = await importOriginal();
   scheduleMock.mockImplementation((config) => config.type === 'once' ? real.schedule(config) : undefined);
-  return { schedule: scheduleMock, cancel: vi.fn(real.cancel), parseCronToNextRun: vi.fn(), parseCronToPrevRun: prevRunMock };
+  return { ...real, schedule: scheduleMock, cancel: vi.fn(real.cancel), parseCronToPrevRun: prevRunMock };
 });
 const settingsEvents = new EventEmitter();
 const getSettingsWithStatus = vi.fn(async () => ({ corrupt: false, settings: await getSettingsMock() }));
 vi.mock('../settings.js', () => ({ getSettings: getSettingsMock, getSettingsWithStatus, settingsEvents, updateSettingsWith: updateSettingsWithMock }));
-vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
+const getUserTimezone = vi.fn(async () => 'UTC');
+vi.mock('../userTimezone.js', () => ({ getUserTimezone }));
 
 const { startPrivacyRecheckScheduler, getPrivacyRecheckStatus, stopPrivacyRecheckScheduler } = await import('./privacyRecheckScheduler.js');
 
@@ -159,6 +160,37 @@ describe('settings reconciliation', () => {
       stopPrivacyRecheckScheduler();
       vi.useRealTimers();
       log.mockRestore();
+    }
+  });
+
+  it('schedules and reports the cron in UTC when timezone reads fail', async () => {
+    getUserTimezone.mockRejectedValueOnce(new Error('timezone read failed'))
+      .mockRejectedValueOnce(new Error('timezone read failed'));
+
+    await startPrivacyRecheckScheduler();
+
+    expect(scheduleMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      id: 'privacy-recheck', type: 'cron', cron: '0 4 * * 0', timezone: 'UTC',
+    }));
+    expect((await getPrivacyRecheckStatus()).nextRun).toMatch(/T04:00:00\.000Z$/);
+  });
+
+  it.each(['invalid cron', '0 25 * * *'])('leaves malformed cron "%s" unscheduled', async (cronExpression) => {
+    const { schedule, getEvent } = await vi.importActual('../eventScheduler.js');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      scheduleMock.mockImplementationOnce(schedule);
+      await startPrivacyRecheckScheduler();
+      expect(getEvent('privacy-recheck')).not.toBeNull();
+
+      setRecheck({ enabled: true, cronExpression });
+      scheduleMock.mockImplementationOnce(schedule);
+      await expect(startPrivacyRecheckScheduler()).resolves.toBeUndefined();
+      expect(getEvent('privacy-recheck')).toBeNull();
+      expect(await getPrivacyRecheckStatus()).toMatchObject({ enabled: true, cronExpression, nextRun: null });
+    } finally {
+      stopPrivacyRecheckScheduler();
+      errorSpy.mockRestore();
     }
   });
 

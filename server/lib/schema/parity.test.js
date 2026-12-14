@@ -22,9 +22,24 @@ describe('Owned schema parity with Zod 4.6.7', () => {
   });
 });
 
-it('matches the published API, socket, Agent Context and CoS tool JSON Schema snapshot', async () => {
+it('matches the generated JSON Schemas in published API, socket, Agent Context and CoS tool contracts', async () => {
   expect(
     await publishedContracts(z),
     'For intentional contract changes, run node scripts/regen-published-contracts-snapshot.js and review the diff.',
   ).toStrictEqual(snapshot);
+});
+
+it('keeps generated socket schemas, including those in mixed contracts', async () => {
+  const { sockets } = await publishedContracts(z);
+
+  expect(sockets['app:deploy'].payloadSchema).toMatchObject({ type: 'object' });
+  expect(sockets['app:deploy:complete'].payloadSchema).toMatchObject({ type: 'object' });
+  expect(sockets['voice:realtime:interrupt']).toEqual({
+    'client-to-server': { payloadSchema: expect.objectContaining({ type: 'object' }) },
+  });
+  expect(sockets['voice:tool']).toEqual({
+    payloadSchema: { properties: { sourceCards: expect.objectContaining({ type: 'array' }) } },
+  });
+  expect(sockets).not.toHaveProperty('voice:realtime:audio');
+  expect(sockets).not.toHaveProperty('sync:progress');
 });

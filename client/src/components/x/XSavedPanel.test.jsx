@@ -50,6 +50,16 @@ describe('XSavedPanel', () => {
     expect(await screen.findByRole('link', { name: 'Open video downloads' })).toHaveAttribute('href', '/devtools/video-download');
   });
 
+  it('shows a screening hold without hiding the preview or manual review controls', async () => {
+    const post = { ...videoPost, signals: { ...videoPost.signals, screeningHold: { code: 'security-guard-low-confidence' } } };
+    api.getXSaved.mockResolvedValueOnce({ watch, posts: [post], signalsVersion });
+    renderPanel();
+    expect(await screen.findByText(/Automation held by Abuse Guard .*security-guard-low-confidence/)).toBeInTheDocument();
+    expect(screen.getByText(videoPost.body)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh preview' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Mark done' })).toBeEnabled();
+  });
+
   it('requests each tab once, appends older rows, and preserves account-wide badges', async () => {
     const user = userEvent.setup();
     const counts = { pending: 30, baseline: 250, done: 1, all: 281 };

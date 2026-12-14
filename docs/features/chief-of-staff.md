@@ -16,7 +16,7 @@ Generated improvement tasks run unattended unless one of these holds them, check
 2. **The held kinds** under Config → Approval gates. By default these are the kinds that act in public as the user: public posts, outbound messages from the user's account and public media publication. Federation and external pull requests can be added to the list and are off by default. Releases and deploys of the user's own software are not a held kind.
 3. **The confidence gate**, which is optional and off by default. When on, it holds a task type whose success rate is below the low threshold.
 
-A held task is released by approving it. Run Now on a task type is itself the click, so the task it queues is not held. Removing a kind from the list is the standing rule that stops holding it. See [ETHOS §4](../../ETHOS.md#4-unsupervised-operation-is-the-design-target-not-the-risk).
+A held task is released by approving it. **Run Now** bypasses the held-kinds and confidence gates. The task it queues is held only if **Require approval** is enabled for that task type. Removing a kind from the list is the standing rule that stops holding it. See [ETHOS §4](../../ETHOS.md#4-unsupervised-operation-is-the-design-target-not-the-risk).
 
 ## Execution and delivery outcomes
 
@@ -49,7 +49,7 @@ Claim selection checks current need, security-model compatibility, active owners
 
 `server/services/cos/` owns task evaluation, ownership, completion and persistence. `server/routes/cos.js` exposes the operator surface. Current operation and incident endpoints are searchable in the [API Explorer](../API.md) under `/api/cos`. See [autonomous job reliability](autonomous-job-reliability.md) for incident handling and [Quota Burn](../QUOTA-BURN.md) for quota-fed dispatch.
 
-The Persistent Mind is separately opt-in. Its decision journal stores typed, source-grounded decisions, commitments, questions, risks, goals and preferences. Superseding or resolving an entry keeps the historical record while excluding outdated statements from active context. Extraction shares the rollup's configured provider boundary and does not block the rollup on failure. History cleanup includes cited journal state. See [continuous play](persistent-mind-continuous-play.md).
+The Persistent Mind is separately opt-in. Its decision journal stores typed, source-grounded decisions, commitments, questions, risks, goals and preferences. Superseding or resolving an entry keeps the historical record while excluding outdated statements from active context. Extraction shares the rollup's configured provider boundary, answers in the closed operations schema, and does not block the rollup on failure; the journal keeps its own extraction watermark, so a failed range is retried on a later wake. On a bounded local window, extraction is chunked to fit the prompt budget and counts any event too large to fit instead of truncating it. History cleanup includes cited journal state. See [continuous play](persistent-mind-continuous-play.md).
 
 ## Hybrid memory search and local models
 

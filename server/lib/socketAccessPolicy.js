@@ -28,7 +28,7 @@ const optionalString = (value) => (typeof value === 'string' ? value : undefined
 // event except `close` (open launches a headless browser/ffmpeg; command can
 // record into the gallery). Command, log, process, codex-account,
 // voice-readiness, and fleet-host subscriptions stream host output or arm host
-// probes. `error:recover` queues a recovery agent that runs shell commands
+// probes, and the operator CoS subscription streams private activity. `error:recover` queues a recovery agent that runs shell commands
 // (#8716). Detection can bootstrap a PM2 daemon while inspecting an
 // app-specific home. Voice host slots, realtime calls, dictation, and proactive
 // output require operator authority.
@@ -44,6 +44,7 @@ export const HOST_CONTROL_SOCKET_EVENTS = new Set([
   'agent-processes:subscribe',
   'processes:subscribe',
   'command:subscribe',
+  'cos:subscribe',
   'codex-account:subscribe',
   'voice-readiness:subscribe',
   'fleet-host:subscribe',

@@ -116,17 +116,19 @@ export default function ImageGenBackendSections({ mediaTab, form, credentialRows
           PortOS can either talk to a remote AUTOMATIC1111 / Forge server or run image
           generation with local Python runtimes, including mflux and diffusers.
         </p>
-        <div className={`grid grid-cols-1 sm:grid-cols-2 ${tiles.length > 2 ? 'lg:grid-cols-3' : ''} gap-3`}>
+        <div role="group" aria-label="Default image backend" className={`grid grid-cols-1 sm:grid-cols-2 ${tiles.length > 2 ? 'lg:grid-cols-3' : ''} gap-3`}>
           {tiles.map(({ mode: tileMode, icon: Icon, label, blurb }) => (
             <button
               key={tileMode}
               type="button"
+              aria-pressed={mode === tileMode}
               onClick={() => set('mode', tileMode)}
               className={`text-left p-4 rounded-lg border transition-colors ${mode === tileMode ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-400 hover:bg-port-border/30 hover:text-white'}`}
             >
               <div className="flex items-center gap-2">
                 <Icon className="w-4 h-4" />
                 <span className="font-medium text-sm">{label}</span>
+                {mode === tileMode && <Check className="w-4 h-4 shrink-0" aria-hidden="true" />}
               </div>
               <p className="text-xs text-gray-500 mt-1">{blurb}</p>
             </button>

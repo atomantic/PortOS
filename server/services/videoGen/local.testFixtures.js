@@ -326,13 +326,17 @@ export const mediaModelsFactory = async () => {
 });
 };
 
-export const sseUtilsFactory = async () => ({
-  dispatchCanceledJob: (await vi.importActual('../../lib/sseUtils.js')).dispatchCanceledJob,
-  broadcastSse: vi.fn(),
-  attachSseClient: vi.fn(() => true),
-  closeJobAfterDelay: vi.fn(),
-  PYTHON_NOISE_RE: /^\s*$/,
-});
+export const sseUtilsFactory = async () => {
+  const { dispatchCanceledJob, dispatchTerminalEvent } = await vi.importActual('../../lib/sseUtils.js');
+  return {
+    dispatchCanceledJob,
+    dispatchTerminalEvent,
+    broadcastSse: vi.fn(),
+    attachSseClient: vi.fn(() => true),
+    closeJobAfterDelay: vi.fn(),
+    PYTHON_NOISE_RE: /^\s*$/,
+  };
+};
 
 export const ffmpegFactory = async () => ({
   FFMPEG_SCAN_TIMEOUT_MS: 15 * 60 * 1000,

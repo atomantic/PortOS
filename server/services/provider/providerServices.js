@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
+import { localEndpointPort } from '../../lib/localEndpoint.js';
+import { LOCAL_RUNTIMES } from '../../lib/localProviderRuntime.js';
+import { expandPageToken } from '../../lib/navManifest.js';
+import { isPortInUse } from '../../lib/platform.js';
 import { probeOpenAiModels, probeOpenAiModelsWithVersionFallback } from '../../lib/openAiModelsProbe.js';
 import { nextConnectionCatalog, sanitizeCatalogError } from '../../lib/provider/providerGraphRecords.js';
 import {
@@ -261,6 +265,48 @@ export async function updateService(ref, input) {
   return getService(ref);
 }
 
+// Keep the manager imports lazy so other service operations don't load the
+// process manager. Only explicit, operator-authorized refreshes opt in.
+async function wakeLocalDaemonForRefresh(connection, runtimeId) {
+  if (runtimeId !== 'mtplx' && runtimeId !== 'slotstream') return;
+  const port = localEndpointPort(connection.transports?.openai?.baseUrl);
+  if (!port) return;
+
+  const { getSavedLaunch, ensureRunning } = runtimeId === 'mtplx'
+    ? await import('../mtplxServerManager.js').then(({ getMtplxSavedLaunch, ensureMtplxRunning }) => ({
+      getSavedLaunch: getMtplxSavedLaunch, ensureRunning: ensureMtplxRunning,
+    }))
+    : await import('../slotstreamServerManager.js').then(({ getSlotstreamSavedLaunch, ensureSlotstreamRunning }) => ({
+      getSavedLaunch: getSlotstreamSavedLaunch, ensureRunning: ensureSlotstreamRunning,
+    }));
+
+  const runtime = LOCAL_RUNTIMES[runtimeId];
+  const codePrefix = runtimeId.toUpperCase();
+  const saved = await getSavedLaunch();
+  if (Object.keys(saved?.raw ?? {}).length === 0) {
+    // An external daemon needs no launch config. The catalog probe validates
+    // the actual endpoint after this listener check.
+    if (await isPortInUse(Number(port))) return;
+    console.log(`⏭️ ${runtime.label} catalog refresh refused — the server is stopped and has no saved launch line`);
+    throw new ServerError(
+      expandPageToken(`${runtime.label} is stopped and has no saved launch line — open the ${runtime.label} card in {page} to start it and save its launch line, then refresh again.`, runtime),
+      {
+        status: 409,
+        code: `${codePrefix}_STOPPED`,
+        context: { refreshNotice: { runtime: runtimeId, manageUrl: runtime.manageUrl } },
+      },
+    );
+  }
+
+  const { ready, reason } = await ensureRunning();
+  if (!ready) {
+    throw new ServerError(
+      `${runtime.label} is stopped and PortOS could not start it: ${reason || 'unknown error'}`,
+      { status: 502, code: `${codePrefix}_START_FAILED` },
+    );
+  }
+}
+
 /**
  * Refresh one instance's catalog through its DEFINITION's listing strategy —
  * the whole point of the instance owning its catalog: it no longer needs an
@@ -275,7 +321,7 @@ export async function updateService(ref, input) {
  * an explicit preset refresh (`resetPresetId`) clears that preset's narrowing.
  */
 export async function refreshServiceCatalog(ref, deps = {}) {
-  const { env, probe, harnessModels, routeModels, now, resetPresetId = null } = { ...defaultDeps(), ...deps };
+  const { env, probe, harnessModels, routeModels, now, resetPresetId = null, wakeLocalDaemon = false } = { ...defaultDeps(), ...deps };
   requireProviderGraph();
   const [snapshot, envFile] = await Promise.all([readGraph(), loadInstallEnvFile()]);
   const source = requireService(snapshot, ref);
@@ -284,6 +330,7 @@ export async function refreshServiceCatalog(ref, deps = {}) {
     throw new ServerError('This service has no definition to list models through; use the connection refresh',
       { status: 409, code: 'SERVICE_DEFINITION_UNKNOWN' });
   }
+  if (wakeLocalDaemon) await wakeLocalDaemonForRefresh(source, definition.localRuntime);
   const outcome = await listByStrategy(source, definition, snapshot, { env, probe, harnessModels, routeModels })
     .catch((err) => ({ refreshed: false, error: err }));
 

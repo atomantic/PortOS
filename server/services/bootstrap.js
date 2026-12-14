@@ -22,7 +22,6 @@ import { backfillOriginInstanceId } from './brain/brainStorage.js';
 import { initMediaJobQueue, resumeMediaJobCompletions } from './mediaJobQueue/index.js';
 import { createMediaJobHookLoader } from './mediaJobQueue/hookRegistry.js';
 import { logFailureWithStack as logBootstrapFailure } from '../lib/failureLogging.js';
-import { runDatabaseBootPhase } from './bootstrap/storagePhase.js';
 
 export { bootstrapServices } from './bootstrap/servicesPhase.js';
 export { registerShutdownHandlers } from './bootstrap/shutdown.js';
@@ -168,6 +167,7 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
       }),
 
     runDatabasePhase: async () => {
+      const { runDatabaseBootPhase } = await import('./bootstrap/storagePhase.js');
       await runDatabaseBootPhase();
       // Legacy incidents need CoS task history and the migrated provider settings.
       if (!isSmokeBoot()) {

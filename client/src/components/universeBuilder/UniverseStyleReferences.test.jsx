@@ -9,11 +9,17 @@ vi.mock('../../services/apiUniverseBuilder.js', () => ({
   ...apiMocks,
   WORLD_STYLE_REFERENCES_MAX: 20,
 }));
-vi.mock('../imageGen/GalleryImagePicker', () => ({
-  default: ({ open, onSelect }) => open
-    ? <button onClick={() => onSelect({ filename: 'reference.png', previewUrl: 'data:image/png;base64,x' })}>Select gallery image</button>
-    : null,
-}));
+vi.mock('../imageGen/GalleryImagePicker', async () => {
+  const { default: Modal } = await import('../ui/Modal.jsx');
+  return { default: ({ open, onClose, onSelect }) => (
+    <Modal open={open} onClose={onClose} ariaLabel="Gallery image picker">
+      <button onClick={() => {
+        onSelect({ filename: 'reference.png', previewUrl: 'data:image/png;base64,x' });
+        onClose();
+      }}>Select gallery image</button>
+    </Modal>
+  ) };
+});
 vi.mock('../universe/VisionProviderPicker', () => ({
   default: ({ onChange }) => (
     <button onClick={() => onChange({ providerId: 'ollama', model: 'qwen-vl' })}>Select vision model</button>

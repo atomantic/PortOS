@@ -69,7 +69,7 @@ vi.mock('../../services/apiProviders', () => ({
   stopFleetLlmHost: vi.fn().mockResolvedValue({ success: true, containerStopped: true }),
 }));
 vi.mock('../../services/socket', () => ({
-  default: { on: vi.fn(), off: vi.fn() },
+  default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
 vi.mock('../ui/Toast');
 
@@ -77,6 +77,7 @@ import {
   deleteLocalLlmModel,
   getLocalLlmStatus,
   getLocalLlmCatalog,
+  migrateLocalLlmBackend,
   getManagedInklingRuntimeStatus,
   saveSplashContextWindow,
   saveSplashModel,
@@ -117,7 +118,7 @@ const renderRuntimes = async (runtimeId = 'llama') => {
       <Routes><Route path="/models/llms-runtimes/:runtimeId?" element={<RoutedRuntimes />} /></Routes>
     </MemoryRouter>,
   );
-  await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'llm-runtimes-panel'));
+  await screen.findByRole('region', { name: 'Runtimes' });
   await waitFor(() => expect(screen.getByTitle(/PortOS routes local-LLM runs here by default/)).toBeInTheDocument());
   // The MTPLX checkpoint panel only mounts once the MTPLX status resolves, and
   // it then fetches its default listing — two chained awaits, so flush twice so
@@ -166,20 +167,44 @@ beforeEach(() => {
 });
 
 describe('LocalLlmRuntimesView information architecture', () => {
-  // The panel used to borrow `tab-runtimes` from the LLMs pill bar. Once
+  // The region used to borrow `tab-runtimes` from the LLMs pill bar. Once
   // Runtimes became a section tab (#7414) that id stopped being rendered at all
   // — `RouteTabsHeader` passes no `controlsIdPrefix` — so the labelledby
   // pointed at nothing and screen readers announced an unnamed region. Assert
   // the id RESOLVES rather than that it equals a literal: a dangling reference
   // is exactly the failure a string comparison cannot see.
-  it('names its own tab panel with a heading that exists', async () => {
+  it('names the route content as a region', async () => {
     await renderRuntimes();
 
-    const panel = screen.getByRole('tabpanel');
-    const label = document.getElementById(panel.getAttribute('aria-labelledby'));
+    const region = screen.getByRole('region', { name: 'Runtimes' });
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+    const label = document.getElementById(region.getAttribute('aria-labelledby'));
     expect(label).not.toBeNull();
     expect(label.tagName).toBe('H2');
     expect(label).toHaveTextContent('Runtimes');
+  });
+
+  it('focuses the import choices and returns focus to the opener on Escape', async () => {
+    getLocalLlmStatus.mockResolvedValue({
+      backend: 'ollama',
+      ollama: { installed: true, available: true, modelCount: 1, models: [] },
+      lmstudio: { installed: true, available: true, modelCount: 1, models: [] },
+    });
+    await renderRuntimes('ollama');
+
+    const opener = screen.getByRole('button', { name: 'Import from LM Studio' });
+    fireEvent.click(opener);
+    const row = screen.getByRole('group', { name: /Bring LM Studio's models onto Ollama/ });
+    expect(row).toHaveFocus();
+    expect(row).toHaveAccessibleDescription(/Link shares each GGUF on disk/);
+    expect(within(row).getByRole('button', { name: 'Link (share disk)' })).toBeEnabled();
+    const copy = within(row).getByRole('button', { name: 'Copy (independent)' });
+    copy.focus();
+    fireEvent.keyDown(copy, { key: 'Escape' });
+
+    expect(row).not.toBeInTheDocument();
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(migrateLocalLlmBackend).not.toHaveBeenCalled();
   });
 
   it('shows runtime controls without loading the model catalog', async () => {
@@ -322,7 +347,7 @@ describe('runtime selection workflow', () => {
     expect(within(detail).getByText(/Running without vision\. Stop Splash, choose Prepare, then Start again to enable image analysis\./)).toBeVisible();
   });
 
-  it.each([['splash', 'Splash'], ['mkserve', 'mkserve']])('installs, updates and controls %s from the Runtimes page', async (id, label) => {
+  it.each([['splash', 'Splash'], ['mkserve', 'mkserve'], ['omlx', 'oMLX']])('installs, updates and controls %s from the Runtimes page', async (id, label) => {
     const missing = { supported: true, state: 'missing', installed: false };
     let runtimeStatus = missing;
     getManagedInklingRuntimeStatus.mockImplementation(async () => runtimeStatus);
@@ -368,6 +393,17 @@ describe('runtime selection workflow', () => {
     fireEvent.click(detail.getByRole('button', { name: 'Stop' }));
     expect(await detail.findByText('Stopping')).toBeVisible();
     expect(controlManagedInklingRuntime).toHaveBeenLastCalledWith(id, 'stop');
+
+    await complete({ ...updated, canUninstall: true });
+    fireEvent.click(detail.getByRole('button', { name: 'Uninstall' }));
+    const uninstall = screen.getByRole('dialog', { name: `Uninstall ${label}` });
+    expect(within(uninstall).getByText(/kept for reinstall/)).toBeVisible();
+    expect(controlManagedInklingRuntime).toHaveBeenLastCalledWith(id, 'stop');
+    fireEvent.click(within(uninstall).getByRole('button', { name: 'Uninstall' }));
+    expect(await detail.findByText('Uninstalling')).toBeVisible();
+    expect(controlManagedInklingRuntime).toHaveBeenLastCalledWith(id, 'uninstall');
+    await complete(missing);
+    expect(detail.getByRole('button', { name: 'Install' })).toBeEnabled();
     expect(switchLocalLlmBackend).not.toHaveBeenCalled();
   });
 
@@ -490,7 +526,10 @@ describe('runtime selection workflow', () => {
     fireEvent.change(field, { target: { value: 'models/example-draft.gguf' } });
     // Return to the preset so its in-flight weight is available to cancel.
     fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), { target: { value: 'qwen3.8-27b-dspark' } });
-    fireEvent.click(screen.getByRole('button', { name: /Advanced options/ }));
+    const advanced = screen.getByRole('button', { name: /Advanced options/ });
+    expect(advanced).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(advanced);
+    expect(advanced).toHaveAttribute('aria-expanded', 'true');
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Context Size' }), { target: { value: '16384' } });
     const handler = socket.on.mock.calls.find(([event]) => event === 'llamaServer:download')?.[1];
     expect(handler).toBeTypeOf('function');
@@ -1549,6 +1588,28 @@ describe('LocalLlmRuntimesView llama-server management', () => {
   // an operator who came here to stop a local model server found every one they
   // were NOT running and no sign of the one they were.
   describe('dedicated Qwen host row', () => {
+    it('refreshes only the dedicated host row when fleet-host:changed arrives', async () => {
+      getFleetLlmHost.mockResolvedValue({ enabled: false, listening: false, stoppable: false, recommendation: { supported: true } });
+      await renderRuntimes();
+      const row = within(screen.getByText('Dedicated Qwen host').closest('div').parentElement);
+      expect(row.getByRole('link', { name: 'Set up host' })).toBeVisible();
+      expect(socket.emit).toHaveBeenCalledWith('fleet-host:subscribe');
+      const backendReads = getLocalLlmStatus.mock.calls.length;
+      const runtimeReads = getManagedInklingRuntimeStatus.mock.calls.length;
+
+      getFleetLlmHost.mockResolvedValue({
+        enabled: true, listening: true, serving: true, runtimeReachable: true, stoppable: true,
+        recommendation: { supported: true },
+      });
+      const listener = socket.on.mock.calls.findLast(([event]) => event === 'fleet-host:changed')[1];
+      await act(async () => { listener({}); });
+
+      expect(row.getByText('Running')).toBeVisible();
+      expect(row.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      expect(getLocalLlmStatus).toHaveBeenCalledTimes(backendReads);
+      expect(getManagedInklingRuntimeStatus).toHaveBeenCalledTimes(runtimeReads);
+    });
+
     it.each([undefined, 'The container could not be stopped'])('reports the stop result (error: %s)', async (error) => {
       const toast = (await import('../ui/Toast')).default;
       stopFleetLlmHost.mockResolvedValueOnce({ success: true, containerStopped: !error, error });

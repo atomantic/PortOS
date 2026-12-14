@@ -50,7 +50,9 @@ describe('SpritePreview', () => {
 
     // aria-label carries the record-relative path; both images point at it.
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-label', 'Preview reference/walk-south-v1.png');
-    const srcs = screen.getAllByRole('img').map((img) => img.getAttribute('src'));
+    const visible = screen.getByRole('img');
+    expect(screen.getByRole('dialog')).toContainElement(visible);
+    const srcs = screen.getAllByRole('img', { hidden: true }).map((img) => img.getAttribute('src'));
     expect(srcs).toEqual([expectedSrc, expectedSrc]);
   });
 });

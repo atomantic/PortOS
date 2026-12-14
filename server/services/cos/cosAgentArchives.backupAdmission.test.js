@@ -32,12 +32,19 @@ vi.mock('./cosState.js', () => ({
   AGENTS_DIR: fixture.root,
   loadState: async () => structuredClone(fixture.state),
   saveState: async state => { fixture.state = structuredClone(state); await writeFile(join(fixture.root, 'state.json'), JSON.stringify(state)); },
-  withStateLock: fn => fixture.withStateLock(fn),
+  withStateLock: fn => fixture.withStateLock(async () => {
+    fixture.locked = true;
+    try { return await fn(); } finally { fixture.locked = false; }
+  }),
   readAgentsStateForSafetyCheck: async () => ({ trusted: true, agents: fixture.state.agents }),
 }));
 vi.mock('../../lib/fileUtils.js', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, PATHS: { ...actual.PATHS, cos: fixture.base }, atomicWrite: async (path, data) => {
+  return { ...actual, tryReadFile: async (path, ...args) => {
+    const content = await actual.tryReadFile(path, ...args);
+    if (path.endsWith('metadata.json')) await fixture.afterMetadataRead?.(fixture.locked);
+    return content;
+  }, PATHS: { ...actual.PATHS, cos: fixture.base }, atomicWrite: async (path, data) => {
     if (path === join(fixture.root, 'index.json')) await fixture.beforeIndex?.();
     return actual.atomicWrite(path, data);
   } };
@@ -86,7 +93,7 @@ async function seed({ completed = false, indexed = false } = {}) {
   await seedAgent(id, { completed, indexed });
 }
 beforeEach(joinTestWork(async () => {
-  vi.resetModules(); fixture.beforeIndex = null; fixture.beforeRemove = null; fixture.bypass = false;
+  vi.resetModules(); fixture.afterMetadataRead = null; fixture.beforeIndex = null; fixture.beforeRemove = null; fixture.bypass = false;
   fixture.state = { agents: {}, config: { completedAgentRetentionMs: 1 }, stats: { tasksCompleted: 0, errors: 0 } };
   await rm(fixture.root, { recursive: true, force: true }); await mkdir(fixture.root);
   await writeFile(join(fixture.root, 'index.json'), '{}');
@@ -124,6 +131,23 @@ it('archives a completion in the same date bucket while the detached tree is bei
   expect(archived.completedAt.slice(0, 10)).toBe(today);
   await assertIndexedTrees();
   expect(await readdir(join(fixture.root, today))).toEqual([nextId]);
+}));
+
+it('defers new archives and same-bucket verification changes during the unlocked scan', joinTestWork(async () => {
+  await seedAgent(id, { completed: true, indexed: true, resident: false });
+  const nextId = 'agent-new-archive';
+  fixture.afterMetadataRead = async locked => {
+    fixture.afterMetadataRead = null;
+    expect(locked).toBeFalsy();
+    await seedAgent(nextId, { completed: true, indexed: true, resident: false });
+    await index.writeArchivedAgentMetadata(join(fixture.root, date, id), {
+      id, status: 'completed', metadata: { repoStateVerification: { status: 'pending' } },
+    });
+  };
+  expect(await api.clearCompletedAgents()).toEqual({ cleared: 0, retained: 2 });
+  await assertIndexedTrees();
+  expect(await api.clearCompletedAgents()).toEqual({ cleared: 1, retained: 1 });
+  expect(await readIndex()).toEqual({ [id]: date });
 }));
 
 it('preserves pending verification before the task hold is written and after archival', joinTestWork(async () => {
@@ -481,7 +505,10 @@ describe('active cleanup and retry owner preservation (#13430)', () => {
     const clearedReservation = maintenance.admit('agent', reservedClearedId);
     const runningReservation = maintenance.admit('agent', runningId);
     try {
+      const reads = [];
+      fixture.afterMetadataRead = locked => reads.push(Boolean(locked));
       const result = await api.clearCompletedAgents();
+      expect(reads).toEqual(Array(total).fill(false));
       expect(result).toEqual({ cleared: total - 1, retained: 1 });
       expect(await readIndex()).toEqual({ [protectedId]: '2001-01-01' });
       await assertIndexedTrees();

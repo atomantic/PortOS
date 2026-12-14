@@ -335,6 +335,7 @@ describe('generateVideo — Gemma prompt-encode watchdog relaunch', () => {
       },
       stderr: { on: vi.fn((event, fn) => { onData[`stderr:${event}`] = fn; }) },
       on(event, fn) { listeners[event] = fn; return proc; },
+      once(event, fn) { return proc.on(event, (...args) => { delete listeners[event]; fn(...args); }); },
       off(event, fn) { if (listeners[event] === fn) delete listeners[event]; return proc; },
       kill: vi.fn(),
     };
@@ -591,6 +592,7 @@ describe('generateVideo — Gemma prompt-encode watchdog relaunch', () => {
     const spawnMock = vi.mocked(spawnDetached);
     const first = makeDrivenProc(109);
     const second = makeDrivenProc(110);
+    second.proc.kill.mockImplementation(() => { void second.close(null, 'SIGTERM'); });
     spawnMock.mockClear();
     spawnMock.mockResolvedValueOnce(first.proc);
     // Cancel from INSIDE the spawn await — the exact window activeProcess is null.
@@ -655,6 +657,7 @@ describe('generateVideo — Gemma prompt-encode watchdog relaunch', () => {
     const spawnMock = vi.mocked(spawnDetached);
     const first = makeDrivenProc(111);
     const second = makeDrivenProc(112, { failWiring: true });
+    second.proc.kill.mockImplementation(() => { void second.close(null, 'SIGTERM'); });
     spawnMock.mockClear();
     spawnMock.mockResolvedValueOnce(first.proc).mockResolvedValueOnce(second.proc);
     await generateVideo({
@@ -728,6 +731,7 @@ describe('generateVideo — Gemma prompt-encode watchdog relaunch', () => {
     const spawnMock = vi.mocked(spawnDetached);
     const first = makeDrivenProc(115);
     const second = makeDrivenProc(116);
+    second.proc.kill.mockImplementation(() => { void second.close(null, 'SIGTERM'); });
     spawnMock.mockClear();
     spawnMock.mockResolvedValueOnce(first.proc).mockResolvedValueOnce(second.proc);
     await generateVideo({
@@ -821,6 +825,7 @@ describe('generateVideo — first render child dies during the accelerator hando
       stdout: { on: vi.fn(() => { if (failWiring) throw new Error('stdout stream vanished'); }) },
       stderr: { on: vi.fn() },
       on(event, fn) { listeners[event] = fn; return proc; },
+      once(event, fn) { return proc.on(event, (...args) => { delete listeners[event]; fn(...args); }); },
       off(event, fn) { if (listeners[event] === fn) delete listeners[event]; return proc; },
       kill: vi.fn(),
     };
@@ -895,37 +900,37 @@ describe('generateVideo — first render child dies during the accelerator hando
     expect(heavyClaimRelease).toHaveBeenCalled();
   });
 
-  it('stops the child and releases the claim when the handoff itself throws', async () => {
+  it.each(['SIGTERM', 'SIGKILL'])('holds the accelerator claim until an abandoned child closes after %s', async (signal) => {
     const child = makeSilentProc(203);
-    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
-    vi.mocked(spawnDetached).mockClear();
-    vi.mocked(spawnDetached).mockResolvedValueOnce(child.proc);
-    heavyClaimHandoff.mockImplementationOnce(async () => { throw new Error('claim file vanished'); });
-
-    await expect(generateVideo({
-      jobId: 'first-child-handoff-throws',
-      pythonPath: '/usr/bin/python3',
-      modelId: 'ltx2_unified',
-      prompt: 'a lighthouse in fog',
-      width: 512,
-      height: 512,
-      numFrames: 25,
-      fps: 24,
-      seed: 987654,
+    const termSent = Promise.withResolvers();
+    child.proc.kill.mockImplementation(termSent.resolve);
+    const rejected = expect(render('first-child-handoff-throws', child, () => {
+      vi.useFakeTimers();
+      throw new Error('claim file vanished');
     })).rejects.toThrow('claim file vanished');
 
-    // Never wired, so it could never report anything — it must not be left
-    // running, and the claim it may already have been handed has to come back.
-    expect(child.proc.kill).toHaveBeenCalledWith('SIGTERM');
-    expect(heavyClaimRelease).toHaveBeenCalled();
-    // …and the job converges instead of sitting `running` in the jobs map with
-    // its staged temp files, which is the same stranding #4617 is about.
-    expect(failures).toHaveLength(1);
-    expect(failures[0].error).toMatch(/claim file vanished/);
+    try {
+      expect(await termSent.promise).toBe('SIGTERM');
+      expect(heavyClaimRelease).not.toHaveBeenCalled();
+      if (signal === 'SIGKILL') {
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(child.proc.kill).toHaveBeenLastCalledWith('SIGKILL');
+        expect(heavyClaimRelease).not.toHaveBeenCalled();
+      }
+      await child.close(null, signal);
+      await rejected;
+      expect(heavyClaimRelease).toHaveBeenCalledTimes(1);
+      expect(failures).toHaveLength(1);
+      expect(failures[0].error).toMatch(/claim file vanished/);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops the child and fails the job when the wiring itself throws', async () => {
     const child = makeSilentProc(204, { failWiring: true });
+    child.proc.kill.mockImplementation(() => child.close(null, 'SIGTERM'));
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');
     vi.mocked(spawnDetached).mockClear();
     vi.mocked(spawnDetached).mockResolvedValueOnce(child.proc);
@@ -1156,5 +1161,53 @@ describe('generateVideo — post-completion native teardown abort', () => {
     await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
     expect(completed).not.toHaveBeenCalled();
     expect(failed.mock.calls[0][0].results).toHaveLength(1);
+  });
+
+  it.each(['SIGTERM', 'SIGKILL'])('stops an invalid batch with %s and clears its escalation on close', async (signal) => {
+    const proc = await startRender({ jobId: 'invalid-batch', batchSize: 2 });
+    // A signal request sets killed, while the exit status stays pending.
+    proc.kill.mockImplementation(() => { proc.killed = true; });
+    vi.useFakeTimers();
+    try {
+      emitResult(proc, { video_path: '/unexpected.mp4', batch_index: 0, seed: 0 });
+      emitResult(proc, { video_path: '/unexpected.mp4', batch_index: 0, seed: 1 });
+      expect(proc.kill.mock.calls).toEqual([['SIGTERM']]);
+      if (signal === 'SIGKILL') {
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(proc.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+      }
+      await closeChild(proc, null, signal);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledWith(expect.objectContaining({
+      error: 'Video batch returned an unexpected output or seed.',
+    })));
+    expect(completed).not.toHaveBeenCalled();
+  });
+
+  it.each(['stdout', 'stderr', 'close flush'])('contains a synchronous output handler throw on %s', async (source) => {
+    const proc = await startRender({ jobId: 'output-handler-throw' });
+    const error = new Error('output observer failed');
+    if (source === 'stdout') {
+      const log = vi.spyOn(console, 'log').mockImplementationOnce(() => { throw error; });
+      try {
+        expect(() => proc.stdout.emit('data', Buffer.from('render log\n'))).not.toThrow();
+      } finally {
+        log.mockRestore();
+      }
+    } else {
+      const { broadcastSse } = await import('../../lib/sseUtils.js');
+      vi.mocked(broadcastSse)
+        .mockImplementationOnce(() => { throw error; })
+        .mockImplementationOnce(() => { throw new Error('terminal broadcast failed'); });
+      const line = source === 'stderr' ? 'STATUS:rendering\n' : 'STATUS:rendering';
+      expect(() => proc.stderr.emit('data', Buffer.from(line))).not.toThrow();
+    }
+    expect(proc.kill.mock.calls).toEqual(source === 'close flush' ? [] : [['SIGTERM']]);
+    await closeChild(proc, 0, null);
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledWith(expect.objectContaining({ error: error.message })));
+    expect(completed).not.toHaveBeenCalled();
   });
 });

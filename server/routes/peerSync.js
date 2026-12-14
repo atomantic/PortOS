@@ -65,6 +65,7 @@ import {
 } from '../services/sharing/peerSync.js';
 import { buildLocalManifest, getPeerIntegrity, isLegacyManifestKind, PEER_MANIFEST_VERSION } from '../services/sharing/integrity.js';
 import { authorizePeerPull, resolveCallerInstanceId } from '../services/sharing/peerPullAuthorization.js';
+import { requestHasHostControl } from '../services/authGate.js';
 
 import { backfillMissingSidecars } from '../services/sharing/sidecarSync.js';
 const router = Router();
@@ -124,6 +125,8 @@ router.get('/subscriptions', asyncHandler(async (req, res) => {
     const callerId = await resolveCallerInstanceId(req);
     if (!callerId) return res.json({ subscriptions: [] });
     filter.peerId = callerId;
+  } else if (!requestHasHostControl(req)) {
+    throw new ServerError('Host control required', { status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
   }
   if (query.recordKind !== undefined) filter.recordKind = query.recordKind;
   if (query.recordId !== undefined) filter.recordId = query.recordId;

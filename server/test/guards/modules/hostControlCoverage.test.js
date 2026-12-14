@@ -105,6 +105,17 @@ describe('HOST_CONTROL_GET_ROUTES', () => {
     ].filter(([method, path]) => !isHostControlRoute(method, path))).toEqual([]);
   });
 
+  it('gates mounted personal-data reads (#23134)', () => {
+    const personalData = /^\/api\/(?:messages|imessage|signal|calendar|contacts|tribe|search)(?:\/|$)/;
+    const ungated = catalog()
+      .filter(({ method, path }) => method === 'GET' && personalData.test(path))
+      // The OAuth redirect completes an operator-initiated flow using one-time state.
+      .filter(({ path }) => path !== '/api/calendar/google/oauth/callback')
+      .filter(({ method, path }) => !isHostControlRoute(method, path))
+      .map(({ path }) => path);
+    expect(ungated).toEqual([]);
+  });
+
   it('lists each gated read once', () => {
     expect(HOST_CONTROL_GET_ROUTES.filter((route, index) => HOST_CONTROL_GET_ROUTES.indexOf(route) !== index)).toEqual([]);
   });

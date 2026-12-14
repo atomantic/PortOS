@@ -62,7 +62,7 @@ describe('Drawer', () => {
     it('closes on backdrop click and Esc by default', () => {
       const onClose = vi.fn();
       render(<Drawer open onClose={onClose} title="X">b</Drawer>);
-      fireEvent.click(document.querySelector('[aria-hidden="true"]'));
+      fireEvent.click(screen.getByRole('dialog').previousElementSibling);
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(onClose).toHaveBeenCalledTimes(2);
     });
@@ -70,7 +70,7 @@ describe('Drawer', () => {
     it('opts out of Esc and backdrop dismissal for long-lived forms', () => {
       const onClose = vi.fn();
       render(<Drawer open onClose={onClose} title="X" closeOnEsc={false} closeOnBackdrop={false}>b</Drawer>);
-      fireEvent.click(document.querySelector('[aria-hidden="true"]'));
+      fireEvent.click(screen.getByRole('dialog').previousElementSibling);
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(onClose).not.toHaveBeenCalled();
     });
@@ -251,7 +251,7 @@ describe('Drawer', () => {
 
       const glassCard = screen.getByTestId('glass-card');
       const dialog = screen.getByRole('dialog');
-      const backdrop = document.querySelector('[aria-hidden="true"]');
+      const backdrop = screen.getByRole('dialog').previousElementSibling;
 
       expect(glassCard.contains(dialog)).toBe(false);
       // The backdrop is the trapped element the bug is named for — it must
@@ -274,7 +274,7 @@ describe('Drawer', () => {
           <Drawer open onClose={onClose} title="X">b</Drawer>
         </div>
       );
-      fireEvent.click(document.querySelector('[aria-hidden="true"]'));
+      fireEvent.click(screen.getByRole('dialog').previousElementSibling);
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(onClose).toHaveBeenCalledTimes(2);
     });
@@ -284,7 +284,10 @@ describe('Drawer', () => {
       // Backdrop and panel are direct children of <body> — matching the shared
       // Modal's portal shape.
       expect(screen.getByRole('dialog').parentElement).toBe(document.body);
-      expect(document.querySelector('[aria-hidden="true"]').parentElement).toBe(document.body);
+      const backdrop = screen.getByRole('dialog').previousElementSibling;
+      expect(backdrop.parentElement).toBe(document.body);
+      expect(backdrop).toHaveAttribute('aria-hidden', 'true');
+      expect(backdrop).not.toHaveAttribute('inert');
     });
   });
 });

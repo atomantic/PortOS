@@ -11,6 +11,7 @@ import PipelineStageConfig from './PipelineStageConfig';
 import GlobalConfigControls from './GlobalConfigControls';
 import PerAppOverrideList from './PerAppOverrideList';
 import MusicVideoAutopilotSettings from './MusicVideoAutopilotSettings';
+import { BookOpen, Film, GitBranch, Globe, Layers } from '../../../icons';
 
 // Slide-over panel holding the full configuration for a single task.
 // Receives the live config object so it re-renders against the freshest
@@ -59,11 +60,11 @@ export default function TaskConfigDrawer({
   // install with no active apps hides Per-app options — never an empty tab.
   const hasVideoSettings = taskType === 'music-video-autopilot';
   const tabs = [
-    { id: 'guide', label: 'Setup guide' },
-    hasVideoSettings && { id: 'video', label: 'Video settings' },
-    hasStages && { id: 'stages', label: 'Stage config', count: stages.length },
-    { id: 'global', label: 'Global defaults' },
-    hasOverrides && { id: 'overrides', label: 'Per-app options', count: activeApps.length },
+    { id: 'guide', label: 'Setup guide', icon: BookOpen },
+    hasVideoSettings && { id: 'video', label: 'Video settings', icon: Film },
+    hasStages && { id: 'stages', label: 'Stage config', count: stages.length, icon: GitBranch },
+    { id: 'global', label: 'Global defaults', icon: Globe },
+    hasOverrides && { id: 'overrides', label: 'Per-app options', count: activeApps.length, icon: Layers },
   ].filter(Boolean);
   const tabIds = tabs.map(t => t.id);
   const defaultTab = 'guide';

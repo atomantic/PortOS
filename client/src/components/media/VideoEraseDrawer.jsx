@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_ERASE_METHOD } from '../../../../server/lib/videoGenRequestFields.js';
 import { formatUsd } from '../../lib/formatters';
+import { Link } from '../../lib/router/index.js';
 import { eraseVideo, getVideoErasePlan } from '../../services/apiImageVideo';
 import { Loader2 } from '../icons';
 import Drawer from '../Drawer';
@@ -91,7 +92,8 @@ export default function VideoEraseDrawer({
     const maskDataUrl = hasMask ? painterRef.current?.exportMaskDataUrl() : null;
     const submittedKeypoints = method === 'fal-bria' && !maskDataUrl ? keypoints : [];
     setSubmitting(true);
-    toast.loading(`Queueing ${method === 'fal-bria' ? 'Bria Video Eraser' : 'VOID Video Inpainting'}…`);
+    const toastId = toast.loading(`Queueing ${method === 'fal-bria' ? 'Bria Video Eraser' : 'VOID Video Inpainting'}…`);
+    let failed = false;
     const result = await eraseVideo(itemId, {
       method,
       prompt: prompt.trim() || undefined,
@@ -110,14 +112,17 @@ export default function VideoEraseDrawer({
       } : {}),
       silent: true,
     }).catch((err) => {
-      toast.error(err?.message || 'Could not queue video erase');
+      failed = true;
+      toast.error(err?.message || 'Could not queue video erase', { id: toastId });
       return null;
     });
     setSubmitting(false);
     if (result?.job) {
       onQueued?.(result.job);
-      toast.success('Erase job queued — watch progress in the queue');
+      toast.success('Erase job queued — watch progress in the queue', { id: toastId });
       onClose();
+    } else if (!failed) {
+      toast.dismiss(toastId);
     }
   }, [
     itemId, submitting, blocked, hasTarget, hasMask, method, keypoints, prompt, maskPrompt,
@@ -328,9 +333,9 @@ export default function VideoEraseDrawer({
                 <p role="alert" className="text-port-warning pt-1">
                   {plan.blocker.message}{' '}
                   {plan.blocker.code === 'FAL_NOT_CONFIGURED' && (
-                    <a href="/settings/credentials" className="underline text-port-accent">
+                    <Link to="/settings/credentials" className="underline text-port-accent">
                       Open Settings → Credentials
-                    </a>
+                    </Link>
                   )}
                 </p>
               )}

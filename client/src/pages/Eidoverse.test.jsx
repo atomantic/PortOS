@@ -472,7 +472,7 @@ describe('Eidoverse hosted page', () => {
         name: 'Example Solo Visitor' },
     })));
     expect(await screen.findByLabelText('My Eidoverse name')).toHaveValue('Example Solo Visitor');
-    expect(screen.getByRole('heading', { name: 'Eidoverse · world only' })).toBeInTheDocument();
+    expect(screen.getByText('Eidoverse · world only', { selector: 'h1' })).toBeInTheDocument();
   });
 
   it('keeps a successful local save visible when projection fails', async () => {
@@ -871,6 +871,7 @@ describe('Eidoverse hosted page', () => {
     renderPage();
     await screen.findByTitle('Eidoverse Worlds');
     await waitFor(() => expect(projectEidoverseWorld).toHaveBeenCalledOnce());
+    const refreshWorld = screen.getByRole('button', { name: 'Refresh world' });
     await user.click(screen.getByRole('button', { name: 'World controls' }));
     await user.click(screen.getByRole('tab', { name: 'Appearance & Assets' }));
 
@@ -880,7 +881,7 @@ describe('Eidoverse hosted page', () => {
     const appearanceRefresh = screen.getByRole('button', { name: 'Refresh asset matches' });
     expect(appearanceRefresh).toBeDisabled();
     expect(screen.getByText('Save changes before refreshing asset matches.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh world' })).toBeDisabled();
+    expect(refreshWorld).toBeDisabled();
 
     await user.click(screen.getByRole('tab', { name: 'Updates & Advanced' }));
     const apply = screen.getByRole('button', { name: 'Apply world update' });
@@ -898,7 +899,7 @@ describe('Eidoverse hosted page', () => {
     await waitFor(() => expect(projectEidoverseWorld).toHaveBeenCalledTimes(2));
     await awaitEnabled(apply);
     expect(refresh).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Refresh world' })).toBeEnabled();
+    expect(refreshWorld).toBeEnabled();
   });
 
   it('does not coerce temporarily cleared appearance numbers to invalid zeroes', async () => {

@@ -12,6 +12,7 @@ import {
 describe('socketAccessPolicy', () => {
   describe('isHostControlSocketEvent', () => {
     it('classifies exact host-control events including fleet-host:subscribe', () => {
+      expect(isHostControlSocketEvent('cos:subscribe')).toBe(true);
       expect(HOST_CONTROL_SOCKET_EVENTS.has('fleet-host:subscribe')).toBe(true);
       for (const event of HOST_CONTROL_SOCKET_EVENTS) {
         expect(isHostControlSocketEvent(event)).toBe(true);
@@ -28,7 +29,7 @@ describe('socketAccessPolicy', () => {
     });
 
     it('returns false for open events and non-string values', () => {
-      expect(isHostControlSocketEvent('cos:subscribe')).toBe(false);
+      expect(isHostControlSocketEvent('cos:unsubscribe')).toBe(false);
       expect(isHostControlSocketEvent('fleet-host:unsubscribe')).toBe(false);
       expect(isHostControlSocketEvent(null)).toBe(false);
       expect(isHostControlSocketEvent(undefined)).toBe(false);
