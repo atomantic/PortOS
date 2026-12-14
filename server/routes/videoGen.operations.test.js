@@ -17,7 +17,9 @@ import { invalidateSetupCheck } from '../services/imageGen/setup.js';
 import * as videoGenService from '../services/videoGen/local.js';
 import * as mediaRemoteDelete from '../services/mediaRemoteDelete.js';
 import * as upscaleJobService from '../services/videoGen/upscaleJob.js';
-import { enqueueTopazUpscale } from '../services/videoGen/topazJob.js';
+import { assertNoPendingTopaz, enqueueTopazUpscale, reconcileTopazStatus, recoverTopazResult } from '../services/videoGen/topazJob.js';
+import { quoteTopaz } from '../services/videoGen/topazQuote.js';
+import { ServerError } from '../lib/errorHandler.js';
 import * as realesrganJobService from '../services/videoGen/realesrganUpscaleJob.js';
 import * as realesrganRuntimeService from '../services/videoGen/realesrganRuntime.js';
 import * as stitchJobService from '../services/videoGen/stitchJob.js';
@@ -36,7 +38,15 @@ vi.mock('../lib/hfCache.js', async original => {
 
 vi.mock('../services/videoGen/topazJob.js', async original => ({
   ...await original(),
+  assertNoPendingTopaz: vi.fn(),
   enqueueTopazUpscale: vi.fn(),
+  reconcileTopazStatus: vi.fn(),
+  recoverTopazResult: vi.fn(),
+}));
+
+vi.mock('../services/videoGen/topazQuote.js', async original => ({
+  ...await original(),
+  quoteTopaz: vi.fn(),
 }));
 
 describe('videoGen routes', () => {
@@ -1405,6 +1415,110 @@ describe('videoGen routes', () => {
       const r = await request(app).post(`/api/video-gen/upscale/${validHistoryId}`).send({ method: 'ltx' });
       expect(r.status).toBe(501);
       expect(r.body.error).toMatch(/ltx25/);
+    });
+  });
+
+  describe('Topaz upscale lifecycle', () => {
+    const historyId = '11111111-1111-4111-8111-111111111111';
+    const jobId = '22222222-2222-4222-8222-222222222222';
+    const requestId = '33333333-3333-4333-8333-333333333333';
+    const quotePath = `/api/video-gen/upscale/${historyId}/topaz/quote`;
+    const jobsPath = '/api/video-gen/upscale/topaz/jobs';
+
+    it.each([
+      ['explicit model', { model: 'starlight' }, 'starlight'],
+      ['default model', {}, 'proteus'],
+    ])('returns a quote for the %s', async (_label, body, model) => {
+      const quote = { model, credits: 12, token: requestId };
+      quoteTopaz.mockResolvedValueOnce(quote);
+
+      const response = await request(app).post(quotePath).send(body);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ ok: true, quote });
+      expect(assertNoPendingTopaz).toHaveBeenCalledWith(historyId);
+      expect(quoteTopaz).toHaveBeenCalledWith(historyId, model);
+    });
+
+    it.each([
+      ['history ID', '/api/video-gen/upscale/invalid/topaz/quote', {}],
+      ['model', quotePath, { model: 'unknown' }],
+    ])('rejects an invalid quote %s before calling services', async (_label, path, body) => {
+      const response = await request(app).post(path).send(body);
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+      expect(assertNoPendingTopaz).not.toHaveBeenCalled();
+      expect(quoteTopaz).not.toHaveBeenCalled();
+    });
+
+    it('refuses a quote while the source has a pending Topaz request', async () => {
+      const error = new ServerError('A Topaz request for this video is still running.', { status: 409, code: 'TOPAZ_PENDING' });
+      assertNoPendingTopaz.mockImplementationOnce(() => { throw error; });
+
+      const response = await request(app).post(quotePath).send({});
+
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ code: 'TOPAZ_PENDING', error: error.message });
+      expect(assertNoPendingTopaz).toHaveBeenCalledWith(historyId);
+      expect(quoteTopaz).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['get', 'status'],
+      ['post', 'cancel'],
+      ['post', 'recover'],
+    ])('rejects an invalid job ID on %s /%s before calling services', async (method, action) => {
+      const response = await request(app)[method](`${jobsPath}/invalid/${action}`);
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+      expect(reconcileTopazStatus).not.toHaveBeenCalled();
+      expect(recoverTopazResult).not.toHaveBeenCalled();
+    });
+
+    it('returns the provider status without requesting remote cancellation', async () => {
+      const status = { requestId, status: 'processing', progress: 42 };
+      reconcileTopazStatus.mockResolvedValueOnce(status);
+
+      const response = await request(app).get(`${jobsPath}/${jobId}/status`);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ ok: true, ...status });
+      expect(reconcileTopazStatus).toHaveBeenCalledExactlyOnceWith(jobId);
+    });
+
+    it('requests remote cancellation and returns the provider status', async () => {
+      const status = { requestId, status: 'canceled', progress: null };
+      reconcileTopazStatus.mockResolvedValueOnce(status);
+
+      const response = await request(app).post(`${jobsPath}/${jobId}/cancel`);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ ok: true, ...status });
+      expect(reconcileTopazStatus).toHaveBeenCalledExactlyOnceWith(jobId, { cancelRemote: true });
+    });
+
+    it('returns the queued recovery job', async () => {
+      const job = { jobId: '44444444-4444-4444-8444-444444444444', status: 'queued', position: 1 };
+      recoverTopazResult.mockResolvedValueOnce(job);
+
+      const response = await request(app).post(`${jobsPath}/${jobId}/recover`);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ ok: true, job });
+      expect(recoverTopazResult).toHaveBeenCalledExactlyOnceWith(jobId);
+    });
+
+    it('propagates the recovery service error to the HTTP response', async () => {
+      const error = new ServerError('No Topaz result is available for recovery.', { status: 409, code: 'TOPAZ_RECOVERY_UNAVAILABLE' });
+      recoverTopazResult.mockRejectedValueOnce(error);
+
+      const response = await request(app).post(`${jobsPath}/${jobId}/recover`);
+
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ code: 'TOPAZ_RECOVERY_UNAVAILABLE', error: error.message });
+      expect(recoverTopazResult).toHaveBeenCalledExactlyOnceWith(jobId);
     });
   });
 
