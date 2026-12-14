@@ -72,6 +72,63 @@ describe('ProviderComposePopover', () => {
     expect(onCompose).toHaveBeenCalledWith('codex.cli@chatgpt', expect.objectContaining({ executionOptions: { serviceTier: 'fast' } }));
   });
 
+  it('clears execution options whenever the selection context changes', async () => {
+    mocked.useProviderCatalog.mockReturnValue({ ...CATALOG,
+      harnesses: [
+        { id: 'codex', label: 'Codex', enabled: true, detected: true, modes: ['cli'], executionOptionKeys: ['serviceTier'] },
+        { id: 'claude', label: 'Claude Code', enabled: true, detected: true, modes: ['cli', 'tui'] },
+      ],
+      methodsFor: (id) => (id === 'codex' ? ['cli'] : ['cli', 'tui']),
+      compatiblePairs: (id) => (id === 'codex'
+        ? [{ slug: 'chatgpt', label: 'ChatGPT', enabled: true, readiness: 'ready' }, { slug: 'other', label: 'Other', enabled: true, readiness: 'ready' }]
+        : [{ slug: 'anthropic', label: 'Anthropic', enabled: true, readiness: 'ready' }]),
+      modelsFor: (slug) => slug === 'chatgpt' ? ['alpha', 'beta'] : ['claude-sonnet'],
+      effortLevelsFor: () => [],
+    });
+    request.mockResolvedValue({ options: [{ key: 'serviceTier', label: 'Speed', values: ['standard', 'fast'] }] });
+    const { rerender } = render(<ProviderComposePopover open onClose={vi.fn()} onCompose={vi.fn()} />);
+    const selectFast = async () => {
+      fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'codex' } });
+      fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'cli' } });
+      fireEvent.change(screen.getByLabelText('Service'), { target: { value: 'chatgpt' } });
+      fireEvent.change(await screen.findByLabelText('Speed'), { target: { value: 'fast' } });
+    };
+    await selectFast();
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'claude' } });
+    expect(screen.queryByLabelText('Speed')).toBeNull();
+    await selectFast();
+    fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'tui' } });
+    expect(screen.queryByLabelText('Speed')).toBeNull();
+    await selectFast();
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'claude' } });
+    expect(screen.queryByLabelText('Speed')).toBeNull();
+    await selectFast();
+    fireEvent.change(screen.getByLabelText('Service'), { target: { value: 'other' } });
+    expect(screen.getByLabelText('Speed')).toHaveValue('');
+    await selectFast();
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'alpha' } });
+    expect(screen.getByLabelText('Speed')).toHaveValue('');
+    rerender(<ProviderComposePopover open={false} onClose={vi.fn()} onCompose={vi.fn()} />);
+  });
+
+  it('explains when a required bootstrap is unavailable or cannot be used', async () => {
+    mocked.useProviderCatalog.mockReturnValue({ ...CATALOG, bootstraps: [] });
+    render(<ProviderComposePopover open onClose={vi.fn()} onCompose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'claude' } });
+    fireEvent.change(await screen.findByLabelText('Method'), { target: { value: 'cli' } });
+    fireEvent.change(await screen.findByLabelText('Service'), { target: { value: 'anthropic' } });
+    expect(screen.getByRole('status').textContent).toMatch(/No credential bootstrap app is configured/);
+    expect(screen.getByRole('button', { name: 'Use once' })).toBeDisabled();
+
+    cleanup();
+    mocked.useProviderCatalog.mockReturnValue({ ...CATALOG, methodsFor: () => ['api'] });
+    render(<ProviderComposePopover open onClose={vi.fn()} onCompose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'claude' } });
+    fireEvent.change(await screen.findByLabelText('Method'), { target: { value: 'api' } });
+    fireEvent.change(await screen.findByLabelText('Service'), { target: { value: 'anthropic' } });
+    expect(screen.getByRole('status').textContent).toMatch(/only available with CLI or TUI/);
+  });
+
   it('alphabetizes custom-combination model options by displayed name', async () => {
     const models = Object.freeze(['Zulu', { id: 'z-id', name: 'alpha' }, 'Beta']);
     mocked.useProviderCatalog.mockReturnValue({ ...CATALOG, modelsFor: () => models });

@@ -139,6 +139,7 @@ export default function ProviderComposePopover({
     setServiceSlug('');
     setModel('');
     setEffort('');
+    setExecutionOptions(undefined);
     setBootstrapSlug('');
   };
   // Clearing the method hides the Service select (gated on harness + method).
@@ -151,6 +152,7 @@ export default function ProviderComposePopover({
     setMethod(value);
     setModel('');
     setEffort('');
+    setExecutionOptions(undefined);
     setBootstrapSlug('');
     if (!value) {
       setServiceSlug('');
@@ -165,6 +167,7 @@ export default function ProviderComposePopover({
     setServiceSlug(value);
     setModel('');
     setEffort('');
+    setExecutionOptions(undefined);
     setBootstrapSlug('');
   };
   // A model's effort ladder narrows (or disappears) per model — clear a stale
@@ -173,6 +176,7 @@ export default function ProviderComposePopover({
   // savePreset.
   const handleModelChange = (value) => {
     setModel(value);
+    setExecutionOptions(undefined);
     const nextLevels = catalog.effortLevelsFor(harnessId, value || null);
     if (effort && !nextLevels.includes(effort)) setEffort('');
   };
@@ -294,6 +298,14 @@ export default function ProviderComposePopover({
               </p>
             )}
           </FormField>
+        )}
+
+        {bootstrapRequired && !bootstrapEligible && (
+          <p role="status" className="text-xs text-gray-500">
+            {bootstraps.length === 0
+              ? 'No credential bootstrap app is configured. Configure one before using this service.'
+              : 'Credential bootstrap is only available with CLI or TUI methods. Choose one to use this service.'}
+          </p>
         )}
 
         {showPresetField && (
