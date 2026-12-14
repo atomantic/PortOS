@@ -119,10 +119,10 @@ the PortOS process can find the same executable on its PATH.
 ### API Key Errors
 
 Confirm the run selected the intended provider under **Models → Providers**.
-Check its saved credentials under **Settings → Credentials**, and verify that
-the key is active and that the account can make requests. Claude Code CLI can
-use its own authenticated session. Configure `ANTHROPIC_API_KEY` only if you
-intend metered API-key billing.
+Check the provider's API key or credential pool under **Models → AI Services**
+(`/ai/services`). Verify that the key is active and the account can make
+requests. Claude Code CLI can use its own authenticated session. Configure
+`ANTHROPIC_API_KEY` only if you intend metered API-key billing.
 
 ### Model Not Found
 

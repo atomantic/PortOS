@@ -66,6 +66,11 @@ const renderTab = async ({ openExclusions = true, openSnapshots = true, initialH
 };
 
 describe('BackupTab', () => {
+  it('shows midnight as the default even when the saved schedule runs at a different time', async () => {
+    await renderTab({ openExclusions: false, openSnapshots: false });
+    expect(screen.getByText('Default schedule at 00:00. Times use the configured timezone.')).toBeVisible();
+  });
+
   it('replays a backup:changed that arrived during a visible snapshot load', async () => {
     getBackupSnapshots.mockResolvedValue([{ id: 'snap-old', selectionKey: 'local/snap-old' }]);
     await renderTab();

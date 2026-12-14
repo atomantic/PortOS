@@ -1,4 +1,4 @@
-import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT } from '../../../../server/lib/backupConfig.js';
+import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT, DEFAULT_BACKUP_CRON } from '../../../../server/lib/backupConfig.js';
 import { useState, useEffect, useId, useRef } from 'react';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
@@ -598,7 +598,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
             <div className="space-y-1">
               <span className="block text-sm text-gray-400">Schedule</span>
               <CronSchedulePicker value={cronExpression} onChange={(value) => set('cronExpression', value)} cronAriaLabel="Schedule (cron)" />
-              <p className="text-xs text-gray-500">Default: 2:00 AM daily. Times use the configured timezone.</p>
+              <p className="text-xs text-gray-500">Default schedule {describeCron(DEFAULT_BACKUP_CRON)}. Times use the configured timezone.</p>
             </div>
             <div className="space-y-1">
               <label htmlFor={retentionId} className="block text-sm text-gray-400">Retention (snapshots kept on this machine)</label>
