@@ -252,12 +252,12 @@ describe('JobCard on-demand cadence', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
 
     const select = screen.getByLabelText('Interval');
-    expect(screen.getByLabelText('Run at a specific time (leave empty for any time)')).toBeTruthy();
+    expect(screen.getByLabelText('Scheduled time')).toBeTruthy();
 
     fireEvent.change(select, { target: { value: 'on-demand' } });
 
     expect(select.value).toBe('on-demand');
-    expect(screen.queryByLabelText('Run at a specific time (leave empty for any time)')).toBeNull();
+    expect(screen.queryByLabelText('Scheduled time')).toBeNull();
     expect(screen.getByText('Runs only when you press Run now.')).toBeTruthy();
   });
 });
