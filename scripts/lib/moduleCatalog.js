@@ -56,6 +56,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/schemaVersions',
   'server/lib/sharing',
   'server/lib/skills',
+  'server/lib/socketContracts',
   'server/lib/songSynth',
   'server/lib/tabletop',
   'server/lib/threejs',
