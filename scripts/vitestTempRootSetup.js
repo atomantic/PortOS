@@ -5,14 +5,15 @@
  */
 import { closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { HELD_ENV, acquireLocalTestSlot } from './lib/localTestAdmission.js';
+import { FILE_SELECTION_ENV, HELD_ENV, acquireLocalTestSlot } from './lib/localTestAdmission.js';
 import { OWNER_FILE, killTestProcessesUnder, waitForVitestWatchdog } from './lib/vitestStaleRunRoots.js';
 
 /**
- * Whether a run is narrowed to part of the suite and so skips the admission queue. Focused: explicit file filters, `related`,
- * `--changed`, a test-name pattern, a project selection, or a config shape we cannot read. Not focused: a full or sharded run.
+ * Focused runs skip admission. A launcher file selection is explicit because
+ * Vitest's CLI filters are empty when the workspace config applies the list.
  */
-export function isFocusedRun(config) {
+export function isFocusedRun(config, env = process.env) {
+  if (env[FILE_SELECTION_ENV] === '1') return true;
   if (!config || !Array.isArray(config._cliFilters)) return true;
   const nonEmpty = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value));
   return config._cliFilters.length > 0 || nonEmpty(config.related) || nonEmpty(config.changed)
@@ -20,10 +21,13 @@ export function isFocusedRun(config) {
 }
 
 export async function setup({ vitest }) {
+  const filtered = isFocusedRun(vitest.config);
+  // The launcher signal belongs to this run. Descendants use HELD_ENV.
+  delete process.env[FILE_SELECTION_ENV];
   // Queue behind other worktrees' full runs before any worker starts; focused runs stay immediate.
   const admission = await acquireLocalTestSlot({
     name: `${basename(vitest.config?.root ?? process.cwd())} tests`,
-    filtered: isFocusedRun(vitest.config),
+    filtered,
     watch: Boolean(vitest.config?.watch),
   });
   // Every local run marks its descendants nested, slot or not: a nested fixture Vitest must never queue behind other worktrees

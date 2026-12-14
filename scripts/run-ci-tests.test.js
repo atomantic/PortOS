@@ -39,6 +39,7 @@ import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 import { getAlwaysRunTests } from './lib/ciPlanRules.js';
 import { REPORTING_NPM, installFakeNpm } from './lib/fakeNpmFixture.js';
+import { FILE_SELECTION_ENV } from './lib/localTestAdmission.js';
 import { mergeTestMemoDirs } from './merge-test-memo.js';
 
 // Synthetic crash/retry cases must not print a fabricated crash as a real
@@ -86,10 +87,16 @@ describe('shouldPublishTestMemo', () => {
   });
 });
 
-it('hands Vitest the selection as a file, sliced by the runner for the matrix shard, never as --shard', () => {
+it('hands Vitest the selection file and skips admission only for unsharded file runs', () => {
   const fixture = mkdtempSync(join(tmpdir(), 'portos-related-shard-'));
   try {
-    installFakeNpm(fixture, REPORTING_NPM);
+    installFakeNpm(fixture, `
+      const setup = import(${JSON.stringify(new URL('./vitestTempRootSetup.js', import.meta.url).href)});
+      setup.then(({ isFocusedRun }) => {
+        console.log(JSON.stringify({ focused: isFocusedRun({ _cliFilters: [] }) }));
+        if (process.env.PORTOS_CI_TEST_SELECTION) { ${REPORTING_NPM} }
+      });
+    `);
     // The planner fans both scoped modes out (ci-test-plan.js fansOut), so
     // each must hand Vitest its slice rather than run the whole selection twice.
     // Related mode reaches this same handoff after planTestMemo widens the
@@ -97,28 +104,37 @@ it('hands Vitest the selection as a file, sliced by the runner for the matrix sh
     // parity with `vitest related` on the fixture graph below, without walking
     // this whole repository's import graph here.
     const files = ['server/lib/example.test.js', 'scripts/example.test.js'];
-    for (const [mode, shard, sources, expected] of [
-      ['files', '', [], ['lib/example.test.js', '../scripts/example.test.js']],
+    for (const [mode, shard, expected, focused] of [
+      ['files', '', ['lib/example.test.js', '../scripts/example.test.js'], true],
       // Two explicit files split three ways: shard 2 of 3 gets exactly one of them.
-      ['files', '2/3', [], [vitestShardSlice(files, { repoRoot: join(import.meta.dirname, '..'), scope: 'server', index: 2, count: 3 })].flat().map((rel) => toWorkspacePath('server', rel))],
+      ['files', '2/3', vitestShardSlice(files, { repoRoot: join(import.meta.dirname, '..'), scope: 'server', index: 2, count: 3 }).map((rel) => toWorkspacePath('server', rel)), false],
+      ['full', '', null, false],
     ]) {
       const result = spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
         encoding: 'utf8', timeout: 120000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
           CI_TEST_MODE: mode, CI_SHARD: shard, PORTOS_TEST_MEMO: 'off',
-          CI_TEST_SOURCES: JSON.stringify(sources),
+          [FILE_SELECTION_ENV]: focused ? '' : '1', PORTOS_CI_TEST_SELECTION: '',
+          CI_TEST_SOURCES: '[]',
           CI_TEST_FILES: JSON.stringify(files),
           GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
       expect(result.error).toBeUndefined();
       expect(result.status, result.stderr).toBe(0);
-      const { args, selection } = JSON.parse(result.stdout.split('\n').find(line => line.startsWith('{"args"')));
+      const lines = result.stdout.split('\n');
+      expect(lines).toContain(JSON.stringify({ focused }));
+      const selectionLine = lines.find(line => line.startsWith('{"args"'));
+      if (expected === null) {
+        expect(selectionLine).toBeUndefined();
+        continue;
+      }
+      const { args, selection } = JSON.parse(selectionLine);
       expect(args.slice(0, 5), mode).toEqual(['run', 'test:ci', '--prefix', 'server', '--']);
       expect(args.some(arg => arg.startsWith('--shard')), mode).toBe(false);
       expect(args, mode).not.toContain('--experimental.recordDependencies');
       expect(selection.exclude, mode).toEqual([]);
       expect(selection.include, `${mode} ${shard}`).toEqual(expect.arrayContaining(expected));
-      if (mode === 'files') expect(selection.include, shard).toHaveLength(expected.length);
+      expect(selection.include, shard).toHaveLength(expected.length);
     }
   } finally {
     rmSync(fixture, { recursive: true, force: true });

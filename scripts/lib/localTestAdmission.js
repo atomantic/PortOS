@@ -17,6 +17,7 @@ const RETRY_MS = 1000;
 export const DEFAULT_WAIT_LIMIT_MS = 45 * 60 * 1000;
 /** Set in a holder's environment so a nested test run it spawns does not queue behind its own slot. */
 export const HELD_ENV = 'PORTOS_TEST_SLOT_HELD';
+export const FILE_SELECTION_ENV = 'PORTOS_TEST_ADMISSION_FILE_SELECTION';
 
 export function admissionSlotCount(cpus = availableParallelism()) {
   return Math.max(1, Math.floor(cpus / 4));

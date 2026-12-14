@@ -22,6 +22,7 @@ import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetG
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { isClientBrowserSuite } from './lib/importReach.js';
 import { browserProfileArgs, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js';
+import { FILE_SELECTION_ENV } from './lib/localTestAdmission.js';
 
 export { runNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
@@ -358,6 +359,7 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
 }
 
 async function main() {
+  delete process.env[FILE_SELECTION_ENV];
   const input = parseLauncherInput(process.argv.slice(2), process.env);
   const { scope, workspace, script, mode, repoFiles, checkCtc, checkRemaining, beforeAudioSetup,
     preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, emptySelectionMessage } = input;
@@ -415,6 +417,8 @@ async function main() {
   }
   if (shouldWarmTestChrome({ scope, run: plan.run })) warmTestChrome();
   const passes = buildExecutionPasses(plan.run, label, enforceGuardBudget);
+  // Full runs and shards can also materialize include lists for Vitest.
+  if (mode === 'files' && !shard) process.env[FILE_SELECTION_ENV] = '1';
   const execution = await executeTestPasses(passes, input, {
     recordDependencies: Boolean(memoDir) && !readOnlyMemo,
     caseFilter,
