@@ -42,9 +42,9 @@ const sampleStatus = {
     contextTarget: 1_000_000,
     contextLabel: '1M context',
     runtime: { kind: 'splash', label: 'Splash', defaultEndpoint: 'http://127.0.0.1:8001/v1' },
-    model: { id: 'inkling-2-mini', label: 'Inkling 2 Mini' },
+    model: { id: 'inkling-2-mini', label: 'Inkling 2 Mini', servedId: 'inkling2-mini' },
   },
-  runtime: { kind: 'splash', running: false },
+  runtime: { kind: 'splash', running: false, setup: { action: 'install-start' } },
   configured: { isConfigured: false },
 };
 
@@ -120,12 +120,19 @@ describe('providers recommended-local routes', () => {
     expect(res.text).toContain('"type":"log","message":"Installing Splash…"');
     expect(res.text).toContain('"type":"complete","message":"Splash is running."');
     expect(serviceMocks.resetProviderReadinessCache).toHaveBeenCalled();
+    expect(serviceMocks.runLocalRuntimeSetup).toHaveBeenCalledWith('splash', expect.objectContaining({
+      action: 'install-start', expectedSplashModel: 'inkling2-mini',
+    }));
 
     // Preserves an explicit user-configured Splash context window instead of overwriting it.
     serviceMocks.saveSplashContextWindow.mockClear();
     serviceMocks.readSettingsStrict.mockResolvedValueOnce({ settings: { localLlm: { splash: { contextWindow: 262144 } } }, corrupt: false });
-    await request(buildApp())
+    serviceMocks.getRecommendedLocalSetupStatus.mockResolvedValueOnce({
+      ...sampleStatus, runtime: { ...sampleStatus.runtime, setup: { action: 'start' } },
+    });
+    const start = await request(buildApp())
       .post('/api/providers/recommended-local/setup-runtime?runtime=splash&action=start');
+    expect(start.text).toContain('"type":"complete"');
     expect(serviceMocks.saveSplashContextWindow).not.toHaveBeenCalled();
 
     const mismatch = await request(buildApp())
@@ -135,6 +142,18 @@ describe('providers recommended-local routes', () => {
     const badAction = await request(buildApp())
       .post('/api/providers/recommended-local/setup-runtime?runtime=splash&action=rm-rf');
     expect(badAction.status).toBe(400);
+  });
+
+  it.each(['install-start', 'start'])('rejects stale Splash %s before running setup', async action => {
+    const blockedReason = 'Select Inkling 2 Mini on the Splash card in Runtimes.';
+    serviceMocks.getRecommendedLocalSetupStatus.mockResolvedValueOnce({
+      ...sampleStatus, runtime: { ...sampleStatus.runtime, setup: { action: null, blockedReason } },
+    });
+    const res = await request(buildApp()).post(`/api/providers/recommended-local/setup-runtime?runtime=splash&action=${action}`);
+    expect(res.status).toBe(409);
+    expect(res.text).toContain(blockedReason);
+    expect(serviceMocks.saveSplashContextWindow).not.toHaveBeenCalled();
+    expect(serviceMocks.runLocalRuntimeSetup).not.toHaveBeenCalled();
   });
 
   it('POST /api/providers/recommended-local/setup-runtime reports SETUP_BUSY when another setup holds the lock', async () => {

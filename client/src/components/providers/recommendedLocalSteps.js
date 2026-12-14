@@ -26,13 +26,16 @@ function bundledSetupAction(runtime, model, setup) {
 }
 
 function buildBundledStep(runtime, { model, contextLabel }, setup) {
-  const ready = runtime.kind === 'vllm' ? runtime.serving : runtime.running && runtime.modelPresent;
-  const status = ready ? 'ready' : setup?.blockedReason ? 'blocked' : 'todo';
+  const needsServing = runtime.kind === 'vllm' || runtime.kind === 'splash';
+  const ready = needsServing ? runtime.serving : runtime.running && runtime.modelPresent;
+  const blockedReason = setup?.blockedReason || (runtime.kind === 'splash' && runtime.running && !ready
+    ? `Splash is running without serving ${model.label}. Use the Splash card in Runtimes to select and start it.` : null);
+  const status = ready ? 'ready' : blockedReason ? 'blocked' : 'todo';
   let detail;
   if (status === 'ready') {
     detail = `${runtime.label} is running and serving ${runtime.servedModelId || model.servedId}.`;
   } else if (status === 'blocked') {
-    detail = setup.blockedReason;
+    detail = blockedReason;
   } else if (runtime.kind === 'vllm') {
     detail = runtime.installed
       ? `Use the prepared ${model.label} runtime to serve this machine and federated peers.`

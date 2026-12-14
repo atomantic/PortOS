@@ -375,6 +375,11 @@ it('prepares a chosen reviewed model beside the cached default, serves it on Sta
 
   mocks.command.mockClear();
   mocks.download.mockClear();
+  await expect(installSplashRuntime({ expectedModel: 'inkling2-mini' })).rejects.toMatchObject({ code: 'SPLASH_MODEL_CHANGED' });
+  await expect(startSplashServer({ expectedModel: 'inkling2-mini' })).rejects.toMatchObject({ code: 'SPLASH_MODEL_CHANGED' });
+  expect(mocks.command).not.toHaveBeenCalled();
+  expect(mocks.download).not.toHaveBeenCalled();
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
   await expect(installSplashRuntime()).resolves.toMatchObject({ message: expect.stringContaining('Qwen4-35B-A3B') });
   expect(mocks.download).not.toHaveBeenCalled();
   const prepare = mocks.command.mock.calls.find(([, args]) => args.includes('prepare'))[1];
