@@ -871,7 +871,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     </MemoryRouter>,
   );
 
-  const selectedTab = () => screen.getByRole('tab', { selected: true });
+  const selectedTab = () => within(screen.getByRole('tablist', { name: 'Music video steps' })).getByRole('tab', { selected: true });
 
   // Uniquely catches Edit shot losing its route (Shots) or the shot's card not opening in the side panel.
   it('opens the shot playing in the preview on Shots in the side panel', async () => {
@@ -917,9 +917,9 @@ describe('MusicVideo stage tabs (#9243)', () => {
     const approvals = { 'cast-sets': 'Art direction', produce: 'Lyric-timed storyboard' };
     for (const stage of ['board', 'produce', 'cast-sets']) {
       await openStage(stage);
-      const panel = screen.getByRole('tabpanel');
       // The selected tab also reads its state (", Done") to screen readers; the panel is labelled by the step's heading.
       const title = selectedTab().textContent.split(',')[0];
+      const panel = screen.getByRole('tabpanel', { name: title });
       expect(within(panel).getByRole('heading', { level: 3, name: title })).toBeInTheDocument();
       expect(panel).toHaveAccessibleName(title);
       // Plan has no approval: the storyboard is reviewed on Shots.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Play, RotateCcw, Scissors, Square, X } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import StatsOutroCanvas from './StatsOutroCanvas.jsx';
@@ -36,17 +36,18 @@ function useEndingStats(projectId) {
 
 /** The Ending's thumbnail after the last shot on the board: its run time after the song, or Off. */
 export function EndingThumbnail({ project, open, onOpen }) {
+  const statusId = useId();
   const outro = normalizeStatsOutro(project.statsOutro);
   const seconds = endingSeconds(project);
   return (
-    <button type="button" aria-pressed={open} onClick={onOpen} aria-label="Open the ending: cutting room floor"
+    <button type="button" aria-pressed={open} onClick={onOpen} aria-describedby={statusId} aria-label="Open the ending: cutting room floor"
       className={`min-w-0 rounded border p-2 text-left ${open ? 'border-port-accent bg-port-accent/10' : 'border-dashed border-port-border bg-port-card'}`}>
       <span className={`flex aspect-video w-full flex-col items-center justify-center gap-1 rounded bg-black text-[#e8c27a] ${outro?.enabled ? '' : 'opacity-50'}`}>
         <Scissors size={20} aria-hidden="true" />
         <span className="px-1 text-center font-mono text-[10px] uppercase tracking-wider">The cutting room floor</span>
       </span>
       <span className="mt-1 block truncate text-sm">Ending · Cutting room floor</span>
-      <span className="block text-xs text-port-text-muted">
+      <span id={statusId} className="block text-xs text-port-text-muted">
         {outro?.enabled
           ? <><span className="font-medium text-port-text">{seconds.toFixed(2)}s · </span>after the song</>
           : 'Off'}

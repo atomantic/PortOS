@@ -20,7 +20,7 @@ beforeAll(warmSceneCard, 30000);
 
 const GROK_MAX = GROK_VIDEO_DURATIONS.at(-1);
 // The editor shows the still or the clip, one at a time.
-const show = (name) => fireEvent.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }));
+const show = (name) => fireEvent.click(within(screen.getByRole('tablist', { name: 'Show' })).getByRole('tab', { name }));
 // getByLabelText also matches the hidden tab, so a clip "Render on" stays inside its section.
 const clipRenderOn = () => within(screen.getByRole('region', { name: 'Render', hidden: true })).getByLabelText('Render on');
 // A card opens on the last Render on pick, so each test starts from the project setting.
@@ -28,6 +28,22 @@ beforeEach(() => {
   localStorage.clear();
   useVideoFileSrc.mockReturnValue({});
   previewVideoPrompt.mockClear();
+});
+
+it('moves focus and selection between the picture tabs and labels the visible panel', () => {
+  const scene = { sceneId: 's1', order: 0, prompt: 'Wide shot', startSec: 0, endSec: 3 };
+  render(<SceneCard scene={scene} actions={{ onGenerateEndFrame: vi.fn() }} />);
+  const tabs = within(screen.getByRole('tablist', { name: 'Show' }));
+  const frames = tabs.getByRole('tab', { name: 'Frames', selected: true });
+  const clip = tabs.getByRole('tab', { name: 'Clip', selected: false });
+  expect(frames).toHaveAttribute('tabindex', '0');
+  expect(clip).toHaveAttribute('tabindex', '-1');
+  expect(screen.getByRole('tabpanel', { name: 'Frames' })).toHaveAttribute('id', frames.getAttribute('aria-controls'));
+  fireEvent.keyDown(frames, { key: 'ArrowRight' });
+  expect(clip).toHaveFocus();
+  expect(clip).toHaveAttribute('aria-selected', 'true');
+  expect(screen.queryByRole('tabpanel', { name: 'Frames' })).toBeNull();
+  expect(screen.getByRole('tabpanel', { name: 'Clip' })).toHaveAttribute('id', clip.getAttribute('aria-controls'));
 });
 
 it.each([
@@ -129,7 +145,7 @@ it('holds the video prompt preview until the clip view shows (#16314)', async ()
   rerender(<SceneCard scene={{ ...bare, referenceImageId: 'still.png' }} {...props} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(700); });
   expect(previewVideoPrompt).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: /^(Picture|Clip)$/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /^(Picture|Clip)$/ }));
   await act(async () => { await vi.advanceTimersByTimeAsync(700); });
   expect(previewVideoPrompt).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
@@ -305,7 +321,7 @@ describe('planned camera move (#10589)', () => {
   it('puts a footage shot\'s camera beside its clip prompt and shows the text it adds', () => {
     render(<Harness initial={{ sceneId: 's1', visualLayer: 'footage', prompt: 'a hand turns the dial', startSec: 0, endSec: 5, takes: [] }} onSave={vi.fn()} />);
     // With no still yet the editor opens on the Still; the camera sits with the clip prompt.
-    expect(screen.getByRole('button', { name: 'Still' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Still' }).getAttribute('aria-selected')).toBe('true');
     show('Clip');
     const camera = screen.getByLabelText('Camera');
     expect(screen.queryByTestId('camera-adds')).toBeNull();
@@ -1187,7 +1203,7 @@ describe('image effect picker', () => {
       return <SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: layered }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     const { unmount } = render(<Harness />);
-    const picture = screen.getByLabelText('Picture');
+    const picture = screen.getByRole('combobox', { name: 'Picture' });
     fireEvent.change(picture, { target: { value: 'flash-develop' } });
     expect(onSave).toHaveBeenLastCalledWith('s1', { visualLayer: 'still', imageEffect: 'flash-develop', imageEffectSec: 3 });
     fireEvent.change(screen.getByLabelText('Develops in'), { target: { value: '6' } });
@@ -1197,7 +1213,7 @@ describe('image effect picker', () => {
     expect(onSave).toHaveBeenLastCalledWith('s1', { visualLayer: 'footage', imageEffect: null });
     unmount();
     render(<Harness layered={false} />);
-    expect(screen.queryByLabelText('Picture')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Picture' })).toBeNull();
   });
 });
 
@@ -1211,11 +1227,11 @@ describe('a still picture in the clip column', () => {
     }
     const { container } = render(<Harness />);
     expect(container.querySelector('section[aria-label="Render"] video')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Picture'), { target: { value: 'flash-develop' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Picture' }), { target: { value: 'flash-develop' } });
     expect(screen.getByTestId('scene-picture-preview')).toBeTruthy();
     expect(container.querySelector('section[aria-label="Render"] video')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Render/ })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Picture'), { target: { value: 'end-glitch' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Picture' }), { target: { value: 'end-glitch' } });
     expect(onSave).toHaveBeenLastCalledWith('s1', { visualLayer: 'still', imageEffect: 'end-glitch', imageEffectSec: null });
     expect(screen.getByText(/Needs an end frame/)).toBeTruthy();
     const change = screen.getByLabelText('Changes at');
@@ -1235,23 +1251,23 @@ describe('a still picture in the clip column', () => {
     }
     const { unmount } = render(<Harness />);
     expect(screen.queryByRole('checkbox', { name: 'Use end frame' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Frames' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Frames' }));
     const toggle = screen.getByRole('checkbox', { name: 'Use end frame' });
     expect(toggle.checked).toBe(true);
     expect(screen.getByRole('textbox', { name: 'End frame prompt' })).toBeTruthy();
     fireEvent.click(toggle);
     expect(onSave).toHaveBeenLastCalledWith('s1', { endFrameOff: true });
     expect(screen.queryByRole('textbox', { name: 'End frame prompt' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Picture' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Picture' }));
     expect(screen.getByText('Use end frame is off, so this shot plays its start frame only.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Frames' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Frames' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Use end frame' }));
     expect(onSave).toHaveBeenLastCalledWith('s1', { endFrameOff: null });
     expect(screen.getByRole('textbox', { name: 'End frame prompt' }).value).toBe('Door shut');
     unmount();
 
     render(<SceneCard scene={{ sceneId: 's1', startSec: 0, endSec: 3, visualLayer: 'still', imageEffect: 'flash-develop', referenceImageId: 'start.png', endImageId: 'end.png', takes: [] }} position={{ index: 0 }} composition={{ layered: true }} actions={{ onGenerateEndFrame: () => {}, onEditLocal: () => {}, onSave: () => {} }}/>);
-    fireEvent.click(screen.getByRole('button', { name: 'Still' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Still' }));
     expect(screen.queryByRole('checkbox', { name: 'Use end frame' })).toBeNull();
   });
 
@@ -1263,7 +1279,7 @@ describe('a still picture in the clip column', () => {
       return <SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true }} actions={{ onGenerateEndFrame: () => {}, onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Still' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Still' }));
     const toggle = screen.getByRole('checkbox', { name: 'Use end frame' });
     expect(toggle.checked).toBe(false);
     expect(screen.queryByRole('textbox', { name: 'End frame prompt' })).toBeNull();
