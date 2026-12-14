@@ -60,7 +60,14 @@ async function resolveExactRoute({ providerId, model, effort, noun, incompleteEr
   }
   if (!isProviderAvailable(provider.id)) {
     const status = getProviderStatus(provider.id);
-    return { ok: false, error: status?.message || `${noun} provider "${provider.id}" is unavailable` };
+    // Carry why and until when, so callers can tell a quota/cooldown window
+    // (park until recovery) from a genuine fault (degraded).
+    return {
+      ok: false,
+      error: status?.message || `${noun} provider "${provider.id}" is unavailable`,
+      unavailableReason: status?.reason || null,
+      retryAt: status?.estimatedRecovery || null,
+    };
   }
 
   const toolFreeRefusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);

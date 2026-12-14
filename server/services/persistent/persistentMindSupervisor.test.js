@@ -1897,6 +1897,82 @@ describe('persistent mind supervisor', () => {
       expect(run).toHaveBeenCalledTimes(1);
     });
 
+    describe('a sidelined pinned provider (quota or cooldown window)', () => {
+      const retryAt = new Date(Date.now() + 3_600_000).toISOString();
+      const sidelined = (unavailableReason) => ({
+        ok: false, error: 'Provider sidelined', unavailableReason, retryAt,
+      });
+
+      it('autopauses and arms the recovery probe before the turn on usage-limit, without degrading', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const prepare = vi.fn();
+        await supervisor.registerPersistentMindTurnAdapter({ prepare, run: vi.fn() });
+        mock.profile = sidelined('usage-limit');
+        await supervisor.startPersistentMind();
+        await supervisor.enqueuePersistentMindMessage({ id: 'message-sidelined', text: 'Think.' });
+        await supervisor.drainPersistentMind();
+
+        expect(prepare).not.toHaveBeenCalled();
+        expect(mock.root.persistentMind).toMatchObject({
+          status: 'paused', pauseReason: PROVIDER_USAGE_LIMIT_PAUSE_REASON, failureCount: 0, activeTurn: null,
+        });
+        expect(mock.root.persistentMind.queuedMessages.map((item) => item.id)).toEqual(['message-sidelined']);
+        expect(mock.scheduled.has(supervisor.PERSISTENT_MIND_USAGE_LIMIT_PROBE_EVENT_ID)).toBe(true);
+        expect(warn.mock.calls.flat().join(' ')).not.toContain('Persistent mind turn degraded');
+        warn.mockRestore();
+      });
+
+      it('waits until the estimated recovery before the turn on rate-limit, without degrading', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await supervisor.registerPersistentMindTurnAdapter({ prepare: vi.fn(), run: vi.fn() });
+        mock.profile = sidelined('rate-limit');
+        await supervisor.startPersistentMind();
+        await supervisor.enqueuePersistentMindMessage({ id: 'message-cooldown', text: 'Think.' });
+        await supervisor.drainPersistentMind();
+
+        expect(mock.root.persistentMind).toMatchObject({ status: 'waiting', nextEligibleWakeAt: retryAt });
+        expect(mock.scheduled.has(supervisor.PERSISTENT_MIND_USAGE_LIMIT_PROBE_EVENT_ID)).toBe(false);
+        expect(warn.mock.calls.flat().join(' ')).not.toContain('Persistent mind turn degraded');
+        warn.mockRestore();
+      });
+
+      it('autopauses and arms the recovery probe when usage-limit sidelines the provider mid-turn', async () => {
+        const run = vi.fn(async ({ callBoundary }) => {
+          await callBoundary({ purpose: 'turn', round: 0 }, async () => ({ text: '{}', runId: 'run-0' }));
+          mock.profile = sidelined('usage-limit');
+          await callBoundary({ purpose: 'tool-round', round: 1 }, async () => {
+            throw new Error('this second provider call must never start');
+          });
+        });
+        await supervisor.registerPersistentMindTurnAdapter({ prepare: echoProfileAdapter(), run });
+        await supervisor.startPersistentMind();
+        await supervisor.enqueuePersistentMindMessage({ id: 'message-mid-limit', text: 'Think.' });
+        await supervisor.drainPersistentMind();
+
+        expect(mock.root.persistentMind).toMatchObject({
+          status: 'paused', pauseReason: PROVIDER_USAGE_LIMIT_PAUSE_REASON, nextEligibleWakeAt: null,
+        });
+        expect(mock.scheduled.has(supervisor.PERSISTENT_MIND_USAGE_LIMIT_PROBE_EVENT_ID)).toBe(true);
+      });
+
+      it('waits until the estimated recovery when a rate-limit sidelines the provider mid-turn', async () => {
+        const run = vi.fn(async ({ callBoundary }) => {
+          await callBoundary({ purpose: 'turn', round: 0 }, async () => ({ text: '{}', runId: 'run-0' }));
+          mock.profile = sidelined('rate-limit');
+          await callBoundary({ purpose: 'tool-round', round: 1 }, async () => {
+            throw new Error('this second provider call must never start');
+          });
+        });
+        await supervisor.registerPersistentMindTurnAdapter({ prepare: echoProfileAdapter(), run });
+        await supervisor.startPersistentMind();
+        await supervisor.enqueuePersistentMindMessage({ id: 'message-mid-cooldown', text: 'Think.' });
+        await supervisor.drainPersistentMind();
+
+        expect(mock.root.persistentMind).toMatchObject({ status: 'waiting', nextEligibleWakeAt: retryAt });
+        expect(mock.scheduled.has(supervisor.PERSISTENT_MIND_USAGE_LIMIT_PROBE_EVENT_ID)).toBe(false);
+      });
+    });
+
     it('auto-resumes when the usage-limit probe says the pinned provider is usable again', async () => {
       const run = vi.fn(async () => {
         throw new Error("You've hit your usage limit Get Cursor Pro to keep going.");

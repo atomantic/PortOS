@@ -917,7 +917,7 @@ export function normalizePersistentMindCallUsage(raw) {
  * dependency graph: a refused summary must leave its range UNATTEMPTED, while a
  * summarizer that really ran and failed seals a failed rollup.
  */
-export function buildPersistentMindCallDenial({ reason, status, code = 'policy', disposition = 'hold', retryAt = null, requiresResubmission = false }) {
+export function buildPersistentMindCallDenial({ reason, status, code = 'policy', disposition = 'hold', retryAt = null, requiresResubmission = false, unavailableReason = null }) {
   return Object.assign(new Error(reason), {
     persistentMindCallDenied: true,
     deniedStatus: status,
@@ -925,6 +925,7 @@ export function buildPersistentMindCallDenial({ reason, status, code = 'policy',
     retryDisposition: disposition,
     retryAt,
     requiresResubmission: requiresResubmission === true,
+    unavailableReason,
   });
 }
 
