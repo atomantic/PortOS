@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { rm } from 'node:fs/promises';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pinPlatform } from '../lib/testHelper.js';
+import { pinPlatform, waitForAbort } from '../lib/testHelper.js';
 import { slotstreamBinDir } from '../lib/slotstreamModels.js';
 import { getModelManifest, resetModelManifestCache } from './modelManifest.js';
 
@@ -1006,6 +1006,32 @@ describe('sglang — a hardware gate in front of the same never-provision postur
     expect(streaming.runStreamingCommand).not.toHaveBeenCalled();
     restore();
   });
+});
+
+it.each([
+  ['splash', splash.supportsManagedSplash, splash.readInstalledSplashVersion, splash.installSplashRuntime, splash.startSplashServer],
+  ['mkserve', mkserve.supportsMkserve, mkserve.readMkserveInstall, mkserve.installMkserve, mkserve.startMkserveServer],
+  ['omlx', omlx.supportsOmlx, omlx.readInstalledOmlxVersion, omlx.installOmlxRuntime, omlx.startOmlxServer],
+])('aborts the active %s installer without starting the runtime', async (kind, supported, installed, install, start) => {
+  supported.mockReturnValue(true);
+  installed.mockResolvedValue(null);
+  probe.probeOpenAiModels.mockResolvedValue(unreachable);
+
+  const controller = new AbortController();
+  install.mockImplementationOnce(async ({ signal }) => {
+    await waitForAbort(signal);
+    signal.throwIfAborted();
+  });
+  const setup = runLocalRuntimeSetup(kind, { action: 'install-start', signal: controller.signal });
+  try {
+    await vi.waitFor(() => expect(install).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal })));
+    controller.abort();
+    expect(await setup).toMatchObject({ success: false, error: expect.stringContaining(controller.signal.reason.message) });
+    expect(start).not.toHaveBeenCalled();
+  } finally {
+    controller.abort();
+    await setup;
+  }
 });
 
 describe.each([

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { request } from '../lib/testHelper.js';
+import { closeLoopbackServer, request, startLoopbackServer, waitForAbort } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
 const serviceMocks = vi.hoisted(() => ({
@@ -143,5 +143,33 @@ describe('providers recommended-local routes', () => {
     expect(res.status).toBe(200);
     expect(res.text).toContain('"code":"SETUP_BUSY"');
     expect(serviceMocks.runLocalRuntimeSetup).not.toHaveBeenCalled();
+  });
+
+  it('aborts recommended runtime setup on disconnect and permits another setup', async () => {
+    const runtimeSetup = { holder: null };
+    const app = buildApp(runtimeSetup);
+    serviceMocks.runLocalRuntimeSetup.mockImplementationOnce(async (_kind, { signal }) => {
+      await waitForAbort(signal);
+      signal.throwIfAborted();
+    }).mockResolvedValueOnce({ success: true });
+    const server = await startLoopbackServer(app);
+    const client = new AbortController();
+    const path = '/api/providers/recommended-local/setup-runtime?runtime=splash&action=install-start';
+    const pending = fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: 'POST', signal: client.signal })
+      .then((response) => response.text()).catch((error) => error);
+    try {
+      await vi.waitFor(() => expect(serviceMocks.runLocalRuntimeSetup).toHaveBeenCalledOnce());
+      const { signal } = serviceMocks.runLocalRuntimeSetup.mock.calls[0][1];
+      expect(signal?.aborted).toBe(false);
+      client.abort();
+      expect(await pending).toHaveProperty('name', 'AbortError');
+      await vi.waitFor(() => expect(runtimeSetup.holder).toBeNull());
+      expect(signal.aborted).toBe(true);
+      const retry = await request(app).post(path);
+      expect(retry.text).toContain('"type":"complete"');
+    } finally {
+      client.abort();
+      await closeLoopbackServer(server);
+    }
   });
 });

@@ -11,7 +11,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
 afterAll(cleanupTempDataRoots);
 import express, { Router } from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
-import { request } from '../lib/testHelper.js';
+import { closeLoopbackServer, request, startLoopbackServer, waitForAbort } from '../lib/testHelper.js';
 
 const readinessService = vi.hoisted(() => ({
   getProviderReadinessMap: vi.fn(),
@@ -127,25 +127,43 @@ describe('POST /api/providers/readiness/setup', () => {
     expect(frames(response.text).at(-1)).toEqual({ type: 'complete', message: 'Ollama is running.' });
   });
 
-  it('refuses fleet host setup while a local runtime setup holds the shared lock', async () => {
-    const server = app([CLAUDE_OLLAMA]);
+  it('cancels a disconnected setup and holds the shared lock through cleanup', async () => {
+    const router = app([CLAUDE_OLLAMA]);
     const release = Promise.withResolvers();
-    setupService.runLocalRuntimeSetup.mockReturnValueOnce(release.promise);
-    const pending = request(server)
-      .post('/api/providers/readiness/setup?provider=claude-ollama')
-      .then(response => response);
+    setupService.runLocalRuntimeSetup.mockImplementationOnce(async (_kind, { signal }) => {
+      await waitForAbort(signal);
+      await release.promise;
+      signal.throwIfAborted();
+    });
+    const server = await startLoopbackServer(router);
+    const client = new AbortController();
+    const setupUrl = '/api/providers/readiness/setup?provider=claude-ollama';
+    const pending = fetch(`http://127.0.0.1:${server.address().port}${setupUrl}`, { method: 'POST', signal: client.signal })
+      .then((response) => response.text()).catch((error) => error);
     try {
       await vi.waitFor(() => expect(setupService.runLocalRuntimeSetup).toHaveBeenCalledOnce());
-      const busy = await request(server).post('/api/providers/fleet-host/setup');
+      const { signal } = setupService.runLocalRuntimeSetup.mock.calls[0][1];
+      expect(signal?.aborted).toBe(false);
+      client.abort();
+      expect(await pending).toHaveProperty('name', 'AbortError');
+      await vi.waitFor(() => expect(signal.aborted).toBe(true));
+
+      const busy = await request(router).post('/api/providers/fleet-host/setup');
       expect(busy.status).toBe(409);
       expect(busy.body).toMatchObject({
         code: 'SETUP_BUSY',
         context: { holder: { runId: expect.any(String), kind: 'ollama' } },
       });
       expect(fleetService.configureFleetLlmHost).not.toHaveBeenCalled();
+
+      release.resolve();
+      await vi.waitFor(() => expect(readinessService.resetProviderReadinessCache).toHaveBeenCalledOnce());
+      const retry = await request(router).post(setupUrl);
+      expect(frames(retry.text).at(-1)).toHaveProperty('type', 'complete');
     } finally {
-      release.resolve({ success: true });
-      await pending;
+      client.abort();
+      release.resolve();
+      await closeLoopbackServer(server);
     }
   });
 
