@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
+import { activeRenderSummarySchema } from '../lib/systemHealthValidation.js';
 import { request } from '../lib/testHelper.js';
 
 const deps = vi.hoisted(() => ({ loaded: vi.fn(), loadedError: vi.fn(), runs: vi.fn(), count: vi.fn() }));
@@ -46,6 +47,41 @@ describe('system activity routes', () => {
     await request(app).get('/api/system/gpu-telemetry');
     expect(deps.loaded).toHaveBeenCalledTimes(1);
     expect(deps.loaded).toHaveBeenCalledWith({ timeout: 1500 });
+  });
+
+  it('gives concurrent render slots opaque identifiers that stay stable until the slot closes', async () => {
+    const { trackedRenderMap } = await import('../services/renderActivity.js');
+    const slots = trackedRenderMap('example-render', { link: () => '/example' });
+    const first = 'first-local-slot';
+    const second = 'second-local-slot';
+    slots.set(first, {});
+    slots.set(second, {});
+
+    try {
+      const readRenders = async () => {
+        const response = await request(app).get('/api/system/activity');
+        expect(response.status).toBe(200);
+        const rows = response.body.renders.filter((row) => row.kind === 'example-render');
+        expect(JSON.stringify(rows)).not.toContain('local-slot');
+        return rows.map((row) => activeRenderSummarySchema.parse(row));
+      };
+      const [firstRow, secondRow] = await readRenders();
+      expect(firstRow).toMatchObject({ id: expect.any(String), to: '/example' });
+      expect(secondRow).toMatchObject({ id: expect.any(String), to: '/example' });
+      expect(firstRow.id).not.toBe(secondRow.id);
+
+      slots.delete(first);
+      slots.set(second, {});
+      expect(await readRenders()).toEqual([secondRow]);
+
+      slots.delete(second);
+      slots.set(second, {});
+      const [replacement] = await readRenders();
+      expect(replacement.id).not.toBe(secondRow.id);
+    } finally {
+      slots.delete(first);
+      slots.delete(second);
+    }
   });
 
   it('keeps the snapshot successful and active when Ollama is unreachable', async () => {

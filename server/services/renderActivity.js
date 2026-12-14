@@ -13,6 +13,7 @@
  * shared activity snapshot like any other lifecycle edge.
  */
 
+import { randomUUID } from 'node:crypto';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { noteSystemActivity } from './systemActivityNotify.js';
 
@@ -27,7 +28,7 @@ const kinds = new Map();
  */
 export function trackedRenderMap(kind, { noun = 'render', link = () => null, shellSession = () => null, admission = null } = {}) {
   const map = new Map();
-  const started = new Map();
+  const activity = new Map();
   const permits = new Map();
   const set = map.set.bind(map);
   const remove = map.delete.bind(map);
@@ -36,7 +37,8 @@ export function trackedRenderMap(kind, { noun = 'render', link = () => null, she
     if (opened && admission) permits.set(key, admission.admit(`render:${kind}`, String(key), { continuation: true }));
     set(key, value);
     if (opened) {
-      started.set(key, new Date().toISOString());
+      // Slot keys can contain local identifiers, and several slots may share a link.
+      activity.set(key, { id: randomUUID(), startedAt: new Date().toISOString() });
       noteSystemActivity('render', 'start');
     }
     return map;
@@ -47,24 +49,27 @@ export function trackedRenderMap(kind, { noun = 'render', link = () => null, she
       const permit = permits.get(key);
       permits.delete(key);
       if (permit) void permit.finish();
-      started.delete(key);
+      activity.delete(key);
       noteSystemActivity('render', countActiveRenders() ? 'completion' : 'drained');
     }
     return closed;
   };
   map.run = (key, fn) => { const permit = permits.get(key); return permit ? permit.run(fn) : fn(); };
   map.markUnsettled = key => permits.get(key)?.markUnsettled();
-  kinds.set(kind, { map, started, noun, link, shellSession });
+  kinds.set(kind, { map, activity, noun, link, shellSession });
   return map;
 }
 
-/** Every tracked render in flight: `{ kind, noun, to, startedAt, shellSessionId }`. */
+/** Every tracked render in flight: `{ kind, id, noun, to, startedAt, shellSessionId }`. */
 export function listActiveRenders({ ignoreRender } = {}) {
   const renders = [];
-  for (const [kind, { map, started, noun, link, shellSession }] of kinds) {
+  for (const [kind, { map, activity, noun, link, shellSession }] of kinds) {
     for (const [key, value] of map) {
       if (ignoreRender?.kind === kind && ignoreRender.key === key) continue;
-      renders.push({ kind, noun, to: link(key, value) || null, startedAt: started.get(key) || null, shellSessionId: shellSession(key, value) || null });
+      renders.push({
+        ...activity.get(key),
+        kind, noun, to: link(key, value) || null, shellSessionId: shellSession(key, value) || null,
+      });
     }
   }
   return renders;

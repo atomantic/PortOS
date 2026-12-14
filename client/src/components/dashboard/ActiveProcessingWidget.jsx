@@ -5,6 +5,7 @@ import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, La
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { getGpuTelemetry } from '../../services/apiSystem.js';
 import { formatBytes, formatCount } from '../../lib/formatters';
+import { sameJsonShape } from '../../lib/sameJsonShape';
 import { useTimeTick } from '../../hooks/useTimeTick';
 import { useAutoRefetch } from '../../hooks/useAutoRefetch';
 import { sameProcessingSnapshot, useSystemActivity } from '../../hooks/useSystemActivity';
@@ -16,11 +17,18 @@ export { sameProcessingSnapshot };
 // useAutoRefetch also pauses while the tab is hidden. The activity snapshot
 // itself is not polled.
 const GPU_SAMPLE_MS = 3000;
-const sameGpuSample = (a, b) => a?.gpu?.status === b?.gpu?.status
-  && a?.gpu?.memoryModel === b?.gpu?.memoryModel
-  && a?.gpu?.laneBusy === b?.gpu?.laneBusy
-  && a?.gpu?.gpus?.[0]?.utilizationPercent === b?.gpu?.gpus?.[0]?.utilizationPercent
-  && JSON.stringify(a?.ollama) === JSON.stringify(b?.ollama);
+function sameGpuSample(a, b) {
+  const previous = a?.gpu;
+  const next = b?.gpu;
+  const previousGpus = previous?.gpus ?? [];
+  const nextGpus = next?.gpus ?? [];
+  return previous?.status === next?.status
+    && previous?.memoryModel === next?.memoryModel
+    && previous?.laneBusy === next?.laneBusy
+    && previousGpus.length === nextGpus.length
+    && previousGpus.every((gpu, index) => gpu?.utilizationPercent === nextGpus[index]?.utilizationPercent)
+    && sameJsonShape(a?.ollama, b?.ollama);
+}
 
 function useElementVisible() {
   const ref = useRef(null);
@@ -50,7 +58,7 @@ const elapsed = (startedAt, now = Date.now()) => {
 };
 const eta = (etaMs) => (Number.isFinite(etaMs) && etaMs >= 0 ? `~${Math.ceil(etaMs / 60000)}m` : null);
 
-function JobRow({ job, onCancel, now }) {
+function JobRow({ job, onCancel, canceling, now }) {
   const tag = job.params?.musicStudio;
   const kind = job.kind;
   const label = tag?.title || job.params?.characterName || job.params?.prompt || `${kind} render`;
@@ -70,7 +78,16 @@ function JobRow({ job, onCancel, now }) {
         <span className="min-w-0 flex-1 truncate text-gray-200" title={label}>{label}</span>
         <span className="shrink-0 font-mono text-[10px] text-gray-500">{job.status === 'queued' ? `#${job.position || '—'}` : elapsed(job.startedAt, now)}{eta(job.etaMs) ? ` · ${eta(job.etaMs)}` : ''}</span>
         <Link to={target} title={`Open ${kind} activity`} aria-label={`Open ${kind} activity`} className="text-gray-500 opacity-70 transition-opacity hover:text-port-accent group-hover:opacity-100"><ExternalLink size={13} /></Link>
-        <button type="button" onClick={() => onCancel(job.id)} title="Cancel render" aria-label={`Cancel ${label}`} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-port-warning"><X size={13} /></button>
+        <button
+          type="button"
+          onClick={() => onCancel(job.id)}
+          disabled={canceling}
+          title="Cancel render"
+          aria-label={`Cancel ${label}`}
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 enabled:hover:text-port-warning disabled:cursor-wait disabled:opacity-50"
+        >
+          <X size={13} />
+        </button>
       </div>
       {job.status === 'running' && (
         <div className="ml-8 mt-1.5 flex items-center gap-2">
@@ -120,84 +137,206 @@ function LaneRow({ to, icon: Icon, label, detail, shell = null }) {
   );
 }
 
+function MediaJobsLane({ jobs, now }) {
+  const pending = useRef(new Set());
+  const [cancelingIds, setCancelingIds] = useState(() => new Set());
+
+  async function cancel(id) {
+    if (pending.current.has(id)) return;
+    pending.current.add(id);
+    setCancelingIds(new Set(pending.current));
+    try {
+      await cancelMediaJob(id);
+    } catch {
+      // The API client reports the failure. Re-enable the row so it can be retried.
+    } finally {
+      pending.current.delete(id);
+      setCancelingIds(new Set(pending.current));
+    }
+  }
+
+  return (
+    <div className="space-y-1.5">
+      {jobs.map((job) => <JobRow key={job.id} job={job} onCancel={cancel} canceling={cancelingIds.has(job.id)} now={now} />)}
+    </div>
+  );
+}
+
+// Renders outside the media queue (music video, video timeline, Code Animation).
+function RenderLane({ renders, now }) {
+  return renders.map((render) => (
+    <LaneRow
+      key={`render-${render.kind}-${render.id || render.jobId || `${render.to}-${render.startedAt}`}`}
+      to={render.to || '/system-resources/overview'}
+      icon={Film}
+      label={render.noun ? render.noun.charAt(0).toUpperCase() + render.noun.slice(1) : 'Render'}
+      detail={elapsed(render.startedAt, now)}
+      shell={render.shell}
+    />
+  ));
+}
+
+function ollamaModelDetail({ size, sizeVram }) {
+  const formattedSize = size == null ? 'size unknown' : formatBytes(size);
+  const processor = sizeVram == null ? 'processor unknown'
+    : sizeVram === 0 ? 'CPU'
+      : size != null && sizeVram >= size ? 'GPU' : 'GPU/CPU';
+  return `${formattedSize} · ${processor}`;
+}
+
+function LlmAndOllamaLanes({ llm, ollama, now }) {
+  const runs = llm?.runs ?? [];
+  const extraRuns = (llm?.active ?? 0) - runs.length;
+  return (
+    <>
+      {runs.map((run) => (
+        <LaneRow key={`llm-${run.runId}`} to={`/cos/runs?run=${encodeURIComponent(run.runId)}`} icon={Cpu}
+          label={`${run.providerId || 'LLM'} · ${run.model || 'default model'} · ${run.source || 'run'}`}
+          detail={elapsed(run.startedAt, now)} shell={run.shell} />
+      ))}
+      {extraRuns > 0 ? <LaneRow to="/cos/runs" icon={Cpu} label="Additional LLM runs" detail={formatCount(extraRuns)} /> : null}
+      {(ollama?.models ?? []).map((model) => (
+        <LaneRow key={`ollama-${model.id}`} to="/models/llms" icon={Cpu}
+          label={`Ollama loaded · ${model.name || model.id}`} detail={ollamaModelDetail(model)} />
+      ))}
+      {ollama?.trusted === false ? <p className="mt-1.5 text-xs text-gray-500">Ollama residency unavailable</p> : null}
+    </>
+  );
+}
+
+function SystemWorkLanes({ imageTo3d, mind, agents, appOperations, now }) {
+  const activeAgents = agents?.active ?? 0;
+  const queuedAgents = agents?.queued ?? 0;
+  return (
+    <>
+      {imageTo3d.map((item) => <LaneRow key={`3d-${item.id}`} to="/3d" icon={Layers3} label={`Image-to-3D · ${item.name}`} />)}
+      {/* Counts and lifecycle only — never what the mind is thinking ABOUT. */}
+      {mind?.thinking || mind?.queued ? (
+        <LaneRow
+          to="/cos/mind"
+          icon={Brain}
+          label={mind.thinking ? 'Persistent Mind is thinking' : 'Persistent Mind has queued work'}
+          detail={[mind.thinking ? elapsed(mind.thinkingSince, now) : null, mind.queued ? `${mind.queued} queued` : null].filter(Boolean).join(' · ')}
+        />
+      ) : null}
+      {(agents?.sessions ?? []).map((agent) => (
+        <LaneRow key={`agent-${agent.agentId}`} to={`/cos/agents/${encodeURIComponent(agent.agentId)}`} icon={Bot}
+          label={`Agent ${String(agent.agentId).slice(0, 8)}`} shell={agent.shell} />
+      ))}
+      {activeAgents || queuedAgents ? (
+        <LaneRow to="/cos/agents" icon={Bot} label="Chief of Staff agents"
+          detail={`${activeAgents} active${queuedAgents ? ` · ${queuedAgents} queued` : ''}`} />
+      ) : null}
+      {appOperations.map((op) => (
+        <LaneRow key={`op-${op.appId || op.appName}-${op.type}`}
+          to={op.appId ? `/apps/${encodeURIComponent(op.appId)}` : '/apps'} icon={Package}
+          label={`${op.appName} · ${op.type}`} />
+      ))}
+    </>
+  );
+}
+
+function GpuUtilization({ gpu }) {
+  const gpus = gpu?.gpus ?? [];
+  if (gpu?.status !== 'available' || !gpus.length) return null;
+  const readings = gpus.map((sample, index) => {
+    const label = gpus.length > 1 ? `GPU ${index + 1}` : 'GPU';
+    const percent = sample?.utilizationPercent;
+    return `${label} ${percent == null ? 'utilization unknown' : `${Math.round(percent)}% utilized`}`;
+  });
+  return <div className="mt-3 text-[11px] text-gray-500">{readings.join(' · ')}</div>;
+}
+
+function deriveProcessingSummary(snapshot, status, telemetry) {
+  const { activity, extras, mind, llm, agents, appOperations } = snapshot ?? {};
+  const jobs = snapshot?.jobs ?? [];
+  const renders = snapshot?.renders ?? [];
+  const gpu = telemetry?.gpu;
+  const runningJobs = jobs.filter((job) => job.status !== 'queued').length + renders.length;
+  const confirmed = status === 'ready';
+  // The server's verdict also controls the unattended updater. Retain the last
+  // rows after a failed read, but only a confirmed verdict can show idle.
+  return {
+    activity, confirmed, idle: confirmed && activity?.idle === true,
+    jobs, renders, imageTo3d: extras?.imageTo3d ?? [], mind, llm, agents, appOperations: appOperations ?? [],
+    runningJobs, gpu, ollama: telemetry?.ollama ?? snapshot?.ollama,
+    hasTimedActivity: runningJobs > 0 || Boolean(llm?.runs?.length) || Boolean(mind?.thinking),
+  };
+}
+
+function ActivityHeader({ confirmed, idle, activity }) {
+  const statusLabel = !confirmed ? 'unknown' : idle ? 'idle'
+    : `${activity.activeCount} active${activity.queuedCount ? ` · ${activity.queuedCount} queued` : ''}`;
+  return (
+    <div className="mb-3 flex items-start justify-between gap-3">
+      <div>
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+          <span className={`relative flex h-6 w-6 items-center justify-center rounded-lg ${idle ? 'bg-port-border/60 text-gray-400' : 'bg-port-accent/15 text-port-accent'}`}>
+            <Cpu size={15} />
+            {!idle ? <span className="absolute -right-0.5 -top-0.5 h-2 w-2 animate-ping rounded-full bg-port-accent" /> : null}
+          </span>
+          Live activity
+        </h2>
+        <p className="mt-1 text-[11px] text-gray-500">What PortOS is working on right now</p>
+      </div>
+      <span className={`rounded-full px-2 py-1 text-[10px] font-medium uppercase tracking-wider ${idle ? 'bg-port-border/60 text-gray-500' : 'bg-port-accent/15 text-port-accent'}`}>
+        {statusLabel}
+      </span>
+    </div>
+  );
+}
+
+function ActivityMetrics({ idle, gpu, agents, runningJobs, llm, mind }) {
+  const unified = gpu?.memoryModel === 'unified';
+  const available = gpu?.status === 'available';
+  if (idle) {
+    const gpuSummary = unified ? 'GPU · unified memory' : available ? 'GPU ready'
+      : gpu?.status === 'absent' ? 'No NVIDIA GPU detected' : 'GPU status unknown';
+    return (
+      <Link to="/system-resources/overview" className="flex items-center justify-between rounded-lg border border-port-border bg-port-bg px-3 py-3 text-xs text-gray-400 transition-colors hover:border-port-accent/50 hover:text-gray-200">
+        <span>Nothing is running</span>
+        <span>{gpuSummary} →</span>
+      </Link>
+    );
+  }
+  const gpuMetric = unified ? 'unified' : available ? (gpu.laneBusy ? 'busy' : 'ready') : 'unknown';
+  return (
+    <div className="mb-3 grid grid-cols-2 gap-1.5 text-center @xs:grid-cols-5">
+      <Metric icon={Bot} value={agents?.active ?? 0} label="agents" />
+      <Metric icon={Layers3} value={runningJobs} label="rendering" />
+      <Metric icon={Cpu} value={llm?.trusted === false ? '?' : formatCount(llm?.active ?? 0)} label="LLM" />
+      <Metric icon={Brain} value={mind?.thinking ? 'yes' : 'no'} label="thinking" />
+      <Metric icon={Cpu} value={gpuMetric} label="GPU" />
+    </div>
+  );
+}
+
 function ActiveProcessingWidget() {
   const [rootRef, visible] = useElementVisible();
   const { snapshot, status } = useSystemActivity();
-  // Samples only. `enabled: visible` is the "inspector on screen" gate; the
-  // hook's own visibility pause covers a hidden tab. No activity fields here.
   const { data: telemetry } = useAutoRefetch(
     () => getGpuTelemetry({ silent: true }),
     GPU_SAMPLE_MS,
     { enabled: visible, compare: sameGpuSample },
   );
-  const data = snapshot;
-  const cancel = (id) => cancelMediaJob(id).catch(() => undefined);
-  const jobs = data?.jobs || [];
-  const gpu = telemetry?.gpu;
-  const unifiedGpu = gpu?.memoryModel === 'unified';
-  const gpuMetric = unifiedGpu ? 'unified' : gpu?.status === 'available' ? (gpu.laneBusy ? 'busy' : 'ready') : 'unknown';
-  const gpuSummary = unifiedGpu ? 'GPU · unified memory'
-    : gpu?.status === 'available' ? 'GPU ready'
-      : gpu?.status === 'absent' ? 'No NVIDIA GPU detected' : 'GPU status unknown';
-  const imageTo3d = data?.extras?.imageTo3d || [];
-  const mind = data?.mind;
-  const llm = data?.llm;
-  const ollama = telemetry?.ollama ?? data?.ollama;
-  const appOperations = data?.appOperations || [];
-  // Renders outside the media queue (music video, video timeline, Code Animation).
-  const renders = data?.renders || [];
-  const activeAgents = data?.agents?.active || 0;
-  // Derived server-side (server/lib/systemIdle.js) and rendered as sent: the
-  // unattended auto-updater refuses to restart the install on this same verdict,
-  // so a second definition here is exactly what that module exists to prevent.
-  const activity = data?.activity ?? null;
-  // Unknown and failed reads are not idle. The last good rows can stay on
-  // screen, but the idle headline is only the server's confirmed verdict.
-  const confirmed = status === 'ready';
-  const idle = confirmed && activity?.idle === true;
-  const runningJobs = jobs.filter((job) => job.status !== 'queued').length + renders.length;
-  const hasTimedActivity = runningJobs > 0 || (llm?.runs?.length || 0) > 0 || Boolean(mind?.thinking);
+  const {
+    activity, confirmed, idle, jobs, renders, imageTo3d, mind, llm, agents,
+    appOperations, runningJobs, gpu, ollama, hasTimedActivity,
+  } = deriveProcessingSummary(snapshot, status, telemetry);
   const now = useTimeTick(1000, { enabled: visible && hasTimedActivity });
   return (
-    // @container on the widget's OWN root: a dashboard cell is ~250px wide on a
-    // 2560px screen, so a viewport breakpoint here would pin the four-up metric
-    // row into the narrowest column. See the dashboard AGENTS.md.
     <div ref={rootRef} className="@container h-full rounded-xl border border-port-border bg-port-card p-4">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div><h2 className="flex items-center gap-2 text-sm font-semibold text-white"><span className={`relative flex h-6 w-6 items-center justify-center rounded-lg ${idle ? 'bg-port-border/60 text-gray-400' : 'bg-port-accent/15 text-port-accent'}`}><Cpu size={15} />{!idle ? <span className="absolute -right-0.5 -top-0.5 h-2 w-2 animate-ping rounded-full bg-port-accent" /> : null}</span> Live activity</h2><p className="mt-1 text-[11px] text-gray-500">What PortOS is working on right now</p></div>
-        <span className={`rounded-full px-2 py-1 text-[10px] font-medium uppercase tracking-wider ${idle ? 'bg-port-border/60 text-gray-500' : 'bg-port-accent/15 text-port-accent'}`}>{!confirmed ? 'unknown' : idle ? 'idle' : `${activity.activeCount} active${activity.queuedCount ? ` · ${activity.queuedCount} queued` : ''}`}</span>
-      </div>
-      {!confirmed && !data ? <p className="text-xs text-gray-500">Checking render lanes…</p> : !data ? <p className="text-xs text-gray-500">Activity unknown</p> : <>
-        {!idle ? <div className="mb-3 grid grid-cols-2 gap-1.5 text-center @xs:grid-cols-5"><Metric icon={Bot} value={activeAgents} label="agents" /><Metric icon={Layers3} value={runningJobs} label="rendering" /><Metric icon={Cpu} value={llm?.trusted === false ? '?' : formatCount(llm?.active || 0)} label="LLM" /><Metric icon={Brain} value={mind?.thinking ? 'yes' : 'no'} label="thinking" /><Metric icon={Cpu} value={gpuMetric} label="GPU" /></div> : null}
-        {idle ? <Link to="/system-resources/overview" className="flex items-center justify-between rounded-lg border border-port-border bg-port-bg px-3 py-3 text-xs text-gray-400 transition-colors hover:border-port-accent/50 hover:text-gray-200"><span>Nothing is running</span><span>{gpuSummary} →</span></Link> : null}
-        <div className="space-y-1.5">{jobs.map((job) => <JobRow key={job.id} job={job} onCancel={cancel} now={now} />)}</div>
-        {renders.map((render, index) => <LaneRow key={`render-${render.kind}-${index}`} to={render.to || '/system-resources/overview'} icon={Film} label={render.noun ? render.noun.charAt(0).toUpperCase() + render.noun.slice(1) : 'Render'} detail={elapsed(render.startedAt, now)} shell={render.shell} />)}
-        {(llm?.runs || []).map((run) => <LaneRow key={`llm-${run.runId}`} to={`/cos/runs?run=${encodeURIComponent(run.runId)}`} icon={Cpu} label={`${run.providerId || 'LLM'} · ${run.model || 'default model'} · ${run.source || 'run'}`} detail={elapsed(run.startedAt, now)} shell={run.shell} />)}
-        {llm?.active > (llm?.runs?.length || 0) ? <LaneRow to="/cos/runs" icon={Cpu} label="Additional LLM runs" detail={formatCount(llm.active - (llm?.runs?.length || 0))} /> : null}
-        {(ollama?.models || []).map((model) => <LaneRow key={`ollama-${model.id}`} to="/models/llms" icon={Cpu} label={`Ollama loaded · ${model.name || model.id}`} detail={[model.size == null ? 'size unknown' : formatBytes(model.size), model.sizeVram == null ? 'processor unknown' : model.sizeVram === 0 ? 'CPU' : model.size != null && model.sizeVram >= model.size ? 'GPU' : 'GPU/CPU'].join(' · ')} />)}
-        {ollama?.trusted === false ? <p className="mt-1.5 text-xs text-gray-500">Ollama residency unavailable</p> : null}
-        {imageTo3d.map((item) => <LaneRow key={`3d-${item.id}`} to="/3d" icon={Layers3} label={`Image-to-3D · ${item.name}`} />)}
-        {/* Counts and lifecycle only — never what the mind is thinking ABOUT. */}
-        {mind?.thinking || mind?.queued ? (
-          <LaneRow
-            to="/cos/mind"
-            icon={Brain}
-            label={mind.thinking ? 'Persistent Mind is thinking' : 'Persistent Mind has queued work'}
-            detail={[mind.thinking ? elapsed(mind.thinkingSince, now) : null, mind.queued ? `${mind.queued} queued` : null].filter(Boolean).join(' · ')}
-          />
-        ) : null}
-        {(data.agents?.sessions || []).map((agent) => <LaneRow key={`agent-${agent.agentId}`} to={`/cos/agents/${encodeURIComponent(agent.agentId)}`} icon={Bot} label={`Agent ${String(agent.agentId).slice(0, 8)}`} shell={agent.shell} />)}
-        {activeAgents || data.agents?.queued ? (
-          <LaneRow
-            to="/cos/agents"
-            icon={Bot}
-            label="Chief of Staff agents"
-            detail={`${activeAgents} active${data.agents.queued ? ` · ${data.agents.queued} queued` : ''}`}
-          />
-        ) : null}
-        {appOperations.map((op) => <LaneRow key={`op-${op.appId}-${op.type}`} to="/apps" icon={Package} label={`${op.appName} · ${op.type}`} />)}
-      {!idle && gpu?.status === 'available' && gpu.gpus?.length ? <div className="mt-3 text-[11px] text-gray-500">GPU {gpu.gpus[0]?.utilizationPercent == null ? 'utilization unknown' : `${Math.round(gpu.gpus[0]?.utilizationPercent)}% utilized`}</div> : null}
-      </>}
+      <ActivityHeader confirmed={confirmed} idle={idle} activity={activity} />
+      {snapshot ? (
+        <>
+          <ActivityMetrics idle={idle} gpu={gpu} agents={agents} runningJobs={runningJobs} llm={llm} mind={mind} />
+          <MediaJobsLane jobs={jobs} now={now} />
+          <RenderLane renders={renders} now={now} />
+          <LlmAndOllamaLanes llm={llm} ollama={ollama} now={now} />
+          <SystemWorkLanes imageTo3d={imageTo3d} mind={mind} agents={agents} appOperations={appOperations} now={now} />
+          {!idle ? <GpuUtilization gpu={gpu} /> : null}
+        </>
+      ) : <p className="text-xs text-gray-500">{confirmed ? 'Activity unknown' : 'Checking render lanes…'}</p>}
     </div>
   );
 }
