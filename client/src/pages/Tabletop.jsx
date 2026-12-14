@@ -239,33 +239,45 @@ function TabletopEditor({ id }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const loadSeq = useRef(0);
+  const hasGame = useRef(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     const seq = ++loadSeq.current;
     setLoading(true);
     let error = null;
     const data = await getTabletopGame(id, silent).catch((err) => { error = err; return null; });
     if (seq !== loadSeq.current) return;
+    if (background && hasGame.current && error && error.status !== 404) {
+      setLoading(false);
+      return;
+    }
+    hasGame.current = Boolean(data);
     setGame(data);
     setLoadError(error && error.status !== 404 ? error : null);
     setLoading(false);
   }, [id]);
   useEffect(() => { load(); }, [load]);
   // A save made anywhere else (another tab, an API client, a render the server filed) refetches this game.
-  const refresh = useCoalescedRead(load);
+  const readInBackground = useCallback(() => load(true), [load]);
+  const refresh = useCoalescedRead(readInBackground);
   useSocketEvent('tabletop:changed', (payload) => { if (payload?.id === id) refresh(); }, { reconcile: refresh });
 
   // Run a mutation that returns the whole game; the response replaces local state.
   const mutate = useCallback(async (fn, successMessage) => {
+    const seq = loadSeq.current;
     const next = await fn().catch((err) => { toast.error(err.message); return null; });
     if (!next) return null;
-    // This response is newer than any read still in flight; drop that read.
+    // A concurrent read may precede this save or include a later write from another client.
+    const raced = loadSeq.current !== seq;
     loadSeq.current += 1;
+    hasGame.current = true;
     setLoading(false);
+    setLoadError(null);
     setGame(next);
+    if (raced) refresh();
     if (successMessage) toast.success(successMessage);
     return next;
-  }, []);
+  }, [refresh]);
 
   const remove = async () => {
     setDeleting(true);
