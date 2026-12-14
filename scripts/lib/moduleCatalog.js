@@ -50,6 +50,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/persistent',
   'server/lib/pi',
   'server/lib/provider',
+  'server/lib/provider/transcriptUsage',
   'server/lib/realtime',
   'server/lib/schema',
   'server/lib/schemaVersions',
