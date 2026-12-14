@@ -519,6 +519,7 @@ it('classifies runner selections for local Vitest admission using their original
     for (const [mode, shard, files, sources, focused] of [
       ['files', '', [selected], [], true],
       ['related', '', [], [source], true],
+      ['files', '1/2', [selected, other], [], false],
       ['full', '1/2', [], [], false],
     ]) {
       const result = spawnSync(process.execPath, [join(repo, 'scripts/run-ci-tests.js'), 'server'], {
@@ -532,7 +533,7 @@ it('classifies runner selections for local Vitest admission using their original
       const evidence = result.stdout.split('\n').find(line => line.startsWith('ADMISSION '));
       expect(evidence, result.stdout).toBeDefined();
       const admission = JSON.parse(evidence.slice('ADMISSION '.length));
-      expect(admission.focused, mode).toBe(focused);
+      expect(admission.focused, `${mode} ${shard}`).toBe(focused);
       expect(admission.include).toHaveLength(1);
       if (focused) expect(admission.include).toEqual(['lib/selected.test.js']);
     }

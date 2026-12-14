@@ -85,9 +85,9 @@ its holder exits or is killed, so a crashed run never holds one. A waiting run
 prints how long it waited. The wait is bounded (45 minutes, override with
 `PORTOS_TEST_SLOT_WAIT_MS`); afterwards the run proceeds unqueued with a
 warning. Hosted CI (`CI` set), focused runs (file filters, `related`,
-`--changed`, `-t`, `--project`, or runner `files` and `related` modes), watch
+`--changed`, `-t`, `--project`, or unsharded runner `files` and `related` modes), watch
 mode, nested runs started by any local run (it marks its descendants whether or not it took a slot) and hosts without `lockf` never queue.
-Full-suite runner passes still queue when sharding or memo reuse narrows the
+Full-suite and sharded runner passes still queue when the launcher narrows the
 file list. File-scoped structural guard stages use the repository guard slot
 described above when their selection calls for it.
 Pregate runs its stages one after another, so a gate holds at most one test slot

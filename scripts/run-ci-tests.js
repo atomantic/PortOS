@@ -254,7 +254,7 @@ function buildExecutionPasses(runFiles, label, enforceGuardBudget) {
 }
 
 async function executeTestPasses(passes, {
-  scope, workspace, script, mode, deadline,
+  scope, workspace, script, mode, shard, deadline,
 }, { recordDependencies, caseFilter, runFiles }) {
   const extraArgs = recordDependencies ? ['--experimental.recordDependencies'] : [];
   // What each real-Chromium fixture's Vite server served, for the records written below (#17616).
@@ -281,8 +281,8 @@ async function executeTestPasses(passes, {
       const env = {
         ...process.env,
         PORTOS_CI_TEST_SELECTION: selection.path,
-        // A full run can also hand off a short list after sharding or memo reuse.
-        PORTOS_CI_TEST_FOCUSED: mode === 'files' || mode === 'related' ? '1' : '',
+        // Full runs and shards can also materialize include lists for Vitest.
+        PORTOS_CI_TEST_FOCUSED: !shard && (mode === 'files' || mode === 'related') ? '1' : '',
         ...(loadLog ? { PORTOS_GUARD_LOAD_LOG: loadLog } : {}),
       };
       const results = [];
