@@ -44,7 +44,7 @@ Root instructions apply, including owned routing and icon modules.
 - Set scroll mode by route placement in `App.jsx`. Never derive it from the pathname. Put `PageLayout` under `<FullWidthMain />` and document/form routes under `<PaddedMain />`.
 - **Moving a page needs no hand-written redirect**: add the old path to its `NAV_COMMANDS` `previousPaths`.
 
-Follow [portos-add-page](../../.claude/skills/portos-add-page/SKILL.md) for new pages.
+Follow [portos-add-page](../../.agents/skills/portos-add-page/SKILL.md) for new pages.
 
 ## Drawers and collections
 
@@ -53,4 +53,4 @@ Follow [portos-add-page](../../.claude/skills/portos-add-page/SKILL.md) for new 
 
 ## Socket-driven UI
 
-Use `useSocketResource` for reads and `useSocketEvent` for payloads. Use its subscription helpers from effects and shared stores. Declare missing server events in `server/lib/socketContracts/`. Follow [portos-socket-ui](../../.claude/skills/portos-socket-ui/SKILL.md) for socket views and stale-response handling.
+Use `useSocketResource` for reads and `useSocketEvent` for payloads. Use its subscription helpers from effects and shared stores. Declare missing server events in `server/lib/socketContracts/`. Follow [portos-socket-ui](../../.agents/skills/portos-socket-ui/SKILL.md) for socket views and stale-response handling.

@@ -41,7 +41,7 @@ const TEST_FILE = /\.(?:test|spec)\.[^.]+$/;
 // First word of a camelCase or PascalCase filename, including an acronym
 // before a capitalized word (e.g. APIClient → api).
 const PREFIX = /^(?:[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z0-9]+|[A-Z]+[0-9]*)/;
-const MODULE_GUIDE = '.claude/skills/portos-add-module/SKILL.md';
+const MODULE_GUIDE = '.agents/skills/portos-add-module/SKILL.md';
 
 it.each(Object.entries(FLAT_LIMITS))('keeps flat source growth in %s within its ratchet', (dir, { ceiling, clusters }) => {
   const files = guardCorpus().workingTree([':(glob)*'], { cwd: dir })

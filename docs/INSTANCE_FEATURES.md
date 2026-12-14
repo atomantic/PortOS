@@ -4,7 +4,7 @@ How per-install optional features (`post`, `datadog`, `jira`, the `comms`
 integrations, …) are declared, resolved, gated in navigation, grouped under one
 toggle, and kept in sync with the background work they arm. The rules here
 expand on the navigation gating and background-work toggle guidance in
-[.claude/skills/portos-add-page/SKILL.md](../.claude/skills/portos-add-page/SKILL.md),
+[.agents/skills/portos-add-page/SKILL.md](../.agents/skills/portos-add-page/SKILL.md),
 which covers the `NAV_COMMANDS` entry itself.
 
 ## Registry and resolution

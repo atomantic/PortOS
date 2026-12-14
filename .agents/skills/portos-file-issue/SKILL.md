@@ -9,7 +9,9 @@ description: PortOS conventions for filing GitHub issues and capturing deferred 
 
 - **Apply the platform support boundary before filing or claiming browser work** per the root [Platform support and issue triage](../../../AGENTS.md) section and [the support and triage policy](../../../CONTRIBUTING.md#platform-support-and-issue-triage), including its required report evidence fields.
 
-- **Check [the audit ledger](../../../docs/AUDIT_LEDGER.md) before filing a structural proposal**, and add a row when you measure one and decide against it.
+- **Check [the audit ledger](../../../docs/internal/AUDIT_LEDGER.md) before filing a structural proposal**, and add a row when you measure one and decide against it.
+
+- **A deadline miss seen only under local load is not a test defect.** If a test timed out while other worktrees' suites or gates were running, re-run it alone first (no sibling gate, `PORTOS_TEST_MEMO=off`, `--retry=0`). File it only when it fails there or in hosted CI, cite that run, and write the acceptance against that environment, not "the full macOS suite". Unfiltered local runs already queue for a shared slot ([PREGATE](../../../docs/internal/PREGATE.md#shared-local-test-slots)), so a miss that survives a quiet re-run is real.
 
 - **Severity is never a deferral reason**: follow the root [Resolve every accepted finding](../../../AGENTS.md) rule.
 

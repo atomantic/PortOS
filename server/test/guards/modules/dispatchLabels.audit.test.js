@@ -13,7 +13,7 @@ import { dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readText, REPO_ROOT as ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
-const SCAN_ROOTS = ['server', 'AGENTS.md', '.claude/skills'];
+const SCAN_ROOTS = ['server', 'AGENTS.md', '.agents/skills'];
 const SKIP_DIR = new Set(['node_modules', 'data']);
 const SKIP_FILE = [
   /integrity\.snapshot\.json$/,
@@ -30,7 +30,7 @@ const GOOD_FIRST_RE = /good first issue|good-first-issue|goodFirstIssue/;
 
 function walk(dir, root, acc = []) {
   for (const name of readdirSync(dir)) {
-    if ((name.startsWith('.') && name !== '.claude') || SKIP_DIR.has(name)) continue;
+    if ((name.startsWith('.') && name !== '.agents') || SKIP_DIR.has(name)) continue;
     const full = join(dir, name);
     const rel = relative(root, full);
     let st;
@@ -74,7 +74,7 @@ describe('issue-create paths mention dispatch + contributor labels (#4351)', () 
   it('keeps the issue-label audit bounded to authored files beside nested dependencies and data', async () => {
     const root = await mkdtemp(join(tmpdir(), 'portos-dispatch-audit-'));
     try {
-      const authored = [join(root, 'server', 'planner.js'), join(root, '.claude', 'skills', 'planner', 'SKILL.md')];
+      const authored = [join(root, 'server', 'planner.js'), join(root, '.agents', 'skills', 'planner', 'SKILL.md')];
       const generated = [join(root, 'server', 'node_modules', 'example', 'index.js'), join(root, 'server', 'data', 'private.js')];
       for (const file of [...authored, ...generated]) {
         await mkdir(dirname(file), { recursive: true });

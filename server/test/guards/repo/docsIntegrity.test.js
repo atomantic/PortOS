@@ -130,6 +130,12 @@ let claudeMentions;
 const claudeMentionLines = () => (claudeMentions ??= git('grep', TREE_GREP_THREADS, '-n', '--fixed-strings', 'CLAUDE.md', '--', '.').split('\n').filter(Boolean));
 
 describe('agent-instructions files (#4852)', () => {
+  it('keeps repository skills in .agents so project lookups stay unambiguous', () => {
+    // PortOS discovers both roots at equal priority, even for identical copies.
+    expect(TRACKED.filter((file) => file.startsWith('.claude/skills/'))).toEqual([]);
+    expect(TRACKED).toContain('.agents/skills/portos-file-issue/SKILL.md');
+  });
+
   it('every location has a real AGENTS.md and a real CLAUDE.md holding only the import', () => {
     for (const dir of INSTRUCTION_DIRS) {
       const agentsPath = join(REPO_ROOT, dir, 'AGENTS.md');
@@ -457,8 +463,8 @@ it.each(['server/lib', 'server/services'])('%s README lists every source subdire
 
 const CODE_POINTER_DOCS = new Set([
   ...AGENT_FILES,
-  '.claude/skills/portos-add-module/SKILL.md',
-  '.claude/skills/portos-ship/SKILL.md',
+  '.agents/skills/portos-add-module/SKILL.md',
+  '.agents/skills/portos-ship/SKILL.md',
   'server/services/README.md',
   ...MODULE_GUIDES,
 ]);
