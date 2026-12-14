@@ -41,6 +41,11 @@ vi.mock('../services/videoGen/historyOps.js', async (original) => {
     return actual.deleteHistoryItem(...args);
   } };
 });
+vi.mock('../services/videoGen/history.js', async (original) => {
+  const actual = await original();
+  return { ...actual, loadHistory: vi.fn(actual.loadHistory), readHistorySnapshot: vi.fn(actual.readHistorySnapshot),
+    mutateVideoHistory: vi.fn(actual.mutateVideoHistory) };
+});
 vi.mock('../lib/fileUtils.js', async (original) => {
   const actual = await original();
   return { ...actual, atomicWrite: async (...args) => {
@@ -701,6 +706,23 @@ describe('a director can change legacy locked shots', () => {
 });
 
 describe('renders made for a video with no shot', () => {
+  it('backfills a legacy clip once and skips the history write queue on subsequent pool reads', async () => {
+    const { loadHistory, mutateVideoHistory } = await import('../services/videoGen/history.js');
+    seedVideoHistory([{ id: 'legacy-clip', prompt: 'Slow push to the lighthouse' }]);
+    expect((await addTake(sceneA.sceneId, { kind: 'video', assetId: 'legacy-clip' })).status).toBe(201);
+    // Simulate a pre-stamp project whose take already exists on the board.
+    seedVideoHistory([{ id: 'legacy-clip', prompt: 'Slow push to the lighthouse' }]);
+    mutateVideoHistory.mockClear();
+    const readPool = () => request(app).get(`${base()}/media-pool`);
+    expect((await readPool()).body.items).toEqual([expect.objectContaining({ assetId: 'legacy-clip' })]);
+    expect(mutateVideoHistory).toHaveBeenCalledTimes(1);
+    expect(await loadHistory()).toEqual([expect.objectContaining({ musicVideo: expect.objectContaining({ projectId: project.id }) })]);
+
+    mutateVideoHistory.mockClear();
+    expect((await readPool()).body.items).toEqual([expect.objectContaining({ assetId: 'legacy-clip' })]);
+    expect(mutateVideoHistory).not.toHaveBeenCalled();
+  });
+
   // Uniquely catches a sheet, test or Video Gen render for the video (no shot keeps it) missing from its collection and the picker.
   it('files completed renders naming the video, and clips stamped with it, into its collection', async () => {
     const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
@@ -739,8 +761,13 @@ describe('Swap\'s prompt search', () => {
     await addTake(sceneB.sceneId, { kind: 'video', assetId: 'falcon-clip', source: 'generated' });
     // Cut shot B: its files land on the floor, where only the files themselves still name a prompt.
     await request(app).delete(`${base()}/scenes/${sceneB.sceneId}`);
+    const { loadHistory, readHistorySnapshot } = await import('../services/videoGen/history.js');
+    loadHistory.mockClear();
+    readHistorySnapshot.mockClear();
     const search = (q) => request(app).get(`${base()}/media-pool/search?q=${encodeURIComponent(q)}`);
     expect((await search('FALCON tattoo')).body.items).toEqual(expect.arrayContaining([{ kind: 'image', assetId: 'falcon.png' }, { kind: 'video', assetId: 'falcon-clip' }]));
+    expect(readHistorySnapshot).toHaveBeenCalledTimes(1);
+    expect(loadHistory).not.toHaveBeenCalled();
     expect((await search('falcon street')).body.items).toEqual([]);
     expect((await search('')).status).toBe(400);
   });
