@@ -39,6 +39,14 @@ describe('cos-runner persistRunnerCompletion', () => {
 
   afterAll(cleanupTempDataRoots);
 
+  it.each(['..', 'agent/child', 'agent\\child', 'agent.name', '', 'a'.repeat(201), null, 1])(
+    'rejects invalid agent ID %j before resolving the destination',
+    async agentId => {
+      await expect(persistRunnerCompletion(undefined, agentId, 'output', {}))
+        .rejects.toThrow('Invalid agent id');
+    },
+  );
+
   it('writes output.txt and fresh metadata.json when prior metadata does not exist', async () => {
     const output = 'completed output 🚀';
     const agentDir = join(agentsDir, 'agent-fresh');

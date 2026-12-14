@@ -14,6 +14,17 @@ describe('cos-runner request schemas', () => {
     }).success).toBe(true);
   });
 
+  it.each(['..', 'agent/child', 'agent\\child', 'agent.name', 'agent name', '', 'a'.repeat(201)])(
+    'rejects invalid agent ID %j in both spawn schemas',
+    agentId => {
+      for (const schema of [spawnBodySchema, spawnTuiBodySchema]) {
+        const result = schema.safeParse({ agentId, cliCommand: 'claude' });
+        expect(result.success).toBe(false);
+        expect(bodyErrorMessage(result.error)).toContain('agentId:');
+      }
+    },
+  );
+
   it('rejects wrong-typed fields and names them', () => {
     const bad = spawnBodySchema.safeParse({ agentId: { $ne: 1 }, cliArgs: 5, envVars: ['x'] });
     expect(bad.success).toBe(false);

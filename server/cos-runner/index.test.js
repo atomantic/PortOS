@@ -346,6 +346,10 @@ describe('cos-runner /spawn — CLI shim, prompt delivery, stdin guard, and outp
     expect(badSchema.status).toBe(400);
     expect(badSchema.body.error).toContain('Invalid request body');
 
+    const invalidId = await post('/spawn', { agentId: '..', taskId: 't1', prompt: 'hi', cliCommand: 'claude' });
+    expect(invalidId.status).toBe(400);
+    expect(invalidId.body.error).toContain('agentId:');
+
     const missing = await post('/spawn', { agentId: 'a1' });
     expect(missing.status).toBe(400);
     expect(missing.body.error).toContain('Invalid request body');
@@ -683,6 +687,10 @@ describe('cos-runner /spawn-tui — 400/409/422 preflight matrix and durable TUI
     const badSchema = await post('/spawn-tui', { agentId: 'a1', taskId: 't1', command: 'claude', cols: 0 });
     expect(badSchema.status).toBe(400);
     expect(badSchema.body.error).toContain('cols');
+
+    const invalidId = await post('/spawn-tui', { agentId: '..', taskId: 't1', command: 'claude' });
+    expect(invalidId.status).toBe(400);
+    expect(invalidId.body.error).toContain('agentId:');
 
     const missingFields = await post('/spawn-tui', { command: 'claude' });
     expect(missingFields.status).toBe(400);
