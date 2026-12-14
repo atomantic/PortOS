@@ -327,7 +327,7 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   layer.lastEnd = note.t + note.d;
   const voice = {
     p, base: note.original ?? {}, layer, routes: layer.routes, expression: note.expression, key: (note.n ?? 60) / 127,
-    extended: layer.motion || layer.routes || note.expression || p.drift || p.velcut || p.velmorph,
+    extended: p.scoop || layer.motion || layer.routes || note.expression || p.drift || p.velcut || p.velmorph,
     freq, balance: 0, blend: p.blend ?? 0, second: new Float64Array(unison), feedback: 0,
     rate: layer.sample ? 48000 / sampleRate * 2 ** (((note.n ?? 60) - layer.sample.root) / 12) : 1,
     cursor: 0, secondary: p.cutoff2 || p.filter2 || p.resonate || motion?.cutoff2 || motion?.resonate ? [makeSvf(), makeSvf()] : null,
@@ -388,6 +388,24 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   return voice;
 }
 
+// The pitch transient is independent of the amplitude envelope and previous note.
+function scoopRatio(p, seconds) {
+  const left = Math.max(0, 1 - seconds / (p.scooptime ?? 0.16));
+  return 2 ** (p.scoop * left * left / 12);
+}
+
+function moveFormants(voice) {
+  const { p, sampleRate, vowel, vowelFilters } = voice;
+  const target = VOWEL_FORMANTS[p.vowelto] ?? vowel;
+  const t = Math.min(1, voice.age / (sampleRate * (p.voweltime ?? 0.25)));
+  const amount = t * t * (3 - 2 * t);
+  const scale = 2 ** ((p.throat ?? 0) / 12);
+  for (let i = 0; i < 3; i += 1) {
+    const freq = vowel[i] * (target[i] / vowel[i]) ** amount;
+    tuneSvf(vowelFilters[i], freq * scale, 9, sampleRate);
+  }
+}
+
 function renderSynthVoice(voice, left, right, frames) {
   let index = 0;
   if (voice.delay > 0) {
@@ -406,6 +424,8 @@ function renderSynthVoice(voice, left, right, frames) {
         if (Math.abs(voice.glide - 1) < 1e-4) voice.glide = 1;
       }
       let pitch = voice.glide;
+      if (voice.p.scoop) pitch *= scoopRatio(voice.p, voice.age / sampleRate);
+      if (voice.vowelFilters && (voice.p.vowelto || voice.p.throat || voice.layer.motion?.throat)) moveFormants(voice);
       if (voice.vibrato > 0) {
         voice.vibPhase += voice.vibInc;
         const fade = Math.min(1, voice.age / (0.25 * sampleRate));
@@ -564,7 +584,7 @@ function makeDrumVoice(note, sampleRate, delay) {
     kick: 0.45, snare: 0.22, clap: 0.28, hat: 0.05, openhat: 0.38, rim: 0.04, tom: 0.35, crash: 1.7, ride: 0.7, cowbell: 0.3, shaker: 0.07,
   };
   const voice = {
-    kind: 'drum', sound: note.s, delay, tune, sampleRate, noteTime: note.t,
+    p, kind: 'drum', sound: note.s, delay, tune, sampleRate, noteTime: note.t,
     level: (p.gain ?? 1) * (p.velocity ?? 1),
     panL: Math.cos(pan * Math.PI * 0.5) * 1.414, panR: Math.sin(pan * Math.PI * 0.5) * 1.414,
     age: 0, phase: 0, phase2: 0,
@@ -593,10 +613,11 @@ function renderDrumVoice(voice, left, right, frames) {
     index = voice.delay;
     voice.delay = 0;
   }
-  const { sound, sampleRate, tune } = voice;
+  const { sound, sampleRate } = voice;
   const dt = 1 / sampleRate;
   for (; index < frames; index += 1) {
     const t = voice.age * dt;
+    const tune = voice.p.scoop ? voice.tune * scoopRatio(voice.p, t) : voice.tune;
     voice.age += 1;
     voice.amp *= voice.ampMul;
     voice.rng = (Math.imul(voice.rng, 1664525) + 1013904223) >>> 0;
@@ -884,14 +905,14 @@ const REVERB_LINES = [1087, 1283, 1447, 1663, 1871, 2053, 2311, 2539];
 
 function makeReverb(room, sampleRate) {
   const scale = (sampleRate / 44100) * (0.7 + room.size * 0.7);
-  const seconds = 0.5 + room.size * 4.2;
+  const seconds = room.fade ?? (0.5 + room.size * 4.2);
   const lines = REVERB_LINES.map((length) => {
     const size = Math.max(8, Math.round(length * scale));
     return { buffer: new Float32Array(size), at: 0, gain: 10 ** ((-3 * size) / (seconds * sampleRate)), damp: 0 };
   });
   return {
     lines, damping: 0.15 + room.damp * 0.6,
-    pre: new Float32Array(Math.max(1, Math.round(0.018 * sampleRate))), preAt: 0,
+    pre: new Float32Array(Math.round((room.predelay ?? 0.018) * sampleRate)), preAt: 0,
     inL: new Float32Array(BLOCK), inR: new Float32Array(BLOCK), reads: new Float32Array(REVERB_LINES.length),
   };
 }
@@ -901,10 +922,13 @@ function runReverb(reverb, outL, outR, frames) {
   const count = lines.length;
   for (let i = 0; i < frames; i += 1) {
     const dry = (reverb.inL[i] + reverb.inR[i]) * 0.5;
-    const input = pre[reverb.preAt];
-    pre[reverb.preAt] = dry;
-    reverb.preAt += 1;
-    if (reverb.preAt >= pre.length) reverb.preAt = 0;
+    let input = dry;
+    if (pre.length) {
+      input = pre[reverb.preAt];
+      pre[reverb.preAt] = dry;
+      reverb.preAt += 1;
+      if (reverb.preAt >= pre.length) reverb.preAt = 0;
+    }
     let sum = 0;
     for (let k = 0; k < count; k += 1) {
       const line = lines[k];
@@ -929,6 +953,30 @@ function runReverb(reverb, outL, outR, frames) {
 
 // ---------------------------------------------------------------------------
 // The engine.
+
+// Four-times peak estimate with a Hann-windowed sinc. The limiter can use
+// its existing stereo lookahead as history, with no new audio latency.
+const PEAK_TAPS = [0.25, 0.5, 0.75].map((fraction) => {
+  const taps = Array.from({ length: 24 }, (_, i) => {
+    const x = Math.PI * (i - 11 - fraction);
+    return Math.sin(x) / x * (0.5 + 0.5 * Math.cos(x / 12));
+  });
+  const total = taps.reduce((a, b) => a + b, 0);
+  return taps.map((value) => value / total);
+});
+
+export function interpolatedPeak(samples, at, circular = false) {
+  let peak = 0;
+  for (const taps of PEAK_TAPS) {
+    let sum = 0;
+    for (let i = 0; i < taps.length; i += 1) {
+      const pos = at + i;
+      sum += taps[i] * (samples[circular && pos >= samples.length ? pos - samples.length : pos] ?? 0);
+    }
+    peak = Math.max(peak, Math.abs(sum));
+  }
+  return peak;
+}
 
 const lowerBound = (times, value) => {
   let low = 0;
@@ -978,6 +1026,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   let aheadAt = 0;
   let limiterEnv = 0;
   let limiterGain = 1;
+  let peakHold = 0;
   const limiterRelease = Math.exp(-1 / (0.12 * sampleRate));
   const DEFAULT_CEILING = 0.89;
   let ceiling = DEFAULT_CEILING;
@@ -1039,6 +1088,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       }),
     }));
     for (const track of tracks) track.gain = targetGain(track);
+    peakHold = 0;
     ceiling = typeof score.master?.ceiling === 'number' ? Math.min(0.999, 10 ** (score.master.ceiling / 20)) : DEFAULT_CEILING;
     const comp = score.master?.compressor;
     compressor = comp ? {
@@ -1167,7 +1217,15 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
         l *= gain; r *= gain;
       }
       const size = Math.max(l < 0 ? -l : l, r < 0 ? -r : r);
-      limiterEnv = size > limiterEnv ? size : limiterEnv * limiterRelease;
+      if (score.master?.truePeak) {
+        const start = (aheadAt + LOOKAHEAD - 24) % LOOKAHEAD;
+        const detected = Math.max(size, interpolatedPeak(aheadL, start, true), interpolatedPeak(aheadR, start, true));
+        // Hold through the delayed transient, with 0.3 dB reconstruction margin.
+        const level = detected * 1.035142;
+        if (level >= limiterEnv) { limiterEnv = level; peakHold = LOOKAHEAD; }
+        else if (peakHold > 0) peakHold -= 1;
+        else limiterEnv *= limiterRelease;
+      } else limiterEnv = size > limiterEnv ? size : limiterEnv * limiterRelease;
       const wanted = limiterEnv > ceiling ? ceiling / limiterEnv : 1;
       limiterGain += (wanted - limiterGain) * (wanted < limiterGain ? 0.2 : 0.002);
       const outL = aheadL[aheadAt] * limiterGain;
@@ -1251,7 +1309,9 @@ export function renderSongSynth(score, {
   const wav = output === 'wav' ? wavView(frames, sampleRate) : null;
   const left = output === 'channels' ? new Float32Array(frames) : null;
   const right = output === 'channels' ? new Float32Array(frames) : null;
-  const fadeFrames = Math.min(frames, Math.round(Math.max(0, fadeOut) * sampleRate));
+  // A hard cut adds a discontinuity after the limiter. Taper the last two
+  // filter lengths for true-peak exports, even when no musical fade was set.
+  const fadeFrames = Math.min(frames, Math.max(score.master?.truePeak ? 48 : 0, Math.round(fadeOut * sampleRate)));
   const trackCount = score.tracks.length;
   const chunk = 4096;
   const taps = peakBuckets > 0 ? score.tracks.map(() => new Float32Array(chunk)) : null;

@@ -86,6 +86,7 @@ const COMPRESSOR_RANGES = {
 
 function cleanMaster(raw) {
   const master = { gain: within(raw?.gain, 0, 4) ? raw.gain : 1 };
+  if (raw?.truePeak === true) master.truePeak = true;
   if (within(raw?.ceiling, -24, 0)) master.ceiling = raw.ceiling;
   if (raw?.compressor && typeof raw.compressor === 'object') {
     master.compressor = {};
@@ -175,6 +176,8 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
       seed: Number.isInteger(raw.seed) ? raw.seed : 1,
       master: cleanMaster(raw.master),
       room: {
+        ...(within(raw.room?.predelay, 0, 0.5) ? { predelay: raw.room.predelay } : {}),
+        ...(within(raw.room?.fade, 0.1, 12) ? { fade: raw.room.fade } : {}),
         size: within(raw.room?.size, 0, 1) ? raw.room.size : 0.5,
         damp: within(raw.room?.damp, 0, 1) ? raw.room.damp : 0.5,
       },

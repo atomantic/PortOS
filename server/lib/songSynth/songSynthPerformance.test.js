@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { compileSongSynth } from './songSynthLanguage.js';
-import { createSongSynthEngine, renderSongSynth, automationValue } from './songSynthEngine.js';
+import { createSongSynthEngine, renderSongSynth, automationValue, interpolatedPeak } from './songSynthEngine.js';
 import { validateStudioScore, writeStudio } from './songSynthStudio.js';
 import { SONG_SYNTH_REFERENCE } from './songSynthReference.js';
 
@@ -44,6 +44,7 @@ it('accepts the prompt example and keeps studio layers and indexed edits through
 });
 
 it.each([
+  { voice: { scoop: -2, scooptime: 0.16 } },
   { voice: { osc2: 'triangle', interval: 7, blend: 0.4, sync: 1, ring: 0.2 } },
   { voice: { ftype: 'band', lpf: 750, filter2: 'notch', cutoff2: 660, parallel: 0.5, drift: 0.4 } },
   { voice: { fm: 2.5, fmfeedback: 0.75 } },
@@ -110,4 +111,41 @@ it('transposes a reprise and changes dynamics without changing the theme', () =>
   const notes = score.tracks[0].layers[0].notes;
   expect(notes.map((n) => n.n)).toEqual([60, 64, 72, 76]);
   expect(notes[2].p.velocity).toBe(0.5);
+});
+
+it('moves vowel resonances independently of the note and the starting vowel', () => {
+  const voice = { vowel: 'u', voweltime: 0.25 };
+  const fixed = render({ voice });
+  const sweep = render({ voice: { ...voice, vowelto: 'e' } });
+  expect(sweep.equals(fixed)).toBe(false);
+  expect(sweep.equals(render({ voice: { ...voice, vowelto: 'e', throat: -4 } }))).toBe(false);
+});
+
+it('delays only the wet signal and controls the decay independently of room size', () => {
+  const play = (send, delay, fade) => {
+    const code = 'export default song({bpm:120,bars:1},{p:note("a4").legato(0.02).room(' + send + ').roompredelay(' + delay + ').roomfade(' + fade + ')});';
+    const { score } = validateStudioScore(compileSongSynth(code), code);
+    return renderSongSynth(score, { sampleRate: 12000, seconds: 1 }).left;
+  };
+  const dry = play(0, 0, 1);
+  const onset = (wet) => wet.findIndex((v, i) => Math.abs(v - dry[i]) > 1e-6);
+  const instant = play(1, 0, 3);
+  expect(onset(instant)).toBeGreaterThan(0);
+  expect(onset(play(1, 0.1, 3)) - onset(instant)).toBe(1200);
+  const tail = (wet) => wet.slice(-2400).reduce((sum, v) => sum + v * v, 0);
+  expect(tail(instant)).toBeGreaterThan(100 * tail(play(1, 0, 0.25)));
+});
+
+it('catches peaks between samples on a phase-offset quarter-rate tone', () => {
+  const peak = (truePeak) => {
+    const { score } = check({ voice: { gain: 4, sustain: 1 }, table: [1, 1, -1, -1],
+      notes: { 0: { at: 0, pitch: 60, n: 69 + 12 * Math.log2(12000 / 440) } } },
+    { master: { truePeak, ceiling: -3, gain: 2 } });
+    const { left } = renderSongSynth(score, { sampleRate: 48000, seconds: 0.1 });
+    return left.reduce((max, v, i) => Math.max(max, Math.abs(v), interpolatedPeak(left, i - 11)), 0);
+  };
+  const ceiling = 10 ** (-3 / 20);
+  expect(peak(false)).toBeGreaterThan(ceiling * 1.2);
+  expect(peak(true)).toBeLessThanOrEqual(ceiling);
+  expect(peak(true)).toBeGreaterThan(ceiling * 0.85);
 });

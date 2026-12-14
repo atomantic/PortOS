@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.7.0';
+export const SONG_SYNTH_VERSION = '1.8.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   // Bound the expanded grid, including silent bars, just like note expansion.
@@ -364,6 +364,8 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
   fmh: numberControl(0.1, 16),
   fmdecay: numberControl(0.001, 20),
   vowel: enumControl(VOWELS),
+  vowelto: enumControl(VOWELS), voweltime: numberControl(0.005, 4), throat: numberControl(-12, 12),
+  scoop: numberControl(-24, 24), scooptime: numberControl(0.005, 4),
   glide: numberControl(0, 2),
   vibrato: numberControl(0, 2),
   vibrate: numberControl(0.1, 20),
@@ -568,10 +570,10 @@ function makePart(leaves) {
     roomlp: (hz) => (isNumber(hz) && hz > 0
       ? each((leaf) => ({ room: { ...leaf.room, damp: clampNumber(1 - Math.log2(hz / 1000) / 4, 0, 1) } }))
       : fail('.roomlp() takes a frequency in Hz.')),
-    /** Accepted so songs written for other engines compile; the shared reverb has no setting for them. */
-    roomdim: (hz) => (isNumber(hz) ? part : fail('.roomdim() takes a number.')),
-    roomfade: (seconds) => (isNumber(seconds) ? part : fail('.roomfade() takes a number.')),
-    roompredelay: (seconds) => (isNumber(seconds) ? part : fail('.roompredelay() takes a number.')),
+    /** Compatibility alias for the shared high-frequency damping control. */
+    roomdim: (hz) => (isNumber(hz) && hz <= 0 ? part : part.roomlp(hz)),
+    roomfade: (seconds) => (isNumber(seconds) ? each((leaf) => ({ room: { ...leaf.room, fade: clampNumber(seconds, 0.1, 12) } })) : fail('.roomfade() takes a number.')),
+    roompredelay: (seconds) => (isNumber(seconds) ? each((leaf) => ({ room: { ...leaf.room, predelay: clampNumber(seconds, 0, 0.5) } })) : fail('.roompredelay() takes a number.')),
     adsr: (attack, decay, sustain, release) => part.attack(attack).decay(decay).sustain(sustain).release(release),
     /** Dips the part whenever the kick (or the track named `by`) plays. */
     duck: (amount = 0.5, release = 0.18, by = 'kick') => {
@@ -845,6 +847,7 @@ const busSettings = (leaf, barSeconds) => {
 
 const masterSettings = (master) => {
   const out = { gain: isNumber(master.gain) ? clampNumber(master.gain, 0, 4) : 1 };
+  if (master.truePeak === true) out.truePeak = true;
   if (isNumber(master.ceiling)) out.ceiling = clampNumber(master.ceiling, -24, 0);
   const comp = master.compressor;
   if (comp && typeof comp === 'object') {
@@ -937,6 +940,12 @@ export function song(options, tracks) {
   const room = options.room && typeof options.room === 'object' ? options.room : {};
   // Reverb shape asked for on parts: the largest room and the darkest tone win; song options override both.
   const asked = named.flatMap((track) => track.part.__part.map((leaf) => leaf.room));
+  const timing = {};
+  for (const [name, min, max] of [['predelay', 0, 0.5], ['fade', 0.1, 12]]) {
+    const requests = asked.map((item) => item[name]).filter(isNumber);
+    if (isNumber(room[name])) timing[name] = clampNumber(room[name], min, max);
+    else if (requests.length) timing[name] = Math.max(...requests);
+  }
   const askedSize = asked.reduce((most, item) => (item.size === undefined ? most : Math.max(most ?? 0, item.size)), null);
   const askedDamp = asked.reduce((most, item) => (item.damp === undefined ? most : Math.max(most ?? 0, item.damp)), null);
   return {
@@ -952,6 +961,7 @@ export function song(options, tracks) {
     seed,
     master: masterSettings(master),
     room: {
+      ...timing,
       size: isNumber(room.size) ? clampNumber(room.size, 0, 1) : askedSize ?? 0.5,
       damp: isNumber(room.damp) ? clampNumber(room.damp, 0, 1) : askedDamp ?? 0.5,
     },

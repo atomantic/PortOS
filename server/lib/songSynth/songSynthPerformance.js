@@ -51,7 +51,9 @@ export function applyPerformance(score, settings) {
     if (!group || typeof group !== 'object' || Array.isArray(group)) throw new Error('Invalid mix group.');
     return controls(group, GROUP_CONTROLS);
   });
-  if (hall) score.hall = { size: number(hall.size, 0, 1), damp: number(hall.damp, 0, 1) };
+  if (hall) score.hall = { size: 0.94, damp: 0.3, ...controls(hall, {
+    size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 }, fade: { min: 0.1, max: 12 },
+  }) };
   for (const patch of settings.patches ?? []) {
     const track = score.tracks.find(({ name }) => name === patch.track);
     const layer = track.layers[patch.layer];

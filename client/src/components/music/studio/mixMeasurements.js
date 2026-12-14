@@ -1,4 +1,6 @@
 /** Stereo 48 kHz measurements for comparing takes and identifying potential masking. */
+import { interpolatedPeak } from '../../../../../server/lib/songSynth/songSynthEngine.js';
+
 const db = (power) => 10 * Math.log10(Math.max(1e-12, power));
 const round = (v) => Math.round(v * 10) / 10;
 const mean = (list) => list.reduce((sum, v) => sum + v, 0) / Math.max(1, list.length);
@@ -17,25 +19,10 @@ function weighting() {
   };
 }
 
-// Interpolate three fractional phases with a short windowed sinc.
-const phases = [0.25, 0.5, 0.75].map((phase) => {
-  const taps = Array.from({ length: 16 }, (_, i) => {
-    const x = Math.PI * (i - 7 - phase);
-    return Math.sin(x) / x * (0.5 + 0.5 * Math.cos(x / 8));
-  });
-  const sum = taps.reduce((a, b) => a + b);
-  return taps.map((t) => t / sum);
-});
-
 function truePeak(samples) {
   let peak = 0;
   for (let i = 0; i < samples.length; i += 1) {
-    peak = Math.max(peak, Math.abs(samples[i]));
-    for (const taps of phases) {
-      let v = 0;
-      for (let j = 0; j < taps.length; j += 1) v += taps[j] * (samples[i + j - 7] ?? 0);
-      peak = Math.max(peak, Math.abs(v));
-    }
+    peak = Math.max(peak, Math.abs(samples[i]), interpolatedPeak(samples, i - 11));
   }
   return peak;
 }
@@ -54,6 +41,28 @@ function bands() {
       energy[2] += (x - body) ** 2;
     },
   };
+}
+
+// Estimate the 10th to 95th percentile span of three-second loudness.
+// Use the absolute and relative gates so silence cannot widen the span.
+function loudnessRange(windows) {
+  const powers = [];
+  for (let i = 30; i <= windows.length; i += 10) {
+    const power = mean(windows.slice(i - 30, i));
+    if (db(power) - 0.691 >= -70) powers.push(power);
+  }
+  const gate = mean(powers) * 0.01;
+  const sorted = powers.filter((power) => power >= gate).sort((a, b) => a - b);
+  if (sorted.length < 2) return null;
+  const level = (fraction) => db(sorted[Math.round((sorted.length - 1) * fraction)]);
+  return round(level(0.95) - level(0.1));
+}
+
+export function describeDifference(a, b) {
+  if (a?.lufs == null || b?.lufs == null) return null;
+  const delta = a.relativeBands.map((v, i) => round(v - b.relativeBands[i]));
+  const range = a.range == null || b.range == null ? '' : ' · loudness range difference ' + round(a.range - b.range) + ' LU';
+  return 'A minus B at matched loudness · bass/mid/high ' + delta.join('/') + ' dB' + range;
 }
 
 export function measureMix(left, right, spectrumOnly = false) {
@@ -78,19 +87,23 @@ export function measureMix(left, right, spectrumOnly = false) {
       if (windows.length >= 4) blocks.push(mean(windows.slice(-4)));
     }
   }
-  const spectrum = low.energy.map((v, i) => round(db((v + high.energy[i]) / (2 * left.length))));
+  const bandsDb = low.energy.map((v, i) => db((v + high.energy[i]) / (2 * left.length)));
+  const spectrum = bandsDb.map(round);
   if (spectrumOnly) return spectrum;
   if (!blocks.length) blocks.push((sum + mean(windows) * 4800 * windows.length) / Math.max(1, left.length));
   const loudness = (v) => db(v) - 0.691;
   const audible = blocks.filter((v) => loudness(v) >= -70);
   const threshold = mean(audible) * 0.1;
   const gated = audible.filter((v) => v >= threshold);
+  const integrated = gated.length ? loudness(mean(gated)) : null;
   const peak = Math.max(truePeak(left), truePeak(right));
   const contour = [];
   const stride = Math.ceil(blocks.length / 8);
   for (let i = 0; i < blocks.length; i += stride) contour.push(round(loudness(mean(blocks.slice(i, i + stride)))));
   return {
-    lufs: gated.length ? round(loudness(mean(gated))) : null,
+    range: loudnessRange(windows),
+    lufs: integrated === null ? null : round(integrated),
+    relativeBands: integrated === null ? null : bandsDb.map((level) => level - integrated),
     peak: round(db(peak * peak)), correlation: ll && rr ? Math.round(lr / Math.sqrt(ll * rr) * 100) / 100 : null,
     spectrum, contour, seconds: round(left.length / 48000),
   };
@@ -105,7 +118,7 @@ export function maskingHints(stems) {
 
 export function describeMix(m) {
   return m.lufs === null ? 'Below loudness gate' : [
-    m.seconds + 's', m.lufs + ' LUFS', m.peak + ' dBTP estimated', 'L/R correlation ' + (m.correlation ?? 'unavailable'),
+    m.seconds + 's', m.lufs + ' LUFS', ...(m.range == null ? [] : [m.range + ' LU estimated range']), m.peak + ' dBTP estimated', 'L/R correlation ' + (m.correlation ?? 'unavailable'),
     'bass/mid/high RMS ' + m.spectrum.join('/') + ' dB', 'section loudness ' + m.contour.join(' → '),
   ].join(' · ');
 }

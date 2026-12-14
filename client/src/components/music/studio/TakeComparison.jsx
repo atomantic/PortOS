@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getTrack, trackAudioUrl } from '../../../services/apiTracks';
 import { formatDateTime } from '../../../lib/formatters';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
-import { describeMix, maskingHints } from './mixMeasurements';
+import { describeDifference, describeMix, maskingHints } from './mixMeasurements';
 import { currentCodeLanguage } from './savedCodeSong';
 import useMounted from '../../../hooks/useMounted';
 
@@ -57,7 +57,10 @@ export default function TakeComparison({ trackId, controls, score, disabled, onO
     } else if (file) bytes = await file.arrayBuffer();
     else bytes = await controls.record(score.seconds);
     if (!mounted.current) return;
-    const result = await inspect(bytes);
+    const result = await inspect(bytes).catch((err) => {
+      if (file && err.name === 'EncodingError') throw new Error('This browser could not decode the reference. Try a WAV of the audio track.');
+      throw err;
+    });
     if (mounted.current) setSlots((prev) => ({ ...prev, [key]: { ...result, label: file ? 'Local reference' : take ? formatDateTime(take.createdAt) : 'Editor snapshot' } }));
   });
   const scan = () => run('Scanning stems', async () => {
@@ -105,6 +108,8 @@ export default function TakeComparison({ trackId, controls, score, disabled, onO
     } catch (err) { stop(); setError(err.message); }
   };
   const lines = Object.entries(slots).map(([key, item]) => key + ' · ' + item.label + ' · ' + describeMix(item.report));
+  const difference = describeDifference(a?.report, b?.report);
+  if (difference) lines.push(difference);
   if (overlap?.source === source) lines.push('Possible spectral masking at unity gain · ' + (overlap.hints.join(', ') || 'none detected'));
   return <details className="space-y-2 rounded border border-port-border p-2 text-xs">
     <summary className="cursor-pointer">Listen & compare · render analysis</summary>
@@ -126,7 +131,7 @@ export default function TakeComparison({ trackId, controls, score, disabled, onO
         <button type="button" className={GHOST_BTN} onClick={() => capture(key)}>Measure mix as {key}</button>
         <button type="button" aria-pressed={key === playing} className={GHOST_BTN} disabled={a?.report.lufs == null || b?.report.lufs == null} onClick={() => play(key)}>Listen {key}</button>
       </div>)}
-      <label className="block">Local reference for B<input type="file" className={FIELD_CLASS} accept="audio/*" onChange={(e) => {
+      <label className="block">Local reference for B<input type="file" className={FIELD_CLASS} accept="audio/*,video/mp4" onChange={(e) => {
         const file = e.target.files[0];
         if (file) capture('B', null, file);
         e.target.value = '';

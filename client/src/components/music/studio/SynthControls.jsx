@@ -6,6 +6,7 @@ import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import toast from '../../ui/Toast';
 
 const initial = {
+  scooptime: 0.16, voweltime: 0.25, predelay: 0.018, fade: 2.6,
   gain: 1, velocity: 1, pan: 0.5, attack: 0.003, decay: 0.2, sustain: 0.8, release: 0.08,
   morph: 0.5, morphrate: 0.5, damping: 0.18, modrate: 1, modattack: 0.01, moddecay: 0.4, modrelease: 0.1,
   lpf: 20000, lpdecay: 0.2, cutoff2: 20000, pw: 0.5, fmh: 2, vibrate: 5.5, width: 1,
@@ -43,9 +44,9 @@ export function Parameters({ specs, values = {}, inherited = {}, onChange, prefi
 }
 
 const families = [
-  ['Voicing & envelopes', 'attack decay sustain release gain velocity pan glide articulation vibrato vibrate tune velattack velcut velmorph'],
+  ['Voicing & envelopes', 'attack decay sustain release gain velocity pan glide articulation scoop scooptime vibrato vibrate tune velattack velcut velmorph'],
   ['Oscillators & FM', 'osc2 blend interval sync ring drift unison detune spread sub noise pw fm fmh fmdecay morph morphdepth morphrate damping fmfeedback'],
-  ['Filters & resonance', 'ftype lpf lpq hpf lpenv lpattack lpdecay cutoff2 filter2 resonance2 parallel resonate vowel drive'],
+  ['Filters & resonance', 'ftype lpf lpq hpf lpenv lpattack lpdecay cutoff2 filter2 resonance2 parallel resonate vowel vowelto voweltime throat drive'],
   ['Modulation', 'modrate modattack moddecay modsustain modrelease lfofilter lfopitch lfomorph lfoamp envpitch envmorph envfilter'],
   ['Channel & dynamics', 'volume width midgain eqfreq eqgain eqq threshold ratio compattack comprelease makeup transient duck duckrelease cut'],
   ['Effects & sends', 'buslpf bushpf busq evolve chorus wow saturate coarse crush phaser phaserrate delay delaytime delaysync delayfeedback room hall'],
@@ -122,7 +123,7 @@ export const grooveSpecs = { grid: { min: 1, max: 16 }, quantize: { min: 0, max:
 export function MixerRack({ settings, score, draft, update, change }) {
   const groups = settings.groups ?? [];
   const group = settings.patches?.find((p) => p.track === draft.track && p.group !== undefined)?.group;
-  const roomSpecs = { size: { min: 0, max: 1 }, damp: { min: 0, max: 1 } };
+  const roomSpecs = { size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 }, fade: { min: 0.1, max: 12 } };
   const master = settings.master ?? {};
   return <details><summary className="cursor-pointer py-2">Mix groups · spaces · master</summary>
     <Parameters specs={{ intensity: { min: 0, max: 1 } }} values={draft.intensity === undefined ? {} : { intensity: draft.intensity }}
@@ -134,10 +135,13 @@ export function MixerRack({ settings, score, draft, update, change }) {
     {groups.map((values, i) => <details key={i}><summary className="cursor-pointer py-2">Group {i + 1}</summary>
       <Parameters specs={GROUP_CONTROLS} prefix={'Group ' + (i + 1) + ' '} values={values} onChange={(v) => change({ groups: groups.map((g, j) => i === j ? v : g) })} />
     </details>)}
+    <p>Predelay and fade use seconds. Set fade to override the decay time implied by size.</p>
     {['room', 'hall'].map((key) => <div key={key} className="my-2 capitalize">{key}
-      <Parameters specs={roomSpecs} prefix={key + ' '} inherited={score[key] ?? { size: 0.94, damp: 0.3 }} values={settings[key]} onChange={(v) => change({ [key]: { ...(score[key] ?? { size: 0.94, damp: 0.3 }), ...v } })} />
+      <Parameters specs={roomSpecs} prefix={key + ' '} inherited={{ size: 0.94, damp: 0.3, fade: 0.5 + (settings[key]?.size ?? score[key]?.size ?? 0.94) * 4.2, ...score[key] }} values={settings[key]} onChange={(v) => change({ [key]: v })} />
     </div>)}
     Master
+    <label className="block py-2"><input type="checkbox" checked={master.truePeak ?? score.master.truePeak ?? false}
+      onChange={(e) => change({ master: { ...master, truePeak: e.target.checked } })} /> True peak limiting · 4× detection</label>
     <Parameters prefix="Master " specs={{ gain: voice.gain, ceiling: { min: -24, max: 0 } }} inherited={score.master} values={master} onChange={(v) => change({ master: v })} />
     <details><summary className="cursor-pointer py-2">Master compressor</summary>
       <Parameters prefix="Master compressor " specs={{ threshold: bus.threshold, ratio: bus.ratio, attack: { min: 0.0005, max: 0.5 }, release: bus.comprelease, knee: { min: 0, max: 24 }, makeup: bus.makeup }}
