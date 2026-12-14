@@ -32,7 +32,7 @@ import ChiptunePanel from './ChiptunePanel';
 import TrackWaveformHost from './TrackWaveformHost';
 import TrackRenderCard from './TrackRenderCard';
 import TrackRenderModal from './TrackRenderModal';
-import { currentCodeLanguage } from './studio/savedCodeSong.js';
+import { savedCodeSongPath } from './studio/savedCodeSong.js';
 import MidiVisualization from '../songs/MidiVisualization.jsx';
 import { listMusicVideoMidiSources } from '../../services/apiMusicVideo.js';
 import {
@@ -447,10 +447,7 @@ export default function TracksManager() {
     }
     // Reopen the exact saved take in the Code studio's matching editor.
     if (render.engine === 'code' && persisted) {
-      const language = currentCodeLanguage(render.codeProvenance?.language);
-      const path = language ? `/music/code/${encodeURIComponent(language)}` : '/music/code';
-      const params = new URLSearchParams({ trackId: persisted.id, renderId: render.id });
-      navigate(`${path}?${params}`);
+      navigate(savedCodeSongPath(render.codeProvenance?.language, persisted.id, render.id));
       return;
     }
     setGenMode('audio');

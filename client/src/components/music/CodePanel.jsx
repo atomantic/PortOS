@@ -151,6 +151,7 @@ const LANGUAGES = {
     placeholder: 'const kick = sound("kick*4");\nconst bass = note("c2 ~ g1 ~").sound("sawtooth").lpf(500).gain(0.8).duck(0.6);\nconst keys = chord("<Cm7 Abmaj7>").voicing().sound("supersaw").gain(0.3).room(0.3);\n\nexport default song(\n  { title: "Eight bars", bpm: 104, bars: 8 },\n  { kick, bass, keys },\n);',
   },
 };
+export const supportsCodeLanguage = (language) => Object.hasOwn(LANGUAGES, currentLanguage(language));
 const DEFAULT_LANGUAGE = 'strudel';
 // The library opens any language listed here; a retired one opens in its successor.
 const LANGUAGE_LABELS = {
@@ -472,13 +473,14 @@ export default function CodePanel({
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
   storageKey = CODE_KEY, layout = 'panel', starter = null, briefField = null, briefOverLimit = false, onSongLoaded = null,
-  remixSong = null, onRemixLoaded = null,
+  remixSong = null, onRemixLoaded = null, songLink = null,
 }) {
   // 'studio' is the full-width Code tab: the AI row sits above the code, the song
   // library replaces the demo buttons and the explanatory copy is dropped.
   const studio = layout === 'studio';
   const [loadedTitle, setLoadedTitle] = useState('');
   const loadedSongRef = useRef(null);
+  const appliedRemixRef = useRef(null);
   const mountedRef = useMounted();
   const editorRef = useRef(null);
   const draftId = draftKey || trackId;
@@ -612,8 +614,8 @@ export default function CodePanel({
     replaceCode(demo.song, { target, clearHistory: true, notify });
     const kept = previous?.code?.trim() && (previous.code !== demo.song || previous.language !== target) ? previous : null;
     showBoardUndoToast(demo.toast || `Loaded "${demo.title}". Press Play to hear it.`, kept && (async () => {
-      replaceCode(kept.code, { target: kept.language, clearHistory: true });
-      onUndo?.();
+      replaceCode(kept.code, { target: kept.language, clearHistory: true, notify });
+      onUndo?.(kept.language);
       return true;
     }), !!kept);
   };
@@ -622,24 +624,30 @@ export default function CodePanel({
   // parent learns which saved track it came from, so the next take joins that track.
   const loadLibrarySong = (song, toast = '', notify = true) => {
     const target = currentLanguage(song.language);
-    if (!LANGUAGES[target]) return;
+    if (!supportsCodeLanguage(target)) return;
     createdTrackRef.current = null;
     lengthTypedRef.current = false;
     // Undo puts the earlier code back, so it also puts back which song that code was.
     const earlier = loadedSongRef.current;
-    const loaded = { title: song.title, trackId: song.trackId || null };
-    const remember = (which) => {
+    const loaded = { title: song.title, trackId: song.trackId || null, ...(song.renderId && { renderId: song.renderId, language: target }) };
+    const remember = (which, editorLanguage) => {
       loadedSongRef.current = which;
       setLoadedTitle(which?.title || '');
-      onSongLoaded?.(which);
+      onSongLoaded?.(which, editorLanguage);
     };
-    loadDemoSong(target, undefined, { title: song.title, song: song.code, toast }, () => remember(earlier), notify);
-    remember(loaded);
+    // The studio host keeps the selected take and language in one URL update.
+    loadDemoSong(target, undefined, { title: song.title, song: song.code, toast }, (previousLanguage) => remember(earlier, previousLanguage), notify && !onSongLoaded);
+    remember(loaded, target);
     return target;
   };
 
   useEffect(() => {
-    if (!remixSong || busy) return;
+    if (!remixSong) {
+      appliedRemixRef.current = null;
+      return;
+    }
+    if (busy || appliedRemixRef.current === remixSong) return;
+    appliedRemixRef.current = remixSong;
     const target = loadLibrarySong(remixSong, '', false);
     if (target) onRemixLoaded?.(target);
   }, [remixSong, busy]);
@@ -703,6 +711,7 @@ export default function CodePanel({
         current={loadedTitle}
         disabled={locked}
       />
+      {songLink}
     </div>
   ) : (
     <div role="group" aria-label="Code language" className="flex gap-2">

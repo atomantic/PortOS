@@ -576,7 +576,7 @@ describe('<CodePanel>', () => {
     });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
-    expect(onSongLoaded).toHaveBeenLastCalledWith(null);
+    expect(onSongLoaded).toHaveBeenLastCalledWith(null, 'strudel');
     await act(async () => { toast.dismiss(); });
     panel.unmount();
   });
@@ -1027,17 +1027,17 @@ describe('strudelFrame controller', () => {
     fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
     fireEvent.click(await screen.findByRole('option', { name: /Black Glass/ }));
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song);
-    expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Black Glass', trackId: null });
+    expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Black Glass', trackId: null }, 'synth');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Search tracks' })).toHaveAttribute('placeholder', 'Black Glass');
 
     // Undo restores the earlier code and tells the host which song that was.
     fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
     fireEvent.click(await screen.findByRole('option', { name: /Neon Arcade/ }));
-    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: 'Neon Arcade', trackId: null });
+    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: 'Neon Arcade', trackId: null }, 'synth');
     fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
     await waitFor(() => expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song));
-    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: 'Black Glass', trackId: null });
+    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: 'Black Glass', trackId: null }, 'synth');
 
     fireEvent.change(screen.getByLabelText('Code language'), { target: { value: 'tonejs' } });
     expect(screen.getByLabelText(/Tone\.js code/i)).toBeTruthy();
@@ -1047,7 +1047,7 @@ describe('strudelFrame controller', () => {
     fireEvent.click(await screen.findByRole('option', { name: /New track/ }));
     expect(screen.getByLabelText('Code language')).toHaveValue('synth');
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_TEMPLATE);
-    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: '', trackId: null });
+    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: '', trackId: null }, 'synth');
     await act(async () => { toast.dismiss(); });
   });
 
@@ -1065,11 +1065,11 @@ describe('strudelFrame controller', () => {
     });
 
     expect(screen.getByLabelText(/Tone\.js code/i)).toHaveValue(newCode);
-    expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Saved take', trackId: 'track-1' });
+    expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Saved take', trackId: 'track-1' }, 'tonejs');
     expect(onRemixLoaded).toHaveBeenCalledWith('tonejs');
     fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
     await waitFor(() => expect(screen.getByLabelText(/Strudel code/i)).toHaveValue(oldCode));
-    expect(onSongLoaded).toHaveBeenLastCalledWith(null);
+    expect(onSongLoaded).toHaveBeenLastCalledWith(null, 'strudel');
     await act(async () => { toast.dismiss(); });
   });
 
@@ -1083,7 +1083,7 @@ describe('strudelFrame controller', () => {
     const row = await screen.findByRole('option', { name: /Old waltz/ });
     expect(row).toHaveTextContent('Walzer (opens in PortOS Synth)');
     fireEvent.click(row);
-    await waitFor(() => expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Old waltz', trackId: 'track-7' }));
+    await waitFor(() => expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Old waltz', trackId: 'track-7', renderId: 'render-7', language: 'synth' }, 'synth'));
     expect(screen.getByLabelText('Code language')).toHaveValue('synth');
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(source);
     await act(async () => { toast.dismiss(); });

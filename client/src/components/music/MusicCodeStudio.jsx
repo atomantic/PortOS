@@ -7,19 +7,20 @@
  * brief is optional (only the AI "Write the code" action needs it) and the
  * track is created on the first saved take, never on a visit.
  *
- * The language lives in the URL's `:id` slot so each one is linkable.
+ * Saved takes have a URL under the language, and old query links still open.
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { scoreStarter } from './studio/scoreStarters';
-import { useLocation, useNavigate, useParams, useSearchParams } from '../../lib/router/index.js';
-import CodePanel from './CodePanel';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from '../../lib/router/index.js';
+import CodePanel, { supportsCodeLanguage } from './CodePanel';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
-import { FIELD_CLASS } from './designerStyles';
+import { FIELD_CLASS, GHOST_BTN } from './designerStyles';
+import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack } from '../../services/apiTracks.js';
-import { loadSavedCodeSong } from './studio/savedCodeSong.js';
+import { loadSavedCodeSong, savedCodeSongPath } from './studio/savedCodeSong.js';
 
 const DRAFT_KEY = 'music-code-studio';
 // The tab's own record, so trying an idea here never replaces the code a
@@ -36,31 +37,38 @@ export const codeSongTitle = (brief) => {
 };
 
 export default function MusicCodeStudio() {
-  const { id: language } = useParams();
+  const { id: language, trackId: linkedTrackId, renderId: linkedRenderId } = useParams();
   const navigate = useNavigate();
-  const { key: locationKey, state } = useLocation();
+  const { key: locationKey, pathname, state } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [brief, setBrief] = useState('');
   const [trackId, setTrackId] = useState(null);
   const [songTitle, setSongTitle] = useState('');
+  const [songPath, setSongPath] = useState(null);
+  const appliedPathRef = useRef(null);
   const creationRef = useRef(null);
   const selection = defaultModelSelection(useDefaultModel());
-  const remixTrackId = searchParams.get('trackId');
-  const remixRenderId = searchParams.get('renderId');
+  const remixTrackId = linkedTrackId || searchParams.get('trackId');
+  const remixRenderId = linkedRenderId || searchParams.get('renderId');
   const remixRequested = Boolean(remixTrackId && remixRenderId);
+  const alreadyOpen = Boolean(linkedTrackId && songPath === pathname);
   const [remix, setRemix] = useState(null);
   const currentRemix = remixRequested && remix?.locationKey === locationKey ? remix : null;
+  const loadingTake = remixRequested && !alreadyOpen && !currentRemix;
 
   useEffect(() => {
-    if (!remixTrackId || !remixRenderId) return undefined;
+    if (!remixTrackId || !remixRenderId || (linkedTrackId && appliedPathRef.current === pathname)) return undefined;
     let active = true;
     loadSavedCodeSong(remixTrackId, remixRenderId, { silent: true }).then((song) => {
-      if (active) setRemix({ locationKey, song, notice: song ? '' : 'This take has no stored code.' });
+      if (!active) return;
+      const notice = !song ? 'This take has no stored code.'
+        : supportsCodeLanguage(song.language) ? '' : 'This take uses a code language the studio no longer supports.';
+      setRemix({ locationKey, song: notice ? null : song, notice });
     }).catch(() => {
       if (active) setRemix({ locationKey, notice: 'Could not load this take.' });
     });
     return () => { active = false; };
-  }, [locationKey, remixTrackId, remixRenderId]);
+  }, [locationKey, pathname, linkedTrackId, remixTrackId, remixRenderId]);
 
   const ensureTrack = () => {
     creationRef.current ??= createTrack({ title: newTrackTitle }, { silent: true })
@@ -82,20 +90,38 @@ export default function MusicCodeStudio() {
     return next;
   }, { replace: true });
 
-  // A song opened from the library that already lives on a track: its next take joins that track.
-  const onSongLoaded = (song) => {
+  // Use the take's recorded language and identity, not the URL's language hint.
+  const onSongLoaded = (song, editorLanguage) => {
     creationRef.current = null;
     setTrackId(song?.trackId || null);
     setSongTitle(song?.title || '');
+    const path = song?.trackId && song.renderId ? savedCodeSongPath(song.language, song.trackId, song.renderId) : null;
+    appliedPathRef.current = path;
+    setSongPath(path);
+    const next = path || (editorLanguage && `/music/code/${editorLanguage}`);
+    if (next && (next !== pathname || (remixRequested && !linkedTrackId))) navigate(next, { replace: true });
+  };
+  const changeLanguage = (next) => {
+    appliedPathRef.current = null;
+    setSongPath(null);
+    navigate(`/music/code/${next}`, { replace: true });
   };
   const newTrackTitle = songTitle || codeSongTitle(brief);
 
   return (
     <section className="w-full p-2">
-      {remixRequested && !currentRemix && <p role="status" className="mb-2 text-sm">Loading take…</p>}
-      {currentRemix?.notice && <p role="status" className="mb-2 text-sm">{currentRemix.notice}</p>}
+      {loadingTake && <p role="status" className="mb-2 text-sm">Loading take…</p>}
+      {currentRemix?.notice && <p role="status" className="mb-2 text-sm">{currentRemix.notice}{' '}
+        <Link to="/music/code" replace className="text-port-accent underline">Back to Code studio</Link>
+      </p>}
       <CodePanel
         layout="studio"
+        disabled={loadingTake || Boolean(currentRemix?.notice)}
+        songLink={alreadyOpen && (
+          <button type="button" className={GHOST_BTN} onClick={() => copyToClipboard(new URL(songPath, window.location.origin).href, 'Track link copied')}>
+            Copy track link
+          </button>
+        )}
         starter={scoreStarter(state?.synthStarter)}
         briefField={(
           <LimitedTextarea autoSize
@@ -123,9 +149,8 @@ export default function MusicCodeStudio() {
         onRendered={(track) => navigate(`/music/tracks/${encodeURIComponent(track.id)}`)}
         initialLanguage={remixRequested ? null : language || null}
         defaultLanguage="synth"
-        onLanguageChange={(next) => navigate(`/music/code/${next}`, { replace: true })}
+        onLanguageChange={changeLanguage}
         remixSong={currentRemix?.song}
-        onRemixLoaded={(next) => navigate(`/music/code/${next}`, { replace: true })}
         loadDemo={!remixRequested && searchParams.get('demo') === '1'}
         onDemoLoaded={clearDemoParam}
         onSongLoaded={onSongLoaded}
