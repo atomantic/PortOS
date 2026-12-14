@@ -8,7 +8,7 @@
  * 4. Realtime audience connection status.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -46,13 +46,15 @@ export default function LoomHostedSessionModal({
   const [preflightLoading, setPreflightLoading] = useState(false);
   const [joinData, setJoinData] = useState(null); // { session, token, joinUrl }
   const [pendingAudioTarget, setPendingAudioTarget] = useState('host');
+  const [updatingAudio, setUpdatingAudio] = useState(false);
+  const mutationInFlight = useRef(false);
 
   useEffect(() => {
     if (!isOpen || !loom?.id || !episode?.id) return;
     let canceled = false;
     setPreflightLoading(true);
 
-    preflightHostedLoomSession(loom.id, episode.id)
+    preflightHostedLoomSession(loom.id, episode.id, { silent: true })
       .then((data) => {
         if (!canceled) {
           setPreflight(data);
@@ -61,7 +63,7 @@ export default function LoomHostedSessionModal({
       })
       .catch((err) => {
         if (!canceled) {
-          toast.error(`Preflight check failed: ${err.message}`);
+          if (!err.toasted) toast.error(`Preflight check failed: ${err.message}`);
           setPreflightLoading(false);
         }
       });
@@ -77,47 +79,60 @@ export default function LoomHostedSessionModal({
   // A live session is the source of truth so reopening the modal reflects the chosen output.
   const audioTarget = activeSession?.audioTarget || activeSession?.session?.audioTarget
     || joinData?.session?.audioTarget || pendingAudioTarget;
+  const selectedAudioTarget = updatingAudio ? pendingAudioTarget : audioTarget;
 
   const handleStartSession = async () => {
+    if (mutationInFlight.current) return;
+    mutationInFlight.current = true;
     try {
       setLoading(true);
-      const res = await createHostedLoomSession(loom.id, episode.id, { audioTarget: pendingAudioTarget });
+      const res = await createHostedLoomSession(loom.id, episode.id, { audioTarget: pendingAudioTarget }, { silent: true });
       setJoinData(res);
       if (onSessionCreated) onSessionCreated(res.session, res);
       toast.success('Hosted play session created! Scan the QR code with your mobile device.');
     } catch (err) {
-      toast.error(`Failed to create session: ${err.message}`);
+      if (!err.toasted) toast.error(`Failed to create session: ${err.message}`);
     } finally {
+      mutationInFlight.current = false;
       setLoading(false);
     }
   };
 
   const handleEndSession = async () => {
-    if (!currentSessionId) return;
+    if (!currentSessionId || mutationInFlight.current) return;
+    mutationInFlight.current = true;
     try {
       setLoading(true);
-      await endHostedLoomSession(currentSessionId);
+      await endHostedLoomSession(currentSessionId, { silent: true });
       setJoinData(null);
       if (onSessionEnded) onSessionEnded();
       toast.info('Hosted session ended.');
     } catch (err) {
-      toast.error(`Failed to end session: ${err.message}`);
+      if (!err.toasted) toast.error(`Failed to end session: ${err.message}`);
     } finally {
+      mutationInFlight.current = false;
       setLoading(false);
     }
   };
 
   const handleAudioTargetChange = async (target) => {
+    if (mutationInFlight.current) return;
     setPendingAudioTarget(target);
-    if (currentSessionId) {
-      try {
-        await updateHostedLoomSession(currentSessionId, { audioTarget: target });
-        setJoinData((prev) => (prev?.session ? { ...prev, session: { ...prev.session, audioTarget: target } } : prev));
-        if (onAudioTargetChange) onAudioTargetChange(target);
-      } catch (err) {
-        console.warn('Failed to update audio target:', err);
-      }
+    if (!currentSessionId) return;
+    mutationInFlight.current = true;
+    setUpdatingAudio(true);
+    try {
+      await updateHostedLoomSession(currentSessionId, { audioTarget: target }, { silent: true });
+    } catch (err) {
+      setPendingAudioTarget(audioTarget);
+      if (!err.toasted) toast.error(`Failed to update audio target: ${err.message}`);
+      return;
+    } finally {
+      mutationInFlight.current = false;
+      setUpdatingAudio(false);
     }
+    setJoinData((prev) => (prev?.session ? { ...prev, session: { ...prev.session, audioTarget: target } } : prev));
+    if (onAudioTargetChange) onAudioTargetChange(target);
   };
 
   const handleCopyLink = () => copyToClipboard(currentJoinUrl, 'Join link copied to clipboard!');
@@ -235,8 +250,10 @@ export default function LoomHostedSessionModal({
                   <button
                     type="button"
                     onClick={() => handleAudioTargetChange('host')}
+                    disabled={loading || updatingAudio}
+                    aria-pressed={selectedAudioTarget === 'host'}
                     className={`flex items-center gap-2 p-2.5 rounded-lg border transition-all ${
-                      audioTarget === 'host'
+                      selectedAudioTarget === 'host'
                         ? 'bg-port-accent/10 border-port-accent text-port-accent font-medium'
                         : 'bg-port-bg/40 border-port-border text-port-muted hover:text-port-text'
                     }`}
@@ -247,8 +264,10 @@ export default function LoomHostedSessionModal({
                   <button
                     type="button"
                     onClick={() => handleAudioTargetChange('audience')}
+                    disabled={loading || updatingAudio}
+                    aria-pressed={selectedAudioTarget === 'audience'}
                     className={`flex items-center gap-2 p-2.5 rounded-lg border transition-all ${
-                      audioTarget === 'audience'
+                      selectedAudioTarget === 'audience'
                         ? 'bg-port-accent/10 border-port-accent text-port-accent font-medium'
                         : 'bg-port-bg/40 border-port-border text-port-muted hover:text-port-text'
                     }`}
@@ -286,7 +305,7 @@ export default function LoomHostedSessionModal({
           {isSessionActive ? (
             <button
               onClick={handleEndSession}
-              disabled={loading}
+              disabled={loading || updatingAudio}
               className="px-4 py-2 text-xs font-medium text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-lg transition-colors flex items-center gap-1.5"
             >
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

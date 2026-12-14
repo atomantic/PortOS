@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { Trash2, Download, Film, Image as ImageIcon, Sparkles, Eye, EyeOff, Maximize2, Smartphone, Wand2, Star, MessageSquare, Pencil, Box, Timer, ThumbsUp, ThumbsDown } from '../icons';
 import MediaImage from '../MediaImage';
 import AddToCollectionMenu from './AddToCollectionMenu';
@@ -104,7 +104,7 @@ function buildCreateActions(item, isVideo, {
   ].filter(Boolean);
 }
 
-function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview }) {
+function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pressed, selectionOrderId }) {
   const { kind, previewUrl, thumbnailUrl, downloadUrl } = item;
   const videoPreviewUrl = isVideo && item.filename ? downloadUrl : undefined;
   const handleTileClick = onClick || (() => onPreview?.(item));
@@ -112,7 +112,9 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview }) 
     <button
       type="button"
       onClick={() => handleTileClick(item)}
-      aria-label={prompt || `Select ${isVideo ? 'video' : 'image'}`}
+      aria-label={prompt || `${onClick ? 'Select' : 'Preview'} ${isVideo ? 'video' : 'image'}`}
+      aria-pressed={pressed}
+      aria-describedby={selectionOrderId}
       disabled={disabled}
       className="block w-full h-full disabled:cursor-not-allowed disabled:opacity-40"
     >
@@ -129,11 +131,12 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview }) 
   );
 }
 
-function MediaCardOverlays({ item, selectionLabel, onToggleStar, starred, rating, hasNote }) {
+function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleStar, starred, rating, hasNote }) {
   return (
     <>
       {selectionLabel != null && (
-        <div className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-port-accent text-white text-[10px] font-bold flex items-center justify-center pointer-events-none">
+        <div id={selectionOrderId} aria-hidden="true" className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-port-accent text-white text-[10px] font-bold flex items-center justify-center pointer-events-none">
+          <span className="sr-only">Selection order </span>
           {selectionLabel}
         </div>
       )}
@@ -159,18 +162,20 @@ function MediaCardOverlays({ item, selectionLabel, onToggleStar, starred, rating
             <span
               className={`pointer-events-auto p-1 rounded-full text-white ${rating === 'good' ? 'bg-port-success/90' : 'bg-port-error/90'}`}
               title={rating === 'good' ? 'Rated good' : 'Rated bad'}
+              role="img"
               aria-label={rating === 'good' ? 'Rated good' : 'Rated bad'}
             >
-              {rating === 'good' ? <ThumbsUp className="w-3 h-3" /> : <ThumbsDown className="w-3 h-3" />}
+              {rating === 'good' ? <ThumbsUp className="w-3 h-3" aria-hidden="true" /> : <ThumbsDown className="w-3 h-3" aria-hidden="true" />}
             </span>
           )}
           {hasNote && (
             <span
               className="pointer-events-auto p-1 rounded-full bg-port-accent/80 text-white"
               title="Has note"
+              role="img"
               aria-label="Has note"
             >
-              <MessageSquare className="w-3 h-3" />
+              <MessageSquare className="w-3 h-3" aria-hidden="true" />
             </span>
           )}
         </div>
@@ -273,7 +278,7 @@ function MediaCard({
   pendingPeerName = null,
   onToggleHidden,
   selectionLabel = null, // e.g. "1", "2" — shown as the stitch order badge
-  selected = false,
+  selected, // Toggle callers pass a boolean. One-shot pickers omit it.
   disabled = false,
   hideActions = false,
   showCollectionMenu = true,
@@ -295,6 +300,7 @@ function MediaCard({
   const isVideo = kind === 'video';
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pickingVertical, setPickingVertical] = useState(false);
+  const selectionOrderId = useId();
   const pendingDelete = Boolean(item.pendingDelete);
   const canDelete = Boolean(onDelete) && !pendingDelete;
   const createActions = buildCreateActions(item, isVideo, {
@@ -316,8 +322,17 @@ function MediaCard({
           positioned wrapper instead, with the overlays click-through so the
           tile stays clickable behind them. */}
       <div className="relative aspect-square rounded-t-xl overflow-hidden bg-port-bg">
-        <MediaCardTile item={item} isVideo={isVideo} prompt={prompt} disabled={disabled} onClick={onClick} onPreview={onPreview} />
-        <MediaCardOverlays item={item} selectionLabel={selectionLabel} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} />
+        <MediaCardTile
+          item={item}
+          isVideo={isVideo}
+          prompt={prompt}
+          disabled={disabled}
+          onClick={onClick}
+          onPreview={onPreview}
+          pressed={onClick && selected !== undefined ? Boolean(selected) : undefined}
+          selectionOrderId={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
+        />
+        <MediaCardOverlays item={item} selectionLabel={selectionLabel} selectionOrderId={selectionOrderId} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} />
       </div>
       <div className="p-2 space-y-1.5">
         <p className="text-[11px] text-gray-300 line-clamp-2" title={prompt}>{prompt}</p>

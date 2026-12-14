@@ -18,6 +18,8 @@ describe('getRecommendedLocalSetupStatus', () => {
         { ...common, id: 'example-api', type: 'api' }] }),
       getProviderRuntimeStatuses: async () => ({ claude: { installed: false } }),
       detectRuntimeInstallation: async () => 'managed',
+      configuredSplashModel: async () => 'inkling2-mini',
+      readPreparedSplashModels: async () => ['inkling2-mini'],
       probeOpenAiModels: async () => ({ reachable: true, models: ['inkling2-mini'] }),
     });
     expect(data.verification).toMatchObject({ verified: true, providerId: 'example-api' });
@@ -37,6 +39,7 @@ describe('getRecommendedLocalSetupStatus', () => {
         claude: { id: 'claude', label: 'Claude Code CLI', installed: true, installable: true, method: 'npm', version: '2.1.0', blockedReason: null, docsUrl: 'https://docs.claude.com' },
       }),
       detectRuntimeInstallation: async () => null,
+      configuredSplashModel: async () => 'inkling2-mini',
       probeOpenAiModels: async () => ({ reachable: false, models: null }),
       runtimeSetupBlockedReason: async () => null,
     });
@@ -45,9 +48,38 @@ describe('getRecommendedLocalSetupStatus', () => {
     expect(status.configured.isConfigured).toBe(false);
     expect(status.configured.presetByHarness.opencode).toMatchObject({ exists: true, enabled: false, configured: false });
     expect(status.runtime).toMatchObject({ kind: 'splash', installed: false, running: false, modelPresent: false });
-    expect(status.runtime.setup).toMatchObject({ action: 'install-start', provisions: true });
+    expect(status.runtime.setup).toMatchObject({
+      action: 'install-start', actionLabel: 'Install & start Splash with Inkling 2 Mini (~17 GB)', provisions: true,
+    });
     expect(status.harnesses.opencode).toMatchObject({ installed: false, installable: true });
     expect(status.harnesses.claude).toMatchObject({ installed: true, version: '2.1.0' });
+  });
+
+  it.each([
+    ['only Qwen prepared and selected', '1.7.6', ['qwen4-35b-a3b'], 'qwen4-35b-a3b', 'empty', null, /Select Inkling 2 Mini/],
+    ['Inkling prepared with Qwen selected', '1.7.6', ['inkling2-mini'], 'qwen4-35b-a3b', 'ready', null, /Select Inkling 2 Mini/],
+    ['Qwen selected before installation', null, [], 'qwen4-35b-a3b', 'empty', null, /Select Inkling 2 Mini/],
+    ['Inkling selected but unprepared', '1.7.6', ['qwen4-35b-a3b'], 'inkling2-mini', 'empty', null, /Prepare Inkling 2 Mini/],
+    ['Inkling selected and prepared', '1.7.6', ['inkling2-mini'], 'inkling2-mini', 'ready', 'start', null],
+  ])('reports stopped Splash with %s', async (_name, version, prepared, selected, weights, action, guidance) => {
+    const readPreparedSplashModels = vi.fn(async () => prepared);
+    const status = await getRecommendedLocalSetupStatus({
+      detectSystemCapabilities: async () => MAC_64,
+      supportsManagedSplash: async () => true,
+      getAllProviders: async () => ({ providers: [] }),
+      getProviderRuntimeStatuses: async () => ({}),
+      detectRuntimeInstallation: async () => version,
+      configuredSplashModel: async () => selected,
+      readPreparedSplashModels,
+      probeOpenAiModels: async () => ({ reachable: false, models: null, error: 'ECONNREFUSED' }),
+      runtimeSetupBlockedReason: async () => null,
+    });
+    expect(status.runtime).toMatchObject({
+      installed: Boolean(version), running: false, serving: false, modelPresent: weights === 'ready', weights,
+      setup: { action, blockedReason: guidance ? expect.stringMatching(guidance) : null, provisions: false },
+    });
+    if (version) expect(readPreparedSplashModels).toHaveBeenCalledWith(version);
+    else expect(readPreparedSplashModels).not.toHaveBeenCalled();
   });
 
   it('marks isConfigured true when an enabled federated client provider exists', async () => {
@@ -61,6 +93,7 @@ describe('getRecommendedLocalSetupStatus', () => {
       }),
       getProviderRuntimeStatuses: async () => ({}),
       detectRuntimeInstallation: async () => null,
+      configuredSplashModel: async () => 'inkling2-mini',
       probeOpenAiModels: async () => ({ reachable: false, models: null }),
       runtimeSetupBlockedReason: async () => null,
     });

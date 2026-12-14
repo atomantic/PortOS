@@ -33,7 +33,7 @@ export default function ReleaseStatusPanel({ appName, repoPath, gitInfo, branchC
     setReleasing(false);
     if (result) {
       toast.success(`Release task queued for ${appName} — check CoS Agents tab`);
-      await forceCosEvaluate().catch(() => null);
+      await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
     }
   };
 

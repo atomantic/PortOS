@@ -4,6 +4,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { PATHS, rmGuarded } from '../../lib/fileUtils.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
+import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { recordVideoExecution, recordVideoExecutionDiagnostics } from './executionRecorder.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { discardUnpublishedVideo } from './generateVideoHelpers.js';
@@ -114,14 +115,17 @@ export function trackRenderOutputs({ jobId, outputPath, batch }, retainOwnership
   return { expectedOutputPaths, publications, discardFailedOutputs };
 }
 
-export function stopAbandonedChild(child, jobId, retainOwnership) {
-  if (!child) return;
-  // This child has no completion listener. A kill request cannot certify
-  // its physical exit, so only explicit recovery can clear this ownership.
-  if (child.pid && child.exitCode == null && child.signalCode == null) retainOwnership();
+export async function stopAbandonedChild(child, jobId) {
+  if (!child?.pid || child.exitCode != null || child.signalCode != null) return;
+  // The accelerator claim protects this child until it actually exits.
+  const { promise: closed, resolve } = Promise.withResolvers();
+  child.once('close', resolve);
+  let escalation;
   try {
-    child.kill('SIGTERM');
+    escalation = killWithEscalation(child, { label: 'abandoned video render child', stillRunning: () => true });
   } catch (err) {
     console.error(`❌ abandoned video render child would not stop [${jobId.slice(0, 8)}]: ${err.message}`);
   }
+  await closed;
+  clearTimeout(escalation);
 }

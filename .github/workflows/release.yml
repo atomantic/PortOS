@@ -165,7 +165,7 @@ jobs:
             fi
             # Generate changelog from commits (exclude [skip ci] commits)
             PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || git rev-list --max-parents=0 HEAD)
-            COMMIT_LOG=$(git log "$PREV_TAG..HEAD" --pretty='format:- %s' --no-merges | grep -v "\[skip ci\]" | head -50)
+            COMMIT_LOG=$(git log "$PREV_TAG..HEAD" --pretty='format:- %s' --no-merges --grep='\[skip ci\]' --invert-grep -n 50)
 
             # Create a basic changelog structure
             CHANGELOG="# Release v${VERSION}

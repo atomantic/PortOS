@@ -119,6 +119,36 @@ describe('Loras Installed / Discover views', () => {
     expect(getCivitaiSuggestions).not.toHaveBeenCalled();
   });
 
+  it.each(['Retry', 'tab revisit'])('recovers from an initial discovery failure via %s', async (recovery) => {
+    getCivitaiSuggestions.mockRejectedValueOnce(new Error('Catalog unavailable'));
+    await renderDiscover();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load LoRA suggestions — Catalog unavailable');
+    expect(screen.queryByText('Top for Flux 1')).not.toBeInTheDocument();
+    expect(getCivitaiSuggestions).toHaveBeenCalledTimes(1);
+
+    if (recovery === 'Retry') {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    } else {
+      fireEvent.click(screen.getByRole('tab', { name: /Installed/ }));
+      fireEvent.click(screen.getByRole('tab', { name: /Discover \/ install/ }));
+    }
+
+    expect(await screen.findByText('Suggested LoRA')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getCivitaiSuggestions).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the last suggestions visible if a refresh fails', async () => {
+    await renderDiscover();
+    expect(screen.getByText('Suggested LoRA')).toBeInTheDocument();
+    getCivitaiSuggestions.mockRejectedValueOnce(new Error('Catalog unavailable'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Catalog unavailable');
+    expect(screen.getByText('Suggested LoRA')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
   it('shows the trained placeholder without creating an image for a missing preview', async () => {
     listLorasFull.mockResolvedValue([{ ...LORA, source: 'trained', previewImageUrl: null }]);
     const { container } = renderPage();
@@ -379,6 +409,32 @@ describe('Loras installed-card delete confirmation', () => {
     await waitFor(() => expect(screen.queryByText('Example LoRA')).not.toBeInTheDocument());
     // Reactive local-state update, not a refetch.
     expect(listLorasFull).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs only one delete per file and tracks distinct pending deletes', async () => {
+    listLorasFull.mockResolvedValue([LORA, OTHER_LORA]);
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    deleteLoraFull.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderPage();
+    fireEvent.click(await screen.findByLabelText('Delete Example LoRA'));
+    const confirm = screen.getByRole('button', { name: 'Delete' });
+    act(() => {
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+    });
+    expect(deleteLoraFull).toHaveBeenCalledExactlyOnceWith(LORA.filename, { silent: true });
+
+    fireEvent.click(screen.getByLabelText('Delete Second LoRA'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(deleteLoraFull).toHaveBeenNthCalledWith(2, OTHER_LORA.filename, { silent: true });
+
+    await act(async () => second.resolve({}));
+    expect(screen.queryByText('Second LoRA')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Deleting' })).toBeDisabled();
+
+    await act(async () => first.resolve({}));
+    expect(screen.queryByText('Example LoRA')).not.toBeInTheDocument();
   });
 
   it('leaves the model file intact when the confirm is cancelled', async () => {

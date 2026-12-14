@@ -34,7 +34,7 @@ import {
   claimItemRender,
   settleItemRender,
   applyRenderedItem,
-  projectMissingNoteRenders,
+  projectQueuedNoteRenders,
   mergeBoardRecord,
   applyPinterestLink,
   healPinterestFeedRecord,
@@ -307,11 +307,11 @@ export async function updateBoardItem(id, itemId, patch) {
 // Re-check liveness under the row lock. A pre-lock snapshot can mark a render
 // that was claimed while this read was in flight. Returns null when the board
 // was deleted between the read and the lock.
-export async function healMissingNoteRenders(id, { isKnown = () => false, now } = {}) {
+export async function healQueuedNoteRenders(id, { getJob, now } = {}) {
   try {
     let changed = false;
     const locked = await withLockedBoard(id, (board) => {
-      const projected = projectMissingNoteRenders(board, { isKnown, ...(now ? { now } : {}) });
+      const projected = projectQueuedNoteRenders(board, { getJob, now });
       changed = projected.changed;
       return { board: projected.board, skipPersist: !projected.changed };
     });
@@ -333,7 +333,7 @@ export async function claimBoardItemRender(id, itemId, opts) {
 export async function settleBoardItemRender(id, itemId, patch) {
   const { result } = await withLockedBoard(id, (b) => {
     const { board, item, changed } = settleItemRender(b, itemId, patch);
-    return { board, result: changed ? item : null, skipPersist: !changed };
+    return { board, result: { item, changed }, skipPersist: !changed };
   });
   return result;
 }

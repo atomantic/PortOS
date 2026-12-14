@@ -17,11 +17,23 @@
  * Fixtures are synthetic. Nothing here is read out of a running install.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { Router } from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { REDACTED_CREDENTIAL } from '../lib/provider/providerConnections.js';
+
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { expectAuthorizedWorkflows, expectRemoteRefusal } from '../test/helpers/hostControlTestHarness.js';
+
+const auth = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../services/auth.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isAuthEnabled: vi.fn(async () => auth.enabled),
+}));
+vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-provider-catalog-') }));
+afterAll(cleanupTempDataRoots);
 
 const store = {
   readGraph: vi.fn(),
@@ -63,6 +75,18 @@ vi.mock('../services/mtplxServerManager.js', async (importOriginal) => ({
   ...(await importOriginal()),
   ...mtplxManager,
 }));
+
+const slotstreamManager = vi.hoisted(() => ({
+  ensureSlotstreamRunning: vi.fn(),
+  getSlotstreamSavedLaunch: vi.fn(),
+}));
+vi.mock('../services/slotstreamServerManager.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  ...slotstreamManager,
+}));
+
+const isPortInUse = vi.hoisted(() => vi.fn());
+vi.mock('../lib/platform.js', async (importOriginal) => ({ ...(await importOriginal()), isPortInUse }));
 
 vi.mock('../services/credentialInventory.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -129,16 +153,20 @@ const graphFixture = () => ({
   routes: [],
 });
 
+const providerRouter = () => createPortOSProviderRoutes({
+  services: { providers: providerService }, routes: { providers: Router() },
+});
+
 function app() {
-  const toolkit = { services: { providers: providerService }, routes: { providers: Router() } };
   const server = express();
   server.use(express.json());
-  server.use('/api/providers', createPortOSProviderRoutes(toolkit));
+  server.use('/api/providers', providerRouter());
   server.use(errorMiddleware);
   return server;
 }
 
 beforeEach(async () => {
+  auth.enabled = false;
   vi.clearAllMocks();
   graph.resetProviderGraphState();
   store.readGraph.mockResolvedValue(graphFixture());
@@ -416,72 +444,97 @@ describe('POST /api/providers/services/:slug/refresh-catalog', () => {
   });
 });
 
-describe('managed MTPLX before a derived-preset catalog refresh', () => {
-  const MTPLX = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+describe.each([
+  { runtime: 'mtplx', port: 8000, getSavedLaunch: mtplxManager.getMtplxSavedLaunch, ensureRunning: mtplxManager.ensureMtplxRunning },
+  { runtime: 'slotstream', port: 5564, getSavedLaunch: slotstreamManager.getSlotstreamSavedLaunch, ensureRunning: slotstreamManager.ensureSlotstreamRunning },
+])('managed $runtime catalog refresh', ({ runtime, port, getSavedLaunch, ensureRunning }) => {
+  const serviceId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const endpoint = `http://127.0.0.1:${port}/v1`;
+  const servicePath = `/api/providers/services/${runtime}/refresh-catalog`;
+  const presetPath = `/api/providers/opencode-${runtime}/refresh-models`;
+  const catalogPaths = [['service', servicePath], ['preset', presetPath]];
+  const models = [`${runtime}-served`];
 
-  const mtplxFixture = (overrides = {}) => ({
+  const runtimeFixture = (baseUrl = endpoint) => ({
     connections: [instance({
-      id: MTPLX, kind: 'api', slug: 'mtplx', definitionId: 'mtplx', plan: 'local',
-      transports: { openai: { baseUrl: 'http://127.0.0.1:8000/v1' } },
-      catalog: { state: 'unknown', models: [] },
-      ...overrides,
+      id: serviceId, kind: 'api', slug: runtime, definitionId: runtime, plan: 'local',
+      transports: { openai: { baseUrl } },
     })],
     bindings: [],
     routes: [],
   });
 
-  const preset = () => ({
-    id: 'opencode-mtplx', name: 'OpenCode MTPLX', type: 'cli', command: 'opencode',
-    models: ['mtplx-served'], harnessId: 'opencode', method: 'cli', serviceId: 'mtplx',
-  });
-
   beforeEach(() => {
-    store.readGraph.mockResolvedValue(mtplxFixture());
-    providerService.getProviderById.mockResolvedValue(preset());
-    probe.mockResolvedValue({ reachable: true, models: ['mtplx-served'], contextWindows: {} });
-    mtplxManager.ensureMtplxRunning.mockResolvedValue({ ready: true, reason: null });
-    mtplxManager.getMtplxSavedLaunch.mockResolvedValue({ model: 'qwen3.8', port: 8000, raw: { model: 'qwen3.8', port: 8000 } });
+    store.readGraph.mockResolvedValue(runtimeFixture());
+    providerService.getProviderById.mockResolvedValue({
+      id: `opencode-${runtime}`, name: `OpenCode ${runtime}`, type: 'cli', command: 'opencode',
+      models, harnessId: 'opencode', method: 'cli', serviceId: runtime,
+    });
+    probe.mockResolvedValue({ reachable: true, models, contextWindows: {} });
+    ensureRunning.mockResolvedValue({ ready: true, reason: null });
+    getSavedLaunch.mockResolvedValue({ model: 'example-checkpoint', port, raw: { model: 'example-checkpoint', port } });
+    isPortInUse.mockResolvedValue(false);
   });
 
-  it('wakes the managed daemon before probing, and returns the served catalog', async () => {
-    const res = await request(app()).post('/api/providers/opencode-mtplx/refresh-models');
+  it.each(catalogPaths)('wakes the managed daemon before probing from the %s route', async (_surface, path) => {
+    const res = await request(app()).post(path);
     expect(res.status).toBe(200);
-    expect(mtplxManager.ensureMtplxRunning).toHaveBeenCalledTimes(1);
-    expect(probe).toHaveBeenCalled();
-    expect(res.body.models).toEqual(['mtplx-served']);
+    expect(ensureRunning).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledWith(endpoint, expect.any(Object));
+    expect(ensureRunning).toHaveBeenCalledBefore(probe);
+    expect(res.body.service?.catalog.models ?? res.body.models).toEqual(models);
     expect(store.saveConnectionSettings).toHaveBeenCalledWith(expect.objectContaining({
-      id: MTPLX, catalog: expect.objectContaining({ state: 'known', models: ['mtplx-served'] }),
+      id: serviceId, catalog: expect.objectContaining({ state: 'known', models }),
     }));
   });
 
-  it('refuses with a typed stopped result when no launch line was ever saved, and logs nothing on stderr', async () => {
-    mtplxManager.getMtplxSavedLaunch.mockResolvedValue({ model: null, port: null, raw: {} });
-    const res = await request(app()).post('/api/providers/opencode-mtplx/refresh-models');
+  it.each(catalogPaths)('probes an external daemon without a saved launch from the %s route', async (_surface, path) => {
+    getSavedLaunch.mockResolvedValue({ model: null, port: null, raw: {} });
+    isPortInUse.mockResolvedValue(true);
+    const res = await request(app()).post(path);
+    expect(res.status).toBe(200);
+    expect(isPortInUse).toHaveBeenCalledWith(port);
+    expect(probe).toHaveBeenCalledWith(endpoint, expect.any(Object));
+    expect(res.body.service?.catalog.models ?? res.body.models).toEqual(models);
+    expect(ensureRunning).not.toHaveBeenCalled();
+  });
+
+  it('returns a typed refusal when there is no listener or saved launch', async () => {
+    getSavedLaunch.mockResolvedValue({ model: null, port: null, raw: {} });
+    const res = await request(app()).post(presetPath);
     expect(res.status).toBe(409);
-    expect(res.body.code).toBe('MTPLX_STOPPED');
-    expect(res.body.context.refreshNotice).toEqual({ runtime: 'mtplx', manageUrl: '/models/llms-runtimes/mtplx' });
+    expect(res.body.code).toBe(`${runtime.toUpperCase()}_STOPPED`);
+    expect(res.body.context.refreshNotice).toEqual({ runtime, manageUrl: `/models/llms-runtimes/${runtime}` });
     expect(res.body.error).toContain('Runtimes');
-    expect(mtplxManager.ensureMtplxRunning).not.toHaveBeenCalled();
+    expect(ensureRunning).not.toHaveBeenCalled();
     expect(probe).not.toHaveBeenCalled();
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it('reports a wake failure instead of probing a dead server', async () => {
-    mtplxManager.ensureMtplxRunning.mockResolvedValue({ ready: false, reason: 'MTPLX exited while loading' });
-    const res = await request(app()).post('/api/providers/opencode-mtplx/refresh-models');
+  it('reports a wake failure before probing', async () => {
+    ensureRunning.mockResolvedValue({ ready: false, reason: 'Daemon exited while loading' });
+    const res = await request(app()).post(presetPath);
     expect(res.status).toBe(502);
-    expect(res.body.code).toBe('MTPLX_START_FAILED');
-    expect(res.body.error).toContain('MTPLX exited while loading');
+    expect(res.body.code).toBe(`${runtime.toUpperCase()}_START_FAILED`);
+    expect(res.body.error).toContain('Daemon exited while loading');
     expect(probe).not.toHaveBeenCalled();
   });
 
-  it('leaves a remote MTPLX endpoint to the probe, never waking this install\'s daemon for it', async () => {
-    store.readGraph.mockResolvedValue(mtplxFixture({
-      transports: { openai: { baseUrl: 'http://192.0.2.10:8000/v1' } },
-    }));
-    const res = await request(app()).post('/api/providers/opencode-mtplx/refresh-models');
+  it('probes a remote endpoint without consulting the local daemon', async () => {
+    const remoteEndpoint = `http://192.0.2.10:${port}/v1`;
+    store.readGraph.mockResolvedValue(runtimeFixture(remoteEndpoint));
+    const res = await request(app()).post(servicePath);
     expect(res.status).toBe(200);
-    expect(mtplxManager.ensureMtplxRunning).not.toHaveBeenCalled();
-    expect(probe).toHaveBeenCalled();
+    expect(getSavedLaunch).not.toHaveBeenCalled();
+    expect(isPortInUse).not.toHaveBeenCalled();
+    expect(ensureRunning).not.toHaveBeenCalled();
+    expect(probe).toHaveBeenCalledWith(remoteEndpoint, expect.any(Object));
+  });
+
+  it('requires host control before waking a daemon on either route', async () => {
+    const mounts = [['/api/providers', providerRouter()]];
+    const workflows = catalogPaths.map(([, path]) => ['post', path, undefined, ensureRunning, 200]);
+    for (const workflow of workflows) await expectRemoteRefusal(mounts, workflow);
+    await expectAuthorizedWorkflows({ auth, mounts, workflows });
   });
 });

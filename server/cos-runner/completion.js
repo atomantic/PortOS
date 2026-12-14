@@ -2,8 +2,10 @@ import { join } from 'path';
 import { readFile } from 'fs/promises';
 import { atomicWrite } from '../lib/fileUtils.js';
 import { publishRuntimeFiles } from '../lib/runtimeFilePublication.js';
+import { runnerAgentIdSchema } from './agentIdValidation.js';
 
 export async function persistRunnerCompletion(agentsDir, agentId, output, metadata) {
+  if (!runnerAgentIdSchema.safeParse(agentId).success) throw new Error('Invalid agent id');
   const agentDir = join(agentsDir, agentId);
   const outputPath = join(agentDir, 'output.txt');
   const metadataPath = join(agentDir, 'metadata.json');

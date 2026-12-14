@@ -16,7 +16,6 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Stop starting browser shards that the test memo fully covers | 2026-12-11: 86 of 193 browser shard jobs ran no tests, about 35 s each, about 5% of all job-seconds; 83 of the 86 first install audio tools because a memo verdict depends on the ffmpeg version | Skipping them needs memo verdicts and the ffmpeg version inside the impact job; the saving is small | No-op shards pass 15% of job-seconds, or median runner queue wait passes 30 s |
 | Reduce job count to cut queueing | 2026-12-11, 80 runs: queue wait p50 3 s, p90 130-165 s during bursts of about 50 runs an hour; run wall p50 4.1 min, p90 6.7 min | Queueing only shows at p90 during swarm bursts | Median queue wait passes 30 s |
 | Drop full runs on push to `main` | 2026-12-04 | They seed the trusted memo that PR runs restore | The memo is seeded another way |
-| De-duplicate `ci.yml` (five save-memo blocks, three inline setup-node installs) | 2026-12-04 | Small; composite actions already hold the bulk | A sixth copy appears |
 | Trim the checkout (about 11 s per job) | 2026-12-11: tracked tree is 172 MB, almost all source | Nothing large to exclude | A large binary directory is added |
 | Speed up the guard suites | 2026-12-04: all three guard runners take 16 s together | Not a cost | - |
 | Replace hand-written `vi.mock` factories with shared fakes | 2026-12-04: about 14,000 factories; the failure they could cause appeared in 0 of 448 agent runs | Size cost only | That failure class starts appearing in runs |

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { MODEL_ABUSE_GUARD_PYTHON_PACKAGES } from '../lib/modelAbuseGuard.js';
+import { MODEL_ABUSE_GUARD_MAX_OUTPUT_CHARS, MODEL_ABUSE_GUARD_PYTHON_PACKAGES } from '../lib/modelAbuseGuard.js';
 
 const mock = vi.hoisted(() => ({
   spawn: vi.fn(), execFile: vi.fn(), createVenv: vi.fn(), installLockedRuntime: vi.fn(),
@@ -48,6 +48,8 @@ beforeEach(() => {
     const child = new EventEmitter();
     child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter();
     child.kill = vi.fn();
+    child.exitCode = null;
+    child.signalCode = null;
     child.stdin.end = () => queueMicrotask(() => {
       child.stdout.emit('data', JSON.stringify(mock.verdict));
       mock.classifierDone = true;
@@ -56,6 +58,8 @@ beforeEach(() => {
     return child;
   });
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe('Prompt Guard runtime lifecycle', () => {
   it('checks status without inference, installation, or network downloads', async () => {
@@ -110,6 +114,54 @@ describe('Prompt Guard runtime lifecycle', () => {
     await expect(runModelAbuseScan({ content: 'Update the dialog.' })).resolves.toMatchObject({ ok: true, safe: true });
   });
 
+  it('stays unready after a transient process failure until a shared recovery canary passes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const healthySpawn = mock.spawn.getMockImplementation();
+    mock.spawn.mockImplementationOnce(() => {
+      const child = healthySpawn();
+      child.stdin.end = () => queueMicrotask(() => child.emit('close', 1));
+      return child;
+    });
+    const { runModelAbuseScan, getModelAbuseGuardStatus } = await import('./modelAbuseGuard.js');
+    const content = 'Update the dialog.';
+    const optionalScan = () => runModelAbuseScan({ content, classifierMode: 'optional' });
+    const blocked = { ok: false, passed: false, code: 'security-guard-not-ready' };
+
+    await expect(runModelAbuseScan({ content })).resolves.toMatchObject({ ok: false, code: 'security-guard-process-failed' });
+    await expect(optionalScan()).resolves.toMatchObject(blocked);
+    expect(mock.spawn).toHaveBeenCalledOnce();
+
+    vi.setSystemTime(Date.now() + 30_000);
+    await expect(getModelAbuseGuardStatus()).resolves.toMatchObject({ ready: false, selfTestFailed: true });
+    expect(mock.spawn).toHaveBeenCalledOnce();
+
+    mock.verdict.complete = false;
+    await expect(optionalScan()).resolves.toMatchObject(blocked);
+    mock.verdict.complete = true;
+    await expect(optionalScan()).resolves.toMatchObject(blocked);
+    expect(mock.spawn).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(Date.now() + 30_000);
+    const started = Promise.withResolvers();
+    let finishCanary;
+    mock.spawn.mockImplementationOnce(() => {
+      const child = healthySpawn();
+      finishCanary = child.stdin.end;
+      child.stdin.end = (input) => started.resolve(JSON.parse(input).text);
+      return child;
+    });
+    const scans = [optionalScan(), runModelAbuseScan({ content })];
+    await expect(started.promise).resolves.toMatch(/^The quick brown fox/);
+    await expect(getModelAbuseGuardStatus()).resolves.toMatchObject({ ready: false, selfTestFailed: true });
+    expect(mock.spawn).toHaveBeenCalledTimes(3);
+    finishCanary();
+
+    for (const scan of scans) await expect(scan).resolves.toMatchObject({ safe: true, layers: { classifier: 'passed' } });
+    expect(mock.spawn).toHaveBeenCalledTimes(5);
+    await expect(getModelAbuseGuardStatus()).resolves.toMatchObject({ ready: true, selfTestFailed: false });
+  });
+
   it('rejects a canary that only verifies one window', async () => {
     mock.verdict = { schemaVersion: 1, complete: true, tokenCount: 4, chunks: [{ index: 0, label: 'BENIGN', score: 0.99, tokenStart: 0, tokenEnd: 4 }] };
     const { installModelAbuseGuard } = await import('./modelAbuseGuard.js');
@@ -133,6 +185,51 @@ describe('Prompt Guard runtime lifecycle', () => {
     await expect(getModelAbuseGuardStatus()).resolves.toMatchObject({ ready: false, selfTestFailed: true, setupState: 'incomplete' });
     await expect(runModelAbuseScan({ content: 'A routine issue.', classifierMode: 'optional' })).resolves.toMatchObject({ ok: false, code: 'security-guard-not-ready' });
     expect(mock.spawn).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Prompt Guard classifier child cleanup', () => {
+  it.each([
+    ['timeout', 'security-guard-timeout', () => {}],
+    ['stdout overflow', 'security-guard-output-too-large', (child) => child.stdout.emit('data', Buffer.alloc(MODEL_ABUSE_GUARD_MAX_OUTPUT_CHARS + 1))],
+    ['stderr overflow', 'security-guard-output-too-large', (child) => child.stderr.emit('data', Buffer.alloc(MODEL_ABUSE_GUARD_MAX_OUTPUT_CHARS + 1))],
+    ['stdin error', 'security-guard-input-failed', (child) => child.stdin.emit('error', new Error('broken pipe'))],
+  ])('escalates %s from SIGTERM to SIGKILL while the child survives', async (_scenario, code, trigger) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const child = mock.spawn.getMockImplementation()();
+    const started = Promise.withResolvers();
+    child.stdin.end = started.resolve;
+    mock.spawn.mockReturnValueOnce(child);
+    const { runModelAbuseScan } = await import('./modelAbuseGuard.js');
+    const scan = runModelAbuseScan({ content: 'Update the dialog.', timeoutMs: 1_000 });
+    await started.promise;
+    trigger(child);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(scan).resolves.toMatchObject({ ok: false, passed: false, code });
+
+    // Late output and stream errors cannot schedule another termination.
+    child.stdin.emit('error', new Error('broken pipe'));
+    expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+  });
+
+  it.each(['close', 'exit', 'vanished'])('finishes a failed write cleanly when the child has %s', async (state) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const child = mock.spawn.getMockImplementation()();
+    if (state === 'exit') child.exitCode = 1;
+    if (state === 'vanished') child.kill.mockImplementation(() => {
+      throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+    });
+    child.stdin.end = () => queueMicrotask(() => child.stdin.emit('error', new Error('broken pipe')));
+    mock.spawn.mockReturnValueOnce(child);
+    const { runModelAbuseScan } = await import('./modelAbuseGuard.js');
+    await expect(runModelAbuseScan({ content: 'Update the dialog.' })).resolves.toMatchObject({
+      ok: false, passed: false, code: 'security-guard-input-failed',
+    });
+    if (state === 'close') child.emit('close', 1);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(child.kill.mock.calls).toEqual(state === 'exit' ? [] : [['SIGTERM']]);
   });
 });
 

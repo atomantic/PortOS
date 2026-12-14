@@ -4,6 +4,8 @@ import { getProviderReadiness, getProviderReadinessMap, resetProviderReadinessCa
 
 const runtimeInstalls = vi.hoisted(() => ({
   readInstalledSplashVersion: vi.fn(),
+  readPreparedSplashModels: vi.fn(),
+  configuredSplashModel: vi.fn(async () => 'inkling2-mini'),
   readMkserveInstall: vi.fn(),
   resolveSlotstreamBinary: vi.fn(),
 }));
@@ -11,7 +13,9 @@ vi.mock('../splashManagedRuntime.js', async (importOriginal) => ({
   ...await importOriginal(),
   supportsManagedSplash: async () => true,
   readInstalledSplashVersion: runtimeInstalls.readInstalledSplashVersion,
+  readPreparedSplashModels: runtimeInstalls.readPreparedSplashModels,
 }));
+vi.mock('../splashServerManager.js', () => ({ configuredSplashModel: runtimeInstalls.configuredSplashModel }));
 vi.mock('../mkserveRuntimeInstall.js', async (importOriginal) => ({
   ...await importOriginal(), readMkserveInstall: runtimeInstalls.readMkserveInstall,
 }));
@@ -653,4 +657,41 @@ it('offers one Splash choice for a mismatch while a saved alias still passes rea
   expect(pinned.checks.find(item => item.id === 'model').ok).toBe(true);
 });
 
+});
+
+it('names the configured Splash download and blocks Start until the selected model is prepared', async () => {
+  const provider = { id: 'splash', type: 'api', splashBacked: true, endpoint: 'http://127.0.0.1:8001/v1' };
+  const deps = { probe: unreachable() };
+  runtimeInstalls.configuredSplashModel.mockResolvedValue('qwen4-35b-a3b');
+  try {
+    runtimeInstalls.readInstalledSplashVersion.mockResolvedValue(null);
+    const missing = await getProviderReadiness(provider, deps);
+    expect(missing.setup).toMatchObject({
+      action: 'install-start',
+      actionLabel: 'Install & start Splash with Qwen4-35B-A3B (~36 GB)',
+      provisions: true,
+    });
+
+    runtimeInstalls.readInstalledSplashVersion.mockResolvedValue('1.7.2');
+    runtimeInstalls.readPreparedSplashModels.mockResolvedValue(['inkling2-mini']);
+    const unprepared = await getProviderReadiness(provider, deps);
+    expect(unprepared.standby).toBe(false);
+    expect(unprepared.setup).toMatchObject({
+      action: null,
+      blockedReason: expect.stringContaining('Prepare Qwen4-35B-A3B (~36 GB)'),
+    });
+    expect(checkById(unprepared, 'server')).toMatchObject({
+      detail: expect.stringContaining('The selected Splash model needs to be prepared'),
+      fixHint: unprepared.setup.blockedReason,
+    });
+
+    runtimeInstalls.configuredSplashModel.mockResolvedValue('inkling2-mini');
+    expect(await getProviderReadiness(provider, deps)).toMatchObject({
+      standby: true, setup: { action: 'start' },
+    });
+  } finally {
+    runtimeInstalls.readInstalledSplashVersion.mockReset();
+    runtimeInstalls.readPreparedSplashModels.mockReset();
+    runtimeInstalls.configuredSplashModel.mockResolvedValue('inkling2-mini');
+  }
 });

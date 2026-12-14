@@ -169,8 +169,8 @@ export const DEFAULT_AVATAR_COLOR = THEME_METADATA[DEFAULT_THEME_ID].accent;
 
 export function normalizeThemeId(id) {
   if (!id || typeof id !== 'string') return DEFAULT_THEME_ID;
-  if (THEME_METADATA[id]) return id;
-  return LEGACY_THEME_ALIASES[id] ?? DEFAULT_THEME_ID;
+  if (Object.hasOwn(THEME_METADATA, id)) return id;
+  return Object.hasOwn(LEGACY_THEME_ALIASES, id) ? LEGACY_THEME_ALIASES[id] : DEFAULT_THEME_ID;
 }
 
 export function getThemeMeta(id) {

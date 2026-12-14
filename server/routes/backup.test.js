@@ -1,3 +1,4 @@
+import { callRoute } from '../test/helpers/hostControlTestHarness.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { EventEmitter } from 'node:events';
@@ -54,9 +55,15 @@ import { startRestoreRehearsal, cancelRestoreRehearsal } from '../services/backu
 import { getSettings } from '../services/settings.js';
 import backupRoutes from './backup.js';
 
-const buildApp = () => {
+const buildApp = ({ operator = false } = {}) => {
   const app = express();
   app.use(express.json());
+  if (operator) {
+    app.use((req, _res, next) => {
+      req.portosAuthContext = { enabled: false };
+      next();
+    });
+  }
   app.use('/api/backup', backupRoutes);
   app.use(errorMiddleware);
   return app;
@@ -73,7 +80,7 @@ describe('backup routes', () => {
       backup.getNextRunTime.mockReturnValue('2026-04-08T00:00:00Z');
       getSettings.mockResolvedValue({ backup: { destPath: '/backup/target' } });
 
-      const res = await request(buildApp()).get('/api/backup/status');
+      const res = await request(buildApp({ operator: true })).get('/api/backup/status');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
         lastRun: '2026-04-01T00:00:00Z',
@@ -93,7 +100,7 @@ describe('backup routes', () => {
       getSettings.mockResolvedValue({ backup: {} });
       const pending = { pending: true, id: '00000000-0000-4000-8000-000000000001', stage: 'repairing', snapshotId: 'snap-1', createdAt: '2026-01-01T00:00:00.000Z' };
       getDatabaseRestoreRecoveryStatus.mockReturnValueOnce(pending);
-      const res = await request(buildApp()).get('/api/backup/status');
+      const res = await request(buildApp({ operator: true })).get('/api/backup/status');
       expect(res.body.restoreRecovery).toEqual(pending);
     });
 
@@ -106,7 +113,7 @@ describe('backup routes', () => {
       backup.getState.mockResolvedValue(state);
       backup.getNextRunTime.mockReturnValue(null);
       getSettings.mockResolvedValue({ backup: { destPath: '/backup/target' } });
-      const res = await request(buildApp()).get('/api/backup/status');
+      const res = await request(buildApp({ operator: true })).get('/api/backup/status');
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject(state);
     });
@@ -115,7 +122,7 @@ describe('backup routes', () => {
       backup.getState.mockResolvedValue({});
       backup.getNextRunTime.mockReturnValue(null);
       getSettings.mockResolvedValue({});
-      const res = await request(buildApp()).get('/api/backup/status');
+      const res = await request(buildApp({ operator: true })).get('/api/backup/status');
       expect(res.status).toBe(200);
       expect(res.body.destPath).toBeNull();
     });
@@ -765,6 +772,33 @@ describe('backup restore operator authority (#8772)', () => {
       expect(cancel.body).toEqual({ cancelRequested: true });
       expect(cancelRestoreRehearsal).toHaveBeenCalledWith('snap-1', runId);
     });
+  });
+
+  it.each([
+    ['192.0.2.10', {}],
+    ['127.0.0.1', { Authorization: 'Bearer mu1_example' }],
+    ['127.0.0.1', { Authorization: 'Bearer mv1_example' }],
+  ])('keeps the status readable to a caller without host authority', async (address, headers) => {
+    backup.getState.mockResolvedValue({
+      status: 'degraded',
+      error: 'Backup of /example/data failed',
+      pgBackup: { status: 'failed', reason: 'dump_error', error: 'Cannot write /example/dump' },
+    });
+    const res = await callRoute(buildGuardedApp(address), ['get', '/api/backup/status'], headers);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: 'degraded', pgBackup: { status: 'failed', reason: 'dump_error' } });
+    expect(res.body).not.toHaveProperty('destPath');
+    expect(res.body.pgBackup).not.toHaveProperty('error');
+    expect(res.body.error).not.toContain('/example/');
+  });
+
+  it('keeps the backup destination visible to a delegated agent', async () => {
+    isAuthEnabled.mockResolvedValue(true);
+    backup.getState.mockResolvedValue({ status: 'ok' });
+    const res = await request(buildGuardedApp('192.0.2.10')).get('/api/backup/status')
+      .set('Authorization', 'Bearer example-agent');
+    expect(res.status).toBe(200);
+    expect(res.body.destPath).toBe('/example-backups');
   });
 
   describe.each([

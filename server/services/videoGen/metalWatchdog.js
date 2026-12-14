@@ -116,12 +116,11 @@ export function createMetalWatchdog({
   // stop the replacement child. Checked after EVERY await in the relaunch: until
   // the shared active process points at it, cancel() has no handle on this child and bumping
   // the epoch is the only trace the cancel leaves.
-  const canceledDuringRelaunch = (cancelEpochAtClose, retryProc) => {
+  const canceledDuringRelaunch = (cancelEpochAtClose) => {
     if (videoJobState.cancelEpoch === cancelEpochAtClose) return false;
     // Fall through to the normal failure path, so the job still reports a
     // terminal event instead of quietly running to completion after a cancel.
     console.log(`🛑 canceled during the prompt-encode relaunch — stopping the replacement child [${jobId.slice(0, 8)}]`);
-    stopAbandonedChild(retryProc);
     return true;
   };
 
@@ -233,7 +232,10 @@ export function createMetalWatchdog({
       // resolved — the handoff below yields to the event loop, and a child that
       // dies in that window would otherwise emit into the void.
       const takeRetryEarlyExit = bufferChildExit(retryProc, { bufferOutput: true });
-      if (canceledDuringRelaunch(cancelEpochAtClose, retryProc)) return false;
+      if (canceledDuringRelaunch(cancelEpochAtClose)) {
+        await stopAbandonedChild(retryProc);
+        return false;
+      }
       // Both awaits finish BEFORE the shared active process starts pointing at the
       // replacement, and the statements that follow them are synchronous.
       // That ordering is load-bearing twice over:
@@ -244,7 +246,10 @@ export function createMetalWatchdog({
       //     otherwise let the handoff re-write the claim file with a dead PID and
       //     wedge every later render.
       await heavyClaim.handoffTo?.(retryProc.pid);
-      if (canceledDuringRelaunch(cancelEpochAtClose, retryProc)) return false;
+      if (canceledDuringRelaunch(cancelEpochAtClose)) {
+        await stopAbandonedChild(retryProc);
+        return false;
+      }
       videoJobState.activeProcess = retryProc;
       // Re-stamp the render clock: eta.js calibrates future estimates from
       // spawn → finalize, and charging the aborted child's wall time to the
@@ -260,7 +265,7 @@ export function createMetalWatchdog({
       // Wired means the child owns the job and will report its own terminal
       // event, so nothing here may kill it. Unwired, it can never report at all.
       if (retryWired) return true;
-      stopAbandonedChild(retryProc);
+      await stopAbandonedChild(retryProc);
       // Nothing is running under this job any more; leave the invariant cancel()
       // reads (videoJobState.activeProcess === the live child, or null) intact.
       videoJobState.activeProcess = null;

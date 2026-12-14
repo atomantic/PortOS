@@ -102,8 +102,17 @@ function guardedProgress(onProgress) {
   };
 }
 
-export function installSplashRuntime({ onProgress = () => {}, signal } = {}) {
+async function selectedSplashModelForSetup(expectedModel) {
+  const model = requireSplashModel(await configuredSplashModel({ forStart: true }));
+  if (expectedModel && model.id !== expectedModel) {
+    throw fail('The Splash model selection changed. Select the recommended model on the Splash card in Runtimes.', 409, 'SPLASH_MODEL_CHANGED');
+  }
+  return model;
+}
+
+export function installSplashRuntime({ onProgress = () => {}, signal, expectedModel } = {}) {
   return withSplashOperation('install', async () => {
+    const model = await selectedSplashModelForSetup(expectedModel);
     const version = await readInstalledSplashVersion();
     signal?.throwIfAborted();
     if (version) {
@@ -112,7 +121,6 @@ export function installSplashRuntime({ onProgress = () => {}, signal } = {}) {
       if (status.owned && status.active) throw fail('Stop the PortOS-managed Splash server before updating it.');
       if (status.owned) await daemon.remove(status);
     }
-    const model = requireSplashModel(await configuredSplashModel({ forStart: true }));
     await installPinnedSplash({ previousVersion: version, modelId: model.id, emit: guardedProgress(onProgress), signal });
     return { success: true, message: `Splash ${SPLASH_VERSION} and ${model.label} are installed. Start Splash when ready.` };
   });
@@ -184,11 +192,11 @@ async function offerSplashApiAfterStart(emit) {
   emit('Splash Direct API is available in Providers. Persistent Mind remains unchanged.');
 }
 
-export function startSplashServer({ onProgress = () => {} } = {}) {
+export function startSplashServer({ onProgress = () => {}, expectedModel } = {}) {
   return withSplashOperation('start', async () => {
     const version = await readInstalledSplashVersion();
     if (!version) throw fail('Install Splash and a model before starting.', 400, 'SPLASH_NOT_INSTALLED');
-    const model = requireSplashModel(await configuredSplashModel({ forStart: true }));
+    const model = await selectedSplashModelForSetup(expectedModel);
     if (!(await readPreparedSplashModels(version)).includes(model.id)) {
       throw fail(`Prepare ${model.label} before starting Splash with it.`, 400, 'SPLASH_MODEL_NOT_PREPARED');
     }

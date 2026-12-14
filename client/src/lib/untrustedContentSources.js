@@ -23,6 +23,7 @@ export const UNTRUSTED_CONTENT_SOURCE_LABELS = Object.freeze({
   'github-pr': 'GitHub pull requests',
   'github-notification': 'GitHub notifications',
   'stacker-news': 'Stacker News',
+  'x-saved': 'Saved X posts',
   messages: 'Messages',
   email: 'Email',
   imessage: 'iMessage',

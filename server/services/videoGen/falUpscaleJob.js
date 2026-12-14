@@ -8,26 +8,14 @@
  * history, takes, collections and `renderSpend` accounting.
  */
 
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { randomUUID } from 'crypto';
-import { extname, join } from 'path';
-import { tmpdir } from 'os';
-import { probeVideoStreamInfo, stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
-import { PATHS } from '../../lib/fileUtils.js';
+import { probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
-import { getSettings } from '../settings.js';
-import {
-  awaitFalCompletion, cancelFalRequest, createFalRequestEntry,
-  hostFalDataUri, readCompletedFalResult, resolveFalApiKey, submitFalRequest,
-} from '../falQueue.js';
-import { autoDeleteHostedCopy } from '../hostedRenderRemoteDelete.js';
 import { videoGenEvents } from './events.js';
+import { createFalDerivedVideoJob } from './falDerivedVideoJob.js';
 import { getHistoryItem } from './history.js';
-import {
-  publishUpscaledVideo, removeOwnedUpscaleFile, resolveQueuedUpscaleSource, resolveUpscaleMusicVideo,
-} from './upscaleJobHelpers.js';
+import { UPSCALE_PUBLICATION, resolveQueuedUpscaleSource, resolveUpscaleMusicVideo } from './upscaleJobHelpers.js';
 import { finalizeUpscaleOutput } from './upscaleFfmpeg.js';
 import { planUpscaleHistoryItem } from './upscaleVideo.js';
 import { upscalePlanBlocker } from './upscalePlanBlocker.js';
@@ -40,9 +28,6 @@ import {
   estimateFalSeedvr2CostUsd,
 } from './upscalePlan.js';
 
-const FAL_UPSCALE_RENDER_TIMEOUT_MS = 15 * 60 * 1000;
-const FAL_UPSCALE_QUEUE_TIMEOUT_MS = 30 * 60 * 1000;
-const FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 const FAL_SEEDVR2_NOISE_SCALE = 0.1;
 
 
@@ -90,7 +75,14 @@ export async function enqueueFalSeedvr2Upscale(historyId, {
 }
 
 /** Queue worker invoked by `mediaJobQueue` for `kind: 'video-upscale', mode: 'fal'`. */
-async function upscaleVideo({ jobId, params, signal, emitProgress }) {
+const upscaleVideo = createFalDerivedVideoJob({
+  tempPrefix: 'portos-fal-upscale-',
+  missingKeyMessage: 'Configure FAL_KEY in Settings → Credentials to use fal.ai SeedVR2 upscaling.',
+  publication: UPSCALE_PUBLICATION,
+}, async ({
+  jobId, params, signal, emitProgress,
+  activity, assertNotAborted, uploadVideo, renderVideo, finalizeAndPublish,
+}) => {
   const {
     historyId,
     sourceFilename,
@@ -98,179 +90,79 @@ async function upscaleVideo({ jobId, params, signal, emitProgress }) {
     musicVideo = null,
   } = params;
 
-  const entry = createFalRequestEntry(null, signal);
-  const cancelRemote = () => { void cancelFalRequest(entry); };
-  signal.addEventListener('abort', cancelRemote, { once: true });
-  const renderStartedAtMs = Date.now();
-  let jobTmpDir = null;
-  let unpublishedPath = null;
+  const { item, sourcePath } = await resolveQueuedUpscaleSource(historyId, sourceFilename);
+  assertNotAborted();
+  const sourceStream = await probeVideoStreamInfo(sourcePath);
+  assertNotAborted();
 
-  const assertNotAborted = () => {
-    if (signal.aborted) throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
-  };
+  const videoUrl = await uploadVideo(sourcePath, {
+    fileName: `upscale-${historyId.slice(0, 8)}`,
+    beforeHost: () => {
+      console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] on fal-seedvr2 → ${targetResolution}`);
+      emitProgress({ progress: 0.05, message: 'Uploading clip to fal.ai…' });
+      activity();
+    },
+  });
+  const { rawPath, requestId } = await renderVideo({
+    modelId: FAL_SEEDVR2_MODEL_ID,
+    body: {
+      video_url: videoUrl,
+      upscale_mode: 'target',
+      target_resolution: targetResolution,
+      noise_scale: FAL_SEEDVR2_NOISE_SCALE,
+    },
+    providerName: 'SeedVR2',
+    failureMessage: 'fal.ai SeedVR2 upscale failed',
+    failureCode: 'FAL_UPSCALE_FAILED',
+    outputName: `upscaled-${jobId}.mp4`,
+    onStatus: (status) => {
+      const label = status === 'IN_QUEUE' ? 'Queued on fal.ai SeedVR2…' : 'Upscaling on fal.ai SeedVR2…';
+      emitProgress({ progress: status === 'IN_QUEUE' ? 0.15 : 0.5, message: label });
+    },
+    onDownload: () => emitProgress({ progress: 0.85, message: 'Downloading upscaled clip…' }),
+  });
 
-  try {
-    const settings = await getSettings();
-    assertNotAborted();
-    const apiKey = resolveFalApiKey(settings);
-    if (!apiKey) {
-      throw new ServerError('Configure FAL_KEY in Settings → Credentials to use fal.ai SeedVR2 upscaling.', {
-        status: 400,
-        code: 'FAL_KEY_MISSING',
+  const outStream = await probeVideoStreamInfo(rawPath);
+  const outWidth = outStream.width;
+  const outHeight = outStream.height;
+  const outFrames = sourceStream.frameCount ?? outStream.frameCount;
+
+  return finalizeAndPublish({
+    item,
+    musicVideo,
+    finalize: async (deliverablePath) => {
+      const finalized = await finalizeUpscaleOutput(rawPath, deliverablePath, {
+        width: outWidth,
+        height: outHeight,
+        frameCount: outFrames,
+        audioSourcePath: sourcePath,
+        signal,
       });
-    }
-    entry.apiKey = apiKey;
-
-    const { item, sourcePath } = await resolveQueuedUpscaleSource(historyId, sourceFilename);
-    assertNotAborted();
-
-    const sourceStream = await probeVideoStreamInfo(sourcePath);
-    assertNotAborted();
-    const stripDir = await mkdtemp(join(tmpdir(), 'portos-fal-upscale-strip-'));
-    await chmod(stripDir, 0o700);
-    let dataUri;
-    try {
-      const ext = extname(sourcePath).toLowerCase() === '.mov' ? '.mov' : '.mp4';
-      const strippedPath = join(stripDir, `upload${ext}`);
-      await stripMediaContainerMetadata(sourcePath, strippedPath, { kind: 'video', signal });
-      assertNotAborted();
-      const sourceBytes = await readFile(strippedPath, { signal });
-      assertNotAborted();
-      const mime = ext === '.mov' ? 'video/quicktime' : 'video/mp4';
-      dataUri = `data:${mime};base64,${sourceBytes.toString('base64')}`;
-    } finally {
-      await rm(stripDir, { recursive: true, force: true }).catch(() => {});
-    }
-
-    console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] on fal-seedvr2 → ${targetResolution}`);
-    emitProgress({ progress: 0.05, message: 'Uploading clip to fal.ai…' });
-    videoGenEvents.emit('activity', { generationId: jobId });
-
-    const videoUrl = await hostFalDataUri({
-      apiKey,
-      dataUri,
-      fileName: `upscale-${historyId.slice(0, 8)}`,
-      signal,
-    });
-    assertNotAborted();
-
-    const receipt = await submitFalRequest({
-      apiKey,
-      modelId: FAL_SEEDVR2_MODEL_ID,
-      body: {
-        video_url: videoUrl,
-        upscale_mode: 'target',
-        target_resolution: targetResolution,
-        noise_scale: FAL_SEEDVR2_NOISE_SCALE,
-      },
-      signal,
-    });
-    entry.cancelUrl = receipt.cancel_url;
-    assertNotAborted();
-
-    const completion = await awaitFalCompletion({
-      entry,
-      statusUrl: receipt.status_url,
-      apiKey,
-      timeoutMs: FAL_UPSCALE_RENDER_TIMEOUT_MS,
-      queueTimeoutMs: FAL_UPSCALE_QUEUE_TIMEOUT_MS,
-      onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
-      onStatus: (status) => {
-        const label = status === 'IN_QUEUE' ? 'Queued on fal.ai SeedVR2…' : 'Upscaling on fal.ai SeedVR2…';
-        emitProgress({ progress: status === 'IN_QUEUE' ? 0.15 : 0.5, message: label });
-      },
-    });
-    if (completion.outcome === 'canceled') {
-      throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
-    }
-    if (completion.outcome !== 'completed') {
-      throw new ServerError(completion.reason || 'fal.ai SeedVR2 upscale failed', { status: 502, code: 'FAL_UPSCALE_FAILED' });
-    }
-
-    emitProgress({ progress: 0.85, message: 'Downloading upscaled clip…' });
-    const deadline = Date.now() + FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS;
-    const payload = await readCompletedFalResult(receipt.response_url, {
-      apiKey,
-      signal,
-      deadline,
-      label: 'SeedVR2 result retrieval',
-    });
-    const outUrl = payload?.video?.url || payload?.output?.url || payload?.url;
-    if (typeof outUrl !== 'string' || !outUrl) {
-      throw new ServerError('fal.ai SeedVR2 returned no output video URL', { status: 502, code: 'FAL_UPSCALE_FAILED' });
-    }
-
-    const rawBytes = await readCompletedFalResult(outUrl, {
-      signal,
-      deadline,
-      binary: true,
-      binaryTimeoutMs: FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS,
-      label: 'SeedVR2 video download',
-    });
-
-    jobTmpDir = await mkdtemp(join(tmpdir(), 'portos-fal-upscale-'));
-    await chmod(jobTmpDir, 0o700);
-    const rawPath = join(jobTmpDir, `upscaled-${jobId}.mp4`);
-    await writeFile(rawPath, Buffer.from(rawBytes), { mode: 0o600 });
-
-    const outStream = await probeVideoStreamInfo(rawPath);
-    const outWidth = outStream.width;
-    const outHeight = outStream.height;
-    const outFrames = sourceStream.frameCount ?? outStream.frameCount;
-
-    const newId = randomUUID();
-    const newFilename = `${newId}.mp4`;
-    const deliverablePath = join(PATHS.videos, newFilename);
-    unpublishedPath = deliverablePath;
-
-    const finalized = await finalizeUpscaleOutput(rawPath, deliverablePath, {
-      width: outWidth,
-      height: outHeight,
-      frameCount: outFrames,
-      audioSourcePath: sourcePath,
-      signal,
-    });
-    if (!finalized.ok) {
-      throw new ServerError(`Failed to finish the upscaled clip: ${finalized.reason}`, { status: 500, code: 'UPSCALE_MUX_FAILED' });
-    }
-
-    unpublishedPath = null;
-    const result = await publishUpscaledVideo({
-      jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
-      isCanceled: () => signal.aborted,
-      buildFields: measured => {
-        const width = measured.width ?? outWidth;
-        const height = measured.height ?? outHeight;
-        const numFrames = measured.frameCount ?? outFrames;
-        return {
-          modelId: FAL_SEEDVR2_HISTORY_MODEL_ID,
-          resolution: targetResolution,
-          width,
-          height,
-          fps: measured.fps ?? sourceStream.fps ?? outStream.fps,
-          numFrames,
-          estimatedCostUsd: estimateFalSeedvr2CostUsd({ width, height, frameCount: numFrames }),
-          falRequestId: receipt.request_id,
-          upscaleMethod: 'fal-seedvr2',
-          upscaleRuntime: FAL_SEEDVR2_RUNTIME_ID,
-          prompt: upscaledPrompt(item.prompt, targetResolution),
-        };
-      },
-      formatSuccessLog: row => `✅ Upscaled [${newId.slice(0, 8)}] on fal-seedvr2: ${newFilename} (${row.width}×${row.height}, $${row.estimatedCostUsd ?? '?'}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
-    });
-    if (result) void autoDeleteHostedCopy('fal', 'video', result.id, { apiKey });
-    return result;
-  } catch (err) {
-    await removeOwnedUpscaleFile(jobId, unpublishedPath);
-    if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {
-      await cancelFalRequest(entry);
-    }
-    throw err;
-  } finally {
-    signal.removeEventListener('abort', cancelRemote);
-    if (jobTmpDir) await rm(jobTmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
+      if (!finalized.ok) {
+        throw new ServerError(`Failed to finish the upscaled clip: ${finalized.reason}`, { status: 500, code: 'UPSCALE_MUX_FAILED' });
+      }
+    },
+    buildFields: measured => {
+      const width = measured.width ?? outWidth;
+      const height = measured.height ?? outHeight;
+      const numFrames = measured.frameCount ?? outFrames;
+      return {
+        modelId: FAL_SEEDVR2_HISTORY_MODEL_ID,
+        resolution: targetResolution,
+        width,
+        height,
+        fps: measured.fps ?? sourceStream.fps ?? outStream.fps,
+        numFrames,
+        estimatedCostUsd: estimateFalSeedvr2CostUsd({ width, height, frameCount: numFrames }),
+        falRequestId: requestId,
+        upscaleMethod: 'fal-seedvr2',
+        upscaleRuntime: FAL_SEEDVR2_RUNTIME_ID,
+        prompt: upscaledPrompt(item.prompt, targetResolution),
+      };
+    },
+    formatSuccessLog: row => `✅ Upscaled [${row.id.slice(0, 8)}] on fal-seedvr2: ${row.filename} (${row.width}×${row.height}, $${row.estimatedCostUsd ?? '?'}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
+  });
+});
 
 const runner = createDerivedJobRunner({
   label: 'Video upscale',

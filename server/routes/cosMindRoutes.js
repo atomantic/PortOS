@@ -140,11 +140,15 @@ router.get('/mind', asyncHandler(async (req, res) => {
   // execution receipts (route, run ids, elapsed time, outcome, usage) are safe
   // to serve, and they are what answers 'what did this turn actually spend'.
   const { snapshot, ...publicHistory } = history;
+  // A password-protected install admits an unauthenticated direct-loopback monitor
+  // here (authGate LOOPBACK_STATUS_PATHS). It gets the status summary, never the conversation.
+  const statusOnly = req.portosAuthContext?.enabled === true && req.portosAuthContext.authenticated !== true;
+  if (statusOnly) delete publicHistory.events;
   res.json({
     ...publicHistory,
     limits: { message: PERSISTENT_MIND_LIMITS.MAX_MESSAGE_CHARS, annotation: PERSISTENT_MIND_LIMITS.MAX_MESSAGE_CHARS, memory: PERSISTENT_MIND_MEMORY_CONTENT_LIMIT, identity: PERSISTENT_MIND_PROMPT_LIMITS.identityChars, instructions: PERSISTENT_MIND_PROMPT_LIMITS.instructionsChars, playbook: PERSISTENT_MIND_PLAYBOOK_LIMITS.customInstructionsChars },
     identity: { mindId: PERSISTENT_MIND_ID, name: await readPersistentMindName(PERSISTENT_MIND_ID) },
-    turnExecutions: publicPersistentMindTurnExecutions(snapshot),
+    ...(statusOnly ? {} : { turnExecutions: publicPersistentMindTurnExecutions(snapshot) }),
     state: publicPersistentMindState(state),
     profile: {
       enabled: profile.enabled,

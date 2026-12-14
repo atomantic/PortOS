@@ -62,9 +62,9 @@ describe('repository health audit', () => {
   it('separates fixture support files and recognizes script and path-based references', async () => {
     write('server/index.js');
     write('server/lib/foo.test.fixture.js');
-    write('server/lib/qwenAgentParsers.js');
+    write('server/lib/dbTestGate.js');
     write('server/lib/eidoverse/eidoverseLoopbackPreload.js');
-    write('scripts/migrations/example.js', "'server/lib/qwenAgentParsers.js';");
+    write('scripts/migrations/example.js', "'server/lib/dbTestGate.js';");
     write('server/lib/eidoverse/eidoverseStartCommand.js', "'eidoverseLoopbackPreload.js';");
     expect((await audit(root, 'hygiene')).hygiene).toMatchObject({ testSupport: ['server/lib/foo.test.fixture.js'], testOnly: [] });
   });

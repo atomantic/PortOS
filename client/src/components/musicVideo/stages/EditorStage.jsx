@@ -1,6 +1,6 @@
 import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
 import { useEffect, useMemo, useState } from 'react';
-import useMediaQuery from '../../../hooks/useMediaQuery.js';
+import useContainerWidth from '../../../hooks/useContainerWidth.js';
 import Drawer from '../../Drawer';
 import ShotTimeline from '../shot/ShotTimeline.jsx';
 import ShotCardHost, { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/ShotCardHost.jsx';
@@ -13,6 +13,8 @@ import { songScenes } from '../../../../../server/lib/musicVideo/musicVideoColdO
 import { MUSIC_VIDEO_SCROLL_ID } from '../MusicVideoLayout.jsx';
 import toast from '../../ui/Toast';
 import { uploadMusicVideoAudioLayer } from '../../../services/apiMusicVideo.js';
+
+const WIDE_EDITOR_WIDTH = 900;
 
 // What a PATCH of `audioLayers` may carry: the server keeps each layer's file and length.
 // An untrimmed edge is sent as null, which clears a trim the layer had.
@@ -82,10 +84,9 @@ function usePreviewFit(cell) {
 }
 
 /**
- * The editor, laid out like a desktop editing application from `xl` up: one
- * screen with no scrolling, a side panel at the top left (the effects library,
- * or a tapped effect's settings in its place), the preview scaled to fit beside
- * it, and the timeline docked across the bottom. Below `xl` they stack:
+ * On wide stages the effects library (or a selected effect's settings) sits
+ * beside the fitted preview, with the timeline docked across the bottom.
+ * On narrower stages they stack:
  * preview, then the timeline with an effect's settings under it. A tapped shot
  * opens its card in the same slide-in drawer the Shots board uses.
  *
@@ -104,13 +105,13 @@ export default function EditorStage({ board }) {
   const layered = isLayeredComposition(project);
   const effectOptions = useMemo(() => ({ layered, planned: plannedTransitions(storyboardRows), cameras: project.cameras }),
     [layered, storyboardRows, project.cameras]);
-  // From xl the timeline puts its library, and a selected effect's settings, in the panel beside the preview.
-  const desktop = useMediaQuery('(min-width: 1280px)');
+  const [stageRef, stageWidth] = useContainerWidth();
+  const wideStage = stageWidth >= WIDE_EDITOR_WIDTH;
   const [libraryEl, setLibraryEl] = useState(null);
   const [previewCell, setPreviewCell] = useState(null);
-  const previewWidth = usePreviewFit(previewCell);
+  const previewWidth = usePreviewFit(wideStage ? previewCell : null);
   const [screenEl, setScreenEl] = useState(null);
-  const screenHeight = useScreenFill(screenEl);
+  const screenHeight = useScreenFill(wideStage ? screenEl : null);
   // Audio layers over the song: shown at once, saved in order with the board's other project saves.
   const editAudioLayers = (audioLayers) => {
     board.editProjectLocal({ audioLayers });
@@ -164,32 +165,25 @@ export default function EditorStage({ board }) {
       onPreview={(t, play, songOnly) => board.seekInSong?.(t, { play, pause: !play, songOnly })}
       range={board.editorRange} onRangeChange={board.setEditorRange}
       excerpts={excerpts} draftUnavailable={draftUnavailable}
-      libraryEl={desktop ? libraryEl : null}
+      libraryEl={wideStage ? libraryEl : null}
       onAddAudioLayer={board.replaceProject ? addAudioLayer : null}
       onEditAudioLayers={board.saveProjectFields ? editAudioLayers : null} />
   );
   const panelCls = 'min-h-0 overflow-y-auto rounded-lg border border-port-border bg-port-card';
   return (
-    <div className="min-w-0">
-      {desktop ? (
-        // One screen: the top row takes what the docked timeline leaves.
-        <div ref={setScreenEl} style={screenHeight ? { height: screenHeight } : undefined}
-          className="grid h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-3rem)] min-h-[32rem] grid-rows-[minmax(0,1fr)_auto] gap-3">
-          {/* A narrow side panel, then the preview centered in the rest, as wide as the row's height allows. */}
-          <div className="flex min-h-0 gap-3">
-            <section ref={setLibraryEl} aria-label="Effects" className={`${panelCls} w-[24rem] shrink-0`} />
-            <div ref={setPreviewCell} className="flex min-h-0 min-w-0 flex-1 items-start justify-center overflow-hidden">
-              <div className="w-full min-w-[20rem]" style={previewWidth ? { maxWidth: previewWidth } : undefined}>{board.previewDock}</div>
-            </div>
+    <div ref={stageRef} className="min-w-0">
+      <div ref={setScreenEl} style={wideStage && screenHeight ? { height: screenHeight } : undefined}
+        className={wideStage
+          ? 'grid h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-3rem)] min-h-[32rem] grid-rows-[minmax(0,1fr)_auto] gap-3'
+          : 'space-y-3'}>
+        <div className={wideStage ? 'flex min-h-0 min-w-0 gap-3' : undefined}>
+          {wideStage && <section ref={setLibraryEl} aria-label="Effects" className={`${panelCls} w-[clamp(16rem,28%,24rem)] shrink-0`} />}
+          <div ref={setPreviewCell} className={wideStage ? 'flex min-h-0 min-w-0 flex-1 items-start justify-center overflow-y-auto' : undefined}>
+            <div className="w-full min-w-0" style={wideStage && previewWidth > 0 ? { maxWidth: previewWidth } : undefined}>{board.previewDock}</div>
           </div>
-          <div className="max-h-[45dvh] min-h-0 overflow-y-auto">{timeline}</div>
         </div>
-      ) : (
-        <div className="space-y-3">
-          {board.previewDock}
-          {timeline}
-        </div>
-      )}
+        <div className={wideStage ? 'max-h-[45dvh] min-h-0 overflow-y-auto' : undefined}>{timeline}</div>
+      </div>
       {/* The shot draws its own header (thumbnail, timing, previous / next, close). */}
       <Drawer open={!!activeScene} size="xl" onClose={closeShot} title={activeScene ? shotName(activeScene) : 'Shot'}
         closeLabel="Close shot" showHeader={false}>

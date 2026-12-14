@@ -519,13 +519,16 @@ export function _resetSlotstreamServerStateForTests({
   relaunchPollMs = Number.isFinite(relaunchPoll) ? relaunchPoll : 1000;
 }
 
+/** Read the saved launch line without starting Slotstream. */
+export const getSlotstreamSavedLaunch = () => onDemand.savedLaunch();
+
 /**
  * The launch line last saved on the Slotstream card, for a lazy start to
  * replay — including the `memoryGb` override, the one field the shared
  * `onDemand.savedLaunch()` (model/port only) does not sanitize on its own.
  */
 async function savedLaunchConfig() {
-  const { model, port, raw } = await onDemand.savedLaunch();
+  const { model, port, raw } = await getSlotstreamSavedLaunch();
   return {
     model,
     port,

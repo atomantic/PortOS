@@ -125,7 +125,7 @@ export async function spawnAndWatchVideo(options) {
     if (results.some(result => result.status === 'rejected')) retainOwnership();
   };
   const outputs = trackRenderOutputs(options, retainOwnership);
-  const stopChild = (child) => stopAbandonedChild(child, jobId, retainOwnership);
+  const stopChild = (child) => stopAbandonedChild(child, jobId);
   const metal = createMetalWatchdog(options, profileStore, {
     ...outputs, heavyClaim, ownershipSettled: () => ownershipSettled, stopAbandonedChild: stopChild,
   });
@@ -137,7 +137,7 @@ export async function spawnAndWatchVideo(options) {
   });
 
   const abandonBeforeWiring = async (err) => {
-    stopChild(firstProc);
+    await stopChild(firstProc);
     if (videoJobState.activeProcess === firstProc) videoJobState.activeProcess = null;
     await cleanupFailedRender();
     const canceled = preparation?.wasCanceled();

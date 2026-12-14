@@ -14,7 +14,7 @@ vi.mock('./eventScheduler.js', () => ({
   getEvent: () => registeredEvent,
 }));
 
-const { createSyncScheduler } = await import('./createSettingsGatedScheduler.js');
+const { createSettingsGatedScheduler, createSyncScheduler } = await import('./createSettingsGatedScheduler.js');
 
 let logs;
 let logSpy;
@@ -137,6 +137,14 @@ describe('createSyncScheduler', () => {
     expect(event.intervalMs).toBe(25 * 60 * 1000);
     expect(event.metadata).toEqual({ source: 'demoScheduler' });
     expect(logs).toContain('🧪 Demo sync scheduler: registered every 25min');
+  });
+
+  it.each([0, -5, NaN, Infinity, undefined])('skips a sync interval of %s', async (intervalMinutes) => {
+    const { start } = build(async () => ({ enabled: true, intervalMinutes }));
+
+    await start();
+
+    expect(scheduleMock).not.toHaveBeenCalled();
   });
 
   it('runs the sync on tick while still enabled', async () => {
@@ -321,7 +329,6 @@ describe('strict settings recovery', () => {
     vi.useFakeTimers();
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const readSettings = vi.fn(async () => ({ settings: { active: true } }));
-    const { createSettingsGatedScheduler } = await import('./createSettingsGatedScheduler.js');
     const { reconcile, stop } = createSettingsGatedScheduler({
       id: 'demo', label: 'Demo', source: 'Demo',
       readSettings,
@@ -346,5 +353,94 @@ describe('strict settings recovery', () => {
       vi.useRealTimers();
       error.mockRestore();
     }
+  });
+});
+
+describe('settings update retry', () => {
+  let scheduler;
+  let readSettings;
+  let toRegistration;
+  let errorSpy;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    readSettings = vi.fn(async () => ({ settings: { active: true } }));
+    toRegistration = vi.fn(({ active }) => active ? { intervalMs: 60_000 } : null);
+    scheduler = createSettingsGatedScheduler({
+      id: 'demo', label: 'Demo', source: 'Demo', useSettingsSnapshot: false,
+      readSettings, toRegistration, run: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    scheduler.stop();
+    vi.useRealTimers();
+    errorSpy.mockRestore();
+  });
+
+  it('coalesces failures and preserves the active job until the fresh read succeeds', async () => {
+    await scheduler.reconcile();
+    readSettings.mockRejectedValueOnce(new Error('DB unavailable'));
+    toRegistration.mockRejectedValueOnce(new Error('inventory read failed'));
+    settingsEvents.emit('settings:updated');
+    settingsEvents.emit('settings:updated');
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(readSettings).toHaveBeenCalledTimes(3);
+    expect(cancelMock).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+
+    readSettings.mockRejectedValueOnce(new Error('DB still unavailable'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(readSettings).toHaveBeenCalledTimes(4);
+    expect(cancelMock).not.toHaveBeenCalled();
+
+    readSettings.mockResolvedValue({ settings: { active: false } });
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(readSettings).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cancelMock).toHaveBeenCalledExactlyOnceWith('demo');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops retrying after the last backoff delay', async () => {
+    readSettings.mockRejectedValue(new Error('DB unavailable'));
+    settingsEvents.emit('settings:updated');
+
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(readSettings).toHaveBeenCalledTimes(5);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('discards a due retry when an in-flight reconciliation succeeds', async () => {
+    readSettings.mockRejectedValueOnce(new Error('DB unavailable'));
+    settingsEvents.emit('settings:updated');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+
+    const pendingRead = Promise.withResolvers();
+    readSettings.mockReturnValueOnce(pendingRead.promise);
+    const save = scheduler.reconcile();
+    await vi.advanceTimersByTimeAsync(5_000);
+    pendingRead.resolve({ settings: { active: true } });
+    await save;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readSettings).toHaveBeenCalledTimes(2);
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not retry a failed read after the scheduler has stopped', async () => {
+    const pendingRead = Promise.withResolvers();
+    readSettings.mockReturnValueOnce(pendingRead.promise);
+    settingsEvents.emit('settings:updated');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readSettings).toHaveBeenCalledTimes(1);
+
+    scheduler.stop();
+    pendingRead.reject(new Error('DB unavailable'));
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(readSettings).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

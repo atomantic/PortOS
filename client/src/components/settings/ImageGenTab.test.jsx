@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 const LIVE_FAL_MODEL = { id: 'example-models/illustration/v2', label: 'Illustration v2' };
@@ -224,8 +224,15 @@ describe('ImageGenTab grouped tabs', () => {
   it('defaults to the Backend tab and shows the mode cards', async () => {
     await renderTab();
     expect(screen.getByRole('heading', { name: 'Backend' })).toBeTruthy();
-    expect(screen.getByText('External SD API')).toBeTruthy();
-    expect(screen.getByText('Local models')).toBeTruthy();
+    const backends = within(screen.getByRole('group', { name: 'Default image backend' }));
+    const external = backends.getByRole('button', { name: /^External SD API/, pressed: true });
+    const local = backends.getByRole('button', { name: /^Local models/, pressed: false });
+    expect(external).toHaveAttribute('type', 'button');
+    expect(local).toHaveAttribute('type', 'button');
+
+    fireEvent.click(local);
+    expect(backends.getByRole('button', { name: /^Local models/, pressed: true })).toBe(local);
+    expect(backends.getByRole('button', { name: /^External SD API/, pressed: false })).toBe(external);
     // Sections from other tabs are not mounted in the default view.
     expect(screen.queryByText('HuggingFace Token')).toBeNull();
     expect(screen.queryByText('Test Render')).toBeNull();

@@ -149,8 +149,14 @@ describe('backup snapshot admission for media completion', () => {
       expect(publicJob.durabilityPending).toBeUndefined();
       expect(publicJob.result).toBeUndefined();
 
+      const nextProviderStarted = Promise.withResolvers();
+      stubs.generateVideo.mockImplementationOnce(async () => {
+        nextProviderStarted.resolve();
+        return {};
+      });
       const next = await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'next synthetic' } });
-      await vi.waitFor(() => expect(stubs.generateVideo).toHaveBeenCalledTimes(2));
+      await nextProviderStarted.promise;
+      expect(stubs.generateVideo).toHaveBeenCalledTimes(2);
       expect(mediaJobQueue.getRunningJob().id).toBe(next.jobId);
       release();
       release = null;

@@ -79,6 +79,7 @@ export const PERSISTENT_MIND_TRAJECTORY_LIMITS = Object.freeze({
   defaultPageSize: 100,
   maxPageSize: 500,
   recentContextEvents: 60,
+  minRollupBatchEvents: 24,
   maxContextChars: 32_000,
   maxIdentityChars: PERSISTENT_MIND_PROMPT_LIMITS.identityChars,
   maxInstructionsChars: PERSISTENT_MIND_PROMPT_LIMITS.instructionsChars,
@@ -397,8 +398,7 @@ function resolveRollupSummaryState({ rollups, mindId, promptVersion, older, orde
     if (effectiveReadyRollups.length > 0 && everyOlderEventCovered && everySelectedRangeCovered) summaryState = 'ready';
     else if (failed) summaryState = 'failed';
     else if (stale) summaryState = 'stale';
-    // Events that left the recent window since the last seal are summarized on
-    // the next wake. Between wakes that tail is expected, not a fault.
+    // A tail awaiting the next batch is expected between seals.
     else if (effectiveReadyRollups.length > 0 && everySelectedRangeCovered) summaryState = 'pending';
   }
 

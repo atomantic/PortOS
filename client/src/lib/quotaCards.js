@@ -48,9 +48,8 @@ export function expireQuotaWindows(cards, now = Date.now()) {
 }
 
 /** Keep a usable local observation when a later response has no newer reading. */
-export function reconcileLocalQuota(previous, incoming, { preferNewer = false } = {}) {
+export function reconcileLocalQuota(previous, incoming, { preferNewer = false, now = Date.now() } = {}) {
   if (!incoming || incoming.supported === false) return incoming;
-  const now = Date.now();
   const retained = unexpiredReading(previous, now);
   if (!retained) return incoming;
   const incomingTime = readTime(incoming);
@@ -149,7 +148,7 @@ export function groupQuotaCards(quotas) {
 
 // A family refresh also returns peer snapshots. Accept newer peer slots without
 // letting a delayed response roll back a full sync that already arrived.
-export function mergeRefreshedFamily(previous, refreshed, family, { fullReadApplied = false, localFullReadApplied = fullReadApplied, federationUnavailable = false, localUnavailable = false } = {}) {
+export function mergeRefreshedFamily(previous, refreshed, family, { fullReadApplied = false, localFullReadApplied = fullReadApplied, federationUnavailable = false, localUnavailable = false, now = Date.now() } = {}) {
   const local = refreshed.find((card) => card.family === family && card.origin?.self !== false);
   let localSeen = false;
   const peers = new Map(refreshed.filter((card) => card.family === family && card.origin?.self === false)
@@ -158,7 +157,7 @@ export function mergeRefreshedFamily(previous, refreshed, family, { fullReadAppl
     if (card.family !== family) return [card];
     if (card.origin?.self !== false) {
       localSeen = true;
-      return localUnavailable ? [card] : local ? [reconcileLocalQuota(card, local, { preferNewer: localFullReadApplied })] : [];
+      return localUnavailable ? [card] : local ? [reconcileLocalQuota(card, local, { preferNewer: localFullReadApplied, now })] : [];
     }
     const incoming = peers.get(card.origin.instanceId);
     if (!incoming) return fullReadApplied || federationUnavailable ? [card] : [];

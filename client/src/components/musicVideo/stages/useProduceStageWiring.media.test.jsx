@@ -719,8 +719,8 @@ describe('take decisions then shot edits keep the takes as the server holds them
       useFakeClock();
     };
     const showCatalogFrames = async () => {
-      const show = screen.getByRole('group', { name: 'Show' });
-      await act(async () => fireEvent.click(within(show).getByRole('button', { name: /^(Still|Frames)$/ })));
+      const show = screen.getByRole('tablist', { name: 'Show' });
+      await act(async () => fireEvent.click(within(show).getByRole('tab', { name: /^(Still|Frames)$/ })));
     };
     const deferredReply = (mock) => {
       const real = mock.getMockImplementation();

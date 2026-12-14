@@ -49,6 +49,8 @@ export const FACTS_CODE = Object.freeze([
   'scripts/lib/testMemo/fileFacts.js',
   'scripts/lib/testMemo/gitFixture.js',
   'scripts/lib/testMemo/pathValues.js',
+  'scripts/lib/testMemo/scopeBindings.js',
+  'scripts/lib/testMemo/scopeTrust.js',
   'scripts/lib/testMemo/scopes.js',
   'scripts/lib/testMemo/specifiers.js',
   'scripts/lib/testMemo/tokens.js',

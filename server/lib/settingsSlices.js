@@ -23,7 +23,7 @@ import { imessageConfigSchema, signalConfigSchema, spotifyConfigSchema, youtubeC
 import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
 import { privacySettingsSchema } from './privacyValidation.js';
 import { filmLookSavedPresetsSchema } from './filmLookValidation.js';
-import { dockerContainmentSettingsSchema } from './dockerContainmentValidation.js';
+import { dockerContainmentSettingsSchema } from './dockerContainment/settingsValidation.js';
 import { codeAnimationExecutionArmedSchema } from './codeAnimationContainment.js';
 import { harnessSettingsSchema, credentialBootstrapsSettingsSchema } from './providerValidation.js';
 import { backupConfigSchema } from './backupValidation.js';

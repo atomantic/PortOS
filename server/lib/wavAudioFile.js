@@ -25,7 +25,7 @@ export async function writeWavAudioFile(wav, dir, basename) {
   const wavPath = join(dir, `${basename}.wav`);
   const oggPath = join(dir, `${basename}.ogg`);
   await atomicWrite(wavPath, wav); // ensureDir + temp-rename
-  const bin = await findFfmpeg();
+  const bin = await findFfmpeg({ requiredEncoder: 'libvorbis' });
   if (!bin) {
     // WAV fallback: drop any stale <basename>.ogg from an earlier
     // ffmpeg-equipped write, or a consumer still referencing it would play the
@@ -37,7 +37,7 @@ export async function writeWavAudioFile(wav, dir, basename) {
   // truncates and writes THROUGH a leaf symlink at `oggPath`, a rename replaces
   // the link itself (#10894).
   const stagedOgg = `${oggPath}.${randomUUID()}.tmp`;
-  const result = await runFfmpegProcess({ bin, args: ['-y', '-i', wavPath, '-c:a', 'libvorbis', '-q:a', '5', '-f', 'ogg', stagedOgg] });
+  const result = await runFfmpegProcess({ bin, args: ['-y', '-i', wavPath, '-c:a', 'libvorbis', '-q:a', '5', '-f', 'ogg', stagedOgg], timeoutMs: 60_000 });
   const landed = result.ok && await rename(stagedOgg, oggPath).then(() => true, (err) => {
     console.error(`❌ OGG rename failed (keeping WAV): ${err.message}`);
     return false;

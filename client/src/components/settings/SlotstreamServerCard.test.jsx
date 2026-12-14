@@ -49,6 +49,10 @@ describe('SlotstreamServerCard', () => {
     fireEvent.change(screen.getByLabelText('Checkpoint'), { target: { value: 'qwen-moe' } });
     fireEvent.change(screen.getByLabelText('Port'), { target: { value: '5565' } });
     fireEvent.change(screen.getByLabelText('Memory cap (GB)'), { target: { value: '22' } });
+    expect(screen.getByLabelText('Port')).toHaveAttribute('aria-describedby', 'slotstream-port-help');
+    expect(screen.getByLabelText('Memory cap (GB)')).toHaveAttribute('aria-describedby', 'slotstream-memory-help');
+    expect(screen.getByRole('button', { name: /Start Slotstream/ })).toHaveAttribute('type', 'button');
+    expect(screen.getByRole('button', { name: /Start Slotstream/ }).parentElement).toHaveClass('flex', 'flex-wrap', 'gap-2');
     fireEvent.click(screen.getByRole('button', { name: /Save configuration/ }));
     expect(handlers.onSaveLaunch).toHaveBeenCalledWith({ model: 'qwen-moe', port: 5565, memoryGb: 22 });
   });

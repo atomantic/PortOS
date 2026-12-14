@@ -146,6 +146,7 @@ import { reconcileItermBridge } from '../services/itermBridge.js';
 import { reconcileDockerContainment } from '../services/dockerContainment.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { updateAiAssignment } from '../services/aiAssignments.js';
+import { callRoute } from '../test/helpers/hostControlTestHarness.js';
 import { hasConfiguredInstances as hasConfiguredDatadogInstances } from '../services/datadog.js';
 import { hasConfiguredInstances as hasConfiguredJiraInstances } from '../services/jira.js';
 import { assertEidoverseInstalled, installEidoverse, setEidoverseWorldsOrigin } from '../services/eidoverse/eidoverse.js';
@@ -155,6 +156,10 @@ const buildApp = () => {
   const app = express();
   app.put('/api/settings', express.json({ strict: false }));
   app.use(express.json());
+  app.use((req, _res, next) => {
+    req.portosAuthContext = { enabled: false };
+    next();
+  });
   app.use('/api/settings', settingsRoutes);
   app.use('/api/code-review', codeReviewRoutes);
   return app;
@@ -1509,6 +1514,35 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
   const patch = (app, slicePath, partial) => request(app).patch('/api/settings/slice').send({ slicePath, partial });
   const persisted = () => JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
 
+  it('updates and clears only the supplied Docker containment fields', async () => {
+    const app = buildApp();
+    const save = (dockerContainment) => request(app).put('/api/settings').send({ dockerContainment });
+    const imageOverrides = { 25: `registry.example/node@sha256:${'a'.repeat(64)}` };
+    expect((await save({
+      limits: { cpus: 3.5, memoryMb: 8192, pids: 2048, wallTimeoutMinutes: 60 },
+      extraEgressHosts: [' REGISTRY.Example '],
+      imageOverrides,
+    })).status).toBe(200);
+    expect((await save({ limits: { memoryMb: 512.5 } })).status).toBe(400);
+    expect(persisted().dockerContainment).toEqual({
+      limits: { cpus: 3.5, memoryMb: 8192, pids: 2048, wallTimeoutMinutes: 60 },
+      extraEgressHosts: ['registry.example'],
+      imageOverrides,
+    });
+
+    const cleared = await save({ limits: {}, imageOverrides: {} });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.dockerContainment).toEqual({
+      limits: {}, extraEgressHosts: ['registry.example'], imageOverrides: {},
+    });
+    expect(persisted()).toMatchObject({
+      timezone: 'UTC',
+      secrets: { example: 'private-placeholder' },
+      localLlm: { ollama: { disabled: true } },
+    });
+    expect((await actual.getSettings()).dockerContainment).toEqual(cleared.body.dockerContainment);
+  });
+
   it('persists normalized PUT fields with unknown settings intact', async () => {
     const response = await request(buildApp()).put('/api/settings').send({
       imageGen: { grok: { grokPath: ' /example/bin/grok ', aspectRatio: ' 16:9 ' }, agy: { enabled: false, agyPath: '' } },
@@ -1851,7 +1885,10 @@ const guardedSettingsApp = (authority) => {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    Object.defineProperty(req.socket, 'remoteAddress', { value: authority === 'local' ? '127.0.0.1' : '192.0.2.10', configurable: true });
+    Object.defineProperty(req.socket, 'remoteAddress', {
+      value: ['local', 'managed'].includes(authority) ? '127.0.0.1' : '192.0.2.10',
+      configurable: true,
+    });
     // authGate supplies this verified context for both human and agent sessions.
     const session = authority === 'session' || authority === 'agent';
     req.portosAuthContext = session
@@ -1863,6 +1900,37 @@ const guardedSettingsApp = (authority) => {
   app.use('/api/settings', settingsRoutes);
   return app;
 };
+
+describe('host paths in settings responses', () => {
+  beforeEach(() => {
+    store = {
+      backup: { destPath: '/example/backups', enabled: true },
+      imageGen: { local: { pythonPath: '/example/runtime/python', parallelLimit: 1 } },
+    };
+  });
+
+  it.each([
+    ['remote', {}],
+    ['managed', { Authorization: 'Bearer mu1_example' }],
+    ['managed', { Authorization: 'Bearer mv1_example' }],
+  ])('projects settings for a %s caller without host authority', async (authority, headers) => {
+    const response = await callRoute(guardedSettingsApp(authority), ['get', '/api/settings'], headers);
+    expect(response.status).toBe(200);
+    expect(response.body.backup).toMatchObject({ enabled: true });
+    expect(response.body.backup).not.toHaveProperty('destPath');
+    expect(response.body.imageGen.local).toMatchObject({ parallelLimit: 1 });
+    expect(response.body.imageGen.local).not.toHaveProperty('pythonPath');
+    expect(store.backup.destPath).toBe('/example/backups');
+    expect(store.imageGen.local.pythonPath).toBe('/example/runtime/python');
+  });
+
+  it.each(['local', 'agent'])('preserves configured paths for a %s operator', async (authority) => {
+    const response = await request(guardedSettingsApp(authority)).get('/api/settings');
+    expect(response.status).toBe(200);
+    expect(response.body.backup.destPath).toBe('/example/backups');
+    expect(response.body.imageGen.local.pythonPath).toBe('/example/runtime/python');
+  });
+});
 
 // Regression: generic settings writes must not let a remote caller repoint,
 // disable or prune the backups that hold the install's private records.

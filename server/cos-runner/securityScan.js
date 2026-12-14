@@ -11,9 +11,9 @@ import { initialSecurityScanEvidence, securityScanGrantSchema, securityScanReque
 import { armForceKill } from './forceKill.js';
 import { cleanupSecurityScanGroup } from './securityScanRecovery.js';
 import { resolveInstalledSecurityScanner } from './securityScanCli.js';
+import { runnerAgentIdSchema } from './agentIdValidation.js';
 
 const CHILD = fileURLToPath(new URL('./securityScanChild.js', import.meta.url));
-const AGENT_ID = /^[a-zA-Z0-9_-]{1,200}$/;
 const ENV_KEYS = new Set(['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'CODEX_HOME']);
 const failure = (message, status = 409) => Object.assign(new Error(message), { status });
 
@@ -52,7 +52,7 @@ export function createSecurityScanManager({ agentsDir, getAgent, emitEvidence, t
     kill(agent.process, 'SIGTERM');
   };
   const evidencePath = id => {
-    if (!AGENT_ID.test(id)) throw failure('Invalid agent id', 400);
+    if (!runnerAgentIdSchema.safeParse(id).success) throw failure('Invalid agent id', 400);
     return join(agentsDir, id, 'security-scan.json');
   };
   const persist = async (id, entry) => {

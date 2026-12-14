@@ -9,11 +9,12 @@ import { selectPersistentMindContextEvents } from '../../lib/persistent/persiste
  * Bounded at 500 entries, shedding settled history first; retirement is a status
  * transition, never a deletion. The `history` cleanup scope clears it.
  *
- * `extractedThrough` (optional, per mind) is the last trajectory sequence the
- * journal has been extracted through. It is independent of the rollup's sealed
- * range, so a failed extraction is retried on a later wake instead of being
- * skipped once the summary seals past it. Absent means "not tracked yet" and the
- * caller falls back to the sealed range, which is what every earlier version did.
+ * `extractedThrough` (optional) holds one extraction cursor per mind, naming
+ * the trajectory event the journal has been extracted through. It is
+ * independent of the rollup's sealed range, so a failed extraction is retried
+ * on a later wake instead of being skipped once the summary seals past it.
+ * `before: true` marks a cursor that stops just BEFORE its event: the range
+ * starting there failed before anything earlier was ever tracked.
  *
  * A corrupt or unreadable store fails CLOSED rather than becoming `[]`: the
  * journal is the only record of what the mind still owes the user once the raw
@@ -45,34 +46,26 @@ const queueJournalWrite = createFileWriteQueue();
 
 const emptyStore = () => ({ schemaVersion: JOURNAL_STORE_SCHEMA_VERSION, events: [] });
 
-const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-// -1 is "nothing extracted yet": the first trajectory sequence is 0.
-const isWatermark = (value) => Number.isSafeInteger(value) && value >= -1;
-
 async function loadJournalStore() {
   const { ok, value } = await readJSONFileStrict(JOURNAL_PATH, emptyStore());
   if (!ok) throw new Error('Persistent mind journal store is unreadable');
-  if (!isPlainObject(value)
+  if (!value || typeof value !== 'object' || Array.isArray(value)
       || value.schemaVersion !== JOURNAL_STORE_SCHEMA_VERSION || !Array.isArray(value.events)
-      || value.events.some((event) => !isStoredPersistentMindJournalEvent(event))
-      || (value.extractedThrough !== undefined
-        && (!isPlainObject(value.extractedThrough) || !Object.values(value.extractedThrough).every(isWatermark)))) {
+      || (value.extractedThrough !== undefined && (!Array.isArray(value.extractedThrough)
+        || value.extractedThrough.some(item => typeof item?.mindId !== 'string'
+          || !Number.isSafeInteger(item.sequence) || item.sequence < 0 || typeof item.eventId !== 'string'
+          || (item.before !== undefined && item.before !== true))))
+      || value.events.some((event) => !isStoredPersistentMindJournalEvent(event))) {
     throw new Error('Persistent mind journal store has an invalid shape');
   }
   return value;
 }
 
-// Every write goes through here so no path drops another mind's watermark.
-const writeJournalStore = ({ events, extractedThrough = {} }) => atomicWrite(JOURNAL_PATH, {
-  schemaVersion: JOURNAL_STORE_SCHEMA_VERSION,
-  events,
-  ...(Object.keys(extractedThrough).length > 0 ? { extractedThrough } : {}),
-});
-
-/** The last sequence this mind's journal was extracted through, or null when not tracked yet. */
-export async function readPersistentMindJournalExtractedThrough(mindId = PERSISTENT_MIND_ID) {
+/** This mind's extraction cursor (`{ sequence, eventId, before? }`), or null when not tracked yet. */
+export async function readPersistentMindJournalCursor(mindId = PERSISTENT_MIND_ID) {
   const store = await loadJournalStore();
-  return Object.hasOwn(store.extractedThrough ?? {}, mindId) ? store.extractedThrough[mindId] : null;
+  const cursor = store.extractedThrough?.find(item => item.mindId === mindId);
+  return cursor ? { sequence: cursor.sequence, eventId: cursor.eventId, ...(cursor.before ? { before: true } : {}) } : null;
 }
 
 export async function readPersistentMindJournal(mindId = PERSISTENT_MIND_ID, filters = {}) {
@@ -86,11 +79,12 @@ export function clearPersistentMindJournal(mindId = PERSISTENT_MIND_ID) {
     const store = await loadJournalStore();
     const events = store.events.filter((event) => event.mindId !== mindId);
     const cleared = store.events.length - events.length;
-    // The watermark goes with the history it points into.
-    const { [mindId]: dropped, ...extractedThrough } = store.extractedThrough ?? {};
     // Nothing to clear means nothing to write: a cleanup on an install that has
     // never recorded an entry must not create the file it is trying to empty.
-    if (cleared > 0 || dropped !== undefined) await writeJournalStore({ events, extractedThrough });
+    const extractedThrough = store.extractedThrough?.filter(item => item.mindId !== mindId);
+    if (cleared > 0 || extractedThrough?.length !== store.extractedThrough?.length) {
+      await atomicWrite(JOURNAL_PATH, { ...store, events, extractedThrough });
+    }
     return { cleared };
   });
 }
@@ -99,9 +93,6 @@ export function clearPersistentMindJournal(mindId = PERSISTENT_MIND_ID) {
  * Apply one batch of already-validated operations. Every write goes through
  * here — the mind's extraction and the user's correction alike — so the
  * status-transition rules cannot be bypassed by a second write path.
- *
- * `extractedThrough`, when given, moves this mind's watermark in the same
- * write, so an extraction's operations and its progress land together.
  */
 export function recordPersistentMindJournalOperations({
   mindId = PERSISTENT_MIND_ID,
@@ -109,10 +100,10 @@ export function recordPersistentMindJournalOperations({
   range = null,
   allowedSourceSequences = null,
   actor = 'mind',
+  extractedEvent = null,
   providerId = null,
   model = null,
   promptVersion = PERSISTENT_MIND_JOURNAL_PROMPT_VERSION,
-  extractedThrough = null,
 } = {}) {
   return queueJournalWrite(async () => {
     const store = await loadJournalStore();
@@ -121,16 +112,17 @@ export function recordPersistentMindJournalOperations({
     const result = applyPersistentMindJournalOperations({
       events: mine, operations, mindId, range, allowedSourceSequences, actor, providerId, model, promptVersion,
     });
-    const watermarks = store.extractedThrough ?? {};
-    const moveWatermark = isWatermark(extractedThrough) && watermarks[mindId] !== extractedThrough;
-    // Zero operations is the normal outcome, and an idempotent re-resolve
-    // changes nothing. Neither rewrites the store unless the watermark moved —
-    // an absent journal is the correct empty state.
-    if (moveWatermark || result.applied.some((entry) => entry.effect !== 'unchanged')) {
-      await writeJournalStore({
-        events: [...others, ...result.events],
-        extractedThrough: moveWatermark ? { ...watermarks, [mindId]: extractedThrough } : watermarks,
-      });
+    // Commit progress with the operations, even when a successful extraction
+    // found nothing. A denied summary must not cause another paid extraction.
+    if (extractedEvent) {
+      const { sequence, eventId, before } = extractedEvent;
+      store.extractedThrough = [
+        ...(store.extractedThrough ?? []).filter(item => item.mindId !== mindId),
+        { mindId, sequence, eventId, ...(before ? { before: true } : {}) },
+      ];
+    }
+    if (extractedEvent || result.applied.some((entry) => entry.effect !== 'unchanged')) {
+      await atomicWrite(JOURNAL_PATH, { ...store, events: [...others, ...result.events] });
     }
     return { applied: result.applied, rejected: result.rejected, events: result.events };
   });
@@ -163,9 +155,9 @@ export function correctPersistentMindJournalEvent({
       ? { ...target, status: 'resolved', resolution: resolution?.trim() || null, retiredBy: 'user' }
       : { ...target, status: 'superseded', supersededBy: null, retiredBy: 'user' };
     const next = persistentMindJournalEventSchema.parse({ ...updated, provenance: { ...target.provenance, updatedAt: at } });
-    await writeJournalStore({
+    await atomicWrite(JOURNAL_PATH, {
+      ...store,
       events: store.events.map((event) => (event.id === next.id && event.mindId === mindId ? next : event)),
-      extractedThrough: store.extractedThrough,
     });
     return { success: true, event: next, changed: true };
   });
@@ -185,9 +177,8 @@ const parseOperations = (text) => Promise.resolve()
 const failureText = (error) => String(error?.message || error).slice(0, 300);
 
 /**
- * Extract and record journal operations for one chunk's prompt: the first
- * answer, then at most one repair. Resolves `{ denied }`, `{ error }` or
- * `{ operations }`; a runtime hold propagates.
+ * One chunk's prompt: the first answer, then at most one repair. Resolves
+ * `{ denied }`, `{ error }` or `{ operations }`; a runtime hold propagates.
  */
 async function extractChunk({ prompt, extract, isCallDenial }) {
   const first = await Promise.resolve()
@@ -208,24 +199,27 @@ async function extractChunk({ prompt, extract, isCallDenial }) {
 
 /**
  * Extract journal operations for one range and write what survives
- * validation, moving this mind's `extractedThrough` watermark only as far as
- * extraction actually succeeded.
+ * validation.
  *
- * `range` must start just after the current watermark. On a bounded local
- * window (`maxPromptChars`) the range is extracted in chunks that each fit,
- * repair included; without one it is a single prompt, as before.
+ * On a bounded local window (`maxPromptChars`) the range is extracted in
+ * chunks that each fit, repair included; without one it is a single prompt.
+ *
+ * With `trackProgress`, the cursor moves with each chunk's operations, and any
+ * stop short of the range's end (failure, refusal, call denial) leaves it at
+ * the last completed chunk — or just before the first event when nothing was
+ * completed — so a later wake retries the rest even after the summary sealed
+ * past it. The caller starts `events` just after the current cursor.
  *
  * `extract` is the provider transport the caller already resolved — this
  * introduces no new provider path and no cold-bootstrap call. `attempted:
- * false` means no chunk reached a provider. Any stop short of the range's end
- * (failure, refusal, call denial) records the watermark where it stopped, so a
- * later wake retries the rest even after the summary has sealed past it.
+ * false` means no chunk reached a provider.
  */
 export async function extractPersistentMindJournal({
   mindId = PERSISTENT_MIND_ID,
   events = [],
   range,
   extract,
+  trackProgress = false,
   providerId = null,
   model = null,
   promptVersion = PERSISTENT_MIND_JOURNAL_PROMPT_VERSION,
@@ -235,12 +229,15 @@ export async function extractPersistentMindJournal({
   const applied = [];
   const rejected = [];
   const oversized = [];
-  if (typeof extract !== 'function') return { attempted: false, ok: false, applied, rejected, oversized };
   let remaining = selectPersistentMindContextEvents(events, mindId);
+  if (typeof extract !== 'function' || remaining.length === 0) return { attempted: false, ok: false, applied, rejected, oversized };
   let attempted = false;
-  let extractedThrough = range.fromSequence - 1;
+  let completed = false;
+  let fromSequence = range.fromSequence;
   const stop = async (outcome) => {
-    await recordPersistentMindJournalOperations({ mindId, extractedThrough });
+    if (trackProgress && !completed) {
+      await recordPersistentMindJournalOperations({ mindId, extractedEvent: { ...remaining[0], before: true } });
+    }
     return { attempted, ok: false, applied, rejected, oversized, ...outcome };
   };
 
@@ -251,13 +248,14 @@ export async function extractPersistentMindJournal({
     if (chunk.refused) {
       return stop({ refused: `journal prompt needs ${chunk.refused.promptChars} chars but the local prompt budget is ${chunk.refused.maxPromptChars}` });
     }
-    remaining = chunk.remaining;
-    // Only oversized events were left.
-    if (chunk.events.length === 0) break;
-    const chunkRange = {
-      fromSequence: extractedThrough + 1,
-      toSequence: remaining.length > 0 ? chunk.events.at(-1).sequence : range.toSequence,
-    };
+    // Only oversized events were left: they are counted, never truncated, and
+    // the cursor moves past them because no chunk on this window can hold them.
+    if (chunk.events.length === 0) {
+      if (trackProgress) await recordPersistentMindJournalOperations({ mindId, extractedEvent: remaining.at(-1) });
+      break;
+    }
+    const last = chunk.remaining.length === 0;
+    const chunkRange = { fromSequence, toSequence: last ? range.toSequence : chunk.events.at(-1).sequence };
     const prompt = buildPersistentMindJournalPrompt({ events: chunk.events, journal, mindId, range: chunkRange });
     const outcome = await extractChunk({ prompt, extract, isCallDenial });
     if (outcome.denied) return stop({});
@@ -272,15 +270,15 @@ export async function extractPersistentMindJournal({
       providerId,
       model,
       promptVersion,
-      extractedThrough: chunkRange.toSequence,
+      // Commit progress even when a successful extraction found nothing:
+      // a denied summary must not cause another paid extraction.
+      extractedEvent: trackProgress ? (last ? remaining.at(-1) : chunk.events.at(-1)) : null,
     });
-    extractedThrough = chunkRange.toSequence;
+    completed = true;
     applied.push(...result.applied);
     rejected.push(...result.rejected);
-  }
-  // Nothing extractable (or only oversized events) still completes the range.
-  if (extractedThrough < range.toSequence) {
-    await recordPersistentMindJournalOperations({ mindId, extractedThrough: range.toSequence });
+    remaining = chunk.remaining;
+    fromSequence = chunkRange.toSequence + 1;
   }
   return { attempted, ok: true, applied, rejected, oversized };
 }

@@ -82,6 +82,21 @@ describe('Stacker News scheduler', () => {
     expect(syncAccount).not.toHaveBeenCalled();
   });
 
+  it('skips invalid monitoring intervals and still arms healthy accounts', async () => {
+    listAccounts.mockResolvedValue([
+      ...[0, -5, NaN, Infinity, undefined].map((monitoringIntervalMinutes, index) => ({
+        id: `invalid-${index}`, enabled: true, monitoringEnabled: true, monitoringIntervalMinutes,
+      })),
+      { id: 'healthy', enabled: true, monitoringEnabled: true, monitoringIntervalMinutes: 15 },
+    ]);
+    listTerritories.mockResolvedValue([{ monitoringEnabled: true }]);
+
+    await expect(reconcileStackerNewsSchedulers()).resolves.toBe(1);
+    expect(scheduleSpy).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      id: 'stacker-news-sync:healthy', intervalMs: 900_000,
+    }));
+  });
+
   it('never arms account-only monitoring without an effectively monitored territory', async () => {
     listAccounts.mockResolvedValue([{ id: 'dormant', enabled: true, monitoringEnabled: true, monitoringIntervalMinutes: 15 }]);
     for (const territories of [[], [{ monitoringEnabled: false }]]) {

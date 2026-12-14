@@ -342,24 +342,31 @@ function replaceItem(board, items, idx, item) {
 const RENDER_CLAIM_TTL_MS = 10 * 60 * 1000;
 const MISSING_RENDER_JOB_ERROR = 'Render job no longer exists — retry to render again';
 
-// A restart-failed job reaches the note through the render hook. Projected when
-// the board is read: a queued note whose job id the queue no longer knows
-// (pruned from the archive) fails, and a claim that never received a job id
-// keeps the claim TTL above. `updatedAt` is wall-clock so the healed record wins
-// LWW; `now` is only the TTL clock.
-export function projectMissingNoteRenders(board, { isKnown = () => false, now = nowIso() } = {}) {
+export function noteRenderFailureReason(status, error) {
+  const reason = status === 'canceled' ? 'The render was canceled' : (error || 'The render failed');
+  return String(reason).slice(0, 500);
+}
+
+// Keep completed jobs for the completion hook, which can still be attaching
+// the image. A missing job or an archived failure has no image to attach.
+export function projectQueuedNoteRenders(board, { getJob = () => null, now = nowIso() } = {}) {
   if (!board || !Array.isArray(board.items)) return { board, changed: false };
   let changed = false;
   const items = board.items.map((item) => {
     const render = item?.render;
-    if (!item || item.type !== 'text' || render?.status !== 'queued') return item;
-    const held = render.jobId
-      ? Boolean(isKnown(render.jobId))
-      : Date.parse(now) - Date.parse(render.queuedAt) < RENDER_CLAIM_TTL_MS;
-    if (held) return item;
+    if (item?.type !== 'text' || render?.status !== 'queued') return item;
+    const job = render.jobId ? getJob(render.jobId) : null;
+    let error = MISSING_RENDER_JOB_ERROR;
+    if (job) {
+      if (job.status !== 'failed' && job.status !== 'canceled') return item;
+      error = noteRenderFailureReason(job.status, job.error);
+    } else if (!render.jobId && Date.parse(now) - Date.parse(render.queuedAt) < RENDER_CLAIM_TTL_MS) {
+      return item;
+    }
     changed = true;
-    return { ...item, render: { ...render, status: 'failed', error: MISSING_RENDER_JOB_ERROR } };
+    return { ...item, render: { ...render, status: 'failed', error } };
   });
+  // Use wall-clock updatedAt so the healed record wins LWW.
   if (!changed) return { board, changed: false };
   return { board: { ...board, items, updatedAt: nowIso() }, changed: true };
 }
@@ -377,18 +384,25 @@ export function claimItemRender(board, itemId, { isLive = () => false, now = now
   if (pending) {
     throw new ServerError('This note is already rendering', { status: 409, code: 'MOOD_BOARD_RENDER_BUSY' });
   }
-  const item = { ...current, render: { status: 'queued', jobId: null, error: null, queuedAt: now, ...(options ? { options } : {}) } };
+  // A retry must have a different claim timestamp even when a fast failure
+  // and retry both fall in the same clock tick.
+  const lastClaim = Date.parse(render?.queuedAt);
+  const queuedAt = lastClaim >= Date.parse(now) ? new Date(lastClaim + 1).toISOString() : now;
+  const item = { ...current, render: { status: 'queued', jobId: null, error: null, queuedAt, ...(options ? { options } : {}) } };
   return { board: replaceItem(board, items, idx, item), item };
 }
 
-// Record the queued job id, or a failure. Applies only while the note is still
-// the text item this render claimed: a job that already finished (the note is
-// now an image) or a newer claim (a different jobId) leaves the board untouched.
-export function settleItemRender(board, itemId, { jobId, status, error = null }) {
+// An enqueue response may attach its id only to the original pending claim.
+// The job's terminal hook may already have settled that claim.
+export function settleItemRender(board, itemId, { jobId, status, error = null, queuedAt }) {
   const { items, idx } = findItemIndex(board, itemId);
   const current = items[idx];
   const render = current.render;
   if (current.type !== 'text' || !render || (render.jobId && render.jobId !== jobId)) {
+    return { board, item: current, changed: false };
+  }
+  if ((queuedAt !== undefined && render.queuedAt !== queuedAt)
+    || (status === 'queued' && (render.status !== 'queued' || render.jobId))) {
     return { board, item: current, changed: false };
   }
   const item = { ...current, render: { ...render, jobId: jobId ?? render.jobId, status, error } };

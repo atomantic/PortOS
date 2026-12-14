@@ -13,7 +13,7 @@ Manage servers in **Models → Runtimes** and enable presets in **AI Providers**
 
 | Job | Start with | Why |
 | --- | --- | --- |
-| Repository work on a supported Apple Silicon Mac | **Inkling 2 Mini via Splash + Claude Code** | PortOS's managed coding setup. Ollama's native MLX build or MTPLX are alternatives; the Splash endpoint serves text, not vision. |
+| Repository work on a supported Apple Silicon Mac | **Inkling 2 Mini via Splash + Claude Code** | PortOS's managed coding setup. Ollama's native MLX build and MTPLX are alternatives. |
 | Voice Call brain | **Gemma 4 26B via Ollama** | PortOS's local Voice tool-and-chat test passed 24 of 24 cases over two runs. This is the language model, not the Piper voice or a realtime speech-to-speech model. |
 | Everyday chat and light image analysis on tighter memory | **Gemma 4 E4B** | Smaller than the 26B voice pick. Use Qwen2.5 7B Instruct for the existing CPU-only Persistent Mind setup. |
 | Compact structured output | **Granite 4.2 8B** | A distinct reason to keep another small model: constrained output and document-grounded work. |

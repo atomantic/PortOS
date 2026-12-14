@@ -33,6 +33,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 });
 
 vi.mock('../agent/agentRunEventLog.js', () => ({
+  MAX_ACTIVE_MIND_EVENTS: 200,
   appendMindEvent: (...args) => mock.appendMindEvent(...args),
   readPersistentMindHistory: vi.fn(async () => mock.history),
 }));
@@ -70,7 +71,7 @@ const event = (sequence, kind = 'mind.message.accepted') => ({
   mindId: 'cos-persistent-mind',
   turnId: kind === 'mind.message.accepted' ? null : 'turn-1',
   sequence,
-  at: `2026-08-25T12:00:0${sequence}.000Z`,
+  at: new Date(Date.UTC(2026, 7, 25, 12, 0, sequence)).toISOString(),
   data: { displayText: `Visible event ${sequence}`, previousSequence: sequence > 1 ? sequence - 1 : null },
 });
 
@@ -340,13 +341,86 @@ describe('chosen identity continuity', () => {
 });
 
 describe('persistent mind rollups', () => {
+  const singleEventBatch = { recentEventLimit: 1, minRollupBatchEvents: 1 };
+
+  it('keeps every projected event visible between seals and pays only at 24 new events', async () => {
+    const extractJournal = vi.fn(async () => '{"operations":[]}');
+    const summarize = vi.fn(async () => 'Earlier decisions.');
+    const prepare = () => preparePersistentMindContext({ summarize, extractJournal, requireCompleteInput: true });
+    mock.history = Array.from({ length: 60 }, (_, i) => event(i + 1));
+    for (const end of [65, 72, 83, 84, 90, 107, 108]) {
+      while (mock.history.length < end) mock.history.push(event(mock.history.length + 1));
+      const context = await prepare();
+      const batches = Math.floor((end - 60) / 24);
+      expect(extractJournal).toHaveBeenCalledTimes(batches);
+      expect(summarize).toHaveBeenCalledTimes(batches);
+      if (batches) expect(context.text).toContain('Earlier decisions.');
+      expect(context.text.match(/Visible event \d+/g)).toEqual(
+        mock.history.slice(batches * 24).map(item => item.data.displayText)
+      );
+    }
+    expect(summarize.mock.calls[1][0].events).toEqual(mock.history.slice(24, 48));
+  });
+
+  it('seals early when the actual prompt would drop evidence or a summary is requested', async () => {
+    mock.history = Array.from({ length: 61 }, (_, i) => event(i + 1));
+    const summarize = vi.fn(async () => 'Early seal.');
+    const context = await preparePersistentMindContext({ summarize, maxChars: 1500 });
+    expect(context.chars).toBeLessThanOrEqual(1500);
+    expect(context.text).toContain('Early seal.');
+    expect(summarize).toHaveBeenCalledTimes(1);
+    mock.history.push(event(62));
+    await preparePersistentMindContext({ summarize, forceSummary: true });
+    expect(summarize).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts diagnostics only toward raw rotation pressure and resets pressure after sealing', async () => {
+    const summarize = vi.fn(async () => 'Before rotation.');
+    mock.history = Array.from({ length: 179 }, (_, i) => event(i + 1, i > 0 && i < 119 ? 'mind.wake' : 'mind.message.accepted'));
+    await preparePersistentMindContext({ summarize });
+    expect(summarize).not.toHaveBeenCalled();
+    mock.history.push(event(180));
+    await preparePersistentMindContext({ summarize });
+    expect(summarize).toHaveBeenCalledTimes(1);
+    mock.history.push(event(181));
+    await preparePersistentMindContext({ summarize });
+    expect(summarize).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries denied summaries without extracting an empty journal batch again', async () => {
+    mock.history = Array.from({ length: 84 }, (_, i) => event(i + 1));
+    const extractJournal = vi.fn(async () => '{"operations":[]}');
+    const denied = buildPersistentMindCallDenial({ reason: 'Budget exhausted', status: 'waiting' });
+    const summarize = vi.fn().mockRejectedValueOnce(denied).mockRejectedValueOnce(denied).mockResolvedValue('Recovered.');
+    const prepare = () => preparePersistentMindContext({ summarize, extractJournal });
+    await prepare();
+    await prepare();
+    expect(extractJournal).toHaveBeenCalledTimes(1);
+    mock.history.push(event(85));
+    expect((await prepare()).text).toContain('Recovered.');
+    expect(extractJournal).toHaveBeenCalledTimes(2);
+    expect(extractJournal.mock.calls[1][0].prompt).toContain('Visible event 25');
+    expect(extractJournal.mock.calls[1][0].prompt).not.toContain('Visible event 24');
+    expect(summarize.mock.calls[2][0].events).toHaveLength(25);
+  });
+
+  it('clears extraction progress with history even when no operations were written', async () => {
+    const { clearPersistentMindJournal } = await import('./persistentMindJournal.js');
+    mock.history = [event(1), event(2)];
+    const extractJournal = vi.fn(async () => '{"operations":[]}');
+    await preparePersistentMindContext({ ...singleEventBatch, extractJournal });
+    await clearPersistentMindJournal();
+    await preparePersistentMindContext({ ...singleEventBatch, extractJournal });
+    expect(extractJournal).toHaveBeenCalledTimes(2);
+  });
+
   it('records source and model provenance and assembles it within the budget', async () => {
     mock.history = [event(1), event(2, 'mind.wake'), event(3, 'mind.reply')];
     const summarize = vi.fn(async () => 'The older events established a useful decision.');
 
     const context = await preparePersistentMindContext({
       identity: 'Stable example identity.',
-      recentEventLimit: 1,
+      ...singleEventBatch,
       maxChars: 1_500,
       providerId: 'example-provider',
       model: 'example-model',
@@ -383,7 +457,7 @@ describe('persistent mind rollups', () => {
     const extractJournal = vi.fn();
 
     const context = await preparePersistentMindContext({
-      recentEventLimit: 1, maxChars: 9_000, instructions: 'i'.repeat(3_000), requireCompleteInput: true,
+      ...singleEventBatch, maxChars: 9_000, instructions: 'i'.repeat(3_000), requireCompleteInput: true,
       summarize, extractJournal,
     });
 
@@ -396,8 +470,8 @@ describe('persistent mind rollups', () => {
     mock.history = [event(1), event(2), event(3)];
     const summarize = vi.fn(async () => { throw new Error('summary provider unavailable'); });
 
-    const first = await preparePersistentMindContext({ recentEventLimit: 1, summarize });
-    const second = await preparePersistentMindContext({ recentEventLimit: 1, summarize });
+    const first = await preparePersistentMindContext({ ...singleEventBatch, summarize });
+    const second = await preparePersistentMindContext({ ...singleEventBatch, summarize });
     const [rollup] = await readPersistentMindRollups();
 
     expect(first.summaryState).toBe('failed');
@@ -413,7 +487,7 @@ describe('persistent mind rollups', () => {
       status: 'waiting', code: 'runtime-budget-exhausted' }), { code: 'RUN_RUNTIME_BUDGET_EXHAUSTED' });
     const summarize = vi.fn(async () => { if (stage === 'summary') throw held; return 'summary'; });
     const extractJournal = vi.fn(async () => { if (stage === 'journal') throw held; return '{"operations":[]}'; });
-    await expect(preparePersistentMindContext({ recentEventLimit: 1, summarize, extractJournal })).rejects.toBe(held);
+    await expect(preparePersistentMindContext({ ...singleEventBatch, summarize, extractJournal })).rejects.toBe(held);
     if (stage === 'journal') expect(summarize).not.toHaveBeenCalled();
     expect(await readPersistentMindRollups()).toEqual([]);
     expect(mock.appendMindEvent).not.toHaveBeenCalled();
@@ -425,8 +499,8 @@ describe('persistent mind rollups', () => {
       throw buildPersistentMindCallDenial({ reason: 'CoS actions budget exhausted', status: 'waiting' });
     });
 
-    const first = await preparePersistentMindContext({ recentEventLimit: 1, summarize });
-    const second = await preparePersistentMindContext({ recentEventLimit: 1, summarize });
+    const first = await preparePersistentMindContext({ ...singleEventBatch, summarize });
+    const second = await preparePersistentMindContext({ ...singleEventBatch, summarize });
 
     // No rollup was sealed, so the next turn still retries the same range —
     // a refused call never reached a provider and never summarized anything.
@@ -451,7 +525,7 @@ describe('persistent mind rollups', () => {
     });
     const summarize = vi.fn(async () => { order.push('summarize'); return 'Sealed from the journal.'; });
 
-    const context = await preparePersistentMindContext({ recentEventLimit: 1, summarize, extractJournal });
+    const context = await preparePersistentMindContext({ ...singleEventBatch, summarize, extractJournal });
 
     expect(order).toEqual(['extract', 'summarize']);
     expect(summarize).toHaveBeenCalledWith(expect.objectContaining({
@@ -469,7 +543,7 @@ describe('persistent mind rollups', () => {
       { op: 'append', kind: 'risk', statement: 'y'.repeat(401), sourceSequences: [1] },
     ] }));
     const summarize = vi.fn(async () => 'Sealed.');
-    const context = await preparePersistentMindContext({ recentEventLimit: 1, summarize, extractJournal });
+    const context = await preparePersistentMindContext({ ...singleEventBatch, summarize, extractJournal });
     expect(summarize).toHaveBeenCalledWith(expect.objectContaining({
       journal: [expect.objectContaining({ statement: 'I owe a migration plan.' })],
     }));
@@ -481,7 +555,7 @@ describe('persistent mind rollups', () => {
     const extractJournal = vi.fn(async () => 'not json');
     const summarize = vi.fn(async () => 'Sealed without a journal.');
 
-    const context = await preparePersistentMindContext({ recentEventLimit: 1, summarize, extractJournal });
+    const context = await preparePersistentMindContext({ ...singleEventBatch, summarize, extractJournal });
 
     expect(summarize).toHaveBeenCalledWith(expect.objectContaining({ journal: [] }));
     expect(context.summaryState).toBe('ready');
@@ -515,7 +589,7 @@ describe('persistent mind rollups', () => {
     mock.history = [event(1), event(2), event(3)];
     const summarize = vi.fn(async () => '   ');
 
-    const context = await preparePersistentMindContext({ recentEventLimit: 1, summarize });
+    const context = await preparePersistentMindContext({ ...singleEventBatch, summarize });
     const [rollup] = await readPersistentMindRollups();
 
     expect(context.summaryState).toBe('failed');
@@ -530,11 +604,11 @@ describe('persistent mind rollups', () => {
     mock.history = [event(1), event(2), event(3)];
     const summarize = vi.fn(async () => { throw new Error('summary provider unavailable'); });
 
-    await preparePersistentMindContext({ recentEventLimit: 1, summarize });
+    await preparePersistentMindContext({ ...singleEventBatch, summarize });
     mock.appendMindEvent.mockClear();
     summarize.mockImplementation(async () => 'Recovered after the provider came back.');
 
-    await preparePersistentMindContext({ recentEventLimit: 1, summarize, forceSummary: true });
+    await preparePersistentMindContext({ ...singleEventBatch, summarize, forceSummary: true });
     const [rollup] = await readPersistentMindRollups();
 
     expect(rollup).toMatchObject({ status: 'ready', summary: 'Recovered after the provider came back.' });
@@ -560,9 +634,9 @@ describe('persistent mind rollups', () => {
       .mockResolvedValueOnce('First cumulative summary.')
       .mockResolvedValueOnce('Updated cumulative summary.');
 
-    await preparePersistentMindContext({ recentEventLimit: 1, summarize });
+    await preparePersistentMindContext({ ...singleEventBatch, summarize });
     mock.history = [...mock.history, event(4)];
-    const context = await preparePersistentMindContext({ recentEventLimit: 1, summarize });
+    const context = await preparePersistentMindContext({ ...singleEventBatch, summarize });
     const rollups = await readPersistentMindRollups();
 
     expect(summarize).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -602,7 +676,7 @@ describe('persistent mind rollups', () => {
     mock.history = [event(1), event(2), event(4), event(5)];
     const summarize = vi.fn(async () => 'This must not bridge the missing sequence.');
 
-    const context = await preparePersistentMindContext({ recentEventLimit: 1, summarize });
+    const context = await preparePersistentMindContext({ ...singleEventBatch, summarize });
 
     expect(summarize).not.toHaveBeenCalled();
     expect(context).toMatchObject({
@@ -625,7 +699,7 @@ describe('persistent mind rollups', () => {
 
   it('clears only the selected mind derived rollups', async () => {
     mock.history = [event(1), event(2), event(3)];
-    await preparePersistentMindContext({ recentEventLimit: 1, summarize: async () => 'Default mind summary.' });
+    await preparePersistentMindContext({ ...singleEventBatch, summarize: async () => 'Default mind summary.' });
     const foreign = (await readPersistentMindRollups())[0];
     writeFileSync(ROLLUPS, JSON.stringify({
       schemaVersion: 1,

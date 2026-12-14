@@ -127,6 +127,15 @@ describe('buildOpencodeConfig', () => {
     expect(JSON.parse(provider.envVars.OPENCODE_CONFIG_CONTENT)).toEqual(raw);
   });
 
+  it('sets default limits for reviewed Splash models', () => {
+    const cfg = buildOpencodeConfig(['splash/inkling2-mini', 'splash/qwen4-35b-a3b', 'splash/custom'], null, 'splash');
+    const { models } = cfg.provider.splash;
+
+    expect(models['inkling2-mini'].limit).toEqual({ context: 65536, output: 8192 });
+    expect(models['qwen4-35b-a3b'].limit).toEqual({ context: 65536, output: 8192 });
+    expect(models.custom.limit).toBeUndefined();
+  });
+
   it('declares MTPLX models under provider.mtplx with its local endpoint', () => {
     const cfg = buildOpencodeConfig('mtplx/mtplx', null, 'mtplx');
     expect(cfg.provider.ollama).toBeUndefined();

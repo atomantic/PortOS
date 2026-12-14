@@ -161,6 +161,8 @@ it.each(['agentResumePointers.js', 'agentFollowUpSpawning.js'])(
 it.each([
   ['services/agent/agentOrphanRecovery.js', 'services/agent/agentProcessProbe.js', 'services/agent/agentManagement.js'],
   ['services/agent/agentProcessProbe.js', 'lib/childProcess.js', 'services/agent/agentOrphanRecovery.js'],
+  ['services/systemHealthSnapshot.js', 'services/cos/cosStatusRead.js', 'services/cos/cos.js'],
+  ['services/activeProcessing.js', 'services/cos/cosStatusRead.js', 'services/cos/cos.js'],
   ['services/cos/cosDequeue.js', 'services/cos/cosDequeueAdmission.js', 'services/cos/cos.js'],
   ['services/cos/cosOrphanReset.js', 'services/cos/cosTaskStore.js', 'services/cos/cos.js'],
   ['services/cos/cosPerpetualRefill.js', 'services/cos/cosTaskStore.js', 'services/cos/cos.js'],
@@ -651,6 +653,10 @@ describe('heavy single-feature packages stay out of the boot closure', () => {
   });
   // Post-route background services, shutdown-only trees, and storyBuilder stay off static boot (#21773).
   it.each([
+    'services/activeProcessing.js',
+    'services/systemHealthSnapshot.js',
+    'services/autoFixer.js',
+    'services/subAgentSpawner.js',
     'services/bootstrap/backgroundPhase.js',
     'services/bootstrap/schedulersPhase.js',
     'services/sharing/index.js',

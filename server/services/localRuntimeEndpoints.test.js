@@ -12,10 +12,14 @@ vi.mock('./mtplxServerManager.js', () => ({
 vi.mock('./slotstreamServerManager.js', () => ({ getSlotstreamServerEndpoint: vi.fn(async () => null) }));
 const installed = vi.hoisted(() => ({
   readInstalledSplashVersion: vi.fn(),
+  readPreparedSplashModels: vi.fn(),
   readMkserveInstall: vi.fn(),
   listSlotstreamCachedModels: vi.fn(),
 }));
-vi.mock('./splashManagedRuntime.js', () => ({ readInstalledSplashVersion: installed.readInstalledSplashVersion }));
+vi.mock('./splashManagedRuntime.js', () => ({
+  readInstalledSplashVersion: installed.readInstalledSplashVersion,
+  readPreparedSplashModels: installed.readPreparedSplashModels,
+}));
 vi.mock('./mkserveRuntimeInstall.js', async (importOriginal) => ({
   ...await importOriginal(), readMkserveInstall: installed.readMkserveInstall,
 }));
@@ -105,7 +109,22 @@ describe('durable models for stopped runtimes', () => {
   beforeEach(() => { probeOpenAiModels.mockResolvedValue({ reachable: false, models: null, error: 'ECONNREFUSED' }); });
 
   it.each([
-    ['splash', installed.readInstalledSplashVersion, '1.7.2', 'inkling2-mini'],
+    [['inkling2-mini', 'qwen4-35b-a3b']],
+    [['qwen4-35b-a3b']],
+    [[]],
+  ])('shows only Splash models prepared for the installed release (%j)', async (prepared) => {
+    installed.readInstalledSplashVersion.mockReset().mockResolvedValue('1.7.2');
+    installed.readPreparedSplashModels.mockResolvedValue(prepared);
+    expect(await listRuntimeModels('splash', { durable: false })).toMatchObject({ models: null, offline: true });
+    expect(installed.readInstalledSplashVersion).not.toHaveBeenCalled();
+    expect(await listRuntimeModels('splash')).toMatchObject({
+      models: prepared.length ? prepared.map((id) => ({ id })) : null,
+      offline: true,
+    });
+    expect(installed.readPreparedSplashModels).toHaveBeenCalledWith('1.7.2');
+  });
+
+  it.each([
     ['mkserve', installed.readMkserveInstall, { version: 'pinned' }, 'thinkingmachines/Inkling-2-Mini'],
     ['slotstream', installed.listSlotstreamCachedModels, { models: [{ id: 'example/checkpoint' }] }, 'example/checkpoint'],
   ])('shows installed %s models as offline and skips the fallback for live-only consumers', async (kind, readInstall, installation, id) => {
@@ -116,7 +135,6 @@ describe('durable models for stopped runtimes', () => {
   });
 
   it.each([
-    ['splash', installed.readInstalledSplashVersion, null],
     ['mkserve', installed.readMkserveInstall, null],
     ['slotstream', installed.listSlotstreamCachedModels, { models: null }],
   ])('keeps an unavailable %s install or cache out of the offline catalog', async (kind, readInstall, installation) => {

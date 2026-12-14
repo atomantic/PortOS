@@ -54,12 +54,19 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
       });
     }
 
+    if (recRuntime.kind === 'splash' && (action ?? 'start') !== status.runtime?.setup?.action) {
+      throw new ServerError(status.runtime?.setup?.blockedReason || 'Splash setup changed. Refresh the recommended setup and try again.', {
+        status: 409,
+        code: 'SPLASH_SETUP_CHANGED',
+      });
+    }
+
+    if (res.destroyed) return;
     const { send, safeEnd } = openSseStream(res);
     const installLog = createInstallLogger({ installer: recRuntime.label, target: recRuntime.defaultEndpoint });
-    let clientGone = false;
-    let holdsLock = false;
+    const controller = new AbortController();
     onClientDisconnect(req, res, () => {
-      clientGone = true;
+      controller.abort();
       installLog.cancel();
       safeEnd();
     });
@@ -73,9 +80,7 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
       });
       return safeEnd();
     }
-    if (clientGone) return safeEnd();
     runtimeSetup.holder = { runId: randomUUID(), kind: recRuntime.kind };
-    holdsLock = true;
 
     send({ type: 'stage', stage: 'setup', message: `Setting up ${recRuntime.label} for ${recRuntime.defaultEndpoint}.` });
     installLog.start();
@@ -106,17 +111,15 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
     const result = await runLocalRuntimeSetup(recRuntime.kind, {
       endpoint: recRuntime.defaultEndpoint,
       emit,
-      isCancelled: () => clientGone,
+      signal: controller.signal,
       action,
       io: req.app.get('io'),
+      ...(recRuntime.kind === 'splash' ? { expectedSplashModel: status.recommendation.model.servedId } : {}),
     }).catch((err) => ({ success: false, error: err.message }));
 
-    if (holdsLock) {
-      runtimeSetup.holder = null;
-      holdsLock = false;
-    }
+    runtimeSetup.holder = null;
     resetProviderReadinessCache();
-    if (clientGone) return safeEnd();
+    if (controller.signal.aborted) return safeEnd();
 
     const terminal = result.success
       ? { type: 'complete', message: result.message || `${recRuntime.label} is ready.` }
