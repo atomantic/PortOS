@@ -94,6 +94,25 @@ const voiceProfilesGate = (req, res, next) => {
   return res.status(404).end();
 };
 
+// The importer publishes finalized files by basename. Dotfiles and in-progress
+// writes stay private even when an operator can read the finished attachments.
+const brainImportsGate = (req, res, next) => {
+  if (hasAmbiguousSegment(parseOriginalUrl(req)?.pathname ?? req.path)) return res.status(404).end();
+  let name;
+  try {
+    name = decodeURIComponent(req.path.slice(1));
+  } catch {
+    return res.status(404).end();
+  }
+  if (!isTopLevelEntryName(name) || name.startsWith('.') || /\.part(?:[. ]*$|:)/i.test(name)) {
+    return res.status(404).end();
+  }
+  return requireHostControl(req, res, () => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
+};
+
 // Keyed by route so the mount ORDER stays owned by `ASSET_ROUTE_PREFIXES`. A key
 // missing there would never be mounted, so `assetMounts.test.js` pins the two together.
 const ASSET_DIRS = {
@@ -160,6 +179,7 @@ const ASSET_GATES = {
   '/data/images': imageSidecarGate,
   '/data/image-thumbnails': imageThumbnailGate,
   '/data/voice-profiles': voiceProfilesGate,
+  '/data/brain-imports': brainImportsGate,
   '/data/writers-room/works': writersRoomAssetsOnly,
 };
 
