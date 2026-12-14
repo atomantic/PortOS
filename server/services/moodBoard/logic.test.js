@@ -26,7 +26,7 @@ import {
   claimItemRender,
   settleItemRender,
   applyRenderedItem,
-  projectMissingNoteRenders,
+  projectQueuedNoteRenders,
 } from './logic.js';
 
 describe('buildBoardRecord', () => {
@@ -648,6 +648,15 @@ describe('text note render lifecycle (#10531)', () => {
     expect(claimItemRender(queued, 'n1', { isLive: () => false }).item.render).toMatchObject({ status: 'queued', jobId: null });
   });
 
+  it('ignores the first enqueue acknowledgement after an immediate retry', () => {
+    const now = '2026-01-01T00:00:00.000Z';
+    const first = claimItemRender(board(), 'n1', { now }).board;
+    const failed = settleItemRender(first, 'n1', { jobId: 'job-1', status: 'failed' }).board;
+    const retried = claimItemRender(failed, 'n1', { now }).board;
+    const late = settleItemRender(retried, 'n1', { jobId: 'job-1', status: 'queued', queuedAt: now });
+    expect(late).toMatchObject({ board: retried, changed: false, item: { render: { status: 'queued', jobId: null } } });
+  });
+
   it('expires a claim that never got its job id', () => {
     const claimed = claimItemRender(board(), 'n1', { now: '2026-01-01T00:00:00.000Z' }).board;
     expect(() => claimItemRender(claimed, 'n1', { now: '2026-01-01T00:05:00.000Z' })).toThrow(expect.objectContaining({ code: 'MOOD_BOARD_RENDER_BUSY' }));
@@ -659,23 +668,25 @@ describe('text note render lifecycle (#10531)', () => {
     expect(() => claimItemRender(board(), 'missing')).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }));
   });
 
-  it('fails a queued note whose job the queue no longer knows, and leaves a known one', () => {
+  it('fails a queued note with a missing job and leaves running and completed jobs intact', () => {
     const queued = settleItemRender(claimItemRender(board(), 'n1').board, 'n1', { jobId: 'job-dead', status: 'queued' }).board;
     queued.updatedAt = '2020-01-01T00:00:00.000Z';
-    const dead = projectMissingNoteRenders(queued, { isKnown: () => false });
+    const dead = projectQueuedNoteRenders(queued);
     expect(dead.changed).toBe(true);
     expect(dead.board.items.find((it) => it.id === 'n1').render).toMatchObject({
       status: 'failed', error: expect.stringContaining('no longer exists'), jobId: 'job-dead',
     });
     expect(dead.board.updatedAt).not.toBe(queued.updatedAt);
-    const live = projectMissingNoteRenders(queued, { isKnown: (jobId) => jobId === 'job-dead' });
-    expect(live).toEqual({ board: queued, changed: false });
+    for (const status of ['queued', 'running', 'completed']) {
+      const known = projectQueuedNoteRenders(queued, { getJob: (id) => id === 'job-dead' ? { status } : null });
+      expect(known).toEqual({ board: queued, changed: false });
+    }
   });
 
   it('keeps a claim with no job id until the claim TTL, then fails it', () => {
     const claimed = claimItemRender(board(), 'n1', { now: '2026-01-01T00:00:00.000Z' }).board;
-    expect(projectMissingNoteRenders(claimed, { now: '2026-01-01T00:09:00.000Z' }).changed).toBe(false);
-    const expired = projectMissingNoteRenders(claimed, { now: '2026-01-01T00:11:00.000Z' });
+    expect(projectQueuedNoteRenders(claimed, { now: '2026-01-01T00:09:00.000Z' }).changed).toBe(false);
+    const expired = projectQueuedNoteRenders(claimed, { now: '2026-01-01T00:11:00.000Z' });
     expect(expired.board.items.find((it) => it.id === 'n1').render).toMatchObject({
       status: 'failed', error: expect.stringContaining('no longer exists'), jobId: null,
     });
@@ -685,7 +696,7 @@ describe('text note render lifecycle (#10531)', () => {
     const image = { id: 'i0', type: 'image', mediaKey: 'image:a.png', render: { status: 'queued', jobId: 'job-x' } };
     const failed = { id: 'n1', type: 'text', text: 'note', render: { status: 'failed', jobId: 'job-y', error: 'boom' } };
     const board = { items: [image, failed] };
-    expect(projectMissingNoteRenders(board, { isKnown: () => false })).toEqual({ board, changed: false });
+    expect(projectQueuedNoteRenders(board)).toEqual({ board, changed: false });
   });
 });
 
