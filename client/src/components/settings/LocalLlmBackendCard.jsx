@@ -113,13 +113,14 @@ export default function LocalLlmBackendCard({
           )}
           {otherData?.available && (
             <button
-              onClick={() => setConfirmAction({
+              type="button"
+              onClick={(event) => setConfirmAction({
                 type: 'migrate',
                 to: backend.id,
                 from: other,
                 label: `Bring ${labelForBackend(other)}'s models onto ${backend.label}?`,
                 detail: `Provisions the ${otherData.modelCount ?? 0} model${(otherData.modelCount ?? 0) === 1 ? '' : 's'} on ${labelForBackend(other)} onto ${backend.label} — your default backend is unchanged. Link shares each GGUF on disk (no extra space, falls back to a copy across filesystems); Copy makes an independent duplicate. Portable single-file GGUF models move with no re-download; MLX-format, sharded, or multimodal models that can't be shared/copied are re-pulled.`,
-              })}
+              }, event.currentTarget)}
               disabled={busy}
               className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
               title={`Copy or link the models installed on ${labelForBackend(other)} onto ${backend.label}`}

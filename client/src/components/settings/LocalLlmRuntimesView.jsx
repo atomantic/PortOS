@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
-import { RefreshCw, Link2, Copy } from '../icons';
+import { RefreshCw, Copy } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatBytes } from '../../lib/formatters';
@@ -31,6 +31,7 @@ import RuntimeServersCard, { ManagedInklingRuntimeCard } from './RuntimeServersC
 import { LOCAL_RUNTIME_DESCRIPTORS, RUNTIME_CHANGE_LABELS } from './localRuntimeDescriptors.js';
 import useRuntimeDownloadProgress from './useRuntimeDownloadProgress.js';
 import Modal from '../ui/Modal';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import LlamaServerCard from './LlamaServerCard.jsx';
 import MtplxServerCard from './MtplxServerCard.jsx';
 import SlotstreamServerCard from './SlotstreamServerCard.jsx';
@@ -175,6 +176,14 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     status, loading, loadStatus, runAction, installBackend: installRuntimeBackend,
     actionInProgress, busy, progressMsg, confirmAction, setConfirmAction,
   } = useLocalLlmStatus({ onRefresh: refreshRuntimes, onProgress: applyBundleProgress });
+  const confirmOpenerRef = useRef(null);
+  const openConfirmation = (action, opener) => {
+    confirmOpenerRef.current = opener;
+    setConfirmAction(action);
+  };
+  useEffect(() => {
+    setConfirmAction(null);
+  }, [selectedRuntime, setConfirmAction]);
   const llamaBusy = actionInProgress?.endsWith('-llama');
   const activeBundles = descriptors.filter(({ id, kind }) => kind === 'bundle' && statuses[id]?.operation);
   const runRuntimeAction = (id, action, payload) => {
@@ -402,13 +411,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     }
   });
   return (
-    <section id="llm-runtimes-panel" role="tabpanel" aria-labelledby="llm-runtimes-heading" className="space-y-4">
-      {/* The panel names itself. It used to borrow `tab-runtimes` from the LLMs
-          pill bar, but #7414 made Runtimes a section tab, and `RouteTabsHeader`
-          passes no `controlsIdPrefix` — so that id stopped existing and the
-          labelledby dangled, leaving the panel unnamed. A heading of its own
-          survives whatever tab bar happens to be above it. Visually hidden
-          because the section header already shows "Models → Runtimes". */}
+    <section aria-labelledby="llm-runtimes-heading" className="space-y-4">
       {runtimeConfirm && (
         <Modal open onClose={() => setRuntimeConfirm(null)} size="sm" usePortal
           ariaLabel={`${RUNTIME_CHANGE_LABELS[runtimeConfirm.action]} ${runtimeConfirm.descriptor.label}`}>
@@ -496,40 +499,39 @@ export default function LocalLlmRuntimesView({ view } = {}) {
                 <LocalLlmBackendCard
                   backend={b} status={status} isDefault={status.backend === b.id}
                   busy={busy} actionInProgress={actionInProgress}
-                  runAction={runAction} setConfirmAction={setConfirmAction}
+                  runAction={runAction} setConfirmAction={openConfirmation}
                 />
                 </div>
               ))}
             </div>
 
-            {confirmAction && (
-              <div className="bg-port-bg border border-port-warning/30 rounded-lg p-4 space-y-3">
-                <p className="text-sm text-white">{confirmAction.label}</p>
-                {confirmAction.detail && <p className="text-xs text-gray-400">{confirmAction.detail}</p>}
-                <div className="flex items-center gap-2 flex-wrap">
+            {confirmAction?.to === selectedRuntime && (
+              <InlineConfirmRow
+                question={confirmAction.label}
+                description={confirmAction.detail}
+                tone="warning"
+                stacked
+                autoFocus
+                dismissOnEscape
+                returnFocusRef={confirmOpenerRef}
+                confirmText="Link (share disk)"
+                confirmTitle="Hardlink each GGUF so both backends share one file on disk (no extra space; falls back to a copy across filesystems)"
+                confirmDisabled={busy}
+                onConfirm={() => runAction(`migrate-${confirmAction.to}-link`, () => migrateLocalLlmBackend(confirmAction.to, 'link'), summarizeMigrate)}
+                onCancel={() => setConfirmAction(null)}
+                alternateAction={(
                   <button
-                    onClick={() => runAction(`migrate-${confirmAction.to}-link`, () => migrateLocalLlmBackend(confirmAction.to, 'link'), summarizeMigrate)}
-                    disabled={busy}
-                    className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent"
-                    title="Hardlink each GGUF so both backends share one file on disk (no extra space; falls back to a copy across filesystems)"
-                  >
-                    {actionInProgress === `migrate-${confirmAction.to}-link` ? <BrailleSpinner /> : <Link2 size={14} />}
-                    Link (share disk)
-                  </button>
-                  <button
+                    type="button"
                     onClick={() => runAction(`migrate-${confirmAction.to}-copy`, () => migrateLocalLlmBackend(confirmAction.to, 'copy'), summarizeMigrate)}
                     disabled={busy}
-                    className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 bg-port-border hover:bg-port-border/70 text-white"
+                    className="flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-2 rounded bg-port-border px-2 py-1 text-xs text-white hover:bg-port-border/70 disabled:opacity-50"
                     title="Make an independent duplicate on the target (uses extra disk; survives deleting the source backend's copy)"
                   >
-                    {actionInProgress === `migrate-${confirmAction.to}-copy` ? <BrailleSpinner /> : <Copy size={14} />}
+                    <Copy size={14} aria-hidden="true" />
                     Copy (independent)
                   </button>
-                  <button onClick={() => setConfirmAction(null)} className="px-3 py-1.5 text-sm text-gray-400 hover:text-white transition-colors">
-                    Cancel
-                  </button>
-                </div>
-              </div>
+                )}
+              />
             )}
           </>
         ) : (

@@ -33,8 +33,10 @@ const VARIANTS = {
 
 export default function InlineConfirmRow({
   question,
+  description,
   confirmText = 'Delete',
   confirmDisabled = false,
+  alternateAction,
   cancelText = 'Cancel',
   cancelDisabled = false,
   confirmTitle,
@@ -45,6 +47,7 @@ export default function InlineConfirmRow({
   variant = 'box',
   className = '',
   autoFocus = false,
+  dismissOnEscape = false,
   returnFocusRef,
   stacked = false,
   ...rest
@@ -54,6 +57,7 @@ export default function InlineConfirmRow({
   const rowRef = useRef(null);
   const openerRef = useRef(null);
   const questionId = useId();
+  const descriptionId = description ? `${questionId}-details` : undefined;
 
   useLayoutEffect(() => {
     const row = rowRef.current;
@@ -86,11 +90,24 @@ export default function InlineConfirmRow({
       ref={rowRef}
       role="group"
       aria-labelledby={rest['aria-label'] ? undefined : questionId}
+      aria-describedby={descriptionId}
+      onKeyDown={dismissOnEscape ? (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || cancelDisabled) return;
+        event.preventDefault();
+        onCancel();
+      } : undefined}
       tabIndex={autoFocus ? -1 : undefined}
       className={`flex flex-col items-stretch gap-2 ${stacked ? '' : 'sm:flex-row sm:items-center'} ${v.frame} ${t.wrapper} focus:outline-hidden focus:ring-2 focus:ring-port-accent ${className}`.trim()}
       {...rest}
     >
-      <span id={questionId} className={`${v.question} text-white flex-1 min-w-0`}>{question}</span>
+      {description ? (
+        <div className="flex-1 min-w-0">
+          <span id={questionId} className={`${v.question} text-white`}>{question}</span>
+          <p id={descriptionId} className="mt-1 text-xs text-gray-400">{description}</p>
+        </div>
+      ) : (
+        <span id={questionId} className={`${v.question} text-white flex-1 min-w-0`}>{question}</span>
+      )}
       <div className={`grid grid-cols-2 gap-2 ${stacked ? '' : 'sm:flex sm:shrink-0'}`}>
         <button
           type="button"
@@ -101,6 +118,7 @@ export default function InlineConfirmRow({
         >
           {confirmText}
         </button>
+        {alternateAction}
         <button
           type="button"
           onClick={onCancel}

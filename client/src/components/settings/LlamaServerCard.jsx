@@ -702,6 +702,7 @@ export default function LlamaServerCard({
             <button
               type="button"
               onClick={() => setShowLlamaAdvanced((prev) => !prev)}
+              aria-expanded={showLlamaAdvanced}
               className="text-[11px] text-gray-500 hover:text-gray-300 flex items-center gap-1"
             >
               {showLlamaAdvanced ? <ChevronUp size={12} /> : <ChevronDown size={12} />}

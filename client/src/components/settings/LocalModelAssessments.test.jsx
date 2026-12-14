@@ -456,7 +456,10 @@ describe('LocalModelAssessments', () => {
       ],
     }));
     await renderPanel();
-    expect(await screen.findByText('1 model')).toBeInTheDocument();
+    const results = screen.getByRole('tabpanel', { name: 'Results' });
+    expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-controls', results.id);
+    expect(within(results).getByText('How measurements and rankings work')).toBeInTheDocument();
+    expect(await within(results).findByText('1 model')).toBeInTheDocument();
     expect(screen.queryByText('llama.cpp')).not.toBeInTheDocument();
     expect(screen.queryByText('LM Studio')).not.toBeInTheDocument();
   });

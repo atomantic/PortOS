@@ -78,6 +78,12 @@ describe('MediaCard', () => {
     expect(promptReads).toBe(2);
   });
 
+  it('exposes the rating and note as named badges', () => {
+    render(<MediaCard item={imageItem} rating="good" hasNote />);
+    expect(screen.getByRole('img', { name: 'Rated good' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Has note' })).toBeInTheDocument();
+  });
+
   it('uses MediaImage for grid thumbnails so peer-synced assets show and recover from the syncing placeholder', () => {
     render(<MediaCard item={imageItem} showCollectionMenu={false} />);
 

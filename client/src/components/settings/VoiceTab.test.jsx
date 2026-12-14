@@ -83,7 +83,7 @@ describe('VoiceTab TTS engine registry', () => {
       engines: [
         { id: 'kokoro', configKey: 'kokoro', label: 'Kokoro', description: 'In-process, high quality' },
         { id: 'piper', configKey: 'piper', label: 'Piper', description: 'CLI binary, lightweight' },
-        { id: 'qwen3-tts', configKey: 'qwen3', label: 'Qwen3-TTS', description: 'Voice design, cloning, and streaming', aliases: ['qwen3'] },
+        { id: 'qwen3-tts', configKey: 'qwen3', label: 'Qwen3-TTS', description: 'Voice design, cloning, and streaming', voiceHint: 'Choose a designed or cloned voice.', aliases: ['qwen3'] },
       ],
     });
     voiceApi.listVoices.mockResolvedValue({
@@ -150,7 +150,7 @@ describe('VoiceTab TTS engine registry', () => {
     await within(guide).findByRole('option', { name: 'test-brain' });
     fireEvent.change(within(guide).getByLabelText('LLM model'), { target: { value: 'test-brain' } });
     await within(guide).findByRole('option', { name: /en_US-amy-medium/ });
-    fireEvent.change(within(guide).getByLabelText('Voice'), { target: { value: selectedVoice } });
+    fireEvent.change(within(guide).getByLabelText('Piper voice'), { target: { value: selectedVoice } });
     expect(within(guide).getByRole('button', { name: 'Install Piper before previewing' })).toBeDisabled();
     expect(voiceApi.fetchPiperVoice).not.toHaveBeenCalled();
     expect(voiceApi.updateVoiceConfig).not.toHaveBeenCalled();
@@ -256,9 +256,10 @@ describe('VoiceTab TTS engine registry', () => {
 
     // The selector mounts before its async voice catalog has loaded.
     await screen.findByRole('option', { name: /Expressive Alto/ });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Voice' }), {
-      target: { value: 'expressive-alto' },
-    });
+    const voiceSelect = screen.getByRole('combobox', { name: 'Qwen3-TTS voice' });
+    expect(screen.getByText('Qwen3-TTS voice').control).toBe(voiceSelect);
+    expect(voiceSelect).toHaveAccessibleDescription('Choose a designed or cloned voice.');
+    fireEvent.change(voiceSelect, { target: { value: 'expressive-alto' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & Reconcile' }));
 
     await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith(
@@ -277,7 +278,7 @@ describe('VoiceTab TTS engine registry', () => {
     const test = await screen.findByRole('button', { name: 'Test voice' });
     expect(test).toBeEnabled();
 
-    const voice = screen.getByRole('combobox', { name: 'Voice' });
+    const voice = screen.getByRole('combobox', { name: 'Qwen3-TTS voice' });
     await screen.findByRole('option', { name: /Expressive Alto/ });
     fireEvent.change(voice, { target: { value: 'expressive-alto' } });
     expect(test).toBeDisabled();
@@ -312,9 +313,10 @@ describe('VoiceTab TTS engine registry', () => {
     expect(screen.getByRole('option', { name: 'qwen3-tts (current)' })).toBeTruthy();
     expect(await screen.findByText(/Could not load the TTS engine registry/)).toBeTruthy();
 
-    const voiceSelect = await screen.findByRole('combobox', { name: 'Voice' });
+    const voiceSelect = await screen.findByRole('combobox', { name: 'qwen3-tts voice' });
     expect(voiceSelect).toHaveValue('warm-narrator');
-    expect(voiceSelect.disabled).toBe(true);
+    expect(voiceSelect).toBeDisabled();
+    expect(voiceSelect).toHaveAccessibleDescription(/read-only until engine configuration metadata is available/);
   });
 
   it('normalizes a legacy Qwen engine alias from registry metadata', async () => {
@@ -326,7 +328,7 @@ describe('VoiceTab TTS engine registry', () => {
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
 
     expect(await screen.findByRole('combobox', { name: 'TTS engine' })).toHaveValue('qwen3-tts');
-    expect(screen.getByRole('combobox', { name: 'Voice' }).disabled).toBe(false);
+    expect(screen.getByRole('combobox', { name: 'Qwen3-TTS voice' }).disabled).toBe(false);
     expect(screen.getByRole('button', { name: 'Test voice' })).toBeEnabled();
   });
 
@@ -338,7 +340,7 @@ describe('VoiceTab TTS engine registry', () => {
 
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
 
-    const voiceSelect = await screen.findByRole('combobox', { name: 'Voice' });
+    const voiceSelect = await screen.findByRole('combobox', { name: 'Qwen3-TTS voice' });
     expect(voiceSelect).toHaveValue('retired-voice');
     expect(screen.getByRole('option', { name: 'retired-voice (current)' })).toBeTruthy();
   });
@@ -386,7 +388,7 @@ describe('VoiceTab Piper voice download guards', () => {
     voiceApi.fetchPiperVoice.mockReturnValue(d.promise);
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
     await screen.findByRole('option', { name: /voice-b/ });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Voice' }), { target: { value: 'voice-a' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Piper voice' }), { target: { value: 'voice-a' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'TTS engine' }), { target: { value: 'qwen3-tts' } });
     await screen.findByRole('option', { name: /Warm Narrator/ });
     await act(async () => { d.resolve(); await new Promise((r) => setTimeout(r, 20)); });
@@ -401,7 +403,7 @@ describe('VoiceTab Piper voice download guards', () => {
     voiceApi.fetchPiperVoice.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
     await screen.findByRole('option', { name: /voice-b/ });
-    const select = screen.getByRole('combobox', { name: 'Voice' });
+    const select = screen.getByRole('combobox', { name: 'Piper voice' });
     fireEvent.change(select, { target: { value: 'voice-a' } });
     fireEvent.change(select, { target: { value: 'voice-b' } });
     await act(async () => { a.resolve(); await new Promise((r) => setTimeout(r, 20)); });
@@ -416,7 +418,7 @@ describe('VoiceTab Piper voice download guards', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { unmount } = render(<MemoryRouter><VoiceTab /></MemoryRouter>);
     await screen.findByRole('option', { name: /voice-b/ });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Voice' }), { target: { value: 'voice-a' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Piper voice' }), { target: { value: 'voice-a' } });
     unmount();
     await act(async () => { d.resolve(); await new Promise((r) => setTimeout(r, 20)); });
     expect(toast.error).not.toHaveBeenCalled();
