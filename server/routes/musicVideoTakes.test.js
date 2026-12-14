@@ -727,20 +727,38 @@ describe('renders made for a video with no shot', () => {
   it('files completed renders naming the video, and clips stamped with it, into its collection', async () => {
     const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
     const hook = await import('../services/musicVideoCollectionHook.js');
-    hook.__testing.reset();
-    hook.initMusicVideoCollectionHook();
-    seedImage('sheet.png');
-    seedImage('frame.png');
-    seedVideoHistory([{ id: 'test-clip' }, { id: 'trimmed-copy', musicVideo: { projectId: project.id, sceneId: null } }, { id: 'other-clip' }]);
-    mediaJobEvents.emit('completed', { kind: 'image', id: 'job-sheet', params: { musicVideo: { projectId: project.id, castAndSets: { key: 'cast:lead' } } }, result: { filename: 'sheet.png' } });
-    mediaJobEvents.emit('completed', { kind: 'video', id: 'test-clip', params: { musicVideoProjectId: project.id, sourceImagePath: '/abs/images/frame.png' }, result: { generationId: 'test-clip' } });
-    mediaJobEvents.emit('completed', { kind: 'video', id: 'other-clip', params: {}, result: { generationId: 'other-clip' } });
-    mediaJobEvents.emit('completed', { kind: 'image', id: 'job-gone', params: { musicVideoProjectId: 'mv-missing' }, result: { filename: 'frame.png' } });
-    await hook.__testing.drain();
-    hook.__testing.reset();
-
+    const { setIo } = await import('../services/socketIo.js');
     const { getCollection, musicVideoCollectionId } = await import('../services/mediaCollections.js');
     const filed = async () => (await getCollection(musicVideoCollectionId(project.id))).items.map((item) => `${item.kind}:${item.ref}`).sort();
+    const announced = [];
+    const emit = vi.fn((event) => {
+      if (event === 'music-video:media-pool:changed') announced.push(filed());
+    });
+    const except = vi.fn(() => ({ emit }));
+    setIo({ except });
+    hook.__testing.reset();
+    hook.initMusicVideoCollectionHook();
+    try {
+      seedImage('sheet.png');
+      seedImage('frame.png');
+      seedVideoHistory([{ id: 'test-clip' }, { id: 'trimmed-copy', musicVideo: { projectId: project.id, sceneId: null } }, { id: 'other-clip' }]);
+      mediaJobEvents.emit('completed', { kind: 'image', id: 'job-sheet', params: { musicVideo: { projectId: project.id, castAndSets: { key: 'cast:lead' } } }, result: { filename: 'sheet.png' } });
+      await hook.__testing.drain();
+      expect(await Promise.all(announced)).toEqual([['image:sheet.png']]);
+      mediaJobEvents.emit('completed', { kind: 'video', id: 'test-clip', params: { musicVideoProjectId: project.id, sourceImagePath: '/abs/images/frame.png' }, result: { generationId: 'test-clip' } });
+      mediaJobEvents.emit('completed', { kind: 'video', id: 'other-clip', params: {}, result: { generationId: 'other-clip' } });
+      mediaJobEvents.emit('completed', { kind: 'image', id: 'job-gone', params: { musicVideoProjectId: 'mv-missing' }, result: { filename: 'frame.png' } });
+      await hook.__testing.drain();
+    } finally {
+      hook.__testing.reset();
+      setIo(null);
+    }
+
+    expect(except).toHaveBeenCalledWith('peer-sockets');
+    const changes = emit.mock.calls.filter(([event]) => event === 'music-video:media-pool:changed');
+    const change = ['music-video:media-pool:changed', { projectId: project.id }];
+    expect(changes).toEqual([change, change]);
+    expect(await Promise.all(announced)).toEqual([['image:sheet.png'], ['image:sheet.png', 'video:test-clip']]);
     expect(await filed()).toEqual(['image:sheet.png', 'video:test-clip']);
 
     const pool = (await request(app).get(`${base()}/media-pool`)).body.items;
