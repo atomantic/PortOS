@@ -136,8 +136,9 @@ Persistent Mind's trajectory. Committed PostgreSQL restores record their own mar
 before reopening database access. The next wake sees the snapshot ID, restore scope,
 and timestamp. Backup previews leave the trajectory untouched.
 
-1. Open the dashboard's **Backup** widget and select the snapshot by source
-   and date.
+1. Open **Settings → Backup → Snapshot history**, find the snapshot by source
+   and date, and select **Restore files**. You can also use **Restore** in the
+   dashboard's **Backup** widget.
    Choose the whole file tree or a path relative to `data/`. Preview the
    scope and check which existing files may be overwritten.
 2. Address any preview warnings before confirming. PortOS verifies the
