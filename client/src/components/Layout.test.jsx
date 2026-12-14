@@ -372,7 +372,8 @@ describe('Layout — pinned single nav rows', () => {
       expect(link).toHaveAttribute('href', path);
       expect(link.querySelector('svg')).toHaveClass(iconClass);
       fireEvent.click(within(pinnedSection()).getByRole('button', { name: `Unpin ${label}` }));
-      const recentLink = within(screen.getByTestId('recent-section')).getByRole('link', { name: label });
+      const recentLink = await within(await screen.findByTestId('recent-section')).findByRole('link', { name: label });
+      expect(recentLink).toHaveAttribute('href', path);
       expect(recentLink.querySelector('svg')).toHaveClass(iconClass);
     }
   });
