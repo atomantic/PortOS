@@ -391,8 +391,16 @@ it('prepares a chosen reviewed model beside the cached default, serves it on Sta
     preparedModels: ['inkling2-mini', 'qwen4-35b-a3b'], selectedModelPrepared: true,
   });
 
+  const preset = { id: 'splash', type: 'api', endpoint: 'http://127.0.0.1:8001/v1', enabled: false, models: ['qwen4-35b-a3b'] };
+  mocks.readProvider.mockResolvedValue(preset);
+  mocks.updateProvider.mockImplementation(async (_id, changes, { assertCatalog }) => {
+    assertCatalog([preset]);
+    return { ...preset, ...changes };
+  });
   mocks.probe.mockResolvedValue({ state: 'external', model: 'qwen4-35b-a3b' });
   await expect(startSplashServer()).resolves.toMatchObject({ message: 'Splash is ready with Qwen4-35B-A3B.' });
+  expect(mocks.updateProvider).toHaveBeenCalledExactlyOnceWith('splash', { enabled: true }, { assertCatalog: expect.any(Function) });
+  expect(mocks.settings.localLlm.splash.apiPresetOffered).toBe(true);
   const launch = mocks.pm2Command.mock.calls[0][0];
   expect(launch[launch.indexOf('--served-model-name') + 1]).toBe('qwen4-35b-a3b');
   expect(launch[launch.indexOf('--model') + 1]).toBe('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M');
