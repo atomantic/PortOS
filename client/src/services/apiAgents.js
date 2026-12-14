@@ -12,12 +12,14 @@
 import { request } from './apiCore.js';
 import { getCosAgent } from './apiAppShell.js';
 
+const enc = encodeURIComponent;
+
 export { getCosAgent };
 export { submitCosAgentFeedback } from './apiAppShell.js';
 
 // Running Agents (Process Management)
 const getRunningAgents = (options) => request('/agents', options);
-const killRunningAgent = (pid, options = {}) => request(`/agents/${pid}`, { method: 'DELETE', ...options });
+const killRunningAgent = (pid, options = {}) => request(`/agents/${enc(pid)}`, { method: 'DELETE', ...options });
 // Legacy aliases
 export const getAgents = getRunningAgents;
 export const killAgent = killRunningAgent;
@@ -197,29 +199,29 @@ export const enhanceCosTaskPrompt = (data) => request('/cos/tasks/enhance', {
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const updateCosTask = (id, updates, options = {}) => request(`/cos/tasks/${id}`, {
+export const updateCosTask = (id, updates, options = {}) => request(`/cos/tasks/${enc(id)}`, {
   method: 'PUT',
   body: JSON.stringify(updates),
   ...options
 });
-export const deleteCosTask = (id, taskType = 'user', options = {}) => request(`/cos/tasks/${id}?type=${taskType}`, { method: 'DELETE', ...options });
+export const deleteCosTask = (id, taskType = 'user', options = {}) => request(`/cos/tasks/${enc(id)}?type=${taskType}`, { method: 'DELETE', ...options });
 export const reorderCosTasks = (taskIds, options = {}) => request('/cos/tasks/reorder', {
   method: 'POST',
   body: JSON.stringify({ taskIds }),
   ...options
 });
-export const approveCosTask = (id, options = {}) => request(`/cos/tasks/${id}/approve`, { method: 'POST', ...options });
+export const approveCosTask = (id, options = {}) => request(`/cos/tasks/${enc(id)}/approve`, { method: 'POST', ...options });
 // Resolve a parked challenge (#2441, #2471). `body` carries the manual verdict
 // (`{ outcome: 'upheld' | 'escalated', note?, resolvedBy? }`) — `upheld` overturns
 // the rejection (task → pending), `escalated` surfaces it for arbitration (→ blocked).
-export const resolveCosTaskChallenge = (id, body, options = {}) => request(`/cos/tasks/${id}/challenge/resolve`, {
+export const resolveCosTaskChallenge = (id, body, options = {}) => request(`/cos/tasks/${enc(id)}/challenge/resolve`, {
   method: 'POST',
   body: JSON.stringify(body),
   ...options
 });
 export const forceCosEvaluate = (options = {}) => request('/cos/evaluate', { method: 'POST', ...options });
-export const forceSpawnTask = (taskId, options = {}) => request(`/cos/tasks/${taskId}/spawn`, { method: 'POST', ...options });
-export const resetSpawnBudgetAndRun = (taskId, options = {}) => request(`/cos/tasks/${taskId}/spawn`, {
+export const forceSpawnTask = (taskId, options = {}) => request(`/cos/tasks/${enc(taskId)}/spawn`, { method: 'POST', ...options });
+export const resetSpawnBudgetAndRun = (taskId, options = {}) => request(`/cos/tasks/${enc(taskId)}/spawn`, {
   method: 'POST', body: JSON.stringify({ resetSpawnBudget: true }), ...options
 });
 export const getOrchestrationProfiles = (options) => request('/settings/orchestration-profiles', options);
@@ -268,7 +270,7 @@ export const hydrateCosAgentDescription = async (agent) => {
     metadata: { ...agent.metadata, taskDescription, taskDescriptionTruncated: false }
   };
 };
-export const pauseCosAgent = (id, reason, options = {}) => request(`/cos/agents/${id}/pause`, {
+export const pauseCosAgent = (id, reason, options = {}) => request(`/cos/agents/${enc(id)}/pause`, {
   method: 'POST',
   body: JSON.stringify({ reason }),
   ...options
@@ -277,7 +279,7 @@ export const pauseCosAgent = (id, reason, options = {}) => request(`/cos/agents/
 // and worktree its run left behind. `overrides` are the resume dialog's edits
 // (extra context, provider/model/effort/app) — omit a field to keep the paused
 // run's value.
-export const resumeCosAgent = (id, overrides = {}, options = {}) => request(`/cos/agents/${id}/resume`, {
+export const resumeCosAgent = (id, overrides = {}, options = {}) => request(`/cos/agents/${enc(id)}/resume`, {
   method: 'POST',
   body: JSON.stringify(overrides),
   ...options
@@ -285,17 +287,17 @@ export const resumeCosAgent = (id, overrides = {}, options = {}) => request(`/co
 // Relaunch a RUNNING agent: the server pauses it (process stopped, worktree kept)
 // and requeues its own task with the overrides. Omit a field to keep the stalled
 // run's value. Returns the same mode enum as resumeCosAgent.
-export const relaunchCosAgent = (id, overrides = {}, options = {}) => request(`/cos/agents/${id}/relaunch`, {
+export const relaunchCosAgent = (id, overrides = {}, options = {}) => request(`/cos/agents/${enc(id)}/relaunch`, {
   method: 'POST',
   body: JSON.stringify(overrides),
   ...options
 });
-export const killCosAgent = (id, options = {}) => request(`/cos/agents/${id}/kill`, { method: 'POST', ...options });
-export const getCosAgentStats = (id, options) => request(`/cos/agents/${id}/stats`, options);
-export const getCosAgentPrompt = (id, options = {}) => request(`/cos/agents/${id}/prompt`, options);
-export const deleteCosAgent = (id, options = {}) => request(`/cos/agents/${id}`, { method: 'DELETE', ...options });
+export const killCosAgent = (id, options = {}) => request(`/cos/agents/${enc(id)}/kill`, { method: 'POST', ...options });
+export const getCosAgentStats = (id, options) => request(`/cos/agents/${enc(id)}/stats`, options);
+export const getCosAgentPrompt = (id, options = {}) => request(`/cos/agents/${enc(id)}/prompt`, options);
+export const deleteCosAgent = (id, options = {}) => request(`/cos/agents/${enc(id)}`, { method: 'DELETE', ...options });
 export const clearCompletedCosAgents = (options = {}) => request('/cos/agents/completed', { method: 'DELETE', ...options });
-export const sendCosAgentBtw = (id, message, options = {}) => request(`/cos/agents/${id}/btw`, {
+export const sendCosAgentBtw = (id, message, options = {}) => request(`/cos/agents/${enc(id)}/btw`, {
   method: 'POST',
   body: JSON.stringify({ message }),
   ...options
@@ -304,7 +306,7 @@ export const sendCosAgentBtw = (id, message, options = {}) => request(`/cos/agen
 // CoS Briefings
 export const getCosBriefings = (options = {}) => request('/cos/briefings', options);
 export const getCosLatestBriefing = (options = {}) => request('/cos/briefings/latest', options);
-export const getCosBriefing = (date, options = {}) => request(`/cos/briefings/${date}`, options);
+export const getCosBriefing = (date, options = {}) => request(`/cos/briefings/${enc(date)}`, options);
 
 // CoS Activity
 export const getCosTodayActivity = (options) => request('/cos/activity/today', options);
@@ -334,15 +336,15 @@ export const createCosTaskTemplate = (data, options = {}) => request('/cos/templ
   body: JSON.stringify(data),
   ...options
 });
-export const applyCosTaskTemplate = (id, options = {}) => request(`/cos/templates/${id}/use`, {
+export const applyCosTaskTemplate = (id, options = {}) => request(`/cos/templates/${enc(id)}/use`, {
   method: 'POST',
   ...options
 });
-export const deleteCosTaskTemplate = (id, options = {}) => request(`/cos/templates/${id}`, { method: 'DELETE', ...options });
+export const deleteCosTaskTemplate = (id, options = {}) => request(`/cos/templates/${enc(id)}`, { method: 'DELETE', ...options });
 
 // Weekly Digest
 export const getCosWeeklyDigest = (weekId = null, options = {}) => {
-  if (weekId) return request(`/cos/digest/${weekId}`, options);
+  if (weekId) return request(`/cos/digest/${enc(weekId)}`, options);
   return request('/cos/digest', options);
 };
 export const listCosWeeklyDigests = (options = {}) => request('/cos/digest/list', options);
@@ -375,7 +377,7 @@ export const updateCosTaskInterval = (taskType, settings, options = {}) => {
     const { standingGrant: _standingGrant, ...choices } = autopilot;
     settings = { ...settings, taskMetadata: { ...settings.taskMetadata, musicVideoAutopilot: choices } };
   }
-  return request(`/cos/schedule/task/${taskType}`, {
+  return request(`/cos/schedule/task/${enc(taskType)}`, {
     method: 'PUT',
     body: JSON.stringify(settings),
     ...options
@@ -390,7 +392,7 @@ export const startMaintenanceRun = ({ appId, providerId, model, effort = null, m
   body: JSON.stringify({ appId, providerId, model, effort, mode, prCompletion, claimBetweenAudits, claimHandler, taskTypes, explicitCheck, auditDepth, executionOptions }),
   ...options
 });
-export const stopMaintenanceRun = (id, options = {}) => request(`/cos/schedule/maintenance-runs/${id}/stop`, { method: 'POST', ...options });
+export const stopMaintenanceRun = (id, options = {}) => request(`/cos/schedule/maintenance-runs/${enc(id)}/stop`, { method: 'POST', ...options });
 
 export const triggerCosOnDemandTask = (taskType, appId = null, options = {}) => {
   const { silent, headers, signal, ...bodyOverrides } = options;
@@ -403,7 +405,7 @@ export const triggerCosOnDemandTask = (taskType, appId = null, options = {}) => 
   });
 };
 // Clear one failure park (an app's, or the global one when appId is null) without running the task.
-export const unparkCosScheduledTask = (taskType, appId = null, options = {}) => request(`/cos/schedule/task/${taskType}/unpark`, {
+export const unparkCosScheduledTask = (taskType, appId = null, options = {}) => request(`/cos/schedule/task/${enc(taskType)}/unpark`, {
   method: 'POST', body: JSON.stringify({ appId }), ...options
 });
 export const refreshBranchReconcileInventory = (appId, options = {}) => request('/cos/schedule/branch-reconcile/refresh', {
@@ -426,27 +428,27 @@ export const retireSupersededBranchReconcileCheckout = ({ appId, path, head, bra
 
 // Autonomous Jobs
 export const getCosJobs = (options = {}) => request('/cos/jobs', options);
-export const getCosJob = (id, options = {}) => request(`/cos/jobs/${id}`, options);
+export const getCosJob = (id, options = {}) => request(`/cos/jobs/${enc(id)}`, options);
 export const createCosJob = (data, options = {}) => request('/cos/jobs', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
 });
-export const updateCosJob = (id, data, options = {}) => request(`/cos/jobs/${id}`, {
+export const updateCosJob = (id, data, options = {}) => request(`/cos/jobs/${enc(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const toggleCosJob = (id, options = {}) => request(`/cos/jobs/${id}/toggle`, { method: 'POST', ...options });
+export const toggleCosJob = (id, options = {}) => request(`/cos/jobs/${enc(id)}/toggle`, { method: 'POST', ...options });
 // `formValues` re-aims this ONE run (the server merges them over the job's
 // stored values and writes nothing back); omit it to run the job as saved.
-export const triggerCosJob = (id, { formValues = null, ...options } = {}) => request(`/cos/jobs/${id}/trigger`, {
+export const triggerCosJob = (id, { formValues = null, ...options } = {}) => request(`/cos/jobs/${enc(id)}/trigger`, {
   method: 'POST',
   ...(formValues ? { body: JSON.stringify({ formValues }) } : {}),
   ...options
 });
-export const acknowledgeCosJobIncident = (id, options = {}) => request(`/cos/jobs/incidents/${id}/ack`, { method: 'POST', ...options });
-export const deleteCosJob = (id, options = {}) => request(`/cos/jobs/${id}`, { method: 'DELETE', ...options });
+export const acknowledgeCosJobIncident = (id, options = {}) => request(`/cos/jobs/incidents/${enc(id)}/ack`, { method: 'POST', ...options });
+export const deleteCosJob = (id, options = {}) => request(`/cos/jobs/${enc(id)}`, { method: 'DELETE', ...options });
 
 // Per-job durable KV notepad (machine-local). Every response is the full notepad:
 // `{ notes: [{ key, value, updatedAt }], usedBytes, maxBytes, remainingBytes }`.
@@ -470,32 +472,32 @@ export const updateAutomationOptimizerSettings = (patch, options = {}) => reques
   body: JSON.stringify(patch),
   ...options
 });
-export const applyAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/apply`, { method: 'POST', ...options });
-export const revertAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/revert`, { method: 'POST', ...options });
-export const dismissAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/dismiss`, { method: 'POST', ...options });
+export const applyAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${enc(runId)}/apply`, { method: 'POST', ...options });
+export const revertAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${enc(runId)}/revert`, { method: 'POST', ...options });
+export const dismissAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${enc(runId)}/dismiss`, { method: 'POST', ...options });
 
 // Feature Agents
 export const getFeatureAgents = (options) => request('/feature-agents', options);
-export const getFeatureAgent = (id, options) => request(`/feature-agents/${id}`, options);
+export const getFeatureAgent = (id, options) => request(`/feature-agents/${enc(id)}`, options);
 export const createFeatureAgent = (data, options = {}) => request('/feature-agents', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
 });
-export const updateFeatureAgent = (id, data, options = {}) => request(`/feature-agents/${id}`, {
+export const updateFeatureAgent = (id, data, options = {}) => request(`/feature-agents/${enc(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}`, { method: 'DELETE', ...options });
-export const startFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}/start`, { method: 'POST', ...options });
-export const pauseFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}/pause`, { method: 'POST', ...options });
-export const resumeFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}/resume`, { method: 'POST', ...options });
-export const triggerFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}/trigger`, { method: 'POST', ...options });
-export const stopFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}/stop`, { method: 'POST', ...options });
-export const getFeatureAgentRuns = (id, limit, options) => request(`/feature-agents/${id}/runs${limit ? `?limit=${limit}` : ''}`, options);
-export const getFeatureAgentOutput = (id, options) => request(`/feature-agents/${id}/output`, options);
+export const deleteFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}`, { method: 'DELETE', ...options });
+export const startFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}/start`, { method: 'POST', ...options });
+export const pauseFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}/pause`, { method: 'POST', ...options });
+export const resumeFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}/resume`, { method: 'POST', ...options });
+export const triggerFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}/trigger`, { method: 'POST', ...options });
+export const stopFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}/stop`, { method: 'POST', ...options });
+export const getFeatureAgentRuns = (id, limit, options) => request(`/feature-agents/${enc(id)}/runs${limit ? `?limit=${limit}` : ''}`, options);
+export const getFeatureAgentOutput = (id, options) => request(`/feature-agents/${enc(id)}/output`, options);
 
-export const setMaintenanceRunArchived = (id, appId, archived, options = {}) => request(`/cos/schedule/maintenance-runs/${id}/archive`, {
+export const setMaintenanceRunArchived = (id, appId, archived, options = {}) => request(`/cos/schedule/maintenance-runs/${enc(id)}/archive`, {
   method: 'PATCH', body: JSON.stringify({ appId, archived }), ...options
 });
