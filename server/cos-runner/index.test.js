@@ -494,6 +494,32 @@ describe('cos-runner /spawn — CLI shim, prompt delivery, stdin guard, and outp
     expect(emitted.filter(e => e.agentId === 'a1' && e.text.includes('unrecognized_model'))).toEqual([]);
   });
 
+  it('bounds retained CLI output while streaming every chunk and persisting the recent tail', async () => {
+    const { post, get, connectClient, deps, children } = await bootTestRunner();
+    const client = await connectClient();
+    const chunks = [];
+    client.on('agent:output', ({ text }) => chunks.push(text));
+
+    const response = await post('/spawn', { agentId: 'a-tail', taskId: 't1', prompt: 'p1', cliCommand: 'opencode' });
+    expect(response.status).toBe(200);
+    const [child] = children;
+    child.stdout.emit('data', Buffer.from('oldest output\n'));
+    const chunk = '€'.repeat(20000);
+    for (let i = 0; i < 150; i++) child.stdout.emit('data', Buffer.from(chunk));
+    child.stderr.emit('data', Buffer.from('latest warning\n'));
+    await vi.waitFor(() => expect(chunks).toHaveLength(152));
+    expect(chunks).toEqual(['oldest output\n', ...Array(150).fill(chunk), '[stderr] latest warning\n']);
+
+    const { body: { output } } = await get('/agents/a-tail/output');
+    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(4 * 1024 * 1024);
+    expect(output).toMatch(/^\[Earlier CLI output truncated\]\n€+\[stderr\] latest warning\n$/u);
+
+    child.emit('close', 0);
+    await vi.waitFor(() => expect(deps.persistRunnerCompletion).toHaveBeenCalledWith(
+      expect.any(String), 'a-tail', output, expect.any(Object),
+    ));
+  });
+
   it('parses stream-json NDJSON stdout without ANSI stripping and persists finalResult on close', async () => {
     const { post, connectClient, deps, children } = await bootTestRunner();
     const client = await connectClient();

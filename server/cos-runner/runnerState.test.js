@@ -41,6 +41,32 @@ describe('cos-runner runnerState', () => {
     expect((await loadState()).stats.spawned).toBe(0);
   });
 
+  it.each([
+    ['truncated JSON', '{"agents":'],
+    ['null state', 'null'],
+    ['missing stats', '{"agents":{}}'],
+    ['array agents', '{"agents":[],"stats":{}}'],
+    ['array stats', '{"agents":{},"stats":[]}'],
+  ])('recovers from %s and heals the file on the next mutation', async (_label, content) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { loadState, withState, STATE_FILE, DEFAULT_STATE } = await loadModule();
+      await writeFile(STATE_FILE, content);
+      await withState(state => {
+        expect(state).toEqual(DEFAULT_STATE);
+        state.agents.example = { pid: 123 };
+        state.stats.spawned++;
+      });
+      expect(await loadState()).toEqual({
+        agents: { example: { pid: 123 } },
+        stats: { spawned: 1, completed: 0, failed: 0 },
+      });
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('runner-state.json is corrupt'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('round-trips state through save and load', async () => {
     const { saveState, loadState } = await loadModule();
     await saveState({ agents: { a1: { pid: 5 } }, stats: { spawned: 3, completed: 1, failed: 0 } });
