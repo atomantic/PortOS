@@ -21,7 +21,7 @@ import SceneCard from './SceneCard.jsx';
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
-const show = (name) => fireEvent.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }));
+const show = (name) => fireEvent.click(within(screen.getByRole('tablist', { name: 'Show' })).getByRole('tab', { name }));
 
 describe('SceneCard ShotDownload keying', () => {
   beforeEach(() => { localStorage.clear(); shotDownloadMounts.count = 0; });
