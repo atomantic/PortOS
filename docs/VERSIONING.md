@@ -69,8 +69,8 @@ Follow this procedure when running `/do:release` for PortOS.
    completes code delivery. If publication failed, report the workflow run
    ID and rerun that workflow to publish the same version.
 5. Retire the release PR worktree through the
-   [normal merged-checkout procedure](../.claude/skills/portos-ship/SKILL.md#merge-and-teardown).
-   The [quality snapshot](../.claude/skills/portos-ship/SKILL.md#branches-and-releases)
+   [normal merged-checkout procedure](../.agents/skills/portos-ship/SKILL.md#merge-and-teardown).
+   The [quality snapshot](../.agents/skills/portos-ship/SKILL.md#branches-and-releases)
    is a separate development update after publication.
 
 Installs update from `main`. The release channel uses the latest published

@@ -103,7 +103,7 @@ Keep domain work in `server/services/`, pure helpers in the appropriate
 `lib/` directory and React lifecycle behavior in `client/src/hooks/`.
 Search `node scripts/lib-catalog.js <term>` before adding helpers. Cataloged
 modules open with a one-sentence summary of at most 200 characters. Follow the
-[module guide](../.claude/skills/portos-add-module/SKILL.md) for placement.
+[module guide](../.agents/skills/portos-add-module/SKILL.md) for placement.
 
 ### Adding a Data Store
 

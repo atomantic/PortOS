@@ -244,7 +244,7 @@ function buildInvestigationDescription({ fingerprint, record }) {
     `2. Search the tracker first${excerpt ? ` (\`gh issue list --state all --search ${JSON.stringify(`"${excerpt}"`)}\`)` : ''}; if an issue already covers it, add this evidence there instead of filing a duplicate.`,
     '3. If the line marks a real defect, fix the cause through the normal PR flow, with a test that pins the fix.',
     '4. If the system is working as designed and the line is routine (a refusal, a handled degraded state, a retry), move it to `console.log` with a non-failure marker per the "stderr means investigate" logging convention — that is the fix.',
-    '5. If the fix is too large for this run, file one ready-to-work issue following `.claude/skills/portos-file-issue/SKILL.md` and stop.',
+    '5. If the fix is too large for this run, file one ready-to-work issue following `.agents/skills/portos-file-issue/SKILL.md` and stop.',
     '',
     'Quote only the redacted excerpt above. Never put raw log lines, hostnames, usernames, home paths or IPs into a commit, PR or issue.',
   ].join('\n');

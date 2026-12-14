@@ -231,7 +231,7 @@ const CLAIM_SECTIONS = [
     name: `claim-issue-filing-${forge}`,
     text: mandatoryDispatchHintGuidance({ cli: forge === 'github' ? 'gh' : 'glab' }),
     trigger: 'Before filing any issue or epic slice',
-    instruction: 'follow it (and `.claude/skills/portos-file-issue/SKILL.md` when present) for dispatch, quality, and batching rules.',
+    instruction: 'follow it (and `.agents/skills/portos-file-issue/SKILL.md` when present) for dispatch, quality, and batching rules.',
   })),
   ...['github', 'gitlab'].flatMap((forge) => [false, true].map((leaveOpen) => ({
     name: `claim-epic-${forge}`,

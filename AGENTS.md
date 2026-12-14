@@ -2,7 +2,7 @@
 
 ## Don't leave trash on the floor
 
-Fix and verify bounded findings, including warnings and nits, or file them in the owning tracker. Preserve unrelated work and test contracts. Use only the assigned forge identity. Route shared slashdo defects to `atomantic/slashdo`, PortOS defects here and managed-app or fork defects to their configured remote. Search and reuse issues. Follow [portos-file-issue](.claude/skills/portos-file-issue/SKILL.md) and report fixes, tracker links or the filing blocker with a ready body.
+Fix and verify bounded findings, including warnings and nits, or file them in the owning tracker. Preserve unrelated work and test contracts. Use only the assigned forge identity. Route shared slashdo defects to `atomantic/slashdo`, PortOS defects here and managed-app or fork defects to their configured remote. Search and reuse issues. Follow [portos-file-issue](.agents/skills/portos-file-issue/SKILL.md) and report fixes, tracker links or the filing blocker with a ready body.
 
 macOS is the primary browser target, Windows secondary. Linux browser-only findings need supported-target reproduction or shared-code, server, security or data impact.
 
@@ -27,7 +27,7 @@ Test at the highest practical public boundary. Use unit tests for behavior that 
 **Authentication and HTTPS are opt-in and off by default**: never assume a password is set.
 
 - **Auth** uses the optional instance password to gate `/api/*` and `/data/*` except `ALWAYS_PUBLIC_API_PATHS` in `server/lib/apiAccessPolicy.js` (`/api/auth/status`, `/api/auth/whoami`, `/api/auth/login`, `/api/auth/logout`, `/api/system/health`, `/api/eidoverse/travel/guest`).
-- **PortOS-spawned agents** send `PORTOS_API_TOKEN` as Bearer authentication on every API call. The token is empty without an instance password. Never give it to a public-content review stage. See [agent context](docs/features/agent-context.md) for the header and [portos-api](.claude/skills/portos-api/SKILL.md) for `401 AUTH_REQUIRED`.
+- **PortOS-spawned agents** send `PORTOS_API_TOKEN` as Bearer authentication on every API call. The token is empty without an instance password. Never give it to a public-content review stage. See [agent context](docs/features/agent-context.md) for the header and [portos-api](.agents/skills/portos-api/SKILL.md) for `401 AUTH_REQUIRED`.
 - **External agents** use `node scripts/portos-api.js`. Never ask for or type the instance password. See [agent API key](docs/AGENT_API_KEY.md).
 - **HTTPS** uses `:5555` with a loopback-only HTTP mirror on `:5553`. See [ports](docs/PORTS.md) for setup.
 
@@ -69,13 +69,13 @@ Anchor every `DEFAULT_EXCLUDES` path in `server/services/backup/excludes.js` wit
 
 Read nested `AGENTS.md` (bridged by `CLAUDE.md`) before editing `client/src`, `client/src/components/dashboard`, `scripts/ml`, `server` or `server/lib/aiToolkit`. The toolkit can import from `server/lib`. Inject service, route and socket dependencies through `createAIToolkit`. Instruction budgets are 16 KiB root and 6 KiB per nested file. Keep safety-critical rules here and procedures in skills.
 
-Register routes in `NAV_COMMANDS` for ⌘K and voice. Reconcile background work when its toggle changes. See [portos-add-page](.claude/skills/portos-add-page/SKILL.md).
+Register routes in `NAV_COMMANDS` for ⌘K and voice. Reconcile background work when its toggle changes. See [portos-add-page](.agents/skills/portos-add-page/SKILL.md).
 
 Slashdo commands in `.claude/commands/do/` read `!read lib/<name>.md` from `lib/slashdo/lib/`. In a staged CoS bundle, resolve from the containing file.
 
 ## Module Organization
 
-Search `node scripts/lib-catalog.js <term>` before adding helpers. Follow [portos-add-module](.claude/skills/portos-add-module/SKILL.md) and [storage rules](docs/STORAGE.md). Keep one concern per file and colocate tests. Work on managed apps in their own repositories.
+Search `node scripts/lib-catalog.js <term>` before adding helpers. Follow [portos-add-module](.agents/skills/portos-add-module/SKILL.md) and [storage rules](docs/STORAGE.md). Keep one concern per file and colocate tests. Work on managed apps in their own repositories.
 
 ## Sensitive Data & Privacy (developing on a live instance)
 
@@ -99,7 +99,7 @@ Comment invariants, safety rationale, external contracts and workarounds. Remove
 
 ## Git Workflow
 
-**Read [portos-ship](.claude/skills/portos-ship/SKILL.md) before pushing, opening, merging, cleaning up or releasing.**
+**Read [portos-ship](.agents/skills/portos-ship/SKILL.md) before pushing, opening, merging, cleaning up or releasing.**
 
 - **Never pass `--delete-branch` to `gh pr merge`** (including fallbacks); it can remove another linked checkout.
 - **Never change protections or bypass them without explicit task or app opt-in.** With `autoApprovePR`, `adminMerge` only covers a required-review-only block after CI passes on the pinned head. Only forge-confirmed `MERGED` is delivery.

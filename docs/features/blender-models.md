@@ -6,7 +6,7 @@ Open **Create → 3D**, then **New Blender model**. A model is a local Python wo
 
 1. In **References**, start with a Casting object, gallery images, uploads or mood-board pins. Set the real size and choose the renderer.
 2. Render or upload an overall sheet and approve it. Approved sheets enable mechanism close-ups. Replacing the approved sheet marks dependent plates out of date. Review the exact prompt and attached references before rendering.
-3. Create the parts brief and use **Copy agent brief** to hand off the approved images and any open differences. For the source workflow, use the [Blender Model authoring skill](../../.claude/skills/portos-blender-model/SKILL.md).
+3. Create the parts brief and use **Copy agent brief** to hand off the approved images and any open differences. For the source workflow, use the [Blender Model authoring skill](../../.agents/skills/portos-blender-model/SKILL.md).
 
 ## Build and compare
 
