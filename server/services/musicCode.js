@@ -82,12 +82,12 @@ const section = (label, body) => (body ? `\n\n${label}:\n${body}` : '');
 
 // The piece's brief, shared by every language's contract. `scene` is the
 // script of an animation the piece scores; `durationSec` is its fixed length.
-function briefSections({ description, lyrics, scene, durationSec, guidance, current }) {
+function briefSections({ description, lyrics, scene, durationSec, guidance, current }, synth = false) {
   return [
     section('MUSIC TO WRITE', trimTo(description, MAX_DESCRIPTION) || (scene ? '(score the animation below)' : '(none given)')),
     section('ANIMATION THIS SCORES (a soundtrack for the film, not a standalone song: unless the description says otherwise, write sound design synced to what happens on screen, such as whirrs, blips, sweeps, risers and impacts built from synths and noise at the moments they occur, over a musical bed that follows its mood and pacing; nothing is sung)', trimTo(scene, MAX_SCENE)),
     durationSec ? section('LENGTH', `The piece plays for exactly ${durationSec} seconds. Shape intro, build, peak and ending to fit that length, and land the ending at ${durationSec}s.`) : '',
-    section('LYRICS / THEME (mood only; nothing is sung, so instruments carry the melody)', trimTo(lyrics, MAX_LYRICS)),
+    section(synth ? 'LYRICS / THEME (sing these with Chimera when requested, otherwise use them as mood guidance)' : 'LYRICS / THEME (mood only; nothing is sung, so instruments carry the melody)', trimTo(lyrics, MAX_LYRICS)),
     section('ADDITIONAL GUIDANCE FROM THE USER', trimTo(guidance, MAX_GUIDANCE)),
     current ? section('CURRENT CODE (revise it per the request above; keep what works, change what is asked)', current) : '',
   ].join('');
@@ -144,7 +144,7 @@ Compose real music: a memorable melody, a bassline that moves, harmony, and perc
 /** The PortOS Synth writing contract: the whole language reference, since no model has seen this language. */
 function buildSynthPrompt(input) {
   const error = trimTo(input.compileError, 2000);
-  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. Use the supplied score and any measured mix report. Never claim to have listened. Only reuse local sample IDs already in the score.${briefSections(input)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
+  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. Use the supplied score and any measured mix report. Never claim to have listened. Only reuse local sample IDs already in the score.${briefSections(input, true)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
 
 Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only what this reference lists; it is the complete language, and anything else fails to compile.
 

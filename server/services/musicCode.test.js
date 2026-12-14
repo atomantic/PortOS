@@ -66,6 +66,13 @@ describe('musicCode Strudel prompt', () => {
 });
 
 describe('musicCode PortOS Synth prompt', () => {
+  it('lets the composer sing the supplied lyrics using the sampler phrase contract', () => {
+    const { sentPrompt } = previewMusicCodePrompt({ language: 'synth', lyrics: 'Sea glass' });
+    expect(sentPrompt).toContain('sing these with Chimera');
+    expect(sentPrompt).toContain('"origin":"chimera"');
+    expect(sentPrompt).not.toContain('nothing is sung');
+  });
+
   it('shows the exact revision sent with measurements and visual edits', async () => {
     const current = 'export default song({bpm:90,bars:4},{keys:note("c4")});\n// @synth-studio {"patches":[{"track":"keys","layer":0,"voice":{"blend":0.4}}]}';
     const guidance = 'A · -18 LUFS · -3.5 dBTP estimated. Soften oscillator two.';

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { SONG_SYNTH_WAVES, SONG_SYNTH_DRUMS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_BUS_CONTROLS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { readStudio, writeStudio, STUDIO_CURVE_NAMES } from '../../../../../server/lib/songSynth/songSynthStudio.js';
+import { vocalNotes } from '../../../../../server/lib/songSynth/songSynthVocal.js';
 import { midiNoteName } from '../../../lib/pianoKeyboard';
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 import MotionEditor from './MotionEditor';
@@ -116,6 +117,10 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
     if (first) setSelected(first.id);
   };
   const sound = draft.sound || note.s;
+  let vocalError;
+  if (draft.sample?.origin === 'chimera') {
+    try { vocalNotes(draft.sample.phrase); } catch (error) { vocalError = error.message; }
+  }
   const dirty = Object.keys(global).length > 0 || JSON.stringify(draft) !== JSON.stringify(patch);
   const add = (offset) => {
     const d = edit.d ?? note.d;
@@ -214,7 +219,8 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
       </MixerRack>
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 bg-port-bg py-2">
         {draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1) && <p role="alert">Move the sample end after its start.</p>}
-        <button type="button" className={PRIMARY_BTN} disabled={!dirty || (draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1))} onClick={() => apply(draft, global)}>Apply to song</button>
+        {vocalError && <p role="alert">{vocalError}</p>}
+        <button type="button" className={PRIMARY_BTN} disabled={!dirty || !!vocalError || (draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1))} onClick={() => apply(draft, global)}>Apply to song</button>
         {dirty && <><span>Apply before switching layers or revising.</span>
           <button type="button" className={GHOST_BTN} onClick={() => { setDraft(patch); changeGlobal({}); setSelected(0); }}>Discard draft</button></>}
         <button type="button" className={GHOST_BTN} onClick={() => { setDraft(patch); changeGlobal({}); setSelected(0); apply(null); }}>Reset layer edits</button>

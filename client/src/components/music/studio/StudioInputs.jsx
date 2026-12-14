@@ -5,6 +5,7 @@ import { downloadBlob } from '../../../lib/downloadBlob';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { Parameters } from './SynthControls';
 import useMounted from '../../../hooks/useMounted';
+import LimitedTextarea from '../../ui/LimitedTextarea';
 import toast from '../../ui/Toast';
 
 export function ImportSample({ onReady }) {
@@ -28,11 +29,11 @@ const sampleSpecs = { root: { min: 0, max: 127 }, start: { min: 0, max: 1 }, end
 function VocalPhrase({ phrase, change }) {
   return <div className="grid min-w-0 gap-2">
     <label>Lyrics
-      <textarea className={FIELD_CLASS} rows={2} maxLength={512} value={phrase.lyrics}
+      <LimitedTextarea autoSize className={FIELD_CLASS} rows={2} limit={512} value={phrase.lyrics}
         onChange={(e) => change({ lyrics: e.target.value })} />
     </label>
     <label>Vocal melody
-      <textarea className={FIELD_CLASS} rows={2} maxLength={2048} value={phrase.melody}
+      <LimitedTextarea autoSize className={FIELD_CLASS} rows={2} limit={2048} value={phrase.melody}
         onChange={(e) => change({ melody: e.target.value })} />
     </label>
     <p>One MIDI pitch per syllable. Write 60@2 for two beats on C4, 0@.5 for half a beat of rest. Hold C4 in the roll for the full phrase.</p>
@@ -102,14 +103,14 @@ export function Sampler({ sample, update, bpm }) {
   };
   return <details className="space-y-2">
     <summary className="cursor-pointer py-2">Sampler · {sample?.origin === 'chimera' ? 'Chimera voice' : sample ? sample.origin + ' ' + sample.id.slice(0, 10) : 'no sample'}</summary>
-    <p>Chimera sings on the PortOS host. The score keeps the lyrics and notes. Choose this lane as a vocoder source for a robotic voice.</p>
+    <p>Chimera sings on the PortOS host. The score keeps the lyrics and notes for up to 60 seconds per phrase. Choose this lane as a vocoder source for a robotic voice.</p>
     {sample?.origin === 'chimera'
       ? <VocalPhrase phrase={sample.phrase} change={(fields) => update({ sample: { ...sample, phrase: { ...sample.phrase, ...fields } } })} />
       : <button type="button" className={GHOST_BTN} onClick={() => update({ table: undefined, sample: { origin: 'chimera',
         phrase: { lyrics: 'Moon light', melody: '60 57', body: 'male', bpm: Math.max(40, Math.min(240, bpm)), vibrato: 10 } } })}>
         Use Chimera voice
       </button>}
-    <p>Mono · up to 2 minutes. Original audio stays in this browser. Transfer the original with the score to relink it elsewhere. Rendered takes include the sound.</p>
+    <p>Imports and recordings stay in this browser. Use up to two minutes of audio. Rendered takes include the sound.</p>
     <ImportSample onReady={(id) => set(id, 'import')} />
     {navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder && <button type="button" className={GHOST_BTN} onClick={capture}>{recording ? 'Stop recording' : 'Record microphone'}</button>}
     {sample && <>
