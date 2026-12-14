@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
 import { cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../services/superColliderRuntime.js';
 import { readSuperColliderPreview } from '../services/superColliderRender.js';
@@ -63,7 +64,7 @@ describe('POST /api/music/supercollider/render', () => {
     ['a duration over the take window', { code: SOURCE, durationSec: 121 }],
     ['a fractional duration', { code: SOURCE, durationSec: 10.5 }],
     ['empty source', { code: '   ', durationSec: 10 }],
-    ['oversized source', { code: 'x'.repeat(20001), durationSec: 10 }],
+    ['oversized source', { code: 'x'.repeat(MUSIC_CODE_MAX + 1), durationSec: 10 }],
     // Paths and format belong to the trusted runner; the request cannot name them.
     ['a caller-chosen output path', { code: SOURCE, durationSec: 10, outputPath: '/etc/passwd' }],
   ])('rejects %s', async (_label, body) => {
