@@ -11,7 +11,7 @@ import {
   Check
 } from '../icons';
 import { getDigitalTwinEnrichQuestion, submitSoulEnrichAnswer } from '../../services/apiDigitalTwin.js';
-import { getActiveProvider } from '../../services/apiProviders.js';
+import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';

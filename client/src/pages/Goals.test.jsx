@@ -27,7 +27,7 @@ vi.mock('../services/apiSystem.js', () => ({ getSettings: async () => ({ timezon
 vi.mock('../hooks/useInstanceFeatures.js', () => ({
   useInstanceFeatures: () => ({ features: [], groups: [] }),
 }));
-vi.mock('../services/apiProviders.js', () => ({ getActiveProvider: async () => null }));
+vi.mock('../services/apiDefaultModel.js', () => ({ getActiveProvider: async () => null }));
 vi.mock('../components/MortalLoomBanner', () => ({ default: () => null }));
 vi.mock('../lib/three/canvas.jsx', () => ({ ThreeCanvas: () => null }));
 

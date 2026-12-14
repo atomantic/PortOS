@@ -14,7 +14,7 @@ const { getSettings, getActiveProvider } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/apiMusicVideo.js', () => api);
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../ui/Toast');
 vi.mock('../../services/socket', () => ({
   default: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), connected: true },

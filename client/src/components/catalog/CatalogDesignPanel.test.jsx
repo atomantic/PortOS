@@ -5,7 +5,7 @@ vi.mock('../../services/apiCatalog', () => ({
   renderCatalogDesign: vi.fn(), spreadCatalogDesign: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), getCatalogIngredientDetails: vi.fn(),
 }));
 vi.mock('../../hooks/useModelInputPreview', () => ({ useModelInputPreview: () => ({ preview: { sentPrompt: 'example' }, error: null }) }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-api', name: 'Example API' }),
 }));
@@ -24,7 +24,7 @@ vi.mock('../storyboards/MoodBoardPinPicker', () => ({ default: ({ open, moodBoar
   ? <button type="button" onClick={() => { onSelect({ filename: `${moodBoardId}-face.png` }); onClose(); }}>board pick</button> : null) }));
 import CatalogDesignPanel from './CatalogDesignPanel';
 import { getCatalogIngredientDetails, renderCatalogDesign, spreadCatalogDesign, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
-import { getActiveProvider } from '../../services/apiProviders.js';
+import { getActiveProvider } from '../../services/apiDefaultModel.js';
 
 const take = (file, role, extra = {}) => ({ mediaKey: file, kind: 'reference', role, createdAt: '2026-10-30T00:00:00Z',
   library: { likeness: false, review: { status: 'unreviewed', feedback: `Line for ${file}` }, ...extra } });

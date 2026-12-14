@@ -451,8 +451,16 @@ describe('MusicVideo open project synchronization', () => {
 
   it.each(['production event', 'rename reply'])('keeps a newer %s when an older reload resolves', async (source) => {
     const phase = createTestPhaseDiagnostics(onTestFailed);
-    await openProject(initial, 'produce', phase);
-    if (source === 'rename reply') fireEvent.click(screen.getByRole('button', { name: 'Close shot' }));
+    listMusicVideoProjects.mockResolvedValue([initial]);
+    getMusicVideoProject.mockResolvedValue(initial);
+    await phase('open-shots-project', async () => {
+      // Rename starts in the workspace. Production events can arrive while the shot dialog is open.
+      const shots = `/music-video/${initial.id}/produce`;
+      renderMV(source === 'production event' ? `${shots}/scene/${initial.scenes[0].sceneId}` : shots);
+      await screen.findByText(initial.name, { selector: 'h2' });
+      const steps = screen.getByRole('tablist', { name: 'Music video steps', hidden: true });
+      expect(within(steps).getByRole('tab', { selected: true, hidden: true })).toHaveTextContent(/^Shots/);
+    });
     const resolveReload = await phase('register-project-reload', startReload);
     if (source === 'production event') {
       await phase('apply-production-event', () => pushSocket('music-video:production', { projectId: initial.id, project: newer }));

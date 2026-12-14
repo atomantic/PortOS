@@ -17,16 +17,19 @@ import shellSnapshot from './test/pageShellSnapshot.json';
 
 // Every page is lazy; stand each one in with a probe that names its module and
 // reports the location it rendered at.
-vi.mock('./lib/lazyWithReload', () => ({
-  lazyWithReload: (loader) => {
+vi.mock('./lib/lazyWithReload', async (importOriginal) => {
+  const actual = await importOriginal();
+  const lazyWithReload = (loader) => {
+    if (String(loader).includes('PreviousPathRedirect')) return actual.lazyWithReload(loader);
     const page = String(loader).match(/pages\/(\w+)/)?.[1] ?? 'unknown';
     if (page === 'Media3DWorkspace') return Outlet;
     return function PageProbe() {
       const { pathname, search, hash } = useLocation();
       return <pre data-testid="page" data-page={page}>{`${pathname}${search}${hash}`}</pre>;
     };
-  },
-}));
+  };
+  return { ...actual, lazyWithReload };
+});
 vi.mock('./components/Layout', () => ({ default: () => <Outlet /> }));
 vi.mock('./services/apiAppShell.js', () => ({ getSettings: vi.fn(() => Promise.resolve({ timezone: 'UTC' })), updateSettings: vi.fn(), getSelfInstance: vi.fn(() => Promise.resolve({})) }));
 
@@ -37,33 +40,33 @@ const sample = (pattern, value) => pattern.split('/').map((segment) => (segment.
 function renderAt(path) {
   cleanup();
   render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
-  return screen.getByTestId('page');
+  return screen.findByTestId('page');
 }
 
 describe('page shells', () => {
   // Snapshot of the retired pathname classifier (`isFullWidthRoute`) for every
   // App.jsx page route, taken before it was deleted. A route added later is free
   // to pick its shell; one listed here moving is a layout regression.
-  it.each(Object.entries(shellSnapshot))('%s renders in the %s shell', (pattern, shell) => {
-    const page = renderAt(sample(pattern, 'sample'));
+  it.each(Object.entries(shellSnapshot))('%s renders in the %s shell', async (pattern, shell) => {
+    const page = await renderAt(sample(pattern, 'sample'));
     expect(page.dataset.page).not.toBe('NotFound');
     expect(page.closest('main')?.dataset.shell).toBe(shell);
   });
 
-  it('opens the browser call console in the full-width shell', () => {
-    const page = renderAt('/voice/call');
+  it('opens the browser call console in the full-width shell', async () => {
+    const page = await renderAt('/voice/call');
     expect(page.dataset.page).toBe('VoiceCall');
     expect(page.closest('main')?.dataset.shell).toBe('full');
   });
 
-  it('opens General from the Settings root', () => {
-    const page = renderAt('/settings');
+  it('opens General from the Settings root', async () => {
+    const page = await renderAt('/settings');
     expect(page.dataset.page).toBe('Settings');
     expect(page.textContent).toBe('/settings/general');
   });
 
-  it.each(['/no-such-page/at/all', '/devtools/flows?flow=peer-sync'])('renders %s as NotFound in the padded shell', (path) => {
-    const page = renderAt(path);
+  it.each(['/no-such-page/at/all', '/devtools/flows?flow=peer-sync'])('renders %s as NotFound in the padded shell', async (path) => {
+    const page = await renderAt(path);
     expect(page.dataset.page).toBe('NotFound');
     expect(page.closest('main')?.dataset.shell).toBe('padded');
   });
@@ -73,8 +76,8 @@ it.each([
   ['/calendar?view=week', '/calendar/agenda?view=week'],
   ['/settings#section', '/settings/general#section'],
   ['/cos?x=1#y', '/cos/dashboard?x=1#y'],
-])('preserves the URL suffix on %s', (from, to) => {
-  expect(renderAt(from).textContent).toBe(to);
+])('preserves the URL suffix on %s', async (from, to) => {
+  expect((await renderAt(from)).textContent).toBe(to);
 });
 
 describe('previous-path redirects', () => {
@@ -94,8 +97,8 @@ describe('previous-path redirects', () => {
     ['/media/3d/example-model', '/3d/example-model', 'Media3DDetail'],
     ['/create/media', '/media', 'MediaGen'],
     ['/create/story', '/writers-room', 'WritersRoom'],
-  ])('keeps %s on its original feature', (from, to, pageName) => {
-    const page = renderAt(from);
+  ])('keeps %s on its original feature', async (from, to, pageName) => {
+    const page = await renderAt(from);
     expect(page.dataset.page).toBe(pageName);
     expect(page.textContent).toBe(to);
   });
@@ -109,8 +112,8 @@ describe('previous-path redirects', () => {
 
   // The record id, query and hash of a bookmark all survive the move unless the
   // command opts out (`preservePreviousPathSuffix: false`, a retired feature).
-  it.each(redirects.map((r) => [r.from, r.to, r]))('%s lands on %s', (from, to, redirect) => {
-    const page = renderAt(`${sample(from, 'rec-1')}?keep=1#frag`);
+  it.each(redirects.map((r) => [r.from, r.to, r]))('%s lands on %s', async (from, to, redirect) => {
+    const page = await renderAt(`${sample(from, 'rec-1')}?keep=1#frag`);
     expect(page.dataset.page).not.toBe('NotFound');
     const landed = new URL(page.textContent, 'http://portos.invalid');
     const target = new URL(to, 'http://portos.invalid');

@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ShotSheetAi from './ShotSheetAi.jsx';
 import { proposeMusicVideoShotSheet } from '../../../services/apiMusicVideo.js';
-import { getActiveProvider } from '../../../services/apiProviders.js';
+import { getActiveProvider } from '../../../services/apiDefaultModel.js';
 
 vi.mock('../../../services/apiMusicVideo.js', () => ({ proposeMusicVideoShotSheet: vi.fn() }));
-vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'p1', name: 'Provider One' }),
 }));

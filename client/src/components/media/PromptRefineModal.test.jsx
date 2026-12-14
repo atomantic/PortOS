@@ -6,10 +6,10 @@ import { normalizeImage, normalizeVideo } from './normalize';
 
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
 import { generateVideo, generateImage } from '../../services/apiImageVideo.js';
-import { getActiveProvider } from '../../services/apiProviders.js';
+import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
 
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-provider', name: 'Example Provider' }),
 }));

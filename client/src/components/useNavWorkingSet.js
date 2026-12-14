@@ -95,20 +95,16 @@ export function useNavWorkingSet() {
 }
 
 export function useResolvedNavWorkingSet({ pinnedPaths, recentPaths, setPinnedPaths, setRecentPaths }, resolveNavEntry, pathname) {
-  // Fold moved pages back into storage once the nav manifest can resolve them.
-  // Settles after one pass: normalizeToCurrentPaths returns the SAME list when
-  // nothing moved, so the state updates (and the effect's own deps) stop there.
+  // Resolve against the latest queued paths so a migration cannot undo a pin
+  // edit or visit that arrived while the legacy route data was loading.
   useEffect(() => {
-    const nextPinned = normalizeToCurrentPaths(pinnedPaths, resolveNavEntry);
-    if (nextPinned !== pinnedPaths) {
-      setPinnedPaths(nextPinned);
-      writeList(PINNED_KEY, nextPinned);
-    }
-    const nextRecent = normalizeToCurrentPaths(recentPaths, resolveNavEntry);
-    if (nextRecent !== recentPaths) {
-      setRecentPaths(nextRecent);
-      writeList(RECENT_KEY, nextRecent);
-    }
+    const normalize = (key) => (paths) => {
+      const next = normalizeToCurrentPaths(paths, resolveNavEntry);
+      if (next !== paths) writeList(key, next);
+      return next;
+    };
+    setPinnedPaths(normalize(PINNED_KEY));
+    setRecentPaths(normalize(RECENT_KEY));
   }, [resolveNavEntry, pinnedPaths, recentPaths, setPinnedPaths, setRecentPaths]);
 
   const resolveAll = useCallback(

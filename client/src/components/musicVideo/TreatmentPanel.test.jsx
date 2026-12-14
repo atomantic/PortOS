@@ -22,7 +22,7 @@ const { getSettings, getActiveProvider } = vi.hoisted(() => ({
   getActiveProvider: vi.fn(),
 }));
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../ui/Toast');
 
 import * as api from '../../services/apiMusicVideo.js';

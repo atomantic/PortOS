@@ -98,7 +98,7 @@ const APP_CHUNK_GROUPS = [
     name: 'icons-lazy',
     test: (id) => id.startsWith('\0portos-icon:'),
     priority: LAZY_ICONS_PRIORITY,
-    minShareCount: 8,
+    minShareCount: 2,
     minSize: 0,
     includeDependenciesRecursively: false,
   },

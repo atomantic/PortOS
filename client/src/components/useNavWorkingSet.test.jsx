@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import { useNavWorkingSet as useRawWorkingSet, useResolvedNavWorkingSet } from './useNavWorkingSet.js';
 import { RECENT_KEY, PINNED_KEY } from '../lib/navWorkingSet.js';
@@ -75,6 +76,27 @@ describe('useNavWorkingSet', () => {
     act(() => result.current.unpin('/openworld'));
     expect(result.current.pinned).toEqual([]);
     expect(JSON.parse(localStorage.getItem(PINNED_KEY))).toEqual([]);
+  });
+
+  it('keeps an unpin queued while legacy pins finish resolving', () => {
+    localStorage.setItem(PINNED_KEY, JSON.stringify(['/a', '/city']));
+    localStorage.setItem(RECENT_KEY, JSON.stringify(['/a']));
+    const { result, rerender } = renderHook(({ resolve, unpinOnCommit }) => {
+      const workingSet = useRawWorkingSet();
+      useLayoutEffect(() => {
+        if (unpinOnCommit) workingSet.unpin('/a');
+      }, [unpinOnCommit, workingSet.unpin]);
+      return useResolvedNavWorkingSet(workingSet, resolve, '/start');
+    }, {
+      wrapper,
+      initialProps: { resolve: resolveNavEntry, unpinOnCommit: false },
+    });
+
+    rerender({ resolve: movedResolver, unpinOnCommit: true });
+
+    expect(result.current.pinned.map((row) => row.path)).toEqual(['/openworld']);
+    expect(result.current.recent.map((row) => row.path)).toEqual(['/a']);
+    expect(JSON.parse(localStorage.getItem(PINNED_KEY))).toEqual(['/openworld']);
   });
 
   it('collapses a moved path onto its already-current twin instead of duplicating', () => {

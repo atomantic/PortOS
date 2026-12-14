@@ -63,6 +63,19 @@ describe('a11y conventions: routeHeadings', () => {
 
   const ROUTER_MODULE = /(^|\/)src\/lib\/router\//;
 
+  // Recognize a component whose only return sends the router straight to another page.
+  const rendersOnlyRedirect = (file) => {
+    const src = maskedSourceOf(file);
+    const [node, ...otherTags] = forEachOpeningTag(src);
+    if (!node?.selfClosing || otherTags.length > 0) return false;
+    const before = src.slice(0, node.index);
+    const after = src.slice(node.contentStart);
+    if (!/\breturn\s*$/.test(before) || !/^\s*;?\s*}\s*$/.test(after)) return false;
+    if ([...src.matchAll(/\breturn\b/g)].length !== 1) return false;
+    const binding = relativeImportBindings(src, file).get(node.name);
+    return binding?.exportedName === 'Navigate' && ROUTER_MODULE.test(binding.file);
+  };
+
   // Every <Route> element in `appFile` that resolves to a tracked file,
   // deduped by module+export, each carrying whether an ancestor <Route>'s
   // element already supplies the heading (a tab shell like MediaGen owns it
@@ -91,7 +104,7 @@ describe('a11y conventions: routeHeadings', () => {
       // A name with no import binding renders no page of its own (the local
       // RedirectWithSearch/PrefixRedirect helpers), and neither does one from
       // the router itself (<Navigate>).
-      if (!binding || ROUTER_MODULE.test(binding.file)) continue;
+      if (!binding || ROUTER_MODULE.test(binding.file) || rendersOnlyRedirect(binding.file)) continue;
       const key = `${binding.file}#${binding.exportedName}`;
       const shelled = shelledByHeading(node);
       const prev = elements.get(key);
@@ -135,6 +148,8 @@ describe('a11y conventions: routeHeadings', () => {
         import Wide from './pages/ProbeWide';
         const LazyBad = lazyWithReload(() => import('./pages/ProbeLazyBad'));
         const LazyGood = lazyWithReload(() => import('./pages/ProbeLazyGood'));
+        const LazyRedirect = lazyWithReload(() => import('./pages/ProbeLazyRedirect'));
+        const LazyConditional = lazyWithReload(() => import('./pages/ProbeLazyConditional'));
         const LazyNamed = lazyWithReload(() => import('./pages/ProbeBarrel').then(m => ({ default: m.ProbeGood })));
         export default function ProbeApp() {
           return (
@@ -147,6 +162,8 @@ describe('a11y conventions: routeHeadings', () => {
                 <Route path="barrel" element={<Barrel />} />
                 <Route path="lazy-bad" element={<LazyBad />} />
                 <Route path="lazy-good" element={<LazyGood />} />
+                <Route path="lazy-redirect" element={<LazyRedirect />} />
+                <Route path="lazy-conditional" element={<LazyConditional />} />
                 <Route path="lazy-named" element={<LazyNamed />} />
                 <Route path="away" element={<Navigate to="/" replace />} />
                 <Route path="gone" element={<Unbound />} />
@@ -168,6 +185,8 @@ describe('a11y conventions: routeHeadings', () => {
       'src/pages/ProbeBarrel.jsx': "export { default, default as ProbeGood } from './ProbeGood';",
       'src/pages/ProbeLazyBad.jsx': 'export default function ProbeLazyBad() { return <h2>Lazy</h2>; }',
       'src/pages/ProbeLazyGood.jsx': "import PageHeader from '../components/PageHeader';\nexport default function ProbeLazyGood() { return <PageHeader title=\"Lazy\" />; }",
+      'src/pages/ProbeLazyRedirect.jsx': "import { Navigate as Forward } from '../lib/router/index.js'; export default function Redirect() { return <Forward to='/' replace />; }",
+      'src/pages/ProbeLazyConditional.jsx': "import { Navigate } from '../lib/router/index.js'; export default function Conditional({ moved }) { return moved ? <Navigate to='/' replace /> : <h2>Still a page</h2>; }",
       'src/pages/ProbeShell.jsx': 'export default function ProbeShell() { return <h1>Shell</h1>; }',
       'src/pages/ProbeShellBare.jsx': "import ProbeErrorBoundary from '../components/ProbeErrorBoundary';\nexport default function ProbeShellBare() { return <ProbeErrorBoundary><div /></ProbeErrorBoundary>; }",
       'src/components/ProbeErrorBoundary.jsx': 'export default function ProbeErrorBoundary({ children }) { return failed ? <h1>Recovery only</h1> : children; }',
@@ -176,15 +195,13 @@ describe('a11y conventions: routeHeadings', () => {
         .filter((e) => !e.shelled)
         .filter((e) => !suppliesPageHeading(e.file, e.exportedName))
         .map((e) => e.file);
-      // ShellBare (no heading of its own), Bad (h2 only), LazyBad — and NOT:
-      // Good (h1), Thin (delegate owns the h1), Wide (the delegate owns it past
-      // ten heading-less siblings), Barrel + LazyNamed (barrel
-      // target owns it), LazyGood (PageHeader), Navigate/Unbound (no page),
-      // and the Bad mounted under Shell's h1 outlet.
+      // Flag the bare shell and pages that render without a top-level heading.
+      // The redirect has no page content, and the headed shell covers its outlet.
       expect(offenders).toEqual([
         'src/pages/ProbeShellBare.jsx',
         'src/pages/ProbeBad.jsx',
         'src/pages/ProbeLazyBad.jsx',
+        'src/pages/ProbeLazyConditional.jsx',
       ]);
     });
 

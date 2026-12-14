@@ -13,7 +13,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { getActiveProvider, setActiveProvider, updateProvider } from '../services/apiProviders.js';
+import { getActiveProvider, setActiveProvider, updateProvider } from '../services/apiDefaultModel.js';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 

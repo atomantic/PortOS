@@ -5,7 +5,7 @@ import { findEnabledByRole } from '../../test/enabledBarrier.js';
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: toastMocks }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'writer', name: 'Writer' }),
 }));
@@ -27,7 +27,7 @@ vi.mock('../../services/apiFableLoom.js', () => ({
 
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 import socket from '../../services/socket';
-import { getActiveProvider } from '../../services/apiProviders.js';
+import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import { generateLoomEpisodeOutline, updateLoomEpisode, validateLoomEpisodeOutline, startLoomEpisodeShotRun } from '../../services/apiFableLoom.js';
 import LoomEpisodeOutlinePlanner from './LoomEpisodeOutlinePlanner';
 

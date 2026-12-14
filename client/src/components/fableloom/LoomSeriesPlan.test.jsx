@@ -12,7 +12,7 @@ vi.mock('../../services/apiFableLoom.js', () => ({
   updateLoom: vi.fn(),
   validateLoomSeriesOutlines: vi.fn(),
 }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'writer', name: 'Writer' }),
 }));
@@ -31,7 +31,7 @@ import {
   reviewLoomTeleplay,
   validateLoomSeriesOutlines,
 } from '../../services/apiFableLoom.js';
-import { getActiveProvider } from '../../services/apiProviders.js';
+import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import LoomSeriesPlan from './LoomSeriesPlan';
 
 const loom = (fields = {}) => ({

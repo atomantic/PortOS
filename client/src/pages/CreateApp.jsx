@@ -3,7 +3,7 @@ import { useNavigate } from '../lib/router/index.js';
 import { io } from '../../../server/lib/realtime/client.js';
 import { CheckCircle, Circle, Loader, AlertCircle, Play, Wrench } from '../components/icons';
 import toast from '../components/ui/Toast';
-import { getActiveProvider } from '../services/apiProviders.js';
+import { getActiveProvider } from '../services/apiDefaultModel.js';
 import { getDirectories } from '../services/apiScaffold.js';
 import { createApp } from '../services/apiApps.js';
 import ListLoadError from '../components/ui/ListLoadError';

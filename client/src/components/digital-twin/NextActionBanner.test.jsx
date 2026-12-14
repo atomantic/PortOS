@@ -6,13 +6,13 @@ vi.mock('../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinEnrichQuestion: vi.fn(),
   submitSoulEnrichAnswer: vi.fn(),
 }));
-vi.mock('../../services/apiProviders.js', () => ({
+vi.mock('../../services/apiDefaultModel.js', () => ({
   getActiveProvider: vi.fn(),
 }));
 vi.mock('../ui/Toast');
 
 import { getDigitalTwinEnrichQuestion, submitSoulEnrichAnswer } from '../../services/apiDigitalTwin.js';
-import { getActiveProvider } from '../../services/apiProviders.js';
+import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import NextActionBanner from './NextActionBanner';
 
 const GAPS = [

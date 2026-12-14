@@ -7,7 +7,7 @@ const apiMocks = vi.hoisted(() => ({
   getActiveProvider: vi.fn(),
 }));
 vi.mock('../../services/apiMoodBoard.js', () => ({ synthesizeMoodBoardStyle: (...args) => apiMocks.synthesizeMoodBoardStyle(...args) }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: (...args) => apiMocks.getActiveProvider(...args),
 }));

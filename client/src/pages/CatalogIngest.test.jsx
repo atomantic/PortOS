@@ -4,9 +4,9 @@ import { MemoryRouter } from '../lib/router/index.js';
 import CatalogIngest from './CatalogIngest';
 import { createCatalogScrap, extractFromCatalogScrap, pruneCatalogScrap, commitCatalogScrapDraft, ingestCatalogBrain } from '../services/apiCatalog';
 import { listUniverseNames } from '../services/apiUniverseBuilder';
-import { getActiveProvider } from '../services/apiProviders.js';
+import { getActiveProvider } from '../services/apiDefaultModel.js';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-provider', name: 'Example Provider' }),
 }));
