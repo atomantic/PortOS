@@ -19,7 +19,7 @@ import { loadState, saveState, withStateLock, AGENTS_DIR } from './cosState.js';
 import { atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { loadAgentIndex, saveAgentIndex, recordArchivedAgentOrder, moveAgentDir, writeArchivedAgentMetadata } from './cosAgentIndex.js';
-import { readProtectedCleanupOwners } from './cosAgentLifecycle.js';
+import { readProtectedCleanupOwners, scanArchivedVerifications } from './cosAgentLifecycle.js';
 import { releaseAgentReservations } from '../agent/agentMaintenanceReservations.js';
 
 const ARCHIVE_CLEANUP_CONCURRENCY = 32;
@@ -107,11 +107,12 @@ export async function clearCompletedAgents() {
   });
 }
 
-function stageCompletedAgentClear(retired) {
+async function stageCompletedAgentClear(retired) {
+  const archiveScan = await scanArchivedVerifications();
   return withStateLock(async () => {
     const state = await loadState();
     const idx = await loadAgentIndex();
-    const protectedOwners = await readProtectedCleanupOwners({ state, index: idx });
+    const protectedOwners = await readProtectedCleanupOwners({ state, index: idx, archiveScan });
 
     // Remove unprotected completed agents from state; retain current cleanup/retry owners
     const stateCompleted = Object.keys(state.agents).filter(
