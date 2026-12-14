@@ -195,6 +195,13 @@ describe('MakingOfStage', () => {
     await waitFor(() => expect(api.prepareMusicVideoMakingOfXDraft).toHaveBeenCalledWith('mv-demo', 'mop-1', {}, { silent: true }));
     expect(await screen.findByAltText('X draft as filled for Fixing character height drift')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+    const discard = screen.getByRole('button', { name: /Confirm discard X draft/i });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete post Fixing character height drift' }));
+    expect(discard.isConnected).toBe(false);
+    expect(screen.getByRole('button', { name: 'Delete post' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
     // Paste the top-level X post link and click Record (just like Publish).
     const urlInput = screen.getByLabelText('Link to the top-level Fixing character height drift post');
     fireEvent.change(urlInput, { target: { value: 'https://x.com/example/status/42' } });
@@ -256,6 +263,36 @@ describe('MakingOfStage', () => {
       {},
       { silent: true },
     ));
+  });
+
+  it('defaults to appending a late-hydrated X video link and preserves an explicit opt-out', () => {
+    const board = {
+      project: baseProject,
+      onEditShot: vi.fn(),
+      openPreview: vi.fn(),
+      onCaptureMakingOf: vi.fn(),
+      onMakingOfStorySaved: vi.fn(),
+    };
+    const publishedProject = {
+      ...baseProject,
+      publishKit: { posts: { x: { url: 'https://x.com/example/status/9001' } } },
+    };
+    const toggleName = /Append closing post linking to published X video/i;
+    const previewText = /Watch the finished "Demo Film" music video:/;
+    const { rerender } = render(<MakingOfStage board={board} />);
+    expect(screen.queryByRole('checkbox', { name: toggleName })).toBeNull();
+
+    rerender(<MakingOfStage board={{ ...board, project: publishedProject }} />);
+    const toggle = screen.getByRole('checkbox', { name: toggleName });
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByText(previewText)).toBeTruthy();
+
+    fireEvent.click(toggle);
+    rerender(<MakingOfStage board={board} />);
+    expect(screen.queryByRole('checkbox', { name: toggleName })).toBeNull();
+    rerender(<MakingOfStage board={{ ...board, project: publishedProject }} />);
+    expect(screen.getByRole('checkbox', { name: toggleName }).checked).toBe(false);
+    expect(screen.queryByText(previewText)).toBeNull();
   });
 
   it('starts posted cards collapsed by default, allows manual expand/collapse, and folds a card when marked posted', () => {
