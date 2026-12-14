@@ -170,3 +170,11 @@ export const codeSongsQuerySchema = z.object({
   limit: z.string().optional(),
   offset: z.string().optional(),
 });
+
+export const chimeraSchema = z.object({
+  lyrics: z.string().trim().min(1).max(512),
+  melody: z.string().trim().min(1).max(2048),
+  body: z.enum(['male', 'female', 'child']),
+  bpm: z.number().min(40).max(240),
+  vibrato: z.number().min(0).max(100),
+});

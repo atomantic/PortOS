@@ -3,8 +3,7 @@
  *
  * Lazy-imported when the user picks the language. The engine
  * (`songSynthEngine.js`) runs in an AudioWorklet built from its own source
- * text, so there is no WASM, no sample download and nothing fetched at play
- * time. Saving a take renders the score offline in a worker instead of
+ * text. The stage resolves any local samples or generated vocals first. Saving a take renders the score offline in a worker instead of
  * recording the speakers, so a 60-second take is ready in a few seconds.
  *
  * `createSynthSession()` is the session the score stage drives.

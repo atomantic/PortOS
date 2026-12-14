@@ -23,3 +23,14 @@ it.each([
 ])('refuses invalid studio input %j', (patch) => {
   expect(check(patch).ok).toBe(false);
 });
+
+it('keeps editable vocals portable and rejects unsafe phrase lengths before rendering', () => {
+  const phrase = { lyrics: 'Sea glass', melody: '60@.5 0@1 57', body: 'female', bpm: 100, vibrato: 12 };
+  const load = (fields) => check({ sample: { origin: 'chimera', phrase: { ...phrase, ...fields } } });
+  expect(load({}).score.tracks[0].layers[0].sample).toMatchObject({ origin: 'chimera', root: 60, phrase });
+  for (const melody of ['60@0', '0', '97', '48@Infinity', '48@16 48@16 48@16 48@16 48@16 48@16 48@16', '60@.25 '.repeat(129)]) {
+    expect(load({ melody }).ok).toBe(false);
+  }
+  expect(load({ body: 'unknown' }).ok).toBe(false);
+  expect(load({ lyrics: ' ' }).ok).toBe(false);
+});

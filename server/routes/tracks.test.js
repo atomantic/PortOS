@@ -187,6 +187,14 @@ describe('tracks routes', () => {
     expect(tracks.getTrack).not.toHaveBeenCalled();
   });
 
+  it('rejects malformed voices and unbounded vocal renders before running the optional engine', async () => {
+    const voice = { lyrics: 'Sea glass', melody: '60 57', body: 'male', bpm: 90, vibrato: 5 };
+    for (const bad of [{ body: 'invalid' }, { bpm: 0 }, { melody: '60@16 '.repeat(12) }, { melody: '52@-1' }]) {
+      const res = await request(app).post('/api/tracks/code/chimera').send({ ...voice, ...bad });
+      expect(res.status).toBe(400);
+    }
+  });
+
   it('GET /code-songs lists and searches songs saved as code takes (not read as an id)', async () => {
     const provenance = (language) => ({ language, source: 'code', settings: { tempoBpm: 100 } });
     tracks.listTracks.mockResolvedValueOnce([

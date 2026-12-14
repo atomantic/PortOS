@@ -1,4 +1,6 @@
-/** Original bytes stay in the browser. The score carries only their digest and playback settings. */
+import { renderChimeraVoice } from '../../../services/apiTracks';
+
+// Imported audio stays in the browser. Generated vocals travel as editable phrases.
 function access(id, blob) {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('portos-synth', 1);
@@ -46,15 +48,19 @@ export async function originalSample(id) {
   return blob;
 }
 
+export function sampleAudio(sample) {
+  return sample.origin === 'chimera' ? renderChimeraVoice(sample.phrase, { silent: true }) : originalSample(sample.id);
+}
+
 export async function resolveSamples(score) {
   const samples = new Map();
   let frames = 0;
   for (const track of score.tracks) {
     for (const layer of track.layers) {
       if (!layer.sample) continue;
-      const { id } = layer.sample;
+      const id = layer.sample.origin === 'chimera' ? JSON.stringify(layer.sample.phrase) : layer.sample.id;
       if (!samples.has(id)) {
-        const pcm = await decode(await (await originalSample(id)).arrayBuffer());
+        const pcm = await decode(await (await sampleAudio(layer.sample)).arrayBuffer());
         frames += pcm.length;
         if (frames > MAX_FRAMES * 4) throw new Error('Reduce the total size of loaded samples.');
         samples.set(id, pcm);

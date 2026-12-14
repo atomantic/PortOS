@@ -52,11 +52,13 @@ import {
   waveformRenderSchema,
   codeRenderSchema,
   codeSongsQuerySchema,
+  chimeraSchema,
   superColliderTakeSchema,
 } from '../lib/trackValidation.js';
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { renderChimera } from '../services/tracks/chimera.js';
 import { listCodeSongs } from '../services/tracks/codeSongs.js';
 import { readFile, unlink } from 'fs/promises';
 import { join } from 'path';
@@ -152,6 +154,12 @@ router.get('/library', asyncHandler(async (req, res) => {
   });
   if (!isPaginationRequested(page)) return res.json({ tracks: libraryTracks });
   res.json(paginateArray(libraryTracks, page, { maxLimit: 500 }));
+}));
+
+router.post('/code/chimera', asyncHandler(async (req, res) => {
+  const phrase = validateRequest(chimeraSchema, req.body);
+  const wav = await renderChimera(phrase);
+  res.set('Cache-Control', 'no-store').type('audio/wav').send(wav);
 }));
 
 // Songs saved as code takes, for the code studio's library picker. Rows carry no

@@ -165,3 +165,7 @@ export const listCodeSongs = (query = {}, options = {}) => {
   const suffix = params.toString();
   return request(`/tracks/code-songs${suffix ? `?${suffix}` : ''}`, options);
 };
+
+export const renderChimeraVoice = (phrase, options = {}) => request('/tracks/code/chimera', {
+  method: 'POST', body: JSON.stringify(phrase), responseType: 'blob', ...options,
+});
