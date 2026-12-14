@@ -19,7 +19,7 @@ import {
 } from '../lib/apiAccessPolicy.js';
 import { sendErrorResponse, ServerError } from '../lib/errorHandler.js';
 import { logSecurityEvent } from '../lib/securityAuditLog.js';
-import { hasHostControl, isRemoteRequest, requestHasHostControl } from '../lib/requestOrigin.js';
+import { hasHostControl, hasManagedAppCredential, isRemoteRequest, requestHasHostControl } from '../lib/requestOrigin.js';
 import { isHostControlRoute, isPublicActionRoute } from '../lib/hostControlRoutes.js';
 import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { isPairedPeer } from '../lib/peerPairing.js';
@@ -179,7 +179,7 @@ export const authGate = async (req, res, next) => {
   }
   // Managed app credentials identify the caller as that app. A loopback
   // connection cannot lend a managed app host control on a password-free install.
-  if (/^Bearer (?:mu1_|mv1_)/i.test(req.headers?.authorization ?? '') && isHostControlRoute(req.method, req.path)) {
+  if (hasManagedAppCredential(req) && isHostControlRoute(req.method, req.path)) {
     sendErrorResponse(res, hostControlRefusal(req));
     return;
   }

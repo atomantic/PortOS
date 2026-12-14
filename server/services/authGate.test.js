@@ -1813,7 +1813,7 @@ describe('host-control refuses originless cross-site browser requests (#14268)',
   });
 });
 
-describe('host-control on private-data and host-probing reads (#23134, #23136)', () => {
+describe('host-control on private-data and host-probing reads (#23134, #23135, #23136)', () => {
   const paths = [
     '/api/messages/thread/example-account/example-thread',
     '/api/imessage/conversations/example-chat/events',
@@ -1822,6 +1822,14 @@ describe('host-control on private-data and host-probing reads (#23134, #23136)',
     '/api/contacts/suggest-tribe',
     '/api/tribe/people/example-person/memories',
     '/api/search',
+    '/api/brain/import/chatgpt/archive/example.json',
+    '/api/meatspace/calendar',
+    '/api/meatspace/genome',
+    '/api/health/metrics/heartRate/daily',
+    '/api/digital-twin/autobiography/stories',
+    '/api/digital-twin/documents/example-id',
+    '/api/digital-twin/identity/cross-insights',
+    '/api/insights/genome-health',
     '/api/github/repos',
     '/api/github/secrets',
     '/api/github/status',
