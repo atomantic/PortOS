@@ -51,6 +51,18 @@ A source checksum mismatch stops the build.
    policy and render settings as provenance. Compare deterministic
    renders only on the same tested runtime and platform.
 
+## Listen to separate parts
+
+In **Music → Code**, open the saved take and choose **Open part mixer**.
+SuperCollider renders the top-level `Ppar` as synchronized stereo pairs. Each
+part has a waveform, a level fader, mute and solo. A source comment like
+`// PortOS parts: Pad, Bass, Drums` names the parts in order; otherwise
+they are numbered. This supports 2–12 independent parts routed by the host;
+scores with custom output buses or no top-level `Ppar` can still play as
+ordinary stereo. Shorten the preview if the combined part audio exceeds the
+preview size budget. Changing mixer levels does not change the code or the
+saved take. **Render preview** and **Save as take** still save the stereo mix.
+
 For API clients, the [HTTP inventory](API.md) describes
 `/api/music/supercollider` status, setup, render, SSE, cancel and audio routes.
 The take endpoint, `POST /api/tracks/:id/supercollider/take`, accepts the

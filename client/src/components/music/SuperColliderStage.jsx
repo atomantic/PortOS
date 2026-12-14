@@ -24,6 +24,7 @@ import useMounted from '../../hooks/useMounted';
 import { isTerminalSseFrame, useSseProgress } from '../../hooks/useSseProgress';
 import { GHOST_BTN, PRIMARY_BTN } from './designerStyles';
 import AudioDeck from './studio/AudioDeck';
+import SuperColliderPartDeck from './studio/SuperColliderPartDeck';
 import {
   cancelSuperColliderRender,
   getSuperColliderStatus,
@@ -36,7 +37,7 @@ import { saveSuperColliderTake } from '../../services/apiTracks.js';
 const LOG_TAIL = 6;
 
 export default function SuperColliderStage({
-  code, durationSec, trackId, description = '', title = '', disabled = false, onRendered, resolveTrackId = null,
+  code, durationSec, seed, allowParts = false, trackId, description = '', title = '', disabled = false, onRendered, resolveTrackId = null,
 }) {
   const mountedRef = useMounted();
   const [status, setStatus] = useState(null); // null = checking
@@ -97,12 +98,12 @@ export default function SuperColliderStage({
     refreshStatus();
   };
 
-  const render = async () => {
+  const render = async (mixParts = false) => {
     setRenderError('');
     setPreview(null);
     setProgress({ message: '', progress: null });
     handledRef.current = null;
-    const queued = await renderSuperCollider({ code, durationSec }, { silent: true })
+    const queued = await renderSuperCollider({ code, durationSec, ...(Number.isInteger(seed) ? { seed } : {}), ...(mixParts ? { mixParts } : {}) }, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Could not start the render'); if (err?.code === 'SUPERCOLLIDER_UNAVAILABLE') refreshStatus(); return null; });
     if (!mountedRef.current || !queued) return;
     setQueuePosition(queued.position ?? null);
@@ -116,7 +117,7 @@ export default function SuperColliderStage({
   };
 
   const save = async () => {
-    if (!preview) return;
+    if (!preview || preview.partCount) return;
     setSaving(true);
     const id = trackId || await resolveTrackId?.();
     if (!mountedRef.current) return;
@@ -179,17 +180,22 @@ export default function SuperColliderStage({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={render} disabled={disabled || rendering || saving || !hasCode} className={PRIMARY_BTN}>
+        <button type="button" onClick={() => render()} disabled={disabled || rendering || saving || !hasCode} className={PRIMARY_BTN}>
           {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
           <span>{rendering ? 'Rendering…' : 'Render preview'}</span>
         </button>
+        {allowParts && (
+          <button type="button" onClick={() => render(true)} disabled={disabled || rendering || saving || !hasCode} className={GHOST_BTN}>
+            <span>Open part mixer</span>
+          </button>
+        )}
         {rendering && (
           <button type="button" onClick={cancel} className={GHOST_BTN}>
             <Square className="h-4 w-4" />
             <span>Cancel</span>
           </button>
         )}
-        {preview && (
+        {preview && !preview.partCount && (
           <button type="button" onClick={save} disabled={disabled || saving || !(trackId || resolveTrackId) || stale} className={PRIMARY_BTN}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             <span>{saving ? 'Saving…' : 'Save as take'}</span>
@@ -208,7 +214,13 @@ export default function SuperColliderStage({
         </p>
       )}
       {stale && <p className="text-xs text-port-warning">The code changed after this preview. Render again to save it.</p>}
-      {preview && (
+      {preview?.partCount && (
+        <div className="space-y-1">
+          <SuperColliderPartDeck key={preview.jobId} url={preview.audioUrl} partCount={preview.partCount} source={job.code} />
+          <p className="text-xs text-gray-500">Listening mix only. Render a stereo preview to save a take.</p>
+        </div>
+      )}
+      {preview && !preview.partCount && (
         <div className="space-y-1">
           <AudioDeck url={preview.audioUrl} label="SuperCollider preview" engineInfo="SuperCollider · rendered offline" />
           <p className="text-xs text-gray-500">

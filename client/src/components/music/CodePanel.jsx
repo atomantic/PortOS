@@ -637,6 +637,11 @@ export default function CodePanel({
     };
     // The studio host keeps the selected take and language in one URL update.
     loadDemoSong(target, undefined, { title: song.title, song: song.code, toast }, (previousLanguage) => remember(earlier, previousLanguage), notify && !onSongLoaded);
+    if (target === 'supercollider') {
+      loaded.code = song.code;
+      loaded.seed = song.seed;
+      if (Number.isFinite(song.durationSec)) setLengthInput(String(song.durationSec));
+    }
     remember(loaded, target);
     return target;
   };
@@ -889,6 +894,8 @@ export default function CodePanel({
         <SuperColliderStage
           code={code}
           durationSec={takeLength}
+          seed={loadedSongRef.current?.code === code ? loadedSongRef.current.seed : undefined}
+          allowParts={studio}
           trackId={trackId}
           resolveTrackId={resolveTrackId ? ensureTrackId : null}
           description={description}

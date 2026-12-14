@@ -304,6 +304,8 @@ export const SUPERCOLLIDER_RENDER = Object.freeze({
   wrapper: 'render.scd',
   source: 'source.scd',
   output: 'render.wav',
+  maxMixParts: 12,
+  maxPartPreviewBytes: 112 * 1024 * 1024,
 });
 
 /**
@@ -327,6 +329,8 @@ var duration = argv[2].asFloat;
 var sampleRate = argv[3].asInteger;
 var seed = argv[4].asInteger;
 var stretch = argv[5].asFloat;
+var mixParts = argv[6] == "parts";
+var channelCount = 2;
 var fail = { |kind, code, message|
 	("PORTOS_RENDER_ERROR " ++ kind ++ ": " ++ message).postln;
 	code.exit;
@@ -349,6 +353,28 @@ if(compiled.isNil) {
 			fail.("pattern", 66, "the source must end with a pattern expression (Pbind, Ppar, Pseq, ...); its last value was a " ++ pattern.class.name);
 		} {
 			{
+				if(mixParts) {
+					var parts;
+					if(pattern.class != Ppar) {
+						fail.("pattern", 66, "the part mixer needs a top-level Ppar with one pattern per part");
+					};
+					parts = pattern.list;
+					channelCount = parts.size * 2;
+					if(parts.size < 2 or: { parts.size > ${SUPERCOLLIDER_RENDER.maxMixParts} }) {
+						fail.("pattern", 66, "the part mixer needs 2–${SUPERCOLLIDER_RENDER.maxMixParts} parallel parts");
+					};
+					if((duration * sampleRate * channelCount * 4) > (${SUPERCOLLIDER_RENDER.maxPartPreviewBytes} - 65536)) {
+						fail.("pattern", 66, "this part preview is too large; try a shorter render length");
+					};
+					pattern = Ppar(parts.collect { |part, index|
+						Pcollect({ |event|
+							if(event[\\out].notNil and: { event[\\out] != 0 }) {
+								fail.("pattern", 66, "the part mixer cannot remap a pattern with custom output buses");
+							};
+							event.copy.put(\\out, index * 2)
+						}, part)
+					}, pattern.repeats);
+				};
 				"PORTOS_PHASE scoring".postln;
 				defs = List.new;
 				SynthDescLib.global.synthDescs.do { |desc|
@@ -358,7 +384,7 @@ if(compiled.isNil) {
 				proto[\\stretch] = stretch;
 				score = pattern.asScore(duration, 0, proto);
 				score = Score(defs.asArray ++ score.score);
-				options = ServerOptions.new.numOutputBusChannels_(2).numInputBusChannels_(0).sampleRate_(sampleRate);
+				options = ServerOptions.new.numOutputBusChannels_(channelCount).numInputBusChannels_(0).sampleRate_(sampleRate);
 				"PORTOS_PHASE rendering".postln;
 				score.recordNRT(nil, outPath, nil, sampleRate, "WAV", "float", options, "", duration, { |exitCode|
 					if(exitCode == 0) { 0.exit } { fail.("synthesis", 70, "scsynth exited with code " ++ exitCode) };

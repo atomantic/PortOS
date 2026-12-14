@@ -30,6 +30,10 @@ vi.mock('./studio/AudioDeck', () => ({
   default: ({ url, label }) => <div role="group" aria-label={label} data-url={url} />,
 }));
 
+vi.mock('./studio/SuperColliderPartDeck', () => ({
+  default: ({ partCount }) => <div role="group" aria-label="SuperCollider part mixer">{partCount} parts</div>,
+}));
+
 const CODE = 'Pbind(\\degree, Pseq([0, 2, 4], inf))';
 const READY = { state: 'ready', ready: true, message: 'ready', action: '' };
 const PREVIEW = {
@@ -78,6 +82,20 @@ describe('<SuperColliderStage>', () => {
     fireEvent.click(screen.getByText('Save as take'));
     await waitFor(() => expect(saveSuperColliderTake).toHaveBeenCalledWith('track-1', { jobId: 'job-12345678', prompt: 'a drone', title: 'Drone' }, { silent: true }));
     await waitFor(() => expect(onRendered).toHaveBeenCalledWith({ id: 'track-1' }));
+  });
+
+  it('opens an explicit part preview at the saved seed and never offers to save it as stereo', async () => {
+    const ui = () => <SuperColliderStage code={CODE} durationSec={8} trackId="track-1" seed={7} allowParts />;
+    const { rerender } = render(ui());
+    fireEvent.click(await screen.findByRole('button', { name: 'Open part mixer' }));
+    await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledWith(
+      { code: CODE, durationSec: 8, seed: 7, mixParts: true }, { silent: true },
+    ));
+    useSseProgress.mockReturnValue({ latest: { type: 'complete', result: { ...PREVIEW, partCount: 2 } } });
+    rerender(ui());
+    expect(await screen.findByLabelText('SuperCollider part mixer')).toHaveTextContent('2 parts');
+    expect(screen.queryByRole('button', { name: 'Save as take' })).toBeNull();
+    expect(saveSuperColliderTake).not.toHaveBeenCalled();
   });
 
   it('blocks saving a preview once the code has changed', async () => {
