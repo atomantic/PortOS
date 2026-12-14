@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
+import toast from '../ui/Toast';
 
 const getVideoErasePlan = vi.fn();
 const eraseVideo = vi.fn();
@@ -8,6 +10,8 @@ vi.mock('../../services/apiImageVideo', () => ({
   getVideoErasePlan,
   eraseVideo,
 }));
+
+vi.mock('../ui/Toast');
 
 const { default: VideoEraseDrawer } = await import('./VideoEraseDrawer.jsx');
 
@@ -128,7 +132,7 @@ describe('VideoEraseDrawer', () => {
         },
       },
     });
-    render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={vi.fn()} />);
+    render(<MemoryRouter><VideoEraseDrawer item={SAMPLE_ITEM} onClose={vi.fn()} /></MemoryRouter>);
     expect(await screen.findByText(/Configure FAL_KEY/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Open Settings → Credentials/i })).toHaveAttribute('href', '/settings/credentials');
     expect(screen.getByRole('button', { name: 'Start VOID erase' })).toBeDisabled();
@@ -147,5 +151,43 @@ describe('VideoEraseDrawer', () => {
     fireEvent.click(screen.getByLabelText(/Bria Video Eraser/i));
     expect(await screen.findByRole('button', { name: '+ Erase point' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start Bria erase' })).toBeInTheDocument();
+  });
+
+  describe('loading toast lifecycle', () => {
+    const submitVoidErase = async () => {
+      vi.mocked(toast.loading).mockReturnValue('loading-toast');
+      render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={vi.fn()} />);
+      const submit = await screen.findByRole('button', { name: 'Start VOID erase' });
+      await waitFor(() => expect(getVideoErasePlan).toHaveBeenCalled());
+      fireEvent.change(screen.getByLabelText(/Object to erase \(SAM-3 auto-mask/i), {
+        target: { value: 'boom mic entering top edge' },
+      });
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+      await waitFor(() => expect(eraseVideo).toHaveBeenCalled());
+    };
+
+    it('replaces the loading toast with the queued confirmation', async () => {
+      eraseVideo.mockResolvedValue({ ok: true, job: { id: 'job-erase-1', status: 'queued' } });
+      await submitVoidErase();
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Erase job queued — watch progress in the queue', { id: 'loading-toast' }));
+      expect(toast.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('replaces the loading toast with the failure message', async () => {
+      eraseVideo.mockRejectedValue(new Error('fal rejected the clip'));
+      await submitVoidErase();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fal rejected the clip', { id: 'loading-toast' }));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('dismisses the loading toast when the server answers without a job', async () => {
+      eraseVideo.mockResolvedValue({ ok: true });
+      await submitVoidErase();
+      await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith('loading-toast'));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
   });
 });
