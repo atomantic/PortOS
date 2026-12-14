@@ -375,9 +375,10 @@ export const socketAuthGate = async (socket, next) => {
   if (!socket.data) socket.data = {};
   // `socket.request` is the engine.io handshake request; the Tailcat ingress
   // marks it remote even though the handshake address is loopback.
-  socket.data.portosLocalConnection = !isRemoteRequest(socket.request)
-    && isLocalConnection(socket.handshake?.address, socket.handshake?.headers);
   const fakeReq = { headers: socket.handshake?.headers || {} };
+  socket.data.portosLocalConnection = !isRemoteRequest(socket.request)
+    && !hasManagedAppCredential(fakeReq)
+    && isLocalConnection(socket.handshake?.address, fakeReq.headers);
   // Before the auth-off bypass: a foreign page must not drive shell:start /
   // iterm:input on a password-free install. server/index.js also refuses the
   // engine.io handshake itself with the same predicate.
@@ -388,7 +389,11 @@ export const socketAuthGate = async (socket, next) => {
     return next(err);
   }
   const enabled = await isAuthEnabled();
-  if (!enabled) return next();
+  if (!enabled) {
+    const peer = await verifyPeerToken(fakeReq.headers);
+    if (peer) markAuthMethod(socket, 'peer', peer);
+    return next();
+  }
   const session = await verifyRequestSessionIdentity(fakeReq);
   if (session) {
     markAuthMethod(socket, 'session');

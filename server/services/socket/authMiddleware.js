@@ -15,8 +15,8 @@ import {
 } from '../authGate.js';
 import { closeGeneratedPreviewsForSocket } from '../generatedPreview/sessions.js';
 
-// Peer-authenticated handshake, or (auth off, so no credential was checked) a
-// socket that names a peer instance. Either way it is never an operator.
+// A verified peer or a socket that identifies itself as a relay belongs to
+// the peer namespace. A relay identity alone carries no CoS subscription grant.
 export const isPeerSocket = (socket) => {
   const method = socket.data?.portosAuthMethod;
   if (method === 'peer' || method === 'basic') return true;
@@ -59,13 +59,19 @@ export function registerAuthHandlers(socket, _io) {
     socket.use(async (packet, next) => {
       const [event, payload] = packet;
       try {
-        if (isPeerSocket(socket) && !PEER_RELAY_ALLOWED_EVENTS.has(event)) {
+        const isPeer = isPeerSocket(socket);
+        if (isPeer && !PEER_RELAY_ALLOWED_EVENTS.has(event)) {
           socket.disconnect(true);
           return;
         }
+        const peerAuthMethod = socket.data?.portosAuthMethod;
         if (!(await isAuthEnabled())) {
-          if (!isHostControlSocketEvent(event) || socketHasHostControl(socket)) return next();
-          console.log(`🚫 Refused host-control socket event ${event} from a non-local connection`);
+          if (!isHostControlSocketEvent(event)) return next();
+          // A scoped relay needs a live pair credential even on a password-free install.
+          if (isPeer ? peerAuthMethod === 'peer' && await verifyPeerToken(socket.handshake?.headers) : socketHasHostControl(socket)) {
+            return next();
+          }
+          console.log(`🚫 Refused host-control socket event ${event} without operator or relay authority`);
           const [channel, refusal] = hostControlRefusal(event, payload);
           if (event === 'app:deploy:cancel') {
             const acknowledge = packet.at(-1);
@@ -78,7 +84,6 @@ export function registerAuthHandlers(socket, _io) {
           return;
         }
         if (await verifyRequestSession({ headers: socket.handshake?.headers || {} })) return next();
-        const peerAuthMethod = socket.data?.portosAuthMethod;
         if (PEER_RELAY_ALLOWED_EVENTS.has(event)) {
           if (peerAuthMethod === 'basic') return next();
           // A peer socket is only as good as its token now: a disabled,
