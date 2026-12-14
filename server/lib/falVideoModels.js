@@ -400,6 +400,13 @@ function falVideoMinBilledSec(model) {
   return rule.kind === 'enum' ? rule.values[0] : rule.min;
 }
 
+function videoAspectFactor(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!(w > 0 && h > 0)) return 1;
+  return Math.max(1, (Math.max(w, h) / Math.min(w, h)) / (16 / 9));
+}
+
 /**
  * What one fal render costs and why, or null when the model is not curated or
  * the inputs cannot be priced: `{ modelId, label, requestedSec, billedSec,
@@ -427,9 +434,7 @@ export function falVideoClipQuote({ modelId, seconds, resolution, width, height,
   let perSec;
   if (model.pricing.videoTokensPerSec16x9) {
     perSec = model.pricing.videoTokensPerSec16x9[res] ?? null;
-    const w = Number(width);
-    const h = Number(height);
-    if (perSec != null && w > 0 && h > 0) perSec *= Math.max(1, (Math.max(w, h) / Math.min(w, h)) / (16 / 9));
+    if (perSec != null) perSec *= videoAspectFactor(width, height);
   } else {
     perSec = perSecondRate(model, res, generateAudio === true && !!model.audio);
   }
@@ -502,6 +507,13 @@ export const falPromptExpansionAddition = (mode) => (mode ? {
   text: `Prompt expansion: ${mode}${mode === 'disabled' ? ' (the provider sends the prompt unchanged)' : ''}`,
 } : null);
 
+/** The prompt fal receives: a fold-model's negative prompt rides along as an "Avoid:" clause. Both inputs are already trimmed. */
+export function falFoldedPrompt(model, text, avoid) {
+  return model?.negativePrompt === 'fold' && avoid ? `${text}\nAvoid: ${avoid}` : text;
+}
+
+const refuse = (message) => Object.assign(new Error(message), { code: 'FAL_MODEL_INPUT' });
+
 /**
  * Build the fal queue request body for a curated model, or return null for an
  * uncurated id (the caller keeps its legacy body). Returns `{ body, model,
@@ -517,80 +529,78 @@ export const falPromptExpansionAddition = (mode) => (mode ? {
  * master soundtrack (Music Video) or silent-by-default clips; a caller asks for
  * provider audio explicitly.
  */
-/** The prompt fal receives: a fold-model's negative prompt rides along as an "Avoid:" clause. Both inputs are already trimmed. */
-export function falFoldedPrompt(model, text, avoid) {
-  return model?.negativePrompt === 'fold' && avoid ? `${text}\nAvoid: ${avoid}` : text;
+export function buildFalVideoRequest(options = {}) {
+  const model = getFalVideoModel(options.modelId);
+  if (options.extensionDirection != null) return buildExtensionRequest(model, options);
+  if (options.editing) return buildClipRefinementRequest(model, options);
+  return model ? buildCatalogVideoRequest(model, options) : null;
 }
 
-export function buildFalVideoRequest({
-  modelId, prompt = '', negativePrompt = '', seconds, audioSec, aspectRatio, width, height, resolution,
-  imageUrl = null, videoUrl = null, endImageUrl = null, referenceImageUrls = [], audioUrl = null, referenceAudioUrls = [],
-  generateAudio = false, enableTranscription = false, seed, promptExpansion, editing = false, extensionDirection, sourceSec,
-} = {}) {
-  const model = getFalVideoModel(modelId);
-  const refuse = (message) => Object.assign(new Error(message), { code: 'FAL_MODEL_INPUT' });
-  if (extensionDirection != null) {
-    if (!model?.bidirectionalExtension || !['before', 'after'].includes(extensionDirection)) throw refuse('Unsupported extension direction for this model');
-    if (!videoUrl || !(sourceSec > 0)) throw refuse('Seedance extension needs a measured source clip');
-    if (typeof prompt !== 'string' || !prompt.trim()) throw refuse('Describe what happens in the extension');
-    const text = extensionDirection === 'before'
-      ? 'Extend @Video1 backward. End the new footage where the source clip begins.'
-      : 'Extend @Video1 forward. Begin the new footage where the source clip ends.';
-    const sentPrompt = `${text}\n${prompt}`;
-    if (sentPrompt.length > 20000) throw refuse('The full extension prompt exceeds 20,000 characters');
-    const res = resolveFalVideoResolution(model, resolution);
-    const length = coerceFalVideoSeconds(model, seconds);
-    // fal bills both source and generated seconds at its video-reference rate.
-    const perSecond = { '480p': 0.1323, '720p': 0.2838, '1080p': 0.6964 }[res];
-    const aspectFactor = Math.max(1, (Math.max(width, height) / Math.min(width, height)) / (16 / 9));
-    return {
-      body: { task: 'extension', prompt: sentPrompt, video_urls: [videoUrl], aspect_ratio: 'auto', duration: String(length), resolution: res, generate_audio: false },
-      model, seconds: length, resolution: res, generateAudio: false,
-      estimatedCostUsd: round4((sourceSec + length) * perSecond * aspectFactor),
-      directionAddition: { id: 'extension-direction', label: 'Extension direction', text },
-    };
+function buildExtensionRequest(model, { extensionDirection, videoUrl, sourceSec, prompt, resolution, seconds, width, height }) {
+  if (!model?.bidirectionalExtension || !['before', 'after'].includes(extensionDirection)) throw refuse('Unsupported extension direction for this model');
+  if (!videoUrl || !(sourceSec > 0)) throw refuse('Seedance extension needs a measured source clip');
+  if (typeof prompt !== 'string' || !prompt.trim()) throw refuse('Describe what happens in the extension');
+  const text = extensionDirection === 'before'
+    ? 'Extend @Video1 backward. End the new footage where the source clip begins.'
+    : 'Extend @Video1 forward. Begin the new footage where the source clip ends.';
+  const sentPrompt = `${text}\n${prompt}`;
+  if (sentPrompt.length > 20000) throw refuse('The full extension prompt exceeds 20,000 characters');
+  const res = resolveFalVideoResolution(model, resolution);
+  const length = coerceFalVideoSeconds(model, seconds);
+  // fal bills both source and generated seconds at its video-reference rate.
+  const perSecond = { '480p': 0.1323, '720p': 0.2838, '1080p': 0.6964 }[res];
+  const aspectFactor = videoAspectFactor(width, height);
+  return {
+    body: { task: 'extension', prompt: sentPrompt, video_urls: [videoUrl], aspect_ratio: 'auto', duration: String(length), resolution: res, generate_audio: false },
+    model, seconds: length, resolution: res, generateAudio: false,
+    estimatedCostUsd: round4((sourceSec + length) * perSecond * aspectFactor),
+    directionAddition: { id: 'extension-direction', label: 'Extension direction', text },
+  };
+}
+
+function buildClipRefinementRequest(model, {
+  videoUrl, prompt, imageUrl, endImageUrl, audioUrl, referenceAudioUrls = [], negativePrompt,
+  referenceImageUrls = [], generateAudio, resolution,
+}) {
+  if (!model?.clipRefinement) throw refuse('Choose a fal.ai model that supports clip refinement');
+  if (!videoUrl) throw refuse(`${model.label} needs the source clip to edit`);
+  if (typeof prompt !== 'string' || !prompt.trim()) throw refuse(`${model.label} needs an edit prompt`);
+  if (imageUrl || endImageUrl || audioUrl || referenceAudioUrls.length || negativePrompt?.trim()) {
+    throw refuse('Clip refinement accepts the source clip, an edit prompt and optional reference images');
   }
-  if (editing) {
-    if (!model?.clipRefinement) throw refuse('Choose a fal.ai model that supports clip refinement');
-    if (!videoUrl) throw refuse(`${model.label} needs the source clip to edit`);
-    if (typeof prompt !== 'string' || !prompt.trim()) throw refuse(`${model.label} needs an edit prompt`);
-    if (imageUrl || endImageUrl || audioUrl || referenceAudioUrls.length || negativePrompt?.trim()) {
-      throw refuse('Clip refinement accepts the source clip, an edit prompt and optional reference images');
-    }
-    if (model.promptMaxChars && prompt.length > model.promptMaxChars) {
-      throw refuse(`The prompt is ${prompt.length.toLocaleString('en-US')} characters; ${model.label} takes ${model.promptMaxChars.toLocaleString('en-US')}. Shorten it to render.`);
-    }
-    if (referenceImageUrls.length > model.referenceImages.max) {
-      throw refuse(`${model.label} takes at most ${model.referenceImages.max} reference images`);
-    }
-    if (model.clipRefinement.mode === 'kling-edit') {
-      return {
-        body: {
-          prompt,
-          video_url: videoUrl,
-          ...(referenceImageUrls.length ? { image_urls: referenceImageUrls } : {}),
-          keep_audio: generateAudio === true,
-        },
-        model, seconds: null, resolution: null, generateAudio: generateAudio === true,
-        // Output duration matches the input clip; do not guess from i2v defaults.
-        estimatedCostUsd: null,
-      };
-    }
-    const res = resolveFalVideoResolution(model, resolution);
+  if (model.promptMaxChars && prompt.length > model.promptMaxChars) {
+    throw refuse(`The prompt is ${prompt.length.toLocaleString('en-US')} characters; ${model.label} takes ${model.promptMaxChars.toLocaleString('en-US')}. Shorten it to render.`);
+  }
+  if (referenceImageUrls.length > model.referenceImages.max) {
+    throw refuse(`${model.label} takes at most ${model.referenceImages.max} reference images`);
+  }
+  if (model.clipRefinement.mode === 'kling-edit') {
     return {
       body: {
-        task: 'editing', prompt, video_urls: [videoUrl],
+        prompt,
+        video_url: videoUrl,
         ...(referenceImageUrls.length ? { image_urls: referenceImageUrls } : {}),
-        resolution: res, generate_audio: generateAudio === true,
+        keep_audio: generateAudio === true,
       },
-      model, seconds: null, resolution: res, generateAudio: generateAudio === true,
-      // The provider chooses duration/aspect and can bill input-video tokens. Do not estimate from i2v output defaults.
+      model, seconds: null, resolution: null, generateAudio: generateAudio === true,
+      // Output duration matches the input clip; do not guess from i2v defaults.
       estimatedCostUsd: null,
     };
   }
-  if (!model) return null;
-  if (model.kind === 'v2v') throw refuse(`${model.label} edits a source clip — use Refine clip`);
-  const body = {};
+  const res = resolveFalVideoResolution(model, resolution);
+  return {
+    body: {
+      task: 'editing', prompt, video_urls: [videoUrl],
+      ...(referenceImageUrls.length ? { image_urls: referenceImageUrls } : {}),
+      resolution: res, generate_audio: generateAudio === true,
+    },
+    model, seconds: null, resolution: res, generateAudio: generateAudio === true,
+    // The provider chooses duration/aspect and can bill input-video tokens. Do not estimate from i2v output defaults.
+    estimatedCostUsd: null,
+  };
+}
+
+function applyCatalogPrompt(body, model, { prompt, negativePrompt }) {
   const text = typeof prompt === 'string' ? prompt.trim() : '';
   const avoid = typeof negativePrompt === 'string' ? negativePrompt.trim() : '';
 
@@ -607,7 +617,9 @@ export function buildFalVideoRequest({
     if (folded) body.prompt = folded;
     if (model.negativePrompt === 'native' && avoid) body.negative_prompt = avoid;
   }
+}
 
+function applyCatalogVisuals(body, model, { imageUrl, videoUrl, referenceImageUrls, endImageUrl }) {
   if (model.image) {
     if (imageUrl) body[model.image.param] = imageUrl;
     else if (model.image.required) throw refuse(`${model.label} renders from a start frame — supply a source image`);
@@ -632,6 +644,9 @@ export function buildFalVideoRequest({
     if (!model.endImage) throw refuse(`${model.label} takes no end frame`);
     body[model.endImage.param] = endImageUrl;
   }
+}
+
+function applyCatalogAudio(body, model, { referenceAudioUrls, audioUrl, enableTranscription }) {
   const audioRefs = (Array.isArray(referenceAudioUrls) ? referenceAudioUrls : []).filter(Boolean);
   if (audioRefs.length) {
     if (!model.referenceAudio) throw refuse(`${model.label} takes no reference audio`);
@@ -645,7 +660,16 @@ export function buildFalVideoRequest({
   } else if (audioUrl) {
     throw refuse(`${model.label} does not synchronize to source audio`);
   }
+}
 
+function buildCatalogVideoRequest(model, options) {
+  if (model.kind === 'v2v') throw refuse(`${model.label} edits a source clip — use Refine clip`);
+  const body = {};
+  applyCatalogPrompt(body, model, options);
+  applyCatalogVisuals(body, model, options);
+  applyCatalogAudio(body, model, options);
+
+  const { seconds, audioSec, resolution, aspectRatio, width, height, generateAudio, seed, promptExpansion } = options;
   const coercedSec = coerceFalVideoSeconds(model, seconds);
   if (coercedSec != null) body.duration = wireDuration(model.duration, coercedSec);
   const res = resolveFalVideoResolution(model, resolution);

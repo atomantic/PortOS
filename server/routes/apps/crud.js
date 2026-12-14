@@ -23,6 +23,7 @@ import { readJSONFile } from '../../lib/fileUtils.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
 import { validateRequest } from '../../lib/validateRequest.js';
+import { requestHasHostControl } from '../../lib/requestOrigin.js';
 import { refreshQuerySchema } from '../../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { readAppLifecycleStatus } from '../../services/appRuntime/lifecycleCommands.js';
@@ -85,9 +86,8 @@ router.get('/quality/summaries', asyncHandler(async (_req, res) => {
   })));
 }));
 
-// GET /api/apps - List all apps. The bare response is the frozen PM2-enriched
-// peer-probe contract. `view=nav` is the cheap sidebar projection; `view=probe`
-// keeps PM2 enrichment but returns only the fields the peer UI consumes.
+// GET /api/apps - List all apps with PM2 status. `view=nav` is the cheap
+// sidebar projection; `view=probe` returns only the fields the peer UI consumes.
 router.get('/', asyncHandler(async (req, res) => {
   const { includeQuality, view } = validateRequest(appListQuerySchema, req.query);
   const rawApps = await appsService.getAllApps();
@@ -107,11 +107,16 @@ router.get('/', asyncHandler(async (req, res) => {
     return;
   }
 
-  const peer = ['peer', 'basic'].includes(req.portosAuthContext?.method);
-  const visible = peer ? pm2Apps.map(({ lifecycle: _hostOnly, ...app }) => app) : pm2Apps;
-  const apps = await Promise.all(visible.map(withGitRepoFlag));
-  // The bare list is the frozen peer-probe contract. Local UI opts into
-  // assessment prose explicitly so it never rides automatic federation probes.
+  if (!requestHasHostControl(req)) {
+    res.json(pm2Apps.map(({
+      repoPath, companionRepoPaths, pm2Home, appIconPath, envFile, referenceRepos,
+      lifecycle, nativeLaunch, buildCommand, updateCommand, startCommands, editorCommand,
+      ...app
+    }) => app));
+    return;
+  }
+
+  const apps = await Promise.all(pm2Apps.map(withGitRepoFlag));
   res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
 }));
 

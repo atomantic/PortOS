@@ -118,7 +118,9 @@ describe('AgentSkillsEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Roll back' }));
     fireEvent.click(within(screen.getByLabelText('Confirm rolling back patch of local:deploy')).getByRole('button', { name: 'Roll back' }));
-    const box = await screen.findByDisplayValue('# restored body');
+    await screen.findByDisplayValue('# restored body');
+    fireEvent.click(screen.getByRole('button', { name: 'Close skill change history' }));
+    const box = screen.getByDisplayValue('# restored body');
 
     // The next save patches from the restored text, not the stale one.
     fireEvent.change(box, { target: { value: '# restored body!' } });

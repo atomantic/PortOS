@@ -6,7 +6,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import systemHealthRoutes from './systemHealth.js';
 import { listProcessesStrict } from '../services/pm2.js';
-import { getStatus } from '../services/cos/cos.js';
+import { getStatus } from '../services/cos/cosStatusRead.js';
 import { getPendingTaskIds } from '../services/cos/cosTaskStore.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getSelf } from '../services/instanceIdentity.js';
@@ -17,6 +17,10 @@ import { opendir, stat, statfs } from 'fs/promises';
 import { PATHS } from '../lib/paths.js';
 import { getVaults } from '../services/obsidian.js';
 import { getAppStatusSummary } from '../services/appProcessStatus.js';
+
+vi.mock('../services/activeProcessing.js', () => ({
+  getActiveProcessing: async () => ({ agents: { active: 2, queued: 1 }, activity: { idle: false } })
+}));
 
 vi.mock('../services/pm2.js', () => ({
   listProcesses: vi.fn().mockResolvedValue([]),
@@ -70,7 +74,7 @@ vi.mock('../services/appProcessStatus.js', () => ({
   )
 }));
 
-vi.mock('../services/cos/cos.js', () => ({
+vi.mock('../services/cos/cosStatusRead.js', () => ({
   getStatus: vi.fn().mockResolvedValue(null)
 }));
 vi.mock('../services/cos/cosTaskStore.js', () => ({
@@ -131,6 +135,12 @@ describe('System Health Routes', () => {
   const app = express();
   app.use(express.json());
   app.use('/api/system', systemHealthRoutes);
+
+  it('returns the processing snapshot directly from the on-demand reader', async () => {
+    const response = await request(app).get('/api/system/processing');
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ agents: { active: 2, queued: 1 }, activity: { idle: false } });
+  });
 
   describe('configured folder access', () => {
     const details = '/api/system/health/details';

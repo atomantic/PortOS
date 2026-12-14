@@ -273,7 +273,9 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
         <div className="flex items-center gap-2 shrink-0">
           {primaryInsight.action && (
             <button
+              type="button"
               onClick={() => handleAction(primaryInsight)}
+              aria-expanded={expandsInPlace ? Boolean(isExpanded) : undefined}
               disabled={primaryButton.disabled}
               className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-white/10 hover:bg-white/20 text-white rounded transition-colors min-h-[32px] pointer-coarse:min-h-11 pointer-coarse:px-3 disabled:opacity-50"
             >

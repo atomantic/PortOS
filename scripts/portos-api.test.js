@@ -6,6 +6,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, request as httpRequest } from 'node:http';
 import { EventEmitter } from 'node:events';
+import { Readable } from 'node:stream';
 
 vi.mock('node:http', async (importOriginal) => {
   const original = await importOriginal();
@@ -14,10 +15,62 @@ vi.mock('node:http', async (importOriginal) => {
 import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer as createTlsServer } from 'node:https';
+import { createServer as createTlsServer, request as httpsRequest } from 'node:https';
 import { PORTS } from '../server/lib/ports.js';
 import { DISPOSABLE_ROOT_MARKER } from '../server/lib/dataRoot.js';
 import { main, parseArgs, resolveCredentials } from './portos-api.js';
+import { createPortosClient } from './portos-acp.js';
+
+vi.mock('node:https', async (importOriginal) => {
+  const original = await importOriginal();
+  return { ...original, request: vi.fn(original.request) };
+});
+
+describe.each([
+  ['portos-api', (url, token) => main(['get', '/api/example'], {
+    PORTOS_URL: url,
+    PORTOS_API_TOKEN: token,
+    PORTOS_AGENT_KEY_FILE: join(tmpdir(), 'portos-missing-key.json'),
+  })],
+  ['portos-acp', (url, token) => createPortosClient({ url, token }).json('GET', '/api/example')],
+])('%s credential transport', (_name, send) => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['http://127.0.0.1:5553', httpRequest],
+    ['http://localhost:5553', httpRequest],
+    ['http://[::1]:5553', httpRequest],
+    ['https://peer.example.test:5555', httpsRequest],
+  ])('sends credentials to %s', async (url, transport) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.mocked(transport).mockImplementationOnce((_target, _options, onResponse) => {
+      const request = new EventEmitter();
+      request.end = () => {
+        const response = Readable.from([Buffer.from('{}')]);
+        response.statusCode = 200;
+        onResponse(response);
+      };
+      return request;
+    });
+
+    await send(url, 'synthetic-token');
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      new URL('/api/example', url),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer synthetic-token' }) }),
+      expect.any(Function),
+    );
+  });
+
+  it('refuses remote HTTP before opening a connection', async () => {
+    await expect(send('http://peer.example.test:5555', 'synthetic-token')).rejects.toThrow(/Use https:\/\/ in PORTOS_URL/);
+    expect(httpRequest).not.toHaveBeenCalled();
+    expect(httpsRequest).not.toHaveBeenCalled();
+  });
+});
+
 
 
 // Synthetic TLS material; used only by isolated loopback fixtures.
@@ -285,7 +338,7 @@ describe('local install URL selection', () => {
     vi.mocked(httpRequest).mockImplementationOnce(resetRequest);
     await expect(main(['whoami'], config)).rejects.toThrow(`PORTOS_URL=http://127.0.0.1:${mirrorPort}`);
     vi.mocked(httpRequest).mockImplementationOnce(resetRequest);
-    await expect(main(['whoami'], { ...config, PORTOS_URL: `http://external.example.test:${PORTS.API}` }))
+    await expect(main(['whoami'], { ...config, PORTOS_API_TOKEN: '', PORTOS_URL: `http://external.example.test:${PORTS.API}` }))
       .rejects.toMatchObject({ code: 'ECONNRESET', message: 'socket hang up' });
     expect(mirrorRequests).not.toHaveBeenCalled();
     await expect(main(['whoami'], { ...config, PORTOS_URL: `http://127.0.0.1:${tlsPort}` })).rejects.toMatchObject({ code: 'ECONNRESET', message: 'socket hang up' });

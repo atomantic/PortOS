@@ -6,6 +6,7 @@ vi.mock('../lib/windowsAgentProcess.js', () => ({
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { basename, dirname } from 'path';
+import { MAX_TOTAL_SESSIONS } from '../lib/shellLimits.js';
 
 let ptyInstances = [];
 let spawnImpl;
@@ -465,6 +466,15 @@ describe('writeToSession / resizeSession', () => {
     expect(ptyInstances[0].write).toHaveBeenCalledWith('ls\n');
   });
 
+  it('returns false when the PTY write throws and skips the operator Enter hook', () => {
+    const onOperatorEnter = vi.fn();
+    const id = shell.createShellSession(makeSocket(), { onOperatorEnter });
+    ptyInstances[0].write.mockImplementationOnce(() => { throw new Error('PTY closed'); });
+
+    expect(shell.writeToSession(id, shell.SUBMIT_KEY, { operatorInput: true })).toBe(false);
+    expect(onOperatorEnter).not.toHaveBeenCalled();
+  });
+
   it('writeToSession returns false for missing session', () => {
     expect(shell.writeToSession('missing', 'x')).toBe(false);
   });
@@ -803,6 +813,64 @@ describe('killSession', () => {
     expect(onExit).toHaveBeenCalledWith({ exitCode: null, killed: true });
     const post = observer.emit.mock.calls.filter(c => c[0] === 'shell:sessions').pop();
     expect(post[1]).toHaveLength(0);
+  });
+
+  it('releases a capped session slot and runs cleanup once when PTY kill throws', async () => {
+    const onExit = vi.fn();
+    const socket = makeSocket();
+    const id = shell.createShellSession(socket, { onExit, kind: 'agent' });
+    for (let count = 1; count < MAX_TOTAL_SESSIONS; count++) {
+      shell.createShellSession(socket);
+    }
+    expect(shell.createShellSession(socket)).toBeNull();
+    const pty = ptyInstances[0];
+    const dispose = vi.spyOn(shell.getSession(id).inputPrompt, 'dispose');
+    pty.kill.mockImplementationOnce(() => { throw new Error('PTY closed'); });
+
+    expect(shell.killSession(id)).toBe(true);
+    expect(shell.getSession(id)).toBeNull();
+    expect(shell.createShellSession(socket)).toBeTruthy();
+    pty.emitExit({ exitCode: 0 });
+    await flushMicrotasks();
+
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(onExit).toHaveBeenCalledExactlyOnceWith({ exitCode: null, killed: true });
+  });
+
+  it('finalizes once if the PTY exits inside kill', async () => {
+    const onExit = vi.fn();
+    const id = shell.createShellSession(makeSocket(), { onExit });
+    const pty = ptyInstances[0];
+    pty.kill.mockImplementationOnce(() => pty.emitExit({ exitCode: 0 }));
+
+    expect(shell.killSession(id)).toBe(true);
+    await flushMicrotasks();
+
+    expect(shell.getSession(id)).toBeNull();
+    expect(onExit).toHaveBeenCalledExactlyOnceWith({ exitCode: 0, signal: null });
+  });
+
+  it.skipIf(process.platform === 'win32')('escalates only if the native PTY has not exited', () => {
+    vi.useFakeTimers();
+    const exitedId = shell.createShellSession(makeSocket());
+    const runningId = shell.createShellSession(makeSocket());
+    const [exited, running] = ptyInstances;
+
+    expect(shell.killSession(exitedId)).toBe(true);
+    expect(shell.killSession(runningId)).toBe(true);
+    exited.emitExit({ exitCode: 0 });
+    vi.runOnlyPendingTimers();
+
+    expect(exited.kill.mock.calls).toEqual([['SIGTERM']]);
+    expect(running.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+  });
+
+  it('uses the external PTY stop contract without passing a signal', () => {
+    const pty = makeFakePty();
+    shell.registerExternalSession('run-1', pty);
+
+    expect(shell.killSession('run-1')).toBe(true);
+    expect(pty.kill).toHaveBeenCalledExactlyOnceWith();
   });
 
   it('returns false for an unknown session id', () => {

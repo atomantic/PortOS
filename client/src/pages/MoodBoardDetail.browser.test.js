@@ -113,6 +113,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
               import MoodBoardDetail from '/src/pages/MoodBoardDetail.jsx';
               import { THEMES } from '/src/themes/portosThemes.js';
               import '/src/index.css';
+              import '/src/styles/themes/glass.css';
               document.documentElement.dataset.portTheme = 'lumen-glass-day';
               document.documentElement.dataset.portThemeFamily = 'glass';
               for (const [name, value] of Object.entries({ ...THEMES['lumen-glass-day'].colors, ...THEMES['lumen-glass-day'].tokens })) {
@@ -373,6 +374,8 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       await page.getByRole('button', { name: 'Import pins', exact: true }).click();
       await vi.waitFor(() => expect(boards.a.items).toHaveLength(1));
       expect(boards.a.items[0].source).toBe(pinUrl);
+      const closeTools = page.getByRole('button', { name: 'Close board tools' });
+      if (await closeTools.isVisible()) await closeTools.click();
       const preview = page.getByRole('button', { name: /^Preview image 1/ });
       await preview.waitFor();
       for (const constrained of [false, true]) {

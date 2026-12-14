@@ -10,9 +10,10 @@ import { OWNER_FILE, killTestProcessesUnder, waitForVitestWatchdog } from './lib
 
 /**
  * Whether a run is narrowed to part of the suite and so skips the admission queue. Focused: explicit file filters, `related`,
- * `--changed`, a test-name pattern, a project selection, or a config shape we cannot read. Not focused: a full or sharded run.
+ * `--changed`, a test-name pattern, a project selection, an explicitly scoped runner selection, or an unreadable config.
  */
-export function isFocusedRun(config) {
+export function isFocusedRun(config, env = process.env) {
+  if (env.PORTOS_CI_TEST_SELECTION && env.PORTOS_CI_TEST_FOCUSED === '1') return true;
   if (!config || !Array.isArray(config._cliFilters)) return true;
   const nonEmpty = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value));
   return config._cliFilters.length > 0 || nonEmpty(config.related) || nonEmpty(config.changed)

@@ -17,7 +17,7 @@ import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
  * dead end (PRD NR-9). See `docs/features/local-llm-runtimes.md`.
  */
 
-const btnClass = 'flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors disabled:opacity-50';
+const btnClass = 'flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 text-xs font-medium rounded-lg transition-colors disabled:opacity-50';
 
 export default function MtplxServerCard({
   status,
@@ -194,13 +194,14 @@ export default function MtplxServerCard({
                 <label htmlFor="mtplx-port" className="block text-xs text-gray-400">Port</label>
                 <input
                   id="mtplx-port"
+                  aria-describedby="mtplx-port-help"
                   type="number"
                   value={port}
                   placeholder={String(status?.port ?? 8000)}
                   onChange={(e) => setPort(e.target.value)}
                   className="w-full bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white"
                 />
-                <p className="text-[11px] text-gray-500">Must match the endpoint your MTPLX provider points at.</p>
+                <p id="mtplx-port-help" className="text-[11px] text-gray-500">Must match the endpoint your MTPLX provider points at.</p>
               </div>
             </div>
           )}
@@ -212,26 +213,30 @@ export default function MtplxServerCard({
             cached checkpoint; its idle window (set under Local Runtime Servers) stops it again to
             release the checkpoint. Neither path downloads weights without an explicit download.
           </p>
-          {!emptyCache && onStart && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!emptyCache && onStart && (
+              <button
+                type="button"
+                onClick={() => onStart({ model: model || null, ...(port ? { port: Number(port) } : {}) })}
+                disabled={busy}
+                className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
+                title="Start MTPLX with the cached checkpoint; no weights are downloaded"
+              >
+                {actionInProgress === 'runtime-start-mtplx' ? <BrailleSpinner /> : <Terminal size={13} />}
+                Start MTPLX
+              </button>
+            )}
             <button
-              onClick={() => onStart({ model: model || null, ...(port ? { port: Number(port) } : {}) })}
-              disabled={busy}
-              className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
-              title="Start MTPLX with the cached checkpoint; no weights are downloaded"
+              type="button"
+              onClick={() => onSaveLaunch({ ...(launch || {}), model: model || null, port: port ? Number(port) : null })}
+              disabled={busy || emptyCache}
+              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
+              title={emptyCache ? 'Download an MTP checkpoint below first — a start never fetches weights' : 'Remember these options for the next on-demand start'}
             >
-              {actionInProgress === 'runtime-start-mtplx' ? <BrailleSpinner /> : <Terminal size={13} />}
-              Start MTPLX
+              {actionInProgress === 'runtime-save-mtplx-launch' ? <BrailleSpinner /> : <Save size={13} />}
+              Save configuration
             </button>
-          )}
-          <button
-            onClick={() => onSaveLaunch({ ...(launch || {}), model: model || null, port: port ? Number(port) : null })}
-            disabled={busy || emptyCache}
-            className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
-            title={emptyCache ? 'Download an MTP checkpoint below first — a start never fetches weights' : 'Remember these options for the next on-demand start'}
-          >
-            {actionInProgress === 'runtime-save-mtplx-launch' ? <BrailleSpinner /> : <Save size={13} />}
-            Save configuration
-          </button>
+          </div>
         </div>
       )}
 

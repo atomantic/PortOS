@@ -65,6 +65,50 @@ describe('probeCodexModelsViaAppServer', () => {
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
   });
 
+  it('does not create a stderr pipe that can block on verbose app-server output', async () => {
+    const child = fakeChild();
+    spawn.mockReturnValue(child);
+
+    const promise = probeCodexModelsViaAppServer('codex', ['app-server'], null);
+    expect(spawn.mock.calls.at(-1)[2].stdio).toEqual(['pipe', 'pipe', 'ignore']);
+    // stderr is discarded by the OS instead of waiting for a reader after its
+    // pipe buffer fills, including when the child writes far more than 64 KiB.
+    child.stdout.emit('data', `${JSON.stringify({ id: 1, result: {} })}\n`);
+    child.stdout.emit('data', `${JSON.stringify({ id: 2, result: { data: ['gpt-6-astra'] } })}\n`);
+    await expect(promise).resolves.toContain('gpt-6-astra');
+  });
+
+  it('escalates a timed out process and cancels escalation after exit', async () => {
+    vi.useFakeTimers();
+    try {
+      const child = fakeChild();
+      child.exitCode = null;
+      child.signalCode = null;
+      spawn.mockReturnValue(child);
+      const promise = probeCodexModelsViaAppServer('codex', ['app-server'], null, { timeoutMs: 10 });
+      const rejected = expect(promise).rejects.toMatchObject({ probeFailure: 'timeout' });
+      await vi.advanceTimersByTimeAsync(10);
+      await rejected;
+      expect(child.kill).toHaveBeenNthCalledWith(1, 'SIGTERM');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(child.kill).toHaveBeenNthCalledWith(2, 'SIGKILL');
+
+      const exitingChild = fakeChild();
+      exitingChild.exitCode = null;
+      exitingChild.signalCode = null;
+      spawn.mockReturnValue(exitingChild);
+      const exitPromise = probeCodexModelsViaAppServer('codex', ['app-server'], null, { timeoutMs: 10 });
+      const exitRejected = expect(exitPromise).rejects.toMatchObject({ probeFailure: 'timeout' });
+      await vi.advanceTimersByTimeAsync(10);
+      await exitRejected;
+      exitingChild.emit('exit', 0, null);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(exitingChild.kill).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reads account and managed configuration, following catalog pages without starting a turn', async () => {
     const child = fakeChild();
     spawn.mockReturnValue(child);

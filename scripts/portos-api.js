@@ -238,11 +238,22 @@ const resolveBody = async (body) => {
   return text;
 };
 
+const isLoopback = ({ hostname }) => ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
+
+export const validateRequestTransport = (target, headers) => {
+  if (!['http:', 'https:'].includes(target.protocol)) throw new Error('PORTOS_URL must use HTTP or HTTPS');
+  if (target.protocol === 'http:' && !isLoopback(target)
+    && Object.entries(headers ?? {}).some(([name, value]) => name.toLowerCase() === 'authorization'
+      && /^Bearer\s/i.test(String(value).trimStart()))) {
+    throw new Error('Refusing to send a Bearer credential over remote HTTP. Use https:// in PORTOS_URL for remote Tailscale or network hosts.');
+  }
+};
+
 // Builtin HTTP has no hidden five-minute headers limit. One deadline covers
 // connection, headers and body, and destroying the request also closes its socket.
 export const requestApi = (url, { method, headers, body, timeoutMs }) => {
   const target = new URL(url);
-  if (!['http:', 'https:'].includes(target.protocol)) throw new Error('PORTOS_URL must use HTTP or HTTPS');
+  validateRequestTransport(target, headers);
   let timer;
   return new Promise((resolve, reject) => {
     const request = (target.protocol === 'https:' ? httpsRequest : httpRequest)(target, { method, headers }, (response) => {
@@ -278,7 +289,7 @@ export const main = async (argv = process.argv.slice(2), env = process.env) => {
     .catch((error) => {
       const target = new URL(url);
       if (error.code === 'ECONNRESET' && target.protocol === 'http:'
-        && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
+        && isLoopback(target)) {
         const local = localConnection(env);
         if (local.tls && Number(target.port || 80) === local.apiPort) {
           throw new Error(`Connection reset: this local API port is configured for HTTPS. Use PORTOS_URL=http://127.0.0.1:${local.mirrorPort} for its HTTP mirror.`, { cause: error });

@@ -6,6 +6,7 @@ import { Link } from '../../lib/router/index.js';
 import { MoreHorizontal } from '../icons';
 import useClickOutside from '../../hooks/useClickOutside';
 import useEscapeKey from '../../hooks/useEscapeKey';
+import { useFocusTrapPortalRef } from '../../hooks/useFocusTrap.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';
 
 // "…" overflow menu for demoting rare/destructive row actions out of the
@@ -60,6 +61,7 @@ export default function OverflowMenu({
     gap: 4,
     position: 'below',
   });
+  const menuRef = useFocusTrapPortalRef(triggerRef, popoverRef);
 
   const focusLastOnOpen = useRef(false);
 
@@ -133,7 +135,7 @@ export default function OverflowMenu({
       </button>
       {open && createPortal(
         <div
-          ref={popoverRef}
+          ref={menuRef}
           role="menu"
           aria-label={label}
           onKeyDown={handleMenuKeyDown}

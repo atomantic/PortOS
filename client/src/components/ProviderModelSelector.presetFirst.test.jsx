@@ -116,9 +116,10 @@ describe('ProviderModelSelector — preset-first', () => {
 
   it('opens the compose popover from the compose entry without emitting the sentinel, and emits the composed selection on "Use once"', async () => {
     const { rerender, ...handlers } = renderSelector();
+    const provider = providerSelect();
     await composeVia({ harness: 'pi', method: 'tui', service: 'nvidia-nim-free', model: 'nvidia/other', effort: 'high' });
     expect(handlers.onProviderChange).not.toHaveBeenCalled();
-    expect(providerSelect().value).toBe('claude-code');
+    expect(provider.value).toBe('claude-code');
     fireEvent.click(screen.getByRole('button', { name: 'Use once' }));
     expect(handlers.onProviderChange).toHaveBeenCalledWith('pi.tui@nvidia-nim-free');
     // The model/effort wait for the caller to reflect the new id — a handler

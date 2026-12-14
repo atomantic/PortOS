@@ -138,8 +138,6 @@ export async function launchCompositionBrowser({
   let spawned = false;
   let closing;
   let profileCleanup;
-  let terminationStarted;
-  let closeDeadlineExpired = false;
   // Fixed-size observations from this retained child only. Observation
   // timestamps are monotonic milliseconds since ownership began.
   const observedSince = performance.now();
@@ -148,6 +146,7 @@ export async function launchCompositionBrowser({
   const groupTermination = { term: 'not-attempted', kill: 'not-attempted', error: 'none', failedSignal: 'none', failedPhase: 'none' };
   const groupObservations = { signal: 'not-requested', deadline: 'not-requested' };
   const observationBudgetMs = Math.min(500, Math.max(1, Math.floor(shutdownMs / 4)));
+  const signalGraceMs = Math.min(1000, shutdownMs / 2);
   const sampleGroup = slot => {
     if (!ownsProcessGroup || !proc?.pid || groupObservations[slot] !== 'not-requested') return;
     const startMs = observedMs();
@@ -168,23 +167,36 @@ export async function launchCompositionBrowser({
   // Read by the CDP client when a command fails, before close() changes them.
   const lifecycleFacts = () => ({ childSpawned: spawned, childExited: exited, childClosed: closed, ...childStatus() });
   const safeSignalError = error => ['EPERM', 'ESRCH', 'EINVAL', 'ENOSYS'].includes(error?.code) ? error.code : 'other';
-  // Names the failed step for the log: EPERM alone cannot tell a refused group
-  // signal from a filesystem refusal.
-  let cleanupPhase = 'none';
-  const cleanupStep = (phase, work) => work.catch(error => { cleanupPhase = phase; throw error; });
+  const cleanupStep = (phase, work) => work.catch(error => {
+    const groupFailure = phase === 'group-drain'
+      ? ['GROUP_IDENTITY_UNAVAILABLE', 'GROUP_IDENTITY_CHANGED', 'GROUP_OBSERVATION_FAILED', 'GROUP_DRAIN_DEADLINE']
+        .find(code => code === error?.code)
+      : undefined;
+    const detail = phase === 'group-drain' ? `, groupSignalError=${groupTermination.error}` : '';
+    console.error(`❌ Composition browser profile cleanup failed (${groupFailure ?? safeSignalError(error)}, phase=${phase}${detail})`);
+    throw error;
+  });
   const cleanupProfile = () => {
     if (!profileCleanup) {
       profileCleanup = (async () => {
-        if (ownsProcessGroup && proc?.pid && closed) {
-          // Late child close still owns cleanup, without changing the rejected close verdict.
-          const deadline = (closeDeadlineExpired ? performance.now() : terminationStarted ?? performance.now()) + shutdownMs;
-          await cleanupStep('group-drain', drainBrowserProcessGroup(proc.pid, deadline, Math.min(1000, shutdownMs / 2), groupTermination));
-        }
+        let failed = false;
         try {
+          if (ownsProcessGroup && proc?.pid && closed) {
+            // Group probes and escalation get a full budget after observed close.
+            const deadline = performance.now() + shutdownMs;
+            await cleanupStep('group-drain', drainBrowserProcessGroup(proc.pid, deadline, signalGraceMs, groupTermination));
+          }
           await cleanupStep('profile-removal', removeProfile(profile));
+        } catch (error) {
+          failed = true;
+          throw error;
         } finally {
-          // A failed profile delete must not leave the Chromium temp root behind.
-          if (browserTemp) await cleanupStep('temp-removal', removeProfile(browserTemp));
+          if (browserTemp) {
+            const removal = cleanupStep('temp-removal', removeProfile(browserTemp));
+            // The scratch temp root is disposable. Preserve any earlier failure
+            // as the close verdict after recording a separate removal failure.
+            await (failed ? removal.catch(() => {}) : removal);
+          }
         }
       })();
     }
@@ -207,7 +219,7 @@ export async function launchCompositionBrowser({
     proc?.removeListener('error', onError);
     // A deadline can reject close() before the OS reports exit. Retain ownership
     // until the eventual close event and remove only this child's profile then.
-    cleanupProfile().catch(error => console.error(`❌ Composition browser profile cleanup failed (${safeSignalError(error)}, phase=${cleanupPhase})`));
+    cleanupProfile().catch(() => {}); // Each cleanup step records its own failure.
     closeResolve();
   };
   // Child 'error' may also be emitted by kill(). Keep a listener until close.
@@ -233,7 +245,7 @@ export async function launchCompositionBrowser({
       transport?.terminate();
       transport?.removeListener('error', onPipeError);
       if (proc && !closed) {
-        terminationStarted = performance.now();
+        const terminationStarted = performance.now();
         const closeStartedMs = observedMs();
         const tracked = {
           get exitCode() { return proc.exitCode; },
@@ -254,7 +266,7 @@ export async function launchCompositionBrowser({
           },
         };
         if (!exited) escalation = killWithEscalation(tracked, {
-          label: 'Composition browser', delayMs: Math.min(1000, shutdownMs / 2),
+          label: 'Composition browser', delayMs: signalGraceMs,
           stillRunning: () => !exited,
         });
         if (ownsProcessGroup) {
@@ -265,7 +277,6 @@ export async function launchCompositionBrowser({
         }
         await Promise.race([childClosed, new Promise((_, reject) => {
           deadline = setTimeout(() => {
-            closeDeadlineExpired = true;
             // Never interpolate arbitrary child properties, errors or output.
             // Public status and observed events are separate evidence: accepted
             // signals alone do not establish that the child has exited.

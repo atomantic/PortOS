@@ -53,9 +53,6 @@ export const TABLETOP_WINNER_RULES = Object.freeze(['self', 'score']);
 const PHASE_ACTION_PASS = 'pass';
 export { PHASE_ACTION_PASS as TABLETOP_PASS_ACTION };
 
-const ID_RE = /^[a-z][a-z0-9_-]{0,39}$/;
-export const isTabletopRuleId = (v) => typeof v === 'string' && ID_RE.test(v);
-
 const list = (v) => (Array.isArray(v) ? v : []);
 
 /**

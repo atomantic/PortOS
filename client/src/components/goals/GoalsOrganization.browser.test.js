@@ -83,7 +83,7 @@ describe.skipIf(!chrome)('Goals responsive controls', () => {
             document.documentElement.style.setProperty('--port-font-ui', "'Inter', sans-serif");
             createRoot(document.getElementById('root')).render(
               h(MemoryRouter, { initialEntries: ['/goals/' + view + (params.has('detail') ? '/child-9' : '')] },
-                h('div', { className: layout ? 'h-screen flex' : 'h-screen p-4 md:p-6' },
+                h('div', { style: { height: '100vh' }, className: layout ? 'flex' : 'p-4 md:p-6' },
                   layout && h('div', { className: 'hidden lg:block w-64 shrink-0' }),
                   h('main', { className: 'min-w-0 flex-1 h-full', 'aria-label': 'Goals workspace' },
                     h(Routes, null, h(Route, { path: '/goals/:tab/:goalId?', element: h(Fixture) }))

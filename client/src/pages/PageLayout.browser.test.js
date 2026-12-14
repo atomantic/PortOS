@@ -121,8 +121,8 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
               const tabs = Array.from({length: 12}, (_, i) => ({id: String(i), label: 'Example section ' + i}));
               function OverflowingTabs() {
                 const [activeTab, onChange] = useState(new URLSearchParams(location.search).get('selected'));
-                return h('div', { style: {height: '200dvh', paddingTop: 120} },
-                  h(TabPills, {tabs, activeTab, onChange, className: 'w-[440px]'}));
+                return h('div', { style: {height: '200dvh', width: 440, paddingTop: 120} },
+                  h(TabPills, {tabs, activeTab, onChange}));
               }
               createRoot(document.getElementById('root')).render(
                 h(MemoryRouter, { initialEntries: [path] },

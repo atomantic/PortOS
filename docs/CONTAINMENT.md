@@ -32,9 +32,11 @@ container mode on macOS or Linux.
 The feature card reports missing, stopped, unsupported or remote engines.
 Use **Pull image** for `image-missing`. The app selects a digest-pinned
 Node 22, 24 or 26 image from repository declarations (24 by default).
-An unsupported major needs a digest-pinned `imageOverrides` entry under
-the machine-local `dockerContainment` settings. The same settings hold
-`limits` and `extraEgressHosts`.
+Open **Containment settings** on the feature card to set resource limits,
+allow extra DNS hostnames during install, or configure digest-pinned
+images for additional Node majors. Leave a limit blank to use its default.
+Save the settings before pulling a newly configured image. These settings
+apply only to this PortOS installation.
 
 ## Run a step
 

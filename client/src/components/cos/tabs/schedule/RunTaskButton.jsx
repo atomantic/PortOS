@@ -1,8 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, ChevronDown, Loader2, Package, Play } from '../../../icons';
 import { failureParkScope, triggerButtonClass } from './scheduleConstants';
-import useClickOutside from '../../../../hooks/useClickOutside.js';
 import useEscapeKey from '../../../../hooks/useEscapeKey.js';
 import useFocusTrap from '../../../../hooks/useFocusTrap.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../../../hooks/usePopoverPosition.js';
@@ -25,7 +24,7 @@ export default function RunTaskButton({
   const [open, setOpen] = useState(false);
   const [triggering, setTriggering] = useState(false);
   const [lastRequest, setLastRequest] = useState('');
-  const ref = useRef(null);
+  const dialogId = useId();
   const triggerSeqRef = useRef(0);
   const triggerInFlightRef = useRef(false);
   const activeApps = (apps?.filter(app => !app.archived && app.id) || [])
@@ -45,6 +44,7 @@ export default function RunTaskButton({
       : appTargetBlock;
   const hasAppPicker = canPickApp && !appTargetBlock && activeApps.length > 0;
   const disabled = !!(disabledReason || appTargetBlock) || triggering;
+  const dialogOpen = open && !disabled && hasAppPicker;
 
   // The app list is portaled to <body> and placed in viewport coordinates. This
   // button sits mid-row on a task card, so the old `absolute bottom-full left-0`
@@ -53,29 +53,27 @@ export default function RunTaskButton({
   // the trigger when there is no room above. The rendered app count changes the
   // panel height, so it re-measures via contentDeps.
   const { triggerRef, popoverRef, style: menuStyle } = usePopoverPosition({
-    open: open && !disabled,
+    open: dialogOpen,
     width: MENU_WIDTH,
     minWidth: 200,
     position: 'above',
     contentDeps: [activeApps.length]
   });
 
-  // Both refs: the panel lives outside the trigger's subtree once portaled, so a
-  // trigger-only containment check would read clicks on the panel as outside.
-  useClickOutside([ref, popoverRef], open, () => setOpen(false));
-
-  // Focus the trigger explicitly too: Safari does not focus a button on click,
-  // so the trap's captured opener can be <body>.
-  useEscapeKey(open, () => { setOpen(false); triggerRef.current?.focus(); });
+  const closePicker = () => {
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+  useEscapeKey(dialogOpen, closePicker);
   // Portaled to <body> and hidden until measured (menuStyle), so wait for that:
   // move focus into the panel, wrap Tab inside it, and
   // return focus to the trigger on close.
-  useFocusTrap(open && !disabled && !!menuStyle, popoverRef);
+  useFocusTrap(dialogOpen && !!menuStyle, popoverRef);
 
-  // Without this, an open dropdown survives a flip to disabled and pops back open when re-enabled.
+  // Close the picker when running or when the task can no longer pick an app.
   useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
+    if (disabled || !hasAppPicker) setOpen(false);
+  }, [disabled, hasAppPicker]);
 
   // The drawer reuses this component when the selected task changes. Do not
   // carry the previous task's receipt across that prop swap, and ignore any
@@ -166,18 +164,22 @@ export default function RunTaskButton({
   }
 
   return (
-    <div ref={ref} className="min-w-0">
+    <div className="min-w-0">
       {/* Tooltip on the wrapper, not the button: most browsers skip hover events on disabled controls. */}
       <span title={triggering ? 'Sending run request' : disabledReason || 'Run this task on a specific app'} className="inline-block">
         <button
           ref={triggerRef}
           type="button"
-          onClick={() => !disabled && setOpen(o => !o)}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setOpen(value => !value);
+          }}
           disabled={disabled}
           aria-disabled={disabled || undefined}
           aria-busy={triggering || undefined}
-          aria-haspopup="true"
-          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-expanded={dialogOpen}
+          aria-controls={dialogOpen ? dialogId : undefined}
           className={triggerButtonClass(disabled)}
         >
           {triggering ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
@@ -186,35 +188,57 @@ export default function RunTaskButton({
         </button>
       </span>
       {requestStatus}
-      {open && !disabled && createPortal(
+      {dialogOpen && createPortal(
         <div
-          ref={popoverRef}
-          className="port-opaque-surface fixed z-[100] max-h-64 overflow-y-auto border border-port-border rounded-lg shadow-lg"
-          style={{
-            left: menuStyle?.left ?? `${VIEWPORT_PADDING}px`,
-            top: menuStyle?.top ?? `${VIEWPORT_PADDING}px`,
-            width: menuStyle?.width ?? `${MENU_WIDTH}px`,
-            visibility: menuStyle ? 'visible' : 'hidden'
+          role="presentation"
+          className="fixed inset-0 z-[100]"
+          onClick={(event) => {
+            event.stopPropagation();
+            if (event.target === event.currentTarget) closePicker();
           }}
         >
-          <div className="p-2 border-b border-port-border">
-            <span className="text-xs text-gray-400">Select an app to run {taskType} on:</span>
-          </div>
-          <div className="py-1">
-            {activeApps.map(app => (
+          <div
+            ref={popoverRef}
+            id={dialogId}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`${dialogId}-title`}
+            className="port-opaque-surface fixed max-h-64 overflow-y-auto border border-port-border rounded-lg shadow-lg"
+            style={{
+              left: menuStyle?.left ?? `${VIEWPORT_PADDING}px`,
+              top: menuStyle?.top ?? `${VIEWPORT_PADDING}px`,
+              width: menuStyle?.width ?? `${MENU_WIDTH}px`,
+              visibility: menuStyle ? 'visible' : 'hidden'
+            }}
+          >
+            <div className="p-2 border-b border-port-border">
+              <span id={`${dialogId}-title`} className="text-xs text-gray-400">Select an app to run {taskType} on:</span>
+            </div>
+            <div className="py-1">
+              {activeApps.map(app => (
+                <button
+                  key={app.id}
+                  type="button"
+                  onClick={() => { setOpen(false); triggerTask(app); }}
+                  className="w-full px-3 py-2 text-left text-sm hover:bg-port-border/50 flex items-center gap-2 min-h-[40px]"
+                >
+                  <Package size={14} className="text-gray-400 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-white truncate">{app.name}</div>
+                    {app.repoPath && <div className="text-xs text-gray-500 truncate">{app.repoPath}</div>}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="border-t border-port-border px-2 py-1">
               <button
-                key={app.id}
                 type="button"
-                onClick={() => { setOpen(false); triggerTask(app); }}
-                className="w-full px-3 py-2 text-left text-sm hover:bg-port-border/50 flex items-center gap-2 min-h-[40px]"
+                onClick={closePicker}
+                className="w-full rounded px-2 py-1 text-left text-xs text-gray-300 hover:bg-port-border/50 pointer-coarse:min-h-11"
               >
-                <Package size={14} className="text-gray-400 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-white truncate">{app.name}</div>
-                  {app.repoPath && <div className="text-xs text-gray-500 truncate">{app.repoPath}</div>}
-                </div>
+                Cancel
               </button>
-            ))}
+            </div>
           </div>
         </div>,
         document.body

@@ -12,6 +12,8 @@ const emitSocket = (event, payload) => handlersFor(event).forEach(handler => han
 vi.mock('../../services/apiApps.js', async importOriginal => ({
   ...await importOriginal(),
   getApp: vi.fn(),
+  getAppViteHostStatus: vi.fn().mockResolvedValue(null),
+  fixAppViteHosts: vi.fn(),
   launchNativeApp: vi.fn(),
   buildApp: vi.fn(),
   stopApp: vi.fn(),
@@ -34,7 +36,7 @@ vi.mock('../../services/socket', () => ({
   },
 }));
 
-import { getApp, launchNativeApp, buildApp, stopApp } from '../../services/apiApps.js';
+import { getApp, getAppViteHostStatus, fixAppViteHosts, launchNativeApp, buildApp, stopApp } from '../../services/apiApps.js';
 import { getProcessesList } from '../../services/apiCommands.js';
 import AppDetailView, { APP_DETAIL_TAB_ICONS } from './AppDetailView';
 import { APP_DETAIL_TABS } from './constants';
@@ -603,6 +605,23 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     expect(screen.getByRole('button', { name: 'Dev UI' })).toHaveClass('pointer-coarse:min-h-11');
     expect(screen.getByRole('button', { name: 'Launch Native for Example App' })).toHaveClass('pointer-coarse:min-h-11');
     expect(screen.getByRole('button', { name: /Build production UI/ })).toHaveClass('pointer-coarse:min-h-11');
+  });
+
+  it('announces a blocked Vite host and the requested fix', async () => {
+    const repair = Promise.withResolvers();
+    getApp.mockResolvedValue({ ...APP, devUiPort: 5554, overallStatus: 'online' });
+    getAppViteHostStatus.mockResolvedValueOnce({ hostAllowed: false, hasViteConfig: true, canAutoFix: true });
+    fixAppViteHosts.mockReturnValueOnce(repair.promise);
+    renderDetail();
+
+    expect(await screen.findByText(/Dev UI will be blocked/)).toHaveAttribute('role', 'alert');
+    const allow = screen.getByRole('button', { name: 'Allow all hosts (auto)' });
+    const fix = screen.getByRole('button', { name: 'Fix with AI' });
+    expect(allow).toHaveClass('pointer-coarse:min-h-11');
+    expect(fix).toHaveClass('pointer-coarse:min-h-11');
+    fireEvent.click(fix);
+    expect(screen.getByText('Queuing an AI fix for the Vite host configuration…')).toHaveAttribute('role', 'status');
+    await act(async () => repair.resolve(null));
   });
 
   it('passes refetch into QualityTab so unavailable quality alerts can retry', async () => {

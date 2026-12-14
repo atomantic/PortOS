@@ -117,18 +117,13 @@ export function createReadinessSetupRoutes(providerService, runtimeSetup) {
       throw new ServerError('Unknown setup action.', { status: 400, code: 'UNKNOWN_SETUP_ACTION', context: { action } });
     }
 
+    if (res.destroyed) return;
     const { send, safeEnd } = openSseStream(res);
     const installLog = createInstallLogger({ installer: runtime.label, target: runtime.endpoint });
-    let clientGone = false;
-    let holdsLock = false;
-    // Closing the modal stops the WAIT, not the work: unlike the CLI installer
-    // above there is no single child to SIGTERM (a step may be mid-`brew
-    // install`), so the lock stays held until the setup actually settles —
-    // releasing it here would let a second click start a competing install
-    // into the same prefix. `isCancelled` makes that window short: the setup
-    // bails before its next step rather than running to the end.
+    const controller = new AbortController();
+    // Keep the lock until the current step finishes or completes abort cleanup.
     onClientDisconnect(req, res, () => {
-      clientGone = true;
+      controller.abort();
       installLog.cancel();
       safeEnd();
     });
@@ -137,9 +132,7 @@ export function createReadinessSetupRoutes(providerService, runtimeSetup) {
       send({ type: 'error', message: 'Another local-runtime setup is already running. Wait for it to finish.', code: 'SETUP_BUSY', context: { holder: runtimeSetup.holder } });
       return safeEnd();
     }
-    if (clientGone) return safeEnd();
     runtimeSetup.holder = { runId: randomUUID(), kind: runtime.kind };
-    holdsLock = true;
 
     send({ type: 'stage', stage: 'setup', message: `Setting up ${runtime.label} for ${runtime.endpoint}.` });
     installLog.start();
@@ -155,16 +148,16 @@ export function createReadinessSetupRoutes(providerService, runtimeSetup) {
     const result = await runLocalRuntimeSetup(runtime.kind, {
       endpoint: runtime.endpoint,
       emit,
-      isCancelled: () => clientGone,
+      signal: controller.signal,
       action,
       io: req.app.get('io'),
     }).catch((err) => ({ success: false, error: err.message }));
 
-    if (holdsLock) { runtimeSetup.holder = null; holdsLock = false; }
+    runtimeSetup.holder = null;
     // A daemon just came up (or a binary just landed) — the readiness caches
     // remember it being down, and the page polls them within seconds.
     resetProviderReadinessCache();
-    if (clientGone) return safeEnd();
+    if (controller.signal.aborted) return safeEnd();
     const terminal = result.success
       ? { type: 'complete', message: result.message || `${runtime.label} is ready.` }
       : { type: 'error', message: result.error || `${runtime.label} setup failed.` };

@@ -134,7 +134,7 @@ describe('the server-owned namespace terminators', () => {
 
   it('never serves the private API key store even when the file exists', async () => {
     mkdirSync(join(tempRoot, 'private'), { recursive: true });
-    writeFileSync(join(tempRoot, 'private/api-keys.json'), '{"example":"example-secret"}');
+    writeFileSync(join(tempRoot, 'private/api-keys.json'), '{"schemaVersion":1,"keys":{"example":"example-secret"}}');
     const res = await request(app).get('/data/private/api-keys.json');
     expect(res.status).toBe(404);
     expect(res.text).not.toContain('example-secret');
@@ -310,6 +310,58 @@ describe('the voice-profile asset gate', () => {
         const res = await caller.get(base + '/' + file);
         expect(res.status, file).toBe(404);
       }
+    }
+  });
+});
+
+describe('the ChatGPT import asset gate', () => {
+  const base = '/data/brain-imports';
+  const asset = base + '/example%20attachment.wav';
+  let gated;
+
+  beforeAll(async () => {
+    const dir = join(tempRoot, 'brain', 'imports', 'assets');
+    mkdirSync(dir, { recursive: true });
+    for (const name of ['example attachment.wav', '.hidden', 'example.part', 'second.PART']) {
+      writeFileSync(join(dir, name), 'FIXTURE');
+    }
+    const { authGate } = await import('./authGate.js');
+    gated = express();
+    gated.use(authGate);
+    mountAssetRoutes(gated);
+    gated.use(errorMiddleware);
+  });
+
+  it('refuses remote and managed-app reads and serves completed files without caching on loopback', async () => {
+    const remote = request(remoteRequestHandler(gated));
+    const local = request(gated);
+    expect((await remote.get(asset)).body).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+    expect((await remote.head(asset)).status).toBe(403);
+    for (const credential of ['mu1_example', 'mv1_example']) {
+      const denied = await local.get(asset).set('Authorization', `Bearer ${credential}`);
+      expect(denied.status, credential).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+    }
+    const range = await local.get(asset).set('Range', 'bytes=0-2');
+    expect(range.status).toBe(206);
+    expect(range.text).toBe('FIX');
+    expect(range.headers['cache-control']).toBe('private, no-store');
+
+    for (const name of ['.hidden', 'example.part', 'second.PART', 'example.%70art', '/example%20attachment.wav']) {
+      expect((await local.get(`${base}/${name}`)).status, name).toBe(404);
+    }
+  });
+
+  it('serves completed attachments to verified operator and delegated sessions', async () => {
+    const { setPassword, createSession } = await import('./auth.js');
+    const operator = await setPassword({ newPassword: 'fixture-password' });
+    const agent = await createSession({ label: 'agent' });
+    const remote = request(remoteRequestHandler(gated));
+    for (const [header, value] of [['Cookie', `portos_auth=${operator.token}`], ['Authorization', `Bearer ${agent.token}`]]) {
+      const res = await remote.get(asset).set(header, value);
+      expect(res.status).toBe(200);
+      expect(res.text).toBe('FIXTURE');
+      expect(res.headers['cache-control']).toBe('private, no-store');
     }
   });
 });

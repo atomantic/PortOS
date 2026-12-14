@@ -33,6 +33,14 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   };
 });
 
+vi.mock('../mediaJobQueue/index.js', () => ({
+  getJob: (id) => ({
+    failed: { status: 'failed', error: 'GPU unavailable' },
+    canceled: { status: 'canceled', error: 'Queue canceled job' },
+    running: { status: 'running' },
+  })[id] || null,
+}));
+
 let dbReady = false;
 let skipReason = '';
 {
@@ -64,6 +72,30 @@ describe.skipIf(!runDb)('mood board DB round-trip', () => {
       await query(`DELETE FROM mood_boards WHERE id = $1`, [id]).catch(() => {});
     }
     // The pool is closed once, by the federation describe's afterAll (runs last).
+  });
+
+  it('recovers archived failures and cancellations when a board is read', async () => {
+    const { getBoard } = await import('./index.js');
+    const board = await db.createBoard({ name: 'Render recovery' });
+    created.push(board.id);
+    const cases = [
+      { status: 'failed', expected: 'GPU unavailable' },
+      { status: 'canceled', expected: 'The render was canceled' },
+      { status: 'running', expected: null },
+    ];
+    for (const { status } of cases) {
+      const note = await db.addBoardItem(board.id, { type: 'text', text: status });
+      await db.claimBoardItemRender(board.id, note.id);
+      await db.settleBoardItemRender(board.id, note.id, { jobId: status, status: 'queued' });
+    }
+    const archived = await getBoard(board.id, { includeDeleted: true });
+    expect(archived.items.map(({ render }) => render.status)).toEqual(['queued', 'queued', 'queued']);
+
+    const healed = await getBoard(board.id);
+    expect(healed.items.map(({ render }) => [render.status, render.error])).toEqual(
+      cases.map(({ expected }) => [expected ? 'failed' : 'queued', expected]),
+    );
+    expect(await db.getBoard(board.id)).toEqual(healed);
   });
 
   it('attaches a complete-board poster only to the style it rendered', async () => {

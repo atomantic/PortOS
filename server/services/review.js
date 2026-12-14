@@ -89,24 +89,32 @@ const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const RETENTION_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const ARCHIVE_ELIGIBLE_STATUSES = new Set(['completed', 'dismissed']);
 
-// Module-level caches of parsed Review files, keyed on file identity (mtime +
-// size) rather than an in-process "loaded" flag: `dataManager.js` registers
-// `review` as archivable, so `data/review/` can still be replaced out from
-// under this process while it runs (restore, or a manual delete), and a flag-based cache
-// would keep serving a since-deleted file's contents forever. Writes invalidate
-// the cache instead of seeding it from what they wrote: writes are serialized by `runMutation`, but unqueued reads (`getItems`,
-// `getPendingCounts`) can still overlap a write, and a post-write stat could
-// pin one writer's content under another turn's identity and serve it until
-// the next write. Invalidation keeps the invariant simple —
-// the cache only ever holds content read from the file under its own identity
-// — at the cost of one re-parse per write.
+// Review files can be replaced or removed while the process runs. Cache their
+// parsed snapshots by inode, mtime and size. Writes and restores invalidate the
+// caches, and reads that overlapped invalidation cannot repopulate them.
 //
 // Snapshots are read-only inside this module. Mutations and public read results
 // copy the records they expose so callers cannot change a later read or save.
-let itemsCache = null; // { mtimeMs, size, items }
+let itemsCache = null;
+let itemsCacheRevision = 0;
 let archiveCache = null;
 let archiveRead = null;
 let lastRetentionAt = 0; // 0 so the first save after boot always evaluates retention
+
+function invalidateItemsCache() {
+  itemsCache = null;
+  itemsCacheRevision++;
+}
+
+function invalidateArchiveCache() {
+  archiveCache = null;
+  archiveRead = null;
+}
+
+export const withLiveRestore = restore => queueWrite(() => restore(() => {
+  invalidateItemsCache();
+  invalidateArchiveCache();
+}));
 
 const statReviewFile = (file) => stat(file).catch((err) => {
   if (err.code === 'ENOENT') return null;
@@ -114,9 +122,9 @@ const statReviewFile = (file) => stat(file).catch((err) => {
 });
 
 const matchesFileIdentity = (stats, cache) =>
-  stats && cache && stats.mtimeMs === cache.mtimeMs && stats.size === cache.size;
+  stats && cache && stats.ino === cache.ino && stats.mtimeMs === cache.mtimeMs && stats.size === cache.size;
 
-const reviewSnapshot = (stats, items) => stats ? { mtimeMs: stats.mtimeMs, size: stats.size, items } : null;
+const reviewSnapshot = (stats, items) => stats ? { ino: stats.ino, mtimeMs: stats.mtimeMs, size: stats.size, items } : null;
 
 // STRICT (#4115): `getPendingCounts()` reduces this list into the Review Hub's
 // total/alert/todo/briefing/cos tiles, so a swallowed unreadable read reports a
@@ -124,6 +132,7 @@ const reviewSnapshot = (stats, items) => stats ? { mtimeMs: stats.mtimeMs, size:
 // read-modify-write (createItem/status updates → `saveItems`), where an
 // unreadable file collapsing to `[]` would destroy every stored review item.
 async function loadItemsSnapshot() {
+  const revision = itemsCacheRevision;
   const stats = await statReviewFile(ITEMS_FILE);
   if (matchesFileIdentity(stats, itemsCache)) return itemsCache.items;
 
@@ -131,7 +140,7 @@ async function loadItemsSnapshot() {
   // retry that gap and avoid caching content under an unknown identity.
   const items = await readJSONFile(ITEMS_FILE, [], { strict: true });
   const snapshot = items.map(item => ({ ...item, metadata: { ...(item.metadata || {}) } }));
-  itemsCache = reviewSnapshot(stats, snapshot);
+  if (itemsCacheRevision === revision) itemsCache = reviewSnapshot(stats, snapshot);
   return snapshot;
 }
 
@@ -158,8 +167,7 @@ function loadArchive() {
 
 async function saveArchive(items) {
   await atomicWrite(ARCHIVE_FILE, items);
-  archiveCache = null;
-  archiveRead = null;
+  invalidateArchiveCache();
 }
 
 /**
@@ -240,7 +248,7 @@ async function saveItems(items) {
   await ensureDir(DATA_DIR);
   const retained = await applyRetention(items);
   await atomicWrite(ITEMS_FILE, retained);
-  itemsCache = null;
+  invalidateItemsCache();
 }
 
 /** Resolve an existing item's owning collection without treating a failed archive read as empty. */

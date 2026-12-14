@@ -751,8 +751,8 @@ export default function MindTab() {
     document.getElementById('mind-input-text')?.focus();
   };
   const updateCapabilities = (capabilities) => setMind((current) => current ? { ...current, capabilities } : current);
-  const saveThinkingRequests = (capabilities) => setMind((current) => ({ ...current, capabilities }));
-  const cancelThinkingRequest = () => setMind((current) => ({ ...current, thinkingRequests: { ...current.thinkingRequests, pending: null } }));
+  const saveThinkingRequests = (capabilities) => setMind((current) => current ? { ...current, capabilities } : current);
+  const cancelThinkingRequest = () => setMind((current) => current ? { ...current, thinkingRequests: { ...current.thinkingRequests, pending: null } } : current);
   const saveThinkingPresets = (presets) => setMind((current) => current ? { ...current, thinkingPresets: presets } : current);
   const saveProfile = (profile) => {
     profileRevisionRef.current += 1;

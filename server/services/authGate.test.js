@@ -5,6 +5,7 @@ import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { bindSettingsFile } from '../lib/settingsTestUtil.js';
 import { request } from '../lib/testHelper.js';
+import { callRoute, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import { PEER_AUTH_HEADER } from '../lib/peerHttpClient.js';
 import { getRunningAgents } from './agent/agents.js';
@@ -822,6 +823,8 @@ describe('host-control authority', () => {
     expect(await handshake('::1', { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '127.0.0.1' })).toBe(true);
     expect(await handshake('::1', { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '192.0.2.10' })).toBe(false);
     expect(await handshake('192.0.2.10', { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '127.0.0.1' })).toBe(false);
+    expect(await handshake('127.0.0.1', { authorization: 'Bearer mu1_example' })).toBe(false);
+    expect(await handshake('127.0.0.1', { authorization: 'Bearer mv1_example' })).toBe(false);
     expect(socketHasHostControl({ handshake: { address: '127.0.0.1' } })).toBe(false);
   });
 
@@ -1236,6 +1239,74 @@ describe('paired peer credential (#8356)', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps managed credential metadata and mutations owner-only (#23133)', async () => {
+    const { authGate, hostControlRouteGate } = await import('./authGate.js');
+    const { errorMiddleware } = await import('../lib/errorHandler.js');
+    const { remoteRequestHandler } = await import('../lib/requestOrigin.js');
+    const { createManagedUntrustedAdminRoutes } = await import('../routes/managedUntrustedAdmin.js');
+    const { createManagedVisitorAdminRoutes } = await import('../routes/managedVisitorAdmin.js');
+    const auth = await import('./auth.js');
+    const app = express();
+    app.use(authGate, hostControlRouteGate, express.json());
+    const store = {
+      listCredentials: vi.fn(async () => []),
+      provision: vi.fn(async () => ({ appId: 'example-app' })),
+      revoke: vi.fn(async () => ({ revoked: true })),
+    };
+    const untrustedPath = '/api/managed-untrusted-admin';
+    const visitorPath = '/api/managed-visitor-admin';
+    app.use(untrustedPath, createManagedUntrustedAdminRoutes(() => store));
+    app.use(visitorPath, createManagedVisitorAdminRoutes(() => store));
+    app.post('/api/commands/execute', (_req, res) => res.json({}));
+    app.use(errorMiddleware);
+    const remote = remoteRequestHandler(app);
+    const checkAdmin = async (caller, target, headers, expectedStatus) => {
+      for (const [path, body] of [
+        [untrustedPath, { sources: ['social-message'], ttlDays: 1 }],
+        [visitorPath, { individualIds: ['example-individual'], worldIds: ['example-world'], ttlMs: 60000 }],
+      ]) {
+        const credentialPath = `${path}/example-app/credential`;
+        for (const [method, call] of [
+          ['GET', request(target).get(path)],
+          ['HEAD', request(target).head(path)],
+          ['POST', request(target).post(credentialPath).send(body)],
+          ['DELETE', request(target).delete(credentialPath)],
+        ]) {
+          const response = await withHeaders(call, headers);
+          expect(response.status, `${caller} ${method} ${path}`).toBe(expectedStatus);
+        }
+      }
+    };
+    const appCredentials = ['mu1_', 'mv1_'].map(prefix => ({ Authorization: `Bearer ${prefix}${'a'.repeat(64)}` }));
+    writePeers([pairedPeer()]);
+    const peer = await peerHeaders();
+
+    await checkAdmin('remote', remote, {}, 403);
+    await checkAdmin('peer on local transport', app, peer, 403);
+    const visitorBearer = appCredentials[1].Authorization;
+    expect((await request(app).post('/api/commands/execute').set('Authorization', visitorBearer)).body.code)
+      .toBe('HOST_CONTROL_FORBIDDEN');
+    for (const headers of appCredentials) await checkAdmin('managed app with auth off', app, headers, 403);
+    await checkAdmin('local owner', app, {}, 200);
+
+    const { token: owner } = await auth.setPassword({ newPassword: 'example-password' });
+    const { PORTOS_API_TOKEN: agent } = await (await import('./agent/agentApiAuth.js')).resolveAgentApiEnv();
+    const { token: agentKey } = await auth.createSession({ label: 'agent-key' });
+    for (const [caller, token] of [['agent', agent], ['agent-key', agentKey]]) {
+      expect(token).toBeTruthy();
+      const headers = { Authorization: `Bearer ${token}` };
+      await checkAdmin(caller, remote, headers, 403);
+      expect((await withHeaders(request(remote).post('/api/commands/execute'), headers)).status).toBe(200);
+    }
+    await checkAdmin('paired peer with auth on', remote, peer, 403);
+    for (const headers of appCredentials) await checkAdmin('managed app with auth on', app, headers, 403);
+    await checkAdmin('owner session', remote, { Cookie: `portos_auth=${owner}` }, 200);
+
+    expect(store.listCredentials).toHaveBeenCalledTimes(8);
+    expect(store.provision).toHaveBeenCalledTimes(4);
+    expect(store.revoke).toHaveBeenCalledTimes(4);
+  });
+
   it('authenticates federation reads and pushes as method "peer" but never host control or a session', async () => {
     const auth = await import('./auth.js');
     const { token } = await auth.setPassword({ newPassword: 'example-password' });
@@ -1398,6 +1469,19 @@ describe('paired peer credential (#8356)', () => {
     expect(warn.mock.calls[0][0]).not.toContain('Example Peer');
   });
 
+  it.each([false, true])('preserves the paired app-quality read (auth enabled: %s)', async (enabled) => {
+    if (enabled) {
+      const auth = await import('./auth.js');
+      await auth.setPassword({ newPassword: 'example-password' });
+    }
+    writePeers([pairedPeer()]);
+    const router = Router();
+    router.get('/api/apps/quality-federation', (req, res) => res.json({ method: req.portosAuthContext.method }));
+    const app = await hostControlApp('192.0.2.10', [['/', router]]);
+    const response = await callRoute(app, ['get', '/api/apps/quality-federation'], await peerHeaders());
+    expect([response.status, response.body.method]).toEqual([200, 'peer']);
+  });
+
   it('admits a paired peer relay handshake on the socket gate', async () => {
     const auth = await import('./auth.js');
     await auth.setPassword({ newPassword: 'example-password' });
@@ -1411,9 +1495,11 @@ describe('paired peer credential (#8356)', () => {
     expect((await handshake({ ...headers, 'x-portos-peer-auth': 'f'.repeat(64) }))?.data).toEqual({ code: 'AUTH_REQUIRED' });
   });
 
-  it('binds the verified peer identity to the socket and refuses a rotated secret (#17905)', async () => {
-    const auth = await import('./auth.js');
-    await auth.setPassword({ newPassword: 'example-password' });
+  it.each([false, true])('binds the verified peer identity and refuses a rotated secret (auth enabled: %s)', async (enabled) => {
+    if (enabled) {
+      const auth = await import('./auth.js');
+      await auth.setPassword({ newPassword: 'example-password' });
+    }
     const peer = pairedPeer();
     writePeers([peer]);
     const { socketAuthGate, verifyPeerToken } = await import('./authGate.js');
@@ -1812,6 +1898,111 @@ describe('host-control refuses originless cross-site browser requests (#14268)',
   });
 });
 
+describe('host-control on private-data and host-probing reads (#23134, #23135, #23136, #23138)', () => {
+  const paths = [
+    '/api/messages/thread/example-account/example-thread',
+    '/api/imessage/conversations/example-chat/events',
+    '/api/signal/conversations',
+    '/api/calendar/agenda',
+    '/api/contacts/suggest-tribe',
+    '/api/tribe/people/example-person/memories',
+    '/api/search',
+    '/api/brain/import/chatgpt/archive/example.json',
+    '/api/meatspace/calendar',
+    '/api/meatspace/genome',
+    '/api/health/metrics/heartRate/daily',
+    '/api/digital-twin/autobiography/stories',
+    '/api/digital-twin/documents/example-id',
+    '/api/digital-twin/identity/cross-insights',
+    '/api/insights/genome-health',
+    '/api/github/repos',
+    '/api/github/secrets',
+    '/api/github/status',
+    '/api/github/accounts',
+    '/api/github/accounts/example/status',
+    '/api/github/notifications',
+    '/api/github/notifications/example/123',
+    '/api/github/notifications/example/123/deployment',
+    '/api/github/automations',
+    '/api/github/automations/activity',
+    '/api/github/automations/rules',
+    '/api/github/audit-changes',
+    '/api/github/audit/example',
+    '/api/jira/instances',
+    '/api/jira/instances/example/projects',
+    '/api/jira/instances/example/tickets/DEMO-1',
+    '/api/jira/instances/example/tickets/DEMO-1/transitions',
+    '/api/jira/instances/example/my-sprint-tickets/DEMO',
+    '/api/jira/instances/example/board-columns/DEMO',
+    '/api/jira/instances/example/boards/1/sprints',
+    '/api/jira/instances/example/epics/DEMO-1/children',
+    '/api/jira/instances/example/projects/DEMO/boards',
+    '/api/jira/instances/example/issues/DEMO-1',
+    '/api/jira/instances/example/projects/DEMO/epics',
+    '/api/jira/reports',
+    '/api/jira/reports/example/2026-01-01',
+    '/api/openclaw/status',
+    '/api/openclaw/sessions',
+    '/api/openclaw/sessions/example/messages',
+    '/api/database/status',
+    '/api/database/maintenance/status',
+    '/api/data',
+    '/api/data/backups',
+    '/api/data/retired',
+    '/api/data/cos/storage',
+    '/api/data/example',
+    '/api/network-exposure/status',
+    '/api/music-video/pdf-export/availability',
+    '/api/music-video/example/dev-artifacts/example/pdf',
+    '/api/html-pages/runs/example/pages/0/file',
+    '/api/apps/example',
+    '/api/uploads',
+    '/api/uploads/example.txt',
+    '/api/attachments/example.txt',
+    '/api/screenshots/example.png',
+    '/api/feature-agents/example/output',
+  ];
+
+  const buildApp = async (address) => {
+    const router = Router();
+    // Stop at the middleware boundary without invoking upstream services or host tools.
+    for (const path of paths) router.get(path, (_req, res) => res.sendStatus(204));
+    return hostControlApp(address, [['/', router]]);
+  };
+
+  it.each([
+    ['a remote auth-off caller', '192.0.2.10', {}],
+    ['a local managed untrusted app', '127.0.0.1', { Authorization: 'Bearer mu1_example' }],
+    ['a local managed visitor app', '127.0.0.1', { Authorization: 'Bearer mv1_example' }],
+  ])('refuses GET and HEAD to %s', async (_caller, address, headers) => {
+    const app = await buildApp(address);
+    for (const path of paths) {
+      const get = await callRoute(app, ['get', path], headers);
+      expect([get.status, get.body.code], path).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+      const head = await callRoute(app, ['head', `${path.toUpperCase()}/`], headers);
+      expect(head.status, `HEAD ${path}`).toBe(403);
+    }
+  });
+
+  it('admits direct loopback without a password and verified operator and delegated sessions with a password', async () => {
+    const local = await buildApp('127.0.0.1');
+    for (const path of paths) {
+      expect((await request(local).get(path)).status, path).toBe(204);
+    }
+
+    const auth = await import('./auth.js');
+    const operator = await auth.setPassword({ newPassword: 'example-password' });
+    const { resolveAgentApiEnv } = await import('./agent/agentApiAuth.js');
+    const { PORTOS_API_TOKEN } = await resolveAgentApiEnv();
+    expect(PORTOS_API_TOKEN).toBeTruthy();
+    const remote = await buildApp('192.0.2.10');
+    for (const path of paths) {
+      expect((await request(remote).get(path).set('Cookie', `portos_auth=${operator.token}`)).status, path).toBe(204);
+      expect((await request(remote).get(path).set('Authorization', `Bearer ${PORTOS_API_TOKEN}`)).status, path).toBe(204);
+    }
+  });
+});
+
 describe('host-control on runtime-probing Eidoverse GET routes (#21365)', () => {
   const buildApp = async ({ remoteAddress = '127.0.0.1', tailcat = false } = {}) => {
     const { authGate, hostControlRouteGate } = await import('./authGate.js');
@@ -1866,6 +2057,63 @@ describe('host-control on runtime-probing Eidoverse GET routes (#21365)', () => 
       expect((await send(remoteApp, path, { host: 'portos.tailnet.ts.net' })).status, `${path} unauth`).toBe(401);
       const authed = await send(remoteApp, path, { host: 'portos.tailnet.ts.net', authorization: `Bearer ${token}` });
       expect(authed.status, `${path} session`).toBe(200);
+    }
+  });
+});
+
+describe('host-control on Persistent Mind and CoS agent read routes (#23091)', () => {
+  const GATED = [
+    '/api/cos/mind', '/api/cos/mind/stream', '/api/cos/mind/context', '/api/cos/mind/journal',
+    '/api/cos/mind/signals', '/api/cos/mind/tools', '/api/cos/mind/runtime', '/api/cos/mind/visibility',
+    '/api/cos/mind/maintainer', '/api/cos/mind/maintainer/watchdog', '/api/cos/mind/reflection',
+    '/api/cos/agents/agent-001', '/api/cos/agents/agent-001/prompt',
+  ];
+  const buildApp = async ({ remoteAddress = '127.0.0.1' } = {}) => {
+    const { authGate, hostControlRouteGate } = await import('./authGate.js');
+    const app = express();
+    app.use((req, _res, next) => {
+      Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress, configurable: true });
+      next();
+    });
+    app.use(authGate);
+    app.use(hostControlRouteGate);
+    app.get('/api/cos/*splat', (req, res) => res.json({ path: req.path, authenticated: req.portosAuthContext?.authenticated === true }));
+    return app;
+  };
+  const send = (app, path, headers = {}) => Object.entries(headers).reduce(
+    (r, [k, v]) => r.set(k, v),
+    request(app).get(path),
+  );
+
+  it('refuses a remote caller and a managed-untrusted credential on a password-free install, admits a direct loopback operator', async () => {
+    const remote = await buildApp({ remoteAddress: '100.64.0.5' });
+    const local = await buildApp();
+    for (const path of GATED) {
+      const refused = await send(remote, path, { host: 'portos.tailnet.ts.net' });
+      expect(refused.status, path).toBe(403);
+      expect(refused.body.code, path).toBe('HOST_CONTROL_FORBIDDEN');
+      const mu = await send(local, path, { host: 'localhost:5555', authorization: 'Bearer mu1_example' });
+      expect(mu.status, `${path} mu1`).toBe(403);
+      expect((await send(local, path, { host: 'localhost:5555' })).status, `${path} local`).toBe(200);
+    }
+  });
+
+  it('on a password-protected install admits sessions and agent tokens, and a bare loopback caller only the three status paths', async () => {
+    const auth = await import('./auth.js');
+    await auth.setPassword({ newPassword: 'correct-horse' });
+    const { token } = await auth.createSession();
+    const local = await buildApp();
+    const statusPaths = ['/api/cos/mind', '/api/cos/mind/runtime', '/api/cos/mind/visibility'];
+    for (const path of GATED) {
+      const bare = await send(local, path, { host: 'localhost:5555' });
+      expect(bare.status, `${path} bare`).toBe(statusPaths.includes(path) ? 200 : 401);
+      const authed = await send(local, path, { host: 'localhost:5555', authorization: `Bearer ${token}` });
+      expect(authed.status, `${path} session`).toBe(200);
+      expect(authed.body.authenticated, path).toBe(true);
+    }
+    const remote = await buildApp({ remoteAddress: '100.64.0.5' });
+    for (const path of statusPaths) {
+      expect((await send(remote, path, { host: 'portos.tailnet.ts.net' })).status, `${path} remote`).toBe(401);
     }
   });
 });

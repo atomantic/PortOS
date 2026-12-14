@@ -10,7 +10,7 @@
  * recorder when the memo runner names a directory (`SERVED_FILES_ENV`) and
  * write one record per fixture/root; `readServedFiles` folds them into
  * `{ roots, files }` per test, which the memo record stores and the analyzer
- * keys instead of the whole root (`servedTree` in `testMemo/analyzer.js`).
+ * keys instead of the whole root (`servedTree` in `testMemo/servedTrees.js`).
  */
 
 import { randomBytes } from 'node:crypto';

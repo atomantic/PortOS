@@ -47,7 +47,7 @@ describe('persistent mind wake signals', () => {
     expect(buildPersistentMindWakeSignalsPrompt([signal])).not.toContain(url);
   });
 
-  it('directs the mind to the full post when the saved text is partial', async () => {
+  it('keeps the mind on the screened preview when the saved text is partial', async () => {
     xSaved.listMindSavedPosts.mockResolvedValue({
       total: 1,
       posts: [{ ...post, signals: { readable: true, partialText: true }, suggestions: [], actions: [] }],
@@ -55,7 +55,7 @@ describe('persistent mind wake signals', () => {
     const [signal] = await readPersistentMindWakeSignals(root());
     expect(signal.items[0].detail).toBe('partial text');
     const prompt = buildPersistentMindWakeSignalsPrompt([signal]);
-    expect(prompt).toContain('If signals.partialText is true, open the canonical sourceUrl on X');
+    expect(prompt).toContain('If signals.partialText is true, use only the screened preview');
     expect(prompt).not.toContain(post.body);
   });
 

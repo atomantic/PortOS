@@ -1,118 +1,146 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import toast from '../ui/Toast';
 import LoomHostedSessionModal from './LoomHostedSessionModal';
-import {
-  endHostedLoomSession,
-  preflightHostedLoomSession,
-  updateHostedLoomSession,
-} from '../../services/apiFableLoom.js';
 
-vi.mock('../../services/apiFableLoom.js', () => ({
-  preflightHostedLoomSession: vi.fn(),
-  createHostedLoomSession: vi.fn(),
-  endHostedLoomSession: vi.fn(),
-  updateHostedLoomSession: vi.fn(),
-}));
+vi.mock('../ui/Toast');
+
+const preflight = {
+  ready: true,
+  checks: {
+    https: { ok: true },
+    host: { ok: true },
+    tts: { ok: true, voice: 'default' },
+    playback: { ok: true },
+  },
+  errors: [],
+};
+const hosted = {
+  session: { id: 'sess-9', audioTarget: 'host' },
+  joinUrl: 'https://example.test/fableloom/join#session=sess-9&token=aud-tok',
+};
+const response = (body, status = 200) => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+});
+const refusal = response({ error: 'Service unavailable' }, 503);
+const fetchMock = vi.fn();
+
+const modal = (props) => (
+  <LoomHostedSessionModal
+    loom={{ id: 'loom-1' }}
+    episode={{ id: 'ep-1' }}
+    isOpen
+    onClose={vi.fn()}
+    {...props}
+  />
+);
+const waitForPreflight = () => screen.findByText('Ready for Hosted Play');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  fetchMock.mockReset().mockResolvedValueOnce(response(preflight));
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('LoomHostedSessionModal', () => {
-  const mockLoom = { id: 'loom-1', name: 'Story 1' };
-  const mockEpisode = { id: 'ep-1', title: 'Episode 1' };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    preflightHostedLoomSession.mockResolvedValue({
-      ready: true,
-      checks: {
-        https: { ok: true },
-        host: { ok: true },
-        tts: { ok: true, voice: 'default' },
-        playback: { ok: true },
-      },
-      errors: [],
-    });
+  it('allows starting a hosted session when ready', async () => {
+    render(modal());
+    await waitForPreflight();
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeEnabled();
   });
 
-  it('renders preflight check and allows starting session when ready', async () => {
-    render(
-      <LoomHostedSessionModal
-        loom={mockLoom}
-        episode={mockEpisode}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    expect(screen.getByText('Hosted Two-Device Play')).toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(screen.getByText('Ready for Hosted Play')).toBeInTheDocument();
-    });
-
-    const startBtn = screen.getByRole('button', { name: /Start Hosted Session/i });
-    expect(startBtn).not.toBeDisabled();
+  it.each([
+    [refusal, 'Preflight check failed: Service unavailable'],
+    [response({ code: 'HOST_CONTROL_FORBIDDEN', error: 'Operator session required' }, 403), 'Operator session required'],
+  ])('shows one toast when preflight is refused', async (failure, message) => {
+    fetchMock.mockReset().mockResolvedValueOnce(failure);
+    render(modal());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    expect(toast.error).toHaveBeenCalledTimes(1);
   });
 
-  it('displays QR code and audio target options when session is active', async () => {
-    const activeSession = {
-      id: 'sess-123',
-      status: 'active',
-      joinUrl: 'https://host.ts.net:5555/fableloom/join#session=sess-123&token=tok-abc',
-    };
-
-    render(
-      <LoomHostedSessionModal
-        loom={mockLoom}
-        episode={mockEpisode}
-        isOpen={true}
-        activeSession={activeSession}
-        onClose={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Character Voice Output')).toBeInTheDocument();
+  it.each([
+    {
+      action: 'Start Hosted Session',
+      method: 'POST',
+      path: '/api/fableloom/loom-1/episodes/ep-1/sessions/host',
+      error: 'Failed to create session',
+    },
+    {
+      action: 'End Hosted Session',
+      activeSession: hosted,
+      method: 'DELETE',
+      path: '/api/fableloom/sessions/sess-9',
+      error: 'Failed to end session',
+    },
+  ])('guards repeated $action clicks and releases the lock on failure', async ({ action, activeSession, method, path, error }) => {
+    const pending = Promise.withResolvers();
+    const onSuccess = vi.fn();
+    fetchMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(response(hosted));
+    render(modal({ activeSession, onSessionCreated: onSuccess, onSessionEnded: onSuccess }));
+    await waitForPreflight();
+    const button = screen.getByRole('button', { name: action });
+    // Both clicks arrive before React commits the disabled state.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
     });
+    const mutationCount = () => fetchMock.mock.calls.filter(([url, options]) => url === path && options.method === method).length;
+    expect(mutationCount()).toBe(1);
+    expect(button).toBeDisabled();
 
-    expect(screen.getByText('Computer Speakers')).toBeInTheDocument();
-    expect(screen.getByText('Audience Phone')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /End Hosted Session/i })).toBeInTheDocument();
+    await act(async () => pending.resolve(refusal));
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(`${error}: Service unavailable`);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(button).toBeEnabled();
+    await act(async () => { fireEvent.click(button); });
+    expect(mutationCount()).toBe(2);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it('ends the session and switches audio target after reopening with a nested create response', async () => {
-    const user = userEvent.setup();
-    const created = {
-      session: { id: 'sess-9', audioTarget: 'audience' },
-      token: 'aud-tok',
-      hostToken: 'host-tok',
-      joinUrl: 'https://example.test/fableloom/join#session=sess-9&token=aud-tok',
-    };
-    const onSessionEnded = vi.fn();
+  it('rolls back the optimistic output target and uses the confirmed target for the next session', async () => {
+    const pending = Promise.withResolvers();
     const onAudioTargetChange = vi.fn();
-    updateHostedLoomSession.mockResolvedValue({});
-    endHostedLoomSession.mockResolvedValue({});
+    fetchMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(response(hosted));
+    const { rerender } = render(modal({ activeSession: hosted, onAudioTargetChange }));
+    await waitForPreflight();
+    const computer = screen.getByRole('button', { name: 'Computer Speakers' });
+    const phone = screen.getByRole('button', { name: 'Audience Phone' });
+    expect(computer).toHaveAttribute('aria-pressed', 'true');
 
-    // Reopened modal: fresh state, activeSession holds the raw nested response.
-    render(
-      <LoomHostedSessionModal
-        loom={mockLoom}
-        episode={mockEpisode}
-        isOpen={true}
-        activeSession={created}
-        onClose={vi.fn()}
-        onSessionEnded={onSessionEnded}
-        onAudioTargetChange={onAudioTargetChange}
-      />
+    fireEvent.click(phone);
+    expect(phone).toHaveAttribute('aria-pressed', 'true');
+
+    await act(async () => pending.resolve(refusal));
+    expect(computer).toHaveAttribute('aria-pressed', 'true');
+    expect(phone).toHaveAttribute('aria-pressed', 'false');
+    expect(onAudioTargetChange).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Failed to update audio target: Service unavailable');
+
+    rerender(modal());
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start Hosted Session' })); });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/fableloom/loom-1/episodes/ep-1/sessions/host',
+      expect.objectContaining({ body: JSON.stringify({ audioTarget: 'host' }) }),
     );
+  });
 
-    expect(screen.getByRole('button', { name: /Audience Phone/i }).className).toContain('border-port-accent');
+  it('reports a successful audio update for a reopened session with a nested create response', async () => {
+    const onAudioTargetChange = vi.fn();
+    fetchMock.mockResolvedValueOnce(response({}));
+    render(modal({ activeSession: hosted, onAudioTargetChange }));
+    await waitForPreflight();
+    expect(screen.getByRole('textbox', { name: 'Hosted play join link' })).toHaveValue(hosted.joinUrl);
+    fireEvent.click(screen.getByRole('button', { name: 'Audience Phone' }));
 
-    await user.click(screen.getByRole('button', { name: /Computer Speakers/i }));
-    await waitFor(() => expect(updateHostedLoomSession).toHaveBeenCalledWith('sess-9', { audioTarget: 'host' }));
-    expect(onAudioTargetChange).toHaveBeenCalledWith('host');
-
-    await user.click(screen.getByRole('button', { name: /End Hosted Session/i }));
-    await waitFor(() => expect(endHostedLoomSession).toHaveBeenCalledWith('sess-9'));
-    expect(onSessionEnded).toHaveBeenCalled();
+    await waitFor(() => expect(onAudioTargetChange).toHaveBeenCalledWith('audience'));
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/fableloom/sessions/sess-9',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ audioTarget: 'audience' }) }),
+    );
   });
 });

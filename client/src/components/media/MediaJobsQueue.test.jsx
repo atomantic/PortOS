@@ -493,7 +493,11 @@ describe('MediaJobsQueue — cancellation state', () => {
 
     queueSnapshot = [{ ...runningJob, status: 'canceled', cancelRequested: false, error: 'Canceled' }];
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
-    await user.click(await screen.findByText(/Show failed \/ canceled/));
+    const recent = await screen.findByRole('button', { name: /Show failed \/ canceled/ });
+    expect(recent).toHaveAttribute('aria-expanded', 'false');
+    expect(recent).toHaveClass('pointer-coarse:min-h-11');
+    await user.click(recent);
+    expect(recent).toHaveAttribute('aria-expanded', 'true');
 
     expect(await screen.findByText('canceled')).toBeInTheDocument();
     expect(screen.queryByText('cancelling…')).not.toBeInTheDocument();

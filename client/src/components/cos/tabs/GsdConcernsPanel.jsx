@@ -73,7 +73,9 @@ export default function GsdConcernsPanel({ appId, concerns, onTaskCreated }) {
           return (
             <div key={section.title} className={`border rounded-lg ${config.color.split(' ')[1]} ${config.color.split(' ')[2]}`}>
               <button
+                type="button"
                 onClick={() => toggleSection(section.title)}
+                aria-expanded={Boolean(isExpanded)}
                 className="flex items-center justify-between w-full px-3 py-2 text-left"
               >
                 <div className="flex items-center gap-2">

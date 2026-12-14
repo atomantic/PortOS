@@ -6,12 +6,12 @@ import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
-import { THEME_IDS } from '../themes/portosThemes.js';
+import { DEFAULT_THEME_ID, THEME_IDS, THEMES } from '../themes/portosThemes.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
 
-describe.skipIf(!chrome)('theme chooser in short viewports', () => {
+describe.skipIf(!chrome)('theme chooser', () => {
   let browser;
   let fixture;
   let origin;
@@ -39,7 +39,7 @@ describe.skipIf(!chrome)('theme chooser in short viewports', () => {
             createRoot(document.getElementById('root')).render(
               React.createElement(ThemeProvider, null,
                 React.createElement(React.Fragment, null,
-                  React.createElement('button', { id: 'before' }, 'Before'),
+                  React.createElement('button', { id: 'before', className: 'bg-gray-800/50' }, 'Before'),
                   React.createElement('div', { id: 'trigger-row' }, React.createElement(ThemeSwitcher)),
                   React.createElement('button', { id: 'after' }, 'After')))
             );
@@ -59,6 +59,55 @@ describe.skipIf(!chrome)('theme chooser in short viewports', () => {
   }, BROWSER_FIXTURE_STARTUP_MS);
 
   afterAll(() => fixture?.close());
+
+  // Cold navigation also compiles the fixture and CSS before the interception can run.
+  it.each(['cold boot', 'live switch'])('waits for the selected theme stylesheet on %s', async mode => {
+    const page = await browser.newPage();
+    const theme = THEMES['lumen-glass-day'];
+    const root = page.locator('html');
+    const marker = page.getByRole('button', { name: 'Before' });
+    const daySheet = '**/src/styles/themes/day.css*';
+    const hold = Promise.withResolvers();
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: {} }));
+      await page.route(daySheet, async route => {
+        await hold.promise;
+        await route.continue();
+      });
+
+      if (mode === 'cold boot') {
+        await page.addInitScript(themeId => localStorage.setItem('portos-theme', themeId), theme.id);
+      }
+      const requested = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/themes/day.css'));
+      await page.goto(`${origin}theme-switcher-test`, { waitUntil: 'domcontentloaded' });
+
+      if (mode === 'live switch') {
+        const trigger = page.getByRole('button', { name: /Switch theme/ });
+        await trigger.click();
+        await page.getByRole('menuitemradio', { name: theme.label }).click();
+      }
+      await requested;
+
+      if (mode === 'cold boot') {
+        expect(await marker.count()).toBe(0);
+        expect(await root.getAttribute('data-port-theme')).toBeNull();
+      } else {
+        expect(await marker.isVisible()).toBe(true);
+        expect(await root.getAttribute('data-port-theme')).toBe(DEFAULT_THEME_ID);
+      }
+
+      hold.resolve();
+      await marker.waitFor();
+      await page.waitForFunction(id => document.documentElement.dataset.portTheme === id, theme.id);
+      await expect.poll(() => marker.evaluate(node => getComputedStyle(node).backgroundColor), { timeout: 5000 })
+        .toBe(`rgba(${theme.colors['--port-card'].split(' ').join(', ')}, 0.55)`);
+      expect(await page.locator('body').evaluate(node => getComputedStyle(node, '::after').animationName))
+        .toBe('portos-glass-drift-b');
+    } finally {
+      hold.resolve();
+      await page.close();
+    }
+  }, 45000);
 
   it.each([{ width: 640, height: 400 }, { width: 360, height: 400 }, { width: 1280, height: 800 }])(
     'keeps selected and keyboard-focused themes visible at $width×$height', async ({ width, height }) => {

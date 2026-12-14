@@ -104,7 +104,7 @@ See Brain's Memory tab for the pattern.
 
 Apply the mutation response immediately. Use `useSocketSubscription` or the
 media job hooks for updates from other actors. If an event is missing, emit it
-from the service and declare it in `server/lib/socketEventContracts.js`.
+from the service and declare it in `server/lib/socketContracts/`.
 Reconcile once on reconnect or when the tab becomes visible. Stream job
 progress through Socket.IO or SSE. Avoid recurring status reads and fixed-delay
 refetches after mutations.
@@ -131,6 +131,12 @@ with a call-site justification and stop when the consumer closes.
   rendered row count and use bounded windows or virtualization when needed.
 
 ## Config drawers
+
+Shared modals and drawers isolate the background while open, including lower
+portaled dialogs. A floating menu or tooltip owned by the active dialog can
+stay in its body portal by registering its trigger with
+`useFocusTrapPortalRef`. Keep global toast announcements in the exempt
+notification portal.
 
 Use the shared `Drawer.jsx`. Choose a size that fits the fields and keep
 mobile full-width. Use the built-in `TabPills` for large tabbed forms and

@@ -13,7 +13,6 @@ import { cleanupSocketStreams, registerLogHandlers } from '../sockets/logs.js';
 import { registerProcessHandlers } from '../sockets/processes.js';
 import { detachShellSocket, registerShellHandlers } from '../sockets/shell.js';
 import { registerVoiceHandlers } from '../sockets/voice.js';
-import { handleErrorRecovery } from './autoFixer.js';
 import { registerBrowserStatusSocket } from './browserStatus.js';
 import { registerGeneratedPreviewHandlers } from './generatedPreview/sessions.js';
 import { getImporterProgressFrames } from './importerEvents.js';
@@ -76,6 +75,7 @@ function registerErrorHandlers(socket, io) {
       const { code, context } = data;
       console.log(`🔧 Error recovery requested: ${code}`);
 
+      const { handleErrorRecovery } = await import('./autoFixer.js');
       const task = await handleErrorRecovery(code, context);
       emitToOperatorsOn(io, 'error:recover:requested', {
         code,

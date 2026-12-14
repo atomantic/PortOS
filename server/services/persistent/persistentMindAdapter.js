@@ -636,429 +636,43 @@ export function createPersistentMindTurnAdapter() {
       };
     },
 
-    async summarize({ events, previousSummary, journal, mindId, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
+    async summarize({ events, previousSummary, journal, mindId, ...providerOptions }) {
       const prompt = buildPersistentMindSummaryPrompt({ events, previousSummary, journal, mindId });
-      const result = await callBoundary({ purpose: 'summary', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning, reportShell }) => runPinnedPrompt({
-        provider,
-        model,
-        effort,
-        allowSandboxedProviderTools,
-        signal,
-        heartbeat,
-        reportRunId,
-        reportOutput,
-        reportReasoning,
-        reportShell,
-        prompt,
-      }));
+      const result = await invokeBoundaryPrompt({ purpose: 'summary' }, prompt, providerOptions);
       return result.text.trim();
     },
 
     // A dumb transport on purpose: the journal service owns the prompt, the
     // closed-schema validation and the single repair retry, so the adapter
     // cannot accidentally accept a batch the contract would have refused.
-    async extractJournal({ prompt, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
-      const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning, reportShell }) => runPinnedPrompt({
-        provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, reportRunId, reportOutput, reportReasoning, reportShell, prompt,
-      }));
+    async extractJournal({ prompt, ...providerOptions }) {
+      const result = await invokeBoundaryPrompt({ purpose: 'journal' }, prompt, providerOptions);
       return result.text.trim();
     },
 
-    async run({ turnId, wake, provider, model, effort, allowSandboxedProviderTools, signal, context, heartbeat, recordCapabilityEvent, recordWorkingNote, callBoundary = passthroughCallBoundary }) {
+    async run({ turnId, wake, context, recordCapabilityEvent, recordWorkingNote, ...providerOptions }) {
+      const { provider, model, effort, signal } = providerOptions;
       const root = await loadState();
       const taskAccess = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
-      if (context?.reflection?.block) {
-        const state = await revalidatePersistentMindReflection(context.reflection, taskAccess.manageMind);
-        if (state !== 'pending') {
-          const text = context.text.replace(context.reflection.block, '');
-          context = { ...context, text, chars: text.length, approximateTokens: Math.ceil(text.length / 4), reflection: { ...context.reflection, state, block: '' } };
-        }
-      }
-      const prompt = normalizePersistentMindPrompt(root.config?.persistentMindPrompt);
-      // Load independent read-only prompt sections concurrently; reuse the
-      // already-assembled turn context so visibility does not re-read memories
-      // or re-assemble the trajectory.
-      // User actions are deterministic and always included (epic #5593 decision
-      // 14): bounded, already redacted, no grant required. Deeper lookbacks use
-      // the readPortos-gated user-actions.query tool. Maintainers get
-      // aggregates, not automatic ledger summaries/transcript prose.
-      const [
-        visibility,
-        taskCatalog,
-        taskInventory,
-        issueCatalog,
-        userActionsPrompt,
-        visitContinuationPrompt,
-        recipeCatalog,
-        wakeSignalsPrompt,
-      ] = await Promise.all([
-        readPersistentMindVisibility({
-          root,
-          profile: { providerId: provider?.id || null, model: model || null, effort: effort || null },
-          prompt,
-          provider,
-          context,
-        }),
-        taskAccess.createTasks ? readPersistentMindTaskCatalog({ allowedAppIds: taskAccess.allowedAppIds }) : undefined,
-        taskAccess.createTasks ? readPersistentMindTaskInventory() : [],
-        taskAccess.fileIssues ? readPersistentMindIssueCatalog({ allowedAppIds: taskAccess.allowedAppIds }) : undefined,
-        root.config?.persistentMindMaintainer?.enabled ? '' : readPersistentMindUserActionsPrompt(),
-        readPersistentMindVisitContinuationPrompt({ capabilities: taskAccess }),
-        readPersistentMindRecipeCatalog(taskAccess),
-        readPersistentMindWakeSignalsPrompt(root),
-      ]);
-      const taskCapabilityPrompt = buildPersistentMindTaskCapabilityPrompt({
-        enabled: taskAccess.createTasks,
-        catalog: taskCatalog,
-        inventory: taskInventory,
+      const turnContext = await refreshTurnReflection(context, taskAccess);
+      const { maintenanceWakeSummary, ...sections } = await loadTurnPromptSections({
+        root, taskAccess, context: turnContext, provider, model, effort, turnId, wake,
       });
-      const issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({
-        enabled: taskAccess.fileIssues,
-        catalog: issueCatalog,
-      });
-      const visibilityPrompt = buildPersistentMindVisibilityPrompt(visibility);
-      const responsibilities = root.config?.persistentMindPlaybook?.responsibilities?.length
-        ? await import('./persistentMindResponsibilities.js')
-        : null;
-      const scheduledFailureEvidence = await responsibilities?.readMindResponsibilities(root.config);
-      const responsibilitiesPrompt = responsibilities?.formatMindResponsibilitiesPrompt(scheduledFailureEvidence) || '';
-      let maintenancePrompt = '';
-      let maintenanceWakeSummary;
-      if (root.config?.persistentMindMaintainer?.enabled) {
-        const maintenance = await import('./persistentMindMaintenanceContext.js');
-        const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility, scheduledFailureEvidence });
-        maintenancePrompt = maintenance.buildPersistentMindMaintenancePrompt(evidence);
-        if (wake?.kind === 'self') {
-          const priorities = await import('./persistentMindOperatorPriorities.js');
-          const shortlist = priorities.deriveOperatorPriorities(evidence, visibility.orientation?.eidoverse);
-          maintenancePrompt = [maintenancePrompt, priorities.formatOperatorPriorities(shortlist)].filter(Boolean).join('\n\n');
-          const shadow = await priorities.shadowOperatorPriorities(shortlist, root.config.persistentMindMaintainer.priorityClassifier);
-          maintenanceWakeSummary = (results) => [maintenance.summarizePersistentMindMaintenanceWake(evidence, results), shadow].filter(Boolean).join(' ');
-        }
-      }
-      // Only the very first build of the turn ages the lease and traces —
-      // every later rebuild (after a tool round) reuses the same turnId with
-      // isUserTurn omitted so a multi-round turn can't age its own tools out
-      // from under itself.
-      const isUserTurn = wake?.kind === 'message';
-      const toolCapabilityPrompt = await buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, isUserTurn, trace: true });
-      const callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: taskAccess.callUser });
-      const screenshots = (Array.isArray(wake?.message?.images) ? wake.message.images : []).map((image) => {
-        const path = resolveScreenshot(image?.filename);
-        if (!path) throw new Error('A Persistent Mind image attachment no longer resolves under the screenshots directory');
-        return path;
-      });
-      const turnPromptSections = {
-        context,
-        wake,
-        localTimeLine: persistentMindLocalTimeLine(Date.now(), await getUserTimezone()),
-        taskCapabilityPrompt,
-        issueCapabilityPrompt,
-        visibilityPrompt,
-        userActionsPrompt,
-        visitContinuationPrompt,
-        wakeSignalsPrompt,
-        responsibilitiesPrompt,
-        maintenancePrompt,
-        callCapabilityPrompt,
-      };
-      // On a local window every round is fitted under the room the dispatch
-      // gate allows, instead of being refused mid-wake once tool results grow.
+      // Fit each round under the same local window the dispatch gate allows.
       const promptBudget = await resolvePersistentMindPromptBudget({ provider, model });
-      // Set after the first tool round: what a continuation prompt carries.
-      let continuation = null;
-      let terminalTaskSummary;
-      const requestedToolNames = new Map();
-      // Selection lasts for this adapter run independently of persisted leases.
-      const activatedFamilies = new Set();
-      const composeRoundPrompt = async (namePrompt) => {
-        // Rebuilds never age the lease or trace (isUserTurn/trace omitted).
-        let exposedToolNames = [];
-        const buildTools = (maxChars) => (continuation
-          ? buildPersistentMindToolPrompt(continuation.capabilities, continuation.recipes, {
-            turnId, maxChars, requiredToolNames: continuation.requiredToolNames,
-            requestedToolNames: [...requestedToolNames.keys()], activatedFamilies: [...activatedFamilies], onSelection: (names) => { exposedToolNames = names; },
-          })
-          : buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, maxChars }));
-        const annotateActivationResults = () => {
-          for (const receipt of completedToolResults) {
-            if (receipt.state !== 'completed' || !isToolNamed(receipt, 'tools.activate')
-              || !Array.isArray(receipt.result?.requestedToolNames)) continue;
-            const exposed = receipt.result.requestedToolNames.filter((name) => exposedToolNames.includes(name));
-            const omitted = receipt.result.requestedToolNames.filter((name) => !exposedToolNames.includes(name));
-            receipt.result = { ...receipt.result, exposedToolNames: exposed, omittedToolNames: omitted,
-              schemaNote: omitted.length
-                ? 'Requested schemas are omitted by the current budget or grants. Identical reactivation will not fix this; select fewer or smaller actions.'
-                : 'Requested schemas are exposed in this continuation. Execute the selected action without repeating completed calls.' };
-          }
-        };
-        const assemble = (toolPrompt, toolResults) => `${buildPersistentMindTurnPrompt({ ...turnPromptSections, toolCapabilityPrompt: toolPrompt })}${continuation
-          ? `\n\n# Completed tool results\n${UNTRUSTED_CONTENT_NOTICE}\n${fenceBlock('Tool results (JSON)', JSON.stringify(toolResults), Number.MAX_SAFE_INTEGER)}\n\n${continuation.suffix}`
-          : ''}${namePrompt}`;
-        // Prioritize explicitly requested next actions, then completed actions,
-        // within the existing cap; keep other granted actions discoverable.
-        let toolPrompt = '';
-        if (!terminalTaskSummary) {
-          toolPrompt = continuation ? await buildTools(MAX_CONTINUATION_TOOL_PROMPT_CHARS) : toolCapabilityPrompt;
-        }
-        if (continuation) annotateActivationResults();
-        let toolResults = completedToolResults;
-        let prompt = assemble(toolPrompt, toolResults);
-        const limit = promptBudget?.maxPromptChars;
-        if (!limit || prompt.length <= limit) return prompt;
-        const untrimmedChars = prompt.length;
-        // 1. Narrow the tool catalog, preserving complete schemas that fit.
-        //    Receipts identify completed actions even if their schemas drop.
-        const toolTarget = Math.max(Math.min(toolPrompt.length, MIN_LOCAL_TOOL_PROMPT_CHARS), toolPrompt.length - (prompt.length - limit));
-        if (toolTarget < toolPrompt.length) {
-          toolPrompt = await buildTools(toolTarget);
-          annotateActivationResults();
-          prompt = assemble(toolPrompt, toolResults);
-        }
-        // 2. Compact completed tool results (previews, then per-call stubs).
-        if (continuation && prompt.length > limit) {
-          const resultsChars = JSON.stringify(toolResults).length;
-          toolResults = compactToolResultsToFit(toolResults, Math.max(0, resultsChars - (prompt.length - limit)));
-          prompt = assemble(toolPrompt, toolResults);
-        }
-        console.log(`📏 Persistent mind prompt fitted to the ${promptBudget.contextWindow}-token local window: ${untrimmedChars} → ${prompt.length} chars (limit ${limit})`);
-        return prompt;
-      };
-      let result;
-      let parsed;
-      const toolBudget = { used: 0 };
-      const taskBudget = { used: 0 };
-      const completedToolResults = [];
-      const actionNotices = new Set();
-      const memoryState = {
-        turnId, actionNotices, candidates: [], writes: [], fingerprints: new Set(), unsavedMemory: false,
-      };
-      // undefined means no round spoke; a later round's note revises an earlier one.
-      let continuationNote;
-      for (let round = 0; round < MAX_TOOL_PROVIDER_ROUNDS; round += 1) {
-        // Round 0 is the turn itself. Each later call to use action results
-        // is admitted on its own.
-        const namingPrompt = `\n\n# Current naming identity\n${persistentMindNamePrompt(await readPersistentMindName(PERSISTENT_MIND_ID), { canChoose: taskAccess.manageMind })}`;
-        const taskResultPrompt = terminalTaskSummary
-          ? `\n\n# Terminal task outcomes\n${UNTRUSTED_CONTENT_NOTICE}\n${fenceBlock('Task outcomes', terminalTaskSummary, Number.MAX_SAFE_INTEGER)}\n\nWrite the final reply using the actual task outcomes above. Do not request any further actions.`
-          : '';
-        const prompt = await composeRoundPrompt(namingPrompt + taskResultPrompt);
-        result = await callBoundary(
-          { purpose: round === 0 ? 'turn' : 'tool-round', round, promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) },
-          async ({ reportRunId, reportOutput, reportReasoning, reportShell }) => runPinnedPrompt({
-            provider,
-            model,
-            effort,
-            allowSandboxedProviderTools,
-            signal,
-            heartbeat,
-            screenshots,
-            reportRunId,
-            reportOutput,
-            reportReasoning,
-            reportShell,
-            prompt,
-            responseSchema: persistentMindResponseSchema,
-          }),
-        );
-        const response = persistentMindResponseSchema.parse(parseLLMJSON(result.text));
-        if (response.toolCalls.some((call) => call.name === 'catalog-name')
-          || response.message === 'The conversational reply. Required for a human message; optional for a self-directed wake.') {
-          throw new Error('Persistent Mind received response-contract placeholders instead of an assistant response');
-        }
-        if (terminalTaskSummary) {
-          // This follow-up can revise prose only. The terminal action plan has already settled.
-          parsed = { ...parsed, message: response.message, thinkingSummary: response.thinkingSummary };
-          break;
-        }
-        parsed = response;
-        if (parsed.continuationNote !== undefined) continuationNote = parsed.continuationNote;
-        const memoryUnsaved = await recordTurnMemoryCandidates(parsed, memoryState);
-        if (memoryUnsaved && parsed.toolCalls.some((call) => isToolNamed(call, 'mind.cleanup'))) {
-          throw new Error('Mind cleanup was not run because a memory candidate could not be saved.');
-        }
-        const finalProviderRound = round === MAX_TOOL_PROVIDER_ROUNDS - 1;
-        if (finalProviderRound && parsed.toolCalls.length > 0) {
-          const limitMessage = 'The bounded PortOS tool-call round limit was reached; additional requested actions were not executed.';
-          completedToolResults.push(...await rejectMindToolCalls({
-            calls: parsed.toolCalls,
-            turnId,
-            message: limitMessage,
-            recordCapabilityEvent,
-          }));
-          actionNotices.add(limitMessage);
-          if (parsed.taskRequests.length > 0) {
-            const taskMessage = 'Task requests from the final non-terminal tool round were not queued.';
-            completedToolResults.push(...await rejectTaskRequests({
-              taskRequests: parsed.taskRequests,
-              turnId,
-              message: taskMessage,
-              recordCapabilityEvent,
-            }));
-            actionNotices.add(taskMessage);
-          }
-          parsed = { ...parsed, taskRequests: [], toolCalls: [] };
-          break;
-        }
-
-        if (parsed.toolCalls.length === 0) {
-          const remainingTaskRequests = Math.max(0, PERSISTENT_MIND_TASK_LIMITS.maxPerTurn - taskBudget.used);
-          const taskRequests = parsed.taskRequests.slice(0, remainingTaskRequests);
-          const rejectedTaskRequests = parsed.taskRequests.slice(remainingTaskRequests);
-          taskBudget.used += taskRequests.length;
-          const outcomes = await executePersistentMindTaskRequests({
-            taskRequests,
-            turnId,
-            wake,
-            signal,
-            recordCapabilityEvent,
-          });
-          if (rejectedTaskRequests.length > 0) {
-            const limitMessage = `The Persistent Mind task request limit of ${PERSISTENT_MIND_TASK_LIMITS.maxPerTurn} was reached; additional tasks were not queued.`;
-            completedToolResults.push(...await rejectTaskRequests({
-              taskRequests: rejectedTaskRequests,
-              turnId,
-              message: limitMessage,
-              recordCapabilityEvent,
-            }));
-          }
-          if (parsed.taskRequests.length > 0) {
-            const taskSummary = parsed.taskRequests.map((request, index) => {
-              const outcome = outcomes[index];
-              const task = `CoS task request ${index + 1} (${request.description})`;
-              if (index >= taskRequests.length) return `${task} was not queued because the task request limit of ${PERSISTENT_MIND_TASK_LIMITS.maxPerTurn} was reached.`;
-              if (!outcome?.success) return `${task} was not queued: ${outcome?.error || 'No successful outcome was reported'}.`;
-              return `${outcome.duplicate ? 'Reused' : 'Queued'} CoS task ${outcome.task.id} (${request.description}).`;
-            });
-            terminalTaskSummary = taskSummary.join('\n');
-            actionNotices.add(terminalTaskSummary);
-            // Never persist claims drafted before the task service returned its results.
-            parsed = { ...parsed, message: '', thinkingSummary: '' };
-            if (!finalProviderRound) continue;
-          }
-          break;
-        }
-
-        const remaining = Math.max(0, COS_TOOL_CALL_LIMITS.maxCallsPerTurn - toolBudget.used);
-        const calls = parsed.toolCalls.slice(0, remaining);
-        const rejectedCalls = parsed.toolCalls.slice(remaining);
-        if (rejectedCalls.length > 0) {
-          const limitMessage = `The PortOS tool-call limit of ${COS_TOOL_CALL_LIMITS.maxCallsPerTurn} was reached; additional calls were not executed.`;
-          completedToolResults.push(...await rejectMindToolCalls({
-            calls: rejectedCalls,
-            turnId,
-            message: limitMessage,
-            recordCapabilityEvent,
-          }));
-          actionNotices.add(limitMessage);
-        }
-        if (parsed.taskRequests.length > 0) {
-          actionNotices.add('Task requests from intermediate tool rounds were deferred; only terminal task requests are queued.');
-        }
-        if (calls.length === 0) {
-          parsed = { ...parsed, taskRequests: [], toolCalls: [] };
-          break;
-        }
-        if (parsed.thinkingSummary && !signal?.aborted) await recordWorkingNote?.(round, parsed.thinkingSummary);
-        const toolResults = await executeMindToolCalls({
-          calls,
-          providerId: provider.id,
-          model,
-          turnId,
-          wake,
-          signal,
-          capabilities: taskAccess,
-          recordCapabilityEvent,
-          taskBudget,
-          toolBudget,
-        });
-        completedToolResults.push(...toolResults);
-        applyToolActivationReceipts(toolResults, activatedFamilies, requestedToolNames);
-        const liveCapabilities = normalizePersistentMindCapabilities((await loadState()).config?.persistentMindCapabilities);
-        // Same turnId, isUserTurn/trace both omitted (default false): a tool
-        // call may have just activated or renewed a family, so re-read the
-        // live lease state, but this in-turn rebuild must never age it again
-        // or log a second trace line for the same turn.
-        const completedToolNames = completedToolResults
-          .filter((toolResult) => toolResult.state === 'completed')
-          .map((toolResult) => toolResult.name)
-          .filter(Boolean);
-        const budgetExhausted = toolBudget.used >= COS_TOOL_CALL_LIMITS.maxCallsPerTurn || round === MAX_TOOL_PROVIDER_ROUNDS - 2;
-        continuation = {
-          capabilities: liveCapabilities,
-          recipes: await readPersistentMindRecipeCatalog(liveCapabilities),
-          requiredToolNames: completedToolNames,
-          suffix: `${parsed.taskRequests.length > 0 ? 'Task requests from this intermediate round were not queued. Include only the final desired taskRequests in a terminal response with toolCalls: [].\n' : ''}${budgetExhausted ? 'The tool-call budget is exhausted. Return a final response with toolCalls: [] and do not repeat completed actions.' : 'Use these results to continue. Do not repeat a completed requestId.'}`,
-        };
-      }
-      // After the tool rounds, so a call is placed on the turn's final answer
-      // rather than on an intermediate round the model went on to revise.
-      const callOutcome = await executePersistentMindCallRequest({
-        callRequest: parsed.callRequest,
-        turnId,
-        signal,
+      const turn = await executeTurnToolLoop({
+        ...sections, turnId, wake, taskAccess, promptBudget, providerOptions, recordCapabilityEvent, recordWorkingNote,
       });
-      if (callOutcome && !callOutcome.placed) {
-        // The model has already written its reply believing the call may go
-        // out. Correcting it here is what keeps "I called you" from being a
-        // lie in the one case the user cannot check by looking at a screen.
-        actionNotices.add(`The requested phone call was not placed (${callOutcome.reason}).`);
-      }
-      const continuationRefusal = continuationNote === undefined ? null : await recordTurnContinuationNote({
-        note: continuationNote, context, turnId, provider, model, signal, actionNotices,
+      const { result, parsed, message, continuationRefusal } = await finalizeTurn({
+        turn, turnId, wake, context: turnContext, provider, model, signal,
       });
-      if (actionNotices.size > 0) {
-        const notice = [...actionNotices].join(' ');
-        parsed = wake?.kind === 'message'
-          ? { ...parsed, message: [parsed.message, notice].filter(Boolean).join('\n\n') }
-          : { ...parsed, thinkingSummary: [parsed.thinkingSummary, notice].filter(Boolean).join(' ') };
-        result = { ...result, text: JSON.stringify(parsed) };
-      }
-      const message = parsed.message || (wake?.kind === 'message' ? parsed.thinkingSummary : '');
-      if (wake?.kind !== 'self' && !parsed.thinkingSummary && !message && memoryState.candidates.length === 0 && parsed.taskRequests.length === 0 && toolBudget.used === 0 && !callOutcome && continuationNote === undefined) {
-        throw new Error('Persistent mind returned no visible thought, reply, memory candidate, task request, or tool call');
-      }
-      const events = continuationRefusal ? [continuationRefusal] : [];
-      if (parsed.thinkingSummary) {
-        events.push({
-          // Quiet maintenance notes are for the operator, not future prompt recall.
-          kind: maintenanceWakeSummary && !message ? 'mind.working-note' : 'mind.thought',
-          id: `thought:${turnId}`,
-          data: { displayText: parsed.thinkingSummary, visibility: 'user-summary' },
-        });
-      }
-      if (message) {
-        events.push({
-          kind: 'mind.reply',
-          id: `reply:${turnId}`,
-          data: { displayText: message, replyToMessageId: wake?.message?.id || null },
-        });
-      }
-      memoryState.writes.forEach((result, index) => {
-        const candidate = memoryState.candidates[index];
-        if (result.status === 'fulfilled') {
-          events.push({
-            kind: 'mind.memory.created',
-            id: `memory-created:${turnId}:${index}`,
-            data: {
-              ...candidate,
-              memoryId: result.value.memory.id,
-              duplicate: result.value.duplicate,
-              displayText: candidate.content,
-            },
-          });
-        } else {
-          console.error(`❌ Persistent mind memory write failed for turn ${turnId}: ${result.reason?.message || 'unknown error'}`);
-          events.push({
-            kind: 'mind.memory.failed',
-            id: `memory-failed:${turnId}:${index}`,
-            data: { displayText: 'The persistent mind could not save this memory automatically.' },
-          });
-        }
+      const events = buildTurnEvents({
+        turnId, wake, parsed, message, maintenanceWake: Boolean(maintenanceWakeSummary),
+        memoryState: turn.memoryState, continuationRefusal,
       });
       return {
         output: result.text,
-        ...(maintenanceWakeSummary ? { summary: maintenanceWakeSummary(completedToolResults) } : {}),
+        ...(maintenanceWakeSummary ? { summary: maintenanceWakeSummary(turn.completedToolResults) } : {}),
         events,
         selfWake: parsed.selfWake ? {
           reason: parsed.selfWake.reason,
@@ -1067,4 +681,458 @@ export function createPersistentMindTurnAdapter() {
       };
     },
   };
+}
+
+function invokeBoundaryPrompt(descriptor, prompt, {
+  provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary,
+}, { screenshots, responseSchema } = {}) {
+  return callBoundary({
+    ...descriptor, promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt),
+  }, ({ reportRunId, reportOutput, reportReasoning, reportShell }) => runPinnedPrompt({
+    provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, prompt,
+    reportRunId, reportOutput, reportReasoning, reportShell, screenshots, responseSchema,
+  }));
+}
+
+async function refreshTurnReflection(context, taskAccess) {
+  if (!context?.reflection?.block) return context;
+  const state = await revalidatePersistentMindReflection(context.reflection, taskAccess.manageMind);
+  if (state === 'pending') return context;
+  const text = context.text.replace(context.reflection.block, '');
+  return {
+    ...context, text, chars: text.length, approximateTokens: Math.ceil(text.length / 4),
+    reflection: { ...context.reflection, state, block: '' },
+  };
+}
+
+async function loadMaintenancePromptSections({ config, visibility, wake }) {
+  const responsibilities = config?.persistentMindPlaybook?.responsibilities?.length
+    ? await import('./persistentMindResponsibilities.js')
+    : null;
+  const scheduledFailureEvidence = await responsibilities?.readMindResponsibilities(config);
+  const responsibilitiesPrompt = responsibilities?.formatMindResponsibilitiesPrompt(scheduledFailureEvidence) || '';
+  let maintenancePrompt = '';
+  let maintenanceWakeSummary;
+  if (config?.persistentMindMaintainer?.enabled) {
+    const maintenance = await import('./persistentMindMaintenanceContext.js');
+    const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility, scheduledFailureEvidence });
+    maintenancePrompt = maintenance.buildPersistentMindMaintenancePrompt(evidence);
+    if (wake?.kind === 'self') {
+      const priorities = await import('./persistentMindOperatorPriorities.js');
+      const shortlist = priorities.deriveOperatorPriorities(evidence, visibility.orientation?.eidoverse);
+      maintenancePrompt = [maintenancePrompt, priorities.formatOperatorPriorities(shortlist)].filter(Boolean).join('\n\n');
+      const shadow = await priorities.shadowOperatorPriorities(shortlist, config.persistentMindMaintainer.priorityClassifier);
+      maintenanceWakeSummary = (results) => [maintenance.summarizePersistentMindMaintenanceWake(evidence, results), shadow].filter(Boolean).join(' ');
+    }
+  }
+  return { responsibilitiesPrompt, maintenancePrompt, maintenanceWakeSummary };
+}
+
+async function loadTurnPromptSections({ root, taskAccess, context, provider, model, effort, turnId, wake }) {
+  const prompt = normalizePersistentMindPrompt(root.config?.persistentMindPrompt);
+  // Load independent read-only prompt sections concurrently; reuse the
+  // already-assembled turn context so visibility does not re-read memories
+  // or re-assemble the trajectory.
+  // User actions are deterministic and always included (epic #5593 decision
+  // 14): bounded, already redacted, no grant required. Deeper lookbacks use
+  // the readPortos-gated user-actions.query tool. Maintainers get
+  // aggregates, not automatic ledger summaries/transcript prose.
+  const [
+    visibility,
+    taskCatalog,
+    taskInventory,
+    issueCatalog,
+    userActionsPrompt,
+    visitContinuationPrompt,
+    recipeCatalog,
+    wakeSignalsPrompt,
+  ] = await Promise.all([
+    readPersistentMindVisibility({
+      root,
+      profile: { providerId: provider?.id || null, model: model || null, effort: effort || null },
+      prompt,
+      provider,
+      context,
+    }),
+    taskAccess.createTasks ? readPersistentMindTaskCatalog({ allowedAppIds: taskAccess.allowedAppIds }) : undefined,
+    taskAccess.createTasks ? readPersistentMindTaskInventory() : [],
+    taskAccess.fileIssues ? readPersistentMindIssueCatalog({ allowedAppIds: taskAccess.allowedAppIds }) : undefined,
+    root.config?.persistentMindMaintainer?.enabled ? '' : readPersistentMindUserActionsPrompt(),
+    readPersistentMindVisitContinuationPrompt({ capabilities: taskAccess }),
+    readPersistentMindRecipeCatalog(taskAccess),
+    readPersistentMindWakeSignalsPrompt(root),
+  ]);
+  const taskCapabilityPrompt = buildPersistentMindTaskCapabilityPrompt({
+    enabled: taskAccess.createTasks,
+    catalog: taskCatalog,
+    inventory: taskInventory,
+  });
+  const issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({
+    enabled: taskAccess.fileIssues,
+    catalog: issueCatalog,
+  });
+  const visibilityPrompt = buildPersistentMindVisibilityPrompt(visibility);
+  const { responsibilitiesPrompt, maintenancePrompt, maintenanceWakeSummary } = await loadMaintenancePromptSections({
+    config: root.config, visibility, wake,
+  });
+  // Only the very first build of the turn ages the lease and traces —
+  // every later rebuild (after a tool round) reuses the same turnId with
+  // isUserTurn omitted so a multi-round turn can't age its own tools out
+  // from under itself.
+  const isUserTurn = wake?.kind === 'message';
+  const toolCapabilityPrompt = await buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, isUserTurn, trace: true });
+  const callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: taskAccess.callUser });
+  const screenshots = (Array.isArray(wake?.message?.images) ? wake.message.images : []).map((image) => {
+    const path = resolveScreenshot(image?.filename);
+    if (!path) throw new Error('A Persistent Mind image attachment no longer resolves under the screenshots directory');
+    return path;
+  });
+  const turnPromptSections = {
+    context,
+    wake,
+    localTimeLine: persistentMindLocalTimeLine(Date.now(), await getUserTimezone()),
+    taskCapabilityPrompt,
+    issueCapabilityPrompt,
+    visibilityPrompt,
+    userActionsPrompt,
+    visitContinuationPrompt,
+    wakeSignalsPrompt,
+    responsibilitiesPrompt,
+    maintenancePrompt,
+    callCapabilityPrompt,
+  };
+  return { turnPromptSections, toolCapabilityPrompt, recipeCatalog, screenshots, maintenanceWakeSummary };
+}
+
+function annotateActivationResults(results, exposedToolNames) {
+  return results.map((receipt) => {
+    if (receipt.state !== 'completed' || !isToolNamed(receipt, 'tools.activate')
+      || !Array.isArray(receipt.result?.requestedToolNames)) return receipt;
+    const exposed = receipt.result.requestedToolNames.filter((name) => exposedToolNames.includes(name));
+    const omitted = receipt.result.requestedToolNames.filter((name) => !exposedToolNames.includes(name));
+    return {
+      ...receipt,
+      result: {
+        ...receipt.result,
+        exposedToolNames: exposed,
+        omittedToolNames: omitted,
+        schemaNote: omitted.length
+          ? 'Requested schemas are omitted by the current budget or grants. Identical reactivation will not fix this; select fewer or smaller actions.'
+          : 'Requested schemas are exposed in this continuation. Execute the selected action without repeating completed calls.',
+      },
+    };
+  });
+}
+
+async function fitRoundPromptToBudget({
+  turnId, taskAccess, recipeCatalog, turnPromptSections, toolCapabilityPrompt, promptBudget,
+  continuation, terminalTaskSummary, completedToolResults, requestedToolNames, activatedFamilies, trailingPrompt,
+}) {
+  // Rebuilds never age the lease or trace (isUserTurn/trace omitted).
+  let exposedToolNames = [];
+  const buildTools = (maxChars) => (continuation
+    ? buildPersistentMindToolPrompt(continuation.capabilities, continuation.recipes, {
+      turnId, maxChars, requiredToolNames: continuation.requiredToolNames,
+      requestedToolNames: [...requestedToolNames.keys()],
+      activatedFamilies: [...activatedFamilies],
+      onSelection: (names) => { exposedToolNames = names; },
+    })
+    : buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, maxChars }));
+  const assemble = (toolPrompt, toolResults) => `${buildPersistentMindTurnPrompt({ ...turnPromptSections, toolCapabilityPrompt: toolPrompt })}${continuation
+    ? `\n\n# Completed tool results\n${UNTRUSTED_CONTENT_NOTICE}\n${fenceBlock('Tool results (JSON)', JSON.stringify(toolResults), Number.MAX_SAFE_INTEGER)}\n\n${continuation.suffix}`
+    : ''}${trailingPrompt}`;
+  // Prioritize explicitly requested next actions, then completed actions,
+  // within the existing cap; keep other granted actions discoverable.
+  let toolPrompt = '';
+  if (!terminalTaskSummary) {
+    toolPrompt = continuation ? await buildTools(MAX_CONTINUATION_TOOL_PROMPT_CHARS) : toolCapabilityPrompt;
+  }
+  // Activation notes describe this catalog selection. Keep the original tool receipts intact.
+  let toolResults = continuation
+    ? annotateActivationResults(completedToolResults, exposedToolNames)
+    : completedToolResults;
+  let prompt = assemble(toolPrompt, toolResults);
+  const limit = promptBudget?.maxPromptChars;
+  if (!limit || prompt.length <= limit) return prompt;
+  const untrimmedChars = prompt.length;
+  // 1. Narrow the tool catalog, preserving complete schemas that fit.
+  //    Receipts identify completed actions even if their schemas drop.
+  const toolTarget = Math.max(Math.min(toolPrompt.length, MIN_LOCAL_TOOL_PROMPT_CHARS), toolPrompt.length - (prompt.length - limit));
+  if (toolTarget < toolPrompt.length) {
+    toolPrompt = await buildTools(toolTarget);
+    if (continuation) toolResults = annotateActivationResults(completedToolResults, exposedToolNames);
+    prompt = assemble(toolPrompt, toolResults);
+  }
+  // 2. Compact completed tool results (previews, then per-call stubs).
+  if (continuation && prompt.length > limit) {
+    const resultsChars = JSON.stringify(toolResults).length;
+    toolResults = compactToolResultsToFit(toolResults, Math.max(0, resultsChars - (prompt.length - limit)));
+    prompt = assemble(toolPrompt, toolResults);
+  }
+  console.log(`📏 Persistent mind prompt fitted to the ${promptBudget.contextWindow}-token local window: ${untrimmedChars} → ${prompt.length} chars (limit ${limit})`);
+  return prompt;
+}
+
+async function executeTerminalTaskRequests({ parsed, taskBudget, completedToolResults, turnId, wake, signal, recordCapabilityEvent }) {
+  const remainingTaskRequests = Math.max(0, PERSISTENT_MIND_TASK_LIMITS.maxPerTurn - taskBudget.used);
+  const taskRequests = parsed.taskRequests.slice(0, remainingTaskRequests);
+  const rejectedTaskRequests = parsed.taskRequests.slice(remainingTaskRequests);
+  taskBudget.used += taskRequests.length;
+  const outcomes = await executePersistentMindTaskRequests({
+    taskRequests,
+    turnId,
+    wake,
+    signal,
+    recordCapabilityEvent,
+  });
+  if (rejectedTaskRequests.length > 0) {
+    const limitMessage = `The Persistent Mind task request limit of ${PERSISTENT_MIND_TASK_LIMITS.maxPerTurn} was reached; additional tasks were not queued.`;
+    completedToolResults.push(...await rejectTaskRequests({
+      taskRequests: rejectedTaskRequests,
+      turnId,
+      message: limitMessage,
+      recordCapabilityEvent,
+    }));
+  }
+  if (parsed.taskRequests.length === 0) return undefined;
+  return parsed.taskRequests.map((request, index) => {
+    const outcome = outcomes[index];
+    const task = `CoS task request ${index + 1} (${request.description})`;
+    if (index >= taskRequests.length) return `${task} was not queued because the task request limit of ${PERSISTENT_MIND_TASK_LIMITS.maxPerTurn} was reached.`;
+    if (!outcome?.success) return `${task} was not queued: ${outcome?.error || 'No successful outcome was reported'}.`;
+    return `${outcome.duplicate ? 'Reused' : 'Queued'} CoS task ${outcome.task.id} (${request.description}).`;
+  }).join('\n');
+}
+
+async function executeIntermediateToolRound({
+  parsed, round, turnId, wake, taskAccess, providerOptions, recordCapabilityEvent, recordWorkingNote,
+  toolBudget, taskBudget, completedToolResults, actionNotices, activatedFamilies, requestedToolNames,
+}) {
+  const { provider, model, signal } = providerOptions;
+  const remaining = Math.max(0, COS_TOOL_CALL_LIMITS.maxCallsPerTurn - toolBudget.used);
+  const calls = parsed.toolCalls.slice(0, remaining);
+  const rejectedCalls = parsed.toolCalls.slice(remaining);
+  if (rejectedCalls.length > 0) {
+    const limitMessage = `The PortOS tool-call limit of ${COS_TOOL_CALL_LIMITS.maxCallsPerTurn} was reached; additional calls were not executed.`;
+    completedToolResults.push(...await rejectMindToolCalls({
+      calls: rejectedCalls,
+      turnId,
+      message: limitMessage,
+      recordCapabilityEvent,
+    }));
+    actionNotices.add(limitMessage);
+  }
+  if (parsed.taskRequests.length > 0) {
+    actionNotices.add('Task requests from intermediate tool rounds were deferred; only terminal task requests are queued.');
+  }
+  if (calls.length === 0) return null;
+  if (parsed.thinkingSummary && !signal?.aborted) await recordWorkingNote?.(round, parsed.thinkingSummary);
+  const toolResults = await executeMindToolCalls({
+    calls,
+    providerId: provider.id,
+    model,
+    turnId,
+    wake,
+    signal,
+    capabilities: taskAccess,
+    recordCapabilityEvent,
+    taskBudget,
+    toolBudget,
+  });
+  completedToolResults.push(...toolResults);
+  applyToolActivationReceipts(toolResults, activatedFamilies, requestedToolNames);
+  const liveCapabilities = normalizePersistentMindCapabilities((await loadState()).config?.persistentMindCapabilities);
+  // Same turnId, isUserTurn/trace both omitted (default false): a tool
+  // call may have just activated or renewed a family, so re-read the
+  // live lease state, but this in-turn rebuild must never age it again
+  // or log a second trace line for the same turn.
+  const completedToolNames = completedToolResults
+    .filter((toolResult) => toolResult.state === 'completed')
+    .map((toolResult) => toolResult.name)
+    .filter(Boolean);
+  const budgetExhausted = toolBudget.used >= COS_TOOL_CALL_LIMITS.maxCallsPerTurn || round === MAX_TOOL_PROVIDER_ROUNDS - 2;
+  return {
+    capabilities: liveCapabilities,
+    recipes: await readPersistentMindRecipeCatalog(liveCapabilities),
+    requiredToolNames: completedToolNames,
+    suffix: `${parsed.taskRequests.length > 0 ? 'Task requests from this intermediate round were not queued. Include only the final desired taskRequests in a terminal response with toolCalls: [].\n' : ''}${budgetExhausted ? 'The tool-call budget is exhausted. Return a final response with toolCalls: [] and do not repeat completed actions.' : 'Use these results to continue. Do not repeat a completed requestId.'}`,
+  };
+}
+
+async function executeTurnToolLoop({
+  turnId, wake, taskAccess, turnPromptSections, toolCapabilityPrompt, recipeCatalog, screenshots, promptBudget,
+  providerOptions, recordCapabilityEvent, recordWorkingNote,
+}) {
+  const { signal } = providerOptions;
+  // Set after the first tool round: what a continuation prompt carries.
+  let continuation = null;
+  let terminalTaskSummary;
+  const requestedToolNames = new Map();
+  // Selection lasts for this adapter run independently of persisted leases.
+  const activatedFamilies = new Set();
+  let result;
+  let parsed;
+  const toolBudget = { used: 0 };
+  const taskBudget = { used: 0 };
+  const completedToolResults = [];
+  const actionNotices = new Set();
+  const memoryState = {
+    turnId, actionNotices, candidates: [], writes: [], fingerprints: new Set(), unsavedMemory: false,
+  };
+  // undefined means no round spoke; a later round's note revises an earlier one.
+  let continuationNote;
+  for (let round = 0; round < MAX_TOOL_PROVIDER_ROUNDS; round += 1) {
+    // Round 0 is the turn itself. Each later call to use action results
+    // is admitted on its own.
+    const namingPrompt = `\n\n# Current naming identity\n${persistentMindNamePrompt(await readPersistentMindName(PERSISTENT_MIND_ID), { canChoose: taskAccess.manageMind })}`;
+    const taskResultPrompt = terminalTaskSummary
+      ? `\n\n# Terminal task outcomes\n${UNTRUSTED_CONTENT_NOTICE}\n${fenceBlock('Task outcomes', terminalTaskSummary, Number.MAX_SAFE_INTEGER)}\n\nWrite the final reply using the actual task outcomes above. Do not request any further actions.`
+      : '';
+    const prompt = await fitRoundPromptToBudget({
+      turnId, taskAccess, recipeCatalog, turnPromptSections, toolCapabilityPrompt, promptBudget,
+      continuation, terminalTaskSummary, completedToolResults, requestedToolNames, activatedFamilies,
+      trailingPrompt: namingPrompt + taskResultPrompt,
+    });
+    result = await invokeBoundaryPrompt({ purpose: round === 0 ? 'turn' : 'tool-round', round }, prompt, providerOptions, {
+      screenshots, responseSchema: persistentMindResponseSchema,
+    });
+    const response = persistentMindResponseSchema.parse(parseLLMJSON(result.text));
+    if (response.toolCalls.some((call) => call.name === 'catalog-name')
+      || response.message === 'The conversational reply. Required for a human message; optional for a self-directed wake.') {
+      throw new Error('Persistent Mind received response-contract placeholders instead of an assistant response');
+    }
+    if (terminalTaskSummary) {
+      // This follow-up can revise prose only. The terminal action plan has already settled.
+      parsed = { ...parsed, message: response.message, thinkingSummary: response.thinkingSummary };
+      break;
+    }
+    parsed = response;
+    if (parsed.continuationNote !== undefined) continuationNote = parsed.continuationNote;
+    const memoryUnsaved = await recordTurnMemoryCandidates(parsed, memoryState);
+    if (memoryUnsaved && parsed.toolCalls.some((call) => isToolNamed(call, 'mind.cleanup'))) {
+      throw new Error('Mind cleanup was not run because a memory candidate could not be saved.');
+    }
+    const finalProviderRound = round === MAX_TOOL_PROVIDER_ROUNDS - 1;
+    if (finalProviderRound && parsed.toolCalls.length > 0) {
+      const limitMessage = 'The bounded PortOS tool-call round limit was reached; additional requested actions were not executed.';
+      completedToolResults.push(...await rejectMindToolCalls({
+        calls: parsed.toolCalls,
+        turnId,
+        message: limitMessage,
+        recordCapabilityEvent,
+      }));
+      actionNotices.add(limitMessage);
+      if (parsed.taskRequests.length > 0) {
+        const taskMessage = 'Task requests from the final non-terminal tool round were not queued.';
+        completedToolResults.push(...await rejectTaskRequests({
+          taskRequests: parsed.taskRequests,
+          turnId,
+          message: taskMessage,
+          recordCapabilityEvent,
+        }));
+        actionNotices.add(taskMessage);
+      }
+      parsed = { ...parsed, taskRequests: [], toolCalls: [] };
+      break;
+    }
+
+    if (parsed.toolCalls.length === 0) {
+      terminalTaskSummary = await executeTerminalTaskRequests({
+        parsed, taskBudget, completedToolResults, turnId, wake, signal, recordCapabilityEvent,
+      });
+      if (terminalTaskSummary) {
+        actionNotices.add(terminalTaskSummary);
+        // Never persist claims drafted before the task service returned its results.
+        parsed = { ...parsed, message: '', thinkingSummary: '' };
+        if (!finalProviderRound) continue;
+      }
+      break;
+    }
+
+    continuation = await executeIntermediateToolRound({
+      parsed, round, turnId, wake, taskAccess, providerOptions, recordCapabilityEvent, recordWorkingNote,
+      toolBudget, taskBudget, completedToolResults, actionNotices, activatedFamilies, requestedToolNames,
+    });
+    if (!continuation) {
+      parsed = { ...parsed, taskRequests: [], toolCalls: [] };
+      break;
+    }
+  }
+  return { result, parsed, completedToolResults, actionNotices, memoryState, toolBudget, continuationNote };
+}
+
+async function finalizeTurn({ turn, turnId, wake, context, provider, model, signal }) {
+  let { result, parsed } = turn;
+  const { continuationNote, actionNotices, memoryState, toolBudget } = turn;
+  // After the tool rounds, so a call is placed on the turn's final answer
+  // rather than on an intermediate round the model went on to revise.
+  const callOutcome = await executePersistentMindCallRequest({
+    callRequest: parsed.callRequest,
+    turnId,
+    signal,
+  });
+  if (callOutcome && !callOutcome.placed) {
+    // The model has already written its reply believing the call may go
+    // out. Correcting it here is what keeps "I called you" from being a
+    // lie in the one case the user cannot check by looking at a screen.
+    actionNotices.add(`The requested phone call was not placed (${callOutcome.reason}).`);
+  }
+  const continuationRefusal = continuationNote === undefined ? null : await recordTurnContinuationNote({
+    note: continuationNote, context, turnId, provider, model, signal, actionNotices,
+  });
+  if (actionNotices.size > 0) {
+    const notice = [...actionNotices].join(' ');
+    parsed = wake?.kind === 'message'
+      ? { ...parsed, message: [parsed.message, notice].filter(Boolean).join('\n\n') }
+      : { ...parsed, thinkingSummary: [parsed.thinkingSummary, notice].filter(Boolean).join(' ') };
+    result = { ...result, text: JSON.stringify(parsed) };
+  }
+  const message = parsed.message || (wake?.kind === 'message' ? parsed.thinkingSummary : '');
+  if (wake?.kind !== 'self' && !parsed.thinkingSummary && !message && memoryState.candidates.length === 0
+    && parsed.taskRequests.length === 0 && toolBudget.used === 0 && !callOutcome && continuationNote === undefined) {
+    throw new Error('Persistent mind returned no visible thought, reply, memory candidate, task request, or tool call');
+  }
+  return { result, parsed, message, continuationRefusal };
+}
+
+function buildTurnEvents({ turnId, wake, parsed, message, maintenanceWake, memoryState, continuationRefusal }) {
+  const events = continuationRefusal ? [continuationRefusal] : [];
+  if (parsed.thinkingSummary) {
+    events.push({
+      // Quiet maintenance notes are for the operator, not future prompt recall.
+      kind: maintenanceWake && !message ? 'mind.working-note' : 'mind.thought',
+      id: `thought:${turnId}`,
+      data: { displayText: parsed.thinkingSummary, visibility: 'user-summary' },
+    });
+  }
+  if (message) {
+    events.push({
+      kind: 'mind.reply',
+      id: `reply:${turnId}`,
+      data: { displayText: message, replyToMessageId: wake?.message?.id || null },
+    });
+  }
+  memoryState.writes.forEach((result, index) => {
+    const candidate = memoryState.candidates[index];
+    if (result.status === 'fulfilled') {
+      events.push({
+        kind: 'mind.memory.created',
+        id: `memory-created:${turnId}:${index}`,
+        data: {
+          ...candidate,
+          memoryId: result.value.memory.id,
+          duplicate: result.value.duplicate,
+          displayText: candidate.content,
+        },
+      });
+    } else {
+      console.error(`❌ Persistent mind memory write failed for turn ${turnId}: ${result.reason?.message || 'unknown error'}`);
+      events.push({
+        kind: 'mind.memory.failed',
+        id: `memory-failed:${turnId}:${index}`,
+        data: { displayText: 'The persistent mind could not save this memory automatically.' },
+      });
+    }
+  });
+  return events;
 }

@@ -108,6 +108,64 @@ export function getOllamaImportSpec(modelId) {
   return entry ? { modelId: entry.ollama, ...entry.ollamaImport } : null;
 }
 
+// Keep candidates in catalog order so normalized collisions resolve exactly
+// as getCatalog(...).find did. Shared Ollama tags require runtime identity.
+const installedCatalogIndex = new Map(BACKENDS.map((backend) => {
+  const byId = new Map();
+  for (const entry of LOCAL_LLM_CATALOG) {
+    if (!entry[backend]) continue;
+    const directIds = new Set(entryIdsForBackend(entry, backend).map((id) => normalizeFor(backend, id)));
+    const sharedIds = backend === 'ollama' ? entry.ollamaSharedTags ?? [] : [];
+    const ids = new Set([...directIds, ...sharedIds.map(normalizeOllamaId)]);
+    for (const id of ids) {
+      const candidates = byId.get(id) ?? [];
+      candidates.push({ entry, shared: !directIds.has(id) });
+      byId.set(id, candidates);
+    }
+  }
+  return [backend, byId];
+}));
+
+function projectCatalogEntry(entry, backend, installedBuild, installedShared) {
+  const recommendedFor = Array.isArray(entry.recommendedFor) && entry.recommendedFor.length
+    ? [...entry.recommendedFor]
+    : [entry.category];
+  return {
+    ...localModelSafety(entry.repository || entry.lmstudio || entry[backend]),
+    id: entry[backend],
+    key: entry.key,
+    name: entry.name,
+    category: entry.category,
+    recommendedFor,
+    featured: entry.featured ? { ...entry.featured } : null,
+    params: entry.params,
+    size: entry.size,
+    family: entry.family,
+    description: entry.description,
+    note: entry.note || null,
+    repository: entry.repository || null,
+    gated: entry.gated === true,
+    capabilities: entry.capabilities,
+    format: entry.format || null,
+    hardwareRequirements: hardwareRequirementsForLocalLlm(entry),
+    // Native context window (tokens), when it's a documented spec; null otherwise.
+    contextLength: Number.isFinite(entry.context) ? entry.context : null,
+    installed: Boolean(installedBuild || installedShared),
+    ...(installedShared ? { installedId: installedShared.id } : {})
+  };
+}
+
+/** Project the first catalog match for a single installed id or model record. */
+export function findCatalogEntryForInstalledModel(backend, model) {
+  const byId = installedCatalogIndex.get(backend);
+  if (!byId) return undefined;
+  const installed = typeof model === 'string' ? { id: model } : model;
+  const candidates = byId.get(normalizeFor(backend, installed.id));
+  const match = candidates?.find(({ entry, shared }) => !shared || matchesOllamaAliasIdentity(entry, installed));
+  if (!match) return undefined;
+  return projectCatalogEntry(match.entry, backend, !match.shared, match.shared ? installed : undefined);
+}
+
 /**
  * Return the catalog projected onto a single backend: only entries that ship
  * a known build for `backend`, each with the backend-specific install id
@@ -127,37 +185,12 @@ export function getCatalog(backend, installedModels = [], { appleSilicon } = {})
   return LOCAL_LLM_CATALOG
     .filter((entry) => entry[backend] && (!entry.appleSiliconOnly || appleSilicon !== false))
     .map((entry) => {
-      const recommendedFor = Array.isArray(entry.recommendedFor) && entry.recommendedFor.length
-        ? [...entry.recommendedFor]
-        : [entry.category];
       const installedBuild = entryIdsForBackend(entry, backend)
         .map((id) => installedById.get(normalizeFor(backend, id))).find(Boolean);
       const installedShared = backend === 'ollama' && !installedBuild && entry.ollamaSharedTags
         ?.map((id) => installedById.get(normalizeOllamaId(id)))
         .find((model) => matchesOllamaAliasIdentity(entry, model));
-      return {
-        ...localModelSafety(entry.repository || entry.lmstudio || entry[backend]),
-        id: entry[backend],
-        key: entry.key,
-        name: entry.name,
-        category: entry.category,
-        recommendedFor,
-        featured: entry.featured ? { ...entry.featured } : null,
-        params: entry.params,
-        size: entry.size,
-        family: entry.family,
-        description: entry.description,
-        note: entry.note || null,
-        repository: entry.repository || null,
-        gated: entry.gated === true,
-        capabilities: entry.capabilities,
-        format: entry.format || null,
-        hardwareRequirements: hardwareRequirementsForLocalLlm(entry),
-        // Native context window (tokens), when it's a documented spec; null otherwise.
-        contextLength: Number.isFinite(entry.context) ? entry.context : null,
-        installed: Boolean(installedBuild || installedShared),
-        ...(installedShared ? { installedId: installedShared.id } : {})
-      };
+      return projectCatalogEntry(entry, backend, installedBuild, installedShared);
     });
 }
 

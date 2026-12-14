@@ -26,6 +26,8 @@ import { REFRESHABLE_FORGE_SCOPES, forgeScopeRefreshCommand, isForgePersonalToke
 import { ServerError } from '../lib/errorHandler.js';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { attachSseClient, broadcastSse, closeJobAfterDelay } from '../lib/sseUtils.js';
+import { killWithEscalation } from '../lib/killWithEscalation.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 
 // GitHub's device codes live 15 minutes; past that the flow cannot succeed.
 export const FORGE_REFRESH_TIMEOUT_MS = 15 * 60 * 1000;
@@ -34,6 +36,7 @@ const ACTIVE_USER_TIMEOUT_MS = 15_000;
 const DEVICE_CODE_RE = /one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i;
 const DEVICE_URL_RE = /(https?:\/\/[^\s]+\/login\/device)/i;
 const TOKEN_ENV_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
+const STDERR_LIMIT = 16 * 1024;
 
 // The variable gh would authenticate with for `host` ahead of the keyring. On
 // any host an owner-matched account's token is minted from the keyring and
@@ -59,6 +62,7 @@ const finish = (job, frame) => {
   if (job.settled) return;
   job.settled = true;
   clearTimeout(job.timer);
+  clearTimeout(job.killTimer);
   if (jobIdByHost.get(job.host) === job.id) jobIdByHost.delete(job.host);
   broadcastSse(job, frame);
   closeJobAfterDelay(jobs, job.id, undefined, job);
@@ -77,7 +81,7 @@ function spawnRefresh(job) {
   job.child = child;
   let stderr = '';
   child.stderr.on('data', (chunk) => {
-    stderr += chunk.toString();
+    stderr = (stderr + chunk.toString()).slice(-STDERR_LIMIT);
     if (job.deviceCode) return;
     const code = DEVICE_CODE_RE.exec(stderr)?.[1];
     const url = DEVICE_URL_RE.exec(stderr)?.[1];
@@ -92,6 +96,7 @@ function spawnRefresh(job) {
     finish(job, { type: 'error', error: `Could not run gh: ${err.message}` });
   });
   child.on('close', (code) => {
+    if (job.timedOut) return finish(job, { type: 'error', error: 'The one-time code expired before it was approved. Start the refresh again.' });
     if (job.canceled) return finish(job, { type: 'canceled' });
     if (code === 0) {
       console.log(`✅ Forge scope refresh for ${job.host} granted ${job.scopes.join(',')}`);
@@ -104,8 +109,8 @@ function spawnRefresh(job) {
   });
   job.timer = setTimeout(() => {
     job.timedOut = true;
-    try { child.kill('SIGTERM'); } catch (err) { console.error(`❌ Forge scope refresh: failed to stop timed-out gh: ${err.message}`); }
-    finish(job, { type: 'error', error: 'The one-time code expired before it was approved. Start the refresh again.' });
+    try { job.killTimer = killWithEscalation(child, { label: 'Forge scope refresh', stillRunning: () => !job.settled && job.child === child }); }
+    catch (err) { console.error(`❌ Forge scope refresh: failed to stop timed-out gh: ${err.message}`); }
   }, FORGE_REFRESH_TIMEOUT_MS);
   job.timer.unref?.();
 }
@@ -206,13 +211,35 @@ export function cancelForgeScopeRefresh(jobId, appId) {
   if (job.settled) return CANCEL_ALREADY_TERMINAL;
   job.canceled = true;
   try {
-    job.child?.kill('SIGTERM');
+    if (job.child) {
+      const child = job.child;
+      job.killTimer = killWithEscalation(child, { label: 'Forge scope refresh', stillRunning: () => !job.settled && job.child === child });
+    }
+    else finish(job, { type: 'canceled' });
   } catch (err) {
     console.error(`❌ Forge scope refresh: failed to stop gh: ${err.message}`);
     finish(job, { type: 'canceled' });
   }
   return { ok: true, canceled: true };
 }
+
+export function stopForgeScopeRefreshForShutdown() {
+  for (const job of jobs.values()) {
+    if (job.settled) continue;
+    job.canceled = true;
+    if (!job.child) {
+      finish(job, { type: 'canceled' });
+      continue;
+    }
+    try {
+      const child = job.child;
+      job.killTimer = killWithEscalation(child, { label: 'Forge scope refresh', stillRunning: () => !job.settled && job.child === child });
+    }
+    catch (err) { console.error(`❌ Forge scope refresh: failed to stop gh during shutdown: ${err.message}`); }
+  }
+}
+
+registerShutdownHook('forgeScopeRefresh:stop', stopForgeScopeRefreshForShutdown);
 
 /**
  * The one error a route throws when a forge call failed on a missing OAuth scope.

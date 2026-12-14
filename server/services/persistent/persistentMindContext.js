@@ -33,6 +33,7 @@ import {
   isStoredPersistentMindRollup,
 } from '../../lib/persistent/persistentMindTrajectory.js';
 import {
+  MAX_ACTIVE_MIND_EVENTS,
   appendMindEvent,
   readPersistentMindHistory,
 } from '../agent/agentRunEventLog.js';
@@ -378,6 +379,7 @@ export async function preparePersistentMindContext({
   reflection = null,
   maxChars,
   recentEventLimit = PERSISTENT_MIND_TRAJECTORY_LIMITS.recentContextEvents,
+  minRollupBatchEvents = PERSISTENT_MIND_TRAJECTORY_LIMITS.minRollupBatchEvents,
   promptVersion = PERSISTENT_MIND_ROLLUP_PROMPT_VERSION,
   providerId = null,
   model = null,
@@ -399,7 +401,7 @@ export async function preparePersistentMindContext({
   let coverageGap = null;
   let preflight;
   const chosenName = resolvePersistentMindChosenName(memories);
-  const assemble = (continuationNote) => assemblePersistentMindContext({
+  const assemble = (continuationNote, windowSize = recentEventLimit) => assemblePersistentMindContext({
     mindId,
     identity: [chosenName
       ? `Current chosen display name: ${JSON.stringify(chosenName)}. This supersedes older name memories; mindId and trajectory remain unchanged.`
@@ -413,7 +415,7 @@ export async function preparePersistentMindContext({
     rollups,
     journalDigest: persistentMindJournalDigest(journal, mindId),
     maxChars,
-    recentEventLimit,
+    recentEventLimit: windowSize,
     promptVersion,
     coverageGap,
   });
@@ -453,6 +455,17 @@ export async function preparePersistentMindContext({
       // Filtering never edits retained history or its provenance chain.
       const contextEvents = projectedEvents
         .filter(event => event.sequence > coveredThrough && event.sequence <= source.toSequence);
+      // Rotation can discard an archive at once. Count raw events since the
+      // seal (including diagnostics), so a full, already sealed ledger is cheap.
+      const unsealedCount = rangeEvents.length + history.length - older.length;
+      if (!coverageGap && !forceSummary && contextEvents.length < minRollupBatchEvents
+          && unsealedCount < MAX_ACTIVE_MIND_EVENTS * 0.9) {
+        // Use the real allocator: journal, notes and memories all compete for
+        // space. Never defer by silently clipping the unsealed tail.
+        const windowSize = recent.length + contextEvents.length;
+        const buffered = assemble(await readPersistentMindContinuationNote(mindId, history), windowSize);
+        if (!contextEvents.length || buffered.recentEventCount === windowSize) return buffered;
+      }
       // Check the mandatory input before either optional provider call.
       if (requireCompleteInput && canCompact
           && (typeof summarize === 'function' || typeof extractJournal === 'function')) {
@@ -468,6 +481,7 @@ export async function preparePersistentMindContext({
         const extraction = await extractPersistentMindJournal({
           mindId,
           events: contextEvents,
+          trackProgress: true,
           range: { fromSequence: rangeEvents[0].sequence, toSequence: rangeEvents.at(-1).sequence },
           extract: extractJournal,
           providerId,

@@ -1,6 +1,7 @@
 /** Controls the Ollama daemon, its native HTTP connection, and its platform service and launch environment. */
 
 import { execFile, spawn } from '../../lib/childProcess.js'
+import { terminateWithEscalation } from '../../lib/bufferedSpawn.js'
 import { promisify } from 'util'
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js'
 import { readResponseJson } from '../../lib/readResponseJson.js'
@@ -29,6 +30,8 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 10_000
 const AVAILABILITY_PROBE_TIMEOUT_MS = 5_000
 const START_TIMEOUT_MS = 12_000
 const STOP_TIMEOUT_MS = 8_000
+const TERMINATE_GRACE_MS = 2_000
+const TERMINATE_EXIT_WAIT_MS = 1_000
 const SERVICE_COMMAND_TIMEOUT_MS = 20_000
 const PROCESS_IDENTITY_TIMEOUT_MS = 2_000
 
@@ -42,11 +45,11 @@ const DEFAULT_CONFIG = {
 let config = { ...DEFAULT_CONFIG }
 let isAvailable = null
 let lastCheckAt = null
-let _managedProcess = null
-let managedProcessPid = null
+let managedProcess = null
 // Starts never overlap: two racing launches of one daemon kill or orphan each other.
 const startFlight = createSingleFlight({ exclusive: true })
 const ensureFlight = createSingleFlight({ exclusive: true })
+const terminateFlight = createSingleFlight()
 // What PortOS knows about the Ollama daemon that is up RIGHT NOW. Every field
 // describes ONE live process, so the whole record is written by `recordDaemon`
 // and dropped by `forgetDaemon` — "which env" and "which process" can never
@@ -359,25 +362,46 @@ async function waitForAvailability(expected, timeoutMs, shouldAbort = () => fals
 }
 
 function rememberManagedProcess(child) {
-  _managedProcess = child
-  managedProcessPid = child.pid
+  managedProcess = child
   child.on('exit', () => {
-    if (managedProcessPid === child.pid) {
-      _managedProcess = null
-      managedProcessPid = null
-    }
+    if (managedProcess === child) managedProcess = null
   })
 }
 
-async function terminateManagedProcess() {
-  const pid = managedProcessPid
-  if (!pid) return false
-  try {
-    process.kill(-pid, 'SIGTERM')
-  } catch {
-    try { process.kill(pid, 'SIGTERM') } catch { return false }
+function managedProcessRunning(child, processGroup) {
+  if (processGroup) {
+    // Ollama runners can outlive the group leader. Wait for the group as well.
+    try { return process.kill(-child.pid, 0) }
+    catch (err) { if (err.code !== 'ESRCH') return true }
   }
-  return true
+  return child.exitCode == null && child.signalCode == null
+}
+
+async function terminateManagedProcess(child = managedProcess) {
+  if (!child?.pid) return true
+  return terminateFlight.run(child, async () => {
+    if (child.exitCode != null || child.signalCode != null) return true
+    const processGroup = process.platform !== 'win32'
+    let cancelEscalation
+    try {
+      cancelEscalation = terminateWithEscalation(child, {
+        graceMs: TERMINATE_GRACE_MS,
+        label: 'Ollama server',
+        processGroup,
+      }, !processGroup)
+      const deadline = performance.now() + TERMINATE_GRACE_MS + TERMINATE_EXIT_WAIT_MS
+      while (managedProcessRunning(child, processGroup)) {
+        if (performance.now() >= deadline) return false
+        await sleep(100)
+      }
+      return true
+    } catch (err) {
+      console.error(`❌ Ollama server termination failed: ${err.message}`)
+      return false
+    } finally {
+      cancelEscalation?.()
+    }
+  })
 }
 
 /**
@@ -394,7 +418,7 @@ async function terminateManagedProcess() {
  *
  * Single-flight per launch env: concurrent callers asking for the same env
  * share one spawn and one result. Two racing `ollama serve` children left the
- * loser to fail its bind and exit, and its exit cleared `managedProcessPid`,
+ * loser to fail its bind and exit, and its exit cleared the tracked child,
  * leaving the surviving daemon untracked and unstoppable on Windows. A caller
  * asking for a DIFFERENT env waits for the in-flight start, then runs its own,
  * which sees the daemon up and reports `alreadyRunning` exactly as a
@@ -410,6 +434,9 @@ function startServer({ env = null } = {}) {
 async function spawnServer(env) {
   if (await checkOllamaAvailable(true)) {
     return { success: true, running: true, alreadyRunning: true }
+  }
+  if (managedProcess?.pid) {
+    return { success: false, running: false, error: 'The PortOS-managed Ollama process is still running but its API is unreachable.' }
   }
 
   const contextLength = resolveOllamaContextLength(null, env || {})
@@ -455,13 +482,15 @@ async function spawnServer(env) {
     return { success: true, running: true, pid: child.pid }
   }
 
+  const cleanedUp = spawnError !== null || await terminateManagedProcess(child)
+  if (managedProcess === child && cleanedUp) managedProcess = null
   const detail = startup.error?.code === 'ENOENT'
     ? 'Ollama CLI is not installed or is not on PortOS\'s PATH. Install Ollama from https://ollama.com/download, then restart PortOS.'
     : spawnError?.message || stderr.join('').trim()
   return {
     success: false,
     running: false,
-    error: `Ollama did not become reachable${detail ? `: ${detail}` : ''}`
+    error: `Ollama did not become reachable${detail ? `: ${detail}` : ''}${cleanedUp ? '' : '. PortOS could not terminate the spawned process.'}`
   }
 }
 
@@ -1001,17 +1030,22 @@ async function stopServer() {
 }
 
 async function stopOllamaProcess() {
-  if (!(await checkOllamaAvailable(true))) {
+  const reachable = await checkOllamaAvailable(true)
+  if (!reachable && !managedProcess?.pid) {
     return { success: true, running: false, alreadyStopped: true }
   }
 
-  const service = await getServiceStatus().catch(() => null)
-  if (service?.runAtStartup) {
-    const stoppedService = await stopPersistentService()
-    if (stoppedService.success || !(await checkOllamaAvailable(true))) return stoppedService
+  if (reachable) {
+    const service = await getServiceStatus().catch(() => null)
+    if (service?.runAtStartup) {
+      const stoppedService = await stopPersistentService()
+      if (stoppedService.success || !(await checkOllamaAvailable(true))) return stoppedService
+    }
   }
 
-  await terminateManagedProcess()
+  if (!(await terminateManagedProcess())) {
+    return { success: false, running: true, error: 'PortOS could not terminate the managed Ollama process.' }
+  }
   if (await waitForAvailability(false, STOP_TIMEOUT_MS)) {
     resetAvailabilityCache()
     console.log('⏹️ Stopped PortOS-managed Ollama server')

@@ -17,6 +17,13 @@ The owner should be able to explain a wake without reading its whole prompt.
   observed runtime state, context budget, exact input, and memory provenance.
   **Tools** is the separate permission boundary. **Journal** is history, not
   configuration.
+- Mind keeps the latest 60 projected events in the recent window and normally
+  waits for 24 older events before extracting journal entries and summarizing.
+  While it waits, those events stay visible alongside the recent window.
+  A requested summary, a tight prompt budget or 90% of a raw ledger segment
+  since the last seal can trigger earlier compaction. If the summary call is
+  denied, the journal remembers which events it already processed, even when
+  it found no entries. Clearing history resets that progress.
 - **Wake inputs** shows what each wake receives. Queued wake signals (such as
   saved X posts whose triage the Mind owns) list what is waiting, oldest
   first, and update live; each can be switched off or capped per wake, which

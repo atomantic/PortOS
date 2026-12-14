@@ -23,6 +23,7 @@
  */
 
 import { LOCAL_RUNTIMES, localEndpointPort } from '../lib/localProviderRuntime.js';
+import { SPLASH_MODEL, splashModelById } from '../lib/splashRuntime.js';
 import { expandPageToken } from '../lib/navManifest.js';
 import { describeMtplxCache, listMtplxCachedModels } from '../lib/mtplxModels.js';
 import { describeMtplxRuntime, resolveMtplxBinary } from '../lib/mtplxRuntime.js';
@@ -155,10 +156,10 @@ async function pullMtplxDefaultCheckpoint({ emit, isCancelled }) {
   return result;
 }
 
-async function runManagedStep(run, { emit, isCancelled }, onProgress = emit) {
+async function runManagedStep(run, { emit, isCancelled, signal }, onProgress = emit) {
   if (isCancelled()) return { success: false, error: 'Setup was cancelled.' };
   try {
-    return await run({ onProgress });
+    return await run({ onProgress, signal });
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -166,7 +167,7 @@ async function runManagedStep(run, { emit, isCancelled }, onProgress = emit) {
 
 /**
  * One row per local runtime PortOS can set up. `platforms` is the HARD gate (empty/absent = every platform). `install` and
- * `start` are async steps taking `({ emit, endpoint, isCancelled })` returning `{ success, error?, note? }`; `start: null`
+ * `start` are async steps taking `({ emit, endpoint, isCancelled, signal })` returning `{ success, error?, note? }`; `start: null`
  * means PortOS cannot start it unattended. `provision: { action, run }` is the optional gigabyte-spending step (`action`
  * names its PROVISION_STEPS entry; `run` takes `({ emit, isCancelled })`). Multi-step work belongs in a manager module.
  */
@@ -243,23 +244,38 @@ const SETUP_ROWS = Object.freeze({
   }),
 
   splash: Object.freeze({
-    installDownload: 'Inkling 2 Mini (~17 GB)',
+    installDownload(modelId = SPLASH_MODEL) {
+      const model = splashModelById(modelId);
+      return `${model.label} (~${Math.round(model.downloadBytes / 1e9)} GB)`;
+    },
+    async weights() {
+      const { configuredSplashModel } = await import('./splashServerManager.js');
+      const { readInstalledSplashVersion, readPreparedSplashModels } = await import('./splashManagedRuntime.js');
+      const version = await readInstalledSplashVersion({ strict: true }).catch(() => null);
+      if (!version) return 'unknown';
+      const [model, prepared] = await Promise.all([
+        configuredSplashModel({ forStart: true }).catch(() => null),
+        readPreparedSplashModels(version).catch(() => null),
+      ]);
+      if (!model || !prepared) return 'unknown';
+      return prepared.includes(model) ? 'ready' : 'empty';
+    },
     async hostBlock() {
       const { supportsManagedSplash, SPLASH_UNSUPPORTED_REASON } = await import('./splashManagedRuntime.js');
       return await supportsManagedSplash() ? null : SPLASH_UNSUPPORTED_REASON;
     },
     async install(ctx) {
       const { installSplashRuntime } = await import('./splashServerManager.js');
-      return runManagedStep(installSplashRuntime, ctx);
+      return runManagedStep(options => installSplashRuntime({ ...options, expectedModel: ctx.expectedSplashModel }), ctx);
     },
     async start(ctx) {
       const { startSplashServer } = await import('./splashServerManager.js');
-      return runManagedStep(startSplashServer, ctx);
+      return runManagedStep(options => startSplashServer({ ...options, expectedModel: ctx.expectedSplashModel }), ctx);
     },
   }),
 
   mkserve: Object.freeze({
-    installDownload: 'Inkling 2 Mini (~19 GiB)',
+    installDownload: () => 'Inkling 2 Mini (~19 GiB)',
     async hostBlock() {
       const { supportsMkserve, MKSERVE_UNSUPPORTED_REASON } = await import('./mkserveRuntimeManager.js');
       return supportsMkserve() ? null : MKSERVE_UNSUPPORTED_REASON;
@@ -411,6 +427,13 @@ export async function runtimeSetupBlockedReason(runtime) {
   return row.hostBlock();
 }
 
+/** Resolve the selected model for the checklist without probing or starting Splash. */
+export async function describeConfiguredRuntimeSetup(kind, state) {
+  if (kind !== 'splash' || state.running || state.blockedReason) return describeRuntimeSetup(kind, state);
+  const { configuredSplashModel } = await import('./splashServerManager.js');
+  return describeRuntimeSetup(kind, { ...state, splashModel: await configuredSplashModel() });
+}
+
 /**
  * What (if anything) a "set this up for me" button should offer for one runtime. Pure: the client renders it straight from
  * the readiness payload. Returns `null` when there is nothing to offer (unknown runtime, unsupported platform, already
@@ -420,9 +443,9 @@ export async function runtimeSetupBlockedReason(runtime) {
  * CANNOT work, so the button becomes the download). `'unknown'` keeps the default: an unreadable cache is not an empty one.
  *
  * @param {string} kind - a key in SETUP_ROWS
- * @param {{installed: boolean, running: boolean, weights?: 'unknown'|'empty'|'partial'|'ready', blockedReason?: string|null}} state
+ * @param {{installed: boolean, running: boolean, weights?: 'unknown'|'empty'|'partial'|'ready', blockedReason?: string|null, splashModel?: string}} state
  */
-export function describeRuntimeSetup(kind, { installed, running, weights = 'unknown', blockedReason = null }) {
+export function describeRuntimeSetup(kind, { installed, running, weights = 'unknown', blockedReason = null, splashModel }) {
   const row = SETUP_ROWS[kind];
   const runtime = LOCAL_RUNTIMES[kind];
   if (!row || !runtime) return null;
@@ -433,6 +456,9 @@ export function describeRuntimeSetup(kind, { installed, running, weights = 'unkn
 
   blockedReason ||= platformSupported(row) ? null : row.unsupportedReason;
   if (kind === 'vllm' && (needsInstall || weightsBlockStart(weights))) blockedReason ||= VLLM_PROVISION_RETIRED;
+  if (kind === 'splash' && installed && weightsBlockStart(weights)) {
+    blockedReason ||= expandPageToken(`Prepare ${row.installDownload(splashModel)} on the Splash card in {page}.`, runtime);
+  }
   if (blockedReason) {
     return { runtime: kind, label: runtime.label, action: null, actionLabel: null, provisions: false, blockedReason };
   }
@@ -443,7 +469,7 @@ export function describeRuntimeSetup(kind, { installed, running, weights = 'unkn
   const action = needsWeights ? provision
     : needsInstall && needsStart ? 'install-start'
       : needsInstall ? 'install' : 'start';
-  const download = needsInstall && row.installDownload;
+  const download = needsInstall && row.installDownload?.(splashModel);
   const actionLabel = download
     ? `Install & start ${runtime.label} with ${download}`
     : ACTION_CAPABILITIES[action].label(runtime.label);
@@ -464,14 +490,14 @@ export function describeRuntimeSetup(kind, { installed, running, weights = 'unkn
  * is an SSE route with headers already flushed, so failures return as a value.
  *
  * @param {string} kind
- * @param {{endpoint: string, emit: (line: string) => void, isCancelled?: () => boolean, action?: string}} ctx
- *   `isCancelled` is checked between steps so a closed modal doesn't start a daemon nobody watches. `action` is the one the
+ * @param {{endpoint: string, emit: (line: string) => void, isCancelled?: () => boolean, signal?: AbortSignal, action?: string, expectedSplashModel?: string}} ctx
+ *   Cancellation is checked between steps. The signal also stops supported installs in progress. `action` is the one the
  *   button named. `io` lets the post-start provider-model refresh announce `providers:changed`. A PROVISION_STEPS action
  *   adds a separate provisioning step. Splash and mkserve require an explicit install action for their bundled checkpoint.
  *   Omit the action (`null`) to resolve other steps from the current state.
  * @returns {Promise<{success: boolean, error?: string, message?: string}>}
  */
-export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, isCancelled = () => false, action = null, io = null }) {
+export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, isCancelled: checkCancelled = () => false, signal, action = null, io = null, expectedSplashModel }) {
   const row = SETUP_ROWS[kind];
   const runtime = LOCAL_RUNTIMES[kind];
   if (!row || !runtime) return { success: false, error: `PortOS has no automatic setup for \`${String(kind)}\`.` };
@@ -479,8 +505,13 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   // Probe BEFORE the platform gate: an already-answering daemon is running whatever the platform, and the gate is about what
   // PortOS may INSTALL.
   const target = endpoint || runtime.defaultBaseUrl;
+  const isCancelled = signal ? () => signal.aborted || checkCancelled() : checkCancelled;
+  const ctx = { emit, endpoint: target, isCancelled, signal, expectedSplashModel };
   const probe = await probeOpenAiModels(target, { timeoutMs: PROBE_TIMEOUT_MS });
   if (probe.reachable) {
+    if (kind === 'splash' && expectedSplashModel && !probe.models?.includes(expectedSplashModel)) {
+      return { success: false, error: 'Splash is serving a different model. Open the Splash card in Runtimes.' };
+    }
     return { success: true, message: `${runtime.label} is already running at ${target} — nothing to do.` };
   }
   if (!platformSupported(row)) return { success: false, error: row.unsupportedReason };
@@ -500,7 +531,8 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
 
   const installed = Boolean(await detectRuntimeInstallation(kind));
   if (!installed && row.installDownload && !actionCovers(action, 'installs')) {
-    return { success: false, error: `Choose Install & start ${runtime.label} to download ${row.installDownload}.` };
+    const setup = await describeConfiguredRuntimeSetup(kind, { installed: false, running: false });
+    return { success: false, error: `Choose “${setup.actionLabel}” to download the model.` };
   }
 
   // For runtimes with a separate provisioning step, a request naming NO action can come from a stale client (`client/dist` not rebuilt, or a tab open across an upgrade) that still
@@ -510,7 +542,7 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   const resolved = action || (provision && installed && weightsBlockStart(await row.weights()) ? provision : 'install-start');
 
   if (!installed) {
-    const result = await row.install({ emit, endpoint: target, isCancelled });
+    const result = await row.install(ctx);
     if (!result.success) return { success: false, error: `${runtime.label} install failed: ${result.error}` };
     emit(`${runtime.label} is installed.`);
     if (result.note) emit(result.note);
@@ -539,11 +571,14 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   // re-probe rather than launching a second copy onto the same port.
   const afterInstall = await probeOpenAiModels(target, { timeoutMs: PROBE_TIMEOUT_MS });
   if (!afterInstall.reachable) {
-    const started = await row.start({ emit, endpoint: target, isCancelled });
+    const started = await row.start(ctx);
     if (!started.success) return { success: false, error: `${runtime.label} did not start: ${started.error}` };
   }
 
   const final = await probeOpenAiModels(target, { timeoutMs: CONFIRM_TIMEOUT_MS });
+  if (final.reachable && kind === 'splash' && expectedSplashModel && !final.models?.includes(expectedSplashModel)) {
+    return { success: false, error: 'Splash is serving a different model. Open the Splash card in Runtimes.' };
+  }
   if (!final.reachable) {
     return { success: false, error: `${runtime.label} was set up, but ${target} still does not answer${final.error ? ` (${final.error})` : ''}.` };
   }

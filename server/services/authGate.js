@@ -19,7 +19,7 @@ import {
 } from '../lib/apiAccessPolicy.js';
 import { sendErrorResponse, ServerError } from '../lib/errorHandler.js';
 import { logSecurityEvent } from '../lib/securityAuditLog.js';
-import { hasHostControl, isRemoteRequest, requestHasHostControl } from '../lib/requestOrigin.js';
+import { hasHostControl, hasManagedAppCredential, isRemoteRequest, requestHasHostControl } from '../lib/requestOrigin.js';
 import { isHostControlRoute, isPublicActionRoute } from '../lib/hostControlRoutes.js';
 import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { isPairedPeer } from '../lib/peerPairing.js';
@@ -177,10 +177,9 @@ export const authGate = async (req, res, next) => {
     req.managedUntrustedAuth = await authenticateManagedUntrustedRequest(req);
     return next();
   }
-  // A caller presenting a managed untrusted-content credential identifies itself as
-  // that app. It reads attacker-controlled text, so it never borrows host control
-  // elsewhere, including through the password-free install's local posture.
-  if (/^Bearer mu1_/i.test(req.headers?.authorization ?? '') && isHostControlRoute(req.method, req.path)) {
+  // Managed app credentials identify the caller as that app. A loopback
+  // connection cannot lend a managed app host control on a password-free install.
+  if (hasManagedAppCredential(req) && isHostControlRoute(req.method, req.path)) {
     sendErrorResponse(res, hostControlRefusal(req));
     return;
   }
@@ -211,7 +210,6 @@ export const authGate = async (req, res, next) => {
   // request URL: downstream record IDs and asset filenames may be case-sensitive.
   const path = req.path.toLowerCase();
   if (isPublicPath(path)) return next();
-  if (isLoopbackStatusRequest(req, path)) return next();
   // Per-API public exemptions. When the user has marked an API exposed +
   // passwordless in Settings (`apiAccess.<id>`), re-open ONLY its declared
   // public prefix (e.g. /api/voice/public/). `isRegistryPublic`
@@ -235,6 +233,9 @@ export const authGate = async (req, res, next) => {
     };
     return next();
   }
+  // After the session check, so an operator on a status path keeps its identity
+  // (a handler can serve the full record to a session and a summary to a bare monitor).
+  if (isLoopbackStatusRequest(req, path)) return next();
   const settings = await getSettings();
   if (isRegistryPublic(settings, path)) return next();
   // A paired peer's scoped credential. Checked before Basic so a sender that
@@ -376,9 +377,10 @@ export const socketAuthGate = async (socket, next) => {
   if (!socket.data) socket.data = {};
   // `socket.request` is the engine.io handshake request; the Tailcat ingress
   // marks it remote even though the handshake address is loopback.
-  socket.data.portosLocalConnection = !isRemoteRequest(socket.request)
-    && isLocalConnection(socket.handshake?.address, socket.handshake?.headers);
   const fakeReq = { headers: socket.handshake?.headers || {} };
+  socket.data.portosLocalConnection = !isRemoteRequest(socket.request)
+    && !hasManagedAppCredential(fakeReq)
+    && isLocalConnection(socket.handshake?.address, fakeReq.headers);
   // Before the auth-off bypass: a foreign page must not drive shell:start /
   // iterm:input on a password-free install. server/index.js also refuses the
   // engine.io handshake itself with the same predicate.
@@ -389,7 +391,11 @@ export const socketAuthGate = async (socket, next) => {
     return next(err);
   }
   const enabled = await isAuthEnabled();
-  if (!enabled) return next();
+  if (!enabled) {
+    const peer = await verifyPeerToken(fakeReq.headers);
+    if (peer) markAuthMethod(socket, 'peer', peer);
+    return next();
+  }
   const session = await verifyRequestSessionIdentity(fakeReq);
   if (session) {
     markAuthMethod(socket, 'session');

@@ -213,6 +213,7 @@ export function Toaster({ position = 'bottom-right', toastOptions = {} }) {
     // re-read when one entry changes.
     <div
       ref={regionRef}
+      data-focus-trap-exempt
       className={`fixed ${posClass} z-[9999] flex flex-col gap-2 pointer-events-none`}
       role="region"
       aria-label="Notifications"

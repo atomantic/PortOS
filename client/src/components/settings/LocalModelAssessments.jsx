@@ -410,17 +410,6 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
         mobileCompact
       />
 
-      <details hidden={activeView !== 'results'} className="bg-port-card border border-port-border rounded-xl px-4 py-3">
-        <summary className="cursor-pointer text-xs text-gray-400">How measurements and rankings work</summary>
-        <p className="text-[11px] text-gray-500 pt-2">
-          An explicit assessment runs one short generation at each sampled context size and records throughput, first-token timing, context stability, and resident memory. Tokens/s and chars/s remain separate units; missing evidence is never treated as zero. Results stay on this machine because they describe its current hardware and runtime state.
-        </p>
-      </details>
-
-      <div hidden={activeView !== 'results'}>
-        <RuntimeRoster runtimes={runtimes} />
-      </div>
-
       <div
         hidden={activeView !== 'portos-benchmark'}
         role="tabpanel"
@@ -505,6 +494,15 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
         aria-labelledby="tab-results"
         className="space-y-4"
       >
+      <details className="bg-port-card border border-port-border rounded-xl px-4 py-3">
+        <summary className="cursor-pointer text-xs text-gray-400">How measurements and rankings work</summary>
+        <p className="text-[11px] text-gray-500 pt-2">
+          An explicit assessment runs one short generation at each sampled context size and records throughput, first-token timing, context stability, and resident memory. Tokens/s and chars/s remain separate units; missing evidence is never treated as zero. Results stay on this machine because they describe its current hardware and runtime state.
+        </p>
+      </details>
+
+      <RuntimeRoster runtimes={runtimes} />
+
       <div className="flex items-center gap-2 flex-wrap">
         <label htmlFor="assessment-intent" className="text-xs text-gray-400">Rank for</label>
         <select

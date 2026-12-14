@@ -17,7 +17,9 @@ vi.mock('./db.js', () => ({
     const r = claimItemRender(mocks.board, id, opts); mocks.board = r.board; return r.item;
   },
   settleBoardItemRender: async (_b, id, opts) => {
-    const r = settleItemRender(mocks.board, id, opts); mocks.board = r.board; return r.changed ? r.item : null;
+    const { board, item, changed } = settleItemRender(mocks.board, id, opts);
+    mocks.board = board;
+    return { item, changed };
   },
   applyBoardItemRender: async (_b, id, opts) => {
     const r = applyRenderedItem(mocks.board, id, opts); mocks.board = r.board; return r.changed ? r.item : null;

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
-import { RefreshCw, Link2, Copy } from '../icons';
+import { RefreshCw, Copy } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatBytes } from '../../lib/formatters';
@@ -27,10 +27,12 @@ import {
 import { patchSettingsSlice } from '../../services/apiSystem.js';
 import { getFleetLlmHost, stopFleetLlmHost } from '../../services/apiProviders';
 import { subscribeSocketReconcile } from '../../hooks/useSocketEvent';
-import RuntimeServersCard, { ManagedInklingRuntimeCard } from './RuntimeServersCard.jsx';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import RuntimeServersCard, { ManagedBundleRuntimeCard } from './RuntimeServersCard.jsx';
 import { LOCAL_RUNTIME_DESCRIPTORS, RUNTIME_CHANGE_LABELS } from './localRuntimeDescriptors.js';
 import useRuntimeDownloadProgress from './useRuntimeDownloadProgress.js';
 import Modal from '../ui/Modal';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import LlamaServerCard from './LlamaServerCard.jsx';
 import MtplxServerCard from './MtplxServerCard.jsx';
 import SlotstreamServerCard from './SlotstreamServerCard.jsx';
@@ -60,6 +62,7 @@ function summarizeMigrate(r) {
 
 const descriptors = Object.values(LOCAL_RUNTIME_DESCRIPTORS);
 const runtimeIds = ['ollama', 'lmstudio', ...descriptors.map(({ id }) => id), 'fleet-host'];
+const FLEET_HOST_EVENTS = ['fleet-host:changed'];
 
 // Install, start, stop and configure the local servers that run language models.
 // Status and progress subscriptions belong to the Runtimes tab.
@@ -91,7 +94,10 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   // it is not part of the shared local-LLM status payload — but it IS a local
   // model server, and this is the page an operator comes to when they want to
   // stop one (#7414 moved every other lifecycle control here).
-  const [fleetHostStatus, setFleetHostStatus] = useState(null);
+  const { data: fleetHostStatus, refetch: loadFleetHostStatus, updateData: updateFleetHostStatus } = useSocketResource(
+    ({ signal }) => getFleetLlmHost({ silent: true, signal }),
+    { namespace: 'fleet-host', events: FLEET_HOST_EVENTS, immediate: false },
+  );
   const { confirm: downloadConfirm, request: requestWeightDownload, cancel: cancelDownloadConfirm, confirmRun: runDownloadConfirm } = useDownloadPreflightConfirm();
   const [llamaDownloading, setLlamaDownloading] = useState(false);
   const loadRuntime = useCallback(async (id) => {
@@ -146,17 +152,6 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   const [mtplxDownload, clearMtplxDownload] = useRuntimeDownloadProgress('mtplx:download', () => loadRuntime('mtplx'));
   const [slotstreamDownload, clearSlotstreamDownload] = useRuntimeDownloadProgress('slotstream:download', () => loadRuntime('slotstream'));
 
-  // The runtime rows refresh alongside the shared status, so one
-  // Refresh — or one completed action — repaints every row on this view.
-  const loadFleetHostStatus = useCallback(() => (
-    getFleetLlmHost({ silent: true })
-      .then((res) => { if (res) setFleetHostStatus(res); return res; })
-      // Silent by design: this row is one of several on a shared card, and a
-      // machine with no dedicated host configured must not toast on every
-      // refresh of the page.
-      .catch(() => null)
-  ), []);
-
   const refreshRuntimes = useCallback(() => {
     for (const { id } of descriptors) loadRuntime(id);
     loadFleetHostStatus();
@@ -175,6 +170,14 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     status, loading, loadStatus, runAction, installBackend: installRuntimeBackend,
     actionInProgress, busy, progressMsg, confirmAction, setConfirmAction,
   } = useLocalLlmStatus({ onRefresh: refreshRuntimes, onProgress: applyBundleProgress });
+  const confirmOpenerRef = useRef(null);
+  const openConfirmation = (action, opener) => {
+    confirmOpenerRef.current = opener;
+    setConfirmAction(action);
+  };
+  useEffect(() => {
+    setConfirmAction(null);
+  }, [selectedRuntime, setConfirmAction]);
   const llamaBusy = actionInProgress?.endsWith('-llama');
   const activeBundles = descriptors.filter(({ id, kind }) => kind === 'bundle' && statuses[id]?.operation);
   const runRuntimeAction = (id, action, payload) => {
@@ -257,13 +260,14 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     'runtime-stop-fleet-host',
     async () => {
       const result = await stopFleetLlmHost();
+      if (result?.status) updateFleetHostStatus(result.status);
       if (result?.error) toast.error(result.error);
       else toast.success(result?.containerStopped
         ? 'Dedicated Qwen host stopped and its container removed'
         : 'Dedicated Qwen host disabled');
       return result;
     },
-  ).then(loadFleetHostStatus);
+  );
   // The roster's update action; same endpoint and toast as the Ollama detail card's button.
   const runtimeUpgradeOllama = () => runAction(
     'runtime-upgrade-ollama',
@@ -402,13 +406,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     }
   });
   return (
-    <section id="llm-runtimes-panel" role="tabpanel" aria-labelledby="llm-runtimes-heading" className="space-y-4">
-      {/* The panel names itself. It used to borrow `tab-runtimes` from the LLMs
-          pill bar, but #7414 made Runtimes a section tab, and `RouteTabsHeader`
-          passes no `controlsIdPrefix` — so that id stopped existing and the
-          labelledby dangled, leaving the panel unnamed. A heading of its own
-          survives whatever tab bar happens to be above it. Visually hidden
-          because the section header already shows "Models → Runtimes". */}
+    <section aria-labelledby="llm-runtimes-heading" className="space-y-4">
       {runtimeConfirm && (
         <Modal open onClose={() => setRuntimeConfirm(null)} size="sm" usePortal
           ariaLabel={`${RUNTIME_CHANGE_LABELS[runtimeConfirm.action]} ${runtimeConfirm.descriptor.label}`}>
@@ -496,40 +494,39 @@ export default function LocalLlmRuntimesView({ view } = {}) {
                 <LocalLlmBackendCard
                   backend={b} status={status} isDefault={status.backend === b.id}
                   busy={busy} actionInProgress={actionInProgress}
-                  runAction={runAction} setConfirmAction={setConfirmAction}
+                  runAction={runAction} setConfirmAction={openConfirmation}
                 />
                 </div>
               ))}
             </div>
 
-            {confirmAction && (
-              <div className="bg-port-bg border border-port-warning/30 rounded-lg p-4 space-y-3">
-                <p className="text-sm text-white">{confirmAction.label}</p>
-                {confirmAction.detail && <p className="text-xs text-gray-400">{confirmAction.detail}</p>}
-                <div className="flex items-center gap-2 flex-wrap">
+            {confirmAction?.to === selectedRuntime && (
+              <InlineConfirmRow
+                question={confirmAction.label}
+                description={confirmAction.detail}
+                tone="warning"
+                stacked
+                autoFocus
+                dismissOnEscape
+                returnFocusRef={confirmOpenerRef}
+                confirmText="Link (share disk)"
+                confirmTitle="Hardlink each GGUF so both backends share one file on disk (no extra space; falls back to a copy across filesystems)"
+                confirmDisabled={busy}
+                onConfirm={() => runAction(`migrate-${confirmAction.to}-link`, () => migrateLocalLlmBackend(confirmAction.to, 'link'), summarizeMigrate)}
+                onCancel={() => setConfirmAction(null)}
+                alternateAction={(
                   <button
-                    onClick={() => runAction(`migrate-${confirmAction.to}-link`, () => migrateLocalLlmBackend(confirmAction.to, 'link'), summarizeMigrate)}
-                    disabled={busy}
-                    className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent"
-                    title="Hardlink each GGUF so both backends share one file on disk (no extra space; falls back to a copy across filesystems)"
-                  >
-                    {actionInProgress === `migrate-${confirmAction.to}-link` ? <BrailleSpinner /> : <Link2 size={14} />}
-                    Link (share disk)
-                  </button>
-                  <button
+                    type="button"
                     onClick={() => runAction(`migrate-${confirmAction.to}-copy`, () => migrateLocalLlmBackend(confirmAction.to, 'copy'), summarizeMigrate)}
                     disabled={busy}
-                    className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 bg-port-border hover:bg-port-border/70 text-white"
+                    className="flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-2 rounded bg-port-border px-2 py-1 text-xs text-white hover:bg-port-border/70 disabled:opacity-50"
                     title="Make an independent duplicate on the target (uses extra disk; survives deleting the source backend's copy)"
                   >
-                    {actionInProgress === `migrate-${confirmAction.to}-copy` ? <BrailleSpinner /> : <Copy size={14} />}
+                    <Copy size={14} aria-hidden="true" />
                     Copy (independent)
                   </button>
-                  <button onClick={() => setConfirmAction(null)} className="px-3 py-1.5 text-sm text-gray-400 hover:text-white transition-colors">
-                    Cancel
-                  </button>
-                </div>
-              </div>
+                )}
+              />
             )}
           </>
         ) : (
@@ -538,7 +535,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       </div>
 
       {selectedDescriptor?.kind === 'bundle' && (
-        <ManagedInklingRuntimeCard
+        <ManagedBundleRuntimeCard
           descriptor={selectedDescriptor}
           status={statuses[selectedRuntime]}
           busy={busy}

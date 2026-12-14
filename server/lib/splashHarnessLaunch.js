@@ -1,9 +1,9 @@
 /** Resolve the context that a managed local Splash model is serving before launching its coding harness. */
 
-import { SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN } from './splashRuntime.js';
+import { SPLASH_CONTEXT, SPLASH_ORIGIN } from './splashRuntime.js';
 import { followsSplashContext, splashHarnessTarget } from './provider/splashHarnessContext.js';
 
-async function readServedWindow() {
+async function readServedWindow(modelId) {
   try {
     // Probe only the known loopback Splash endpoint. No custom address, auth
     // header, or redirect is needed for the managed local runtime.
@@ -13,7 +13,7 @@ async function readServedWindow() {
       return null;
     }
     const { data } = await response.json();
-    const row = Array.isArray(data) && data.find((model) => model?.owned_by === 'splash' && model.id === SPLASH_MODEL);
+    const row = Array.isArray(data) && data.find((model) => model?.owned_by === 'splash' && model.id === modelId);
     return [row?.max_model_len, row?.context_length].find((value) => Number.isSafeInteger(value) && value >= 512 && value <= 2097152);
   } catch {
     return null;
@@ -23,8 +23,8 @@ async function readServedWindow() {
 export async function resolveSplashHarnessContext(provider, model, readWindow = readServedWindow) {
   const target = splashHarnessTarget(provider, model);
   if (!followsSplashContext(provider, target)) return provider;
-  const tokens = await readWindow() ?? SPLASH_CONTEXT;
+  const tokens = await readWindow(target.model) ?? SPLASH_CONTEXT;
   // This is a launch-only overlay. Never turn a runtime observation into a
   // saved pin, or a later Splash restart would leave the provider behind.
-  return { ...provider, harnessContext: { tokens, ...(target.kind === 'opencode' ? { model: SPLASH_MODEL } : {}) } };
+  return { ...provider, harnessContext: { tokens, ...(target.kind === 'opencode' ? { model: target.model } : {}) } };
 }

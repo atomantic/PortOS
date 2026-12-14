@@ -24,7 +24,7 @@ vi.mock('../services/managedVisitors.js', async () => {
   return { ...actual, getManagedVisitorBroker: () => shared.broker,
     authenticateManagedVisitorRequest: req => actual.authenticateManagedVisitorRequest(req, shared.broker) };
 });
-import { authGate } from '../services/authGate.js';
+import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { createManagedVisitorRoutes } from './managedVisitors.js';
 import { createManagedVisitorAdminRoutes } from './managedVisitorAdmin.js';
 let directory, app, clock, host, credentials, count, delayed;
@@ -49,7 +49,7 @@ beforeEach(async () => {
     leave: vi.fn(async (sessionId, body) => ({ version: 1, sessionId, ...body, status: 'left' })),
   };
   shared.broker = createManagedVisitorBroker({ path: join(directory, 'credentials.json'), getApp: async id => id === appId ? { id } : null, host, now: () => clock });
-  app = express(); app.use(express.json()); app.use(authGate);
+  app = express(); app.use(express.json()); app.use(authGate); app.use(hostControlRouteGate);
   app.use('/api/managed-visitors/v1', createManagedVisitorRoutes(() => shared.broker));
   app.use('/api/managed-visitor-admin', createManagedVisitorAdminRoutes(() => shared.broker));
   app.get('/api/private', (_req, res) => res.json({ private: true }));
@@ -74,7 +74,7 @@ it('requires separate app credentials with optional password off/on and grants n
     expect((await request(app).get('/api/managed-visitors/v1/capabilities')).status).toBe(401);
     expect((await request(app).get('/api/managed-visitors/v1/capabilities').set('Authorization', 'Bearer owner-session')).status).toBe(401);
     expect((await request(app).get('/api/managed-visitors/v1/capabilities').set('Authorization', authHeader())).body.available).toBe(true);
-    expect((await request(app).get('/api/managed-visitor-admin').set('Authorization', authHeader())).status).not.toBe(200);
+    expect((await request(app).get('/api/managed-visitor-admin').set('Authorization', authHeader())).status).toBe(403);
   }
   expect((await request(app).get('/api/private').set('Authorization', authHeader())).status).toBe(401);
   expect((await request(app).get('/api/private').set('Authorization', 'Bearer owner-session')).status).toBe(200);

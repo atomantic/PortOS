@@ -16,6 +16,21 @@ describe('isHostControlRoute (#16018)', () => {
     expect(hostControlGetRouteFor('GET', '/api/apps/example-app/documents-preview')).toBeNull();
   });
 
+  it.each([
+    ['/api/brain/import/chatgpt/archive/example.json', '/api/brain/import/chatgpt/archive/:name'],
+    ['/api/meatspace', '/api/meatspace'],
+    ['/api/meatspace/genome/epigenetic/compliance', '/api/meatspace/genome/epigenetic/compliance'],
+    ['/api/meatspace/export/mortalloom', '/api/meatspace/export/mortalloom'],
+    ['/api/health/metrics/heartRate/daily', '/api/health/metrics/:metricName/daily'],
+    ['/api/digital-twin/autobiography/prompt/example-id', '/api/digital-twin/autobiography/prompt/:id'],
+    ['/api/digital-twin/documents/example-id', '/api/digital-twin/documents/:id'],
+    ['/api/digital-twin/identity/cross-insights', '/api/digital-twin/identity/cross-insights'],
+    ['/api/insights/genome-health', '/api/insights/genome-health'],
+  ])('classifies private reads at %s as host control (#23135)', (path, pattern) => {
+    expect(hostControlGetRouteFor('GET', path)).toBe(`GET ${pattern}`);
+    expect(hostControlGetRouteFor('HEAD', path.toUpperCase() + '/')).toBe(`GET ${pattern}`);
+  });
+
   it('gates every /api write by default, whatever its family or spelling', () => {
     for (const [method, path] of [
       ['POST', '/api/apps/example-app/start'],
@@ -65,6 +80,8 @@ describe('isHostControlRoute (#16018)', () => {
 
   it('opens reads except the listed sensitive GETs, which HEAD follows', () => {
     expect(isHostControlRoute('GET', '/api/apps')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/apps/example')).toBe(true);
+    expect(isHostControlRoute('HEAD', '/api/apps/QUALITY-FEDERATION/')).toBe(false);
     expect(isHostControlRoute('OPTIONS', '/api/apps')).toBe(false);
     expect(isHostControlRoute('GET', '/api/scaffold/templates')).toBe(false);
     expect(isHostControlRoute('GET', '/api/scaffold/directories')).toBe(true);
@@ -79,6 +96,12 @@ describe('isHostControlRoute (#16018)', () => {
     expect(hostControlGetRouteFor('GET', '/api/apps/app-001/logs')).toBe('GET /api/apps/:id/logs');
     expect(hostControlGetRouteFor('GET', '/api/update/software/homebrew')).toBe('GET /api/update/software/homebrew');
     expect(hostControlGetRouteFor('GET', '/api/agents')).toBe('GET /api/agents');
+    for (const path of [
+      '/api/cos/mind', '/api/cos/mind/stream', '/api/cos/mind/context', '/api/cos/mind/journal',
+      '/api/cos/mind/signals', '/api/cos/mind/tools', '/api/cos/mind/runtime', '/api/cos/mind/visibility',
+      '/api/cos/mind/maintainer', '/api/cos/mind/maintainer/watchdog', '/api/cos/mind/reflection',
+      '/api/cos/agents/agent-001', '/api/cos/agents/agent-001/prompt',
+    ]) expect(isHostControlRoute('GET', path), path).toBe(true);
     for (const path of [
       '/api/logs/portos-server',
       '/api/browser/logs',

@@ -1,4 +1,6 @@
-@import "tailwindcss";
+@import "tailwindcss" source(".");
+@source not "**/*.test.*";
+@source not "./test";
 
 /* Compact notification actions only when the primary input can both hover and
    target precisely. Viewport width alone does not identify a mouse or trackpad. */
@@ -1140,71 +1142,6 @@ html[data-port-theme] .port-chart-grid {
   stroke: rgb(var(--port-chart-grid) / 0.34);
 }
 
-html[data-port-theme="lumen-glass"] main {
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.035), transparent 240px);
-}
-
-html[data-port-theme="black-ice-terminal"] body {
-  text-shadow: 0 0 12px rgb(var(--port-accent) / 0.08);
-}
-
-html[data-port-theme="black-ice-terminal"] :is(h1, h2, h3, h4, .text-lg, .text-xl, .text-2xl, .text-3xl) {
-  color: rgb(var(--port-text));
-}
-
-html[data-port-theme="blueprint-ops"] :is(h1, h2, h3) {
-  border-left: 3px solid rgb(var(--port-accent) / 0.72);
-  padding-left: 0.55rem;
-}
-
-html[data-port-theme="blueprint-ops"] aside :is(h1, h2, h3),
-html[data-port-theme="blueprint-ops"] header :is(h1, h2, h3) {
-  border-left: 0;
-  padding-left: 0;
-}
-
-/* === Day mode: remap hardcoded Tailwind dark utilities onto theme tokens. */
-html[data-port-theme-mode="day"] :is(.bg-white, .bg-zinc-50, .bg-neutral-50, .bg-gray-50, .bg-slate-50) {
-  background-color: rgb(var(--port-card) / var(--port-card-alpha)) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="bg-slate-900/40"],
-html[data-port-theme-mode="day"] [class~="bg-slate-900/60"],
-html[data-port-theme-mode="day"] [class~="bg-slate-900/80"],
-html[data-port-theme-mode="day"] [class~="bg-slate-950/40"],
-html[data-port-theme-mode="day"] [class~="bg-gray-900/50"],
-html[data-port-theme-mode="day"] [class~="bg-zinc-950/40"],
-html[data-port-theme-mode="day"] [class~="bg-stone-950/40"],
-html[data-port-theme-mode="day"] [class~="bg-indigo-950/40"] {
-  background-color: rgb(var(--port-card) / 0.6) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="bg-slate-800/80"]:hover {
-  background-color: rgb(var(--port-card) / 0.85) !important;
-}
-
-/* Tailwind gradient utilities resolve to --tw-gradient-from/-to; override
- * the resolved values, not the class. */
-html[data-port-theme-mode="day"] [class~="from-slate-900/80"] {
-  --tw-gradient-from: rgb(var(--port-card) / 0.6) !important;
-  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgb(var(--port-card) / 0)) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="to-slate-900/40"] {
-  --tw-gradient-to: rgb(var(--port-card) / 0.3) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="border-gray-700"],
-html[data-port-theme-mode="day"] [class~="border-gray-700/40"],
-html[data-port-theme-mode="day"] [class~="border-gray-700/50"],
-html[data-port-theme-mode="day"] [class~="border-slate-700/50"] {
-  border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 1.4)) !important;
-}
-
-/* Day-mode alpha variants and interaction states need separate compositing
-   values; the solid neutral aliases live in the shared contract above. */
-
 /* Toggle off-state track. The global bg-gray-600 → --port-control-bg remap
    above turns ToggleSwitch's inactive track into the same cream as the page,
    making the toggle (and its white knob) nearly invisible on light themes
@@ -1212,141 +1149,6 @@ html[data-port-theme-mode="day"] [class~="border-slate-700/50"] {
    swapping to a contrasting muted tone in day mode. */
 .port-toggle-track-off {
   background-color: rgb(75 85 99);
-}
-html[data-port-theme-mode="day"] .port-toggle-track-off {
-  background-color: rgb(var(--port-text-muted) / 0.7) !important;
-}
-
-/* Keep shared disabled switches visible on paper without making them look interactive. */
-html[data-port-theme-mode="day"] .port-toggle-disabled:disabled {
-  opacity: 1;
-  outline: 1px dashed rgb(var(--port-text-muted));
-  outline-offset: 2px;
-}
-
-html[data-port-theme-mode="day"] [class~="bg-gray-800/30"],
-html[data-port-theme-mode="day"] [class~="bg-gray-800/40"],
-html[data-port-theme-mode="day"] [class~="bg-gray-800/50"],
-html[data-port-theme-mode="day"] [class~="bg-gray-800/60"],
-html[data-port-theme-mode="day"] [class~="bg-gray-800/70"],
-html[data-port-theme-mode="day"] [class~="bg-slate-800/80"] {
-  background-color: rgb(var(--port-card) / 0.55) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="bg-gray-700/40"],
-html[data-port-theme-mode="day"] [class~="bg-gray-600/20"],
-html[data-port-theme-mode="day"] [class~="bg-gray-600/30"] {
-  background-color: var(--port-control-bg) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="bg-gray-500/10"],
-html[data-port-theme-mode="day"] [class~="bg-gray-500/15"],
-html[data-port-theme-mode="day"] [class~="bg-gray-500/20"] {
-  background-color: rgb(var(--port-card) / 0.25) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="hover:bg-gray-800"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:bg-gray-900"]:hover {
-  background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.85)) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="hover:bg-gray-500"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:bg-gray-600"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:bg-gray-700"]:hover {
-  background-color: var(--port-control-bg-hover) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="hover:bg-gray-500/20"]:hover {
-  background-color: rgb(var(--port-card) / 0.25) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="hover:bg-slate-800/80"]:hover {
-  background-color: rgb(var(--port-card) / 0.7) !important;
-}
-
-/* Borders — gray-500/600/800 used on inputs, dividers, button outlines. */
-html[data-port-theme-mode="day"] :is(.border-gray-500, .border-gray-600, .border-gray-800, .border-zinc-700, .border-zinc-800, .border-slate-800) {
-  border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 1.4)) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="border-gray-500/30"],
-html[data-port-theme-mode="day"] [class~="border-gray-600/40"],
-html[data-port-theme-mode="day"] [class~="border-slate-500/40"],
-html[data-port-theme-mode="day"] [class~="border-slate-500/50"],
-html[data-port-theme-mode="day"] [class~="border-zinc-500/40"] {
-  border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.7)) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="border-indigo-500/20"],
-html[data-port-theme-mode="day"] [class~="border-indigo-500/30"],
-html[data-port-theme-mode="day"] [class~="border-indigo-500/40"] {
-  border-color: rgb(var(--port-accent) / 0.32) !important;
-}
-
-html[data-port-theme-mode="day"] [class~="bg-indigo-500/10"] {
-  background-color: rgb(var(--port-accent) / 0.1) !important;
-}
-html[data-port-theme-mode="day"] [class~="bg-indigo-500/15"] {
-  background-color: rgb(var(--port-accent) / 0.14) !important;
-}
-html[data-port-theme-mode="day"] [class~="bg-indigo-500/20"] {
-  background-color: rgb(var(--port-accent) / 0.18) !important;
-}
-
-/* Legacy hue utilities are normalized by the shared foreground contract
-   above for both day and night. Keeping one rule set prevents a day-only
-   literal palette from drifting away from the eight theme tokens. */
-
-/* hover variants of near-white utilities — without these, hover:text-white on a
- * gray-on-light element flashes pure white-on-light and becomes unreadable
- * (e.g. <summary>Summary</summary> in ArcCanvas). Mirrors the base remap above. */
-html[data-port-theme-mode="day"] [class~="hover:text-white"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-zinc-50"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-zinc-100"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-neutral-50"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-neutral-100"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-gray-50"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-gray-100"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-slate-50"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-slate-100"]:hover {
-  color: rgb(var(--port-text)) !important;
-}
-
-/* Fixed black overlays are intentionally outside the theme surface palette
- * (media scrims, lightbox controls, and timeline labels). Keep their light
- * utility ink light in day mode instead of applying the page-text remap. */
-html[data-port-theme-mode="day"] :is(.bg-black, [class^="bg-black/"], [class*=" bg-black/"]):is(
-  [class~="text-white"], [class^="text-white/"], [class*=" text-white/"],
-  [class~="text-zinc-50"], [class~="text-zinc-100"], [class^="text-zinc-50/"], [class^="text-zinc-100/"], [class*=" text-zinc-50/"], [class*=" text-zinc-100/"],
-  [class~="text-neutral-50"], [class~="text-neutral-100"], [class^="text-neutral-50/"], [class^="text-neutral-100/"], [class*=" text-neutral-50/"], [class*=" text-neutral-100/"],
-  [class~="text-gray-50"], [class~="text-gray-100"], [class^="text-gray-50/"], [class^="text-gray-100/"], [class*=" text-gray-50/"], [class*=" text-gray-100/"],
-  [class~="text-slate-50"], [class~="text-slate-100"], [class^="text-slate-50/"], [class^="text-slate-100/"], [class*=" text-slate-50/"], [class*=" text-slate-100/"]
-) {
-  color: rgb(255 255 255) !important;
-}
-html[data-port-theme-mode="day"] :is(.bg-black, [class^="bg-black/"], [class*=" bg-black/"]):is(
-  [class~="text-zinc-200"], [class~="text-zinc-300"], [class^="text-zinc-200/"], [class^="text-zinc-300/"], [class*=" text-zinc-200/"], [class*=" text-zinc-300/"],
-  [class~="text-neutral-200"], [class~="text-neutral-300"], [class^="text-neutral-200/"], [class^="text-neutral-300/"], [class*=" text-neutral-200/"], [class*=" text-neutral-300/"],
-  [class~="text-gray-200"], [class~="text-gray-300"], [class^="text-gray-200/"], [class^="text-gray-300/"], [class*=" text-gray-200/"], [class*=" text-gray-300/"],
-  [class~="text-slate-200"], [class~="text-slate-300"], [class^="text-slate-200/"], [class^="text-slate-300/"], [class*=" text-slate-200/"], [class*=" text-slate-300/"]
-) {
-  color: rgb(212 212 216) !important;
-}
-html[data-port-theme-mode="day"] :is(.bg-black, [class^="bg-black/"], [class*=" bg-black/"]):is(
-  [class~="text-zinc-400"], [class~="text-zinc-500"], [class^="text-zinc-400/"], [class^="text-zinc-500/"], [class*=" text-zinc-400/"], [class*=" text-zinc-500/"],
-  [class~="text-neutral-400"], [class~="text-neutral-500"], [class^="text-neutral-400/"], [class^="text-neutral-500/"], [class*=" text-neutral-400/"], [class*=" text-neutral-500/"],
-  [class~="text-gray-400"], [class~="text-gray-500"], [class^="text-gray-400/"], [class^="text-gray-500/"], [class*=" text-gray-400/"], [class*=" text-gray-500/"],
-  [class~="text-slate-400"], [class~="text-slate-500"], [class^="text-slate-400/"], [class^="text-slate-500/"], [class*=" text-slate-400/"], [class*=" text-slate-500/"]
-) {
-  color: rgb(161 161 170) !important;
-}
-html[data-port-theme-mode="day"] :is(.bg-black, [class^="bg-black/"], [class*=" bg-black/"]):is(
-  [class*="hover:text-white"], [class*="hover:text-zinc-50"], [class*="hover:text-zinc-100"],
-  [class*="hover:text-neutral-50"], [class*="hover:text-neutral-100"],
-  [class*="hover:text-gray-50"], [class*="hover:text-gray-100"],
-  [class*="hover:text-slate-50"], [class*="hover:text-slate-100"]
-):hover {
-  color: rgb(255 255 255) !important;
 }
 
 /* Ambient is black in every theme, including behind the countdown and status text. */
@@ -1362,35 +1164,12 @@ html[data-port-theme-mode="day"] :is(.bg-black, [class^="bg-black/"], [class*=" 
   --color-port-error: rgb(var(--port-error));
 }
 
-/* Keep text contrast on always-dark panels (e.g. video overlays, 3D canvas control panels, HUDs) in day mode.
-   A themed panel nested inside an always-dark region (the lightbox's settings
-   pane sits on `bg-port-card`, not on the black backdrop) carries
-   `.port-themed-surface` so its utility ink follows the theme again — pinning
-   light ink there renders the editable prompt, metadata values and icon
-   buttons as near-white text on a white card. */
-html[data-port-theme-mode="day"] .always-dark :is(.text-white, .text-zinc-50, .text-zinc-100, .text-neutral-50, .text-neutral-100, .text-gray-50, .text-gray-100, .text-slate-50, .text-slate-100):not(.port-themed-surface *) {
-  color: rgb(255 255 255) !important;
-}
-html[data-port-theme-mode="day"] .always-dark :is(.text-zinc-200, .text-zinc-300, .text-neutral-200, .text-neutral-300, .text-gray-200, .text-gray-300, .text-slate-200, .text-slate-300):not(.port-themed-surface *) {
-  color: rgb(212 212 216) !important;
-}
-html[data-port-theme-mode="day"] .always-dark :is(.text-zinc-400, .text-zinc-500, .text-neutral-400, .text-neutral-500, .text-gray-400, .text-gray-500, .text-slate-400, .text-slate-500):not(.port-themed-surface *) {
-  color: rgb(161 161 170) !important;
-}
-html[data-port-theme-mode="day"] .always-dark [class~="hover:text-white"]:not(.port-themed-surface *):hover,
-html[data-port-theme-mode="day"] .always-dark [class~="hover:text-zinc-100"]:not(.port-themed-surface *):hover,
-html[data-port-theme-mode="day"] .always-dark [class~="hover:text-neutral-100"]:not(.port-themed-surface *):hover,
-html[data-port-theme-mode="day"] .always-dark [class~="hover:text-gray-100"]:not(.port-themed-surface *):hover,
-html[data-port-theme-mode="day"] .always-dark [class~="hover:text-slate-100"]:not(.port-themed-surface *):hover {
-  color: rgb(255 255 255) !important;
-}
-
 /* === Media overlay chrome ===
    Labels, status bars, badges, and small control panels that float over an
    image, a video, or a 3D canvas.
 
    The old idiom — `bg-black/65 text-white` — breaks on a day theme: the remap
-   above rewrites `text-white` to the theme's dark ink while the black scrim
+   in styles/themes/day.css rewrites `text-white` to the theme's dark ink while the black scrim
    stays black, so the label renders dark-on-black. `.always-dark` pins the text
    back to white but leaves a black slab floating over a cream page.
 
@@ -1406,7 +1185,7 @@ html[data-port-theme-mode="day"] .always-dark [class~="hover:text-slate-100"]:no
    This is the successor to the two older answers to the same problem, and the
    rule for picking between the three is:
    - `.port-media-overlay*` — the default for new overlay chrome.
-   - `.always-dark` (above) — only when the surface underneath is genuinely
+   - `.always-dark` — only when the surface underneath is genuinely
      fixed-dark regardless of theme: video-player chrome, a terminal, a
      full-screen lightbox. */
 .port-media-overlay {
@@ -1462,86 +1241,6 @@ html[data-port-theme-mode="day"] .always-dark [class~="hover:text-slate-100"]:no
 
 .port-media-overlay-divider {
   background-color: rgb(var(--port-text) / 0.2);
-}
-
-/* === Lumen Glass Day === */
-/* This theme's card-border coverage predates the shared card-border rule
-   above and was always wider — every `bg-port-card/NN` fill opacity, not just
-   `.bg-port-card`/`/50` — so it stays as its own selector rather than
-   widening the shared rule (and changing the other 7 themes' rarer alpha
-   variants along with it). Still token-driven now: no literal alpha left
-   here. `box-shadow` isn't restated — the wide-list elevation rule above
-   already applies `--port-shadow-card` to every one of these classes. */
-html[data-port-theme="lumen-glass-day"] :is(
-  [class~="bg-port-card/30"],
-  [class~="bg-port-card/40"],
-  [class~="bg-port-card/60"],
-  [class~="bg-port-card/70"],
-  [class~="bg-port-card/80"],
-  [class~="bg-port-card/90"],
-  [class~="bg-port-card/95"]
-):is(.border, .rounded, .rounded-lg, .rounded-xl, .rounded-2xl) {
-  border-color: rgb(var(--port-card-border-color) / var(--port-card-border-alpha)) !important;
-}
-
-html[data-port-theme="lumen-glass-day"] body::before {
-  background-attachment: fixed;
-  animation: portos-glass-drift-a 32s ease-in-out infinite alternate;
-  will-change: background-position;
-}
-
-html[data-port-theme="lumen-glass-day"] body::after {
-  content: "";
-  position: fixed;
-  inset: -10vh -10vw;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(40vw 40vw at 30vw 70vh, rgb(var(--port-accent) / 0.16) 0%, transparent 60%);
-  filter: blur(80px);
-  opacity: 0.7;
-  animation: portos-glass-drift-b 44s ease-in-out -8s infinite alternate;
-  will-change: transform;
-}
-
-/* Moving the viewport-sized glow invalidates glass backdrops while WebGL is
-   initializing. Keep its current appearance, but pause that decorative layer
-   while a graphics surface owns the page; ordinary theme motion stays enabled. */
-html[data-port-theme="lumen-glass-day"] body:has([data-port-graphics-surface="webgl"])::after {
-  animation-play-state: paused;
-}
-
-@keyframes portos-glass-drift-a {
-  0%   { background-position: 0 0, 0 0, 0 0, 0 0, 0 0; }
-  100% { background-position: 0 0, 0 0, 0 0, 10vw -5vh, -8vw 6vh; }
-}
-
-@keyframes portos-glass-drift-b {
-  0%   { transform: translate(0, 0) scale(1); }
-  100% { transform: translate(8vw, -4vh) scale(1.15); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html[data-port-theme="lumen-glass-day"] body::before,
-  html[data-port-theme="lumen-glass-day"] body::after {
-    animation: none;
-  }
-}
-
-/* === Phosphor Paper (Black ICE Day) === */
-html[data-port-theme="black-ice-terminal-day"] body {
-  text-shadow: 0 0 8px rgb(var(--port-accent) / 0.04);
-}
-
-/* === Drafting Paper (Blueprint Day) === */
-html[data-port-theme="blueprint-ops-day"] :is(h1, h2, h3) {
-  border-left: 3px solid rgb(var(--port-accent) / 0.72);
-  padding-left: 0.55rem;
-}
-
-html[data-port-theme="blueprint-ops-day"] aside :is(h1, h2, h3),
-html[data-port-theme="blueprint-ops-day"] header :is(h1, h2, h3) {
-  border-left: 0;
-  padding-left: 0;
 }
 
 /* === Theme effects layer ===
@@ -1820,116 +1519,8 @@ html[data-port-theme="kestrel-neon"] {
   --port-card-border-alpha: 0.3;
 }
 
-html[data-port-theme="kestrel-neon-day"] {
-  --port-card-border-alpha: 0.26;
-}
-
 html[data-port-theme="kestrel-neon"] body {
   text-shadow: 0 0 10px rgb(var(--port-accent) / 0.08);
-}
-
-/* === Wizardry (Fantasy RPG UI) — Wizardry & Wizardry Parchment === */
-/* Corner filigree brackets inset with faceted arcane gems + a centered gilded
-   crest, painted purely via multi-layer CSS backgrounds so every card feels
-   like an inlaid RPG codex/inventory panel with zero extra DOM nodes. */
-html[data-port-theme="wizardry"] {
-  --port-wiz-corner-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M1 21V5L5 1h16' fill='none' stroke='%23d6a444' stroke-width='1.3' stroke-opacity='.82'/%3E%3Cpath d='M3.5 16V6.5L6.5 3.5H16' fill='none' stroke='%23f0c670' stroke-width='.7' stroke-opacity='.45'/%3E%3Cpolygon points='6.5,2.2 10.8,6.5 6.5,10.8 2.2,6.5' fill='%23332210' stroke='%23e8bc62' stroke-width='.9'/%3E%3Cpolygon points='6.5,3.3 9.7,6.5 6.5,9.7 3.3,6.5' fill='%238c4ee6'/%3E%3Cpolygon points='6.5,3.3 9.7,6.5 6.5,6.5 3.3,6.5' fill='%23caa0ff' fill-opacity='.72'/%3E%3Ccircle cx='5.4' cy='5.2' r='.85' fill='%23ffffff' fill-opacity='.9'/%3E%3C/svg%3E");
-  --port-wiz-corner-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cg transform='translate(22,0) scale(-1,1)'%3E%3Cpath d='M1 21V5L5 1h16' fill='none' stroke='%23d6a444' stroke-width='1.3' stroke-opacity='.82'/%3E%3Cpath d='M3.5 16V6.5L6.5 3.5H16' fill='none' stroke='%23f0c670' stroke-width='.7' stroke-opacity='.45'/%3E%3Cpolygon points='6.5,2.2 10.8,6.5 6.5,10.8 2.2,6.5' fill='%23332210' stroke='%23e8bc62' stroke-width='.9'/%3E%3Cpolygon points='6.5,3.3 9.7,6.5 6.5,9.7 3.3,6.5' fill='%238c4ee6'/%3E%3Cpolygon points='6.5,3.3 9.7,6.5 6.5,6.5 3.3,6.5' fill='%23caa0ff' fill-opacity='.72'/%3E%3Ccircle cx='5.4' cy='5.2' r='.85' fill='%23ffffff' fill-opacity='.9'/%3E%3C/g%3E%3C/svg%3E");
-  --port-wiz-corner-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cg transform='translate(0,22) scale(1,-1)'%3E%3Cpath d='M1 21V5L5 1h16' fill='none' stroke='%23b88e44' stroke-width='1.2' stroke-opacity='.68'/%3E%3Cpolygon points='6.5,2.6 10.4,6.5 6.5,10.4 2.6,6.5' fill='%232e1e0e' stroke='%23d6a444' stroke-width='.85'/%3E%3Cpolygon points='6.5,3.6 9.4,6.5 6.5,9.4 3.6,6.5' fill='%23b8384a'/%3E%3Cpolygon points='6.5,3.6 9.4,6.5 6.5,6.5 3.6,6.5' fill='%23f48894' fill-opacity='.68'/%3E%3Ccircle cx='5.5' cy='5.4' r='.75' fill='%23ffffff' fill-opacity='.82'/%3E%3C/g%3E%3C/svg%3E");
-  --port-wiz-corner-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cg transform='translate(22,22) scale(-1,-1)'%3E%3Cpath d='M1 21V5L5 1h16' fill='none' stroke='%23b88e44' stroke-width='1.2' stroke-opacity='.68'/%3E%3Cpolygon points='6.5,2.6 10.4,6.5 6.5,10.4 2.6,6.5' fill='%232e1e0e' stroke='%23d6a444' stroke-width='.85'/%3E%3Cpolygon points='6.5,3.6 9.4,6.5 6.5,9.4 3.6,6.5' fill='%23b8384a'/%3E%3Cpolygon points='6.5,3.6 9.4,6.5 6.5,6.5 3.6,6.5' fill='%23f48894' fill-opacity='.68'/%3E%3Ccircle cx='5.5' cy='5.4' r='.75' fill='%23ffffff' fill-opacity='.82'/%3E%3C/g%3E%3C/svg%3E");
-  --port-wiz-crest: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='10' viewBox='0 0 48 10'%3E%3Cpath d='M1 3h16l3-2 4 3 4-3 3 2h16' fill='none' stroke='%23d6a444' stroke-width='.9' stroke-opacity='.6'/%3E%3Cpolygon points='24,1.2 27.6,4.8 24,8.4 20.4,4.8' fill='%232b1c0e' stroke='%23f0c670' stroke-width='.9'/%3E%3Cpolygon points='24,2.3 26.5,4.8 24,7.3 21.5,4.8' fill='%234ac47a'/%3E%3Cpolygon points='24,2.3 26.5,4.8 24,4.8 21.5,4.8' fill='%23b2f5ca' fill-opacity='.75'/%3E%3C/svg%3E");
-  --port-wiz-nav-gem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpolygon points='6,1 11,6 6,11 1,6' fill='%232d1c0c' stroke='%23e8bc62' stroke-width='1'/%3E%3Cpolygon points='6,2.4 9.6,6 6,9.6 2.4,6' fill='%23a86ef4'/%3E%3Cpolygon points='6,2.4 9.6,6 6,6 2.4,6' fill='%23ead8ff' fill-opacity='.75'/%3E%3C/svg%3E");
-  --port-wiz-heading-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='10' viewBox='0 0 180 10' preserveAspectRatio='none'%3E%3Cline x1='0' y1='5' x2='76' y2='5' stroke='%23d6a444' stroke-width='1' stroke-opacity='.65'/%3E%3Cline x1='104' y1='5' x2='180' y2='5' stroke='%23d6a444' stroke-width='1' stroke-opacity='.22'/%3E%3Cpolygon points='90,1 96,5 90,9 84,5' fill='%232b1c0e' stroke='%23f0c670' stroke-width='1'/%3E%3Cpolygon points='90,2.4 94,5 90,7.6 86,5' fill='%23b07ef0'/%3E%3Ccircle cx='78' cy='5' r='1.3' fill='%23d6a444'/%3E%3Ccircle cx='102' cy='5' r='1.3' fill='%23d6a444' fill-opacity='.6'/%3E%3C/svg%3E");
-}
-
-html[data-port-theme="wizardry-day"] {
-  --port-wiz-corner-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M1 21V5L5 1h16' fill='none' stroke='%2386500e' stroke-width='1.3' stroke-opacity='.72'/%3E%3Cpath d='M3.5 16V6.5L6.5 3.5H16' fill='none' stroke='%23b27c32' stroke-width='.7' stroke-opacity='.5'/%3E%3Cpolygon points='6.5,2.2 10.8,6.5 6.5,10.8 2.2,6.5' fill='%23f4e8ce' stroke='%2386500e' stroke-width='.9'/%3E%3Cpolygon points='6.5,3.3 9.7,6.5 6.5,9.7 3.3,6.5' fill='%236a2e92'/%3E%3Cpolygon points='6.5,3.3 9.7,6.5 6.5,6.5 3.3,6.5' fill='%23ba8ce0' fill-opacity='.72'/%3E%3Ccircle cx='5.4' cy='5.2' r='.85' fill='%23ffffff' fill-opacity='.9'/%3E%3C/svg%3E");
-  --port-wiz-corner-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cg transform='translate(22,0) scale(-1,1)'%3E%3Cpath d='M1 21V5L5 1h16' fill='none' stroke='%2386500e' stroke-width='1.3' stroke-opacity='.72'/%3E%3Cpath d='M3.5 16V6.5L6.5 3.5H16' fill='none' stroke='%23b27c32' stroke-width='.7' stroke-opacity='.5'/%3E%3Cpolygon points='6.5,2.2 10.8,6.5 6.5,10.8 2.2,6.5' fill='%23f4e8ce' stroke='%2386500e' stroke-width='.9'/%3E%3Cpolygon points='6.5,3.3 9.7,6.5 6.5,9.7 3.3,6.5' fill='%236a2e92'/%3E%3Cpolygon points='6.5,3.3 9.7,6.5 6.5,6.5 3.3,6.5' fill='%23ba8ce0' fill-opacity='.72'/%3E%3Ccircle cx='5.4' cy='5.2' r='.85' fill='%23ffffff' fill-opacity='.9'/%3E%3C/g%3E%3C/svg%3E");
-  --port-wiz-corner-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cg transform='translate(0,22) scale(1,-1)'%3E%3Cpath d='M1 21V5L5 1h16' fill='none' stroke='%238a602a' stroke-width='1.2' stroke-opacity='.6'/%3E%3Cpolygon points='6.5,2.6 10.4,6.5 6.5,10.4 2.6,6.5' fill='%23f4e8ce' stroke='%2386500e' stroke-width='.85'/%3E%3Cpolygon points='6.5,3.6 9.4,6.5 6.5,9.4 3.6,6.5' fill='%23a6222c'/%3E%3Cpolygon points='6.5,3.6 9.4,6.5 6.5,6.5 3.6,6.5' fill='%23e8848c' fill-opacity='.68'/%3E%3Ccircle cx='5.5' cy='5.4' r='.75' fill='%23ffffff' fill-opacity='.85'/%3E%3C/g%3E%3C/svg%3E");
-  --port-wiz-corner-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cg transform='translate(22,22) scale(-1,-1)'%3E%3Cpath d='M1 21V5L5 1h16' fill='none' stroke='%238a602a' stroke-width='1.2' stroke-opacity='.6'/%3E%3Cpolygon points='6.5,2.6 10.4,6.5 6.5,10.4 2.6,6.5' fill='%23f4e8ce' stroke='%2386500e' stroke-width='.85'/%3E%3Cpolygon points='6.5,3.6 9.4,6.5 6.5,9.4 3.6,6.5' fill='%23a6222c'/%3E%3Cpolygon points='6.5,3.6 9.4,6.5 6.5,6.5 3.6,6.5' fill='%23e8848c' fill-opacity='.68'/%3E%3Ccircle cx='5.5' cy='5.4' r='.75' fill='%23ffffff' fill-opacity='.85'/%3E%3C/g%3E%3C/svg%3E");
-  --port-wiz-crest: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='10' viewBox='0 0 48 10'%3E%3Cpath d='M1 3h16l3-2 4 3 4-3 3 2h16' fill='none' stroke='%2386500e' stroke-width='.9' stroke-opacity='.55'/%3E%3Cpolygon points='24,1.2 27.6,4.8 24,8.4 20.4,4.8' fill='%23f4e8ce' stroke='%2386500e' stroke-width='.9'/%3E%3Cpolygon points='24,2.3 26.5,4.8 24,7.3 21.5,4.8' fill='%23206a3a'/%3E%3Cpolygon points='24,2.3 26.5,4.8 24,4.8 21.5,4.8' fill='%237cd49c' fill-opacity='.75'/%3E%3C/svg%3E");
-  --port-wiz-nav-gem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpolygon points='6,1 11,6 6,11 1,6' fill='%23f4e8ce' stroke='%2386500e' stroke-width='1'/%3E%3Cpolygon points='6,2.4 9.6,6 6,9.6 2.4,6' fill='%236a2e92'/%3E%3Cpolygon points='6,2.4 9.6,6 6,6 2.4,6' fill='%23caa0ea' fill-opacity='.75'/%3E%3C/svg%3E");
-  --port-wiz-heading-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='10' viewBox='0 0 180 10' preserveAspectRatio='none'%3E%3Cline x1='0' y1='5' x2='76' y2='5' stroke='%2386500e' stroke-width='1' stroke-opacity='.55'/%3E%3Cline x1='104' y1='5' x2='180' y2='5' stroke='%2386500e' stroke-width='1' stroke-opacity='.22'/%3E%3Cpolygon points='90,1 96,5 90,9 84,5' fill='%23f4e8ce' stroke='%2386500e' stroke-width='1'/%3E%3Cpolygon points='90,2.4 94,5 90,7.6 86,5' fill='%236a2e92'/%3E%3Ccircle cx='78' cy='5' r='1.3' fill='%2386500e'/%3E%3Ccircle cx='102' cy='5' r='1.3' fill='%2386500e' fill-opacity='.55'/%3E%3C/svg%3E");
-}
-
-html[data-port-theme-family="wizardry"] :is(.bg-port-card, [class~="bg-port-card/50"]):is(.border, .rounded, .rounded-lg, .rounded-xl, .rounded-2xl):not(.port-app-sidebar):not(.port-app-topbar) {
-  background-image:
-    var(--port-wiz-corner-tl),
-    var(--port-wiz-corner-tr),
-    var(--port-wiz-corner-bl),
-    var(--port-wiz-corner-br),
-    var(--port-wiz-crest),
-    var(--port-card-surface-image);
-  background-position:
-    2px 2px,
-    calc(100% - 2px) 2px,
-    2px calc(100% - 2px),
-    calc(100% - 2px) calc(100% - 2px),
-    center 1px,
-    top left;
-  background-size:
-    18px 18px,
-    18px 18px,
-    18px 18px,
-    18px 18px,
-    46px 10px,
-    100% 100%;
-  background-repeat: no-repeat;
-}
-
-/* Engraved gilded rule with an inlaid amethyst diamond under main page headings. */
-html[data-port-theme-family="wizardry"] main h1 {
-  padding-bottom: 0.65rem;
-  background-image: var(--port-wiz-heading-rule);
-  background-position: left bottom;
-  background-size: min(100%, 260px) 10px;
-  background-repeat: no-repeat;
-}
-
-/* Hammered-gold metallic sheen on primary RPG action buttons. */
-html[data-port-theme-family="wizardry"] .bg-port-accent {
-  background-image: linear-gradient(180deg, rgb(255 248 220 / 0.28), transparent 48%, rgb(0 0 0 / 0.18));
-}
-
-/* Recessed leather/parchment wells for form fields. */
-html[data-port-theme="wizardry"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
-  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.48), 0 1px 0 rgb(var(--port-accent) / 0.14);
-}
-
-html[data-port-theme="wizardry-day"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
-  box-shadow: inset 0 2px 5px rgb(86 58 24 / 0.14), 0 1px 0 rgb(255 253 246 / 0.85);
-}
-
-/* Gilded active nav ribbon with an inlaid amethyst diamond gem on the right
-   when the sidebar is expanded (omitted in the narrow lg:w-16 icon rail). */
-html[data-port-theme-family="wizardry"] aside:not(.lg\:w-16) nav [aria-current="page"] {
-  background-image: var(--port-wiz-nav-gem), var(--port-active-bg) !important;
-  background-position: calc(100% - 8px) center, top left !important;
-  background-size: 11px 11px, 100% 100% !important;
-  background-repeat: no-repeat !important;
-}
-
-html[data-port-theme-family="wizardry"] aside nav [aria-current="page"] {
-  box-shadow: inset 0 1px 0 rgb(var(--port-accent) / 0.26), inset 0 -1px 0 rgb(var(--port-accent) / 0.14);
-}
-
-html[data-port-theme-family="wizardry"] .port-app-sidebar.bg-port-card {
-  border-right-color: rgb(var(--port-border) / 0.52) !important;
-  box-shadow: inset -1px 0 0 rgb(var(--port-accent) / 0.3), inset -3px 0 0 rgb(0 0 0 / 0.28), 8px 0 30px rgb(0 0 0 / 0.34);
-}
-
-html[data-port-theme-family="wizardry"] .port-app-topbar.bg-port-card {
-  border-bottom-color: rgb(var(--port-border) / 0.52) !important;
-  box-shadow: inset 0 -1px 0 rgb(var(--port-accent) / 0.28), 0 6px 24px rgb(0 0 0 / 0.28);
-}
-
-html[data-port-theme-family="wizardry"] ::-webkit-scrollbar-thumb {
-  background: rgb(var(--port-border) / 0.58);
-  border: 1px solid rgb(var(--port-accent) / 0.32);
-}
-
-html[data-port-theme-family="wizardry"] ::-webkit-scrollbar-thumb:hover {
-  background: rgb(var(--port-accent) / 0.82);
 }
 
 /* Accessibility: Global focus styles for keyboard navigation */

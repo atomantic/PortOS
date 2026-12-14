@@ -372,9 +372,9 @@ const selectProject = async (projectId, projectName) => {
   // The route can select an option before either the project read or the
   // lazy workspace has committed. The real workspace owns the tablist.
   await waitFor(() => {
-    expect(screen.queryByRole('tablist', { name: 'Music video steps' }),
+    expect(screen.queryByLabelText('Music video steps'),
       `Project workspace for "${projectId}" did not mount`).not.toBeNull();
-    if (projectName) expect(screen.getByRole('heading', { level: 2, name: projectName })).toBeInTheDocument();
+    if (projectName) expect(screen.getByText(projectName, { selector: 'h2' })).toBeInTheDocument();
   });
   // Flush the mounted workspace's resolved mock reads before continuing.
   await settle();
@@ -463,7 +463,7 @@ const renderMVWithNav = (to) => render(
 );
 
 // The shot editor shows the frames or the clip, one at a time.
-const showFrames = async () => fireEvent.click(within(await screen.findByRole('group', { name: 'Show' })).getByRole('button', { name: /^(Still|Frames)$/ }));
+const showFrames = async () => fireEvent.click(within(await screen.findByRole('tablist', { name: 'Show' })).getByRole('tab', { name: /^(Still|Frames)$/ }));
 
 /** The suite-wide per-test reset every Music Video page suite shares. */
 export function installMusicVideoPageHooks() {

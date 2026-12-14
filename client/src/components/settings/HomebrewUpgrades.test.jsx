@@ -47,7 +47,7 @@ describe('Settings › Software › Homebrew', () => {
     expect(screen.getByText('Breaks PortOS')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('pgvector'));
     fireEvent.click(screen.getByRole('button', { name: /Upgrade 3/ }));
-    expect(await screen.findByText('pgvector: drops postgresql@17')).toBeInTheDocument();
+    expect(await screen.findByText('pgvector: drops postgresql@17')).toHaveAttribute('role', 'alert');
     fireEvent.click(screen.getByRole('button', { name: 'Go ahead anyway' }));
     await waitFor(() => expect(upgradeHomebrewPackages).toHaveBeenLastCalledWith(['pgvector', 'ffmpeg', 'wget'], expect.objectContaining({ acknowledgeRisk: true })));
     act(() => fire('software:homebrew', { jobId: 'brew-job', kind: 'upgrade', event: 'complete', step: 'complete', status: 'done', message: 'Upgraded 3; all checks pass' }));
@@ -81,7 +81,7 @@ describe('Settings › Software › Homebrew', () => {
     });
     holdHomebrewPackages.mockResolvedValue({ names: ['pgvector'], held: true });
     render(<HomebrewUpgrades />);
-    expect(await screen.findByText(/pgvector does not load/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/pgvector does not load/);
     const holds = screen.getAllByRole('button', { name: 'Hold' });
     expect(holds).toHaveLength(2);
     fireEvent.click(holds[0]);
@@ -110,9 +110,13 @@ describe('Settings › Software › Homebrew', () => {
       }));
     }
     expect(screen.queryByText('line 1')).not.toBeInTheDocument();
-    expect(screen.getByText('line 7')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show full log (7 lines)' }));
-    expect(screen.getByText('line 1')).toBeInTheDocument();
+    const log = screen.getByRole('log', { name: 'Homebrew job log' });
+    expect(log).toHaveTextContent('line 7');
+    const toggle = screen.getByRole('button', { name: 'Show full log (7 lines)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(log).toHaveTextContent('line 1');
   });
 
   it('restores the running job and merges buffered lines with later output', async () => {
@@ -120,6 +124,7 @@ describe('Settings › Software › Homebrew', () => {
     getHomebrewStatus.mockResolvedValue({ ...status, job: { id: line.jobId, kind: 'upgrade', current: 'wget', lines: [line] } });
     render(<HomebrewUpgrades />);
     expect(await screen.findByText('Pouring wget')).toBeInTheDocument();
+    expect(screen.getByText('Upgrading wget…')).toHaveAttribute('role', 'status');
     expect(screen.getByRole('button', { name: /Upgrade 2/ })).toBeDisabled();
 
     act(() => {

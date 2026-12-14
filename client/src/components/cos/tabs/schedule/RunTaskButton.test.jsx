@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import RunTaskButton from './RunTaskButton';
@@ -139,15 +139,27 @@ describe('RunTaskButton', () => {
   it("moves focus into the app panel and Escape closes it, returning focus to the trigger", async () => {
     const user = userEvent.setup();
     render(<RunTaskButton taskType="review" apps={APPS} onTrigger={vi.fn()} />);
-    const trigger = screen.getByRole("button", { name: /Run on App/i });
-    expect(trigger.getAttribute("aria-haspopup")).toBe("true");
-    await user.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement).toBe(screen.getByText("Example App").closest("button"));
+    const trigger = screen.getByRole('button', { name: /Run on App/i });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    trigger.focus();
+    await user.keyboard('{Enter}');
 
-    await user.keyboard("{Escape}");
-    expect(screen.queryByText("Example App")).toBeNull();
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(trigger);
+    const dialog = screen.getByRole('dialog', { name: /Select an app to run review on/ });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(trigger).toHaveAttribute('aria-controls', dialog.id);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const option = within(dialog).getByRole('button', { name: /Example App/ });
+    expect(option).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab();
+    expect(option).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(dialog).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).not.toHaveAttribute('aria-controls');
+    expect(trigger).toHaveFocus();
   });
 });

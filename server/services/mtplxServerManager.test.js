@@ -247,6 +247,14 @@ describe('mtplxServerManager', () => {
       vi.spyOn(pm2Module, 'getSavedProcessNames').mockResolvedValue(null);
       expect((await getMtplxServerStatus()).runAtStartup).toBeNull();
     });
+
+    it('returns the saved tuning in launch.tuning so saving the launch config keeps it', async () => {
+      // The card's Save spreads `launch`, so a status that drops tuning here
+      // makes the next model/port save erase the persisted knobs (#23112).
+      settingsStore = { localLlm: { mtplx: { launch: { port: 8000, model: 'Example/Qwen-MTP', tuning: { depth: 5, kvQuant: 'q4' } } } } };
+      const status = await getMtplxServerStatus();
+      expect(status.launch).toEqual({ port: 8000, model: 'Example/Qwen-MTP', tuning: { depth: 5, kvQuant: 'q4' } });
+    });
   });
 
   describe('startMtplxServer', () => {

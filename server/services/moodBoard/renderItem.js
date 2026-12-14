@@ -18,6 +18,7 @@ import { promptAddition } from '../../lib/modelInput.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import { queueableImageParams } from '../imageGen/queueableParams.js';
 import * as store from './db.js';
+import { noteRenderFailureReason } from './logic.js';
 
 export const MOOD_BOARD_RENDER_TAG = 'moodBoardRender';
 const RENDER_SIZE = Object.freeze({ width: 1024, height: 1024 });
@@ -66,7 +67,7 @@ function announce(boardId, itemId, status, error = null) {
 
 /**
  * Queue a render for one text note. Resolves to `{ item, jobId }` with the
- * note's queued render state. Throws NOT_FOUND / MOOD_BOARD_ITEM_NOT_TEXT /
+ * note's current render state. Throws NOT_FOUND / MOOD_BOARD_ITEM_NOT_TEXT /
  * MOOD_BOARD_RENDER_BUSY / MOOD_BOARD_RENDER_UNAVAILABLE.
  *
  * @param {string} boardId
@@ -87,6 +88,7 @@ export async function renderBoardItem(boardId, itemId, route = {}) {
     options: route,
   });
 
+  const { queuedAt } = claimed.render;
   const { prompt, promptAdditions } = buildItemRenderPrompt(board, claimed);
   const negativePrompt = isNonBlankStr(board.style?.negativePrompt) ? board.style.negativePrompt.trim() : undefined;
   let jobId;
@@ -103,14 +105,16 @@ export async function renderBoardItem(boardId, itemId, route = {}) {
     if (!jobId) throw new Error('The image job was not queued');
   } catch (err) {
     // A refused render never strands the note in "rendering".
-    await store.settleBoardItemRender(boardId, itemId, { jobId: null, status: 'failed', error: err.message.slice(0, 500) });
-    announce(boardId, itemId, 'failed', err.message);
+    const { changed } = await store.settleBoardItemRender(boardId, itemId, {
+      jobId: null, status: 'failed', error: noteRenderFailureReason('failed', err.message), queuedAt,
+    });
+    if (changed) announce(boardId, itemId, 'failed', err.message);
     throw err;
   }
-  const item = await store.settleBoardItemRender(boardId, itemId, { jobId, status: 'queued' });
-  announce(boardId, itemId, 'queued');
+  const { item, changed } = await store.settleBoardItemRender(boardId, itemId, { jobId, status: 'queued', queuedAt });
+  if (changed) announce(boardId, itemId, 'queued');
   console.log(`🖼️ Mood board ${boardId.slice(0, 11)} note ${itemId.slice(0, 12)} → image job ${String(jobId).slice(0, 8)}`);
-  return { item: item || claimed, jobId };
+  return { item, jobId };
 }
 
 /** Completion: turn the note into the rendered image. Null when the job was stale. */
@@ -138,8 +142,8 @@ async function fileIntoBoardCollection(boardId, filename) {
 
 /** A failed or canceled job puts the note back to text with the reason. */
 export async function failRenderedItem({ boardId, itemId, jobId }, status, error) {
-  const reason = status === 'canceled' ? 'The render was canceled' : (error || 'The render failed');
-  const item = await store.settleBoardItemRender(boardId, itemId, { jobId, status: 'failed', error: String(reason).slice(0, 500) });
-  if (item) announce(boardId, itemId, 'failed', reason);
-  return item;
+  const reason = noteRenderFailureReason(status, error);
+  const { item, changed } = await store.settleBoardItemRender(boardId, itemId, { jobId, status: 'failed', error: reason });
+  if (changed) announce(boardId, itemId, 'failed', reason);
+  return changed ? item : null;
 }

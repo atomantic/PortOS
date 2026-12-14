@@ -8,8 +8,8 @@ vi.mock('../../services/socket', () => ({
 // Fires every handler registered for `event` — stands in for both a real
 // Socket.IO reconnect and the initial connect, since the component tells
 // them apart via its own "have we connected before" ref, not the event data.
-const fireSocketEvent = (event) => {
-  for (const [name, handler] of socket.on.mock.calls) if (name === event) handler({});
+const fireSocketEvent = (event, data = {}) => {
+  for (const [name, handler] of socket.on.mock.calls) if (name === event) handler(data);
 };
 
 vi.mock('../../services/apiDatabase.js', () => ({
@@ -127,6 +127,39 @@ describe('DatabaseTab sync and replacement', () => {
     expect(screen.getByText(/This replaces matching tables and their records/i)).toBeTruthy();
     expect(screen.getByText(/records are not merged/i)).toBeTruthy();
     expect(screen.getByText(/Back up Native first/i)).toBeTruthy();
+  });
+
+  it.each([
+    [/Replace data from Docker/i, /Replace Native data with Docker data/i],
+    [/Delete Native database…/i, /Delete the inactive Native database/i],
+  ])('focuses the confirmation and returns focus to %s on Escape', async (openerName, question) => {
+    getDatabaseStatus.mockResolvedValue({
+      ...dbStatus,
+      native: { configured: true, installed: true, running: true },
+    });
+    const { syncDatabase } = await import('../../services/apiDatabase.js');
+    await renderTab();
+
+    const opener = screen.getByRole('button', { name: openerName });
+    fireEvent.click(opener);
+    const row = screen.getByRole('group', { name: question });
+    expect(row).toHaveFocus();
+    expect(row).toHaveAccessibleDescription();
+    fireEvent.keyDown(row, { key: 'Escape' });
+
+    expect(row).not.toBeInTheDocument();
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(syncDatabase).not.toHaveBeenCalled();
+    expect(destroyDatabase).not.toHaveBeenCalled();
+  });
+
+  it('announces database progress and operation errors', async () => {
+    await renderTab();
+
+    act(() => fireSocketEvent('database:progress', { event: 'progress', message: 'Replacing database tables' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Replacing database tables');
+    act(() => fireSocketEvent('database:progress', { event: 'error', message: 'Could not replace tables' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not replace tables');
   });
 
   it('uses explicit action verb "Replace Native data" in confirmation button', async () => {

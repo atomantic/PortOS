@@ -31,7 +31,8 @@ installMusicVideoPageHooks();
 
 describe('MusicVideo autonomous shot planner (#1855)', () => {
   it('disables AI Plan until the track is analyzed', async () => {
-    await openProject(PROJECT_NO_CLIP, 'produce');
+    await openProject(PROJECT_NO_CLIP);
+    await openStage('produce', false);
     const planBtn = await screen.findByRole('button', { name: /AI Plan/i });
     expect(planBtn).toHaveProperty('disabled', true);
   });
@@ -56,7 +57,8 @@ describe('MusicVideo auto-arrange', () => {
     (await import('../../../services/socket.js')).default.id = 'tab-socket';
     const board = { ...PROJECT_ANALYZED, updatedAt: '2026-01-01T00:00:00.000Z', scenes: [{ sceneId: 's1', order: 0, prompt: 'p', startSec: 0, endSec: 2 }, { sceneId: 's2', order: 1, prompt: 'q', startSec: 2, endSec: 3 }] };
     updateMusicVideoScene.mockImplementation(savedSceneReplies(board));
-    await openProject(board, 'produce');
+    await openProject(board);
+    await openStage('produce', false);
     const loaded = getMusicVideoProject.mock.calls.length;
     fireEvent.click(await screen.findByRole('button', { name: /Auto-arrange/ }));
     await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledTimes(2));
@@ -72,7 +74,8 @@ describe('MusicVideo AI Plan on a board that already has scenes (#10144)', () =>
   it('sends no plan request until the director chooses Replace or Add', async () => {
     planMusicVideoProject.mockClear();
     planMusicVideoProject.mockResolvedValue({ project: withScenes, scenesAdded: 1, promptsSeeded: false });
-    await openProject(withScenes, 'produce');
+    await openProject(withScenes);
+    await openStage('produce', false);
     fireEvent.click(await screen.findByRole('button', { name: /AI Plan/i }));
     expect(await screen.findByRole('button', { name: /Replace 2 shots/ })).toBeTruthy();
     expect(planMusicVideoProject).not.toHaveBeenCalled();

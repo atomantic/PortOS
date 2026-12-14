@@ -216,6 +216,7 @@ const managedRuntimeRequests = {
     start: (options) => request('/local-llm/omlx/start', { ...options, method: 'POST' }),
     stop: (options) => request('/local-llm/omlx/stop', { ...options, method: 'POST' }),
     upgrade: (options) => request('/local-llm/omlx/upgrade', { ...options, method: 'POST' }),
+    uninstall: (options) => request('/local-llm/omlx/uninstall', { ...options, method: 'POST' }),
     cancel: (options) => request('/local-llm/omlx/cancel', { ...options, method: 'POST' }),
   },
   mkserve: {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { findEnabledByRole } from '../test/enabledBarrier.js';
 
 import {
@@ -28,6 +28,36 @@ describe('VideoGen compose-while-busy', () => {
       configurable: true,
       value: { writeText: vi.fn(async () => {}) },
     });
+  });
+
+  it('toasts one queue failure and allows a retry', async () => {
+    const { default: toast } = await import('../components/ui/Toast');
+    const { generateVideo } = await vi.importActual('../services/apiImageVideo.js');
+    state.generateVideo.mockImplementation(generateVideo);
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: 'Video service unavailable' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ jobId: 'retry-job', position: 1 }))
+      .mockRejectedValue(new Error('Unexpected extra POST'));
+    try {
+      vi.mocked(toast.error).mockClear();
+      await renderVideoGenPage();
+      fireEvent.change(await screen.findByLabelText('Prompt'), { target: { value: 'A paper boat' } });
+      const queueButton = screen.getByRole('button', { name: 'Add to queue' });
+      await waitFor(() => expect(queueButton).toBeEnabled());
+      fireEvent.click(queueButton);
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Video service unavailable'));
+      expect(toast.error).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith('/api/video-gen', expect.objectContaining({ method: 'POST' }));
+      expect(queueButton).toBeEnabled();
+
+      fireEvent.click(queueButton);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Queued (position 1)'));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it('starts runtime installation through the non-idempotent POST stream', async () => {
@@ -71,8 +101,14 @@ describe('VideoGen compose-while-busy', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Generate$/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: /Cancel/i })).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: /Add to queue/ }));
-    await waitFor(() => expect(state.generateVideo).toHaveBeenCalledTimes(2));
+    const queueButton = screen.getByRole('button', { name: /Add to queue/ });
+    act(() => {
+      fireEvent.click(queueButton);
+      fireEvent.click(queueButton);
+      fireEvent.submit(queueButton.form);
+    });
+    expect(queueButton).toBeDisabled();
+    expect(state.generateVideo).toHaveBeenCalledTimes(2);
     expect(state.generateVideo.mock.calls[1][0]).toMatchObject({
       mode: 'text',
       prompt: 'a fox watches the rain',

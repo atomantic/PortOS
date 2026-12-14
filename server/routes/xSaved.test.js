@@ -6,7 +6,7 @@ import { X_SAVED_SIGNALS_VERSION } from '../lib/xSavedPosts.js';
 
 vi.mock('../services/x.js', () => ({}));
 const xSaved = vi.hoisted(() => ({
-  getSavedWatch: vi.fn(), listSavedPostPage: vi.fn(), updateSavedWatch: vi.fn(), checkSavedPosts: vi.fn(),
+  requireScreenedSavedPost: vi.fn(async post => post), getSavedWatch: vi.fn(), listSavedPostPage: vi.fn(), updateSavedWatch: vi.fn(), checkSavedPosts: vi.fn(),
   addSavedPost: vi.fn(), updateSavedPost: vi.fn(), refreshSavedPost: vi.fn(), runSavedPostAction: vi.fn(), reportStyleStudyResult: vi.fn(),
 }));
 vi.mock('../services/xSaved.js', () => xSaved);
@@ -86,7 +86,7 @@ describe('saved X post routes', () => {
     expect(ok.body).toEqual({ watch: { enabled: true }, posts, counts, nextBefore, signalsVersion: X_SAVED_SIGNALS_VERSION });
     expect(xSaved.listSavedPostPage).toHaveBeenCalledExactlyOnceWith(ACCOUNT, {
       state: 'pending', before: { at: '2026-01-01T00:00:00.123456Z', id: '2' },
-    });
+    }, { agent: false });
     expect((await request(app).get(`${base}?state=bogus`)).status).toBe(400);
     expect((await request(app).get(`${base}?before=bad%2F2`)).status).toBe(400);
     expect((await request(app).get(`${base}?before=2026-01-01T00:00:00Z%2Fbad`)).status).toBe(400);

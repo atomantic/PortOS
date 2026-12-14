@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Container, HardDrive, Download, ArrowRightLeft, Wrench, RefreshCw, Square, RotateCw, Play, Trash2, AlertTriangle, CheckCircle2 } from '../icons';
 import toast from '../ui/Toast';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatBytes, formatCount, formatDurationMs } from '../../lib/formatters';
 import {
@@ -133,13 +134,14 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
             {/* Sync data from active into this backend */}
             {isRunning ? (
               <button
-                onClick={() => setConfirmAction({
+                type="button"
+                onClick={(event) => setConfirmAction({
                   type: 'sync',
                   label: `Replace ${displayLabel} data with ${activeLabel} data?`,
                   detail: `This replaces matching tables and their records in ${displayLabel} with a snapshot of ${activeLabel}; records are not merged. Back up ${displayLabel} first if you need to keep its current records. ${activeLabel} remains the active database.`,
-                  displayLabel,
+                  confirmText: `Replace ${displayLabel} data`,
                   action: () => runAction(`sync-${backend}`, syncDatabase, `Data synced from ${activeLabel} to ${displayLabel}`)
-                })}
+                }, event.currentTarget)}
                 disabled={busy}
                 className={`${btnClass} bg-port-border hover:bg-port-border/70 text-white`}
               >
@@ -163,15 +165,16 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
             {/* Destroy */}
             {canDestroy && (
               <button
-                onClick={() => setConfirmAction({
+                type="button"
+                onClick={(event) => setConfirmAction({
                   type: 'destroy',
                   label: backend === 'native' ? 'Delete the inactive Native database?' : 'Destroy Docker database and all its data?',
                   detail: backend === 'native'
                     ? 'This permanently deletes its tables and records. System PostgreSQL and other databases are kept. The active Docker database is unchanged.'
                     : 'This permanently removes the Docker database files. You can set it up again later.',
-                  displayLabel,
+                  confirmText: `Delete ${displayLabel} database`,
                   action: () => runAction(`destroy-${backend}`, () => destroyDatabase(backend), `${displayLabel} database destroyed`)
-                })}
+                }, event.currentTarget)}
                 disabled={busy}
                 className={`${btnClass} bg-port-error/20 hover:bg-port-error/30 text-port-error`}
               >
@@ -212,7 +215,7 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
   }
   if (!maintenance) {
     return (
-      <p className="text-sm text-gray-500">Unable to check migration status. Use Refresh above to retry.</p>
+      <p role="alert" className="text-sm text-gray-500">Unable to check migration status. Use Refresh above to retry.</p>
     );
   }
 
@@ -221,8 +224,10 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
     const label = STAGE_LABELS[maintenance.stage] || maintenance.stage;
     return (
       <div className={`rounded-lg p-3 space-y-2 border ${needsRecovery ? 'bg-port-error/10 border-port-error/30' : 'bg-port-accent/10 border-port-accent/20'}`}>
-        <div className="flex items-center gap-2 text-sm">
-          {needsRecovery ? <AlertTriangle size={14} className="text-port-error" /> : <BrailleSpinner />}
+        <div role={needsRecovery ? 'alert' : 'status'} className="flex items-center gap-2 text-sm">
+          <span aria-hidden="true">
+            {needsRecovery ? <AlertTriangle size={14} className="text-port-error" /> : <BrailleSpinner />}
+          </span>
           <span className={needsRecovery ? 'text-port-error' : 'text-port-accent'}>
             {maintenance.source} &rarr; {maintenance.target}: {label}
             {needsRecovery && ' (interrupted)'}
@@ -259,7 +264,7 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
   return (
     <div className="space-y-2">
       {maintenance.lastCutover && verifiedOperationId === maintenance.lastCutover.id && (
-        <div className="flex items-center gap-2 text-sm text-port-success bg-port-success/10 border border-port-success/20 rounded-lg px-3 py-2">
+        <div role="status" className="flex items-center gap-2 text-sm text-port-success bg-port-success/10 border border-port-success/20 rounded-lg px-3 py-2">
           <CheckCircle2 size={14} />
           <span>
             Verified — now running on {maintenance.lastCutover.target}
@@ -268,7 +273,8 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
         </div>
       )}
       <button
-        onClick={() => onMigrate({ source: dbStatus?.mode, target })}
+        type="button"
+        onClick={(event) => onMigrate({ source: dbStatus?.mode, target }, event.currentTarget)}
         disabled={busy || !dbStatus?.mode}
         className="flex items-center gap-2 px-3 py-1.5 bg-port-border hover:bg-port-border/70 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
       >
@@ -287,8 +293,13 @@ export function DatabaseTab() {
   const [dbStatus, setDbStatus] = useState(null);
   const [dbLoading, setDbLoading] = useState(true);
   const [actionInProgress, setActionInProgress] = useState(null);
-  const [progressMsg, setProgressMsg] = useState('');
+  const [progress, setProgress] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
+  const confirmOpenerRef = useRef(null);
+  const openConfirmation = (action, opener) => {
+    confirmOpenerRef.current = opener;
+    setConfirmAction(action);
+  };
   const [maintenance, setMaintenance] = useState(null);
   const [maintenanceLoading, setMaintenanceLoading] = useState(true);
   const [recovering, setRecovering] = useState(false);
@@ -369,13 +380,13 @@ export function DatabaseTab() {
 
     const handleProgress = (data) => {
       clearTimeout(progressTimer.current);
-      setProgressMsg(data.message || '');
+      setProgress(data.message ? { event: data.event, message: data.message } : null);
       if (data.event === 'complete') {
-        progressTimer.current = setTimeout(() => setProgressMsg(''), 3000);
+        progressTimer.current = setTimeout(() => setProgress(null), 3000);
         loadStatus();
       }
       if (data.event === 'error') {
-        progressTimer.current = setTimeout(() => setProgressMsg(''), 5000);
+        progressTimer.current = setTimeout(() => setProgress(null), 5000);
       }
     };
 
@@ -514,14 +525,14 @@ export function DatabaseTab() {
               <BackendCard
                 label="Docker" icon={Container} backend="docker"
                 isActive={dbStatus.mode === 'docker'} dbStatus={dbStatus}
-                runAction={runAction} setConfirmAction={setConfirmAction}
+                runAction={runAction} setConfirmAction={openConfirmation}
                 actionInProgress={actionInProgress} busy={busy}
                 exportDatabase={exportDatabase}
               />
               <BackendCard
                 label="Native" icon={HardDrive} backend="native"
                 isActive={dbStatus.mode === 'native'} dbStatus={dbStatus}
-                runAction={runAction} setConfirmAction={setConfirmAction}
+                runAction={runAction} setConfirmAction={openConfirmation}
                 actionInProgress={actionInProgress} busy={busy}
                 exportDatabase={exportDatabase}
               />
@@ -533,59 +544,47 @@ export function DatabaseTab() {
               maintenanceLoading={maintenanceLoading}
               downtimeMs={downtimeMs}
               verifiedOperationId={verifiedOperationId}
-              onMigrate={(direction) => setConfirmAction({
+              onMigrate={(direction, opener) => openConfirmation({
                 type: 'migrate',
                 label: `Migrate from ${direction.source} to ${direction.target}?`,
                 detail: 'PortOS stops itself, transfers the data, and restarts on the new backend. This causes brief downtime and cannot be cancelled once the transfer starts.',
-                targetLabel: direction.target === 'docker' ? 'Docker' : 'Native',
+                confirmText: direction.target === 'docker' ? 'Migrate to Docker' : 'Migrate to Native',
                 action: () => handleMigrate(direction),
-              })}
+              }, opener)}
               onRecover={handleRecover}
               recovering={recovering}
               busy={busy}
               recoverDisabled={recoverDisabled}
             />
 
-            {/* Progress indicator */}
-            {progressMsg && (
-              <div className="flex items-center gap-2 text-sm text-port-accent bg-port-accent/10 border border-port-accent/20 rounded-lg px-3 py-2">
-                <BrailleSpinner />
-                {progressMsg}
-              </div>
+            <div role="status" className={progress && progress.event !== 'error'
+              ? 'flex items-center gap-2 text-sm text-port-accent bg-port-accent/10 border border-port-accent/20 rounded-lg px-3 py-2'
+              : 'sr-only'}
+            >
+              {progress && progress.event !== 'error' && (
+                <><span aria-hidden="true"><BrailleSpinner /></span> {progress.message}</>
+              )}
+            </div>
+            {progress?.event === 'error' && (
+              <p role="alert" className="text-sm text-port-error bg-port-error/10 border border-port-error/30 rounded-lg px-3 py-2">
+                {progress.message}
+              </p>
             )}
 
-            {/* Confirmation dialog */}
             {confirmAction && (
-              <div className={`bg-port-bg border rounded-lg p-4 space-y-3 ${
-                confirmAction.type === 'destroy' ? 'border-port-error/30' : confirmAction.type === 'sync' ? 'border-port-warning/30' : 'border-port-accent/20'
-              }`}>
-                <p className="text-sm text-white">{confirmAction.label}</p>
-                {confirmAction.detail && (
-                  <p className="text-xs text-gray-400">{confirmAction.detail}</p>
-                )}
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={confirmAction.action}
-                    disabled={busy}
-                    className={`flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 ${
-                      confirmAction.type === 'destroy'
-                        ? 'bg-port-error/20 hover:bg-port-error/30 text-port-error'
-                        : confirmAction.type === 'sync'
-                        ? 'bg-port-warning/20 hover:bg-port-warning/30 text-port-warning'
-                        : 'bg-port-accent/20 hover:bg-port-accent/30 text-port-accent'
-                    }`}
-                  >
-                    {busy ? <BrailleSpinner /> : <ArrowRightLeft size={14} />}
-                    {confirmAction.type === 'destroy' ? `Delete ${confirmAction.displayLabel} database` : confirmAction.type === 'sync' ? `Replace ${confirmAction.displayLabel} data` : `Migrate to ${confirmAction.targetLabel}`}
-                  </button>
-                  <button
-                    onClick={() => setConfirmAction(null)}
-                    className="px-3 py-1.5 text-sm text-gray-400 hover:text-white transition-colors"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
+              <InlineConfirmRow
+                key={confirmAction.label}
+                question={confirmAction.label}
+                description={confirmAction.detail}
+                confirmText={confirmAction.confirmText}
+                tone={confirmAction.type === 'destroy' ? 'error' : 'warning'}
+                confirmDisabled={busy}
+                onConfirm={confirmAction.action}
+                onCancel={() => setConfirmAction(null)}
+                autoFocus
+                dismissOnEscape
+                returnFocusRef={confirmOpenerRef}
+              />
             )}
 
             {/* Global actions */}
@@ -604,7 +603,7 @@ export function DatabaseTab() {
             )}
           </>
         ) : (
-          <p className="text-sm text-gray-500">Unable to load database status</p>
+          <p role="alert" className="text-sm text-gray-500">Unable to load database status</p>
         )}
       </div>
     </div>

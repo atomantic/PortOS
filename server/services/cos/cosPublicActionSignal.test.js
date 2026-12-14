@@ -22,6 +22,10 @@ vi.mock('../layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya, getLayaStatus:
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 vi.mock('../taskPromptService.js', () => ({ getTaskPromptTemplate: mocks.prompt }));
 vi.mock('../taskLearning.js', () => ({ getTaskTypeConfidence: mocks.confidence }));
+vi.mock('../ownTextDecisions.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, measureOwnTextDecision: vi.fn(actual.measureOwnTextDecision) };
+});
 vi.mock('./cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-public-action-signal-' });
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
@@ -33,6 +37,7 @@ const { resolveConfidenceApproval } = await import('./cosImprovementPolicy.js');
 const { PUBLIC_ACTION_DECISION_ID: DECISION, PUBLIC_ACTION_PROMPT_CHARS, observePublicActionSignal } = await import('./cosPublicActionSignal.js');
 const { resetJevShadowCache } = await import('../jevRouter.js');
 const { resetDecisionEngineStates } = await import('../decisionEngines.js');
+const { measureOwnTextDecision } = await import('../ownTextDecisions.js');
 
 // Synthetic. A custom task type whose name and hints match no keyword signature.
 const TYPE = 'weekly-digest';
@@ -42,11 +47,13 @@ const METADATA = { analysisType: TYPE };
 
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
 const counters = async () => JSON.parse(await readFile(shadowFile, 'utf8')).decisions[DECISION];
-/** The count is not awaited by the code under test: wait for the one row a consulted case writes. */
-const countersLanded = () => vi.waitFor(async () => {
+/** Join the real measurement before reading the counters it writes. */
+const countersLanded = async () => {
+  expect(measureOwnTextDecision).toHaveBeenCalledTimes(1);
+  await measureOwnTextDecision.mock.results[0].value;
   const engines = Object.values(await counters());
   expect(engines.reduce((total, engine) => total + engine.observed, 0)).toBe(1);
-});
+};
 const nothingCounted = async (reason) => {
   await new Promise((resolve) => setImmediate(resolve));
   expect(mocks.decide).not.toHaveBeenCalled();

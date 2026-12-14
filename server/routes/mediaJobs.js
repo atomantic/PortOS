@@ -7,25 +7,18 @@
 
 import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { Router } from '../lib/http/index.js';
-import { planDirectTextVideoCanvas } from '../lib/mediaModels/videoCanvas.js';
-import { isRetryNegativePromptAddition, retryPromptParts } from '../services/mediaJobQueue/retryPrompt.js';
+import { buildRetryJob } from '../services/mediaJobRetry/retryJob.js';
 import {
   promptFromMediaSchema,
   nativeVideoPromptFromMediaSchema,
   resumeHoldParamsSchema,
   resumeHoldBodySchema,
-  EFFORT_CLEAR_SENTINEL,
-  VIDEO_RETRY_BOUNDS_SCHEMA,
-  IMAGE_RETRY_BOUNDS_SCHEMA,
   retryBodySchema,
   clearFailedCanceledSchema,
   videoHoldsQuerySchema,
   jobParamsSchema,
   createMediaJobQueueSchemas,
 } from '../lib/mediaJobsValidation.js';
-import { universeVisualProfileSchema } from '../lib/universeVisualProfileValidation.js';
-import { normalizeUniverseVisualProfile } from '../lib/universeVisualProfile.js';
-import { imageVisualProfileRevision } from '../services/imageGen/visualProfile.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -33,16 +26,9 @@ import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, enqueueJo
 import { refineMediaPrompt } from '../services/mediaPromptRefiner.js';
 import { saveMediaPromptExamination, listMediaPromptExaminations, getMediaPromptExamination } from '../services/mediaPromptHistory.js';
 import { promptFromMedia, promptFromNativeVideo } from '../services/mediaPromptFromMedia.js';
-import { videoSegmentReplayReceiptSchema } from '../services/mediaJobQueue/videoExecution.js';
 import { sanitizeJob } from '../services/mediaJobQueue/sanitizeJob.js';
 import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
-import { assertReactorNegativePromptSupported } from '../services/videoGen/negativePrompt.js';
-import { hostedVideoRetryValidator } from '../services/videoGen/hostedSubmission.js';
-import { refineImagePixelCap, PIXEL_CAP_MESSAGE } from '../lib/sharedSchemas.js';
-import { mediaJobExecutionLane, IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../lib/generationModes.js';
-import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../lib/imageGenCapabilities.js';
-import { assertLocalImageModelInputs } from '../lib/localImageModelInputs.js';
-import { resolveContinuityRequest } from '../lib/videoContinuity.js';
+import { IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 
 const { listQuerySchema, refinePromptSchema, queueQuerySchema, cancelQueuedSchema } = createMediaJobQueueSchemas(JOB_KINDS, JOB_STATUSES);
 
@@ -155,210 +141,6 @@ router.post('/:id/cancel', asyncHandler(async (req, res) => {
   }
   res.json(result);
 }));
-
-// Params that point at multipart-staged temp files under PATHS.uploads. The
-// gen modules unlink these on completion/failure, so a job that ran is no
-// longer retryable from the persisted params alone (the files are gone, or
-// — worse — could collide with a fresh upload at the same path).
-const TEMP_UPLOAD_PARAMS = ['uploadedTempPath', 'uploadedTempPaths', 'audioFilePath'];
-function hasTempUploadParam(params) {
-  if (!params) return false;
-  return TEMP_UPLOAD_PARAMS.some((k) => {
-    const v = params[k];
-    if (Array.isArray(v)) return v.length > 0;
-    return typeof v === 'string' && v.length > 0;
-  });
-}
-
-// Re-enqueue a terminal job. Optional `body.params` overrides specific
-// user-facing fields (prompt, model, dimensions, etc.) so a user can edit
-// a failed job's config in the UI before retrying without losing the rest
-// of the original params. Non-listed params (interpreter paths, session ids)
-// always inherit from the original job.
-async function buildRetryJob(job, body) {
-  if (!job) throw new ServerError('Not found', { status: 404, code: 'NOT_FOUND' });
-  if (job.kind === 'video-upscale' && job.params?.mode === 'topaz') {
-    throw new ServerError('Request a new Topaz estimate before starting another job. Check the original provider request if its outcome was uncertain.', { status: 409, code: 'TOPAZ_REQUOTE_REQUIRED' });
-  }
-  if (job.status === 'queued' || job.status === 'running') {
-    throw new ServerError(
-      `Job is still ${job.status} — cancel it before retrying`,
-      { status: 409, code: 'JOB_NOT_TERMINAL' },
-    );
-  }
-  if (isRemoteMediaJob(job) && job.params?.remotePeerReservation === true) {
-    throw new ServerError(
-      'This peer render has an uncertain outcome — reconcile the original job before retrying',
-      { status: 409, code: 'JOB_REMOTE_OUTCOME_UNCERTAIN' },
-    );
-  }
-  const rawOverrides = body.params ?? {};
-  if (job.kind === 'image' && job.params?.mode === 'realesrgan' && Object.keys(rawOverrides).length > 0) {
-    throw new ServerError('Open Upscale 2× on a gallery image to choose another source.', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  const changesClipInputs = Object.entries(rawOverrides).some(([key, value]) => key !== 'prompt' && value !== undefined && value !== job.params[key]);
-  if (job.params?.extension && changesClipInputs) {
-    throw new ServerError('Open Extend this clip to change the extension inputs. Retrying here can only change the prompt.',
-      { status: 400, code: 'CLIP_EXTENSION_RETRY_INPUT' });
-  }
-  if (job.params?.refinement && changesClipInputs) {
-    throw new ServerError('Open Refine clip on the shot to change its model or inputs. Retrying here can only change the edit prompt.',
-      { status: 400, code: 'CLIP_REFINEMENT_RETRY_INPUT' });
-  }
-  if (job.kind === 'video') assertReactorNegativePromptSupported(job.params?.mode, rawOverrides.negativePrompt);
-  if (Object.hasOwn(rawOverrides, 'visualProfileSource')) throw new ServerError('A saved finish source cannot be supplied by a retry request', { status: 400, code: 'VALIDATION_ERROR' });
-  if (Object.hasOwn(rawOverrides, 'visualProfile')) {
-    const profile = validateRequest(universeVisualProfileSchema, rawOverrides.visualProfile);
-    const next = normalizeUniverseVisualProfile(profile);
-    const previous = normalizeUniverseVisualProfile(job.params?.visualProfile);
-    if (JSON.stringify(next.generation) !== JSON.stringify(previous?.generation)) {
-      throw new ServerError('Photography direction changed. Submit a new image generation request; this retry preserves the saved source.', { status: 409, code: 'VISUAL_PROFILE_GENERATION_CHANGED' });
-    }
-    rawOverrides.visualProfile = next;
-  }
-  // A `effort: 'default'` override is a clear-to-default signal, not a value to
-  // merge — handled by deleting params.effort below so the render falls back to
-  // the shipped CODEX_IMAGEGEN_DEFAULT_EFFORT. Exclude it from the merge set.
-  const clearEffort = rawOverrides.effort === EFFORT_CLEAR_SENTINEL;
-  // Strip undefined override values before merging — Zod's emptyToUndef
-  // transform turns "" → undefined for model/modelId/effort, and a naive spread
-  // would still set those keys to undefined on the merged params (clobbering
-  // the original job's values). Filtering keeps unchanged fields intact.
-  const overrides = Object.fromEntries(
-    Object.entries(rawOverrides).filter(
-      ([k, v]) => v !== undefined && !(k === 'effort' && clearEffort),
-    ),
-  );
-  const params = { ...job.params, ...overrides };
-  delete params.bypassGpuQuietHours;
-  const characterLimit = 8000;
-  const editedText = [
-    ['Prompt', overrides.prompt],
-    ['Negative prompt', overrides.negativePrompt],
-    ...(overrides.chunkPrompts ?? []).map((text, index) => [`Segment ${index + 1} prompt`, text]),
-  ];
-  for (const [label, value] of editedText) {
-    if (value?.length > characterLimit) {
-      throw new ServerError(`${label} is ${value.length}/${characterLimit} characters. Shorten it to retry.`, { status: 400, code: 'VALIDATION_ERROR' });
-    }
-  }
-  if (overrides.prompt !== undefined && !overrides.prompt.trim()) {
-    throw new ServerError('Prompt is required', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  if ((overrides.prompt !== undefined || overrides.negativePrompt !== undefined)
-    && ['image', 'video'].includes(job.kind) && !isRemoteMediaJob(job)) {
-    const parts = retryPromptParts(job.params ?? {});
-    for (const [key, authoredKey] of [['prompt', 'authoredPrompt'], ['negativePrompt', 'authoredNegativePrompt']]) {
-      if (overrides[key] === undefined) continue;
-      const { prefix, suffix } = parts[key];
-      const trailing = !overrides[key] && key === 'negativePrompt' ? suffix.replace(/^, /, '') : suffix;
-      params[key] = `${prefix}${overrides[key]}${trailing}`;
-      if (prefix || suffix || typeof params[authoredKey] === 'string') params[authoredKey] = overrides[key];
-    }
-  }
-
-  if (job.kind === 'video' && params.mode === VIDEO_GEN_MODE.REACTOR && !isRemoteMediaJob(job)) {
-    // Legacy retries can carry negatives that Reactor never received. Keep
-    // the saved attempt untouched and record only what this retry sends.
-    delete params.negativePrompt;
-    delete params.authoredNegativePrompt;
-    if (Array.isArray(params.promptAdditions)) {
-      params.promptAdditions = params.promptAdditions.filter((item) => !isRetryNegativePromptAddition(item));
-    }
-  }
-
-  if (params.visualProfile) params.visualProfileRevision = imageVisualProfileRevision(params.visualProfile);
-  if (Object.entries(overrides).some(([key, value]) => key !== 'visualProfile' && JSON.stringify(value) !== JSON.stringify(job.params?.[key]))) delete params.visualProfileSource;
-  const priorSegments = job.kind === 'video' && !isRemoteMediaJob(job)
-    ? videoSegmentReplayReceiptSchema.safeParse({ parentJobId: job.id, segments: job.videoExecutions })
-    : null;
-  if (priorSegments && !priorSegments.success && job.videoExecutions != null
-    && !(Array.isArray(job.videoExecutions) && job.videoExecutions.length === 0)) {
-    throw new ServerError('Stored chain execution receipts are invalid; the original attempt has been preserved.', {
-      status: 409, code: 'VIDEO_SEGMENT_RECEIPT_INVALID',
-    });
-  }
-  if (priorSegments?.success) params.segmentReplayReceipt = priorSegments.data;
-  if (job.kind === 'video') {
-    const bounds = VIDEO_RETRY_BOUNDS_SCHEMA.safeParse(rawOverrides);
-    if (!bounds.success) throw new ServerError('Video retry settings are outside the supported range', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  if (job.kind === 'image') {
-    const bounds = IMAGE_RETRY_BOUNDS_SCHEMA.safeParse(rawOverrides);
-    if (!bounds.success) throw new ServerError('Image retry size is outside the supported range', { status: 400, code: 'VALIDATION_ERROR' });
-    if ((rawOverrides.width !== undefined || rawOverrides.height !== undefined) && !refineImagePixelCap(params)) {
-      throw new ServerError(PIXEL_CAP_MESSAGE, { status: 400, code: 'VALIDATION_ERROR' });
-    }
-  }
-  for (const key of ['seed', 'steps', 'guidanceScale', 'imageStrength', 'i2vReferenceMode', 'speedProfileId', 'streamingMode', 'a2vLoraStageStrengths']) {
-    if (rawOverrides[key] === null) delete params[key];
-  }
-  if (job.kind === 'image' && mediaJobExecutionLane({ kind: job.kind, mode: params.mode, remote: isRemoteMediaJob(job) }) === 'gpu') {
-    const { getImageModels } = await import('../lib/mediaModels.js');
-    const localInputs = params.reviewedReferenceRequest ? { ...params, ...params.reviewedReferenceRequest } : params;
-    const modelId = localInputs.modelId === undefined ? LOCAL_IMAGEGEN_DEFAULT_MODEL : localInputs.modelId;
-    assertLocalImageModelInputs(getImageModels().find(model => model.id === modelId), localInputs);
-  }
-  if (rawOverrides.chunks === 1) delete params.chunkPrompts;
-  // Hosted video jobs (grok / fal / reactor) use `mode` as the cloud-dispatch
-  // discriminator, not the local semantic mode prepareParams validates, and their
-  // params carry provider fields (a fal model id, Reactor seconds) the local model
-  // catalog cannot resolve. Each declared backend validates its own retry
-  // (hostedSubmission.js); only local jobs reach the local validator.
-  if (job.kind === 'video') {
-    const validateHostedRetry = hostedVideoRetryValidator(params.mode);
-    if (validateHostedRetry) validateHostedRetry(params);
-    else {
-      const { validateVideoRetryParams } = await import('../services/videoGen/prepareParams.js');
-      const model = await validateVideoRetryParams(params);
-      if (params.localVideoCanvas !== undefined) params.localVideoCanvas = planDirectTextVideoCanvas(model, params);
-      delete params.continuation;
-      if (Number(params.chunks || 1) > 1 || params.continuityStrategy != null) {
-        params.continuation = resolveContinuityRequest({ model,
-          continuityStrategy: params.continuityStrategy, contextFrames: params.contextFrames });
-      }
-    }
-  }
-  // Reset Codex effort to the shipped default: dropping the key lets codex.js's
-  // fallback (CODEX_IMAGEGEN_DEFAULT_EFFORT) take over, which a merged sentinel
-  // string could not do (it would fail the CODEX_EFFORT_LEVELS validation).
-  if (clearEffort) {
-    if (params.effort !== undefined) delete params.visualProfileSource;
-    delete params.effort;
-  }
-  // Reject retry when the original job referenced a multipart-staged upload —
-  // the gen modules unlink those files on completion/failure, so re-enqueueing
-  // would either fail with a missing-file error or, worse, act on a stale path
-  // that's since been reused by a different upload.
-  if (!params.visualProfileSource && hasTempUploadParam(job.params)) {
-    throw new ServerError(
-      'Job referenced an uploaded file that has since been cleaned up — re-submit the original request with the file attached instead of retrying',
-      { status: 409, code: 'JOB_RETRY_TEMP_UPLOAD' },
-    );
-  }
-  // enqueueJob re-normalizes any job carrying a `remoteMedia` marker, so a
-  // merged prompt/model override (which never reached the peer anyway — the
-  // remote executor renders from `remoteMedia.request`) cannot restore a
-  // locally-renderable shape. What the retry DOES have to reset is the marker's
-  // transient run state, which describes the finished attempt, not this one:
-  //   - `cancelRequested` — inherited from a canceled render, it makes the
-  //     executor's preflight abort the retry immediately, and the flag rides
-  //     along again on every further retry. That render could never be re-run.
-  //   - `reconcile` — "recover the provider job for this Idempotency-Key". The
-  //     retry gets a fresh queue id, which IS the key, so there is nothing to
-  //     recover; it must submit rather than skip preflight.
-  // Cleared here, not in routedJobParams — boot restoration re-enqueues an
-  // interrupted job under its ORIGINAL id and needs `reconcile: true` kept.
-  // `?? {}` because the predicate gates on PRESENCE, not truthiness — a
-  // hand-edited or peer-merged `remoteMedia: null` passes it, and this is the
-  // one marker consumer that would hard-crash rather than fail closed in the
-  // kind's remote module the way every other one does.
-  if (isRemoteMediaJob({ kind: job.kind, params })) {
-    const { cancelRequested: _canceled, reconcile: _reconcile, ...marker } = params.remoteMedia ?? {};
-    params.remoteMedia = { ...marker, cancelRequested: false, reconcile: false };
-  }
-  return { kind: job.kind, params, owner: job.owner, keepArchived: priorSegments?.success === true };
-}
 
 router.post('/:id/retry/preview', asyncHandler(async (req, res) => {
   const body = validateRequest(retryBodySchema, req.body ?? {});
