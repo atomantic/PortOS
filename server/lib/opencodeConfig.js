@@ -31,7 +31,7 @@ import { PROVIDER_GATEWAY_IDS, gatewayById, isGatewayNamespace } from './provide
 import { isPublicReviewNoToolProfile } from './agent/agentExecutionProfiles.js';
 import { isPlainObject } from './objects.js';
 import { MKSERVE_CONTEXT, MKSERVE_MODEL } from './mkserveRuntime.js';
-import { SPLASH_CONTEXT, SPLASH_MODEL } from './splashRuntime.js';
+import { SPLASH_CONTEXT, splashModelById } from './splashRuntime.js';
 
 import { isTruthyMeta } from './metadataFlags.js';
 import { isLocalInstanceEndpoint } from './localEndpoint.js';
@@ -119,7 +119,7 @@ const asObject = (value) => (isPlainObject(value) ? value : {});
 function localModelEntry(providerKey, id, existing) {
   if (providerKey === 'splash' || providerKey === 'mkserve') {
     // OpenCode otherwise assumes 0 context for a custom ID and never compacts.
-    const context = providerKey === 'splash' && id === SPLASH_MODEL ? SPLASH_CONTEXT
+    const context = providerKey === 'splash' && splashModelById(id) ? SPLASH_CONTEXT
       : providerKey === 'mkserve' && id === MKSERVE_MODEL ? MKSERVE_CONTEXT : null;
     const limits = context ? { limit: { context, output: 8192 } } : {};
     return {
