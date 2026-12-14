@@ -34,6 +34,7 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 
 import { availableParallelism, tmpdir, totalmem } from 'os';
 import { join, sep } from 'path';
 import { safeJSONParse, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
+import { anyAbortSignal } from '../../lib/requestAbort.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { AAC_ENCODE_ARGS, BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, runFfmpegProcess, supportsSetparamsFilter } from '../../lib/ffmpeg.js';
@@ -459,6 +460,17 @@ export const segmentConcurrency = ({ cores = availableParallelism(), memoryBytes
 // A shot whose render fails (a stalled browser, an overloaded host) is tried
 // again after the rest of the queue before the whole render fails.
 const SEGMENT_ATTEMPTS = 2;
+// A shot retried with nothing else queued would otherwise re-run on the same tick
+// against the same load spike that failed it, so it waits this long first.
+const SEGMENT_RETRY_BACKOFF_MS = 1000;
+
+// Resolves after `ms`, or as soon as `signal` aborts (the caller re-checks the signal).
+const abortableDelay = (ms, signal) => new Promise((resolve) => {
+  if (signal.aborted) return resolve();
+  const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
+  const timer = setTimeout(done, ms);
+  signal.addEventListener('abort', done, { once: true });
+});
 
 /**
  * Render every missing segment of `plan` (`concurrency` at a time). `onProgress`
@@ -476,28 +488,36 @@ export async function renderMissingSegments(plan, { signal, onProgress, concurre
   const queue = all.filter((s) => done.get(s) < 1);
   const failures = [];
   const attempts = new Map();
+  // A terminal failure stops the sibling workers' encoders and browsers at once,
+  // not after they finish shots the failed render can no longer use.
+  const failFast = new AbortController();
+  const stop = anyAbortSignal([signal, failFast.signal]);
   const worker = async () => {
-    while (queue.length && !signal?.aborted) {
+    while (queue.length && !stop.aborted) {
       const segment = queue.shift();
       attempts.set(segment, (attempts.get(segment) || 0) + 1);
       try {
-        await renderSegment(plan, segment, { signal, onProgress: (f) => { done.set(segment, f); report(); } });
+        await renderSegment(plan, segment, { signal: stop, onProgress: (f) => { done.set(segment, f); report(); } });
         done.set(segment, 1);
         report();
         // An open shot card flips to Rendered (and can play it) mid-render.
         if (segment.sceneId) emitShotRender({ projectId: plan.project?.id, sceneId: segment.sceneId, state: 'rendered', progress: 1 });
       } catch (err) {
-        if (signal?.aborted || err.code === 'CANCELED') throw err;
+        if (signal?.aborted || (err.code === 'CANCELED' && !failFast.signal.aborted)) throw err;
         done.set(segment, 0);
         report();
+        // Stopped by another shot's terminal failure: that failure is the one reported.
+        if (failFast.signal.aborted) return;
         // Once a shot has failed for good the render has failed: no more retries.
         if (!failures.length && attempts.get(segment) < SEGMENT_ATTEMPTS) {
-          console.warn(`⚠️ ${err.message}; trying it again after the other shots`);
+          console.log(`🔁 ${err.message}; trying it again after the other shots`);
+          if (!queue.length) await abortableDelay(SEGMENT_RETRY_BACKOFF_MS, stop);
           queue.push(segment);
           continue;
         }
         failures.push(err);
         queue.length = 0;
+        failFast.abort();
       }
     }
   };
