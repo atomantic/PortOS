@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useLocation } from '../lib/router/index.js';
 import { getSelfInstance } from '../services/apiAppShell.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
-import { getNavPageForPath } from '../../../server/lib/navManifest.js';
+import { getNavPageForPath } from '../lib/navShell.js';
 
 const INSTANCE_NAME_EVENT = 'portos:instance-name-updated';
 

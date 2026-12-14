@@ -11,7 +11,7 @@ import { PATHS } from './fileUtils.js';
 // `server/scripts/run-local-code-review.mjs`: same reviewers and `timeoutMs` forwarding as `POST /api/code-review/local`, but no HTTP and so no instance-password gate.
 // Resolved once because the CoS claim procedure and the review-loop section both name it; callers apply their own `shellQuote`.
 export const LOCAL_REVIEW_BRIDGE_SCRIPT = join(PATHS.root, 'server/scripts/run-local-code-review.mjs');
-export const LOCAL_REVIEW_LIFECYCLE_GUIDE = join(PATHS.root, 'docs/LOCAL_REVIEW_LIFECYCLE.md');
+export const LOCAL_REVIEW_LIFECYCLE_GUIDE = join(PATHS.root, 'docs/internal/LOCAL_REVIEW_LIFECYCLE.md');
 export const LOCAL_REVIEW_LIFECYCLE_SCRIPT = join(PATHS.root, 'server/scripts/local-review-lifecycle.mjs');
 
 /** Preserve a claim's enforced review policy at the bridge boundary. */

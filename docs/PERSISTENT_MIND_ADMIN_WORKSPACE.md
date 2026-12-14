@@ -23,7 +23,11 @@ The owner should be able to explain a wake without reading its whole prompt.
   A requested summary, a tight prompt budget or 90% of a raw ledger segment
   since the last seal can trigger earlier compaction. If the summary call is
   denied, the journal remembers which events it already processed, even when
-  it found no entries. Clearing history resets that progress.
+  it found no entries. A failed or deferred extraction keeps its range pending
+  and retries it on a later wake, even after the summary has sealed past it.
+  On a bounded local window, extraction runs in chunks that fit the prompt
+  budget; an event too large for any chunk is counted and skipped, never
+  truncated. Clearing history resets that progress.
 - **Wake inputs** shows what each wake receives. Queued wake signals (such as
   saved X posts whose triage the Mind owns) list what is waiting, oldest
   first, and update live; each can be switched off or capped per wake, which

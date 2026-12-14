@@ -12,7 +12,8 @@ import useFocusTrap from '../hooks/useFocusTrap.js';
 import { useEscLayer } from '../hooks/useEscLayer.js';
 import { TRUSTED_BUNDLE_STAMP, describeBuild } from '../lib/buildStamp.js';
 import { useNavWorkingSet, useResolvedNavWorkingSet } from './useNavWorkingSet.js';
-import { migrateLegacyNavPath } from '../lib/navWorkingSet.js';
+import { importWithRetry } from '../lib/lazyWithReload.js';
+import { matchesPreviousPath } from '../lib/previousPaths.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
 import {
@@ -24,7 +25,7 @@ import {
   LOCAL_SECTION_ROWS,
   localRowHref,
 } from '../lib/navPresentation.js';
-import { getNavCommandForPath, getSectionNavGroups, getSectionNavTabForPath, NAV_COMMANDS, SECTION_FEATURE } from '../../../server/lib/navManifest.js';
+import { getNavCommandForPath, getSectionNavGroups, getSectionNavTabForPath, NAV_SHELL_ROUTES, PREVIOUS_PATHS, SECTION_FEATURE } from '../lib/navShell.js';
 import { useSidebarApps } from '../hooks/useSidebarApps.js';
 import { useSidebarMusicVideos } from './useSidebarMusicVideos.js';
 import { useSidebarSeries } from './useSidebarSeries.js';
@@ -56,7 +57,7 @@ const SECTION_PRESENTATION = {
 const SECTION_ORDER = [...SECTIONS_BEFORE_GOALS, ...SECTIONS_AFTER_GOALS, ...SECTIONS_BELOW_MORE];
 
 const commandByPath = new Map();
-for (const command of NAV_COMMANDS) {
+for (const command of NAV_SHELL_ROUTES) {
   if (!commandByPath.has(command.path)) commandByPath.set(command.path, command);
 }
 
@@ -295,11 +296,21 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   const { isFeatureEnabled } = useInstanceFeatures();
   const workingSet = useNavWorkingSet();
   const { pin, unpin, isPinned, pinnedPaths, recentPaths } = workingSet;
-  const referencedPaths = useMemo(
-    () => [...pinnedPaths, ...recentPaths.filter(path => path !== location.pathname)]
-      .map(path => migrateLegacyNavPath(path, NAV_COMMANDS)),
+  const savedPaths = useMemo(
+    () => [...pinnedPaths, ...recentPaths.filter(path => path !== location.pathname)],
     [pinnedPaths, recentPaths, location.pathname],
   );
+  const needsLegacyPaths = savedPaths.some((path) => PREVIOUS_PATHS.some((from) => matchesPreviousPath(from, path)));
+  const [migrateStoredPath, setMigrateStoredPath] = useState(null);
+  useEffect(() => {
+    if (!needsLegacyPaths || migrateStoredPath) return undefined;
+    let active = true;
+    importWithRetry(() => import('../lib/navLegacyRoutes.js')).then(({ migrateStoredNavPath }) => {
+      if (active) setMigrateStoredPath(() => migrateStoredNavPath);
+    }).catch(() => null);
+    return () => { active = false; };
+  }, [needsLegacyPaths, migrateStoredPath]);
+  const referencedPaths = migrateStoredPath ? savedPaths.map(migrateStoredPath) : savedPaths;
   const needed = (section, base) => (flyoutSection === section)
     || (!sidebarCollapsed && (desktopNav || mobileOpen) && expandedSections[section] === true)
     || referencedPaths.some(path => isRecordRoute(path, base));
@@ -310,7 +321,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   const musicVideos = useSidebarMusicVideos(needed('Create', DYNAMIC_ROWS.musicVideos.basePath));
 
   // Manifest-only paths (e.g. /wiki/log, /goals/tree) have no sidebar leaf, so
-  // they resolve out of the statically imported manifest that already backs
+  // they resolve out of the shell navigation data that already backs
   // `commandByPath`. Reading the bundle instead of re-fetching `/palette/manifest`
   // is what lets a Pinned/Recent row for one of those paths render on the FIRST
   // paint rather than popping in once a request lands (and keeps it rendering on
@@ -440,11 +451,11 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     (path) => {
       const direct = navEntryByPath.get(path) || manifestEntryByPath.get(path);
       if (direct) return direct;
-      const current = migrateLegacyNavPath(path, NAV_COMMANDS);
+      const current = migrateStoredPath?.(path) ?? path;
       if (current === path) return null;
       return navEntryByPath.get(current) || manifestEntryByPath.get(current) || null;
     },
-    [navEntryByPath, manifestEntryByPath],
+    [navEntryByPath, manifestEntryByPath, migrateStoredPath],
   );
 
   const { pinned, recent } = useResolvedNavWorkingSet(workingSet, resolveNavEntry, location.pathname);

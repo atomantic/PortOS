@@ -29,7 +29,7 @@ const BUILD_OUT_DIR = resolveBuildOutDir(process.env, CONFIG_DIR);
 function guardInitialApiBundle() {
   // Legacy client navigation also contains /universe-builder/ and /cos/tools.
   // Check the rendered API modules so those redirects can stay in the shell.
-  const lazyApiModules = /[\\/]services[\\/]api(?:Agents|Apps|SyncReview|System|UniverseBuilder)\.js$/;
+  const lazyApiModules = /[\\/]services[\\/]api(?:Agents|Apps|Providers|SyncReview|System|UniverseBuilder)\.js$/;
   const lazyEndpoints = ['/image-gen/generate', '/cos/mind/runtime', '/update/execute'];
   return {
     name: 'portos-initial-api-guard',
@@ -250,6 +250,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       react(),
       splitIcons(),
+      command === 'build' && import('./vite.navShell.js').then(({ projectNavShell }) => projectNavShell()),
       guardInitialApiBundle(),
       command === 'build' && ANALYZE_BUNDLE && bundleReport(),
     ].filter(Boolean),

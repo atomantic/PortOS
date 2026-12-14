@@ -13,7 +13,7 @@ const PROVIDERS = [
   { id: 'provider-a', name: 'Provider A', defaultModel: 'model-a', effort: 'medium' },
   { id: 'provider-b', name: 'Provider B', defaultModel: 'model-b' },
 ];
-vi.mock('../../services/apiProviders.js', () => ({
+vi.mock('../../services/apiDefaultModel.js', () => ({
   getActiveProvider: vi.fn(async () => api.active),
   setActiveProvider: vi.fn(async (id) => ({ id })),
   updateProvider: vi.fn(async (id, data) => ({ id, ...data })),
@@ -41,7 +41,7 @@ vi.mock('../ProviderModelSelector', () => ({
   ),
 }));
 
-import { setActiveProvider, updateProvider } from '../../services/apiProviders.js';
+import { setActiveProvider, updateProvider } from '../../services/apiDefaultModel.js';
 
 const save = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); }); };
 

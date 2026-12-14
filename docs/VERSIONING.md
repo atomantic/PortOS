@@ -25,7 +25,7 @@ reads the notes on the Update tab and updates by hand ([self-update](SELF_UPDATE
 
 Cut a feature branch from `origin/main` and open a PR into `main`. Commit
 messages supply the release notes. Run `npm run pregate` before every push and
-again after rebasing. [Hosted CI](GITHUB_ACTIONS.md) selects checks from the
+again after rebasing. [Hosted CI](internal/GITHUB_ACTIONS.md) selects checks from the
 PR diff.
 
 ### Creating a Release

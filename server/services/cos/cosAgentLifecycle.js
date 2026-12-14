@@ -697,6 +697,11 @@ export async function getAgentPrompt(agentId) {
 // transition; `server/test/guards/modules/serviceImportCycles.test.js` fails on any new deferred import of
 // `agentManagement.js` from this file.
 
+// Execution modes whose PTY is a Claude Code TUI we can paste into: 'tui' is a
+// direct child session, 'runner-tui' is the same TUI hosted by the durable CoS
+// runner (registered in shell.js as an external session, so paste works alike).
+const CLAUDE_TUI_EXECUTION_MODES = new Set(['tui', 'runner-tui']);
+
 // Send a BTW (additional context) message to a running agent.
 //
 // BTW is only supported for Claude Code TUI agents — the message gets
@@ -713,7 +718,7 @@ export async function sendBtwToAgent(agentId, message) {
     const agent = ownRecord(state.agents, agentId);
     if (!agent) throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
     if (agent.status !== 'running') throw new ServerError('Agent is not running', { status: 400, code: 'INVALID_STATE' });
-    if (agent.metadata?.executionMode !== 'tui') {
+    if (!CLAUDE_TUI_EXECUTION_MODES.has(agent.metadata?.executionMode)) {
       throw new ServerError('BTW is only supported for Claude Code TUI agents.', { status: 400, code: 'INVALID_STATE' });
     }
     if (agent.metadata?.tuiKind !== 'claude') {

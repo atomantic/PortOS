@@ -40,6 +40,7 @@ import {
 import {
   extractPersistentMindJournal,
   readPersistentMindJournal,
+  readPersistentMindJournalCursor,
 } from './persistentMindJournal.js';
 import { persistentMindJournalDigest } from '../../lib/persistent/persistentMindJournal.js';
 import { PERSISTENT_MIND_CHOSEN_NAME_TAG, persistentMindChooseNameSchema, resolvePersistentMindChosenName } from '../../lib/persistent/persistentMindChosenName.js';
@@ -385,6 +386,8 @@ export async function preparePersistentMindContext({
   model = null,
   summarize = null,
   extractJournal = null,
+  // A bounded local window's prompt room; journal extraction is chunked to fit.
+  journalMaxPromptChars = null,
   forceSummary = false,
   requireCompleteInput = false,
 } = {}) {
@@ -476,21 +479,32 @@ export async function preparePersistentMindContext({
       // compacts from typed events — what is still decided, owed, open and
       // risky — instead of re-compressing the transcript. A failed extraction
       // never blocks the seal: the rollup is still strictly better than losing
-      // the range, and a later turn can re-extract.
+      // the range. The journal keeps its own cursor, so a later wake
+      // re-extracts from where the last extraction stopped, not from the seal.
       if (canCompact && typeof extractJournal === 'function') {
-        const extraction = await extractPersistentMindJournal({
+        const cursor = await readPersistentMindJournalCursor(mindId);
+        // Match both fields so a replaced trajectory cannot inherit a stale
+        // cursor. Untracked (an older install) or stale starts at the seal.
+        const anchored = cursor && cursor.sequence <= source.toSequence
+          && history.some(event => event.sequence === cursor.sequence && event.eventId === cursor.eventId);
+        const extractedThrough = anchored ? cursor.sequence - (cursor.before ? 1 : 0) : coveredThrough;
+        const pending = older.filter((event) => event.sequence > extractedThrough && event.sequence <= source.toSequence);
+        const extraction = pending.length === 0 ? null : await extractPersistentMindJournal({
           mindId,
-          events: contextEvents,
+          events: projectedEvents.filter(event => event.sequence > extractedThrough && event.sequence <= source.toSequence),
           trackProgress: true,
-          range: { fromSequence: rangeEvents[0].sequence, toSequence: rangeEvents.at(-1).sequence },
+          range: { fromSequence: pending[0].sequence, toSequence: source.toSequence },
           extract: extractJournal,
           providerId,
           model,
           isCallDenial: isPersistentMindCallDenial,
+          maxPromptChars: journalMaxPromptChars,
         });
-        if (extraction.attempted) journal = await readPersistentMindJournal(mindId);
-        if (extraction.rejected?.length) console.log(`⚠️ Persistent mind journal rejected ${extraction.rejected.length} operation(s): ${extraction.rejected.map((r) => `#${r.index} ${r.op} ${r.reason}`).join(', ')}`);
-        if (extraction.error) console.error(`❌ Persistent mind journal extraction failed: ${extraction.error}`);
+        if (extraction?.attempted) journal = await readPersistentMindJournal(mindId);
+        if (extraction?.rejected.length) console.log(`⚠️ Persistent mind journal rejected ${extraction.rejected.length} operation(s): ${extraction.rejected.map((r) => `#${r.index} ${r.op} ${r.reason}`).join(', ')}`);
+        if (extraction?.oversized.length) console.log(`⚠️ Persistent mind journal skipped ${extraction.oversized.length} event(s) larger than the local prompt budget: ${extraction.oversized.map((sequence) => `#${sequence}`).join(', ')}`);
+        if (extraction?.refused) console.log(`⏸️ Persistent mind journal extraction deferred: ${extraction.refused}`);
+        if (extraction?.error) console.error(`❌ Persistent mind journal extraction failed; range kept for retry: ${extraction.error}`);
       }
       if (canCompact && typeof summarize === 'function') {
         const outcome = await summaryOutcome(summarize, {

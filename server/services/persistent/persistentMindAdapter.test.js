@@ -886,6 +886,27 @@ describe('persistent mind adapter', () => {
   });
 
   it.each([
+    ['Claude Code', { id: 'claude-code', type: 'cli', command: 'claude', args: ['--print'] }],
+    ['the stock local route', { id: 'splash', type: 'api', endpoint: 'http://127.0.0.1:8001/v1' }],
+  ])('constrains journal extraction to the closed operations contract on %s', async (_label, provider) => {
+    mock.runPrompt.mockResolvedValue({ text: '{"operations":[]}' });
+    await createPersistentMindTurnAdapter().extractJournal({ ...profile, provider, prompt: 'Extract.' });
+
+    const request = mock.runPrompt.mock.calls[0][0];
+    // The runner's Tier-2 validation runs against the same closed contract the journal service parses.
+    expect(request.responseSchema.safeParse({ operations: [] }).success).toBe(true);
+    expect(request.responseSchema.safeParse({ operations: [], note: 'extra' }).success).toBe(false);
+    const operations = { type: 'object', additionalProperties: false, properties: { operations: { type: 'array', maxItems: 5 } } };
+    if (provider.type === 'cli') {
+      expect(request.provider.args.slice(0, -1)).toEqual(['--print', '--output-format', 'text', '--json-schema']);
+      expect(JSON.parse(request.provider.args.at(-1))).toMatchObject(operations);
+      expect(request.apiResponseFormat).toBeUndefined();
+    } else {
+      expect(request.apiResponseFormat).toMatchObject({ type: 'json_schema', json_schema: { name: 'portos_mind_journal', schema: operations } });
+    }
+  });
+
+  it.each([
     ['stop', 'The model responded, but not in the format Mind requires'],
     ['length', 'The model reached its output limit before completing a valid Mind response'],
   ])('explains an off-schema %s result without attempting an action', async (finishReason, message) => {
@@ -1275,7 +1296,11 @@ describe('local-window prompt fitting', () => {
   it('bounds the recalled context only for a local window', async () => {
     expect((await createPersistentMindTurnAdapter().prepare({ profile })).contextMaxChars).toBeUndefined();
     mock.resolveLocalPromptBudget.mockResolvedValue(LOCAL_16K);
-    expect((await createPersistentMindTurnAdapter().prepare({ profile })).contextMaxChars).toBe(Math.floor(LIMIT_16K * 0.25));
+    expect((await createPersistentMindTurnAdapter().prepare({ profile }))).toMatchObject({
+      contextMaxChars: Math.floor(LIMIT_16K * 0.25),
+      // Journal extraction is chunked to the whole prompt budget.
+      maxPromptChars: LIMIT_16K,
+    });
     // Sized with the mind's declared reserve, which the runner shrinks locally.
     expect(mock.resolveLocalPromptBudget).toHaveBeenCalledWith(expect.objectContaining({ outputReserveTokens: 8192 }));
   });

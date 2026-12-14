@@ -19,9 +19,14 @@ const {
   correctPersistentMindJournalEvent,
   extractPersistentMindJournal,
   readPersistentMindJournal,
+  readPersistentMindJournalCursor,
   recordPersistentMindJournalOperations,
 } = await import('./persistentMindJournal.js');
-const { persistentMindJournalEventId } = await import('../../lib/persistent/persistentMindJournal.js');
+const {
+  PERSISTENT_MIND_JOURNAL_REPAIR_RESERVE_CHARS,
+  buildPersistentMindJournalPrompt,
+  persistentMindJournalEventId,
+} = await import('../../lib/persistent/persistentMindJournal.js');
 const { buildPersistentMindSummaryPrompt } = await import('./persistentMindAdapter.js');
 
 const JOURNAL = join(JOURNAL_DIR, 'persistent-mind-journal.json');
@@ -330,4 +335,67 @@ it('rejects citations to omitted diagnostics and nonexistent events inside the r
     { index: 1, op: 'append', reason: 'unsourced' }, { index: 2, op: 'append', reason: 'unsourced' },
   ]);
   expect((await readPersistentMindJournal()).map(entry => entry.statement)).toEqual(['A real decision']);
+});
+
+describe('a bounded local window chunks extraction instead of overflowing it', () => {
+  const LINE = 'x'.repeat(600);
+  const range = { fromSequence: 10, toSequence: 15 };
+  const events = [10, 11, 12, 13, 14, 15].map((sequence) => event(sequence, `${sequence} ${LINE}`));
+  // Room for the contract, an empty journal, two event lines and the repair.
+  const base = buildPersistentMindJournalPrompt({ events: [], journal: [], mindId: MIND, range: { fromSequence: 15, toSequence: 15 } }).length;
+  const budget = base + PERSISTENT_MIND_JOURNAL_REPAIR_RESERVE_CHARS + 1_600;
+
+  it('extracts every event across chunks that each fit with their repair, carrying the journal forward', async () => {
+    const { extract, calls } = answering(
+      'not json',
+      JSON.stringify({ operations: [{ op: 'append', kind: 'commitment', statement: 'I owe the first plan.', sourceSequences: [10] }] }),
+      JSON.stringify({ operations: [] }),
+      JSON.stringify({ operations: [{ op: 'append', kind: 'risk', statement: 'The last stretch is risky.', sourceSequences: [15] }] }),
+    );
+
+    const result = await extractPersistentMindJournal({ mindId: MIND, events, range, extract, maxPromptChars: budget, trackProgress: true });
+
+    expect(result).toMatchObject({ attempted: true, ok: true, oversized: [] });
+    // Three chunks, the first repaired once.
+    expect(calls).toHaveLength(4);
+    expect(calls[1]).toContain('# Repair');
+    for (const prompt of calls) expect(prompt.length).toBeLessThanOrEqual(budget);
+    // Every event reached exactly one chunk.
+    for (const sequence of [10, 11, 12, 13, 14, 15]) {
+      expect(calls.filter((prompt, index) => index !== 1 && prompt.includes(`[${sequence}] [`))).toHaveLength(1);
+    }
+    expect(calls[2]).toContain('(messages 12-13)');
+    // The second chunk sees the entry the first one appended.
+    expect(calls[2]).toContain('I owe the first plan.');
+    expect((await readPersistentMindJournal(MIND)).map((entry) => entry.statement))
+      .toEqual(expect.arrayContaining(['I owe the first plan.', 'The last stretch is risky.']));
+    expect(await readPersistentMindJournalCursor(MIND)).toEqual({ sequence: 15, eventId: 'event-15' });
+  });
+
+  it('keeps the watermark at the last completed chunk when a later chunk fails', async () => {
+    const { extract } = answering(JSON.stringify({ operations: [] }), new Error('provider unavailable'));
+    const result = await extractPersistentMindJournal({ mindId: MIND, events, range, extract, maxPromptChars: budget, trackProgress: true });
+    expect(result).toMatchObject({ attempted: true, ok: false, error: 'provider unavailable' });
+    expect(await readPersistentMindJournalCursor(MIND)).toEqual({ sequence: 11, eventId: 'event-11' });
+  });
+
+  it('counts and skips an event too large for any chunk instead of truncating it', async () => {
+    const { extract, calls } = answering(JSON.stringify({ operations: [] }), JSON.stringify({ operations: [] }));
+    const huge = event(12, 'y'.repeat(2_000));
+    const result = await extractPersistentMindJournal({
+      mindId: MIND, events: [events[0], huge, events[3]], range: { fromSequence: 10, toSequence: 13 }, extract, maxPromptChars: budget, trackProgress: true,
+    });
+    expect(result).toMatchObject({ ok: true, oversized: [12] });
+    expect(calls.join('\n')).not.toContain('yyyy');
+    expect(await readPersistentMindJournalCursor(MIND)).toEqual({ sequence: 13, eventId: 'event-13' });
+  });
+
+  it('refuses without a provider call when the contract alone cannot fit, keeping the range pending', async () => {
+    const { extract } = answering();
+    const result = await extractPersistentMindJournal({ mindId: MIND, events, range, extract, maxPromptChars: base, trackProgress: true });
+    expect(extract).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ attempted: false, ok: false, refused: expect.stringContaining(`budget is ${base}`) });
+    // Nothing was ever tracked, so the cursor stops just before the range.
+    expect(await readPersistentMindJournalCursor(MIND)).toEqual({ sequence: 10, eventId: 'event-10', before: true });
+  });
 });

@@ -16,7 +16,7 @@ import { validateRetryTarget } from './validateTarget.js';
 // gen modules unlink these on completion/failure, so a job that ran is no
 // longer retryable from the persisted params alone (the files are gone, or
 // — worse — could collide with a fresh upload at the same path).
-const TEMP_UPLOAD_PARAMS = ['uploadedTempPath', 'uploadedTempPaths', 'audioFilePath'];
+const TEMP_UPLOAD_PARAMS = ['uploadedTempPath', 'uploadedTempPaths', 'audioFilePath', 'maskFilename'];
 function hasTempUploadParam(params) {
   if (!params) return false;
   return TEMP_UPLOAD_PARAMS.some((k) => {

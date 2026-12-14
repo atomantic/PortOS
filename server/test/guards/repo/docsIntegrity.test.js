@@ -669,7 +669,7 @@ describe('instruction file references', () => {
 // Living guides carry route contracts. Subdirectories such as decisions and
 // examples can describe historical or hypothetical endpoints.
 const ENDPOINT_DOCS = new Set([
-  ...DOCS.filter((file) => /^docs\/(?:features\/)?[^/]+\.md$/.test(file)), ...AGENT_FILES, ...MODULE_GUIDES,
+  ...DOCS.filter((file) => /^docs\/(?:(?:features|internal)\/)?[^/]+\.md$/.test(file)), ...AGENT_FILES, ...MODULE_GUIDES,
 ]);
 const LINK_LABEL_DOCS = new Set([...DOCS, 'README.md', 'CONTRIBUTING.md', 'ETHOS.md', '.changelog/README.md', ...AGENT_FILES]);
 
@@ -742,7 +742,8 @@ function markdownAnchors(text) {
 
 describe('documentation indexes', () => {
   const indexes = [
-    ['docs/README.md', /^docs\/features\/[^/]+\.md$/],
+    ['docs/README.md', /^docs\/(?:features\/[^/]+|internal\/README)\.md$/],
+    ['docs/internal/README.md', /^docs\/internal\/(?!README\.md$)[^/]+\.md$/],
     ['docs/decisions/README.md', /^docs\/decisions\/\d{4}-\d{2}-\d{2}-[^/]+\.md$/],
   ];
 

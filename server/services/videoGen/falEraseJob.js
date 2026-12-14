@@ -233,6 +233,11 @@ const eraseVideo = createFalDerivedVideoJob({
   const source = await probeEraseSource(sourcePath);
   assertNotAborted();
   const hasMask = Boolean(stagedMaskPath && existsSync(stagedMaskPath));
+  // A requested mask that is gone (cleaned up after an earlier failure) must
+  // not silently degrade to a maskless paid request.
+  if (stagedMaskPath && !hasMask) {
+    throw new ServerError('The staged erase mask is no longer available — re-submit the erase with the mask attached', { status: 409, code: 'ERASE_MASK_MISSING' });
+  }
   const hasKeypoints = Array.isArray(keypoints) && keypoints.length > 0;
   const plan = buildFalErasePlan({
     source,
@@ -246,6 +251,12 @@ const eraseVideo = createFalDerivedVideoJob({
   });
   if (plan.blocker) {
     throw new ServerError(plan.blocker.message, { status: plan.blocker.status, code: plan.blocker.code });
+  }
+
+  // Never bill fal.ai for a request that names nothing to erase (Bria would
+  // send an empty prompt; VOID would buy an auto-mask from an empty prompt).
+  if (!hasMask && !hasKeypoints && !erasePrompt && !maskPrompt) {
+    throw new ServerError('Select a mask, keypoints or a prompt describing what to erase', { status: 400, code: 'ERASE_TARGET_MISSING' });
   }
 
   const { segment, falModelId } = plan;

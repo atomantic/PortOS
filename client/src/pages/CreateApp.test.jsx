@@ -15,7 +15,7 @@ const fakeSocket = {
 
 vi.mock('../../../server/lib/realtime/client.js', () => ({ io: vi.fn(() => fakeSocket) }));
 
-vi.mock('../services/apiProviders.js', () => ({
+vi.mock('../services/apiDefaultModel.js', () => ({
   getActiveProvider: vi.fn(() => Promise.resolve({ id: 'provider-1', name: 'Example Provider' })),
 }));
 vi.mock('../services/apiScaffold.js', () => ({

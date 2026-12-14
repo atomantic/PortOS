@@ -1,6 +1,6 @@
 # Repo-study mapping guide
 
-Mapping from external repository domains to PortOS surfaces, used by repo-study tasks (`server/services/repoIntake.js`). Surface inventory: [product-surfaces.md](./product-surfaces.md).
+Mapping from external repository domains to PortOS surfaces, used by repo-study tasks (`server/services/repoIntake.js`). Surface inventory: [product-surfaces.md](../features/product-surfaces.md).
 
 
 When performing a **repo-study** task (`server/services/repoIntake.js`) or proposing new integrations, map the external repository or concept to PortOS surfaces using the following matrix:

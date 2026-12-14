@@ -20,7 +20,7 @@ const { getSettings, getActiveProvider } = vi.hoisted(() => ({
   getActiveProvider: vi.fn(),
 }));
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
+vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../hooks/useImporterProgress', () => ({
   useImporterProgress: () => ({ stages: null, reset: vi.fn() }),
   stageStatusIcon: () => null,

@@ -142,7 +142,7 @@ jobs:
         run: node --check server/index.js
 
   server:
-    # Sharded on a full plan — see docs/GITHUB_ACTIONS.md#full-suite-sharding.
+    # Sharded on a full plan — see docs/internal/GITHUB_ACTIONS.md#full-suite-sharding.
     # The matrix comes from the planner; once-only steps pin to shard 1, and the
     # transform-artifact cache key carries the shard so parallel saves don't race.
     name: Server tests (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -232,7 +232,7 @@ jobs:
           echo "PORTOS_TEST_PYTHON=$RUNNER_TEMP/ctc-venv/bin/python" >> "$GITHUB_ENV"
           echo "CI_EXPECT_NUMPY_PYTHON=true" >> "$GITHUB_ENV"
 
-      # The test memo (docs/TEST_MEMO.md): pull requests only
+      # The test memo (docs/internal/TEST_MEMO.md): pull requests only
       # read; trusted full runs save (see the action for the key lineage).
       - name: Restore the test memo
         id: test-memo

@@ -368,11 +368,12 @@ describe('Layout — pinned single nav rows', () => {
     await renderLayout();
 
     for (const [path, label, iconClass] of destinations) {
-      const link = within(pinnedSection()).getByRole('link', { name: label });
+      const link = await within(pinnedSection()).findByRole('link', { name: label });
       expect(link).toHaveAttribute('href', path);
       expect(link.querySelector('svg')).toHaveClass(iconClass);
       fireEvent.click(within(pinnedSection()).getByRole('button', { name: `Unpin ${label}` }));
-      const recentLink = within(screen.getByTestId('recent-section')).getByRole('link', { name: label });
+      const recentLink = await within(await screen.findByTestId('recent-section')).findByRole('link', { name: label });
+      expect(recentLink).toHaveAttribute('href', path);
       expect(recentLink.querySelector('svg')).toHaveClass(iconClass);
     }
   });
@@ -397,7 +398,7 @@ describe('Layout — pinned single nav rows', () => {
     const pinned = pinnedSection();
     expect(within(pinned).getByRole('link', { name: /Dashboard/i })).toHaveAttribute('href', '/');
     expect(within(pinned).getByRole('link', { name: /Review Hub/i })).toHaveAttribute('href', '/review');
-    expect(within(pinned).getByRole('link', { name: /Eidoverse/i })).toHaveAttribute('href', '/eidoverse');
+    expect(await within(pinned).findByRole('link', { name: /Eidoverse/i })).toHaveAttribute('href', '/eidoverse');
     expect(within(pinned).getByRole('link', { name: /Goals/i })).toHaveAttribute('href', '/goals/list');
   });
 
@@ -409,7 +410,7 @@ describe('Layout — pinned single nav rows', () => {
   it('renders a pinned manifest-only path on the first paint, with no network mock', async () => {
     // `/wiki/log` has a NAV_COMMANDS entry but no sidebar presentation, so it
     // resolves only through `manifestEntryByPath`. That map is derived from the
-    // statically imported manifest, so the row must be in the DOM on the very
+    // shell navigation data, so the row must be in the DOM on the very
     // first render — assert BEFORE the act() flush renderLayout does, which is
     // what a fetch-backed manifest would have needed to land.
     localStorage.setItem(PINNED_KEY, JSON.stringify(['/wiki/log']));
@@ -433,11 +434,10 @@ describe('Layout — pinned single nav rows', () => {
     localStorage.setItem(PINNED_KEY, JSON.stringify(['/this/path/does/not/exist', '/openworld']));
     await renderLayout();
 
-    const pinned = pinnedSection();
-    expect(pinned).toBeTruthy();
-    expect(within(pinned).getByRole('link', { name: /Eidoverse/i })).toHaveAttribute('href', '/eidoverse');
-    // The unknown path contributes no row.
+    const pinned = await screen.findByTestId('pinned-section');
+    expect(await within(pinned).findByRole('link', { name: /Eidoverse/i })).toHaveAttribute('href', '/eidoverse');
     expect(within(pinned).getAllByRole('link')).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(PINNED_KEY))).toEqual(['/this/path/does/not/exist', '/eidoverse']);
   });
 });
 

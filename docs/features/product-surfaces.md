@@ -119,6 +119,6 @@ software, security, backups, and record maintenance.
 
 ## 8. Repo-Study Mapping Guide (for Agents & Contributors)
 
-Use the [repo-study mapping guide](./product-surfaces-repo-study.md) to map
+Use the [repo-study mapping guide](../internal/product-surfaces-repo-study.md) to map
 external repositories to relevant PortOS surfaces. For current destination
 names and paths, consult the [navigation manifest](../../server/lib/navManifest.js).

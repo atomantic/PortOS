@@ -14,7 +14,7 @@ vi.mock('../hooks/useCatalogTypes.jsx', () => ({ useCatalogTypes: () => ({
 }) }));
 const previewInput = vi.hoisted(() => vi.fn(() => ({ preview: { sentPrompt: 'example' }, error: null })));
 vi.mock('../hooks/useModelInputPreview', () => ({ useModelInputPreview: previewInput }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-api', name: 'Example API' }),
 }));
