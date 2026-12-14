@@ -50,6 +50,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Listing Slack channels may reconnect the bridge with its stored OAuth session.
   'GET /api/messages/accounts/:id/bridge/slack/channels',
   // Live camera and microphone feeds (#11272) and host device enumeration (#19025).
+  // This diagnostic fetches credentialed peer manifests and bypasses share filters (#23137).
+  'GET /api/peer-sync/integrity',
   'GET /api/media/video',
   'GET /api/media/audio',
   'GET /api/media/devices',
