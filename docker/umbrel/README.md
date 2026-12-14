@@ -16,3 +16,11 @@ docker/umbrel/smoke-pilot.sh
 Keep the same private env file for that database; PostgreSQL only consumes the bootstrap password on first init. The stack uses the fixed, dedicated `portos-umbrel-pilot` Docker project and named volumes. The smoke test intentionally writes a synthetic note. It validates container replacement with the same image, not a schema-changing release upgrade.
 
 For a browser check on the dev Umbrel, access the loopback service via an authenticated SSH forward instead of opening a host-network port. The next packaging step is a digest-pinned image plus the Umbrel community-store manifest and authenticated app proxy, with privately scoped database access, durable storage, and no Docker socket or other app data mounted. Require owner authorization for the install and verify auth, realtime updates, and backup/restore through the actual Umbrel entry point before calling it a release.
+
+## First-run walkthrough
+
+Sign in to the pilot and open **Settings → Setup → Quick Start** (or use the first-run welcome). Try **Explore without AI → Open Daily Log**, append one test line, then return and choose **Check today’s entry**. Refresh Setup and confirm that it remembers your chosen path. For an already working local model, **Try a local model** opens the existing Playground with a short, synthetic input; select the intended model and run it explicitly. Remote/API connections and hardware-specific setup still use the existing provider screens. Mind and Media Gen remain opt-in.
+
+A private pilot bundle contains the image archive and checksum, this Compose project, and the SQL initializer. Transfer the entire bundle to the **separate test Umbrel**, not an existing node host. Run `docker/umbrel/start-pilot.sh --new-test-umbrel` there as the operator. For access from your Mac, forward the pilot’s loopback port with `ssh -N -L 45555:127.0.0.1:45555 NEW_UMBREL_ALIAS` and open `http://127.0.0.1:45555/capabilities`. Use the generated app password from the bundle’s private `pilot.env` on the test host. Do not share that file. The database and app data live in named volumes; stopping the Compose project does not delete them.
+
+This pilot is not a community App Store listing. On-device auth, proxy behavior, model connectivity, and a schema-changing upgrade remain release acceptance checks.
