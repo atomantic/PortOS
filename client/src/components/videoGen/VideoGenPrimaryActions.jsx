@@ -5,7 +5,7 @@ import { ListPlus, MonitorOff, Sparkles, X } from '../icons';
  * caption, unrestorable-reference warning, display-sleep warning and the live
  * progress line. `run` is `useVideoGenRun()`; `gates` is `useVideoGenSubmitGates()`.
  */
-export default function VideoGenPrimaryActions({ run, gates, onEnqueue, unavailableReferenceImageNames, rendersSleepDisplay }) {
+export default function VideoGenPrimaryActions({ run, gates, enqueueing, onEnqueue, unavailableReferenceImageNames, rendersSleepDisplay }) {
   const { generating, handleCancel, progressPct, error, statusMsg } = run;
   const { canEnqueue, generateTitle, queueTitle, optionsHint, effectiveBatchSize } = gates;
   return (
@@ -34,7 +34,7 @@ export default function VideoGenPrimaryActions({ run, gates, onEnqueue, unavaila
       <button
         type="button"
         onClick={onEnqueue}
-        disabled={!canEnqueue}
+        disabled={!canEnqueue || enqueueing}
         className="flex min-h-[44px] items-center gap-2 rounded-lg border border-port-border px-4 py-2 text-sm font-medium text-gray-200 hover:bg-port-border/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
         title={queueTitle}
       >

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import toast from '../ui/Toast';
 import PromptRefineModal from './PromptRefineModal';
 import { normalizeImage, normalizeVideo } from './normalize';
 
@@ -12,6 +13,8 @@ vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-provider', name: 'Example Provider' }),
 }));
+
+vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
 vi.mock('../../services/apiImageVideo.js', () => ({
   generateImage: vi.fn(),
@@ -50,6 +53,23 @@ describe('PromptRefineModal video queue payload', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Queue Render' }));
     await waitFor(() => expect(generateVideo).toHaveBeenCalled());
   }
+
+  it('shows one error toast and keeps the queue action available on video POST failure', async () => {
+    const actual = await vi.importActual('../../services/apiImageVideo.js');
+    vi.mocked(generateVideo).mockImplementation(actual.generateVideo);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ error: 'Video service unavailable' }, { status: 503 }),
+    );
+    try {
+      await refineAndQueue(videoRecord('spatial'));
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Queue Render' })).toBeEnabled());
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith('Video service unavailable');
+      expect(fetchMock).toHaveBeenCalledWith('/api/video-gen', expect.objectContaining({ method: 'POST' }));
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
 
   it('omits legacy boolean tiling before queueing a refined saved video', async () => {
     await refineAndQueue(videoRecord(true));
