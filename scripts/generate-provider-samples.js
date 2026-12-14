@@ -61,6 +61,7 @@ import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { materializeRoute } from '../server/lib/provider/providerRouteRecipes.js';
 import { DEFAULT_MANAGED_OLLAMA_BASE_URL, DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../server/lib/aiToolkit/internal/ollamaBacked.js';
+import { CODEX_SHIPPED_MODELS } from '../server/lib/aiToolkit/internal/codexShippedModels.js';
 import { LOCAL_RUNTIME_MARKER_KEYS } from '../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
 import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
@@ -638,7 +639,7 @@ const TUPLES = [
     id: 'codex', harnessId: 'codex', method: 'cli', service: 'codex-subscription',
     overrides: {
       name: 'Codex CLI',
-      models: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'],
+      models: [...CODEX_SHIPPED_MODELS],
       defaultModel: 'gpt-5.6-terra', lightModel: 'gpt-5.6-luna', mediumModel: 'gpt-5.6-terra', heavyModel: 'gpt-5.6-sol', ultraModel: 'gpt-6-astra',
       contextWindow: 1000000, timeout: 300000, enabled: true,
       textTransport: 'codex-app-server', ignoreUserConfig: false,
@@ -654,7 +655,7 @@ const TUPLES = [
     id: 'codex-tui', harnessId: 'codex', method: 'tui', service: 'codex-subscription',
     overrides: {
       name: 'Codex TUI',
-      models: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'],
+      models: [...CODEX_SHIPPED_MODELS],
       defaultModel: 'gpt-5.6-terra', lightModel: 'gpt-5.6-luna', mediumModel: 'gpt-5.6-terra', heavyModel: 'gpt-5.6-sol', ultraModel: 'gpt-6-astra',
       contextWindow: 1000000, enabled: false,
       textTransport: 'codex-app-server', ignoreUserConfig: false,
