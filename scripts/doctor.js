@@ -297,18 +297,20 @@ async function withQuietConsole(fn) {
 let dbStatePromise = null;
 function loadDbState(root = ROOT) {
   dbStatePromise ??= withQuietConsole(async () => {
-    // db.js builds its pool from the environment at MODULE LOAD, so the
-    // connection settings have to be pinned before the dynamic import below,
-    // not after it. `??=` keeps any explicit shell override.
+    // db.js builds its pool at module load. Pin the resolved settings and
+    // drop inherited libpq routing and session overrides before importing it.
     const settings = resolveDbSettings(root);
-    process.env.PGHOST ??= settings.host;
-    // Unconditional: resolvePgPort already keeps a valid shell PGPORT, and an
-    // empty/unparseable one must not reach the pool while the report names the
-    // resolved port.
-    process.env.PGPORT = String(resolvePgPort(root));
-    process.env.PGUSER ??= settings.user;
-    process.env.PGDATABASE ??= settings.database;
-    process.env.PGPASSWORD ??= settings.password;
+    const port = resolvePgPort(root);
+    for (const key of ['PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS']) {
+      delete process.env[key];
+    }
+    Object.assign(process.env, {
+      PGHOST: settings.host,
+      PGPORT: String(port),
+      PGUSER: settings.user,
+      PGDATABASE: settings.database,
+      PGPASSWORD: settings.password,
+    });
     // A checkout with no `server/node_modules` cannot resolve `pg`. That is a
     // dependency fact the deps: probes already report, so translate it here
     // rather than surfacing a module-resolution stack trace as if the database
