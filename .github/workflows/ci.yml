@@ -199,9 +199,17 @@ jobs:
       # needs numpy the same way. When the plan runs that suite, cache and
       # restore a venv with the repo's numpy pin and make the suite fail rather
       # than skip if no numpy interpreter resolves. Never touches system Python.
+      - name: Restore CTC numpy virtualenv
+        id: ctc-venv-restore
+        if: steps.ctc-selection.outputs.required == 'true' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ctc-venv
+          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt') }}
+
       - name: Cache CTC numpy virtualenv
         id: ctc-venv-cache
-        if: steps.ctc-selection.outputs.required == 'true'
+        if: steps.ctc-selection.outputs.required == 'true' && github.event_name != 'pull_request'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
@@ -210,7 +218,7 @@ jobs:
       - name: Provide numpy for the CTC Viterbi tests
         if: steps.ctc-selection.outputs.required == 'true'
         run: |
-          if [ "${{ steps.ctc-venv-cache.outputs.cache-hit }}" != "true" ]; then
+          if [ "${{ steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit }}" != "true" ]; then
             awk '/^numpy==/ { if (collecting) print stanza; stanza = $0; collecting = 1; found = 1; next }
               collecting && /^    --hash=/ { stanza = stanza "\n" $0; next }
               collecting { print stanza; stanza = ""; collecting = 0 }
@@ -262,10 +270,9 @@ jobs:
       # saves on its own as soon as its tests pass, so a later failure or
       # cancellation elsewhere in the run does not lose its records.
       - name: Save the test memo
-        if: steps.server-tests.outcome == 'success' && steps.server-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.server-tests.outcome == 'success' && steps.server-tests.outputs.memo-written == 'true'
+        uses: ./.github/actions/save-test-memo
         with:
-          path: ${{ runner.temp }}/portos-test-memo
           key: ${{ steps.test-memo.outputs.key }}
 
       # Smoke-boot does not need Postgres: NODE_ENV=test selects the file
@@ -331,10 +338,9 @@ jobs:
         run: node scripts/run-ci-tests.js client
 
       - name: Save the test memo
-        if: steps.client-tests.outcome == 'success' && steps.client-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.client-tests.outcome == 'success' && steps.client-tests.outputs.memo-written == 'true'
+        uses: ./.github/actions/save-test-memo
         with:
-          path: ${{ runner.temp }}/portos-test-memo
           key: ${{ steps.test-memo.outputs.key }}
 
   client-build:
@@ -550,10 +556,9 @@ jobs:
         run: node scripts/run-ci-tests.js db
 
       - name: Save the test memo
-        if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'
+        uses: ./.github/actions/save-test-memo
         with:
-          path: ${{ runner.temp }}/portos-test-memo
           key: ${{ steps.test-memo.outputs.key }}
 
   browser:
@@ -670,10 +675,9 @@ jobs:
         run: node scripts/watch-ci-tests.js server
 
       - name: Save the test memo
-        if: steps.browser-tests.outcome == 'success' && steps.browser-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request' && env.PORTOS_TEST_MEMO != 'off'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.browser-tests.outcome == 'success' && steps.browser-tests.outputs.memo-written == 'true' && env.PORTOS_TEST_MEMO != 'off'
+        uses: ./.github/actions/save-test-memo
         with:
-          path: ${{ runner.temp }}/portos-test-memo
           key: ${{ steps.test-memo.outputs.key }}
 
       - name: Preserve browser test failure diagnostics
@@ -784,10 +788,9 @@ jobs:
         run: node scripts/watch-ci-tests.js server
 
       - name: Save the test memo
-        if: steps.windows-tests.outcome == 'success' && steps.windows-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.windows-tests.outcome == 'success' && steps.windows-tests.outputs.memo-written == 'true'
+        uses: ./.github/actions/save-test-memo
         with:
-          path: ${{ runner.temp }}/portos-test-memo
           key: ${{ steps.test-memo.outputs.key }}
 
       - name: Preserve Windows test failure diagnostics
@@ -859,13 +862,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.x
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - name: Install test dependencies
-        run: npm ci --ignore-scripts --prefix server
+      - uses: ./.github/actions/setup-node-server
       - name: Install containment prerequisite and exercise real namespaces, seccomp, limits and cancellation
         env:
           PORTOS_REQUIRE_LINUX_CONTAINMENT: '1'
@@ -890,13 +887,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.x
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - name: Install test dependencies without lifecycle scripts
-        run: npm ci --ignore-scripts --prefix server
+      - uses: ./.github/actions/setup-node-server
       - name: Prove the profile under a real engine
         working-directory: server
         env:
@@ -1236,6 +1227,10 @@ jobs:
         if: steps.suite.outputs.eligible == 'true'
         with:
           persist-credentials: false
+          sparse-checkout: |
+            scripts
+            .github/actions/restore-memo-shard
+            .github/actions/save-test-memo
 
       - name: Restore shard 1
         if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 1
@@ -1310,7 +1305,6 @@ jobs:
 
       - name: Save merged test memo
         if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.merge.outputs.sources || '0') > 0
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-test-memo
         with:
-          path: ${{ runner.temp }}/portos-test-memo
           key: test-memo-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-merged-${{ github.run_id }}

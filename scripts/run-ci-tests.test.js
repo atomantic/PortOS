@@ -896,20 +896,27 @@ describe('ci.yml shard wiring', () => {
   const CI_JOBS = readCiJobs();
   const runners = Object.entries(CI_JOBS).filter(([, body]) => /(?:run|watch)-ci-tests\.js/.test(body));
 
-  it('uses one server shard selection for both CTC NumPy setup steps', () => {
+  it('uses one shard selection and only restores the CTC NumPy cache on pull requests', () => {
     const steps = workflowJobs(WORKFLOW).server.split(/^ {6}- name: /m).slice(1);
-    const ctc = steps.filter(step => /^(Check CTC test selection|Cache CTC numpy virtualenv|Provide numpy for the CTC Viterbi tests)\n/.test(step));
-    expect(ctc).toHaveLength(3);
-    expect(ctc[0]).toContain('id: ctc-selection\n        run: node scripts/run-ci-tests.js server --check-ctc');
-    for (const step of ctc.slice(1)) expect(step).toContain("if: steps.ctc-selection.outputs.required == 'true'");
-    expect(ctc[2]).toContain("-I -c 'import numpy'");
-    expect(ctc[2]).toContain('CI_EXPECT_NUMPY_PYTHON=true');
-    expect(ctc[1]).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt')");
-    expect(ctc[1]).not.toContain('requirements-acestep-mlx.txt');
-    expect(ctc[2]).toContain('scripts/ml/requirements/requirements-lyric-align.lock.txt');
-    expect(ctc[2]).toContain('ctc-numpy.lock.txt');
-    expect(ctc[2]).toContain('--require-hashes --no-deps --only-binary :all: -r');
-    expect(ctc[2]).not.toContain('pip install --quiet "$pin"');
+    const ctc = steps.filter(step => /^(Check CTC test selection|(?:Restore|Cache) CTC numpy virtualenv|Provide numpy for the CTC Viterbi tests)\n/.test(step));
+    expect(ctc).toHaveLength(4);
+    const [select, restore, cache, install] = ctc;
+    expect(select).toContain('id: ctc-selection\n        run: node scripts/run-ci-tests.js server --check-ctc');
+    for (const step of [restore, cache, install]) expect(step).toContain("if: steps.ctc-selection.outputs.required == 'true'");
+    expect(restore).toContain("&& github.event_name == 'pull_request'");
+    expect(restore).toContain('uses: actions/cache/restore@');
+    expect(cache).toContain("&& github.event_name != 'pull_request'");
+    expect(cache).toContain('uses: actions/cache@');
+    expect(restore.split('with:\n')[1].trim()).toBe(cache.split('with:\n')[1].trim());
+    expect(cache).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt')");
+    expect(cache).not.toContain('requirements-acestep-mlx.txt');
+    expect(install).toContain('steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit');
+    expect(install).toContain("-I -c 'import numpy'");
+    expect(install).toContain('CI_EXPECT_NUMPY_PYTHON=true');
+    expect(install).toContain('scripts/ml/requirements/requirements-lyric-align.lock.txt');
+    expect(install).toContain('ctc-numpy.lock.txt');
+    expect(install).toContain('--require-hashes --no-deps --only-binary :all: -r');
+    expect(install).not.toContain('pip install --quiet "$pin"');
   });
 
   it('requires NumPy for CTC in related, explicit and full plans on its owning shard', () => {
@@ -992,7 +999,9 @@ describe('ci.yml shard wiring', () => {
     for (const step of [cache, provision, tools, run]) expect(step).toContain(dbGate);
     expect(restore).toContain(`if: ${liveRestore}\n`);
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
-    expect(body).toContain("steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'");
+    expect(save).toContain("if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'");
+    expect(save).toContain('uses: ./.github/actions/save-test-memo');
+    expect(CI_JOBS.database).toMatch(/if: github\.event_name != 'pull_request'\n +uses: actions\/cache\/save@/);
   });
 
   it('runs the planner-selected browser suites on their own job with prerequisites required (#10312)', () => {
