@@ -25,6 +25,17 @@ import {
 const build = (modelId, extra = {}) => buildFalVideoRequest({ modelId, prompt: 'a lighthouse at dusk', imageUrl: 'data:image/png;base64,AA==', ...extra });
 
 describe('buildFalVideoRequest — per-family wire bodies', () => {
+  it('prices extension source and output at the baseline rate until a wider canvas is measured', () => {
+    const quote = (dimensions) => buildFalVideoRequest({
+      modelId: FAL_CLIP_REFINEMENT_MODEL, extensionDirection: 'after', videoUrl: 'source.mp4',
+      prompt: 'Continue the pan', sourceSec: 5, seconds: 5, resolution: '720p', ...dimensions,
+    }).estimatedCostUsd;
+    expect(quote({})).toBe(2.838);
+    expect(quote({ width: 0, height: 0 })).toBe(2.838);
+    expect(quote({ width: 1920, height: 0 })).toBe(2.838);
+    expect(quote({ width: 1920, height: 900 })).toBe(3.4056);
+  });
+
   it('Hailuo-02: string enum duration covering the request, resolution enum, no aspect_ratio or audio key', () => {
     const { body, seconds } = build('fal-ai/minimax/hailuo-02/standard/image-to-video', { seconds: 7.5, width: 1920, height: 1080, negativePrompt: 'blur' });
     expect(seconds).toBe(10);
