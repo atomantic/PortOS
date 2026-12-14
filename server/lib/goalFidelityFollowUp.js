@@ -100,8 +100,9 @@ export function resolveGoalFidelityFollowUp(codeReview) {
   return { fileIssue, queueTask, trigger: normalizeGoalFidelityFollowUpTrigger(raw.followUpOn) };
 }
 
-/** Does this verdict fire the configured trigger? */
+/** Does this review qualify for automatic follow-up under the configured trigger? */
 export function goalFidelityFollowUpApplies(review, trigger) {
+  if (review?.diffTruncated === true) return false;
   const verdicts = TRIGGER_VERDICTS[trigger] || TRIGGER_VERDICTS[DEFAULT_GOAL_FIDELITY_FOLLOW_UP_TRIGGER];
   return verdicts.includes(review?.verdict);
 }
