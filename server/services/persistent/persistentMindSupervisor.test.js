@@ -941,6 +941,53 @@ describe('persistent mind supervisor', () => {
     expect(replacement).not.toBe(firstWake);
   });
 
+  it('re-arms the wake timer when a scheduled drain rejects', async () => {
+    await supervisor.registerPersistentMindTurnAdapter({
+      prepare: vi.fn(async () => ({ ok: true, provider: { id: 'example-cloud' } })),
+      run: vi.fn(async () => ({})),
+    });
+    await supervisor.startPersistentMind();
+    const firstWake = mock.scheduled.get(supervisor.PERSISTENT_MIND_WAKE_EVENT_ID);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (await import('../cos/cosState.js')).loadState.mockRejectedValueOnce(new Error('transient state read failure'));
+
+    await expect(firstWake.handler()).resolves.toBeUndefined();
+    mock.scheduled.delete(supervisor.PERSISTENT_MIND_WAKE_EVENT_ID);
+    await new Promise((resolve) => setImmediate(resolve));
+    logged.mockRestore();
+
+    const replacement = mock.scheduled.get(supervisor.PERSISTENT_MIND_WAKE_EVENT_ID);
+    expect(replacement).toBeDefined();
+    expect(replacement).not.toBe(firstWake);
+  });
+
+  it('appends no turn events when the turn is stopped as the adapter run settles', async () => {
+    const pending = deferred();
+    await supervisor.registerPersistentMindTurnAdapter({
+      prepare: vi.fn(async () => ({ ok: true, provider: { id: 'example-cloud' } })),
+      run: vi.fn(() => pending.promise),
+    });
+    await supervisor.startPersistentMind();
+    await supervisor.enqueuePersistentMindMessage({ id: 'message-late', text: 'Stopped right at completion.' });
+    const drain = supervisor.drainPersistentMind();
+    await vi.waitFor(() => expect(mock.root.persistentMind.activeTurn).not.toBeNull());
+    mock.recordRecallAccess.mockClear();
+
+    const stopping = supervisor.stopPersistentMind({ waitForTurn: true });
+    await vi.waitFor(() => expect(mock.root.persistentMind.activeTurn).toBeNull());
+    pending.resolve({
+      summary: 'late',
+      output: 'late reply',
+      events: [{ kind: 'mind.reply', id: 'late-reply', data: { text: 'late reply' } }],
+    });
+    await Promise.all([drain, stopping]);
+
+    const kinds = mock.appendMindEvent.mock.calls.map(([event]) => event.kind);
+    expect(kinds).not.toContain('mind.reply');
+    expect(kinds).not.toContain('mind.model.result');
+    expect(mock.recordRecallAccess).not.toHaveBeenCalled();
+  });
+
   it('does not start a turn when cancellation lands while provider preparation is pending', async () => {
     const prepared = deferred();
     const run = vi.fn();

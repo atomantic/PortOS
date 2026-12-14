@@ -115,16 +115,22 @@ async function scheduleNextWake() {
     type: 'once',
     delayMs: Math.max(1, dueAt - Date.now()),
     handler: async () => {
-      await drainPersistentMind({ rearm: false });
-      // eventScheduler removes a one-shot's timer handle after its handler
-      // resolves. Replacing the same id inside the handler would make the new
-      // timer live but uncancellable, so defer the replacement one event-loop
-      // turn until that cleanup is complete.
-      setImmediate(() => {
-        scheduleNextWake().catch((error) => {
-          console.error(`❌ Failed to re-arm persistent mind wake: ${error.message}`);
+      try {
+        await drainPersistentMind({ rearm: false });
+      } catch (error) {
+        console.error(`❌ Scheduled persistent mind wake failed: ${error.message}`);
+      } finally {
+        // eventScheduler removes a one-shot's timer handle after its handler
+        // resolves. Replacing the same id inside the handler would make the new
+        // timer live but uncancellable, so defer the replacement one event-loop
+        // turn until that cleanup is complete. Re-arm even when the drain threw,
+        // or a transient I/O error would leave no wake scheduled until restart.
+        setImmediate(() => {
+          scheduleNextWake().catch((error) => {
+            console.error(`❌ Failed to re-arm persistent mind wake: ${error.message}`);
+          });
         });
-      });
+      }
     },
     metadata: { description: 'Persistent CoS mind next eligible wake' },
   });
