@@ -165,16 +165,19 @@ export default function DevArtifactDrawer({
 
           <details>
             <summary className="min-h-[44px] cursor-pointer text-sm">Version history · {(artifact.versions || []).length}</summary>
-            <ol className="space-y-1 text-xs">
-              {[...(artifact.versions || [])].reverse().map((v) => (
-                <li key={v.version}>
-                  <button type="button" onClick={() => onVersionChange(v.version)}
-                    className={`min-h-[44px] pointer-fine:sm:min-h-0 ${v.version === shown ? 'text-port-accent' : 'text-port-text'}`}>
-                    v{v.version} · {v.source === 'cast-and-sets' ? 'generated' : v.source} · {timeAgo(v.createdAt)}
-                  </button>
-                </li>
-              ))}
-            </ol>
+            <div role="group" aria-label="Version history">
+              <ol className="space-y-1 text-xs">
+                {[...(artifact.versions || [])].reverse().map((v) => (
+                  <li key={v.version}>
+                    <button type="button" onClick={() => onVersionChange(v.version)}
+                      aria-current={v.version === shown ? 'true' : undefined}
+                      className={`min-h-[44px] pointer-fine:sm:min-h-0 ${v.version === shown ? 'text-port-accent' : 'text-port-text'}`}>
+                      v{v.version} · {v.source === 'cast-and-sets' ? 'generated' : v.source} · {timeAgo(v.createdAt)}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </details>
 
           <div className="pt-2 border-t border-port-border">

@@ -519,7 +519,13 @@ describe('LocalLlmLibraryView recommendations', () => {
     getLocalLlmHuggingFaceSearch.mockResolvedValue({ models: [] });
     await renderLibrary();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hugging Face' }));
+    const sources = within(screen.getByRole('group', { name: 'Catalog source' }));
+    const recommended = sources.getByRole('button', { name: 'Recommended', pressed: true });
+    const huggingFace = sources.getByRole('button', { name: 'Hugging Face', pressed: false });
+    expect(recommended).toHaveAttribute('type', 'button');
+    expect(huggingFace).toHaveAttribute('type', 'button');
+    fireEvent.click(huggingFace);
+    expect(sources.getByRole('button', { name: 'Hugging Face', pressed: true })).toBe(huggingFace);
     const query = screen.getByPlaceholderText('Search Hugging Face GGUF models…');
     fireEvent.change(query, { target: { value: 'example' } });
     fireEvent.click(screen.getByRole('button', { name: 'Audio & Music' }));
@@ -528,8 +534,18 @@ describe('LocalLlmLibraryView recommendations', () => {
     await waitFor(() => expect(getLocalLlmHuggingFaceSearch)
       .toHaveBeenCalledWith('ollama', 'example', 'audio', 18, { silent: true }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Recommended', exact: true }));
+    fireEvent.click(sources.getByRole('button', { name: 'Recommended', pressed: false }));
+    expect(sources.getByRole('button', { name: 'Recommended', pressed: true })).toBe(recommended);
     expect(screen.getByPlaceholderText('Search the Ollama catalog…')).toHaveValue('example');
+
+    const backends = within(screen.getByRole('group', { name: 'Model backend' }));
+    const ollama = backends.getByRole('button', { name: 'Ollama', pressed: true });
+    const lmStudio = backends.getByRole('button', { name: 'LM Studio', pressed: false });
+    expect(ollama).toHaveAttribute('type', 'button');
+    expect(lmStudio).toHaveAttribute('type', 'button');
+    fireEvent.click(lmStudio);
+    expect(backends.getByRole('button', { name: 'LM Studio', pressed: true })).toBe(lmStudio);
+    expect(backends.getByRole('button', { name: 'Ollama', pressed: false })).toBe(ollama);
   });
 
   it('links a gated curated model to Hugging Face so its terms can be accepted', async () => {
@@ -582,7 +598,14 @@ describe('LocalLlmLibraryView recommendations', () => {
     expect(await screen.findByText('Best Qwen3.8 path')).toBeTruthy();
     expect(screen.getAllByText('General purpose').length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Coding & agents (1)' }));
+    const categories = within(screen.getByRole('group', { name: 'Model category' }));
+    const all = categories.getByRole('button', { name: 'All (1)', pressed: true });
+    const coding = categories.getByRole('button', { name: 'Coding & agents (1)', pressed: false });
+    expect(all).toHaveAttribute('type', 'button');
+    expect(coding).toHaveAttribute('type', 'button');
+    fireEvent.click(coding);
+    expect(categories.getByRole('button', { name: 'Coding & agents (1)', pressed: true })).toBe(coding);
+    expect(categories.getByRole('button', { name: 'All (1)', pressed: false })).toBe(all);
     await waitFor(() => expect(screen.getByText('Qwen3.8 27B')).toBeTruthy());
   });
 

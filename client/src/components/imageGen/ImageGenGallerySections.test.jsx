@@ -34,7 +34,10 @@ function startBatch() {
       />
     </MemoryRouter>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+  const verify = screen.getByRole('button', { name: 'Verify', pressed: false });
+  expect(verify).toHaveAttribute('type', 'button');
+  fireEvent.click(verify);
+  expect(screen.getByRole('button', { name: 'Verify', pressed: true })).toBe(verify);
   fireEvent.click(screen.getByRole('button', { name: 'Select All (2)' }));
   fireEvent.click(screen.getByRole('button', { name: 'Verify Selected (2)' }));
   return { ...view, refreshGallery };
@@ -45,7 +48,7 @@ describe('recent gallery batch verification', () => {
     vi.resetAllMocks();
   });
 
-  it.each(['Cancel', 'Cancel Verify', 'unmount'])('aborts verification on %s', async (action) => {
+  it.each(['Cancel', 'Verify', 'unmount'])('aborts verification on %s', async (action) => {
     const pending = Promise.withResolvers();
     verifyImageNow.mockReturnValueOnce(pending.promise);
     const { unmount, refreshGallery } = startBatch();
@@ -72,7 +75,7 @@ describe('recent gallery batch verification', () => {
       verifyImageNow.mockRejectedValue(new Error('Verification unavailable'));
       const { refreshGallery } = startBatch();
 
-      expect(await screen.findByRole('button', { name: 'Verify' })).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Verify', pressed: false })).toBeVisible();
       expect(verifyImageNow).toHaveBeenCalledTimes(2);
       for (const [, options] of verifyImageNow.mock.calls) {
         expect(options.silent).toBe(true);

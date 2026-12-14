@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useId } from 'react';
 import { Film, Image as ImageIcon, Star } from '../icons';
 import MediaImage from '../MediaImage';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
@@ -28,6 +28,8 @@ function MediaGalleryTile({
   const videoPreviewUrl = isVideo && item.filename ? downloadUrl : undefined;
   const handleTileClick = onClick || (() => onPreview?.(item));
 
+  const selectionOrderId = useId();
+
   return (
     <div
       className={`group relative min-w-0 ${aspectClass} rounded-lg overflow-hidden bg-port-bg border transition-colors ${
@@ -37,7 +39,9 @@ function MediaGalleryTile({
       <button
         type="button"
         onClick={() => handleTileClick(item)}
-        aria-label={prompt || `Preview ${isVideo ? 'video' : 'image'}`}
+        aria-label={prompt || `${onClick ? 'Select' : 'Preview'} ${isVideo ? 'video' : 'image'}`}
+        aria-pressed={onClick ? Boolean(selected) : undefined}
+        aria-describedby={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
         title={prompt || undefined}
         disabled={disabled}
         className="block w-full h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent disabled:cursor-not-allowed disabled:opacity-40"
@@ -68,7 +72,8 @@ function MediaGalleryTile({
       )}
 
       {selectionLabel != null && (
-        <div className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-port-accent text-white text-[10px] font-bold flex items-center justify-center pointer-events-none">
+        <div id={selectionOrderId} aria-hidden="true" className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-port-accent text-white text-[10px] font-bold flex items-center justify-center pointer-events-none">
+          <span className="sr-only">Selection order </span>
           {selectionLabel}
         </div>
       )}

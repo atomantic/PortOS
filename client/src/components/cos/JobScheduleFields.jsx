@@ -33,12 +33,13 @@ export function ScheduleFields({ data, onChange, timezone }) {
   const onDemand = data.interval === ON_DEMAND_INTERVAL;
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2">
+      <div role="group" aria-label="Schedule mode" className="flex items-center gap-2">
         <span className="text-xs text-gray-400">Schedule:</span>
         {SCHEDULE_MODE_OPTIONS.map(opt => (
           <button
             key={opt.value}
             type="button"
+            aria-pressed={data.scheduleMode === opt.value}
             onClick={() => {
               onChange('scheduleMode', opt.value);
               // Seed the expression with the picker's displayed default (07:00

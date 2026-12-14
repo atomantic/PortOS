@@ -174,6 +174,8 @@ export default function Apps() {
                 once it empties, so the way back never disappears. */}
             {(showArchived || archivedApps.length > 0) && (
               <button
+                type="button"
+                aria-pressed={showArchived}
                 onClick={() => setShowArchived(!showArchived)}
                 className={`px-3 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors ${
                   showArchived
@@ -182,7 +184,7 @@ export default function Apps() {
                 }`}
               >
                 <Archive size={16} />
-                {showArchived ? `Active (${activeApps.length})` : `Archived (${archivedApps.length})`}
+                Archived ({archivedApps.length})
               </button>
             )}
             <Link
