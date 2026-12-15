@@ -438,7 +438,9 @@ export const localLlmSettingsSchema = z.object({
     pinned: z.boolean().optional(),
     launch: z.object({
       model: z.string().trim().max(300).nullable().optional(),
-      port: z.number().int().min(1).max(65535).optional(),
+      port: z.number().int().min(1).max(65535)
+        .refine((port) => port !== 11434, 'Port 11434 is reserved for Ollama. Choose another port.')
+        .optional(),
       memoryGb: z.number().min(6).max(512).nullable().optional(),
     }).strict().optional(),
   }).strict().optional(),
