@@ -1,0 +1,110 @@
+name: Publish merged test memo
+description: >-
+  Restore all shards of a trusted full-run test memo, merge and prune them
+  against HEAD, and save the single merged cache entry for scoped runs.
+
+inputs:
+  suite:
+    description: The job family (server, client, browser).
+    required: true
+  shards:
+    description: JSON array of shard indices from the impact plan.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check suite eligibility
+      id: suite
+      shell: bash
+      env:
+        SHARDS_JSON: ${{ inputs.shards }}
+        SUITE: ${{ inputs.suite }}
+      run: |
+        count=$(node -e "const s = JSON.parse(process.env.SHARDS_JSON || '[]'); console.log(Array.isArray(s) ? s.length : 0)")
+        if [ "$count" -gt 8 ]; then
+          echo "::error::Suite $SUITE has $count shards; publish-merged-memo supports up to 8"
+          exit 1
+        fi
+        echo "count=$count" >> "$GITHUB_OUTPUT"
+        if [ "$count" -gt 1 ]; then
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Restore shard 1
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 1
+      uses: ./.github/actions/restore-memo-shard
+      with:
+        suite: ${{ inputs.suite }}
+        shard: 1
+        total: ${{ steps.suite.outputs.count }}
+
+    - name: Restore shard 2
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 2
+      uses: ./.github/actions/restore-memo-shard
+      with:
+        suite: ${{ inputs.suite }}
+        shard: 2
+        total: ${{ steps.suite.outputs.count }}
+
+    - name: Restore shard 3
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 3
+      uses: ./.github/actions/restore-memo-shard
+      with:
+        suite: ${{ inputs.suite }}
+        shard: 3
+        total: ${{ steps.suite.outputs.count }}
+
+    - name: Restore shard 4
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 4
+      uses: ./.github/actions/restore-memo-shard
+      with:
+        suite: ${{ inputs.suite }}
+        shard: 4
+        total: ${{ steps.suite.outputs.count }}
+
+    - name: Restore shard 5
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 5
+      uses: ./.github/actions/restore-memo-shard
+      with:
+        suite: ${{ inputs.suite }}
+        shard: 5
+        total: ${{ steps.suite.outputs.count }}
+
+    - name: Restore shard 6
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 6
+      uses: ./.github/actions/restore-memo-shard
+      with:
+        suite: ${{ inputs.suite }}
+        shard: 6
+        total: ${{ steps.suite.outputs.count }}
+
+    - name: Restore shard 7
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 7
+      uses: ./.github/actions/restore-memo-shard
+      with:
+        suite: ${{ inputs.suite }}
+        shard: 7
+        total: ${{ steps.suite.outputs.count }}
+
+    - name: Restore shard 8
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 8
+      uses: ./.github/actions/restore-memo-shard
+      with:
+        suite: ${{ inputs.suite }}
+        shard: 8
+        total: ${{ steps.suite.outputs.count }}
+
+    - name: Merge and prune shard memos
+      id: merge
+      if: steps.suite.outputs.eligible == 'true'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP/portos-test-memo-shards"
+        node scripts/merge-test-memo.js --prune "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP"/portos-test-memo-shards/*
+
+    - name: Save merged test memo
+      if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.merge.outputs.sources || '0') > 0
+      uses: ./.github/actions/save-test-memo
+      with:
+        key: test-memo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.suite }}-merged-${{ github.run_id }}
