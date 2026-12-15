@@ -3,7 +3,11 @@ import { finalApprovalPatch } from '../../lib/musicVideo/musicVideoFinalApproval
 import { planLtxAlignment } from '../videoGen/upscalePlan.js';
 
 const state = { project: null };
-const updateScene = vi.fn();
+const mutateProjectRecord = vi.fn(async (_id, transform) => {
+  const outcome = await transform(state.project);
+  state.project = outcome.project;
+  return outcome;
+});
 const appendSceneTakes = vi.fn();
 const planUpscaleHistoryItem = vi.fn();
 const enqueueFalSeedvr2Upscale = vi.fn();
@@ -18,7 +22,7 @@ vi.mock('../videoGen/realesrganUpscaleJob.js', () => ({ enqueueRealesrganUpscale
 vi.mock('../videoGen/upscaleJob.js', () => ({ enqueueLtxUpscale }));
 const renderSceneClips = vi.fn();
 const upscaleHistoryItem = vi.fn();
-vi.mock('./projects.js', () => ({ updateScene: (...a) => updateScene(...a), appendSceneTakes: (...a) => appendSceneTakes(...a) }));
+vi.mock('./projects.js', () => ({ mutateProjectRecord, appendSceneTakes: (...a) => appendSceneTakes(...a) }));
 vi.mock('./requireProject.js', () => ({ requireProject: async () => state.project }));
 vi.mock('./sceneCardRender.js', () => ({ renderSceneClips: (...a) => renderSceneClips(...a) }));
 vi.mock('../videoGen/upscaleVideo.js', () => ({ upscaleHistoryItem, planUpscaleHistoryItem }));
@@ -44,11 +48,17 @@ beforeEach(() => {
 });
 
 describe('final upgrade', () => {
-  it('approves a shot through the scene patch and reports counts', async () => {
-    updateScene.mockResolvedValue({ sceneId: 'b' });
-    const out = await approveFinal('p1', { sceneIds: ['b'], approved: true });
-    expect(updateScene).toHaveBeenCalledWith('p1', 'b', { finalApproval: { takeId: 't-b', revision: expect.any(String) } });
-    expect(out.counts).toMatchObject({ draft: 2, approved: 1 });
+  it('uses the selected take in the locked record', async () => {
+    mutateProjectRecord.mockImplementationOnce(async (_id, transform) => {
+      const replacement = { ...draftShot('b', false), videoHistoryId: 'replacement', takes: [
+        { kind: 'video', assetId: 'replacement', takeId: 't-replacement', tier: 'draft' },
+      ] };
+      return transform({ ...state.project, scenes: [state.project.scenes[0], replacement] });
+    });
+    const out = await approveFinal('p1', { sceneIds: ['b', 'a'], approved: true });
+    expect(mutateProjectRecord).toHaveBeenCalledTimes(1);
+    expect(out.scenes.map(scene => scene.finalApproval.takeId)).toEqual(['t-replacement', 't-a']);
+    expect(out.counts).toMatchObject({ draft: 2, approved: 2 });
   });
 
   it('dry-run plans only approved shots and renders nothing', async () => {

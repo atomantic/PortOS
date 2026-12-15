@@ -192,6 +192,25 @@ describe('board edit replies carry what a reload would show', () => {
     expect(approved.reply.counts).toMatchObject({ approved: 1 });
   });
 
+  it('publishes one project update for a batch and leaves the project intact on refusal', async () => {
+    const updated = vi.fn();
+    recordEvents.on('updated', updated);
+    try {
+      const approve = (sceneIds) => request(app).post(`${base()}/scenes/approve-final`).send({ sceneIds, approved: true });
+      const before = await read();
+      expect((await approve(['a', 'missing'])).status).toBe(404);
+      expect(await read()).toEqual(before);
+      expect(updated).not.toHaveBeenCalled();
+
+      const { reply } = await expectReloadParity(() => approve(['b', 'a']));
+      expect(reply.scenes.map(scene => scene.sceneId)).toEqual(['b', 'a']);
+      expect(reply.counts.approved).toBe(2);
+      expect(updated).toHaveBeenCalledTimes(1);
+    } finally {
+      recordEvents.off('updated', updated);
+    }
+  });
+
   // Uniquely catches a take decision whose reply leaves readiness or neighbour staleness as it was.
   it('each take decision folds into the reloaded board', async () => {
     const takes = (await read()).scenes.find((scene) => scene.sceneId === 'b').takes;

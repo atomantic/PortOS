@@ -11,7 +11,7 @@
  */
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { readFile, writeFile, rename, readdir, rm, stat, cp } from 'fs/promises';
+import { readFile, rename, readdir, rm, stat, cp } from 'fs/promises';
 import { existsSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { AGENTS_DIR, withStateLock } from './cosState.js';
@@ -317,6 +317,43 @@ async function moveAgentDirUncached(flatDir, targetDir) {
   await rm(flatDir, { recursive: true, force: true });
 }
 
+async function migrateAgentDir(flatDir, targetDir) {
+  const stage = join(dirname(targetDir), `.migration-${basename(targetDir)}`);
+  const copying = join(stage, 'copying');
+  const ready = join(stage, 'ready');
+  if (!existsSync(ready)) {
+    await rm(stage, { recursive: true, force: true });
+    if (!existsSync(targetDir)) {
+      try {
+        await rename(flatDir, targetDir);
+        return;
+      } catch (err) {
+        if (!['EXDEV', 'EPERM', 'EBUSY'].includes(err.code)) throw err;
+      }
+    }
+
+    await ensureDir(stage);
+    const copyOptions = { recursive: true, verbatimSymlinks: true };
+    try {
+      // Keep target-only files and replace incomplete legacy copies with the source bytes.
+      if (existsSync(targetDir)) await cp(targetDir, copying, copyOptions);
+      await cp(flatDir, copying, copyOptions);
+      await rename(copying, ready);
+    } catch (err) {
+      await rm(stage, { recursive: true, force: true })
+        .catch(cleanupErr => console.error(`❌ Failed to clean up agent migration stage: ${cleanupErr.message}`));
+      throw err;
+    }
+  }
+
+  // Both trees are represented in ready before the old target can disappear.
+  // If interrupted here, the next attempt publishes ready without recopying.
+  await rm(targetDir, { recursive: true, force: true });
+  await rename(ready, targetDir);
+  await rm(stage, { recursive: true, force: true });
+  await rm(flatDir, { recursive: true, force: true });
+}
+
 // Migrate flat agent-* directories into YYYY-MM-DD date buckets
 // Runs once when index.json doesn't exist. Idempotent — no-op if already migrated.
 async function migrateAgentsToDateBuckets() {
@@ -378,10 +415,10 @@ async function migrateAgentsToDateBucketsLeased() {
     const agentDir = join(AGENTS_DIR, agentId);
     const metaPath = join(agentDir, 'metadata.json');
 
-    let dateStr = null;
+    let dateStr = index.get(agentId) ?? null;
 
     // Try to get date from metadata
-    if (existsSync(metaPath)) {
+    if (!dateStr && existsSync(metaPath)) {
       const { ok, value: content } = await tryReadFileStrict(metaPath);
       if (!ok) throw new Error(`Cannot read legacy agent metadata for ${agentId}`);
       if (content) {
@@ -411,31 +448,7 @@ async function migrateAgentsToDateBucketsLeased() {
     await ensureDir(bucketDir);
     const targetDir = join(bucketDir, agentId);
 
-    // If target already exists (partial previous migration), skip
-    if (existsSync(targetDir)) {
-      index.set(agentId, dateStr);
-      migrated++;
-      continue;
-    }
-
-    await rename(agentDir, targetDir).catch(async (renameErr) => {
-      // rename can fail across filesystems — fall back to copy+delete
-      console.log(`⚠️ Rename failed for ${agentId}, using copy: ${renameErr.message}`);
-      try {
-        await ensureDir(targetDir);
-        const files = await readdir(agentDir);
-        for (const file of files) {
-          const content = await readFile(join(agentDir, file));
-          await writeFile(join(targetDir, file), content);
-        }
-        await rm(agentDir, { recursive: true });
-      } catch (copyErr) {
-        console.error(`❌ Copy fallback failed for ${agentId}: ${copyErr.message}`);
-        // Clean up partially-created target to avoid skipping on next startup
-        await rm(targetDir, { recursive: true, force: true }).catch(() => {});
-        throw copyErr;
-      }
-    });
+    await migrateAgentDir(agentDir, targetDir);
 
     index.set(agentId, dateStr);
     migrated++;
