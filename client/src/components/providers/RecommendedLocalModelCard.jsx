@@ -12,7 +12,7 @@
  * users can either run this machine as a local/federated host or point a preset at another host.
  */
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import {
   AlertTriangle,
@@ -212,6 +212,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
   const { selectedOption, setSelectedHarnessId } = useHarnessSelection(recommendation);
   const [setDefault, setSetDefault] = useState(false);
   const [busyAction, setBusyAction] = useState(null);
+  const busyActionRef = useRef(false);
   const [streamModal, setStreamModal] = useState(null);
   const defaultCheckboxId = useId();
 
@@ -223,17 +224,23 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
   }, [streamModal, recommendation, refetch, onApplied]);
 
   const runDirectAction = (key, fn, successMessage, description) => confirmAction(description || key, async () => {
+    if (busyActionRef.current) return;
+    busyActionRef.current = true;
     setBusyAction(key);
     try {
       const result = await fn();
+      if (result?.success === false) {
+        throw new Error(result?.message || result?.error || 'Setup step failed');
+      }
       if (result?.canceled) toast.info('Model download canceled');
       else if (successMessage) toast.success(successMessage);
       await refetch();
       if (!result?.canceled) onApplied?.(result);
     } catch (err) {
-      toast.error(err?.message || 'Setup step failed');
+      if (!err?.toasted) toast.error(err?.message || 'Setup step failed');
       await refetch();
     } finally {
+      busyActionRef.current = false;
       setBusyAction(null);
     }
   });
@@ -335,7 +342,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
       case 'download-llama':
         return runDirectAction(kind, () => downloadSpecDecodeModel(action.presetId, 'model', { silent: true }), successMessage, description);
       case 'start-llama':
-        return runDirectAction(kind, () => startLlamaServer(action.params), successMessage, description);
+        return runDirectAction(kind, () => startLlamaServer(action.params, { silent: true }), successMessage, description);
       case 'install-harness':
         return confirmAction(description, openHarnessInstall);
       case 'apply-preset':
