@@ -190,6 +190,44 @@ describe('persistent mind routes', () => {
     }
   });
 
+  it('cleans up the keep-alive interval and listener when a keep-alive write throws', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const instance = express();
+    let capturedRes;
+    instance.use((_req, res, next) => {
+      capturedRes = res;
+      next();
+    });
+    instance.use('/api/cos', cosMindRoutes);
+    const server = instance.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    try {
+      const { get: httpGet } = await import('node:http');
+      const response = await new Promise((resolve, reject) => {
+        httpGet(`http://127.0.0.1:${server.address().port}/api/cos/mind/stream`, resolve).on('error', reject);
+      });
+      let body = '';
+      response.on('data', (chunk) => { body += chunk; });
+      await vi.waitFor(() => expect(body).toContain(': open'));
+      expect(mocks.runEventLogEvents.listenerCount('mind:event')).toBe(1);
+
+      const writeSpy = vi.spyOn(capturedRes, 'write').mockImplementationOnce(() => {
+        throw new Error('socket closed');
+      });
+      expect(() => vi.advanceTimersByTime(25_000)).not.toThrow();
+      expect(writeSpy).toHaveBeenCalledWith(': keep-alive\n\n');
+      expect(mocks.runEventLogEvents.listenerCount('mind:event')).toBe(0);
+
+      // Subsequent intervals must not fire after cleanup.
+      vi.advanceTimersByTime(25_000);
+      expect(writeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it('uses the live manageMind grant for inspect-only reflection and includes the same projection in context preview', async () => {
     expect((await get('/mind/reflection')).body).toMatchObject({ state: 'empty' });
     expect(mocks.readPersistentMindReflection).toHaveBeenLastCalledWith({ enabled: false });

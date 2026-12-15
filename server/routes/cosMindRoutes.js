@@ -188,17 +188,31 @@ router.get('/mind/stream', (_req, res) => {
     }
   };
   runEventLogEvents.on('mind:event', onEvent);
-  const keepAlive = setInterval(() => {
-    if (!res.writableEnded && !res.destroyed) res.write(': keep-alive\n\n');
-  }, MIND_STREAM_KEEPALIVE_MS);
-  keepAlive.unref?.();
-  res.on('close', () => {
+  let keepAlive;
+  const cleanup = () => {
     clearInterval(keepAlive);
     runEventLogEvents.off('mind:event', onEvent);
-  });
+    res.off('close', cleanup);
+  };
+  keepAlive = setInterval(() => {
+    if (res.writableEnded || res.destroyed) return cleanup();
+    try {
+      res.write(': keep-alive\n\n');
+    } catch (error) {
+      console.log(`⏭️ Persistent mind stream keep-alive dropped: ${error?.message || error}`);
+      cleanup();
+    }
+  }, MIND_STREAM_KEEPALIVE_MS);
+  keepAlive.unref?.();
+  res.on('close', cleanup);
   // Flush the headers now: a client may only post its message once it knows
   // the subscription is live, or it could miss its own turn's first events.
-  res.write(': open\n\n');
+  try {
+    res.write(': open\n\n');
+  } catch (error) {
+    console.log(`⏭️ Persistent mind stream open write failed: ${error?.message || error}`);
+    cleanup();
+  }
 });
 
 router.delete('/mind/thinking-request', asyncHandler(async (_req, res) => {
