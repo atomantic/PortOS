@@ -13,7 +13,7 @@ export const getStoryBuilderSteps = (options = {}) => request('/story-builder/st
 
 export const listStorySessions = (options = {}) => request('/story-builder', options);
 
-export const getStorySession = (id, options = {}) => request(`/story-builder/${id}`, options);
+export const getStorySession = (id, options = {}) => request(`/story-builder/${encodeURIComponent(id)}`, options);
 
 // payload accepts { title, intakeMode, seedIdea, universeId, seriesId, llm, ... }
 // plus an optional `catalogIngredientIds: string[]` (max 50) — the Catalog
@@ -24,7 +24,7 @@ export const createStorySession = (payload, options = {}) => request('/story-bui
   ...options,
 });
 
-export const updateStorySession = (id, patch, options = {}) => request(`/story-builder/${id}`, {
+export const updateStorySession = (id, patch, options = {}) => request(`/story-builder/${encodeURIComponent(id)}`, {
   method: 'PATCH',
   body: JSON.stringify(patch),
   ...options,
@@ -40,37 +40,37 @@ export const deleteStorySession = (id, options = {}) => request(`/story-builder/
 // session's staleness baseline to the current machine's live records (rejected
 // server-side for a local-only session).
 export const setStorySessionSync = (id, sync, options = {}) =>
-  request(`/story-builder/${id}/sync`, {
+  request(`/story-builder/${encodeURIComponent(id)}/sync`, {
     method: 'POST',
     body: JSON.stringify({ sync }),
     ...options,
   });
 
 export const reconcileStorySession = (id, options = {}) =>
-  request(`/story-builder/${id}/reconcile`, { method: 'POST', ...options });
+  request(`/story-builder/${encodeURIComponent(id)}/reconcile`, { method: 'POST', ...options });
 
 export const setStoryCurrentStep = (id, stepId, options = {}) =>
-  request(`/story-builder/${id}/current-step/${stepId}`, { method: 'POST', ...options });
+  request(`/story-builder/${encodeURIComponent(id)}/current-step/${encodeURIComponent(stepId)}`, { method: 'POST', ...options });
 
 export const lockStoryStep = (id, stepId, options = {}) =>
-  request(`/story-builder/${id}/steps/${stepId}/lock`, { method: 'POST', ...options });
+  request(`/story-builder/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepId)}/lock`, { method: 'POST', ...options });
 
 export const unlockStoryStep = (id, stepId, options = {}) =>
-  request(`/story-builder/${id}/steps/${stepId}/unlock`, { method: 'POST', ...options });
+  request(`/story-builder/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepId)}/unlock`, { method: 'POST', ...options });
 
 // generate / refine kick off a background run and return { runId, alreadyRunning,
 // sseUrl }. Subscribe to progress via storyStepProgressSseUrl (see
 // hooks/usePipelineProgress.js); the result lands on the stream's `complete`
 // frame and the persisted content is read back by refetching the session view.
 export const generateStoryStep = (id, stepId, payload = {}, options = {}) =>
-  request(`/story-builder/${id}/steps/${stepId}/generate`, {
+  request(`/story-builder/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepId)}/generate`, {
     method: 'POST',
     body: JSON.stringify(payload),
     ...options,
   });
 
 export const refineStoryStep = (id, stepId, payload = {}, options = {}) =>
-  request(`/story-builder/${id}/steps/${stepId}/refine`, {
+  request(`/story-builder/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepId)}/refine`, {
     method: 'POST',
     body: JSON.stringify(payload),
     ...options,
@@ -82,14 +82,14 @@ export const storyStepProgressSseUrl = (id, stepId) =>
   `/api/story-builder/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepId)}/progress`;
 
 export const generateStoryIssues = (id, payload = {}, options = {}) =>
-  request(`/story-builder/${id}/issues/generate`, {
+  request(`/story-builder/${encodeURIComponent(id)}/issues/generate`, {
     method: 'POST',
     body: JSON.stringify(payload),
     ...options,
   });
 
 export const setStoryIssueLock = (id, issueId, locked, options = {}) =>
-  request(`/story-builder/${id}/issues/${issueId}/lock`, {
+  request(`/story-builder/${encodeURIComponent(id)}/issues/${encodeURIComponent(issueId)}/lock`, {
     method: 'POST',
     body: JSON.stringify({ locked }),
     ...options,

@@ -34,33 +34,33 @@ export const createTribePerson = (data, options = {}) => request('/tribe/people'
   ...options,
 });
 
-export const updateTribePerson = (id, data, options = {}) => request(`/tribe/people/${id}`, {
+export const updateTribePerson = (id, data, options = {}) => request(`/tribe/people/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options,
 });
 
-export const deleteTribePerson = (id, options = {}) => request(`/tribe/people/${id}`, { method: 'DELETE', ...options });
+export const deleteTribePerson = (id, options = {}) => request(`/tribe/people/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
 export const getTribeTouchpoints = (personId, limit = 50, options = {}) =>
-  request(`/tribe/people/${personId}/touchpoints?limit=${limit}`, options);
+  request(`/tribe/people/${encodeURIComponent(personId)}/touchpoints?${new URLSearchParams({ limit })}`, options);
 
-export const createTribeTouchpoint = (personId, data = {}, options = {}) => request(`/tribe/people/${personId}/touchpoints`, {
+export const createTribeTouchpoint = (personId, data = {}, options = {}) => request(`/tribe/people/${encodeURIComponent(personId)}/touchpoints`, {
   method: 'POST',
   body: JSON.stringify(data),
   ...options,
 });
 
-export const getTribeMemoryLinks = (personId, options = {}) => request(`/tribe/people/${personId}/memories`, options);
+export const getTribeMemoryLinks = (personId, options = {}) => request(`/tribe/people/${encodeURIComponent(personId)}/memories`, options);
 
-export const linkTribeMemory = (personId, data, options = {}) => request(`/tribe/people/${personId}/memories`, {
+export const linkTribeMemory = (personId, data, options = {}) => request(`/tribe/people/${encodeURIComponent(personId)}/memories`, {
   method: 'POST',
   body: JSON.stringify(data),
   ...options,
 });
 
 export const unlinkTribeMemory = (personId, memoryId, options = {}) =>
-  request(`/tribe/people/${personId}/memories/${memoryId}`, { method: 'DELETE', ...options });
+  request(`/tribe/people/${encodeURIComponent(personId)}/memories/${encodeURIComponent(memoryId)}`, { method: 'DELETE', ...options });
 
 // Unanswered inbound threads from Tribe people, detected from the activity
 // timeline (#2158). Read-only, no LLM.

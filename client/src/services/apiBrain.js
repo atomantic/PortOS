@@ -70,18 +70,18 @@ export const fixBrainClassification = (inboxLogId, newDestination, updatedFields
   body: JSON.stringify({ inboxLogId, newDestination, updatedFields, note }),
   ...options
 });
-export const retryBrainClassification = (id, providerOverride, modelOverride, options = {}) => request(`/brain/inbox/${id}/retry`, {
+export const retryBrainClassification = (id, providerOverride, modelOverride, options = {}) => request(`/brain/inbox/${encodeURIComponent(id)}/retry`, {
   method: 'POST',
   body: JSON.stringify({ providerOverride, modelOverride }),
   ...options
 });
-export const updateBrainInboxEntry = (id, capturedText, options = {}) => request(`/brain/inbox/${id}`, {
+export const updateBrainInboxEntry = (id, capturedText, options = {}) => request(`/brain/inbox/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify({ capturedText }),
   ...options
 });
-export const deleteBrainInboxEntry = (id, options = {}) => request(`/brain/inbox/${id}`, { method: 'DELETE', ...options });
-export const markBrainInboxDone = (id, options = {}) => request(`/brain/inbox/${id}/done`, { method: 'POST', ...options });
+export const deleteBrainInboxEntry = (id, options = {}) => request(`/brain/inbox/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
+export const markBrainInboxDone = (id, options = {}) => request(`/brain/inbox/${encodeURIComponent(id)}/done`, { method: 'POST', ...options });
 
 // Brain - People
 export const getBrainPeople = (options = {}) => {
@@ -102,12 +102,12 @@ export const createBrainPerson = (data, options = {}) => request('/brain/people'
   body: JSON.stringify(data),
   ...options
 });
-export const updateBrainPerson = (id, data, options = {}) => request(`/brain/people/${id}`, {
+export const updateBrainPerson = (id, data, options = {}) => request(`/brain/people/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteBrainPerson = (id, options = {}) => request(`/brain/people/${id}`, { method: 'DELETE', ...options });
+export const deleteBrainPerson = (id, options = {}) => request(`/brain/people/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
 // Brain - Projects
 export const getBrainProjects = (filters = {}) => {
@@ -129,12 +129,12 @@ export const createBrainProject = (data, options = {}) => request('/brain/projec
   body: JSON.stringify(data),
   ...options
 });
-export const updateBrainProject = (id, data, options = {}) => request(`/brain/projects/${id}`, {
+export const updateBrainProject = (id, data, options = {}) => request(`/brain/projects/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteBrainProject = (id, options = {}) => request(`/brain/projects/${id}`, { method: 'DELETE', ...options });
+export const deleteBrainProject = (id, options = {}) => request(`/brain/projects/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
 // Brain - Ideas
 export const getBrainIdeas = (filters = {}) => {
@@ -156,12 +156,12 @@ export const createBrainIdea = (data, options = {}) => request('/brain/ideas', {
   body: JSON.stringify(data),
   ...options
 });
-export const updateBrainIdea = (id, data, options = {}) => request(`/brain/ideas/${id}`, {
+export const updateBrainIdea = (id, data, options = {}) => request(`/brain/ideas/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteBrainIdea = (id, options = {}) => request(`/brain/ideas/${id}`, { method: 'DELETE', ...options });
+export const deleteBrainIdea = (id, options = {}) => request(`/brain/ideas/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
 // Brain - machine-local IdeaLoom lists. These deliberately use a separate
 // endpoint and record shape from native Brain ideas: list ordering and sync
@@ -174,10 +174,10 @@ export const getIdeaLoomLists = (options = {}) => request('/brain/ideas/idealoom
 export const createIdeaLoomList = (data, options = {}) => request('/brain/ideas/idealoom/lists', {
   method: 'POST', body: JSON.stringify(data), ...options
 });
-export const updateIdeaLoomList = (id, data, options = {}) => request(`/brain/ideas/idealoom/lists/${id}`, {
+export const updateIdeaLoomList = (id, data, options = {}) => request(`/brain/ideas/idealoom/lists/${encodeURIComponent(id)}`, {
   method: 'PUT', body: JSON.stringify(data), ...options
 });
-export const deleteIdeaLoomList = (id, options = {}) => request(`/brain/ideas/idealoom/lists/${id}`, {
+export const deleteIdeaLoomList = (id, options = {}) => request(`/brain/ideas/idealoom/lists/${encodeURIComponent(id)}`, {
   method: 'DELETE', ...options
 });
 export const importIdeaLoomFromObsidian = (options = {}) => request('/brain/ideas/idealoom/import', {
@@ -215,12 +215,12 @@ export const createBrainAdminItem = (data, options = {}) => request('/brain/admi
   body: JSON.stringify(data),
   ...options
 });
-export const updateBrainAdminItem = (id, data, options = {}) => request(`/brain/admin/${id}`, {
+export const updateBrainAdminItem = (id, data, options = {}) => request(`/brain/admin/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteBrainAdminItem = (id, options = {}) => request(`/brain/admin/${id}`, { method: 'DELETE', ...options });
+export const deleteBrainAdminItem = (id, options = {}) => request(`/brain/admin/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
 // Brain - Memories
 export const getBrainMemories = (options = {}) => {
@@ -242,12 +242,12 @@ export const createBrainMemory = (data, options = {}) => request('/brain/memorie
   body: JSON.stringify(data),
   ...options
 });
-export const updateBrainMemory = (id, data, options = {}) => request(`/brain/memories/${id}`, {
+export const updateBrainMemory = (id, data, options = {}) => request(`/brain/memories/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteBrainMemory = (id, options = {}) => request(`/brain/memories/${id}`, { method: 'DELETE', ...options });
+export const deleteBrainMemory = (id, options = {}) => request(`/brain/memories/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export const previewChatgptImport = (data) => request('/brain/import/chatgpt/preview', {
   method: 'POST',
   body: JSON.stringify({ data })
@@ -272,14 +272,14 @@ export const getChatgptArchive = (name, { preview, ...options } = {}) =>
 
 // Brain - Digests & Reviews
 export const getBrainLatestDigest = (options = {}) => request('/brain/digest/latest', options);
-export const getBrainDigests = (limit = 10, options = {}) => request(`/brain/digests?limit=${limit}`, options);
+export const getBrainDigests = (limit = 10, options = {}) => request(`/brain/digests?${new URLSearchParams({ limit })}`, options);
 export const runBrainDigest = (providerOverride, modelOverride, options = {}) => request('/brain/digest/run', {
   method: 'POST',
   body: JSON.stringify({ providerOverride, modelOverride }),
   ...options
 });
 export const getBrainLatestReview = (options = {}) => request('/brain/review/latest', options);
-export const getBrainReviews = (limit = 10, options = {}) => request(`/brain/reviews?limit=${limit}`, options);
+export const getBrainReviews = (limit = 10, options = {}) => request(`/brain/reviews?${new URLSearchParams({ limit })}`, options);
 export const runBrainReview = (providerOverride, modelOverride, options = {}) => request('/brain/review/run', {
   method: 'POST',
   body: JSON.stringify({ providerOverride, modelOverride }),
@@ -295,13 +295,13 @@ export const getBrainLinks = (options = {}) => {
   if (options.offset) params.set('offset', options.offset);
   return request(`/brain/links?${params}`);
 };
-export const getBrainLink = (id, options = {}) => request(`/brain/links/${id}`, options);
+export const getBrainLink = (id, options = {}) => request(`/brain/links/${encodeURIComponent(id)}`, options);
 export const createBrainLink = (data, options = {}) => request('/brain/links', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
 });
-export const updateBrainLink = (id, data, options = {}) => request(`/brain/links/${id}`, {
+export const updateBrainLink = (id, data, options = {}) => request(`/brain/links/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
@@ -314,15 +314,15 @@ export const reorderBrainLinks = (updates, options = {}) => request('/brain/link
   body: JSON.stringify({ updates }),
   ...options
 });
-export const deleteBrainLink = (id, options = {}) => request(`/brain/links/${id}`, { method: 'DELETE', ...options });
-export const cloneBrainLink = (id, options = {}) => request(`/brain/links/${id}/clone`, { method: 'POST', ...options });
-export const pullBrainLink = (id, options = {}) => request(`/brain/links/${id}/pull`, { method: 'POST', ...options });
-export const openBrainLinkFolder = (id, options = {}) => request(`/brain/links/${id}/open-folder`, { method: 'POST', ...options });
-export const scanBrainLink = (id, options = {}) => request(`/brain/links/${id}/scan`, { method: 'POST', ...options });
+export const deleteBrainLink = (id, options = {}) => request(`/brain/links/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
+export const cloneBrainLink = (id, options = {}) => request(`/brain/links/${encodeURIComponent(id)}/clone`, { method: 'POST', ...options });
+export const pullBrainLink = (id, options = {}) => request(`/brain/links/${encodeURIComponent(id)}/pull`, { method: 'POST', ...options });
+export const openBrainLinkFolder = (id, options = {}) => request(`/brain/links/${encodeURIComponent(id)}/open-folder`, { method: 'POST', ...options });
+export const scanBrainLink = (id, options = {}) => request(`/brain/links/${encodeURIComponent(id)}/scan`, { method: 'POST', ...options });
 // Refresh the clone (unless `pull: false`) and queue a fresh repo-study run with
 // the brief in `studyContext` — the on-demand twin of the capture-time
 // "study for app ideas" checkbox.
-export const studyBrainLink = (id, data = {}, options = {}) => request(`/brain/links/${id}/study`, {
+export const studyBrainLink = (id, data = {}, options = {}) => request(`/brain/links/${encodeURIComponent(id)}/study`, {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
@@ -350,12 +350,12 @@ export const createBrainBucket = (data, options = {}) => request('/brain/buckets
   body: JSON.stringify(data),
   ...options
 });
-export const updateBrainBucket = (id, data, options = {}) => request(`/brain/buckets/${id}`, {
+export const updateBrainBucket = (id, data, options = {}) => request(`/brain/buckets/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteBrainBucket = (id, options = {}) => request(`/brain/buckets/${id}`, { method: 'DELETE', ...options });
+export const deleteBrainBucket = (id, options = {}) => request(`/brain/buckets/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export const reorderBrainBuckets = (ids, options = {}) => request('/brain/buckets/reorder', {
   method: 'POST',
   body: JSON.stringify({ ids }),

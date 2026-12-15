@@ -11,7 +11,7 @@ import { request } from './apiCore.js';
 const json = (body) => ({ method: 'POST', body: JSON.stringify(body ?? {}) });
 
 export const listExploreBoard = ({ limit = 60, offset = 0 } = {}, options) =>
-  request(`/explorer/board?limit=${limit}&offset=${offset}`, options);
+  request(`/explorer/board?${new URLSearchParams({ limit, offset })}`, options);
 
 export const getExploreTree = (filename, options) =>
   request(`/explorer/tree/${encodeURIComponent(filename)}`, options);

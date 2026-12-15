@@ -23,5 +23,5 @@ export const runCurator = ({ dryRun = false } = {}, options) => request('/skills
 /** `action`: pin | unpin | lock | unlock | archive | restore | adopt. */
 export const applySkillAction = (ref, action, options) => request(`/skills/${encodeURIComponent(ref)}/${encodeURIComponent(action)}`, { ...postBody({}), ...options });
 
-export const getSkillLedger = ({ limit } = {}, options) => request(`/skills/ledger${limit ? `?limit=${limit}` : ''}`, options);
+export const getSkillLedger = ({ limit } = {}, options) => request(`/skills/ledger${limit ? `?${new URLSearchParams({ limit })}` : ''}`, options);
 export const rollbackSkillLedgerEntry = (entryId, options) => request(`/skills/ledger/${encodeURIComponent(entryId)}/rollback`, { ...postBody({}), ...options });

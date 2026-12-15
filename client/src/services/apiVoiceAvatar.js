@@ -60,6 +60,6 @@ export const saveAvatarChannels = (patch, options = {}) => request('/voice/avata
   method: 'PUT', body: JSON.stringify(patch), ...options,
 });
 // One channel's label, avatar or agent overrides; the server merges it into the stored channels.
-export const patchAvatarChannel = (index, patch, options = {}) => request(`/voice/avatar/channels/${index}`, {
+export const patchAvatarChannel = (index, patch, options = {}) => request(`/voice/avatar/channels/${encodeURIComponent(index)}`, {
   method: 'PATCH', body: JSON.stringify(patch), ...options,
 });

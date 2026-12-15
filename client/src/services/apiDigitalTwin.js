@@ -10,18 +10,18 @@ export const getDigitalTwinStatus = (options) => request('/digital-twin', option
 
 // Digital Twin - Documents
 export const getDigitalTwinDocuments = (options = {}) => request('/digital-twin/documents', options);
-export const getDigitalTwinDocument = (id, options = {}) => request(`/digital-twin/documents/${id}`, options);
+export const getDigitalTwinDocument = (id, options = {}) => request(`/digital-twin/documents/${encodeURIComponent(id)}`, options);
 export const createDigitalTwinDocument = (data, options = {}) => request('/digital-twin/documents', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
 });
-export const updateDigitalTwinDocument = (id, data, options = {}) => request(`/digital-twin/documents/${id}`, {
+export const updateDigitalTwinDocument = (id, data, options = {}) => request(`/digital-twin/documents/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-const deleteDigitalTwinDocument = (id) => request(`/digital-twin/documents/${id}`, { method: 'DELETE' });
+const deleteDigitalTwinDocument = (id) => request(`/digital-twin/documents/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 // Digital Twin - Testing
 export const getDigitalTwinTests = (options) => request('/digital-twin/tests', options);
@@ -33,7 +33,7 @@ const runDigitalTwinMultiTests = (providers, testIds = null, personaId = null, r
   method: 'POST',
   body: JSON.stringify({ providers, testIds, personaId, requestId })
 });
-export const getDigitalTwinTestHistory = (limit = 10, options) => request(`/digital-twin/tests/history?limit=${limit}`, options);
+export const getDigitalTwinTestHistory = (limit = 10, options) => request(`/digital-twin/tests/history?${new URLSearchParams({ limit })}`, options);
 
 // Digital Twin - Values-Alignment Testing (M34 P6)
 export const getValuesAlignmentTests = (options = {}) => request('/digital-twin/values-tests', options);
@@ -42,7 +42,7 @@ export const runValuesAlignmentTests = (providerId, model, testIds = null, perso
   body: JSON.stringify({ providerId, model, testIds, personaId }),
   ...options
 });
-export const getValuesAlignmentTestHistory = (limit = 10, options = {}) => request(`/digital-twin/values-tests/history?limit=${limit}`, options);
+export const getValuesAlignmentTestHistory = (limit = 10, options = {}) => request(`/digital-twin/values-tests/history?${new URLSearchParams({ limit })}`, options);
 
 // Digital Twin - Adversarial Boundary Testing (M34 P6)
 export const getAdversarialTests = (options = {}) => request('/digital-twin/adversarial-tests', options);
@@ -51,7 +51,7 @@ export const runAdversarialTests = (providerId, model, testIds = null, personaId
   body: JSON.stringify({ providerId, model, testIds, personaId }),
   ...options
 });
-export const getAdversarialTestHistory = (limit = 10, options = {}) => request(`/digital-twin/adversarial-tests/history?limit=${limit}`, options);
+export const getAdversarialTestHistory = (limit = 10, options = {}) => request(`/digital-twin/adversarial-tests/history?${new URLSearchParams({ limit })}`, options);
 
 // Digital Twin - Multi-Turn Conversation Testing (M34 P6)
 export const getMultiTurnTests = (options = {}) => request('/digital-twin/multi-turn-tests', options);
@@ -60,7 +60,7 @@ export const runMultiTurnTests = (providerId, model, testIds = null, personaId =
   body: JSON.stringify({ providerId, model, testIds, personaId }),
   ...options
 });
-export const getMultiTurnTestHistory = (limit = 10, options = {}) => request(`/digital-twin/multi-turn-tests/history?limit=${limit}`, options);
+export const getMultiTurnTestHistory = (limit = 10, options = {}) => request(`/digital-twin/multi-turn-tests/history?${new URLSearchParams({ limit })}`, options);
 export const getDigitalTwinEnrichProgress = (options) => request('/digital-twin/enrich/progress', options);
 export const getDigitalTwinEnrichQuestion = (category, providerOverride, modelOverride, skipIndices, { structuredOnly, ...options } = {}) => request('/digital-twin/enrich/question', {
   method: 'POST',
@@ -123,11 +123,11 @@ export const createDigitalTwinPersona = (data) => request('/digital-twin/persona
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const updateDigitalTwinPersona = (id, data) => request(`/digital-twin/personas/${id}`, {
+export const updateDigitalTwinPersona = (id, data) => request(`/digital-twin/personas/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data)
 });
-export const deleteDigitalTwinPersona = (id) => request(`/digital-twin/personas/${id}`, { method: 'DELETE' });
+export const deleteDigitalTwinPersona = (id) => request(`/digital-twin/personas/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const setActiveDigitalTwinPersona = (personaId) => request('/digital-twin/personas/active', {
   method: 'PUT',
   body: JSON.stringify({ personaId })
@@ -182,7 +182,7 @@ export const saveEnrichmentList = (category, content, items, options = {}) => re
   body: JSON.stringify({ category, content, items }),
   ...options
 });
-export const getEnrichmentListItems = (category, options) => request(`/digital-twin/enrich/list-items/${category}`, options);
+export const getEnrichmentListItems = (category, options) => request(`/digital-twin/enrich/list-items/${encodeURIComponent(category)}`, options);
 
 // Digital Twin Traits & Confidence
 export const getDigitalTwinTraits = (options) => request('/digital-twin/traits', options);
@@ -242,8 +242,8 @@ export const getRecentBehavioralFeedback = (contentType, limit = 20, options) =>
 
 // Digital Twin - Taste Questionnaire
 export const getTasteProfile = (options) => request('/digital-twin/taste', options);
-export const getTasteNextQuestion = (section, options = {}) => request(`/digital-twin/taste/${section}/next`, options);
-export const skipTasteFollowUp = (section, questionId, options = {}) => request(`/digital-twin/taste/${section}/skip`, {
+export const getTasteNextQuestion = (section, options = {}) => request(`/digital-twin/taste/${encodeURIComponent(section)}/next`, options);
+export const skipTasteFollowUp = (section, questionId, options = {}) => request(`/digital-twin/taste/${encodeURIComponent(section)}/skip`, {
   method: 'POST',
   body: JSON.stringify({ questionId }),
   ...options
@@ -253,18 +253,18 @@ export const submitTasteAnswer = (section, questionId, answer, meta = {}, option
   body: JSON.stringify({ section, questionId, answer, ...meta }),
   ...options
 });
-export const getTasteSectionResponses = (section, options) => request(`/digital-twin/taste/${section}/responses`, options);
+export const getTasteSectionResponses = (section, options) => request(`/digital-twin/taste/${encodeURIComponent(section)}/responses`, options);
 export const generateTasteSummary = (providerId, model, section) => request('/digital-twin/taste/summary', {
   method: 'POST',
   body: JSON.stringify({ providerId, model, ...(section ? { section } : {}) })
 });
 export const getPersonalizedTasteQuestion = (section, providerId, model, options = {}) =>
-  request(`/digital-twin/taste/${section}/personalized-question`, {
+  request(`/digital-twin/taste/${encodeURIComponent(section)}/personalized-question`, {
     method: 'POST',
     body: JSON.stringify({ providerId, model }),
     ...options
   });
-export const resetTasteSection = (section) => request(`/digital-twin/taste/${section}`, {
+export const resetTasteSection = (section) => request(`/digital-twin/taste/${encodeURIComponent(section)}`, {
   method: 'DELETE'
 });
 
@@ -278,43 +278,43 @@ export const updateAutobiographyConfig = (config, options = {}) => request('/dig
 });
 export const getAutobiographyThemes = (options = {}) => request('/digital-twin/autobiography/themes', options);
 export const getAutobiographyPrompt = (exclude, options = {}) =>
-  request(`/digital-twin/autobiography/prompt${exclude ? `?exclude=${exclude}` : ''}`, options);
-export const getAutobiographyPromptById = (id, options) => request(`/digital-twin/autobiography/prompt/${id}`, options);
+  request(`/digital-twin/autobiography/prompt${exclude ? `?${new URLSearchParams({ exclude })}` : ''}`, options);
+export const getAutobiographyPromptById = (id, options) => request(`/digital-twin/autobiography/prompt/${encodeURIComponent(id)}`, options);
 export const getAutobiographySuggestions = (options = {}) =>
   request('/digital-twin/autobiography/suggestions', options);
 export const getAutobiographyStories = (theme = null, options = {}) =>
-  request(`/digital-twin/autobiography/stories${theme ? `?theme=${theme}` : ''}`, options);
+  request(`/digital-twin/autobiography/stories${theme ? `?${new URLSearchParams({ theme })}` : ''}`, options);
 export const saveAutobiographyStory = (promptId, content, { parentStoryId, customPromptText } = {}, options = {}) =>
   request('/digital-twin/autobiography/stories', {
     method: 'POST',
     body: JSON.stringify({ promptId, content, parentStoryId, customPromptText }),
     ...options
   });
-export const updateAutobiographyStory = (id, content, options = {}) => request(`/digital-twin/autobiography/stories/${id}`, {
+export const updateAutobiographyStory = (id, content, options = {}) => request(`/digital-twin/autobiography/stories/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify({ content }),
   ...options
 });
-export const deleteAutobiographyStory = (id, options = {}) => request(`/digital-twin/autobiography/stories/${id}`, {
+export const deleteAutobiographyStory = (id, options = {}) => request(`/digital-twin/autobiography/stories/${encodeURIComponent(id)}`, {
   method: 'DELETE',
   ...options
 });
 // `selection` is { providerId, model } from defaultModelSelection(); empty fields fall back to the active provider.
 const autobiographyModelBody = ({ providerId, model } = {}) => JSON.stringify({ providerId: providerId || undefined, model: model || undefined });
 export const generateAutobiographyFollowUps = (storyId, selection, options = {}) =>
-  request(`/digital-twin/autobiography/stories/${storyId}/follow-ups`, {
+  request(`/digital-twin/autobiography/stories/${encodeURIComponent(storyId)}/follow-ups`, {
     method: 'POST',
     body: autobiographyModelBody(selection),
     ...options
   });
 export const weaveAutobiographyNarrative = (storyId, selection, options = {}) =>
-  request(`/digital-twin/autobiography/stories/${storyId}/weave`, {
+  request(`/digital-twin/autobiography/stories/${encodeURIComponent(storyId)}/weave`, {
     method: 'POST',
     body: autobiographyModelBody(selection),
     ...options
   });
 export const evaluateAutobiographyStory = (storyId, selection, options = {}) =>
-  request(`/digital-twin/autobiography/stories/${storyId}/evaluate`, {
+  request(`/digital-twin/autobiography/stories/${encodeURIComponent(storyId)}/evaluate`, {
     method: 'POST',
     body: autobiographyModelBody(selection),
     ...options
@@ -343,11 +343,11 @@ export const createSocialAccount = (data) => request('/digital-twin/social-accou
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const updateSocialAccount = (id, data) => request(`/digital-twin/social-accounts/${id}`, {
+export const updateSocialAccount = (id, data) => request(`/digital-twin/social-accounts/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data)
 });
-export const deleteSocialAccount = (id) => request(`/digital-twin/social-accounts/${id}`, {
+export const deleteSocialAccount = (id) => request(`/digital-twin/social-accounts/${encodeURIComponent(id)}`, {
   method: 'DELETE'
 });
 
@@ -357,8 +357,8 @@ export const createTimeCapsuleSnapshot = (label, description = '') => request('/
   method: 'POST',
   body: JSON.stringify({ label, description })
 });
-export const getTimeCapsuleSnapshot = (id, options) => request(`/digital-twin/snapshots/${id}`, options);
-export const deleteTimeCapsuleSnapshot = (id) => request(`/digital-twin/snapshots/${id}`, {
+export const getTimeCapsuleSnapshot = (id, options) => request(`/digital-twin/snapshots/${encodeURIComponent(id)}`, options);
+export const deleteTimeCapsuleSnapshot = (id) => request(`/digital-twin/snapshots/${encodeURIComponent(id)}`, {
   method: 'DELETE'
 });
 export const compareTimeCapsuleSnapshots = (id1, id2) => request('/digital-twin/snapshots/compare', {
