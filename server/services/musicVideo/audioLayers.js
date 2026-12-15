@@ -129,7 +129,7 @@ export async function audioLayerBeds(project, { songSec = null, resolvePath, dur
   for (const layer of projectAudioLayers(project)) {
     if (layer.muted || layer.volume <= 0) continue;
     if (songSec != null && layer.startSec >= songSec) continue;
-    const assetPath = resolvePath(layer.filename);
+    const assetPath = await resolvePath(layer.filename);
     const probed = await durationOf(layer, assetPath);
     const fileSec = finite(probed) && probed > 0 ? probed : layer.durationSec;
     const { inSec } = audioLayerTrim(layer, fileSec);

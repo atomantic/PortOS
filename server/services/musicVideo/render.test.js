@@ -13,6 +13,8 @@ vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, existsSync: vi.fn(() => true), statSync: vi.fn(() => ({ isFile: () => true })) };
 });
+const { asyncStat } = vi.hoisted(() => ({ asyncStat: vi.fn() }));
+vi.mock('fs/promises', async (importOriginal) => ({ ...(await importOriginal()), stat: (...args) => asyncStat(...args) }));
 vi.mock('../../lib/ffmpeg.js', () => ({
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   safeUnder: (root, name) => (name ? `${root}/${name}` : null),
@@ -46,6 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   existsSync.mockReturnValue(true);
   statSync.mockReturnValue({ isFile: () => true });
+  asyncStat.mockReset().mockResolvedValue({ isFile: () => true });
 });
 
 describe('buildMusicVideoFfmpegArgs', () => {
@@ -462,7 +465,7 @@ describe('resolveSceneClips', () => {
 
   it('throws MISSING_CLIPS when the clip file is gone', async () => {
     loadHistory.mockResolvedValue([{ id: 'h1', filename: 'a.mp4', width: 768, height: 512, fps: 24, numFrames: 48 }]);
-    statSync.mockReturnValue(undefined);
+    asyncStat.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
     await expect(resolveSceneClips({ scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1' }] }))
       .rejects.toMatchObject({ status: 404, code: 'MISSING_CLIPS' });
   });
