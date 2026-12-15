@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
-import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents, updateCosTaskInterval, generateCosDigest, getCosTasks } from './apiAgents';
+import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents, updateCosTaskInterval, generateCosDigest, getCosTasks, enhanceCosTaskPrompt } from './apiAgents';
 
 vi.mock('../components/ui/Toast');
 
@@ -103,6 +103,16 @@ it('passes silent options through for Feature Agents list reads', async () => {
 
   expect(fetchMock.mock.calls[0][0]).toContain('/feature-agents');
   expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('silent');
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it('lets the prompt form own enhancement errors', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ error: 'unavailable' }) });
+  vi.stubGlobal('fetch', fetchMock);
+  toast.error.mockClear();
+
+  await expect(enhanceCosTaskPrompt({ description: 'Example' }, { silent: true })).rejects.toThrow('unavailable');
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ description: 'Example' });
   expect(toast.error).not.toHaveBeenCalled();
 });
 

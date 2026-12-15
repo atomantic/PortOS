@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { createFrameMeter } from './frameMeter';
 import { audioBufferPeaks } from './useAudioDeck';

@@ -187,7 +187,7 @@ const firstArchMatch = async (candidates, predicate) => {
 };
 
 // First installed candidate — the synchronous half of detectPython(), for
-// callers that cannot await (spawnSetupScript in lib/setupScriptRunner.js,
+// callers that cannot await (spawnSetupScript in lib/setupScript/setupScriptRunner.js,
 // where an extra await would open an abort window between the in-flight claim
 // and the spawn). Prefer detectPython() when you can: the arch probe this
 // skips is what keeps an x86_64 conda from beating an arm64 Homebrew python
@@ -1032,7 +1032,7 @@ function installFlux2FromLock(onLog) {
   let stopSetupScript = () => {};
 
   const promise = (async () => {
-    const runner = await import('./setupScriptRunner.js');
+    const runner = await import('./setupScript/setupScriptRunner.js');
     stopSetupScript = runner.stopSetupScript;
     if (killed) return { ok: false, stage: 'install', cancelled: true };
     onLog({ type: 'stage', stage: 'install', message: 'Syncing the hash-pinned FLUX.2 runtime (~6-10 min — large download)…' });

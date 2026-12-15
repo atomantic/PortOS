@@ -23,6 +23,7 @@ const LAYOUT = {
 async function renderEditor(layout = LAYOUT, layouts = [layout]) {
   const onSave = vi.fn().mockResolvedValue(undefined);
   const onDuplicate = vi.fn().mockResolvedValue(undefined);
+  const onDelete = vi.fn().mockResolvedValue(undefined);
   render(
     <LayoutEditor
       layouts={layouts}
@@ -30,12 +31,12 @@ async function renderEditor(layout = LAYOUT, layouts = [layout]) {
       limits={null}
       onClose={vi.fn()}
       onSave={onSave}
-      onDelete={vi.fn()}
+      onDelete={onDelete}
       onDuplicate={onDuplicate}
     />
   );
   await act(async () => {});
-  return { onSave, onDuplicate };
+  return { onSave, onDuplicate, onDelete };
 }
 
 // Queries go through text/label rather than `getByRole(…, { name })`: the
@@ -184,4 +185,40 @@ describe('LayoutEditor reorder signal', () => {
       reordered: true,
     }));
   });
+});
+
+it.each([
+  ['Save', 'onSave'],
+  ['Create', 'onDuplicate'],
+  ['Delete', 'onDelete'],
+])('serializes rapid %s submissions and unlocks after failure', async (label, action) => {
+  const calls = await renderEditor();
+  const write = Promise.withResolvers();
+  calls[action].mockReturnValueOnce(write.promise);
+
+  if (label === 'Save') fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } });
+  if (label === 'Delete') clickButton('Delete');
+  if (label === 'Create') {
+    clickButton(/^Save as new/);
+    const input = screen.getByLabelText('Name for new layout');
+    for (const key of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(input, { key: 'Enter', ...key });
+    }
+    expect(calls[action]).not.toHaveBeenCalled();
+  }
+
+  const button = screen.getByText(label).closest('button');
+  act(() => {
+    if (label === 'Create') fireEvent.keyDown(screen.getByLabelText('Name for new layout'), { key: 'Enter' });
+    else fireEvent.click(button);
+    fireEvent.click(button);
+  });
+  expect(button).toBeDisabled();
+  expect(screen.getByLabelText('Name')).toBeDisabled();
+  expect(calls[action]).toHaveBeenCalledTimes(1);
+
+  await act(async () => write.reject(new Error('Offline')));
+  expect(button).toBeEnabled();
+  await settle(() => fireEvent.click(button));
+  expect(calls[action]).toHaveBeenCalledTimes(2);
 });

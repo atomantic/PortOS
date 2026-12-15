@@ -4,12 +4,11 @@
  * and pure remote/account parsing stays in lib/gitForge.js.
  */
 import { GITHUB_WORKFLOW_SCOPE_REMEDY } from '../lib/agent/agentOutcome.js';
-// Aliased: `spawnCli`'s promise executor already binds `resolve` in its own scope.
 import { dirname, isAbsolute, join, resolve as resolvePath } from 'path';
 import { realpath, stat } from 'fs/promises';
 import { homedir } from 'os';
 import { createHash } from 'crypto';
-import { spawn } from '../lib/childProcess.js';
+import { runCliBounded } from '../lib/runCliBounded.js';
 import { execGitSafe } from '../lib/execGit.js';
 import { parseGitRemote, detectForgeCli, pickGhAccountForOwner } from '../lib/gitForge.js';
 import { githubApiHost } from '../lib/workTracker.js';
@@ -33,37 +32,6 @@ function ghHostEnv(host, token = null) {
   for (const key of TOKEN_ENV_KEYS) delete env[key];
   if (token) env[tokenKeyForHost(host)] = token;
   return env;
-}
-
-function spawnCli(cmd, args, timeoutMs = DEFAULT_SPAWN_CLI_TIMEOUT_MS, signal, env = null) {
-  const timedOut = { code: -1, stdout: '', stderr: 'timed out' };
-  if (signal?.aborted) return Promise.resolve(timedOut);
-
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { shell: false, ...(env ? { env } : {}) });
-    let stdout = '', stderr = '';
-    let settled = false;
-    let timer;
-    const done = (result) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-      resolve(result);
-    };
-    const abort = () => {
-      done(timedOut);
-      try { child.kill('SIGKILL'); } catch { /* best-effort process cleanup */ }
-    };
-    timer = setTimeout(abort, timeoutMs);
-    timer.unref?.();
-    child.stdout.on('data', (d) => { stdout += d.toString(); });
-    child.stderr.on('data', (d) => { stderr += d.toString(); });
-    child.on('close', (code) => done({ code, stdout, stderr }));
-    child.on('error', () => done({ code: -1, stdout: '', stderr: '' }));
-    signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) abort();
-  });
 }
 
 // Network-only probes; token retrieval below stays separate so cached metadata
@@ -160,7 +128,9 @@ async function listGhAccounts(host, timeoutMs, signal) {
 }
 
 async function getGhTokenForAccount(host, login, timeoutMs, signal) {
-  const { code, stdout } = await spawnCli('gh', ['auth', 'token', '-u', login, '-h', host], timeoutMs, signal, ghHostEnv(host));
+  const { code, stdout } = await runCliBounded('gh', ['auth', 'token', '-u', login, '-h', host], {
+    timeoutMs, signal, env: ghHostEnv(host),
+  });
   return code === 0 ? stdout.trim() : null;
 }
 

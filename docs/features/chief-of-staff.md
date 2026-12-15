@@ -29,6 +29,8 @@ A process exit and a completion sentinel describe execution. Delivery depends on
 
 The claim verifier binds the selected issue, configured repository and original branch. A general report or an enabled auto-merge flag cannot establish delivery. A runtime fix that needs a fresh binary or server must be verified against the loaded revision, not just a clean checkout or healthy process. See [self-update](../SELF_UPDATE.md).
 
+When pre-task Git sync stalls on a conflict, CoS records the shared checkout, instance, branch and origin for its resolver. Completion requires the shared checkout to be clean on that branch, match the live origin tip and have no active Git operation. Skipping a patch whose work already shipped can satisfy those checks without creating a commit, even when the resolver runs in a separate worktree.
+
 ## Repository merge admission
 
 The hosting provider decides eligibility through its configured CI and review rules. Verify checks for the exact PR head, pin that head at the merge attempt, and confirm forge `MERGED`. Use the assigned forge identity and repository. Never bypass branch protection or delete a linked checkout through provider merge options. Default-branch movement by itself does not invalidate the reviewed head. A genuine conflict or an enforced up-to-date requirement needs integration and validation.

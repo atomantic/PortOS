@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { continuationContract } from '../../server/lib/videoContinuity.js';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
 const pyBin = resolveTestPython();
@@ -19,6 +20,10 @@ if (mediaPy) {
 }
 
 describe.skipIf(!pyBin)('H3 history runner admission and preservation', () => {
+  it('reports the same MLX history pin as the server continuation contract', () => {
+    expect(run('from _minimax_h3_mlx_history import PIN; print(PIN)')).toBe(continuationContract('minimax_h3').backendPin);
+  });
+
   it('resolves a bounded exclusive prior interval and refuses unsupported or ambiguous requests', () => {
     expect(run(`
 import tempfile

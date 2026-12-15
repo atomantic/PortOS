@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { Bot, ChevronDown, Search, Terminal, AlertTriangle, Settings2 } from '../icons';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';
 import useClickOutside from '../../hooks/useClickOutside';
-import useEscapeKey from '../../hooks/useEscapeKey';
-import useFocusTrap from '../../hooks/useFocusTrap.js';
+import { useEscLayer } from '../../hooks/useEscLayer.js';
+import useFocusTrap, { useFocusTrapPortalRef } from '../../hooks/useFocusTrap.js';
 import { tokenizeQuery, matchHaystack } from '../../lib/mediaSearch.js';
 import { isLaunchableTuiProvider } from '../../lib/providers/providerTypes';
 
@@ -104,11 +104,12 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
   useClickOutside([containerRef, popoverRef], open, close);
   // Escape returns focus to the trigger explicitly: Safari does not focus a
   // button on click, so the trap's captured opener can be <body>.
-  useEscapeKey(open, () => { close(); triggerRef.current?.focus(); });
+  useEscLayer(open, () => { close(); triggerRef.current?.focus(); });
   // The panel is portaled to the end of <body>, so without this Tab from the
   // trigger skips it. Waits for the measured `style` (the panel is hidden until
   // then, and a hidden element cannot take focus). Moves focus in on open, wraps Tab inside, and returns
   // focus to the trigger on close (Escape, pick, or outside click).
+  const dialogRef = useFocusTrapPortalRef(triggerRef, popoverRef);
   useFocusTrap(open && !!style, popoverRef);
 
   const toggle = () => {
@@ -140,8 +141,9 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
 
       {open && createPortal(
         <div
-          ref={popoverRef}
+          ref={dialogRef}
           role="dialog"
+          aria-modal="true"
           aria-label="Launch an AI CLI"
           className="fixed max-w-[calc(100vw-1rem)] max-h-dvh-cap [--dvh-cap:70dvh] overflow-y-auto overscroll-contain z-[100] bg-port-card border border-port-border rounded-lg shadow-xl"
           style={{

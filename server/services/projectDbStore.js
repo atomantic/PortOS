@@ -17,7 +17,7 @@ const LARGE_PROJECT_RECORD_BYTES = 5 * 1024 * 1024;
 const MB = 1024 * 1024;
 const JSON_FIELD = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 
-export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel, logic, pageHeaderFields = {}, largeRecordBytes = LARGE_PROJECT_RECORD_BYTES }) {
+export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel, logic, continuityKind, pageHeaderFields = {}, largeRecordBytes = LARGE_PROJECT_RECORD_BYTES }) {
   if (!/^[a-z][a-z0-9_]*$/.test(table)) throw new Error(`Invalid project table: ${table}`);
   const extraHeaderColumns = Object.entries(pageHeaderFields).map(([field, column]) => {
     if (![field, column].every(name => JSON_FIELD.test(name))) throw new Error(`Invalid project page header field: ${field}`);
@@ -194,7 +194,11 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
   }
 
   async function deleteProject(id) {
-    const { result } = await withLockedProject(id, (current) => {
+    const { result } = await withLockedProject(id, async (current, client) => {
+      if (continuityKind) {
+        const { deleteContinuityScope } = await import('./continuityAudit/scopeLifecycle.js');
+        await deleteContinuityScope({ kind: continuityKind, id }, client.query.bind(client));
+      }
       const now = new Date().toISOString();
       return {
         project: { ...current, deleted: true, deletedAt: now, updatedAt: now },
@@ -232,12 +236,21 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
 
   async function pruneTombstonedProjects(olderThanMs) {
     if (!Number.isFinite(olderThanMs)) return { pruned: 0 };
-    const { rows } = await query(
-      `DELETE FROM ${table}
-       WHERE deleted = TRUE AND deleted_at IS NOT NULL AND deleted_at < $1
-       RETURNING id`,
-      [new Date(olderThanMs).toISOString()],
-    );
+    const rows = await withTransaction(async (client) => {
+      const result = await client.query(
+        `DELETE FROM ${table}
+         WHERE deleted = TRUE AND deleted_at IS NOT NULL AND deleted_at < $1
+         RETURNING id`,
+        [new Date(olderThanMs).toISOString()],
+      );
+      if (continuityKind && result.rows.length) {
+        const { deleteContinuityScope } = await import('./continuityAudit/scopeLifecycle.js');
+        for (const { id } of result.rows) {
+          await deleteContinuityScope({ kind: continuityKind, id }, client.query.bind(client));
+        }
+      }
+      return result.rows;
+    });
     await withBaseHashFlushBatch(async () => {
       for (const row of rows) await deleteSyncBaseHash(kind, row.id);
     });

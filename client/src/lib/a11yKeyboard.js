@@ -103,6 +103,16 @@ export function isButtonActivation(event) {
   return target.closest('button, [role="button"], details > summary:first-of-type') != null;
 }
 
+export function isRepeatedOrComposingKey(event) {
+  const native = event.nativeEvent ?? event;
+  return event.repeat || native.isComposing || native.keyCode === 229;
+}
+
+// Native buttons synthesize clicks from Enter, including repeats.
+export function preventAccidentalEnter(event) {
+  if (event.key === 'Enter' && isRepeatedOrComposingKey(event)) event.preventDefault();
+}
+
 /**
  * True for "press this control" keys: Enter or Space, matched on `code` as well as `key` so raw `KeyboardEvent.code` surfaces (game/drill input) agree.
  * @param {KeyboardEvent} event

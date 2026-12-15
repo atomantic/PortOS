@@ -182,7 +182,7 @@ export default function Dashboard() {
   );
 
   const { data: apps, loading: appsLoading, error: appsFailure, refetch: fetchApps } = useSocketResource(
-    () => getApps(), { events: APP_EVENTS, enabled: neededStreams.includes('apps') }
+    () => getApps({ silent: true }), { events: APP_EVENTS, enabled: neededStreams.includes('apps') }
   );
   const dataError = appsFailure && (appsFailure.message || 'Could not load apps');
 
@@ -228,7 +228,7 @@ export default function Dashboard() {
       includeApps && needed.includes('health') ? refreshHealth() : null,
       // GET records the first-visit-of-day signal (issue #2666); a failure just
       // hides the Daily Driver card via its gate. No LLM calls here.
-      getDailyDriverState().catch(() => null).then(setDailyDriver),
+      getDailyDriverState({ silent: true }).catch(() => null).then(setDailyDriver),
       includeApps && needed.includes('apps') ? fetchApps() : null,
       fetchStreams(needed),
     ]);

@@ -19,8 +19,8 @@ import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import useClickOutside from '../../hooks/useClickOutside';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition';
-import useEscapeKey from '../../hooks/useEscapeKey.js';
-import useFocusTrap from '../../hooks/useFocusTrap.js';
+import { useEscLayer } from '../../hooks/useEscLayer.js';
+import useFocusTrap, { useFocusTrapPortalRef } from '../../hooks/useFocusTrap.js';
 import { THREAD_ACTIVE_STATUSES } from '../../lib/brainThreads';
 
 const ACTIVE_THREAD_STATUS = THREAD_ACTIVE_STATUSES.join(',');
@@ -81,7 +81,8 @@ export default function AddToThreadButton({
   const menuVisible = open && Boolean(menuStyle);
 
   useClickOutside([triggerRef, popoverRef], open, () => setOpen(false));
-  useEscapeKey(open, () => { setOpen(false); triggerRef.current?.focus(); });
+  useEscLayer(open, () => { setOpen(false); triggerRef.current?.focus(); });
+  const dialogRef = useFocusTrapPortalRef(triggerRef, popoverRef);
   useFocusTrap(menuVisible, popoverRef);
   useEffect(() => {
     if (menuVisible) {
@@ -149,8 +150,9 @@ export default function AddToThreadButton({
 
       {open && typeof document !== 'undefined' && createPortal(
         <div
-          ref={popoverRef}
+          ref={dialogRef}
           role="dialog"
+          aria-modal="true"
           aria-label="Add to Brain thread"
           style={{
             position: 'fixed',

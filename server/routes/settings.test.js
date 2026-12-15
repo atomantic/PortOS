@@ -1688,6 +1688,29 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
     }));
   });
 
+  it('round-trips the MTPLX status launch shape through the settings API', async () => {
+    const app = buildApp();
+    const launch = {
+      model: 'Example/Qwen-MTP',
+      port: 8010,
+      tuning: {
+        contextWindow: 32768,
+        depth: 3,
+        generationMode: 'mtp',
+        kvQuant: 'q8',
+        batchingPreset: 'agent',
+        profile: 'sustained',
+      },
+    };
+    const saved = await patch(app, 'localLlm.mtplx', { launch });
+    expect(saved.status).toBe(200);
+    expect(persisted().localLlm.mtplx).toEqual({ launch, idleMinutes: 20 });
+
+    const defaults = { model: 'Example/Other-MTP', port: 8011, tuning: {} };
+    expect((await patch(app, 'localLlm.mtplx', { launch: defaults })).status).toBe(200);
+    expect(persisted().localLlm.mtplx).toEqual({ launch: defaults, idleMinutes: 20 });
+  });
+
   it('clears a saved MTPLX port through the settings API', async () => {
     const app = buildApp();
     const launch = { model: 'example-model', port: 8010 };
@@ -1781,6 +1804,13 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
       ['videoGen', { mode: 'not-a-backend' }],
       ['localLlm.mtplx', { idleMinutes: -1 }],
       ['localLlm.mtplx', { launch: { model: [] } }],
+      ['localLlm.mtplx', { launch: { port: 0 } }],
+      ['localLlm.mtplx', { launch: { port: 65536 } }],
+      ['localLlm.mtplx', { launch: { port: 8010.5 } }],
+      ['localLlm.mtplx', { launch: { tuning: { depth: 9 } } }],
+      ['localLlm.mtplx', { launch: { tuning: { contextWindow: 1024.5 } } }],
+      ['localLlm.mtplx', { launch: { tuning: { generationMode: 'unknown' } } }],
+      ['localLlm.mtplx', { launch: { tuning: { unknownKnob: true } } }],
       ['autoUpdate', { enabled: 'yes' }],
       ['softwareAutoMaintenance', { enabled: 'yes' }],
       ['softwareAutoMaintenance', { minIntervalHours: 1 }],

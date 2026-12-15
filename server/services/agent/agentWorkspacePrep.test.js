@@ -46,6 +46,9 @@ vi.mock('../git/sync.js', () => ({
   checkout: vi.fn().mockResolvedValue(undefined),
   createBranch: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('./gitConflictCompletion.js', () => ({
+  captureGitConflictTarget: vi.fn(),
+}));
 vi.mock('../taskConflict.js', () => ({ detectConflicts: vi.fn().mockResolvedValue({ recommendation: 'proceed' }) }));
 // `isBranchCheckedOutElsewhereError` is imported from the REAL module: it is a
 // pure predicate over git's own wording, and re-stating that regex in the mock
@@ -106,6 +109,7 @@ import { getAgents } from '../cos/cosAgentLifecycle.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { isRepo } from '../git/status.js';
 import { ensureLatest, fetchOrigin, createBranch } from '../git/sync.js';
+import { captureGitConflictTarget } from './gitConflictCompletion.js';
 import { getAppDataForTask } from './agentAppWorkspace.js';
 import { createJiraTicketForTask } from '../promptSections/appContext.js';
 import { getFeatureAgent } from '../featureAgents.js';
@@ -459,7 +463,9 @@ describe('prepareAgentWorkspace', () => {
   });
 
   it('defers when the pre-task git pull hits an unresolvable conflict', async () => {
-    ensureLatest.mockResolvedValue({ conflict: true, branch: 'feature/x', error: 'rebase failed' });
+    ensureLatest.mockResolvedValue({ conflict: true, branch: 'HEAD', error: 'rebase failed' });
+    const target = { branch: 'feature/x', repoPath: '/example/repo', instanceId: 'instance-example' };
+    captureGitConflictTarget.mockResolvedValueOnce(target);
     const task = { id: 't-conflict', taskType: 'user', metadata: {} };
     const r = await prepareAgentWorkspace({ agentId: 'agent-c', task });
     expect(r.outcome).toBe('deferred');
@@ -470,7 +476,21 @@ describe('prepareAgentWorkspace', () => {
     expect(patch.status).toBe('blocked');
     expect(patch.metadata.blockedCategory).toBe('git-conflict-wait');
     expect(Date.parse(patch.metadata.cooldownUntil)).toBeGreaterThan(Date.now());
-    expect(addTask.mock.calls[0][0].metadata).toEqual({ gitConflictResolution: true });
+    expect(captureGitConflictTarget).toHaveBeenCalledWith(ensureLatest.mock.calls[0][0], 'HEAD');
+    expect(addTask).toHaveBeenCalledWith(expect.objectContaining({
+      description: expect.stringContaining('on branch feature/x'),
+      context: expect.stringContaining(target.repoPath),
+      targetInstanceId: target.instanceId,
+      metadata: { gitConflictResolution: true },
+    }), 'internal', { gitConflictTarget: target });
+  });
+
+  it('pauses the waiting task without queuing a resolver when the checkout target is unreadable', async () => {
+    ensureLatest.mockResolvedValueOnce({ conflict: true, branch: 'HEAD', error: 'rebase failed' });
+    captureGitConflictTarget.mockRejectedValueOnce(new Error('operation branch unreadable'));
+    const result = await prepareAgentWorkspace({ agentId: 'agent-c', task: { id: 't-conflict', taskType: 'user', metadata: {} } });
+    expect(result).toMatchObject({ outcome: 'deferred', reason: expect.stringContaining('could not verify the resolver target') });
+    expect(addTask).not.toHaveBeenCalled();
   });
 
   it('lets the conflict-resolver task skip the pull it exists to fix', async () => {

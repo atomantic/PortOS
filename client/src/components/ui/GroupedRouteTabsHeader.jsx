@@ -1,13 +1,9 @@
-// Renders grouped route tabs with groups, activeTab, and ariaLabel.
+// Renders Settings route links in labeled groups and a grouped select on phones.
 
-import { useNavigate } from '../../lib/router/index.js';
-import TabPills from './TabPills';
-
-const selectIdFor = (ariaLabel) => `${String(ariaLabel || 'section').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-select`;
+import { useId } from 'react';
+import { Link, useNavigate } from '../../lib/router/index.js';
 
 /**
- * Route tabs split into labeled groups (the manifest's `navGroup`).
- *
  * Desktop renders one labeled pill row per group; below `sm` the same
  * destinations collapse into one `<select>` with an `<optgroup>` per group, so
  * a long section never becomes a horizontally scrolled strip on a phone.
@@ -15,12 +11,13 @@ const selectIdFor = (ariaLabel) => `${String(ariaLabel || 'section').toLowerCase
  * the caller's to drop (a feature-gated tab can empty one).
  */
 export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel }) {
+  const instanceId = useId();
   const navigate = useNavigate();
   const goTo = (tabId) => {
     const target = groups.flatMap((group) => group.tabs).find((tab) => tab.id === tabId);
     if (target) navigate(target.to);
   };
-  const selectId = selectIdFor(ariaLabel);
+  const selectId = `${instanceId}-select`;
 
   return (
     <nav aria-label={ariaLabel} className="w-full min-w-0 shrink-0">
@@ -40,19 +37,28 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel })
         </select>
       </div>
       <div className="hidden sm:flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-port-border pb-2">
-        {groups.map((group) => (
-          <div key={group.label} className="min-w-0">
-            <div className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">{group.label}</div>
-            <TabPills
-              tabs={group.tabs}
-              activeTab={activeTab}
-              onChange={goTo}
-              variant="pills"
-              size="sm"
-              ariaLabel={`${group.label} ${ariaLabel}`}
-            />
-          </div>
-        ))}
+        {groups.map((group, index) => {
+          const labelId = `${instanceId}-group-${index}`;
+          return (
+            <div key={group.label} role="group" aria-labelledby={labelId} className="min-w-0">
+              <div id={labelId} className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">{group.label}</div>
+              <ul className="flex flex-wrap items-center gap-1 rounded border border-port-border bg-port-card p-1">
+                {group.tabs.map(({ id, label, to, icon: Icon }) => (
+                  <li key={id}>
+                    <Link
+                      to={to}
+                      aria-current={id === activeTab ? 'page' : undefined}
+                      className="flex min-h-11 items-center gap-1.5 rounded border border-transparent px-3 py-1.5 text-sm text-gray-300 transition-colors hover:bg-port-bg aria-[current=page]:border-port-accent/40 aria-[current=page]:bg-port-accent/20 aria-[current=page]:text-port-accent pointer-fine:sm:min-h-0"
+                    >
+                      {Icon && <Icon size={14} aria-hidden="true" className="shrink-0" />}
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </div>
     </nav>
   );

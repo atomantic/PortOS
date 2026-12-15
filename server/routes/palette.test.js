@@ -192,6 +192,23 @@ describe('POST /api/palette/action/:id', () => {
     expect(res.body.result.summary).toMatch(/Logged 1 beer/);
   });
 
+  it.each([
+    ['meatspace_log_drink', { name: 'beer', count: 51 }, 'count must be a positive number (≤50)'],
+    ['goal_update_progress', { goalQuery: 'practice', progress: 101 }, 'progress must be a number between 0 and 100'],
+    ['brain_search', { query: '  ' }, 'query must not be empty'],
+    ['ui_ask', {}, 'question is required'],
+    ['catalog_lookup', { query: 42 }, 'query is required'],
+    ['daily_log_append', { text: '  ' }, 'text is required'],
+    ['daily_log_append', { text: 42 }, 'text is required'],
+    ['pm2_restart', {}, 'name is required'],
+  ])('returns a validation error for %s with args %j', async (id, args, error) => {
+    const res = await request(makeApp())
+      .post(`/api/palette/action/${id}`)
+      .send({ args });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_ERROR', error });
+  });
+
   it('rejects unknown action ids', async () => {
     const res = await request(makeApp())
       .post('/api/palette/action/unknown_tool')

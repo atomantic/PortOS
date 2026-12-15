@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import languageSource from '../../../../server/lib/songSynth/songSynthLanguage.js?raw';
 import { SYNTH_FRAME_CSP, SYNTH_FRAME_SOURCE, buildSynthFrameDoc, moduleSourceAsScript } from './synthFrame';

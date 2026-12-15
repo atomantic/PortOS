@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   getSampleProviders: vi.fn(),
   createProvider: vi.fn(),
   updateProvider: vi.fn(),
+  deleteProvider: vi.fn(),
   refreshProviderModels: vi.fn(),
   // The retired-model-pin panel reads on mount. Resolved empty so a healthy
   // install renders nothing extra — the panel has its own suite.
@@ -88,6 +89,7 @@ vi.mock('../services/apiProviders', () => ({
   getSampleProviders: api.getSampleProviders,
   createProvider: api.createProvider,
   updateProvider: api.updateProvider,
+  deleteProvider: api.deleteProvider,
   refreshProviderModels: api.refreshProviderModels,
   getModelPinWarnings: api.getModelPinWarnings,
   clearModelPin: api.clearModelPin,

@@ -34,14 +34,10 @@ Use prefix: `feat(scope): description`
 
 ## Example: Successful Feature Implementation
 
-**Task**: "Add a health check endpoint that returns system uptime and version"
+**Task**: "Let users update system health thresholds"
 
-**What the agent did**:
-1. Read existing routes to understand patterns (`server/routes/system.js`)
-2. Added `GET /api/health` route with Zod response schema
-3. Created service function `getHealthStatus()` returning `{ uptime, version, timestamp }`
-4. Added `console.log('🏥 Health check requested')` logging
-5. Ran `npm test` — all passing
-6. Committed: `feat(system): add health check endpoint with uptime and version`
-
-**Why it succeeded**: Followed existing patterns, proper validation, no over-engineering, clean logging.
+1. Read `GET /api/system/health` and related handlers in `server/routes/systemHealth.js`.
+2. Defined the threshold request body in `server/lib/systemHealthValidation.js` using `server/lib/schema/`.
+3. Added `PUT /api/system/health/thresholds`, which validates the body with `validateRequest` and updates settings through the settings service.
+4. Checked a valid update and a rejected invalid body at the HTTP boundary.
+5. Committed as `feat(system): allow updating health thresholds`.

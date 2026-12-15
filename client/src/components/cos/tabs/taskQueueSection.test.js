@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { TASK_STATUS_VALUES } from '../../../../../server/lib/taskParser.js';
 import { TASK_QUEUE_SECTIONS, createTaskQueueContext, taskQueueSection, groupBySection } from './taskQueueSection';

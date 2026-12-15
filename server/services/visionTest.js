@@ -312,10 +312,12 @@ async function describeImageViaHub({ provider, dataUrl, prompt, model }) {
  */
 export async function describeImageDataUrlDetailed({ dataUrl, prompt, providerId = 'lmstudio', model, maxTokens, hasHostControl }) {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
-    throw new Error('dataUrl must be a base64 image data URL');
+    throw new ServerError('dataUrl must be a base64 image data URL', { status: 400, code: 'VALIDATION_ERROR' });
   }
   const provider = await getProviderById(providerId);
-  if (!provider) throw new Error(`Provider '${providerId}' not found`);
+  if (!provider) {
+    throw new ServerError(`Provider '${providerId}' not found`, { status: 404, code: 'PROVIDER_NOT_FOUND' });
+  }
   // CLI providers (codex / claude-code with vision) read the image from a file
   // rather than an `image_url` block — delegate to the CLI vision path, which
   // returns the same { text, finishReason, usage, reasoning } shape. maxTokens
@@ -335,9 +337,15 @@ export async function describeImageDataUrlDetailed({ dataUrl, prompt, providerId
       provider, dataUrl, prompt: prompt || 'Describe what you see in this image.', model,
     });
   }
-  if (provider.type !== 'api') throw new Error(`Provider '${providerId}' is not an API provider (type: ${provider.type})`);
+  if (provider.type !== 'api') {
+    throw new ServerError(`Provider '${providerId}' is not an API provider (type: ${provider.type})`, {
+      status: 400, code: 'NOT_VISION_CAPABLE',
+    });
+  }
   const visionModel = model || provider.defaultModel;
-  if (!visionModel) throw new Error('No model specified and provider has no default model');
+  if (!visionModel) {
+    throw new ServerError('No model specified and provider has no default model', { status: 400, code: 'MODEL_REQUIRED' });
+  }
 
   const apiResponse = await callVisionAPI({
     provider,

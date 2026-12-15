@@ -1,10 +1,10 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { Server } from '../lib/realtime/server.js';
 import { io as connect } from '../lib/realtime/nodeClient.js';
 import { describe, it, expect, vi } from 'vitest';
 import { SOCKET_MAX_PAYLOAD_BYTES } from '../lib/socketPayloadLimits.js';
+import { createSocketServerOptions } from '../services/bootstrap/socketOptions.js';
 import { registerVoiceHandlers, MAX_AUDIO_BYTES, MAX_SCREENSHOT_BYTES } from './voice.js';
 import { registerFableLoomHostedNamespace, MAX_UTTERANCE_BYTES } from './fableLoomHosted.js';
 
@@ -45,10 +45,10 @@ const nextEvent = (socket, event) => once(socket, event, { signal: AbortSignal.t
 
 describe('Socket.IO media transport contract', () => {
   it('boots with the shared ceiling above encoded media caps and bounded framing', () => {
-    const bootstrap = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-    expect(bootstrap).toContain('maxHttpBufferSize: SOCKET_MAX_PAYLOAD_BYTES');
+    const { maxHttpBufferSize } = createSocketServerOptions();
+    expect(maxHttpBufferSize).toBe(SOCKET_MAX_PAYLOAD_BYTES);
     for (const cap of [MAX_AUDIO_BYTES, MAX_SCREENSHOT_BYTES, MAX_UTTERANCE_BYTES]) {
-      expect(SOCKET_MAX_PAYLOAD_BYTES - 4 * Math.ceil(cap / 3)).toBeGreaterThanOrEqual(64 * 1024);
+      expect(maxHttpBufferSize - 4 * Math.ceil(cap / 3)).toBeGreaterThanOrEqual(64 * 1024);
     }
   });
 
@@ -56,7 +56,7 @@ describe('Socket.IO media transport contract', () => {
   // permitted recording and handler refusal must work on both shipped paths.
   it.each(['websocket', 'polling'])('accepts capped media and refuses over-cap media without losing %s subscriptions', async (transport) => {
     const http = createServer();
-    const server = new Server(http, { maxHttpBufferSize: SOCKET_MAX_PAYLOAD_BYTES });
+    const server = new Server(http, createSocketServerOptions());
     server.on('connection', (socket) => {
       registerVoiceHandlers(socket);
       socket.on('test:ping', () => socket.emit('test:pong'));

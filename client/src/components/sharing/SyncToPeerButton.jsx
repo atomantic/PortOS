@@ -33,8 +33,8 @@ import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource.js';
 import useClickOutside from '../../hooks/useClickOutside.js';
-import useEscapeKey from '../../hooks/useEscapeKey.js';
-import useFocusTrap from '../../hooks/useFocusTrap.js';
+import { useEscLayer } from '../../hooks/useEscLayer.js';
+import useFocusTrap, { useFocusTrapPortalRef } from '../../hooks/useFocusTrap.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';
 
 import { listPeerSubscriptions, subscribeToPeer, unsubscribeFromPeer } from '../../services/apiPeerSync.js';
@@ -116,7 +116,7 @@ export default function SyncToPeerButton({
 
   // Close on Escape and return focus to the trigger so keyboard users don't
   // have to Tab back through the popover content.
-  useEscapeKey(open, () => {
+  useEscLayer(open, () => {
     setOpen(false);
     triggerRef.current?.focus();
   });
@@ -124,6 +124,7 @@ export default function SyncToPeerButton({
   // this Tab from the trigger walks the page behind it) and returns to the
   // trigger on every close path. Gated on menuStyle so the first focusable is
   // measured/visible rather than inside the hidden pre-position render.
+  const dialogRef = useFocusTrapPortalRef(triggerRef, popoverRef);
   useFocusTrap(open && Boolean(menuStyle), popoverRef);
 
   // Both refs: the menu lives in a portal outside wrapperRef, so a trigger-only
@@ -186,8 +187,9 @@ export default function SyncToPeerButton({
 
       {open && createPortal(
         <div
-          ref={popoverRef}
+          ref={dialogRef}
           role="dialog"
+          aria-modal="true"
           aria-label={'Subscribe to peer'}
           style={{
             position: 'fixed',

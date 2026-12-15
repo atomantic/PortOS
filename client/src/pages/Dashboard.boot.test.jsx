@@ -235,7 +235,7 @@ describe('Dashboard first paint', () => {
       renderPage();
       expect(await screen.findByText('Alpha')).toBeInTheDocument();
       expect(screen.getByText('Total Apps')).toBeInTheDocument();
-      expect(api.getApps).toHaveBeenCalledWith();
+      expect(api.getApps).toHaveBeenCalledWith({ silent: true });
     });
 
     it('still shows the first-app action for a genuinely empty result', async () => {

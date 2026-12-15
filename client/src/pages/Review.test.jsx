@@ -88,6 +88,7 @@ import Review from './Review';
 import {
   getReviewQueue,
   resolveReviewQueueItem,
+  promoteAskReviewQueueItem,
   triageReviewQueueItem,
   updateReviewItem,
 } from '../services/apiReview.js';
@@ -521,6 +522,58 @@ describe('Review queue-card actions', () => {
 
 });
 
+it('offers a return from a stale action link after the queue loads', async () => {
+  routerState.actionId = 'ask:missing';
+  routerState.searchParams = new URLSearchParams('view=all');
+  const read = Promise.withResolvers();
+  getReviewQueue.mockReturnValueOnce(read.promise);
+  render(<Review />);
+  expect(screen.queryByRole('button', { name: 'Back to Actions' })).not.toBeInTheDocument();
+  await act(async () => read.resolve({ items: [], sources: {}, partial: false }));
+
+  expect(screen.getByText('Action unavailable in this view')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Actions' }));
+  expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=all', { replace: true });
+});
+
+it('reconciles an Ask promotion from its deep-linked drawer', async () => {
+  const item = { ...TRIAGE_RECOMMENDATION, promoteTargets: ['brain'] };
+  routerState.actionId = item.id;
+  const promotion = Promise.withResolvers();
+  promoteAskReviewQueueItem.mockReturnValueOnce(promotion.promise);
+  getReviewQueue.mockResolvedValueOnce({ items: [item], sources: {}, partial: false });
+  render(<Review />);
+  const drawer = within(await screen.findByRole('dialog', { name: item.title }));
+  const promote = drawer.getByRole('button', { name: 'Brain' });
+  act(() => {
+    fireEvent.click(promote);
+    fireEvent.click(promote);
+  });
+  expect(promote).toBeDisabled();
+  expect(promoteAskReviewQueueItem).toHaveBeenCalledExactlyOnceWith(item.id, 'brain', {});
+  await act(async () => promotion.resolve({}));
+  expect(screen.queryByRole('dialog', { name: item.title })).not.toBeInTheDocument();
+  expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
+});
+
+it('keeps unsaved commitment edits when Esc is pressed', async () => {
+  const item = { id: 'todo:example', source: 'todo', sourceRef: 'example', title: 'Example commitment' };
+  routerState.actionId = item.id;
+  getReviewQueue.mockResolvedValueOnce({ items: [item], sources: {}, partial: false });
+  render(<Review />);
+  const { getByLabelText } = within(await screen.findByRole('dialog', { name: item.title }));
+  const notes = getByLabelText('Notes');
+
+  fireEvent.change(notes, { target: { value: 'Unsaved draft' } });
+  fireEvent.keyDown(notes, { key: 'Escape' });
+  expect(notes).toHaveValue('Unsaved draft');
+  expect(routerState.navigate).not.toHaveBeenCalled();
+
+  fireEvent.change(notes, { target: { value: '' } });
+  fireEvent.keyDown(notes, { key: 'Escape' });
+  expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
+});
+
 describe.each([
   ['resolve', resolveReviewQueueItem, 'Mark resolved', 'complete'],
   ['triage', triageReviewQueueItem, 'Dismiss this recommendation', 'dismiss'],
@@ -546,8 +599,13 @@ describe.each([
     mutate.mockReturnValueOnce(mutation.promise);
     const page = render(<Review />);
     const drawer = within(await screen.findByRole('dialog', { name: action.title }));
-    fireEvent.click(drawer.getByRole('button', { name: button }));
-    expect(mutate).toHaveBeenCalledWith(action.id, { operation });
+    const trigger = drawer.getByRole('button', { name: button });
+    act(() => {
+      fireEvent.click(trigger);
+      fireEvent.click(trigger);
+    });
+    expect(trigger).toBeDisabled();
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(action.id, { operation });
     return { ...page, mutation };
   }
 

@@ -1319,6 +1319,15 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(getAlwaysRunTests()).toEqual(expect.arrayContaining(guards));
     guards.forEach((guard, i) => expect(slices[i]).toContain(guard));
 
+    // Keep the slow capture suites apart in both cold and memoized plans.
+    const slowCaptureOwners = [
+      'scripts/ci-test-plan.test.js',
+      'scripts/run-ci-tests.test.js',
+      'scripts/lib/testMemo.test.js',
+      'server/services/databaseMaintenanceCutover.test.js',
+    ].map((file) => SERVER_HEAVY_SHARD_OWNERS[file]);
+    expect([...new Set(slowCaptureOwners)].sort()).toEqual(shardIndexes('full', count));
+
     const formerlyColocated = [
       'scripts/db-lifecycle-dispatch.test.js',
       'scripts/vitestCiPool.test.js',
@@ -1342,7 +1351,9 @@ describe('planTestMemo and recordTestMemo', () => {
       'scripts/runCiTestsClientFixture.test.js': 27.77,
       'scripts/setup-image-video.test.js': 11.32,
       'scripts/setup-voice.ps1.test.js': 17.69,
-      'scripts/update-headless-recovery.test.js': 34.48,
+      // Replace the pre-split updater total with both suite timings from run 49590919312.
+      'scripts/update-headless-checkout.test.js': 28.89,
+      'scripts/update-headless-recovery.test.js': 13.31,
       'scripts/vitestCiPool.test.js': 11.32,
       'scripts/vitestSiblingSweep.test.js': 9.84,
       'scripts/vitestTempRoot.test.js': 5.79,

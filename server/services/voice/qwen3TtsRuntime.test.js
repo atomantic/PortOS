@@ -179,6 +179,25 @@ describe('qwen3TtsRuntime', () => {
     }
   });
 
+  it('rejects immediately when spawn fails before a pid exists and close never fires', async () => {
+    vi.useFakeTimers();
+    const spawnError = Object.assign(new Error('python not found'), { code: 'ENOENT' });
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: new EventEmitter(), pid: undefined,
+    });
+    spawn.mockReturnValue(child);
+    try {
+      const probe = getQwen3RuntimeStatus('missing-python');
+      child.emit('error', spawnError);
+
+      await expect(probe).resolves.toMatchObject({ ok: false, error: 'python not found' });
+      expect(vi.getTimerCount()).toBe(0);
+      child.emit('close', null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps training unavailable when inference is ready but the runner names no adapter', async () => {
     runnerResponse({ ok: true, models: {}, training_adapter: null });
     expect(await getQwen3RuntimeStatus()).toMatchObject({ ok: true, trainingAdapter: null });

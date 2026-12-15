@@ -3,7 +3,8 @@ import { resolveRegisteredProcess } from '../services/appProcessStatus.js';
 import * as pm2Service from '../services/pm2.js';
 import { spawnPm2 } from '../services/pm2.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { openSseStream } from '../lib/sseDownload.js';
+import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
+import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { createLineReader } from '../lib/streamLines.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { logsQuerySchema, pm2ProcessNameSchema } from '../lib/sharedSchemas.js';
@@ -35,12 +36,10 @@ router.get('/:processName', asyncHandler(async (req, res) => {
     return res.json({ processName: safeProcessName, lines, logs });
   }
 
-  // SSE streaming — shared header boilerplate via openSseStream; this route
-  // emits named `event:` frames directly so it uses safeEnd but not send.
-  const { safeEnd } = openSseStream(res);
-
-  // Send initial connection event
-  res.write(`event: connected\ndata: ${JSON.stringify({ processName: safeProcessName, timestamp: Date.now() })}\n\n`);
+  if (res.writableEnded || res.destroyed) return;
+  const { send, safeEnd } = openSseStream(res);
+  send({ processName: safeProcessName, timestamp: Date.now() }, 'connected');
+  if (res.destroyed) return;
 
   // Spawn pm2 logs with --raw flag for clean output
   // Security: safeProcessName is validated above against pm2ProcessNameSchema and registered apps/daemons
@@ -50,13 +49,12 @@ router.get('/:processName', asyncHandler(async (req, res) => {
   );
 
   const sendLine = (line, type = 'log') => {
-    if (res.writableEnded || res.destroyed) return;
     if (line.trim()) {
-      res.write(`event: ${type}\ndata: ${JSON.stringify({
+      send({
         line,
         timestamp: Date.now(),
         type
-      })}\n\n`);
+      }, type);
     }
   };
 
@@ -66,23 +64,26 @@ router.get('/:processName', asyncHandler(async (req, res) => {
   logProcess.stderr.on('data', stderrReader.push);
 
   logProcess.on('error', (err) => {
-    if (res.writableEnded || res.destroyed) return;
-    res.write(`event: error\ndata: ${JSON.stringify({ error: err.message })}\n\n`);
+    send({ error: err.message }, 'error');
     safeEnd();
   });
 
-  logProcess.on('close', (code) => {
+  let escalationTimer;
+  logProcess.once('close', (code) => {
+    clearTimeout(escalationTimer);
     stdoutReader.flush();
     stderrReader.flush();
-    if (!res.writableEnded && !res.destroyed) {
-      res.write(`event: close\ndata: ${JSON.stringify({ code })}\n\n`);
-      safeEnd();
-    }
+    send({ code }, 'close');
+    safeEnd();
   });
 
-  // Cleanup on client disconnect
-  req.on('close', () => {
-    logProcess.kill('SIGTERM');
+  onClientDisconnect(req, res, () => {
+    if (logProcess.exitCode !== null || logProcess.signalCode !== null) return;
+    try {
+      escalationTimer = killWithEscalation(logProcess, { label: 'PM2 log stream', stillRunning: () => true });
+    } catch (error) {
+      console.error(`❌ PM2 log stream SIGTERM failed: ${error.message}`);
+    }
   });
 }));
 

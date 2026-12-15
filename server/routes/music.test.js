@@ -12,6 +12,7 @@ const gen = vi.hoisted(() => ({
   readyByEngine: null,
   healthy: null,
   healthyByEngine: null,
+  probeHealth: vi.fn(),
   unsupportedPlatform: null,
 }));
 const mediaQueue = vi.hoisted(() => ({ jobs: [], enqueue: vi.fn() }));
@@ -73,6 +74,7 @@ vi.mock('../services/pipeline/musicGen.js', async () => {
       return null;
     },
     isEngineHealthy: async (engineId) => {
+      await gen.probeHealth();
       if (gen.healthyByEngine) return gen.healthyByEngine[engineId] === true;
       if (gen.healthy !== null) return gen.healthy;
       return gen.readyByEngine ? gen.readyByEngine[engineId] === true : gen.ready;
@@ -97,9 +99,9 @@ vi.mock('../services/federatedMediaConsumer.js', () => ({
 // that closes immediately so the SSE stream terminates instead of running a real
 // multi-GB bash install under the test.
 const setup = vi.hoisted(() => ({ spawn: vi.fn(), exitCode: 0 }));
-vi.mock('../lib/setupScriptRunner.js', async () => ({
+vi.mock('../lib/setupScript/setupScriptRunner.js', async () => ({
   // Keep the real SETUP_IMAGE_VIDEO_SCRIPT — the route existsSync-checks it.
-  ...(await vi.importActual('../lib/setupScriptRunner.js')),
+  ...(await vi.importActual('../lib/setupScript/setupScriptRunner.js')),
   stopSetupScript: vi.fn(),
   spawnSetupScript: (env) => {
     setup.spawn(env);
@@ -227,6 +229,7 @@ describe('music routes', () => {
     gen.readyByEngine = null;
     gen.healthy = null;
     gen.healthyByEngine = null;
+    gen.probeHealth.mockReset();
     gen.unsupportedPlatform = null;
     setup.spawn.mockReset();
     setup.exitCode = 0;
@@ -736,22 +739,26 @@ describe('music routes', () => {
     await vi.waitFor(() => expect(finishProbe).toEqual(expect.any(Function)));
     client.abort();
     await Promise.all([left, closed]);
-    finishProbe({ status: 'available', gpus: [], maxVramGb: 40, error: null });
     cuda.probe = null;
-    // The claim is released, so the retry is the first and only install.
-    await vi.waitFor(async () => {
-      expect((await request(app).post('/api/music/setup/runtime-install?runtime=test-cuda')).text).toContain('Starting Test CUDA install.');
-    });
-    expect(setup.spawn).toHaveBeenCalledTimes(1);
-    await new Promise((resolve) => server.close(resolve));
+    try {
+      // A retry is admitted while the disconnected request's probe is still pending.
+      const retry = await request(app).post('/api/music/setup/runtime-install?runtime=test-cuda');
+      expect(retry.text).toContain('Starting Test CUDA install.');
+      expect(setup.spawn).toHaveBeenCalledTimes(1);
+    } finally {
+      finishProbe({ status: 'available', gpus: [], maxVramGb: 40, error: null });
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it('POST /setup/runtime-install releases its CUDA claim when the probe rejects', async () => {
     cuda.probe = vi.fn().mockRejectedValueOnce(new Error('CUDA probe failed'));
     gen.healthy = false;
 
-    await expect(request(app).post('/api/music/setup/runtime-install?runtime=minimax-music3'))
-      .rejects.toThrow('fetch failed');
+    const failure = await request(app).post('/api/music/setup/runtime-install?runtime=minimax-music3');
+    expect(failure.status).toBe(200);
+    expect(failure.text).toContain('"type":"error"');
+    expect(failure.text).toContain('install preflight failed: CUDA probe failed');
     expect(setup.spawn).not.toHaveBeenCalled();
 
     cuda.probe = null;
@@ -760,6 +767,34 @@ describe('music routes', () => {
     expect(retry.text).toContain('VRAM requirement has not been measured');
     expect(retry.text).not.toContain('already running');
     expect(setup.spawn).not.toHaveBeenCalled();
+  });
+
+  it('streams a readiness rejection and allows a new install request', async () => {
+    gen.probeHealth.mockRejectedValueOnce(new Error('import probe failed'));
+
+    const failure = await request(app).post('/api/music/setup/runtime-install?runtime=acestep');
+    expect(failure.status).toBe(200);
+    expect(failure.text).toContain('"type":"error"');
+    expect(failure.text).toContain('install preflight failed: import probe failed');
+    expect(setup.spawn).not.toHaveBeenCalled();
+
+    const retry = await request(app).post('/api/music/setup/runtime-install?runtime=acestep');
+    expect(retry.text).toContain('"type":"complete"');
+  });
+
+  it('streams a spawn exception and allows a new install request', async () => {
+    gen.healthy = false;
+    setup.spawn.mockImplementationOnce(() => { throw new Error('bash unavailable'); });
+
+    const failure = await request(app).post('/api/music/setup/runtime-install?runtime=acestep');
+    expect(failure.status).toBe(200);
+    expect(failure.text).toContain('"type":"error"');
+    expect(failure.text).toContain('Installer failed to spawn: bash unavailable');
+
+    gen.healthy = true;
+    const retry = await request(app).post('/api/music/setup/runtime-install?runtime=acestep');
+    expect(retry.text).toContain('"type":"complete"');
+    expect(setup.spawn).toHaveBeenCalledOnce();
   });
 
   it('GET /engines flags a host-incompatible engine so the UI can hide Install', async () => {

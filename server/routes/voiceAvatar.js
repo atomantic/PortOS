@@ -16,19 +16,32 @@ function streamFrames(res, run) {
   const stop = new AbortController();
   const close = () => stop.abort();
   res.once('close', close);
-  const onFrame = (frame) => {
-    if (!res.headersSent) res.set({ 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-    // Rendering must never delay voice playback or buffer unbounded frames for a slow client.
-    if (!res.write(JSON.stringify(frame) + '\n') && res.writableLength > 512 * 1024) {
-      stop.abort();
+  const safeEnd = () => {
+    if (res.destroyed || res.writableEnded) return;
+    try {
       res.end();
+    } catch {
+      res.destroy();
     }
   };
-  return run({ onFrame, signal: stop.signal }).then(() => {
-    if (!res.destroyed && !res.writableEnded) res.end();
-  }, (error) => {
-    if (!res.headersSent && !stop.signal.aborted) throw error;
-    if (!res.destroyed && !res.writableEnded) res.end();
+  const onFrame = (frame) => {
+    if (stop.signal.aborted || res.destroyed || res.writableEnded) return;
+    const line = JSON.stringify(frame) + '\n';
+    try {
+      if (!res.headersSent) res.set({ 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      // Rendering must never delay voice playback or buffer unbounded frames for a slow client.
+      if (!res.write(line) && res.writableLength > 512 * 1024) {
+        stop.abort();
+        safeEnd();
+      }
+    } catch {
+      stop.abort();
+      res.destroy();
+    }
+  };
+  return run({ onFrame, signal: stop.signal }).then(safeEnd, (error) => {
+    if (!res.headersSent && !stop.signal.aborted && !res.destroyed) throw error;
+    safeEnd();
   }).finally(() => {
     res.off('close', close);
   });

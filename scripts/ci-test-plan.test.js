@@ -252,8 +252,8 @@ describe('gate-tooling tests in a related plan', () => {
 
   it('lists the gate-tooling suites, each an existing file under an owner path', () => {
     expect(TOOLING_TESTS).toContain('scripts/ci-test-plan.test.js');
-    expect(TOOLING_TESTS).toHaveLength(15);
-    const pregateSuites = inputs.trackedFiles.filter(path => /^scripts\/(?:lib\/)?pregate\w*\.test\.js$/.test(path));
+    expect(TOOLING_TESTS).toHaveLength(17);
+    const pregateSuites = inputs.trackedFiles.filter(path => /^scripts\/(?:lib\/)?pregate\w*(?:\.darwin)?\.test\.js$/.test(path));
     expect(TOOLING_TESTS).toEqual(expect.arrayContaining(pregateSuites));
     for (const test of TOOLING_TESTS) {
       expect(existsSync(join(REPO_ROOT, test)), test).toBe(true);

@@ -4,7 +4,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from '../../lib/childProcess.js';
-import { spawnSetupScript, stopSetupScript } from '../../lib/setupScriptRunner.js';
+import { spawnSetupScript, stopSetupScript } from '../../lib/setupScript/setupScriptRunner.js';
 import { getVideoRuntimeStatus, streamVideoRuntimeInstall } from './runtimeInstaller.js';
 import { BYOV_RUNTIME_INFO, checkByovRuntimeReadiness, invalidateByovReadyCache, isByovRuntimeCurrent, isByovRuntimeInstalled, isByovRuntimeReady } from './runtimes.js';
 
@@ -32,7 +32,7 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
   spawn: vi.fn(),
 }));
 
-vi.mock('../../lib/setupScriptRunner.js', async () => {
+vi.mock('../../lib/setupScript/setupScriptRunner.js', async () => {
   const { fileURLToPath } = await import('node:url');
   return {
     SETUP_IMAGE_VIDEO_SCRIPT: fileURLToPath(new URL('../../../scripts/setup-image-video.sh', import.meta.url)),
@@ -169,6 +169,26 @@ describe('streamVideoRuntimeInstall', () => {
       type: 'error',
       message: expect.stringContaining('already running'),
     });
+    expect(retry.send).toHaveBeenLastCalledWith({ type: 'complete', message: expect.any(String) });
+  });
+
+  it.each(['throws synchronously', 'emits an error'])('permits a retry when spawn %s', async (failure) => {
+    isByovRuntimeInstalled.mockReturnValueOnce(false);
+    const error = new Error('bash unavailable');
+    const child = failure === 'emits an error' ? mockChildProcess() : null;
+    if (!child) spawnSetupScript.mockImplementationOnce(() => { throw error; });
+
+    const response = stream();
+    await response.started;
+    child?.emit('error', error);
+
+    expect(response.send).toHaveBeenLastCalledWith({ type: 'error', message: 'Installer failed to spawn: bash unavailable' });
+    expect(response.safeEnd).toHaveBeenCalledOnce();
+
+    const retry = stream();
+    await retry.started;
+    child?.emit('close', -1);
+    expect(response.safeEnd).toHaveBeenCalledOnce();
     expect(retry.send).toHaveBeenLastCalledWith({ type: 'complete', message: expect.any(String) });
   });
 

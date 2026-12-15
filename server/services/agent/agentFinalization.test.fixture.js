@@ -134,7 +134,7 @@ vi.mock('../codeReview.js', async (importOriginal) => {
     reportReviewerSuccess: handles.reportReviewerSuccess,
   };
 });
-vi.mock('../../lib/execGit.js', () => ({ execGit: handles.execGit }));
+vi.mock('../../lib/execGit.js', async importOriginal => ({ ...await importOriginal(), execGit: handles.execGit }));
 vi.mock('../github/github.js', () => ({
   execGh: handles.execGh,
   findPullRequestForBranch: handles.findPullRequestForBranch,

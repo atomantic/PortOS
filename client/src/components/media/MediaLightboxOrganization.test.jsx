@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MediaLightbox from './MediaLightbox';
 import BulkTargetPicker from './BulkTargetPicker';
@@ -55,6 +55,8 @@ describe('lightbox organization keyboard ownership', () => {
     trigger.focus();
     await user.keyboard('{Enter}');
     const picker = await screen.findByRole('dialog', { name: dialogName });
+    expect(picker).toHaveAttribute('aria-modal', 'true');
+    expect(picker).not.toHaveAttribute('inert');
     await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
     if (count > 0) await within(picker).findByRole('button', { name: 'Fixture 0' });
     const controls = within(picker).getAllByRole('textbox');
@@ -73,6 +75,22 @@ describe('lightbox organization keyboard ownership', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(api.addMediaCollectionItem).not.toHaveBeenCalled();
     expect(api.addMoodBoardItem).not.toHaveBeenCalled();
+  });
+
+  it('dismisses only the collection picker when Escape reaches the document without a focused control', async () => {
+    api.listMediaCollectionSummaries.mockResolvedValue([]);
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<MediaLightbox item={item} onClose={onClose} />);
+    const trigger = screen.getByRole('button', { name: 'Add to collection' });
+    await user.click(trigger);
+    await screen.findByRole('dialog', { name: 'Collections' });
+    document.activeElement.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Collections' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(trigger).toHaveFocus();
   });
 
   it('keeps the loading focus target usable, then preserves row focus after a successful action', async () => {
