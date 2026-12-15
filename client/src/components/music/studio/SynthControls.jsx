@@ -167,6 +167,14 @@ export function MixerRack({ settings, score, draft, update, change, children, gr
       return <details key={i}><summary className="cursor-pointer break-all py-2">{values.name || 'Group ' + (i + 1)}</summary>
         <label>Group {i + 1} name<input className={FIELD_CLASS} maxLength={40} value={values.name ?? ''}
           onChange={(e) => save({ ...values, name: e.target.value })} /></label>
+        <label className="block">Group {i + 1} duck from<select className={FIELD_CLASS} value={values.duckBy ?? ''} onChange={(e) => {
+          const next = { ...values };
+          if (e.target.value) next.duckBy = e.target.value;
+          else delete next.duckBy;
+          save(next);
+        }}>
+          <option value="">Default kick</option>{score.tracks.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+        </select></label>
         {groupMotion(i, values.automation, (automation) => save({ ...values, automation }))}
         <Parameters specs={GROUP_CONTROLS} prefix={'Group ' + (i + 1) + ' '} values={values} onChange={save} />
       </details>;

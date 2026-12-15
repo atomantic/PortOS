@@ -284,7 +284,7 @@ it('supports named wet groups and rejects malformed mappings and punches', () =>
     expect(check({}, { macros: [{ name: 'Bad', targets: [{ ...target, ...invalid }] }] }).ok).toBe(false);
   }
   expect(check({ punches: [{ key: 'volume', from: 1, to: 2, points: [[0, 1], [2, 0]] }] }).ok).toBe(false);
-  expect(check({}, { groups: [{ automation: { duck: { points: [[0, 0]] } } }] }).ok).toBe(false);
+  expect(check({}, { groups: [{ automation: { vocoder: { points: [[0, 0]] } } }] }).ok).toBe(false);
 });
 
 it('distinguishes beat from bar echo timing across a meter change', () => {
@@ -373,4 +373,81 @@ it('band-limits custom wavetables of 8+ samples and supports live group remix ma
   engine.setGroupRemix(0, null);
   engine.process(bufL, bufR, bufL.length);
   expect(energy(bufL)).toBeGreaterThan(0.1);
+});
+
+it('keeps FDN shimmer centered at +1 octave without runaway and blocks asymmetric saturation DC', () => {
+  const mkHall = (shimmer, fade = 5, damp = 0.15, bars = 2) => {
+    const code = `export default song({bpm:120,bars:${bars},hall:{size:0.92,damp:${damp},predelay:0.02,fade:${fade},mod:0,lowcut:120,shimmer:${shimmer}}},{p:note("c4 ~ ~ ~").sound("sine").adsr(0.005,0.35,0.8,0.1).legato(0.9).gain(0.7).hall(1)});`;
+    const checked = validateStudioScore(compileSongSynth(code), code);
+    expect(checked.ok).toBe(true);
+    return renderSongSynth(checked.score, { sampleRate: 24000 });
+  };
+  const dryHall = mkHall(0);
+  const wetHall = mkHall(0.5);
+  const start = 19200;
+  const len = 8192;
+  const bandEnergy = (buf, freq) => {
+    let re = 0; let im = 0;
+    for (let i = 0; i < len; i += 1) {
+      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / len);
+      const x = buf[start + i] * w;
+      const a = (2 * Math.PI * freq * i) / 24000;
+      re += x * Math.cos(a); im -= x * Math.sin(a);
+    }
+    return Math.hypot(re, im) / len;
+  };
+  // Compare centered octave-up band (C5 ≈ 523.25 Hz) against shimmer=0.
+  const octPeak = (buf) => Math.max(bandEnergy(buf, 520), bandEnergy(buf, 523.25), bandEnergy(buf, 526));
+  expect(octPeak(wetHall.left)).toBeGreaterThan(octPeak(dryHall.left) * 10);
+
+  // Max shimmer + max fade + zero damping must stay finite and decay rather than self-oscillate.
+  const maxShim = mkHall(0.7, 12, 0, 5);
+  expect(maxShim.left.every(Number.isFinite)).toBe(true);
+  expect(energy(maxShim.left.slice(-24000))).toBeLessThan(energy(maxShim.left.slice(24000, 48000)) * 2);
+
+  // Asymmetric bias + wander saturation must not leak DC offset into output.
+  const dcAudio = synthAudio('v:note("a3").sound("sine").adsr(0.01,0.1,1,0.05).gain(0.7).middrive(0.5).bias(0.3).wander(0.2)');
+  const steady = dcAudio.left.slice(3200, 14400);
+  const mean = steady.reduce((acc, v) => acc + v, 0) / steady.length;
+  expect(Math.abs(mean)).toBeLessThan(0.0002);
+});
+
+it('supports pulse on osc2, mix-group sidechain ducking, offline muted-track fast-path and named curve errors', () => {
+  const pulse2 = synthAudio('v:note("c3").sound("sawtooth").osc2("pulse").blend(0.5).pw(0.25)');
+  const square2 = synthAudio('v:note("c3").sound("sawtooth").osc2("square").blend(0.5).pw(0.25)');
+  expect(Buffer.from(pulse2.left.buffer).equals(Buffer.from(square2.left.buffer))).toBe(false);
+
+  // Mix-group sidechain ducking driven by kick (even when kick is muted in an offline stem render).
+  const src = 'export default song({bpm:120,bars:1},{kick:sound("kick*4").gain(0.9),pad:note("c3").sound("sawtooth").legato(1).gain(0.5)});';
+  const duckedCode = writeStudio(src, {
+    groups: [{ name: 'Synths', duck: 0.9, duckrelease: 0.5, duckBy: 'kick' }],
+    patches: [{ track: 'pad', layer: 0, group: 0 }],
+  });
+  const unduckedCode = writeStudio(src, {
+    groups: [{ name: 'Synths' }],
+    patches: [{ track: 'pad', layer: 0, group: 0 }],
+  });
+  const ducked = validateStudioScore(compileSongSynth(duckedCode), duckedCode);
+  const unducked = validateStudioScore(compileSongSynth(unduckedCode), unduckedCode);
+  expect(ducked.ok).toBe(true);
+  expect(unducked.ok).toBe(true);
+  const soloDucked = renderSongSynth(ducked.score, { sampleRate: 12000, seconds: 1, levels: { kick: 0, pad: 1 } });
+  const soloUnducked = renderSongSynth(unducked.score, { sampleRate: 12000, seconds: 1, levels: { kick: 0, pad: 1 } });
+  expect(energy(soloDucked.left)).toBeLessThan(energy(soloUnducked.left) * 0.65);
+
+  // Offline fast-path must match live engine output when kick is muted.
+  const live = createSongSynthEngine(ducked.score, 12000, { levels: { kick: 0, pad: 1 }, offline: false });
+  const liveL = new Float32Array(12000);
+  live.process(liveL, new Float32Array(12000), 12000);
+  expect(energy(soloDucked.left)).toBeCloseTo(energy(liveL), 3);
+
+  // Reject unknown group duckBy source.
+  const badDuck = writeStudio(src, { groups: [{ name: 'Bad', duck: 0.5, duckBy: 'missing' }] });
+  expect(validateStudioScore(compileSongSynth(badDuck), badDuck).ok).toBe(false);
+
+  // Descriptive curve validation error names the offending path and expected shape.
+  const badExpr = check({ notes: { 0: { at: 0, pitch: 60, expression: { bend: [[0, 0], [1, 0]] } } } });
+  expect(badExpr.ok).toBe(false);
+  expect(badExpr.error).toContain('expression.bend');
+  expect(badExpr.error).toContain('{ points:');
 });

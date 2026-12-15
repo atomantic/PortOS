@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.13.0';
+export const SONG_SYNTH_VERSION = '1.14.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   // Bound the expanded grid, including silent bars, just like note expansion.
@@ -337,7 +337,7 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
   material: enumControl(['metal', 'wood', 'glass', 'skin']),
   strike: numberControl(0.01, 0.99), hardness: numberControl(0, 1), ringtime: numberControl(0.03, 12),
   inharmonic: numberControl(0, 1), breath: numberControl(0, 1), bore: numberControl(0, 1),
-  osc2: enumControl(['sine', 'triangle', 'sawtooth', 'square']),
+  osc2: enumControl(['sine', 'triangle', 'sawtooth', 'square', 'pulse']),
   blend: numberControl(0, 1), interval: numberControl(-36, 36), detune2: numberControl(-1, 1), sync: numberControl(0, 1),
   ring: numberControl(0, 1), drift: numberControl(0, 1), fmfeedback: numberControl(0, 1),
   velcut: numberControl(-6, 6), velattack: numberControl(0, 1), velmorph: numberControl(-1, 1), keytrack: numberControl(-1, 2),
