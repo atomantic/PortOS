@@ -1,0 +1,427 @@
+// Exercises setup-image-video.sh through the shared shell fixture.
+import { REPO_ROOT, REQUIREMENTS_DIR, createTempRoot, installTestHooks, lockedCudaInstaller, source } from './setup-image-video.testFixtures.js';
+import { spawnSync } from 'child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { join, sep } from 'path';
+import { describe, expect, it } from 'vitest';
+import { resolveBashBinary } from '../server/lib/bashResolver.js';
+
+installTestHooks();
+
+describe('shared mflux Apple Silicon install is hash-pinned', () => {
+  const scriptDir = join(REPO_ROOT, 'scripts').split(sep).join('/');
+  const lockPath = `${scriptDir}/ml/requirements/requirements-mflux-mlx.lock.txt`;
+  const lock = readFileSync(lockPath, 'utf8');
+  const directPins = readFileSync(join(REQUIREMENTS_DIR, 'requirements-mflux-mlx.txt'), 'utf8');
+  const block = source.slice(source.indexOf('if [[ "$INSTALL_MFLUX" == "1" ]]; then'), source.indexOf('if [[ "$INSTALL_VIDEO" == "1" ]]; then'));
+
+  // Run the real install block on "Apple Silicon" with a fake interpreter and
+  // uv that record every call, so the branch logic and the mflux-only
+  // requirement extraction are exercised rather than pattern-matched.
+  const runBlock = ({ oldPython, appleSilicon = true }) => {
+    const dir = createTempRoot('portos-mflux-');
+    const log = join(dir, 'calls.log');
+    const fakePython = join(dir, 'python3');
+    writeFileSync(fakePython, `#!/bin/bash
+echo "py $*" >> "${log}"
+case "$*" in
+  *version_info*) exit ${oldPython ? 1 : 0} ;;
+  *--force-reinstall*) cp "\${@: -1}" "${log}.self-req" ;;
+esac
+exit 0
+`);
+    chmodSync(fakePython, 0o755);
+    const script = `set -euo pipefail
+INSTALL_MFLUX=1; PYTHON_BIN="${fakePython}"; SCRIPT_DIR="${scriptDir}"; HOME="${dir}"
+is_apple_silicon() { return ${appleSilicon ? 0 : 1}; }
+have() { return 0; }
+portos_uv() { echo "uv $*" >> "${log}"; }
+reset_universal_venv() { :; }
+pin_venv_arm64() { :; }
+probe_or_fail() { shift 2; echo "probe $*" >> "${log}"; }
+${block}`;
+    const result = spawnSync(resolveBashBinary(), ['-c', script], { encoding: 'utf8' });
+    if (!appleSilicon) return { ...result, calls: existsSync(log) ? readFileSync(log, 'utf8') : '' };
+    expect(result.status, result.stderr).toBe(0);
+    return {
+      calls: readFileSync(log, 'utf8'),
+      home: dir,
+      selfReq: existsSync(`${log}.self-req`) ? readFileSync(`${log}.self-req`, 'utf8') : null,
+    };
+  };
+
+  it('every locked package carries a sha256 hash, none comes from a VCS or URL source, and all are arm64-macOS scoped', () => {
+    const blocks = lock.split(/\n(?=[a-z][^\n]*==)/i).filter((b) => /^[a-z][^\n]*==/i.test(b));
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const b of blocks) {
+      expect(b).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+      const pin = b.split('\n')[0];
+      expect(pin).toContain("sys_platform == 'darwin'");
+      expect(pin).toContain("platform_machine == 'arm64'");
+    }
+    expect(lock).not.toMatch(/^[a-z][^\n]* @ /im);
+  });
+
+  it('rejects the non-Apple mflux profile before any Python or installer subprocess', () => {
+    const result = runBlock({ oldPython: false, appleSilicon: false });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('no locked mflux profile exists for this host');
+    expect(result.calls).toBe('');
+  });
+
+  it('locks every direct requirement in the Apple Silicon profile', () => {
+    for (const pin of directPins.split('\n').filter((line) => /^[a-z].*==/.test(line))) {
+      expect(directPins).toMatch(new RegExp(`^${pin.replace(/[.]/g, '\\.')}$`, 'm'));
+      expect(lock).toMatch(new RegExp(`^${pin.replace(/[.]/g, '\\.')} ;`, 'm'));
+    }
+  });
+
+  it('locks Pillow 13+, the first release without the 12.x parser advisories (#15479)', () => {
+    const pillow = lock.match(/^pillow==(\d+)\./m);
+    expect(pillow, 'pillow must be locked').not.toBeNull();
+    expect(Number(pillow[1])).toBeGreaterThanOrEqual(13);
+    expect(directPins).toMatch(/^pillow==13\./m);
+  });
+
+  it('a 3.11+ PYTHON_BIN installs to the user site from the lock and probes both CLIs', () => {
+    const { calls, selfReq } = runBlock({ oldPython: false });
+    expect(calls).toContain(`-m pip install --user --require-hashes --no-deps --only-binary :all: --force-reinstall -r`);
+    expect(calls).toContain(`-m pip install --user --require-hashes --no-deps --only-binary :all: -r ${lockPath}`);
+    expect(calls).not.toMatch(/pip install --upgrade|pip install --user mflux/);
+    expect(calls).toContain('from mflux.models.flux.cli.flux_generate import main; from mflux.models.common.cli.train import main');
+    expect(calls).not.toMatch(/^uv /m);
+    // The stale-layout flush reinstalls mflux alone, still hash-checked.
+    expect(selfReq).toMatch(/^mflux==[^\n]*\\\n\s+--hash=sha256:/);
+    expect(selfReq.match(/^[a-z][^\n]*==/gim)).toHaveLength(1);
+  });
+
+  it('an older PYTHON_BIN syncs the dedicated venv to the lock instead', () => {
+    const { calls, home } = runBlock({ oldPython: true });
+    const venvPython = `${home}/.portos/venv-mflux/bin/python3`;
+    expect(calls).not.toMatch(/pip install --user/);
+    expect(calls.split(/\r?\n/)).toContain(`uv pip sync --python ${venvPython} --require-hashes --only-binary :all: ${lockPath}`);
+    expect(calls).not.toMatch(/^uv pip install/m);
+    expect(calls).toContain(`probe ${venvPython} -c from mflux.models.flux.cli.flux_generate import main`);
+  });
+});
+
+describe('FLUX.2 install is hash-pinned on every platform', () => {
+  const lock = readFileSync(join(REQUIREMENTS_DIR, 'requirements-flux2-mlx.lock.txt'), 'utf8');
+  const section = source.slice(source.indexOf('INSTALL_FLUX2" == "1"'), source.indexOf('FLUX.2 venv built but'));
+  const [appleBranch, otherBranch] = section.split(/^ {2}else$/m);
+
+  it('every locked package carries a sha256 hash, none comes from a VCS or URL source, and all are arm64-macOS scoped', () => {
+    const blocks = lock.split(/\n(?=[a-z][^\n]*==)/i).filter((b) => /^[a-z][^\n]*==/i.test(b));
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) {
+      expect(block).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+      const pin = block.split('\n')[0];
+      expect(pin).toContain("sys_platform == 'darwin'");
+      expect(pin).toContain("platform_machine == 'arm64'");
+    }
+    expect(lock).not.toMatch(/^[a-z][^\n]* @ /im);
+  });
+
+  it('Apple Silicon installs from the lock with --require-hashes and resolves nothing', () => {
+    const direct = readFileSync(join(REQUIREMENTS_DIR, 'requirements-flux2-mlx.txt'), 'utf8')
+      .split(/\r?\n/).filter((line) => /^[\w.-]+(\[[\w,-]+\])?==/.test(line))
+      .map((line) => line.replace(/\[[\w,-]+\]/, ''));
+    for (const pin of direct) expect(lock).toContain(`${pin} ;`);
+    expect(appleBranch).toContain('if is_apple_silicon; then');
+    expect(appleBranch).toContain('pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-flux2-mlx.lock.txt"');
+    expect(appleBranch).not.toMatch(/pip install --upgrade/);
+    expect(appleBranch).not.toContain('git+https');
+  });
+
+  it('refuses a Python older than the 3.11 floor the lock was compiled for', () => {
+    expect(appleBranch).toContain('sys.version_info[:2] >= (3, 11)');
+  });
+
+  it('syncs the lock on every run instead of skipping because an unlocked venv already imports', () => {
+    expect(section).not.toMatch(/FLUX2_FORCE_REINSTALL:-\}" != "1"|already ready/);
+  });
+
+  it('installs nothing on Linux/Windows outside the hash-pinned CUDA locks', () => {
+    expect(otherBranch).toContain('sync_cuda_lock_venv FLUX.2 "$FLUX2_VENV" requirements-flux2-cuda');
+    expect(otherBranch).not.toMatch(/pip install|--upgrade|git\+/);
+  });
+});
+
+describe('ACE-Step Apple Silicon install is hash-pinned', () => {
+  const lock = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-mlx.lock.txt'), 'utf8');
+  const section = source.slice(source.indexOf('if [[ "$INSTALL_ACESTEP" == "1"'), source.indexOf('INSTALL_ACESTEP15="${'));
+  const [, otherBranch] = section.split(/^ {2}else$/m);
+  const runBlock = ({ repair = false, oldPython = false, appleSilicon = true, failure = '' } = {}) => {
+    const dir = createTempRoot('portos-acestep-test-');
+    const log = join(dir, 'calls.log');
+    const fakePython = join(dir, 'python3');
+    writeFileSync(fakePython, `#!/bin/bash
+echo "py $*" >> "${log}"
+if [[ "$*" == *version_info* ]]; then exit ${oldPython ? 1 : 0}; fi
+`);
+    chmodSync(fakePython, 0o755);
+    if (repair) mkdirSync(join(dir, '.portos', 'acestep', '.git'), { recursive: true });
+    const script = `set -euo pipefail
+INSTALL_ACESTEP=1; PYTHON_BIN="${fakePython}"; SCRIPT_DIR="${join(REPO_ROOT, 'scripts')}"; HOME="${dir}"
+is_apple_silicon() { return ${appleSilicon ? 0 : 1}; }
+is_macos() { return 0; }
+venv_exists() { return ${repair ? 0 : 1}; }
+venv_python() { echo "${fakePython}"; }
+reset_universal_venv() { :; }
+pin_venv_arm64() { :; }
+git() { echo "git $*" >> "${log}"; }
+git_checkout_pin() { echo "git checkout $2" >> "${log}"; }
+portos_uv() {
+  echo "uv $*" >> "${log}"
+  if [[ "${failure}" == bootstrap && "$*" == *requirements-acestep-mlx-build.lock.txt* ]]; then return 41; fi
+  if [[ "${failure}" == sync && "$2" == sync ]]; then return 42; fi
+  return 0
+}
+probe_or_fail() { echo "probe" >> "${log}"; return ${failure === 'probe' ? 43 : 0}; }
+${section}`;
+    const result = spawnSync(resolveBashBinary(), ['-c', script], { encoding: 'utf8' });
+    return { ...result, calls: existsSync(log) ? readFileSync(log, 'utf8') : '' };
+  };
+
+  it('every locked package carries a sha256 hash, none comes from a VCS or URL source, and all are arm64-macOS scoped', () => {
+    const blocks = lock.split(/\n(?=[a-z][^\n]*==)/i).filter((b) => /^[a-z][^\n]*==/i.test(b));
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) {
+      expect(block).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+      const pin = block.split('\n')[0];
+      expect(pin).toContain("sys_platform == 'darwin'");
+      expect(pin).toContain("platform_machine == 'arm64'");
+    }
+    expect(lock).not.toMatch(/^[a-z][^\n]* @ /im);
+  });
+
+  it('keeps every direct pin and the build bootstrap consistent with the runtime lock', () => {
+    const direct = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-mlx.txt'), 'utf8');
+    const build = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-mlx-build.lock.txt'), 'utf8');
+    for (const [, name, version] of direct.matchAll(/^([\w.-]+)(?:\[[\w,-]+\])?==([^\s]+)/gm)) {
+      expect(lock).toContain(`${name}==${version} ;`);
+    }
+    const blocks = build.split(/\n(?=[a-z][^\n]*==)/i).filter((block) => /^[a-z][^\n]*==/i.test(block));
+    expect(blocks.map((block) => block.split('==')[0])).toEqual(['cython', 'packaging', 'setuptools', 'wheel']);
+    for (const block of blocks) {
+      expect(block).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+      const pin = block.split(' \\')[0];
+      if (!pin.startsWith('cython==')) expect(lock).toContain(`${pin} ;`);
+    }
+  });
+
+  it.each([false, true])('bootstraps hashed build tools before a no-resolution Install/Repair (repair=%s)', (repair) => {
+    const result = runBlock({ repair });
+    expect(result.status, result.stderr).toBe(0);
+    const calls = result.calls.split('\n');
+    const bootstrap = calls.findIndex((line) => line.includes('requirements-acestep-mlx-build.lock.txt'));
+    const sync = calls.findIndex((line) => line.includes('uv pip sync'));
+    expect(bootstrap).toBeGreaterThanOrEqual(0);
+    expect(sync).toBeGreaterThan(bootstrap);
+    expect(calls[bootstrap]).toContain('pip install --require-hashes --no-deps --only-binary :all:');
+    expect(calls[sync]).toContain('pip sync --require-hashes --no-build-isolation');
+    expect(calls[sync]).toContain('requirements-acestep-mlx.lock.txt');
+    expect(result.calls).toContain('pip install --no-deps --no-build-isolation --python');
+    expect(result.calls).not.toMatch(/pip install --upgrade|-m pip install/);
+    expect(result.stdout).toContain('ACE-Step venv ready');
+    expect(result.calls.includes('git clone')).toBe(!repair);
+  });
+
+  it.each(['bootstrap', 'sync', 'probe'])('does not report ready after a failed %s', (failure) => {
+    const result = runBlock({ failure });
+    expect(result.status, result.stderr).toBe({ bootstrap: 41, sync: 42, probe: 43 }[failure]);
+    expect(result.stdout).not.toContain('ACE-Step venv ready');
+    if (failure !== 'probe') expect(result.calls).not.toContain('probe');
+    if (failure === 'bootstrap') expect(result.calls).not.toContain('uv pip sync');
+  });
+
+  it.each([{ oldPython: true }, { appleSilicon: false }])('refuses unsupported Apple hosts/interpreters before installing (%j)', (options) => {
+    const result = runBlock(options);
+    expect(result.status).toBe(1);
+    expect(result.calls).not.toContain('uv pip');
+    expect(result.calls).not.toContain('git clone');
+    expect(result.stderr).toMatch(/Python 3.11\+|Intel macOS is unsupported/);
+  });
+
+  it('installs nothing on Linux/Windows outside the hash-pinned CUDA locks and the pinned checkout', () => {
+    expect(otherBranch).not.toMatch(/pip install --upgrade|git\+/);
+    expect(otherBranch).toContain('--no-binary docopt --no-binary unidic-lite');
+  });
+
+  it('omits unused training-only peft from the ACE-Step Apple Silicon lock', () => {
+    expect(lock).not.toMatch(/^peft==/m);
+  });
+});
+
+describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
+  const direct = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-cuda.txt'), 'utf8')
+    .split(/\r?\n/).filter((line) => /^[\w.-]+(\[[\w,-]+\])?==/.test(line))
+    .map((line) => line.replace(/\[[\w,-]+\]/, ''));
+  const installer = () => lockedCudaInstaller(target, { flag: 'INSTALL_ACESTEP', probe: 'ACEStepPipeline' });
+
+  it('locks every distribution with hashes and no VCS source', () => {
+    const lock = readFileSync(join(REQUIREMENTS_DIR, `requirements-acestep-cuda-${target}.lock.txt`), 'utf8');
+    const requirements = lock.split(/\r?\n/).filter((line) => /^\w/.test(line));
+    const blocks = lock.match(/^[\w.-]+==[^\n]+\n(?:[ \t]+[^\n]*\n?)*/gm) ?? [];
+    expect(blocks.length).toBe(requirements.length);
+    for (const block of blocks) expect(block).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+    const pins = requirements.map((line) => line.replace(/\s*\\$/, ''));
+    for (const pin of direct) expect(pins).toContain(pin);
+    expect(lock).not.toMatch(/git\+|^[\w.-]+\s*@/m);
+    expect(lock).not.toMatch(/^peft==/m);
+    expect(lock).toMatch(/^setuptools==/m);
+    expect(lock).toMatch(/^wheel==/m);
+    const build = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-mlx-build.lock.txt'), 'utf8');
+    for (const [, name, version] of build.matchAll(/^([\w.-]+)==([^\s]+)/gm)) {
+      if (name !== 'cython') expect(pins).toContain(`${name}==${version}`);
+    }
+  });
+
+  it('syncs the lock, then installs only the pinned checkout without dependencies, on Install and Repair', () => {
+    const install = installer();
+    const env = { ALLOW_LOCAL_INSTALL: '1' };
+    expect(install.run(env)).toContain('ACE-Step venv ready');
+    expect(install.run(env)).toContain('ACE-Step venv ready');
+    const commands = install.commands().split('\n');
+    const syncs = commands.filter((line) => line.startsWith('uv pip sync'));
+    expect(syncs).toHaveLength(2);
+    for (const sync of syncs) {
+      expect(sync).toContain('--require-hashes --only-binary :all: --no-binary docopt --no-binary unidic-lite');
+      expect(sync).toContain(`requirements-acestep-cuda-${target}.lock.txt`);
+      expect(sync).toContain('--preview-features build-dependency-hashes --require-build-hashes --build-constraints');
+      expect(sync).toContain('requirements-acestep-mlx-build.lock.txt');
+    }
+    const checkouts = commands.filter((line) => /^git -C \S+ checkout /.test(line));
+    expect(checkouts).toHaveLength(2);
+    for (const checkout of checkouts) expect(checkout).toContain('1bee4c9f5b43e30995f8d4d33b3919197ce1bd68');
+    const localInstalls = commands.filter((line) => line.startsWith('uv pip install'));
+    expect(localInstalls).toHaveLength(2);
+    for (const line of localInstalls) expect(line).toContain('--no-deps --no-build-isolation');
+    expect(commands.filter((line) => line.includes(' archive --format=zip '))).toHaveLength(2);
+    expect(commands.filter((line) => /^python - .*requirements-acestep-cuda\.txt$/.test(line))).toHaveLength(2);
+    expect(install.commands()).not.toMatch(/--upgrade|git\+|python -m pip/);
+    expect(install.commands()).toContain('from acestep.pipeline_ace_step import ACEStepPipeline');
+  });
+
+  it('does not report ready or install the package when the lock sync fails', () => {
+    const install = installer();
+    let result;
+    try { install.run({ SYNC_EXIT: '42', ALLOW_LOCAL_INSTALL: '1' }); } catch (error) { result = error; }
+    expect(result).toBeDefined();
+    expect(result.stdout).not.toContain('ACE-Step venv ready');
+    expect(install.commands()).not.toContain('uv pip install');
+  });
+
+  it('refuses a CUDA index the locks were not compiled for', () => {
+    let result;
+    try { installer().run({ PORTOS_TORCH_CUDA_INDEX: 'https://download.pytorch.org/whl/cu132' }); } catch (error) { result = error; }
+    expect(result?.stderr).toContain('ACE-Step CUDA is locked to cu126');
+  });
+});
+
+describe('ACE-Step 1.5 Apple Silicon install is hash-pinned', () => {
+  const lock = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep15-mlx.lock.txt'), 'utf8');
+  const section = source.slice(source.indexOf('INSTALL_ACESTEP15" == "1"'), source.indexOf('INSTALL_MINIMAX_MUSIC3="${'));
+  const [appleBranch, otherBranch] = section.split(/^ {2}else$/m);
+
+  it('every locked package carries a sha256 hash, none comes from a VCS or URL source, and all are arm64-macOS scoped', () => {
+    const blocks = lock.split(/\n(?=[a-z][^\n]*==)/i).filter((b) => /^[a-z][^\n]*==/i.test(b));
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) {
+      expect(block).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+      const pin = block.split('\n')[0];
+      expect(pin).toContain("sys_platform == 'darwin'");
+      expect(pin).toContain("platform_machine == 'arm64'");
+    }
+    expect(lock).not.toMatch(/^[a-z][^\n]* @ /im);
+  });
+
+  it('Apple Silicon installs from the lock with --require-hashes and resolves nothing', () => {
+    expect(appleBranch).toContain('is_apple_silicon');
+    expect(appleBranch).toContain('pip install --require-hashes --no-deps -r "$SCRIPT_DIR/ml/requirements/requirements-acestep15-mlx.lock.txt"');
+    expect(appleBranch).toContain('pip install --no-deps --no-build-isolation --ignore-requires-python "${ACESTEP15_DIR}"');
+    expect(appleBranch).not.toMatch(/pip install --upgrade/);
+  });
+
+  it('refuses a Python older than the 3.11 floor the lock was compiled for', () => {
+    expect(appleBranch).toContain('sys.version_info[:2] >= (3, 11)');
+  });
+
+  it('installs nothing on Linux/Windows outside the hash-pinned CUDA locks and the pinned checkout', () => {
+    expect(otherBranch).not.toMatch(/pip install --upgrade|git\+/);
+  });
+
+  it('omits unused training, CUDA-only, LLM, and scoring packages from the ACE-Step 1.5 Apple Silicon lock', () => {
+    for (const pkg of [
+      'torchvision', 'scipy', 'typer-slim', 'torchcodec', 'torchao',
+      'numba', 'llvmlite', 'peft', 'mlx-lm', 'protobuf', 'sentencepiece',
+      'pytorch-wavelets', 'pywavelets', 'six', 'wheel',
+    ]) {
+      expect(lock, pkg).not.toMatch(new RegExp(`^${pkg}==`, 'm'));
+    }
+  });
+});
+
+describe.each(['windows', 'linux'])('ACE-Step 1.5 %s Install/Repair', (target) => {
+  const direct = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep15-cuda.txt'), 'utf8')
+    .split(/\r?\n/).filter((line) => /^[\w.-]+(\[[\w,-]+\])?==/.test(line))
+    .map((line) => line.replace(/\[[\w,-]+\]/, ''));
+  const installer = () => lockedCudaInstaller(target, { flag: 'INSTALL_ACESTEP15', probe: 'generate_music' });
+
+  it('locks every distribution with hashes and no VCS source', () => {
+    const lock = readFileSync(join(REQUIREMENTS_DIR, `requirements-acestep15-cuda-${target}.lock.txt`), 'utf8');
+    const requirements = lock.split(/\r?\n/).filter((line) => /^\w/.test(line));
+    const blocks = lock.match(/^[\w.-]+==[^\n]+\n(?:[ \t]+[^\n]*\n?)*/gm) ?? [];
+    expect(blocks.length).toBe(requirements.length);
+    for (const block of blocks) expect(block).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+    const pins = requirements.map((line) => line.replace(/\s*\\$/, ''));
+    for (const pin of direct) expect(pins).toContain(pin);
+    expect(lock).not.toMatch(/git\+|^[\w.-]+\s*@/m);
+    expect(lock).toMatch(/^setuptools==/m);
+    expect(lock).toMatch(/^hatchling==/m);
+    const packages = pins.map((pin) => pin.split('==')[0]);
+    expect(packages).toEqual(expect.arrayContaining(['pytorch-wavelets', 'pywavelets']));
+    expect(packages.filter((name) => [
+      'torchvision', 'scipy', 'typer-slim', 'torchcodec', 'torchao',
+      'numba', 'llvmlite', 'peft', 'sentencepiece', 'wheel',
+    ].includes(name))).toEqual([]);
+  });
+
+  it('syncs the lock, then builds the pinned checkout as an inference package on Install and Repair', () => {
+    const install = installer();
+    const env = { ALLOW_LOCAL_INSTALL: '1' };
+    expect(install.run(env)).toContain('ACE-Step 1.5 venv ready');
+    expect(install.run(env)).toContain('ACE-Step 1.5 venv ready');
+    const commands = install.commands().split('\n');
+    const syncs = commands.filter((line) => line.startsWith('uv pip sync'));
+    expect(syncs).toHaveLength(2);
+    for (const sync of syncs) {
+      expect(sync).toContain('--require-hashes --only-binary :all:');
+      expect(sync).toContain(`requirements-acestep15-cuda-${target}.lock.txt`);
+    }
+    const checkouts = commands.filter((line) => /^git -C \S+ checkout /.test(line));
+    expect(checkouts).toHaveLength(2);
+    for (const checkout of checkouts) expect(checkout).toContain('dce621408bee8c31b4fcf4811682eb9359e1bc94');
+    const localInstalls = commands.filter((line) => line.startsWith('uv pip install'));
+    expect(localInstalls).toHaveLength(2);
+    for (const line of localInstalls) expect(line).toContain('--no-deps --no-build-isolation --python');
+    expect(commands.filter((line) => line.includes(' archive --format=zip '))).toHaveLength(2);
+    expect(commands.filter((line) => /^python - .*requirements-acestep15-cuda\.txt$/.test(line))).toHaveLength(2);
+    expect(install.commands()).not.toMatch(/--upgrade|git\+|python -m pip/);
+  });
+
+  it('does not report ready or install the package when the lock sync fails', () => {
+    const install = installer();
+    let result;
+    try { install.run({ SYNC_EXIT: '42', ALLOW_LOCAL_INSTALL: '1' }); } catch (error) { result = error; }
+    expect(result).toBeDefined();
+    expect(result.stdout).not.toContain('ACE-Step 1.5 venv ready');
+    expect(install.commands()).not.toContain('uv pip install');
+  });
+
+  it('refuses a CUDA index the locks were not compiled for', () => {
+    let result;
+    try { installer().run({ PORTOS_TORCH_CUDA_INDEX: 'https://download.pytorch.org/whl/cu132' }); } catch (error) { result = error; }
+    expect(result?.stderr).toContain('ACE-Step 1.5 CUDA is locked to cu126');
+  });
+});

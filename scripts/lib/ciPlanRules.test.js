@@ -935,6 +935,10 @@ describe('CI test impact planner', () => {
       ];
       const owners = [
         'scripts/setup-image-video.test.js',
+        'scripts/setup-image-video.audioRuntimes.test.js',
+        'scripts/setup-image-video.imageAndAceStep.test.js',
+        'scripts/setup-image-video.privateUv.test.js',
+        'scripts/setup-image-video.videoRuntimes.test.js',
         'server/lib/pythonSetup.install.test.js',
         'server/lib/pythonSetup.test.js',
         'server/services/imageGen/flux3Runtime.test.js',

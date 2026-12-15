@@ -1322,8 +1322,8 @@ describe('planTestMemo and recordTestMemo', () => {
     // Keep the slow capture suites apart in both cold and memoized plans.
     const slowCaptureOwners = [
       'scripts/ci-test-plan.test.js',
-      'scripts/run-ci-tests.test.js',
-      'scripts/lib/testMemo.test.js',
+      'scripts/run-ci-tests.shardIntegration.test.js',
+      'scripts/lib/testMemo.disk.test.js',
       'server/services/databaseMaintenanceCutover.test.js',
     ].map((file) => SERVER_HEAVY_SHARD_OWNERS[file]);
     expect([...new Set(slowCaptureOwners)].sort()).toEqual(shardIndexes('full', count));
@@ -1343,13 +1343,15 @@ describe('planTestMemo and recordTestMemo', () => {
     const seconds = {
       'scripts/ci-test-plan.test.js': 20.78,
       'scripts/db-lifecycle-dispatch.test.js': 17.91,
-      'scripts/lib/testMemo.test.js': 36.50,
+      // Local pregate measured the serial splits separately (#23430).
+      'scripts/lib/testMemo.disk.test.js': 14.31,
       'scripts/lib/testMemoRunner.test.js': 20.02,
-      'scripts/ml/generate_ltx2.test.js': 10.08,
+      'scripts/ml/generate_ltx2.mlxCache.test.js': 10.08,
       'scripts/pregate.test.js': 22.25,
-      'scripts/run-ci-tests.test.js': 39.23,
+      'scripts/run-ci-tests.selection.test.js': 10.45,
+      'scripts/run-ci-tests.shardIntegration.test.js': 11.23,
+      'scripts/run-ci-tests.launcherIntegration.test.js': 15.62,
       'scripts/runCiTestsClientFixture.test.js': 27.77,
-      'scripts/setup-image-video.test.js': 11.32,
       'scripts/setup-voice.ps1.test.js': 17.69,
       // Replace the pre-split updater total with both suite timings from run 49590919312.
       'scripts/update-headless-checkout.test.js': 28.89,
