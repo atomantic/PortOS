@@ -553,7 +553,7 @@ describe('server suite import growth (#7993)', () => {
         return null;
       }
     };
-    for (const sample of ['server/lib/db.js', 'server/lib/pipelineValidation.js', 'server/services/agent/agentManagement.test.js', 'server/lib/editorial/checkInfra/taxonomy.js']) {
+    for (const sample of ['server/lib/db.js', 'server/lib/pipelineValidation.js', 'server/services/agent/agentManagement.sweep.test.js', 'server/lib/editorial/checkInfra/taxonomy.js']) {
       // Compare independent walks over this sample without collecting the boot graph.
       const measured = measureClosures([sample], read, { bootEntry: null });
       expect(measured.total, sample).toBe(staticImportClosure(join(REPO_ROOT, ...sample.split('/'))).files.size);

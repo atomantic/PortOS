@@ -8,8 +8,8 @@
  *
  * Drives the real forceSpawnTask and the real hasActiveTaskOwner; the reaper is
  * doubled at the boot hook registry (its own liveness predicate is pinned in
- * agentManagement.test.js) so each case controls whether the holder is proven
- * dead and what its orphan recovery did to the task. Own file because the
+ * agentManagement.sweep.test.js) so each case controls the proof that the holder
+ * is dead and the result of its orphan recovery. Own file because the
  * module-wide state mocks would replace the helpers cos.test.js exercises for
  * real.
  */

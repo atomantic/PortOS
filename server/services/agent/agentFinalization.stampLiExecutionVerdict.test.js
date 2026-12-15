@@ -4,8 +4,8 @@
  * `layeredIntelligenceOutcomes.js#LI_EXECUTION_VERDICT_KEY`) rather than a
  * mock — every existing caller mocks this function to an identity passthrough
  * (see `agentLifecycle.test.js`, `agentCompletionRouting.test.js`,
- * `agentManagement.test.js`), so its own no-op/build behavior had no coverage
- * of its own before issue #8440.
+ * `agentManagement.orphanRecovery.test.js`). Its no-op and build behavior
+ * gained direct coverage in issue #8440.
  */
 import { describe, expect, it } from 'vitest';
 import { stampLiExecutionVerdict } from './agentFinalization.js';
