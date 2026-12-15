@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter, once } from 'events';
 import { mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import sharp from 'sharp';
 
@@ -121,7 +121,8 @@ describe('Reactor SDK adapter', () => {
     expect(records).toHaveLength(1);
     expect(records[0].id).toBe(job.jobId);
     expect(records[0]).not.toHaveProperty('negativePrompt');
-    expect(await readFile(input.outputPath, 'utf8')).toBe('example-video');
+    expect(await readFile(join(root, 'videos', job.filename), 'utf8')).toBe('example-video');
+    await expect(stat(input.outputPath)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(reactor.cancel(job.jobId)).toBe(false);
   });
 
@@ -495,7 +496,10 @@ describe('Reactor SDK adapter', () => {
     // Trigger sample frame, failed output, capture dir, and fitted frame cleanup errors.
     const { rm: realRm } = await vi.importActual('fs/promises');
     const eperm = Object.assign(new Error('denied'), { code: 'EPERM' });
-    mocks.rm.mockRejectedValue(eperm);
+    mocks.rm.mockImplementation(async (path, opts) => {
+      if (path === dirname(input.outputPath)) return realRm(path, opts);
+      throw eperm;
+    });
 
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const failed = once(videoGenEvents, 'failed');
@@ -514,6 +518,7 @@ describe('Reactor SDK adapter', () => {
       const cleanupLogs = logSpy.mock.calls.map(([msg]) => String(msg)).filter((msg) => msg.includes('Reactor cleanup:'));
       for (const line of cleanupLogs) {
         expect(line).not.toContain(root);
+        expect(line).not.toContain(dirname(input.outputPath));
       }
       expect(cleanupLogs.some((line) => line.includes(`sample frame ${sampleName}`))).toBe(true);
       expect(cleanupLogs.some((line) => line.includes(`failed output ${job.filename}`))).toBe(true);

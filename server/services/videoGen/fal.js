@@ -437,7 +437,7 @@ async function runFalVideo(job, jobId, {
   audioFilePath = null, uploadedTempPath = null, uploadedTempPaths = [], enableTranscription = false, requestSpec = null,
   frameAspect = null, guidanceImages = [], sourceVideoPath = null, editSource = null,
 }) {
-  const { entry, outputPath, finishFailure, publish, fail } = runner.begin(job, createFalRequestEntry(apiKey), {
+  const { entry, stageOutput, finishFailure, publish, fail } = runner.begin(job, createFalRequestEntry(apiKey), {
     inputs: [uploadedTempPath, audioFilePath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
   const { signal } = entry.controller;
@@ -520,6 +520,7 @@ async function runFalVideo(job, jobId, {
     // fal reports no frame count, so the measured length is also what a
     // performance take's edit points index.
     if (requestSpec?.extensionDirection) {
+      const outputPath = await stageOutput();
       await writeFile(outputPath, buffer);
       await prepareFalExtensionOutput(outputPath, { source: editSource, seconds: meta.duration, direction: requestSpec.extensionDirection });
     }

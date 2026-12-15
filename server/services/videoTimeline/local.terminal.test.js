@@ -31,7 +31,7 @@ const h = vi.hoisted(() => {
   return { procs, spawn };
 });
 
-vi.mock('../../lib/childProcess.js', () => ({ spawn: h.spawn }));
+vi.mock('../../lib/childProcess.js', () => ({ spawn: h.spawn, execFile: vi.fn() }));
 // The file mocks below cannot read a real maintenance journal.
 vi.mock('../../lib/databaseMaintenanceJournal.js', async importOriginal => ({
   ...await importOriginal(),

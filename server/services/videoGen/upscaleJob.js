@@ -35,6 +35,7 @@ import { resolveIcLoraWeightByKey } from '../../lib/icLoraWeights.js';
 import { hfChildEnv } from '../hfToken.js';
 import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
+import { createVideoOutputStage } from './videoOutputStage.js';
 import { videoGenEvents } from './events.js';
 import {
   RUNTIME_LINE_PREFIX, parseRuntimeFingerprintLine, formatRuntimeFingerprint,
@@ -247,7 +248,7 @@ async function upscaleVideo({
   // Every path this run might create, so a failure at ANY step removes all of
   // them. The source clip is never in this list.
   const scratch = [];
-  let unpublishedPath = null;
+  let stage;
   try {
     const { item, sourcePath } = await resolveQueuedUpscaleSource(historyId, sourceFilename);
 
@@ -305,8 +306,8 @@ async function upscaleVideo({
     // track yields a silent deliverable, not a failure.
     const newId = randomUUID();
     const newFilename = `${newId}.mp4`;
-    const deliverablePath = join(PATHS.videos, newFilename);
-    unpublishedPath = deliverablePath;
+    stage = await createVideoOutputStage(jobId, newFilename);
+    const deliverablePath = stage.path;
     const finalized = await finalizeUpscaleOutput(renderPath, deliverablePath, {
       width: source.width * UPSCALE_SCALE,
       height: source.height * UPSCALE_SCALE,
@@ -318,7 +319,6 @@ async function upscaleVideo({
       throw new ServerError(`Failed to finish the upscaled clip: ${finalized.reason}`, { status: 500, code: 'UPSCALE_MUX_FAILED' });
     }
 
-    unpublishedPath = null;
     return await publishUpscaledVideo({
       jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
       isCanceled: () => signal.aborted,
@@ -345,10 +345,8 @@ async function upscaleVideo({
       }),
       formatSuccessLog: row => `✅ Upscaled [${newId.slice(0, 8)}]: ${newFilename} (${row.width}×${row.height}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
     });
-  } catch (err) {
-    await removeOwnedUpscaleFile(jobId, unpublishedPath);
-    throw err;
   } finally {
+    await stage?.cleanup();
     for (const path of scratch) await removeOwnedUpscaleFile(jobId, path);
   }
 }

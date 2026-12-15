@@ -9,6 +9,7 @@ import { safeUnder, generateThumbnail, probeVideoStreamInfo, probeVideoDuration 
 import { PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
+import { installStagedVideo } from './videoOutputStage.js';
 import { videoGenEvents } from './events.js';
 import { getHistoryItem, mutateVideoHistory } from './history.js';
 
@@ -80,7 +81,7 @@ export function publishUpscaledVideo(options) {
   return publishDerivedVideo(options, UPSCALE_PUBLICATION);
 }
 
-/** Owns the finished deliverable on entry and rolls it back if publication fails. */
+/** The caller owns the staged mux. Roll back installed bytes and poster before releasing admission. */
 export async function publishDerivedVideo({
   jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
   isCanceled, buildFields, formatSuccessLog,
@@ -88,42 +89,36 @@ export async function publishDerivedVideo({
   const assertActive = () => {
     if (isCanceled()) throw new ServerError(cancelMessage, { status: 499, code: cancelCode });
   };
-  let admitted = false;
-  let result;
-  try {
-    result = await withBackupAssetPublication(async () => {
-      admitted = true;
-      try {
-        assertActive();
-        const [measured, duration] = await Promise.all([
-          probeVideoStreamInfo(deliverablePath),
-          probeVideoDuration(deliverablePath),
-        ]);
-        const thumbnail = await generateThumbnail(deliverablePath, newId);
-        assertActive();
-        const row = buildDerivedVideoHistoryEntry(item, relationField, {
-          id: newId, filename: newFilename, thumbnail, duration, musicVideo, renderStartedAtMs,
-          ...buildFields(measured),
-        });
-        await mutateVideoHistory(rows => { rows.unshift(row); return rows; });
-        return row;
-      } catch (error) {
-        // Roll back both outputs before releasing backup admission.
-        await removeOwnedUpscaleFile(jobId, deliverablePath);
-        await removeOwnedUpscaleFile(jobId, join(PATHS.videoThumbnails, `${newId}.jpg`));
-        throw error;
-      }
-    }, {
-      timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
-      onWait: () => {
-        console.log(`⏸️ ${logLabel} [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`);
-        videoGenEvents.emit('activity', { generationId: jobId });
-      },
-    });
-  } catch (error) {
-    if (!admitted) await removeOwnedUpscaleFile(jobId, deliverablePath);
-    throw error;
-  }
+  assertActive();
+  const [measured, duration] = await Promise.all([
+    probeVideoStreamInfo(deliverablePath),
+    probeVideoDuration(deliverablePath),
+  ]);
+  const outputPath = join(PATHS.videos, newFilename);
+  const result = await withBackupAssetPublication(async () => {
+    assertActive();
+    await installStagedVideo(deliverablePath, outputPath);
+    try {
+      const thumbnail = await generateThumbnail(outputPath, newId);
+      assertActive();
+      const row = buildDerivedVideoHistoryEntry(item, relationField, {
+        id: newId, filename: newFilename, thumbnail, duration, musicVideo, renderStartedAtMs,
+        ...buildFields(measured),
+      });
+      await mutateVideoHistory(rows => { rows.unshift(row); return rows; });
+      return row;
+    } catch (error) {
+      await removeOwnedUpscaleFile(jobId, outputPath);
+      await removeOwnedUpscaleFile(jobId, join(PATHS.videoThumbnails, `${newId}.jpg`));
+      throw error;
+    }
+  }, {
+    timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
+    onWait: () => {
+      console.log(`⏸️ ${logLabel} [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`);
+      videoGenEvents.emit('activity', { generationId: jobId });
+    },
+  });
   console.log(formatSuccessLog(result));
   return result;
 }

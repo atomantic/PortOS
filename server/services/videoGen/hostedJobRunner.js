@@ -15,7 +15,8 @@ import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { videoGenEvents } from './events.js';
-import { CLOUD_RENDER_PHASE, discardUnpublishedVideo, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
+import { CLOUD_RENDER_PHASE, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
+import { createVideoOutputStage } from './videoOutputStage.js';
 import { mutateVideoHistory } from './history.js';
 
 // Only the queue's own staged copies are removed; a gallery pick is never touched.
@@ -71,7 +72,11 @@ export function createHostedVideoJobRunner({
     const jobId = job.id;
     const outputPath = join(PATHS.videos, job.filename);
     runner.track(jobId, entry);
-    const publication = {};
+    let stage;
+    const stageOutput = async () => {
+      stage ??= await createVideoOutputStage(jobId, job.filename);
+      return stage.path;
+    };
     // One cleanup attempt for every terminal path: a publication error can
     // reach the catch after the success path already settled the inputs.
     let inputCleanup;
@@ -87,6 +92,7 @@ export function createHostedVideoJobRunner({
     })());
 
     const finishFailure = async (reason, code) => {
+      await stage?.cleanup();
       await settleInputs();
       if (entry.aborted) return finalizeCanceled(job, jobId);
       return finalizeJobFailure(job, jobId, null, reason, { force: true, code });
@@ -96,26 +102,26 @@ export function createHostedVideoJobRunner({
      * Write the delivered MP4, record its measured geometry (the Music Video
      * renderer trims every clip by its measured length) and publish it. A cancel
      * at any await keeps the take out of history. Resolves `true` once published.
-     * Without `buffer`, the driver already wrote the MP4 to `outputPath` (and a
+     * Without `buffer`, the driver already wrote the MP4 to its private stage (and a
      * cancel may have stopped it before it did).
      */
     const publish = async ({ buffer, meta, actualSeed = null, onMeasured }) => {
       const discardIfCanceled = async () => {
         if (!entry.aborted) return false;
-        if (buffer) await unlink(outputPath);
-        else await discardUnpublishedVideo({ jobId, outputPath });
         await finishFailure('Canceled');
         return true;
       };
-      if (buffer) await writeFile(outputPath, buffer);
+      const stagedPath = await stageOutput();
+      if (buffer) await writeFile(stagedPath, buffer);
       if (await discardIfCanceled()) return false;
-      const measured = (await probeVideoGeometry(outputPath)) || {};
+      const measured = (await probeVideoGeometry(stagedPath)) || {};
       onMeasured?.(measured);
       await settleInputs();
       if (await discardIfCanceled()) return false;
       activeRequests.delete(jobId);
       activeJobs.delete(jobId);
-      await finalizeGeneratedVideo({ job, jobId, outputPath, filename: meta.filename, meta: { ...meta, ...measured }, actualSeed, mutateHistory: mutateVideoHistory, publication });
+      await finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath, filename: meta.filename, meta: { ...meta, ...measured }, actualSeed, mutateHistory: mutateVideoHistory });
+      await stage.cleanup();
       closeJobAfterDelay(jobs, jobId);
       return true;
     };
@@ -127,18 +133,12 @@ export function createHostedVideoJobRunner({
      * no-op once it is terminal or before a submit, #8340).
      */
     const fail = async (err) => {
-      if (!publication.committed) {
-        await discardUnpublishedVideo({ jobId, outputPath }).catch((error) => {
-          markUnsettled(jobId);
-          console.error(`❌ ${logName} video publication cleanup failed [${jobId.slice(0, 8)}]: ${error.message}`);
-        });
-      }
       if (abandonRemote) await abandonRemote(entry);
       const { reason, code } = failureReason(err);
       return finishFailure(reason, code);
     };
 
-    return { entry, outputPath, finishFailure, publish, fail };
+    return { entry, stageOutput, finishFailure, publish, fail };
   };
 
   return { ...runner, start, begin };

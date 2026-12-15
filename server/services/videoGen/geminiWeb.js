@@ -201,7 +201,7 @@ function reportPhase(job, jobId, name, sentAtMs) {
 async function runGeminiWebVideo(job, { prompt, aspectChoice, files, meta, uploadedTempPath, uploadedTempPaths, refining, sourceVideoPath, refinement, sourceImagePath }) {
   const jobId = job.id;
   const stagedInputs = new Set([uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])]);
-  const { entry, outputPath, finishFailure, publish, fail } = runner.begin(job, { controller: new AbortController() }, { inputs: [...stagedInputs] });
+  const { entry, stageOutput, finishFailure, publish, fail } = runner.begin(job, { controller: new AbortController() }, { inputs: [...stagedInputs] });
   // Holds a busy chat open between resends so each one presses Gemini's Retry there.
   const session = {};
   let scratchDir = null;
@@ -230,6 +230,7 @@ async function runGeminiWebVideo(job, { prompt, aspectChoice, files, meta, uploa
         uploads.push(...cliPromptImageNames({ paths: images, initPath: null }).paths.map((name) => join(scratchDir, name)));
       }
     }
+    const outputPath = await stageOutput();
     let sentAtMs = Date.now();
     // Gemini answers "at capacity" in the chat without rendering; each resend presses Retry in that chat.
     const { chatUrl } = await runWithTransientRetry(() => renderOnGeminiWeb({
