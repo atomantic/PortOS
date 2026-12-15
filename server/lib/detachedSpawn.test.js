@@ -4,19 +4,13 @@ vi.mock('./databaseWriterRegistry.js', () => ({ reserveDatabaseWriter: () => ({
 }) }));
 
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
+import { mkdir, readFile, stat, writeFile } from 'fs/promises';
 import { EventEmitter } from 'events';
-import { basename, join } from 'path';
-import { execFile, spawn } from './childProcess.js';
+import { join } from 'path';
 import * as childProcess from './childProcess.js';
-import { promisify } from 'util';
-import { pathToFileURL } from 'url';
 import { pinPlatform } from './testHelper.js';
-import { quoteForShell } from './shellCd.js';
 import { killProcessTree } from './bufferedSpawn.js';
 import { spawnDetached, reapDetached, reapAndCleanDetachedDirs, reattachDetached, isDetachedRunning, __detachedSpawnTesting } from './detachedSpawn.js';
-import { isProcessAlive } from '../test/processAlive.js';
 
 // Only a win32 cancel reaches killProcessTree, so stubbing it is inert for
 // every POSIX test here — and it lets the win32 tests assert the delegation on
@@ -28,7 +22,10 @@ vi.mock('./bufferedSpawn.js', async (importOriginal) => ({
   killProcessTree: vi.fn(),
 }));
 
-const execFileAsync = promisify(execFile);
+import { collect, createDetachedControlDirs, IS_POSIX, onClose, waitUntil } from '../test/detachedSpawnFixtures.js';
+
+const { cleanupControlDirs, tmpControlDir } = createDetachedControlDirs();
+afterEach(cleanupControlDirs);
 
 describe('stopping a detached log tailer', () => {
   it('waits for an in-flight open before closing files and ending streams', async () => {
@@ -77,131 +74,6 @@ describe('stopping a detached log tailer', () => {
     expect(end).toHaveBeenCalledOnce();
   });
 });
-
-// Both platforms produce the same control-dir contract (pid/exit sentinels,
-// reap, re-attach, survive-the-restart) — but by different mechanisms: a POSIX
-// `sh` double-fork, and a powershell launcher+supervisor on Windows. Tests that
-// assert one MECHANISM are gated on the platform that has it (`sh -c` fixtures
-// and PPID walks on IS_POSIX; the real powershell launcher on !IS_POSIX).
-// Tests of the shared handle CONTRACT run everywhere, driving `node -e`
-// fixtures rather than `sh -c` so they work on a Windows checkout too.
-const IS_POSIX = process.platform !== 'win32';
-const dirs = [];
-const tmpControlDir = async () => {
-  const d = await mkdtemp(join(tmpdir(), 'detached-spawn-'));
-  dirs.push(d);
-  return d;
-};
-
-// Collect a stream's 'data' chunks into a single string.
-const collect = (emitter) => {
-  let out = '';
-  emitter.on('data', (chunk) => { out += chunk.toString(); });
-  return () => out;
-};
-
-// Resolve when the handle emits 'close' (code, signal) or 'error'.
-const onClose = (handle) => new Promise((resolve, reject) => {
-  handle.on('close', (code, signal) => resolve({ code, signal }));
-  handle.on('error', reject);
-});
-
-// Wait for the OS-level state a test is actually about (the job is running, the
-// cleanup rm landed, the log holds a line) instead of sleeping a fixed budget
-// and hoping. These are real processes and real files, so there is no clock to
-// fake — but a condition wait returns the moment the state arrives, which is
-// typically ~1 tick rather than the 50–200ms the fixed sleeps it replaced cost
-// unconditionally. Bounded so a genuine regression fails the assertion below
-// rather than hanging the suite to the vitest timeout.
-const WAIT_POLL_MS = 5;
-const waitUntil = async (predicate, { timeoutMs = 5000 } = {}) => {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (await predicate()) return true;
-    if (Date.now() >= deadline) return false;
-    await new Promise((r) => setTimeout(r, WAIT_POLL_MS));
-  }
-};
-
-// `process.kill(pid, 0)` is the portable liveness probe; the `ps`-based helpers
-// below are POSIX-only and unusable in the win32 tests.
-const isAliveForTest = isProcessAlive;
-
-// Best-effort: kill whatever detached child a test left running under this
-// control dir, and WAIT for it to actually exit, before the control dir gets
-// removed. Skipping this races the rm against a still-open stderr.log handle:
-// the OS refuses the unlink with EBUSY (Windows) or ENOTEMPTY, and that
-// secondary cleanup failure was masking whatever assertion the test actually
-// failed on (#8138). Read the pid straight off disk and kill it directly with
-// `taskkill`/SIGKILL rather than going through `killProcessTree` — several
-// tests in this file mock that import, and a leftover process must still die
-// for real in cleanup regardless of what a given test stubbed.
-const killLeftoverChild = async (controlDir) => {
-  const pidRaw = await readFile(join(controlDir, 'pid'), 'utf8').catch(() => '');
-  const pid = Number.parseInt(pidRaw, 10);
-  if (!Number.isFinite(pid) || pid <= 0) return;
-  // A handful of fixtures write `process.pid` (this very worker) into a
-  // synthetic control dir to stand in for "some live process" — killing it
-  // would take the test runner down with it, not the job under test.
-  if (pid === process.pid) return;
-  // The supervisor's `exit` sentinel means the job already finished and this
-  // control dir's pid is stale — the OS is free to have handed that number to
-  // an unrelated process by the time cleanup runs (this suite spawns/reaps
-  // dozens of short-lived children per file). Only signal a pid whose own job
-  // is still marked running, exactly like reapDetached's own guard, so a
-  // best-effort cleanup can never SIGKILL a process this test never spawned.
-  const exitWritten = (await readFile(join(controlDir, 'exit'), 'utf8').catch(() => '')).length > 0;
-  if (exitWritten) return;
-  if (IS_POSIX) {
-    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
-  } else {
-    // `/T` takes the job's own descendants with it too, so a leftover
-    // ffmpeg/python fixture doesn't linger past the test that spawned it.
-    await execFileAsync('taskkill', ['/pid', String(pid), '/T', '/F']).catch(() => {});
-  }
-  await waitUntil(() => !isAliveForTest(pid), { timeoutMs: 5000 });
-};
-
-const cleanupControlDirs = async () => {
-  const pending = dirs.splice(0);
-  await Promise.all(pending.map(async (d) => {
-    await killLeftoverChild(d).catch(() => {});
-    // Retry on EBUSY/ENOTEMPTY (Windows can hold stderr.log open a beat after
-    // the process exits, and the wait above is best-effort) rather than
-    // letting cleanup itself throw and mask the real test failure alongside
-    // it.
-    await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  }));
-};
-afterEach(cleanupControlDirs);
-
-const ppidOf = async (pid) => {
-  const { stdout } = await execFileAsync('ps', ['-o', 'ppid=', '-p', String(pid)]).catch(() => ({ stdout: '' }));
-  const n = Number.parseInt(stdout.trim(), 10);
-  return Number.isFinite(n) ? n : 0;
-};
-const aliveByPs = async (pid) => {
-  const { stdout } = await execFileAsync('ps', ['-o', 'pid=', '-p', String(pid)]).catch(() => ({ stdout: '' }));
-  return stdout.trim().length > 0;
-};
-// Walk a process's ancestor chain to the root (PPID 1 / 0).
-const ancestorsOf = async (pid) => {
-  const chain = [];
-  let cur = await ppidOf(pid);
-  while (cur > 1 && chain.length < 50) {
-    chain.push(cur);
-    cur = await ppidOf(cur);
-  }
-  return chain;
-};
-
-// The job's stdout as the tailer sees it on disk.
-const readStdoutLog = (controlDir) => readFile(join(controlDir, 'stdout.log'), 'utf8').catch(() => '');
-
-// A `sh` fragment that blocks until the test writes `marker`. Replaces a fixed
-// `sleep N` in the fixtures below: the window a test needs open stays open for
-// exactly as long as the test needs it, and not a second longer.
-const blockUntil = (marker) => `while [ ! -f "${marker}" ]; do sleep 0.02; done`;
 
 // The first real PowerShell launcher on a fresh Windows runner pays a one-time
 // host cold start (loading PowerShell/.NET from a cold disk cache) that later
@@ -352,153 +224,12 @@ describe('spawnDetached', () => {
     }
   });
 
-  it.skipIf(IS_POSIX)('refuses a real Windows launcher released after the PID deadline', async () => {
-    const controlDir = await tmpControlDir();
-    // This fixture owns removal: an unconfirmed native close must retain its
-    // cancellation evidence instead of falling through the generic afterEach.
-    dirs.splice(dirs.indexOf(controlDir), 1);
-    const nativeSpawn = childProcess.spawn;
-    const releaseFile = join(controlDir, 'release-launcher');
-    let launcher;
-    let launcherClosed;
-    let closed = false;
-    const spawnMock = vi.spyOn(childProcess, 'spawn').mockImplementationOnce((bin, args, options) => {
-      const delayedArgs = [...args];
-      delayedArgs[delayedArgs.length - 1] = `while (!(Test-Path -LiteralPath ${quoteForShell(releaseFile, 'powershell')})) { Start-Sleep -Milliseconds 20 }; ${args.at(-1)}`;
-      launcher = nativeSpawn(bin, delayedArgs, options);
-      launcherClosed = new Promise((resolve) => launcher.once('close', (code, signal) => {
-        closed = true;
-        resolve({ code, signal });
-      }));
-      return launcher;
-    });
-    const waitForClose = async (timeoutMs) => {
-      let watchdog;
-      try {
-        return await Promise.race([
-          launcherClosed,
-          new Promise((_, reject) => {
-            watchdog = setTimeout(() => reject(new Error('Cancelled Windows launcher close is unconfirmed')), timeoutMs);
-          }),
-        ]);
-      } finally {
-        clearTimeout(watchdog);
-      }
-    };
-    let firstFailure;
-    try {
-      // Hold PowerShell before its first production bootstrap statement until
-      // the failed handoff has durably published cancellation.
-      const handle = await spawnDetached(process.execPath, ['-e', 'process.stdout.write("unexpected-job");'], {
-        controlDir, cleanup: true, pidTimeoutMs: 0,
-      });
-      const error = await onClose(handle).catch((err) => err);
-      expect(handle.pid).toBeNull();
-      expect(error.message).toContain('failed to acquire PID');
-      expect(error.message).toContain('cleanup=unconfirmed');
-      expect(await readFile(join(controlDir, 'launch-cancelled'), 'utf8')).toBe('1');
-      await writeFile(releaseFile, '1');
-      const result = await waitForClose(WINDOWS_WARMUP_PID_TIMEOUT_MS);
-      expect(result.code).toBe(1);
-      expect(await __detachedSpawnTesting.readBootstrapDiagnostic(controlDir, 'launcher-bootstrap.log')).toMatch(/^cancelled /);
-      // Cancellation before supervisor creation has no supervisor exit sentinel.
-      // Native launcher close plus the cancelled stage proves terminal refusal;
-      // absent job files alone would not prove that a pending launcher stopped.
-      expect(await stat(join(controlDir, 'supervisor-bootstrap.log')).catch(() => null)).toBeNull();
-      expect(await stat(join(controlDir, 'exit')).catch(() => null)).toBeNull();
-      expect(await stat(join(controlDir, 'pid')).catch(() => null)).toBeNull();
-      expect(await readStdoutLog(controlDir)).toBe('');
-    } catch (error) {
-      firstFailure = error;
-    }
-    let cleanupFailure;
-    try {
-      if (launcher && !closed) {
-        // ChildProcess.kill holds a native handle, never a recycled PID. Confirm
-        // its close before removing the control files, even after a failed test.
-        launcher.kill();
-        await waitForClose(5000);
-      }
-      // A failed assertion may mean a supervisor escaped the expected refusal;
-      // preserve cancellation and diagnostics even when the launcher is closed.
-      if (!firstFailure) await rm(controlDir, { recursive: true, force: true });
-    } catch (error) {
-      cleanupFailure = error;
-    } finally {
-      spawnMock.mockRestore();
-    }
-    if (firstFailure && cleanupFailure) throw new AggregateError([firstFailure, cleanupFailure], 'Windows launcher assertion and cleanup failed');
-    if (firstFailure || cleanupFailure) throw firstFailure || cleanupFailure;
-  }, WINDOWS_WARMUP_HOOK_TIMEOUT_MS);
-
   it('propagates a non-zero exit code', async () => {
     const controlDir = await tmpControlDir();
     const handle = await spawnDetached('sh', ['-c', 'exit 3'], { controlDir, pollMs: 25 });
     const { code, signal } = await onClose(handle);
     expect(code).toBe(3);
     expect(signal).toBeNull();
-  });
-
-  it.runIf(IS_POSIX)('reparents the job out of the spawner tree (escapes pm2 TreeKill)', async () => {
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir, pollMs: 25 });
-    expect(handle.pid).toBeGreaterThan(0);
-    // The double-fork reparents the supervisor (the job's parent) to init once
-    // the outer sh exits. TreeKill walks DOWN from the spawner's PID, so the
-    // job escapes iff this test process is NOT an ancestor of the job. Poll
-    // briefly to let the outer sh exit, then assert the spawner is absent from
-    // the job's full ancestor chain.
-    let ancestors = [];
-    await waitUntil(async () => {
-      ancestors = await ancestorsOf(handle.pid);
-      return !ancestors.includes(process.pid);
-    });
-    expect(ancestors).not.toContain(process.pid);
-    handle.kill('SIGKILL');
-    await onClose(handle);
-  });
-
-  it.runIf(IS_POSIX)('kill() signals the reparented job and surfaces the signal on close', async () => {
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir, pollMs: 25 });
-    expect(handle.pid).toBeGreaterThan(0);
-    // Wait for the sleeper to actually be running under the recorded PID —
-    // signalling before then would test nothing.
-    await waitUntil(() => aliveByPs(handle.pid));
-    const killed = handle.kill('SIGKILL');
-    expect(killed).toBe(true);
-    const { code, signal } = await onClose(handle);
-    expect(signal).toBe('SIGKILL');
-    expect(code).toBeNull();
-    expect(handle.signalCode).toBe('SIGKILL');
-  });
-
-  it.runIf(IS_POSIX)('killProcessGroup terminates a wrapper and its runtime child', async () => {
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached('python3', ['-c', [
-      'import os, subprocess, time',
-      'os.setpgid(0, 0)',
-      "child = subprocess.Popen(['sleep', '30'])",
-      'print(child.pid, flush=True)',
-      'time.sleep(30)',
-    ].join('; ')], { controlDir, pollMs: 25, killProcessGroup: true });
-    const getOut = collect(handle.stdout);
-    let runtimePid = 0;
-    await waitUntil(() => {
-      runtimePid = Number.parseInt(getOut().trim(), 10);
-      return runtimePid > 0;
-    });
-    expect(runtimePid).toBeGreaterThan(0);
-    expect(await aliveByPs(runtimePid)).toBe(true);
-    const closed = onClose(handle);
-    expect(handle.kill('SIGKILL')).toBe(true);
-    await closed;
-    let alive = true;
-    await waitUntil(async () => {
-      alive = await aliveByPs(runtimePid);
-      return !alive;
-    });
-    expect(alive).toBe(false);
   });
 
   it('rejects (via close=1) when the control dir is reused with stale files cleared', async () => {
@@ -514,17 +245,6 @@ describe('spawnDetached', () => {
     expect(getOut()).toBe('second\n');
   });
 
-  it.runIf(IS_POSIX)('removes the control dir after the job ends when cleanup is set', async () => {
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached('sh', ['-c', 'printf "x\\n"; exit 0'], { controlDir, pollMs: 25, cleanup: true });
-    await onClose(handle);
-    // finish() fires the rm off unawaited after emitting close — wait for the
-    // dir to actually be gone rather than for a fixed budget.
-    await waitUntil(async () => !(await stat(controlDir).then(() => true).catch(() => false)));
-    const present = await stat(controlDir).then(() => true).catch(() => false);
-    expect(present).toBe(false);
-  });
-
   it('keeps the control dir by default (logs retained for post-mortem)', async () => {
     const controlDir = await tmpControlDir();
     const handle = await spawnDetached('sh', ['-c', 'printf "x\\n"; exit 0'], { controlDir, pollMs: 25 });
@@ -538,19 +258,6 @@ describe('spawnDetached', () => {
 
   it('requires a controlDir', async () => {
     await expect(spawnDetached('sh', ['-c', 'true'], {})).rejects.toThrow(/controlDir/);
-  });
-
-  it.runIf(IS_POSIX)('surfaces a setup failure as an error event, not a rejection', async () => {
-    // controlDir under a regular FILE → ensureDir fails (ENOTDIR). spawnDetached
-    // must still resolve a handle and emit 'error' so the caller's on('error')
-    // finalization runs (rejecting would strand the run / leak temps).
-    const base = await tmpControlDir();
-    const filePath = join(base, 'not-a-dir');
-    await writeFile(filePath, 'x');
-    const handle = await spawnDetached('sh', ['-c', 'true'], { controlDir: join(filePath, 'sub') });
-    const err = await new Promise((resolve) => handle.on('error', resolve));
-    expect(err).toBeInstanceOf(Error);
-    expect(handle.pid).toBeNull();
   });
 
   // This shared quoted-argv/nonzero-exit contract runs locally on POSIX too;
@@ -720,118 +427,10 @@ describe('spawnDetached', () => {
     });
   });
 
-  it.skipIf(IS_POSIX).each([1, 2, 3])('reports a real supervisor bootstrap failure without private paths (launch %i)', async (launch) => {
-    const controlDir = await tmpControlDir();
-    // A rooted, known-missing executable reaches the native launch refusal
-    // without searching the runner's PATH/PATHEXT for a bare command name.
-    // Each supervisor still pays cold startup and must report the actual
-    // failure within the existing budget; a PID timeout is not accepted.
-    const missingExecutable = join(controlDir, 'portos-missing-bootstrap.exe');
-    const handle = await spawnDetached(missingExecutable, [], {
-      controlDir, pidTimeoutMs: 30000,
-    });
-    const closed = onClose(handle);
-    await expect(closed).rejects.toThrow(/supervisor-stage=failed hresult=-?\d+/);
-    await expect(closed).rejects.not.toThrow(controlDir);
-    const diagnostic = await __detachedSpawnTesting.readBootstrapDiagnostic(controlDir, 'supervisor-bootstrap.log');
-    expect(diagnostic).toMatch(/^failed hresult=-?\d+ elapsed-ms=\d+; timeline=reading-job@\d+ms>starting-job@\d+ms>failed@\d+ms$/);
-    process.stdout.write(`🪟 Windows detached expected refusal ${launch}: ${diagnostic}\n`);
-  }, 45_000);
-
-  // The whole POINT of the Windows launcher: pm2 kills on Windows with
-  // `taskkill /pid <app> /T /F`, which walks the parent tree, so a job spawned
-  // as a plain child of portos-server dies at update.sh's own `pm2-stop` step
-  // and leaves the install headless (#5976, and #6169 on Windows). Nothing in
-  // the streaming tests above would fail if someone "simplified" the launcher
-  // by dropping the launcher hop and starting the supervisor directly, so this
-  // asserts the survival itself: tree-kill the spawning process, and the job
-  // must still be running and still writing.
-  it.runIf(!IS_POSIX)('survives a tree-kill of the process that spawned it', async () => {
-    const controlDir = await tmpControlDir();
-    const marker = join(controlDir, 'go');
-    const heartbeat = join(controlDir, 'heartbeat');
-    // A stand-in for portos-server: it spawns the job and then just stays alive.
-    const spawnerPath = join(controlDir, 'spawner.mjs');
-    await writeFile(join(controlDir, '.portos-disposable-root'), '');
-    await writeFile(spawnerPath, [
-      `import { spawnDetached } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, 'detachedSpawn.js')).href)};`,
-      'await spawnDetached(process.execPath, [',
-      "  '-e',",
-      "  'const {existsSync,appendFileSync}=require(\"fs\");const t=setInterval(()=>{appendFileSync(process.argv[2],\"x\");if(existsSync(process.argv[1])){clearInterval(t);process.exit(0);}},20);',",
-      `  ${JSON.stringify(marker)},`,
-      `  ${JSON.stringify(heartbeat)},`,
-      `], { controlDir: ${JSON.stringify(controlDir)} });`,
-      'setInterval(() => {}, 1000);',
-    ].join('\n'));
-
-    // This is a standalone server surrogate, not a Vitest worker. Its real
-    // registry writes into the disposable install root above; inheriting
-    // VITEST would correctly trigger the test runner's real-data write guard.
-    const spawnerEnv = { ...process.env, PORTOS_DATA_ROOT: controlDir };
-    delete spawnerEnv.VITEST;
-    const spawner = spawn(process.execPath, [spawnerPath], {
-      stdio: 'ignore', env: spawnerEnv,
-    });
-    const pidFile = join(controlDir, 'pid');
-    const readPid = async () => Number.parseInt(await readFile(pidFile, 'utf8').catch(() => ''), 10);
-    expect(await waitUntil(async () => Number.isFinite(await readPid()))).toBe(true);
-    const jobPid = await readPid();
-
-    // Tree-kill the spawner exactly as pm2 would. `taskkill /T` walks the
-    // parent tree, so this is the real test: the job is only spared because the
-    // launcher that started its supervisor has already exited.
-    await execFileAsync('taskkill', ['/pid', String(spawner.pid), '/T', '/F']).catch(() => {});
-    expect(await waitUntil(() => spawner.exitCode !== null || spawner.killed)).toBe(true);
-
-    // Still alive, and still doing work — a job that survived the kill but was
-    // wedged would satisfy a liveness check alone.
-    const beats = async () => (await readFile(heartbeat, 'utf8').catch(() => '')).length;
-    const before = await beats();
-    expect(isAliveForTest(jobPid)).toBe(true);
-    expect(await waitUntil(async () => (await beats()) > before)).toBe(true);
-
-    await writeFile(marker, '1');
-    expect(await waitUntil(async () => (await readFile(join(controlDir, 'exit'), 'utf8').catch(() => '')).length > 0)).toBe(true);
-  });
-
-  // PowerShell's ExitCode is a SIGNED int, so an NTSTATUS crash status reads
-  // back negative — while Node's own ChildProcess, and the POSIX arm's raw wait
-  // status, report it unsigned. Without the mask the two platforms disagree
-  // about the same crash, and a caller classifying one by its code silently
-  // stops recognizing it on Windows.
-  it.runIf(!IS_POSIX)('reports a crash status unsigned, as Node does', async () => {
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached(
-      'powershell',
-      ['-NoProfile', '-NonInteractive', '-Command', '[Environment]::Exit(-1073741819)'],
-      { controlDir }
-    );
-    const { code, signal } = await onClose(handle);
-    expect(code).toBe(3221225477); // 0xC0000005, not -1073741819
-    expect(signal).toBeNull();
-  });
-
-  it.runIf(!IS_POSIX)('identifies a live job by its executable', async () => {
-    const controlDir = await tmpControlDir();
-    const marker = join(controlDir, 'go');
-    const handle = await spawnDetached(
-      process.execPath,
-      ['-e', 'const {existsSync}=require("fs");const t=setInterval(()=>{if(existsSync(process.argv[1])){clearInterval(t);process.exit(0);}},5);', marker],
-      { controlDir }
-    );
-    const closed = onClose(handle);
-    expect(await isDetachedRunning(controlDir, { executable: process.execPath })).toBe(true);
-    // A PID some unrelated process inherited must not keep the control dir
-    // blocked — that would wedge every later update at "already running".
-    expect(await isDetachedRunning(controlDir, { executable: 'notepad' })).toBe(false);
-    await writeFile(marker, '1');
-    await closed;
-  });
-
   // A job that runs until a marker file appears, then exits with a code and NO
   // signal — the shape `taskkill /T /F` leaves behind on Windows, where the kill
   // happens out of band so nothing records an exit_signal. Driven by `node -e`
-  // rather than `sh -c` because these tests are NOT gated on IS_POSIX: they run
+  // rather than `sh -c` because these cases run
   // against the control-dir handle both platforms now return, and must work on a
   // real Windows checkout, which has no guaranteed POSIX shell.
   //
@@ -1010,112 +609,7 @@ describe('spawnDetached', () => {
     }
   });
 
-  // The convergence itself (#6170): on a real Windows host, a cancel must take
-  // the job's OWN descendants with it — the ffmpeg mux a video runtime shells
-  // out to, the pip a trainer launches. `process.kill(pid)` there terminates the
-  // job leaf and orphans them still holding the output file and GPU memory,
-  // which is exactly why the supervisor path used to be opt-in. Needs the REAL
-  // killProcessTree, so restore it for this one call.
-  //
-  // The runner is POWERSHELL, not node: libuv assigns a Node-spawned child to a
-  // job object that closes (and kills the child) when its Node parent dies, so a
-  // node-parent fixture passes even against a leaf-only kill and asserts
-  // nothing. A real trainer/render runner — python, a shell — has no such tie,
-  // and its ffmpeg keeps running. That is the orphan under test.
-  it.runIf(!IS_POSIX)('cancels a Windows job together with the grandchild it spawned', async () => {
-    const { killProcessTree: realKillProcessTree } = await vi.importActual('./bufferedSpawn.js');
-    killProcessTree.mockImplementationOnce(realKillProcessTree);
-
-    const controlDir = await tmpControlDir();
-    const grandchildPidFile = join(controlDir, 'grandchild-pid');
-    const heartbeat = join(controlDir, 'heartbeat');
-    const grandchildPath = join(controlDir, 'grandchild.cjs');
-    const runnerPath = join(controlDir, 'runner.ps1');
-    // A heartbeat file rather than a pid probe: on Windows a terminated process
-    // stays openable while any handle to it is alive, so `kill(pid, 0)` can
-    // still answer for a process that is gone. Output that STOPS is unambiguous.
-    await writeFile(grandchildPath, [
-      "const { appendFileSync } = require('fs');",
-      "setInterval(() => appendFileSync(process.env.PORTOS_TEST_HEARTBEAT, 'x'), 20);",
-    ].join('\n'));
-    // The paths reach the grandchild through the environment, not argv: Windows
-    // PowerShell 5.1's `Start-Process -ArgumentList` joins its array on spaces
-    // without quoting, so a temp path under a user name containing a space
-    // would silently split.
-    await writeFile(runnerPath, [
-      'param([string]$NodeExe, [string]$ScriptPath, [string]$PidFile, [string]$Heartbeat)',
-      '$env:PORTOS_TEST_HEARTBEAT = $Heartbeat',
-      '$g = Start-Process -FilePath $NodeExe -ArgumentList @((\'"\' + $ScriptPath + \'"\')) -PassThru -NoNewWindow',
-      'Set-Content -LiteralPath $PidFile -Value $g.Id',
-      'while ($true) { Start-Sleep -Milliseconds 200 }',
-    ].join('\n'));
-
-    const handle = await spawnDetached(
-      'powershell',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', runnerPath,
-        process.execPath, grandchildPath, grandchildPidFile, heartbeat],
-      { controlDir, pollMs: 25 }
-    );
-    const closed = onClose(handle);
-
-    const beats = async () => (await readFile(heartbeat, 'utf8').catch(() => '')).length;
-    // Two powershell hops plus a Start-Process, so this is slower than the
-    // node-only fixtures above. Heartbeat can land before Set-Content finishes
-    // writing grandchild-pid — wait for a parseable pid first (CI flake).
-    expect(await waitUntil(async () => {
-      const raw = await readFile(grandchildPidFile, 'utf8').catch(() => '');
-      return Number.parseInt(raw, 10) > 0;
-    }, { timeoutMs: 30000 })).toBe(true);
-    expect(await waitUntil(async () => (await beats()) > 0, { timeoutMs: 30000 })).toBe(true);
-    const grandchildPid = Number.parseInt(await readFile(grandchildPidFile, 'utf8'), 10);
-    expect(grandchildPid).toBeGreaterThan(0);
-
-    try {
-      expect(handle.kill('SIGKILL')).toBe(true);
-      await closed;
-      // Stopped writing — a leaf-only kill leaves it beating forever.
-      const settled = await waitUntil(async () => {
-        const before = await beats();
-        await new Promise((r) => setTimeout(r, 150));
-        return (await beats()) === before;
-      }, { timeoutMs: 10000 });
-      expect(settled).toBe(true);
-    } finally {
-      // Never leave a real orphan behind when the assertion above is what failed.
-      try { process.kill(grandchildPid, 'SIGKILL'); } catch { /* already gone */ }
-    }
-  });
-
-  it.runIf(IS_POSIX)('leaves the POSIX path on its own pid/group signalling (no tree-kill)', async () => {
-    killProcessTree.mockClear();
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir, pollMs: 25 });
-    // Attach the close listener BEFORE killing — the tail loop can fire 'close'
-    // as soon as the signal lands.
-    const closed = onClose(handle);
-    await waitUntil(() => aliveByPs(handle.pid));
-    expect(handle.kill('SIGKILL')).toBe(true);
-    expect(killProcessTree).not.toHaveBeenCalled();
-    await closed;
-  });
-
   describe('reapDetached', () => {
-    it.runIf(IS_POSIX)('SIGTERMs a surviving orphan and reports it reaped', async () => {
-      const controlDir = await tmpControlDir();
-      const handle = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir, pollMs: 25 });
-      const pid = handle.pid;
-      expect(pid).toBeGreaterThan(0);
-      // Attach the close listener BEFORE reaping — the killed sleeper writes
-      // exit and the handle's own tail loop can fire 'close' before reap returns.
-      const closed = onClose(handle);
-      await waitUntil(() => aliveByPs(pid));
-      const res = await reapDetached(controlDir, { graceMs: 3000, pollMs: 25 });
-      expect(res.reaped).toBe(true);
-      expect(res.pid).toBe(pid);
-      expect(await aliveByPs(pid)).toBe(false);
-      await closed;
-    });
-
     it('is a no-op when the job already recorded an exit', async () => {
       const controlDir = await tmpControlDir();
       const handle = await spawnDetached('sh', ['-c', 'exit 0'], { controlDir, pollMs: 25 });
@@ -1175,68 +669,6 @@ describe('spawnDetached', () => {
   });
 
   describe('reapAndCleanDetachedDirs', () => {
-    it.runIf(IS_POSIX)('reaps every surviving orphan under the parent and removes the dirs', async () => {
-      const parent = await tmpControlDir();
-      const a = join(parent, 'job-a');
-      const b = join(parent, 'job-b');
-      const hA = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir: a, pollMs: 25 });
-      const hB = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir: b, pollMs: 25 });
-      const closedA = onClose(hA);
-      const closedB = onClose(hB);
-      await waitUntil(async () => (await aliveByPs(hA.pid)) && (await aliveByPs(hB.pid)));
-      // pollMs matches the per-job cadence the rest of this suite spawns with;
-      // the default 250ms sentinel poll costs a quarter-second per dir here.
-      // graceMs is explicit for the same reason the single-dir reap tests above
-      // set it (#7951): the sweep reaps SEQUENTIALLY, and each dir is capped at
-      // graceMs + 5000, so the 12s production default makes this one case cost
-      // up to 34s — past any sane testTimeout. It normally finishes in ~150ms
-      // because SIGTERM lands immediately, but on a machine loaded enough that
-      // the exit is not observed before the grace elapses, both dirs wait out
-      // the full escalation and the file times out with nothing wrong. What
-      // this test asserts is that the sweep reaps every dir and removes it, not
-      // how long production waits before SIGKILL — reapDetached's own tests
-      // cover the escalation.
-      const res = await reapAndCleanDetachedDirs(parent, { pollMs: 25, graceMs: 3000 });
-      expect(res.reaped).toBe(2);
-      expect(res.scanned).toBe(2);
-      expect(await stat(a).then(() => true).catch(() => false)).toBe(false);
-      expect(await stat(b).then(() => true).catch(() => false)).toBe(false);
-      // Settle the handles, but do NOT require 'close' (#7951). Every assertion
-      // above is already done; this only exists so the tailers are not left
-      // polling. It cannot be an unconditional await: the sweep REMOVES each
-      // control dir, and a handle learns its job ended by reading the `exit`
-      // sentinel inside that dir. If the tailer has not observed the sentinel
-      // before the rm — which is a race it wins on an idle machine and loses on
-      // a loaded one — 'close' can never fire, and the await hangs until the
-      // test times out no matter how large that budget is. That is what made
-      // this case blow a 60s allowance while asserting nothing slow.
-      await Promise.all([closedA, closedB].map((closed) => Promise.race([
-        closed.catch(() => {}),
-        new Promise((resolve) => { setTimeout(resolve, 1000); }),
-      ])));
-    // This case gets its own timeout because its worst case genuinely exceeds
-    // the suite's 30s budget — it is the heaviest case in the file, and the
-    // number below is derived, not padded (#7951):
-    //
-    //   2 x spawnDetached, each bounded by PID_TIMEOUT_MS ......... 20s
-    //   waitUntil(...) for both children to be live ...............  5s
-    //   reapAndCleanDetachedDirs, 2 dirs SEQUENTIALLY at
-    //     graceMs 3000 + the 5000 hard-cap margin .................. 16s
-    //   bounded settle of the two handles ......................... 1s
-    //                                                              ----
-    //                                                               42s
-    //
-    // Every term is now BOUNDED — that is the point. An earlier version of this
-    // case ended on an unconditional `await` for both 'close' events, which the
-    // dir removal above can make unreachable, so it could exceed any budget.
-    //
-    // It costs ~150ms when the machine is idle; every term above is a ceiling
-    // that only a heavily loaded box approaches. Raising the GLOBAL budget to
-    // cover this one case would blind every other test, so the allowance is
-    // scoped here. If this starts timing out again, the cost moved — measure
-    // which term grew rather than raising this number.
-    }, 60000);
-
     it('returns zero for a missing or empty parent', async () => {
       const parent = await tmpControlDir();
       const res = await reapAndCleanDetachedDirs(join(parent, 'does-not-exist'));
@@ -1246,21 +678,6 @@ describe('spawnDetached', () => {
 });
 
 describe('reattachDetached eligibility', () => {
-  it.runIf(IS_POSIX)('returns a handle while the recorded child is still alive', async () => {
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir, pollMs: 25 });
-    expect(await reattachDetached(controlDir, { deferTail: true })).toMatchObject({ pid: handle.pid });
-    handle.kill('SIGKILL');
-    await onClose(handle);
-  });
-
-  it.runIf(IS_POSIX)('returns a replay handle after the child exited (RESULT line still unprocessed on disk)', async () => {
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached('sh', ['-c', 'printf "x\\n"; exit 0'], { controlDir, pollMs: 25 });
-    await onClose(handle);
-    expect(await reattachDetached(controlDir, { deferTail: true })).toMatchObject({ pid: handle.pid });
-  });
-
   it('returns null when no pid was ever recorded', async () => {
     const controlDir = await tmpControlDir();
     expect(await reattachDetached(controlDir)).toBeNull();
@@ -1285,29 +702,6 @@ describe('isDetachedRunning', () => {
       })).toBe(true);
     }
   );
-
-  it.runIf(IS_POSIX)('is true while the recorded child is still alive with no exit sentinel', async () => {
-    const controlDir = await tmpControlDir();
-    const handle = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir, pollMs: 25 });
-    expect(await isDetachedRunning(controlDir)).toBe(true);
-    handle.kill('SIGKILL');
-    await onClose(handle);
-  });
-
-  it.runIf(IS_POSIX)('is true when the live process matches the expected executable', async () => {
-    const controlDir = await tmpControlDir();
-    await writeFile(join(controlDir, 'pid'), String(process.pid));
-    expect(await isDetachedRunning(controlDir, { executable: basename(process.execPath) })).toBe(true);
-  });
-
-  it.runIf(IS_POSIX)('is false when a recycled live PID belongs to another process', async () => {
-    const controlDir = await tmpControlDir();
-    await writeFile(join(controlDir, 'pid'), String(process.pid));
-    expect(await isDetachedRunning(controlDir, {
-      executable: 'bash',
-      args: ['/example/update.sh']
-    })).toBe(false);
-  });
 
   it('is false once the job recorded its exit', async () => {
     const controlDir = await tmpControlDir();
@@ -1336,126 +730,5 @@ describe('isDetachedRunning', () => {
     // unlike chmod it behaves the same when the suite runs as root.
     await mkdir(join(controlDir, 'pid'), { recursive: true });
     await expect(isDetachedRunning(controlDir)).rejects.toThrow();
-  });
-});
-
-describe.runIf(IS_POSIX)('reattachDetached', () => {
-  it('can defer replay until its owner has attached listeners', async () => {
-    const controlDir = await tmpControlDir();
-    const original = await spawnDetached('sh', ['-c', 'printf "RESULT:ok\\n"; exit 0'], { controlDir, pollMs: 25 });
-    await onClose(original);
-    const reattached = await reattachDetached(controlDir, { pollMs: 25, deferTail: true });
-    const getOut = collect(reattached.stdout);
-    const closed = onClose(reattached);
-    reattached.startTail();
-    expect((await closed).code).toBe(0);
-    expect(getOut()).toBe('RESULT:ok\n');
-  });
-  it('replays a still-running survivor from the start and closes with its exit code', async () => {
-    const controlDir = await tmpControlDir();
-    const release = join(controlDir, 'go');
-    // early output, then a pause the TEST releases, then late output + a
-    // non-zero exit.
-    const original = await spawnDetached(
-      'sh', ['-c', `printf "early\\n"; ${blockUntil(release)}; printf "late\\n"; exit 5`],
-      { controlDir, pollMs: 25 }
-    );
-    // Attach the original's close listener NOW (before it can fire) — 'close' is
-    // one-shot, so a listener added after the child exits would never resolve.
-    const originalClosed = onClose(original);
-    // Let "early" land on disk, then re-attach as if the server had restarted.
-    await waitUntil(async () => (await readStdoutLog(controlDir)).includes('early'));
-    const reattached = await reattachDetached(controlDir, { pollMs: 25 });
-    expect(reattached).not.toBeNull();
-    expect(reattached.pid).toBe(original.pid);
-    const getOut = collect(reattached.stdout);
-    await writeFile(release, '1');
-    const { code, signal } = await onClose(reattached);
-    // The re-attached tailer reads from offset 0, so it sees the FULL output —
-    // including bytes written before it attached — and the terminal exit code.
-    expect(getOut()).toBe('early\nlate\n');
-    expect(code).toBe(5);
-    expect(signal).toBeNull();
-    await originalClosed.catch(() => {});
-  });
-
-  it('recovers a job that FINISHED during the downtime (replays its result + close)', async () => {
-    const controlDir = await tmpControlDir();
-    const original = await spawnDetached('sh', ['-c', 'printf "RESULT:ok\\n"; exit 0'], { controlDir, pollMs: 25 });
-    await onClose(original); // job already exited before we re-attach
-    const reattached = await reattachDetached(controlDir, { pollMs: 25 });
-    expect(reattached).not.toBeNull();
-    const getOut = collect(reattached.stdout);
-    const { code } = await onClose(reattached);
-    expect(getOut()).toBe('RESULT:ok\n');
-    expect(code).toBe(0);
-  });
-
-  it('emits a one-time "replayed" signal once the initial backlog is drained', async () => {
-    const controlDir = await tmpControlDir();
-    const release = join(controlDir, 'go');
-    const original = await spawnDetached(
-      'sh', ['-c', `printf "h1\\nh2\\n"; ${blockUntil(release)}; printf "live\\n"; exit 0`],
-      { controlDir, pollMs: 25 }
-    );
-    const originalClosed = onClose(original);
-    // let the backlog (h1/h2) land
-    await waitUntil(async () => (await readStdoutLog(controlDir)).includes('h2'));
-    const reattached = await reattachDetached(controlDir, { pollMs: 25 });
-    const getOut = collect(reattached.stdout);
-    let replayedCount = 0;
-    let outAtReplayed = null;
-    const replayed = new Promise((resolve) => {
-      reattached.on('replayed', () => { replayedCount += 1; outAtReplayed = getOut(); resolve(); });
-    });
-    // Release "live" only once the replay boundary has been observed. The old
-    // `sleep 1` made that ordering a race the test happened to win; gating on
-    // the event makes it the thing the fixture guarantees.
-    await replayed;
-    await writeFile(release, '1');
-    const { code } = await onClose(reattached);
-    // 'replayed' fires exactly once, AFTER the pre-existing backlog was emitted
-    // but BEFORE the post-restart "live" line — that's the boundary the stall
-    // detector uses to avoid arming on instantly-replayed step history.
-    expect(replayedCount).toBe(1);
-    expect(outAtReplayed).toBe('h1\nh2\n');
-    expect(getOut()).toBe('h1\nh2\nlive\n');
-    expect(code).toBe(0);
-    await originalClosed.catch(() => {});
-  });
-
-  it('returns null when there is no pid to attach to', async () => {
-    const controlDir = await tmpControlDir();
-    expect(await reattachDetached(controlDir, { pollMs: 25 })).toBeNull();
-  });
-
-  it('returns null for a dead pid with no exit sentinel', async () => {
-    const controlDir = await tmpControlDir();
-    await writeFile(join(controlDir, 'pid'), '2147483647');
-    expect(await reattachDetached(controlDir, { pollMs: 25 })).toBeNull();
-  });
-
-  it('can SIGTERM the survivor through the re-attached handle', async () => {
-    const controlDir = await tmpControlDir();
-    const original = await spawnDetached('sh', ['-c', 'sleep 30'], { controlDir, pollMs: 25 });
-    // Attach before the kill — the shared child's death closes BOTH handles, and
-    // 'close' is one-shot, so the original's listener has to be wired up front.
-    const originalClosed = onClose(original);
-    await waitUntil(() => aliveByPs(original.pid));
-    const reattached = await reattachDetached(controlDir, { pollMs: 25 });
-    const closed = onClose(reattached);
-    expect(reattached.kill('SIGTERM')).toBe(true);
-    const { signal } = await closed;
-    expect(signal).toBe('SIGTERM');
-    await originalClosed.catch(() => {});
-  });
-});
-
-describe.runIf(IS_POSIX)('snapshotProcesses', () => {
-  it('reports the ps state of each row and includes this process', async () => {
-    const { snapshotProcesses } = await import('./detachedSpawn.js');
-    const own = (await snapshotProcesses()).find(row => row.pid === process.pid);
-    expect(own).toMatchObject({ ppid: process.ppid, pgid: expect.any(Number), state: expect.stringMatching(/^[A-Za-z]/) });
-    expect(Number.isFinite(own.startedAt)).toBe(true);
   });
 });

@@ -1,5 +1,8 @@
+// test-memo: git-fixture — Git only runs in temporary repositories created for this suite.
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync, existsSync, rmSync, writeFileSync } from 'fs';
+import { execFileSync } from 'child_process';
+import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { pathToFileURL } from 'url';
 import { createMaintenanceAdmission } from '../server/lib/maintenanceAdmission.js';
@@ -7,7 +10,7 @@ import * as gitProcess from '../server/lib/execGit.js';
 import { destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import {
   WINDOWS, abortError, makeSandbox, pm2Calls, productionApps, resolveFixtureConcurrency,
-  runFixtureSetup, runUpdate, registerUpdateFixtures, updateOutcome, waitForFile,
+  runFixtureSetup, registerUpdateFixtures, updateOutcome, waitForFile, withWindowsFixtureSlot,
 } from './lib/updateHeadlessFixtures.js';
 
 describe('updater fixture setup concurrency and diagnostics', () => {
@@ -84,6 +87,37 @@ describe('updater fixture setup concurrency and diagnostics', () => {
     expect(drained.sort()).toEqual(['inFlightSibling', 'stalledCase']);
   });
 
+  it('shares two fixture slots across queues and cancels an extra waiter', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'update-slots-'));
+    const controller = new AbortController();
+    const occupied = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let active = 0;
+    const hold = async () => {
+      if (++active === 2) occupied.resolve();
+      await release.promise;
+    };
+    const holding = [
+      withWindowsFixtureSlot(hold, controller.signal, root),
+      withWindowsFixtureSlot(hold, controller.signal, root),
+    ];
+    try {
+      await occupied.promise;
+      const extra = vi.fn();
+      const waiting = withWindowsFixtureSlot(extra, controller.signal, root);
+      controller.abort();
+      await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+      expect(extra).not.toHaveBeenCalled();
+      release.resolve();
+      await Promise.all(holding);
+      await expect(withWindowsFixtureSlot(() => 'available', undefined, root)).resolves.toBe('available');
+    } finally {
+      release.resolve();
+      await Promise.allSettled(holding);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('reports the named failing fixture stage and aborts remaining setup work', async () => {
     const started = [];
     await expect(runFixtureSetup(
@@ -110,8 +144,11 @@ it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and remov
     // A quiet diff of different files produces a real, silent exit 1 on both platforms.
     return execGit(['diff', '--no-index', '--quiet', '--', 'initial.txt', 'package.json'], cwd, options);
   });
+  const signal = AbortSignal.timeout(WINDOWS ? 120_000 : 25_000);
+  const setup = () => makeSandbox({ signal });
   try {
-    await expect(makeSandbox()).rejects.toThrow(
+    const fixture = WINDOWS ? withWindowsFixtureSlot(setup, signal) : setup();
+    await expect(fixture).rejects.toThrow(
       'Updater fixture setup (stage fixture, git add .): exitCode=1; signal=none; stdout=<empty>; stderr=<empty>',
     );
     expect(scratch).toBeDefined();
@@ -120,9 +157,46 @@ it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and remov
     git.mockRestore();
     await destroyGitSandbox(scratch);
   }
-}, 30000);
+}, WINDOWS ? 135_000 : 30_000);
+
+const interruptCases = WINDOWS ? [['SIGINT', 130], ['SIGHUP', 129]] : [['SIGTERM', 143]];
+const browserCases = ['stopped', 'missing'];
+
+function interruptUpdate(box, signal) {
+  if (WINDOWS) {
+    // Win32 TerminateProcess cannot run signal handlers. Inject the console
+    // signal event in the real Node updater, while its child is still busy.
+    const preload = join(box.scratch, 'console-signal.mjs');
+    writeFileSync(preload, `
+      import { existsSync, rmSync } from 'node:fs';
+      if (process.argv[1]?.endsWith('update.mjs') && process.env.PORTOS_DEFERRED_UPDATE_ID) {
+        const path = ${JSON.stringify(box.releaseFile)};
+        const timer = setInterval(() => {
+          if (!existsSync(path)) return;
+          process.emit(${JSON.stringify(signal)});
+          rmSync(path, { force: true });
+          clearInterval(timer);
+        }, 20);
+        timer.unref();
+      }
+    `);
+    box.nodeOptions = [box.nodeOptions, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(' ');
+  }
+  return {
+    onStart: WINDOWS ? undefined : (child) => {
+      waitForFile(box.releaseFile)
+        .then(() => {
+          child.kill(signal);
+          rmSync(box.releaseFile, { force: true });
+        })
+        .catch(() => child.kill('SIGKILL'));
+    },
+  };
+}
 
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
+  let startedWithoutDeps;
+  let terminalAdmission;
   const { sandboxes, results } = registerUpdateFixtures({
     failed: {},
     clean: { failAfterDelete: false, privacyDrift: true },
@@ -136,7 +210,24 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
     manualOldNode: { nodeVersion: '22.12.0' },
     startFails: { failAfterDelete: false, pm2StartFailure: true },
     // Both server install attempts fail and leave the local PM2 wiped.
-    pm2Wiped: { npmShim: 'fail', forceClean: true, pm2OnPath: true, verified: true }
+    pm2Wiped: { npmShim: 'fail', forceClean: true, pm2OnPath: true, verified: true },
+    missingPm2: { npmShim: 'fail', forceClean: true, withoutPathPm2: true, verified: true },
+    ...Object.fromEntries(interruptCases.map(([signal]) => [signal, {
+      stallDelete: true, prepare: box => interruptUpdate(box, signal),
+    }])),
+    terminal: {
+      withoutDeps: true, npmShim: 'fail', pm2OnPath: true,
+      prepare: box => {
+        startedWithoutDeps = !existsSync(join(box.repo, 'node_modules'));
+        terminalAdmission = createMaintenanceAdmission(join(box.repo, 'data'));
+        const operation = terminalAdmission.deferredUpdate.request();
+        terminalAdmission.deferredUpdate.acquire(operation.id);
+        return { operationId: operation.id };
+      },
+    },
+    ...Object.fromEntries(browserCases.map(browserStatus => [browserStatus, {
+      failAfterDelete: false, verified: true, browserStatus, automatic: true,
+    }])),
   });
 
   it('restarts the PM2 apps it deleted when a later step aborts the update', () => {
@@ -153,7 +244,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
   });
 
   it('starts the apps exactly once on an update that succeeds', () => {
+    const { repo, headSha } = sandboxes.clean;
     expect(results.clean.status, updateOutcome(results.clean)).toBe(0);
+    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()).toBe(headSha);
     expect(pm2Calls(sandboxes.clean).filter(c => c.startsWith('start ecosystem.config.cjs'))).toHaveLength(1);
     expect(results.clean.stdout).toContain('STEP:restart:done:');
     expect(results.clean.stdout).toMatch(/Post-health setup hook [a-f0-9]{40}/);
@@ -206,66 +299,29 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
     expect(results.pm2Wiped.status).not.toBe(0);
   });
 
-  it('reports the failed restart without fetching PM2 when no installed PM2 remains', async () => {
-    const box = await makeSandbox({ npmShim: 'fail', forceClean: true, withoutPathPm2: true, verified: true });
-    try {
-      const { status, stdout } = await runUpdate(box);
-      expect(status, stdout).toBe(1);
-      expect(stdout).toContain('npm install failed for server after retry');
-      expect(existsSync(join(box.repo, 'server', 'node_modules'))).toBe(false);
-      expect(pm2Calls(box)).toContain('delete portos-server --silent');
-      expect(pm2Calls(box).some(call => call.startsWith('start '))).toBe(false);
-      expect(readFileSync(box.npxCalls, 'utf8')).toBe('');
-      expect(stdout).toContain('STEP:restart:error:Update failed and PortOS is DOWN');
-      expect(stdout).toContain('Recover with: npm start');
-    } finally {
-      await destroyGitSandbox(box.scratch);
-    }
-  }, 120000);
+  it('reports the failed restart without fetching PM2 when no installed PM2 remains', () => {
+    const box = sandboxes.missingPm2;
+    const { status, stdout } = results.missingPm2;
+    expect(status, stdout).toBe(1);
+    expect(stdout).toContain('npm install failed for server after retry');
+    expect(existsSync(join(box.repo, 'server', 'node_modules'))).toBe(false);
+    expect(pm2Calls(box)).toContain('delete portos-server --silent');
+    expect(pm2Calls(box).some(call => call.startsWith('start '))).toBe(false);
+    expect(readFileSync(box.npxCalls, 'utf8')).toBe('');
+    expect(stdout).toContain('STEP:restart:error:Update failed and PortOS is DOWN');
+    expect(stdout).toContain('Recover with: npm start');
+  });
 
-  const interruptCases = WINDOWS ? [['SIGINT', 130], ['SIGHUP', 129]] : [['SIGTERM', 143]];
-  it.each(interruptCases)('restarts the apps when the updater receives %s during the delete itself', async (signal, status) => {
-    const box = await makeSandbox({ stallDelete: true });
-    if (WINDOWS) {
-      // Win32 TerminateProcess cannot run signal handlers. Inject the console
-      // signal event in the real Node updater, while its child is still busy.
-      const preload = join(box.scratch, 'console-signal.mjs');
-      writeFileSync(preload, `
-        import { existsSync, rmSync } from 'node:fs';
-        if (process.argv[1]?.endsWith('update.mjs') && process.env.PORTOS_DEFERRED_UPDATE_ID) {
-          const path = ${JSON.stringify(box.releaseFile)};
-          const timer = setInterval(() => {
-            if (!existsSync(path)) return;
-            process.emit(${JSON.stringify(signal)});
-            rmSync(path, { force: true });
-            clearInterval(timer);
-          }, 20);
-          timer.unref();
-        }
-      `);
-      box.nodeOptions = [box.nodeOptions, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(' ');
-    }
-    try {
-      const result = await runUpdate(box, {
-        onStart: WINDOWS ? undefined : (child) => {
-          waitForFile(box.releaseFile)
-            .then(() => {
-              child.kill(signal);
-              rmSync(box.releaseFile, { force: true });
-            })
-            .catch(() => child.kill('SIGKILL'));
-        }
-      });
-      const calls = pm2Calls(box);
-      const deleteAt = calls.findIndex(c => c.startsWith('delete portos-server'));
-      const startAt = calls.findIndex(c => c.startsWith('start ecosystem.config.cjs'));
-      expect(startAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(deleteAt);
-      expect(result.status).toBe(status);
-      expect(result.stdout).toContain('STEP:restart:warning:');
-    } finally {
-      await destroyGitSandbox(box.scratch);
-    }
-  }, 120000);
+  it.each(interruptCases)('restarts the apps when the updater receives %s during the delete itself', (signal, status) => {
+    const box = sandboxes[signal];
+    const result = results[signal];
+    const calls = pm2Calls(box);
+    const deleteAt = calls.findIndex(c => c.startsWith('delete portos-server'));
+    const startAt = calls.findIndex(c => c.startsWith('start ecosystem.config.cjs'));
+    expect(startAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(deleteAt);
+    expect(result.status).toBe(status);
+    expect(result.stdout).toContain('STEP:restart:warning:');
+  });
 
   it('refuses an unsupported Node runtime before stopping apps or installing on an automatic update', () => {
     const { status, stdout } = results.oldNode;
@@ -320,22 +376,17 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
     expect(JSON.parse(readFileSync(join(sandboxes.clean.repo, 'data', 'update-complete.json'), 'utf8')).version).toBe('0.0.0');
   });
 
-  it('publishes failed terminal evidence after recovery without any application dependencies', async () => {
-    const box = await makeSandbox({ withoutDeps: true, npmShim: 'fail', pm2OnPath: true });
-    try {
-      expect(existsSync(join(box.repo, 'node_modules'))).toBe(false);
-      const admission = createMaintenanceAdmission(join(box.repo, 'data'));
-      const operation = admission.deferredUpdate.request();
-      admission.deferredUpdate.acquire(operation.id);
-      const result = await runUpdate(box, { operationId: operation.id });
-      expect(result.status).toBe(1);
-      expect(result.stdout).toContain('STEP:restart:warning:');
-      expect(admission.deferredUpdate.get().operation.terminal).toEqual({ success: false });
-      admission.deferredUpdate.reconcile({ absent: () => true, platform: process.platform });
-      expect(admission.held()).toBe(false);
-      expect(admission.deferredUpdate.get().result.success).toBe(false);
-    } finally { await destroyGitSandbox(box.scratch); }
-  }, 30000);
+  it('publishes failed terminal evidence after recovery without any application dependencies', () => {
+    expect(startedWithoutDeps).toBe(true);
+    const result = results.terminal;
+    const admission = terminalAdmission;
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('STEP:restart:warning:');
+    expect(admission.deferredUpdate.get().operation.terminal).toEqual({ success: false });
+    admission.deferredUpdate.reconcile({ absent: () => true, platform: process.platform });
+    expect(admission.held()).toBe(false);
+    expect(admission.deferredUpdate.get().result.success).toBe(false);
+  });
 
   it('checks the target runtime after gracefully stopping services for a manual update', () => {
     expect(results.clean.stdout).toContain('STEP:runtime-preflight:done:');
@@ -348,18 +399,13 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
     expect(pm2Calls(sandboxes.preDelete)).toEqual([]);
   });
 
-  it('preserves a stopped browser and starts only a missing browser registration', async () => {
-    for (const browserStatus of ['stopped', 'missing']) {
-      const box = await makeSandbox({ failAfterDelete: false, verified: true, browserStatus });
-      try {
-        const result = await runUpdate(box, { automatic: true });
-        expect(result.status, updateOutcome(result)).toBe(0);
-        expect(pm2Calls(box).includes('start ecosystem.config.cjs --only portos-browser')).toBe(browserStatus === 'missing');
-        expect(pm2Calls(box)).not.toContain('delete portos-browser --silent');
-      } finally {
-        await destroyGitSandbox(box.scratch);
-      }
+  it('preserves a stopped browser and starts only a missing browser registration', () => {
+    for (const browserStatus of browserCases) {
+      const box = sandboxes[browserStatus];
+      const result = results[browserStatus];
+      expect(result.status, updateOutcome(result)).toBe(0);
+      expect(pm2Calls(box).includes('start ecosystem.config.cjs --only portos-browser')).toBe(browserStatus === 'missing');
+      expect(pm2Calls(box)).not.toContain('delete portos-browser --silent');
     }
-  }, 120000);
-
+  });
 });

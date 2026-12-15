@@ -103,6 +103,7 @@ export const WINDOWS_CONTRACT_TESTS = [
   'server/lib/bufferedSpawn.test.js',
   'server/lib/cliProviderRun.test.js',
   'server/lib/detachedSpawn.test.js',
+  'server/lib/detachedSpawn.win32.test.js',
   'server/lib/processEnv.spawnOptions.test.js',
   'server/lib/processEnv.test.js',
   'server/lib/spawnCwd.test.js',

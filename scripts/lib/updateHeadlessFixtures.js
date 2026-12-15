@@ -7,6 +7,9 @@ import { beforeAll, afterAll } from 'vitest';
 import { spawn, execFileSync } from 'child_process';
 import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, chmodSync, rmSync } from 'fs';
 import { join, dirname, delimiter } from 'path';
+import { tmpdir } from 'os';
+import { mkdir, rmdir } from 'fs/promises';
+import { setTimeout as delay } from 'timers/promises';
 import { fileURLToPath, pathToFileURL } from 'url';
 import * as gitProcess from '../../server/lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox } from '../../server/lib/gitTestRepo.js';
@@ -664,6 +667,31 @@ export function waitForFile(path, timeoutMs = 30000) {
 export const pm2Calls = (sandbox) =>
   (existsSync(sandbox.calls) ? readFileSync(sandbox.calls, 'utf8') : '').split(/\r?\n/).filter(Boolean);
 
+// The two Windows suites run in separate workers. Share the existing host
+// cap within the Vitest run so an idle worker's slot can serve the other suite.
+// A crashed worker's claim remains until run teardown. The setup deadline
+// bounds waiters, and no process can reclaim the slot while children may live.
+export async function withWindowsFixtureSlot(run, signal, root = tmpdir()) {
+  while (!signal?.aborted) {
+    for (let index = 0; index < WINDOWS_FIXTURE_CONCURRENCY_CAP; index += 1) {
+      const slot = join(root, `updater-fixture-slot-${index}`);
+      try {
+        await mkdir(slot);
+      } catch (error) {
+        if (error.code === 'EEXIST') continue;
+        throw error;
+      }
+      try {
+        return await run();
+      } finally {
+        await rmdir(slot);
+      }
+    }
+    await delay(50, undefined, { signal });
+  }
+  throw abortError('Updater fixture slot wait aborted');
+}
+
 export function registerUpdateFixtures(cases) {
   const sandboxes = {};
   const results = {};
@@ -671,21 +699,27 @@ export function registerUpdateFixtures(cases) {
 
   beforeAll(async () => {
     const entries = Object.entries(cases);
-    // The two suites can run in separate workers. Split the shared budget
-    // evenly so they cannot increase Git and updater subprocess fan-out.
-    const concurrency = Math.floor(resolveFixtureConcurrency() / 2);
+    // POSIX budgets are split evenly between the two suites. Windows workers
+    // instead borrow from the same two run-scoped slots.
+    const concurrency = WINDOWS ? WINDOWS_FIXTURE_CONCURRENCY_CAP : Math.floor(resolveFixtureConcurrency() / 2);
     let setupFinished = false;
     try {
-      await runFixtureSetup(entries, async (name, { automatic = false, applyPm2Privacy = false, ...options }, { setStage, signal }) => {
-        const box = await makeSandbox({ ...options, onStage: setStage, signal });
-        if (setupFinished || signal.aborted) {
-          await destroyGitSandbox(box.scratch);
-          if (signal.aborted) throw abortError('Updater setup aborted');
-          return;
-        }
-        sandboxes[name] = box;
-        setStage(`run updater (${automatic ? 'automatic' : 'manual'})`);
-        results[name] = await runUpdate(box, { automatic, applyPm2Privacy, signal });
+      await runFixtureSetup(entries, async (name, { automatic = false, applyPm2Privacy = false, prepare, ...options }, { setStage, signal }) => {
+        const run = async () => {
+          const box = await makeSandbox({ ...options, onStage: setStage, signal });
+          if (setupFinished || signal.aborted) {
+            await destroyGitSandbox(box.scratch);
+            if (signal.aborted) throw abortError('Updater setup aborted');
+            return;
+          }
+          sandboxes[name] = box;
+          const updateOptions = await prepare?.(box);
+          setStage(`run updater (${automatic ? 'automatic' : 'manual'})`);
+          results[name] = await runUpdate(box, { automatic, applyPm2Privacy, ...updateOptions, signal });
+        };
+        if (!WINDOWS) return run();
+        setStage('wait for Windows fixture slot');
+        return withWindowsFixtureSlot(run, signal);
       }, {
         concurrency,
         deadlineMs: SHARED_SETUP_DEADLINE_MS,
