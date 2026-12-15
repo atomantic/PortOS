@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, readFile, writeFile } from 'fs/promises';
+import { mkdtemp, mkdir, rm, readFile, stat, writeFile } from 'fs/promises';
 import { join, basename } from 'path';
 import { tmpdir } from 'os';
 import { ChildProcess } from 'child_process';
@@ -27,6 +27,7 @@ vi.mock('fs/promises', async (importOriginal) => {
 const fsPromises = await import('fs/promises');
 const { atomicWrite } = await import('../fileCore.js');
 const { createRunnerService } = await import('./runner.js');
+const { REDACTED_RUN_CONTENT } = await import('./internal/createRun.js');
 const { createRunLifecycle } = await import('./internal/runLifecycle.js');
 
 describe('AI Toolkit runner service', () => {
@@ -70,6 +71,82 @@ describe('AI Toolkit runner service', () => {
     } finally {
       providerRequest.mockReset();
     }
+  });
+
+  it('redacts prompt/output and enforces 0o600/0o700 permissions when persistContent is false', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const provider = { id: 'example', type: 'api', endpoint: 'https://api.example.com/v1', defaultModel: 'example-model' };
+    const onRunCompleted = vi.fn();
+    const runner = createRunnerService({ dataDir, providerService: {}, hooks: { onRunCompleted } });
+    const sensitivePrompt = 'GENOME HEALTH MARKERS:\n- APOE (e3/e4, Carrier) | blood: LDL 142 mg/dL';
+    const sensitiveOutput = 'Your APOE e3/e4 carrier status correlates with elevated LDL.';
+    const encoder = new TextEncoder();
+    const chunks = [encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: sensitiveOutput }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)];
+    let index = 0;
+    const reader = {
+      read: async () => (index < chunks.length ? { done: false, value: chunks[index++] } : { done: true }),
+      cancel: async () => {},
+      releaseLock() {},
+    };
+    const providerFetch = vi.fn(async () => ({ ok: true, body: { getReader: () => reader } }));
+    providerRequest.mockImplementation(providerFetch);
+    try {
+      const { runId, runDir } = await runner.createRun({
+        providerId: provider.id,
+        provider,
+        prompt: sensitivePrompt,
+        source: 'insights-narrative',
+        persistContent: false,
+      });
+      const settled = Promise.withResolvers();
+      await runner.executeApiRun({ runId, provider, prompt: sensitivePrompt, onSettled: settled.resolve });
+      await settled.promise;
+
+      expect(JSON.parse(providerFetch.mock.calls[0][1].body).messages[0].content).toBe(sensitivePrompt);
+      expect(await runner.getRunPrompt(runId)).toBe(REDACTED_RUN_CONTENT);
+      expect(await runner.getRunOutput(runId)).toBe(REDACTED_RUN_CONTENT);
+      const metadata = JSON.parse(await readFile(join(runDir, 'metadata.json'), 'utf8'));
+      expect(metadata).toMatchObject({
+        persistContent: false,
+        prompt: REDACTED_RUN_CONTENT,
+        promptLength: sensitivePrompt.length,
+        outputSize: Buffer.byteLength(sensitiveOutput),
+        success: true,
+      });
+      expect(JSON.stringify(metadata)).not.toContain('APOE');
+      expect(onRunCompleted).toHaveBeenCalledWith(expect.objectContaining({ id: runId, persistContent: false }), sensitiveOutput);
+      if (!IS_WIN32) {
+        expect((await stat(runDir)).mode & 0o777).toBe(0o700);
+        expect((await stat(join(runDir, 'metadata.json'))).mode & 0o777).toBe(0o600);
+        expect((await stat(join(runDir, 'prompt.txt'))).mode & 0o777).toBe(0o600);
+        expect((await stat(join(runDir, 'output.txt'))).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      providerRequest.mockReset();
+    }
+  });
+
+  it('deleteRunsBySource removes matching runs and evicts cached history while keeping other sources', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const provider = { id: 'example', type: 'api', endpoint: 'https://api.example.com/v1', defaultModel: 'example-model' };
+    const runner = createRunnerService({ dataDir, providerService: {} });
+    const narrativeRun = await runner.createRun({ providerId: provider.id, provider, prompt: 'a', source: 'insights-narrative' });
+    const autobioRun = await runner.createRun({ providerId: provider.id, provider, prompt: 'b', source: 'autobiography-weave' });
+    const otherRun = await runner.createRun({ providerId: provider.id, provider, prompt: 'c', source: 'devtools' });
+
+    expect((await runner.listRuns(50, 0, 'all')).total).toBe(3);
+
+    expect(await runner.deleteRunsBySource('insights-narrative')).toBe(1);
+    expect(await runner.getRun(narrativeRun.runId)).toBeNull();
+    expect(await runner.getRun(autobioRun.runId)).not.toBeNull();
+    expect(await runner.getRun(otherRun.runId)).not.toBeNull();
+
+    expect(await runner.deleteRunsBySource(source => source.startsWith('autobiography-'))).toBe(1);
+    const remaining = await runner.listRuns(50, 0, 'all');
+    expect(remaining.total).toBe(1);
+    expect(remaining.runs[0].id).toBe(otherRun.runId);
   });
 
   it('resends on the key a host credential session rotates to, and hands the last failure to the finalizer', async () => {

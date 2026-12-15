@@ -1266,6 +1266,7 @@ describe('Autobiography - model pick and window refusal', () => {
     expect(mockGetProviderById).toHaveBeenCalledWith('pick');
     expect(mockCallProviderAISimple.mock.calls[0][0]).toMatchObject({ id: 'pick' });
     expect(mockCallProviderAISimple.mock.calls[0][1]).toBe('picked-model');
+    expect(mockCallProviderAISimple.mock.calls[0][3]).toMatchObject({ persistContent: false });
   });
 
   it.each([

@@ -117,6 +117,10 @@ describe('refreshCrossDomainNarrative context', () => {
     categories.forEach((_, i) => expect(prompt).toContain(`Marker ${i} (AG, No Benefit Variant)`));
     expect(prompt).toContain('HFE H63D (C/G, Carrier)');
     expect(prompt).toContain('APOE (e3/e4, Carrier)');
+    expect(callProviderAISimple.mock.calls[0][3]).toMatchObject({
+      source: 'insights-narrative',
+      persistContent: false,
+    });
   });
 
   it('refuses an over-window prompt with the count and never calls the provider', async () => {

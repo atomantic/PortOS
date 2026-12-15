@@ -1,6 +1,7 @@
 import { splashHarnessTarget } from '../lib/provider/splashHarnessContext.js';
 import { resolveSplashHarnessContext } from '../lib/splashHarnessLaunch.js';
 import { runOwnership, runChildIdentity } from '../lib/aiToolkit/internal/runOwnership.js';
+import { PRIVATE_RUN_DIR_MODE, PRIVATE_RUN_FILE_MODE, REDACTED_RUN_CONTENT } from '../lib/aiToolkit/internal/createRun.js';
 import { publishRuntimeFiles, withRuntimeFileTurn } from '../lib/runtimeFilePublication.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
@@ -164,6 +165,9 @@ export async function finalizeRunRecord({ runId, output, exitCode, success, erro
     if (extras && typeof extras === 'object') Object.assign(metadata, extras);
     const canceled = metadata.canceled === true;
 
+    const redactContent = metadata.persistContent === false;
+    const writeOpts = redactContent ? { mode: PRIVATE_RUN_FILE_MODE, dirMode: PRIVATE_RUN_DIR_MODE } : undefined;
+
     if (!success && canceled) {
       // Cancellation is an operator/host lifecycle outcome, not evidence about
       // provider health. Keep it explicit for /runs without scanning story text
@@ -177,7 +181,7 @@ export async function finalizeRunRecord({ runId, output, exitCode, success, erro
       // bench a healthy provider for an hour. Other failures still analyze the
       // output because their provider banner is often the only useful signal.
       const analyzeError = toolkit.services.errorDetection.analyzeError;
-      const analysisInput = exitCode === 124 ? (error || 'Process timed out') : output;
+      const analysisInput = exitCode === 124 ? (error || 'Process timed out') : redactContent ? (error || '') : output;
       let errorAnalysis = extras?.errorAnalysis?.category === ERROR_CATEGORIES.CONTENT_REFUSAL
         ? extras.errorAnalysis : analyzeError(analysisInput, exitCode);
       // When that scan lands on nothing, the caller's own `error` is the better
@@ -200,8 +204,9 @@ export async function finalizeRunRecord({ runId, output, exitCode, success, erro
       metadata.errorAnalysis = errorAnalysis;
     }
 
-    await atomicWrite(outputPath, output);
-    await atomicWrite(metadataPath, metadata);
+    const write = (path, data) => writeOpts ? atomicWrite(path, data, writeOpts) : atomicWrite(path, data);
+    await write(outputPath, redactContent ? REDACTED_RUN_CONTENT : output);
+    await write(metadataPath, metadata);
     return metadata;
   }).catch(error => { maintenance.markCurrentUnsettled(); throw error; });
   if (metadata === null) return null;
@@ -337,7 +342,11 @@ export async function patchRunMetadata(runId, patch) {
     let metadata;
     try { metadata = JSON.parse(metadataStr); } catch { return; }
     Object.assign(metadata, patch);
-    await atomicWrite(metadataPath, metadata);
+    if (metadata.persistContent === false) {
+      await atomicWrite(metadataPath, metadata, { mode: PRIVATE_RUN_FILE_MODE, dirMode: PRIVATE_RUN_DIR_MODE });
+    } else {
+      await atomicWrite(metadataPath, metadata);
+    }
   })).catch(() => {});
   metadataPatchTails.set(runId, operation);
   await operation.finally(() => {
@@ -798,7 +807,13 @@ async function executeAdmittedCliRun({
         const timedOut = !!timeoutError && !immediateFallbackAnalysis;
         if (timedOut) metadata.completionReason = 'timeout';
         const errorAnalysis = immediateFallbackAnalysis
-          || toolkit.services.errorDetection.analyzeError(timedOut ? timeoutError : output, exitCode, { prompt: promptInput });
+          || toolkit.services.errorDetection.analyzeError(
+            metadata.persistContent === false
+              ? (timedOut ? timeoutError : (metadata.error || ''))
+              : (timedOut ? timeoutError : output),
+            exitCode,
+            metadata.persistContent === false ? undefined : { prompt: promptInput }
+          );
         metadata.error = errorAnalysis.message || `Process exited with code ${exitCode}`;
         metadata.errorCategory = errorAnalysis.category;
         metadata.errorAnalysis = errorAnalysis;
@@ -812,8 +827,11 @@ async function executeAdmittedCliRun({
           if (!runExists) return;
           await removeOpenCodeRunHome(runDir);
         }
-        await atomicWrite(outputPath, output);
-        await atomicWrite(metadataPath, metadata);
+        const redactContent = metadata.persistContent === false;
+        const writeOpts = redactContent ? { mode: PRIVATE_RUN_FILE_MODE, dirMode: PRIVATE_RUN_DIR_MODE } : undefined;
+        const write = (path, data) => writeOpts ? atomicWrite(path, data, writeOpts) : atomicWrite(path, data);
+        await write(outputPath, redactContent ? REDACTED_RUN_CONTENT : output);
+        await write(metadataPath, metadata);
       });
 
       // Isolate lifecycle hooks from onComplete so a hook failure never changes
@@ -936,6 +954,10 @@ export async function deleteRun(runId) {
 
 export async function deleteFailedRuns() {
   return requireToolkit().services.runner.deleteFailedRuns();
+}
+
+export async function deleteRunsBySource(sourceMatcher) {
+  return requireToolkit().services.runner.deleteRunsBySource(sourceMatcher);
 }
 
 export async function isRunActive(runId) {

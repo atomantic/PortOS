@@ -5,7 +5,7 @@
  * toolkit loaded, which is the untracked leg.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readdir, readFile, rm } from 'fs/promises';
+import { readdir, readFile, rm, stat } from 'fs/promises';
 import { join } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { mockJsonResponse, mockTextResponse } from '../lib/testHelper.js';
@@ -832,5 +832,45 @@ describe('tracked ChatGPT subscription calls', () => {
     else expect((await record()).metadata).toMatchObject({ success: false, canceled: true, completionReason: 'canceled', errorCategory: ERROR_CATEGORIES.CANCELED });
     expect(transport.benchCodexTextTransport).not.toHaveBeenCalled();
     expect(spies.onRunFailed).not.toHaveBeenCalled();
+  });
+
+  it.each(['api', 'subscription'])('redacts prompt/output and writes 0o600 files when persistContent is false (%s)', async (kind) => {
+    const { REDACTED_RUN_CONTENT } = await import('../lib/aiToolkit/internal/createRun.js');
+    const sensitivePrompt = 'GENOME HEALTH MARKERS: APOE e3/e4 | LDL 145 mg/dL | private memoir text';
+    const sensitiveReply = 'Narrative mentioning APOE e3/e4 and private memoir details.';
+    if (kind === 'api') {
+      respondWith(completion(sensitiveReply, { usage: { prompt_tokens: 20, completion_tokens: 10 } }));
+    } else {
+      transport.runCodexTextTurn.mockResolvedValue({
+        text: sensitiveReply, model: subscription.defaultModel, effort: 'medium',
+        usage: { inputTokens: 20, outputTokens: 10, cachedInputTokens: 0 },
+      });
+    }
+    const target = kind === 'api' ? provider : subscription;
+    const result = await callProviderAISimple(target, target.defaultModel, sensitivePrompt, {
+      source: 'insights-narrative',
+      persistContent: false,
+    });
+    expect(result.text).toBe(sensitiveReply);
+
+    const [id] = await runIds();
+    const runDir = join(runsDir, id);
+    const stored = await record();
+    expect(stored.prompt).toBe(REDACTED_RUN_CONTENT);
+    expect(stored.output).toBe(REDACTED_RUN_CONTENT);
+    expect(stored.metadata).toMatchObject({
+      persistContent: false,
+      prompt: REDACTED_RUN_CONTENT,
+      promptLength: sensitivePrompt.length,
+      outputSize: Buffer.byteLength(sensitiveReply),
+      success: true,
+    });
+    expect(JSON.stringify(stored.metadata)).not.toContain('APOE');
+    if (process.platform !== 'win32') {
+      expect((await stat(runDir)).mode & 0o777).toBe(0o700);
+      expect((await stat(join(runDir, 'metadata.json'))).mode & 0o777).toBe(0o600);
+      expect((await stat(join(runDir, 'prompt.txt'))).mode & 0o777).toBe(0o600);
+      expect((await stat(join(runDir, 'output.txt'))).mode & 0o777).toBe(0o600);
+    }
   });
 });

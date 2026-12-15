@@ -118,6 +118,7 @@ export async function executeProviderRunOnce({
   cwd: cwdOverride,
   screenshots = [],
   outputReserveTokens,
+  persistContent = true,
   callerPolicy = null,
   allowFallback = true,
   reportFailure = true,
@@ -203,6 +204,7 @@ export async function executeProviderRunOnce({
     effort,
     requestCapabilities,
     allowFallback: allowFallback && !Object.keys(executionAttribution?.requested || {}).length,
+    ...(persistContent === false ? { persistContent: false } : {}),
   });
   runId = runResult.runId;
   if (runResult.provider && runResult.provider.id !== provider.id) {

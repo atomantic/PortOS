@@ -574,6 +574,7 @@ Respond with only the narrative text, no JSON, no headings, no markdown.`;
 
   const result = await callProviderAISimple(provider, selectedModel, prompt, {
     source: 'insights-narrative',
+    persistContent: false,
     temperature: 0.5,
     max_tokens: 2000
   });

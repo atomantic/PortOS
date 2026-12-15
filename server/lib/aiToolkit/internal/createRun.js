@@ -7,6 +7,9 @@ import { join } from 'path';
 
 const DEFAULT_OUTPUT_RESERVE_TOKENS = 8000;
 const CHARS_PER_TOKEN = 4;
+export const REDACTED_RUN_CONTENT = '[redacted: sensitive content not persisted]';
+export const PRIVATE_RUN_FILE_MODE = 0o600;
+export const PRIVATE_RUN_DIR_MODE = 0o700;
 
 function deriveRequestCapabilities({ prompt, screenshots, requestCapabilities }) {
   if (requestCapabilities && typeof requestCapabilities === 'object') return requestCapabilities;
@@ -44,6 +47,9 @@ export function createRunFactory({
       // A host executor can make Stop effective before metadata becomes
       // visible, including cancellation from the onRunCreated hook.
       externalRun = null,
+      // Opt out of persisting plaintext prompt/output bytes on disk for runs
+      // carrying sensitive medical, genomic, or private memoir content.
+      persistContent = true,
     } = options;
 
     if (!providerService) {
@@ -126,9 +132,11 @@ export function createRunFactory({
 
     await ensureRunsDir();
 
+    const redactContent = persistContent === false;
+    const writeOpts = redactContent ? { mode: PRIVATE_RUN_FILE_MODE, dirMode: PRIVATE_RUN_DIR_MODE } : undefined;
     const runId = randomUUID();
     const runDir = join(runsPath, runId);
-    await mkdir(runDir);
+    await mkdir(runDir, redactContent ? { mode: PRIVATE_RUN_DIR_MODE } : undefined);
 
     // On fallback, the requested `model` was resolved against the PRIMARY
     // provider and almost never exists on the fallback — use the configured
@@ -138,7 +146,7 @@ export function createRunFactory({
       ? (fallbackModelHint || provider.defaultModel || null)
       : (model || provider.defaultModel || null);
 
-    const storedPrompt = redactStoredPrompt(prompt);
+    const storedPrompt = redactContent ? REDACTED_RUN_CONTENT : redactStoredPrompt(prompt);
     const metadata = {
       id: runId,
       type: 'ai',
@@ -149,6 +157,7 @@ export function createRunFactory({
       model: recordModel,
       effort: usedFallback ? fallbackEffort : effort,
       ...(hasExecutionOptions ? { executionOptions: optionRequest } : {}),
+      ...(redactContent ? { persistContent: false } : {}),
       workspacePath,
       workspaceName,
       source,
@@ -171,9 +180,10 @@ export function createRunFactory({
     try {
       await withAssetPublication(async () => {
         // The record must never name missing prompt/output bytes after a failure.
-        await atomicWrite(join(runDir, 'prompt.txt'), storedPrompt);
-        await atomicWrite(join(runDir, 'output.txt'), '');
-        await atomicWrite(join(runDir, 'metadata.json'), metadata);
+        const write = (path, data) => writeOpts ? atomicWrite(path, data, writeOpts) : atomicWrite(path, data);
+        await write(join(runDir, 'prompt.txt'), storedPrompt);
+        await write(join(runDir, 'output.txt'), redactContent ? REDACTED_RUN_CONTENT : '');
+        await write(join(runDir, 'metadata.json'), metadata);
       });
       hooks.onRunCreated?.(metadata);
     } catch (error) {

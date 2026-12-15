@@ -479,6 +479,8 @@ export async function deleteStory(storyId) {
     const removed = data.stories.splice(idx, 1)[0];
     data.deletedStories = recordTombstone(data.deletedStories, removed.id, { keyField: 'id' });
     await saveStories(data);
+    const { purgeStoredRunsBySource } = await import('./privacy/runPurge.js');
+    await purgeStoredRunsBySource(source => source.startsWith('autobiography-'), { runsPath: PATHS.runs });
     console.log(`📖 Autobiography story deleted: ${removed.themeLabel}`);
 
     return removed;
@@ -649,6 +651,7 @@ Return a JSON array of exactly 3 strings, nothing else. Example:
 
   const result = await callProviderAISimple(provider, model, prompt, {
     source: 'autobiography-follow-ups',
+    persistContent: false,
     temperature: 0.7,
     max_tokens: 500
   });
@@ -758,6 +761,7 @@ Rules:
     // that can name real works, people, and places — exactly what a model
     // hedges around without the IP-latitude clause.
     source: 'autobiography-weave',
+    persistContent: false,
     temperature: 0.6,
     max_tokens: 2000,
     op: 'autobiography-weave',
@@ -902,6 +906,7 @@ export async function evaluateStory(storyId, providerId, modelId) {
     prompt,
     {
       source: 'autobiography-evaluate',
+      persistContent: false,
       // Low temperature: a rubric score the user will act on should be the same
       // answer twice, not a different reading each time they press the button.
       temperature: 0.2,

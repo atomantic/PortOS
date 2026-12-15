@@ -365,4 +365,19 @@ describe('genome deletion erases derived identity', () => {
     expect((await getSnapshot(snap.id)).summary.genomeMarkers).toBe(0);
     expect((await listSnapshots())[0].summary.genomeMarkers).toBe(0);
   });
+
+  it('purges pre-existing insights-narrative run directories while keeping unrelated runs', async () => {
+    const narrativeRunDir = join(PATHS.runs, 'legacy-insights-run-1');
+    const unrelatedRunDir = join(PATHS.runs, 'unrelated-devtools-run-1');
+    await atomicWrite(join(narrativeRunDir, 'metadata.json'), { id: 'legacy-insights-run-1', source: 'insights-narrative' });
+    await atomicWrite(join(narrativeRunDir, 'prompt.txt'), 'GENOME HEALTH MARKERS: APOE (e3/e4)');
+    await atomicWrite(join(narrativeRunDir, 'output.txt'), 'Legacy narrative mentioning APOE e3/e4');
+    await atomicWrite(join(unrelatedRunDir, 'metadata.json'), { id: 'unrelated-devtools-run-1', source: 'devtools' });
+    await atomicWrite(join(unrelatedRunDir, 'prompt.txt'), 'Keep this run');
+
+    await expect(deleteGenome()).resolves.toEqual({ success: true });
+
+    expect(existsSync(narrativeRunDir)).toBe(false);
+    expect(existsSync(unrelatedRunDir)).toBe(true);
+  });
 });
