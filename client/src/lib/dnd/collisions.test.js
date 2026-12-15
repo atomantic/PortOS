@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { closestCenter, rectIntersection } from './collisions.js';
 import { keyboardAwareCollisionDetection } from '../dndKeyboardCoordinates.js';

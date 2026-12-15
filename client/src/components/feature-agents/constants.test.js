@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { AUTONOMY_OPTIONS, PRIORITY_OPTIONS } from './constants';
 import { featureAgentAutonomySchema, featureAgentPrioritySchema } from '../../../../server/lib/agent/agentValidation.js';

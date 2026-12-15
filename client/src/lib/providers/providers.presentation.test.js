@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { SHIPPED_PROVIDERS } from './providers.test.fixture.js';
 import * as serverProviderTypes from '../../../../server/lib/provider/providerTypes.js';
 import { describe, it, expect } from 'vitest';
