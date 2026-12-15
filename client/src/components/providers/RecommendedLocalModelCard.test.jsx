@@ -289,6 +289,59 @@ describe('RecommendedLocalModelCard', () => {
     await waitFor(() => expect(localLlmApi.downloadSpecDecodeModel).toHaveBeenCalledWith('inkling-2-mini', 'model', { silent: true }));
   });
 
+  it.each([
+    ['an HTTP error', () => localLlmApi.startLlamaServer.mockRejectedValue(new Error('Server could not start'))],
+    ['an unsuccessful response', () => localLlmApi.startLlamaServer.mockResolvedValue({ success: false, error: 'Server could not start' })],
+  ])('shows one error and no success toast when starting llama-server fails with %s', async (_failure, setFailure) => {
+    const status = {
+      ...appleSplashStatus,
+      recommendation: {
+        ...appleSplashStatus.recommendation,
+        id: 'desktop-llama-inkling-2-mini',
+        model: { id: 'inkling-2-mini', label: 'Inkling 2 Mini', downloadSize: '~16.5 GB', servedId: 'inkling-2-mini', specPresetId: 'inkling-2-mini', modelPath: 'models/Inkling-2-Mini-Q4_K_M.gguf' },
+        runtime: { kind: 'llama', label: 'llama.cpp', manageUrl: '/models/llms-runtimes/llama', defaultEndpoint: 'http://127.0.0.1:5568/v1', bundlesModel: false, canHostFleet: false },
+      },
+      runtime: { kind: 'llama', label: 'llama.cpp', installed: true, running: false, modelPresent: true, setup: null },
+    };
+    providerApi.getRecommendedLocalSetup.mockResolvedValue(status);
+    setFailure();
+
+    render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start llama-server' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith('Server could not start');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(localLlmApi.startLlamaServer).toHaveBeenCalledWith(
+      { model: 'models/Inkling-2-Mini-Q4_K_M.gguf', specType: 'none', alias: 'inkling-2-mini', ctxSize: 1_000_000 },
+      { silent: true },
+    );
+  });
+
+  it('ignores rapid repeated start clicks while the request is in flight', async () => {
+    const status = {
+      ...appleSplashStatus,
+      recommendation: {
+        ...appleSplashStatus.recommendation,
+        id: 'desktop-llama-inkling-2-mini',
+        model: { id: 'inkling-2-mini', label: 'Inkling 2 Mini', downloadSize: '~16.5 GB', servedId: 'inkling-2-mini', modelPath: 'models/Inkling-2-Mini-Q4_K_M.gguf' },
+        runtime: { kind: 'llama', label: 'llama.cpp', manageUrl: '/models/llms-runtimes/llama', defaultEndpoint: 'http://127.0.0.1:5568/v1', bundlesModel: false, canHostFleet: false },
+      },
+      runtime: { kind: 'llama', label: 'llama.cpp', installed: true, running: false, modelPresent: true, setup: null },
+    };
+    providerApi.getRecommendedLocalSetup.mockResolvedValue(status);
+    let resolveStart;
+    localLlmApi.startLlamaServer.mockReturnValue(new Promise((resolve) => { resolveStart = resolve; }));
+    render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+
+    const start = await screen.findByRole('button', { name: 'Start llama-server' });
+    fireEvent.click(start);
+    fireEvent.click(start);
+
+    expect(localLlmApi.startLlamaServer).toHaveBeenCalledTimes(1);
+    await act(async () => { resolveStart({ success: true }); });
+  });
+
   it('guides RTX 3090 dedicated host setup, self-host Pi link, and automatic Direct API note', async () => {
     providerApi.getRecommendedLocalSetup.mockResolvedValue({
       ...appleSplashStatus,
