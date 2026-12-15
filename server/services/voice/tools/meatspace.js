@@ -132,6 +132,7 @@ export const MEATSPACE_TOOLS = [
 
   {
     name: 'meatspace_summary_today',
+    hostControl: true,
     description:
       'Report today\'s alcohol and nicotine totals against rolling averages. Use when the user asks "how am I doing today?", "what\'s my drink count?", "have I had any cigarettes today?".',
     parameters: { type: 'object', properties: {} },

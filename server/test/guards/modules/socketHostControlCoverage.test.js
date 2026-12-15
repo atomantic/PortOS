@@ -93,16 +93,12 @@ const OPEN_SOCKET_EVENTS = {
   'provider-status:subscribe': 'read-subscription',
   'readiness:subscribe': 'read-subscription',
 
-  // Conversational & browser-tab voice events: host-control tools are gated
-  // per-tool inside `services/voice/pipeline.js` (`hostControl: true`).
+  // Browser-tab voice state, UI responses and owner-scoped cleanup.
   'voice:debug:timing': 'voice-client',
-  'voice:image:attach': 'voice-client',
   'voice:image:remove': 'voice-client',
   'voice:interrupt': 'voice-client',
   'voice:reset': 'voice-client',
   'voice:screenshot:result': 'voice-client',
-  'voice:text': 'voice-client',
-  'voice:turn': 'voice-client',
   'voice:ui:index': 'voice-client',
   'voice:ui:read-response': 'voice-client',
   'voice:vision:state': 'voice-client',

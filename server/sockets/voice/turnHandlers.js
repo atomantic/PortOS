@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { MAX_UI_TEXT_CHARS, truncateOnWordBoundary } from '../../lib/voice/uiTextLimits.js';
+import { isVoiceRequestId } from '../../lib/socketAccessPolicy.js';
 import { socketHasCurrentHostControl } from '../../services/authGate.js';
 import { isIsoDate } from '../../services/brain/brainJournal.js';
 import { getVoiceConfig } from '../../services/voice/config.js';
@@ -20,13 +21,10 @@ import { MAX_AUDIO_BYTES, MAX_SCREENSHOT_BYTES, audioBuffer, audioByteLength } f
 const HISTORY_MESSAGES = 24;
 // Text utterances are short; 4 KB covers any realistic spoken turn and rejects prompt-stuffing.
 const MAX_TEXT_LEN = 4000;
-// The browser names the turns it submits so it can retire one before any of its
-// events arrive. The id lands in logs and events, so only a short token is kept.
-const CLIENT_TURN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // `{ turnId }` for a valid requested id, else `{}`: spread into the request's
 // own refusals so the browser can tell a stale refusal from the current one.
 const requestedTurn = (payload) => (
-  typeof payload?.turnId === 'string' && CLIENT_TURN_ID_RE.test(payload.turnId) ? { turnId: payload.turnId } : {}
+  isVoiceRequestId(payload?.turnId) ? { turnId: payload.turnId } : {}
 );
 
 export const createTurnHandlers = (socket, { isRealtimeActive }) => {

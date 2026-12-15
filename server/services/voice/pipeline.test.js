@@ -273,6 +273,8 @@ describe('isRetrievalShaped', () => {
 });
 
 describe('buildMemoryContext', () => {
+  const hasHostControl = async () => true;
+
   beforeEach(() => {
     getRelevantMemories.mockReset();
   });
@@ -282,7 +284,7 @@ describe('buildMemoryContext', () => {
       { content: 'User prefers dark roast coffee', type: 'preference', relevance: 0.9 },
       { content: 'User decided to use Postgres for the DB', type: 'decision', relevance: 0.8 },
     ]);
-    const block = await buildMemoryContext('do I prefer dark or light roast?');
+    const block = await buildMemoryContext('do I prefer dark or light roast?', { hasHostControl });
     expect(block).toContain('Relevant memories');
     expect(block).toContain('- User prefers dark roast coffee');
     expect(block).toContain('- User decided to use Postgres for the DB');
@@ -291,30 +293,30 @@ describe('buildMemoryContext', () => {
   it('caps injection at the requested limit', async () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ content: `memory ${i}`, type: 'fact', relevance: 1 - i / 10 }));
     getRelevantMemories.mockResolvedValueOnce(many);
-    const block = await buildMemoryContext('what did I say', { limit: 3 });
+    const block = await buildMemoryContext('what did I say', { limit: 3, hasHostControl });
     const bulletCount = (block.match(/^- /gm) || []).length;
     expect(bulletCount).toBe(3);
   });
 
   it('returns null when no memories are relevant (inject nothing)', async () => {
     getRelevantMemories.mockResolvedValueOnce([]);
-    expect(await buildMemoryContext('what did I say about X?')).toBeNull();
+    expect(await buildMemoryContext('what did I say about X?', { hasHostControl })).toBeNull();
   });
 
   it('returns null when retriever yields only empty-content entries', async () => {
     getRelevantMemories.mockResolvedValueOnce([{ content: '   ', type: 'fact' }, { type: 'fact' }]);
-    expect(await buildMemoryContext('what did I say about X?')).toBeNull();
+    expect(await buildMemoryContext('what did I say about X?', { hasHostControl })).toBeNull();
   });
 
   it('returns null when the retriever returns a non-array', async () => {
     getRelevantMemories.mockResolvedValueOnce(null);
-    expect(await buildMemoryContext('what did I say about X?')).toBeNull();
+    expect(await buildMemoryContext('what did I say about X?', { hasHostControl })).toBeNull();
   });
 
   it('returns null (does NOT throw) when retrieval rejects — embeddings backend down', async () => {
     // generateEmbedding does a bare `await fetch` that REJECTS on a network
     // failure; buildMemoryContext must degrade to no-memories, not kill the turn.
     getRelevantMemories.mockRejectedValueOnce(new Error('ECONNREFUSED embeddings'));
-    await expect(buildMemoryContext('what did I decide about X?')).resolves.toBeNull();
+    await expect(buildMemoryContext('what did I decide about X?', { hasHostControl })).resolves.toBeNull();
   });
 });

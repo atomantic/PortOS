@@ -112,6 +112,7 @@ export const DAILYLOG_TOOLS = [
 
   {
     name: 'daily_log_read',
+    hostControl: true,
     description:
       'Read back the full content of a Daily Log entry aloud. Use when the user says "read me my daily log", "what did I write today?", "play back yesterday\'s log". Defaults to today. Returns content so the LLM can read it verbatim — do NOT summarize, speak the content as-is.',
     parameters: {

@@ -309,7 +309,8 @@ const MEMORY_INJECT_LIMIT = 5;
 // yet); that surfaces as zero memories rather than killing the turn.
 //
 // Exported for unit testing.
-export const buildMemoryContext = async (userText, { limit = MEMORY_INJECT_LIMIT } = {}) => {
+export const buildMemoryContext = async (userText, { limit = MEMORY_INJECT_LIMIT, hasHostControl } = {}) => {
+  if (typeof hasHostControl !== 'function' || await hasHostControl() !== true) return null;
   // Lazy import (see the note at the top): only retrieval-shaped turns reach
   // here, so the memory-retriever dependency graph stays out of the hot path.
   const { getRelevantMemories } = await import('../memory/memoryRetriever.js');
@@ -549,7 +550,7 @@ const filterToolSpecs = (specs, cfg) =>
 const FORM_FILL_HINT = 'This turn puts text into a field on the page: call ui_fill with the field label and the value. '
   + 'Do not call brain_capture or daily_log_append, even if the value says remember, note, or save.';
 
-const buildTurnMessages = async ({ cfg, systemContext, userText, userContent = userText, intent, state, history, tlog }) => {
+const buildTurnMessages = async ({ cfg, systemContext, userText, userContent = userText, intent, state, history, tlog, hasHostControl }) => {
   const messages = [
     { role: 'system', content: buildSystemPrompt(cfg) },
   ];
@@ -573,7 +574,7 @@ const buildTurnMessages = async ({ cfg, systemContext, userText, userContent = u
   // everything else we skip the search entirely so normal turns stay cheap.
   if (isRetrievalShaped(userText)) {
     const tMem = Date.now();
-    const memoryBlock = await buildMemoryContext(userText);
+    const memoryBlock = await buildMemoryContext(userText, { hasHostControl });
     if (memoryBlock) {
       const count = (memoryBlock.match(/^- /gm) || []).length;
       tlog(`memory.inject ${count} memories +${Date.now() - tMem}ms`);
@@ -870,7 +871,7 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
   if (signal?.aborted) return { transcript: userText, reply: '' };
   // The history keeps the image descriptions so later turns can refer to them.
   const imagesAdded = userContent === userText ? {} : { userContent };
-  const messages = await buildTurnMessages({ cfg, systemContext, userText, userContent, intent, state, history, tlog });
+  const messages = await buildTurnMessages({ cfg, systemContext, userText, userContent, intent, state, history, tlog, hasHostControl });
   const maxIterations = Math.max(1, cfg.llm.tools?.maxIterations ?? 3);
 
   const speaker = speak ? createTurnTtsSpeaker({ signal, state, emit, tlog }) : SILENT_SPEAKER;
