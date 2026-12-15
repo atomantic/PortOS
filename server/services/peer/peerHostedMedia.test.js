@@ -7,13 +7,13 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import express from '../../lib/http/index.js';
 import { Readable } from 'stream';
 import { get } from 'node:http';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-peer-hosted-media-');
-const { readJSONFileSpy } = vi.hoisted(() => ({ readJSONFileSpy: vi.fn() }));
+const { readJSONFileSpy, snapshotSpy } = vi.hoisted(() => ({ readJSONFileSpy: vi.fn(), snapshotSpy: vi.fn() }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   const proxied = makePathsProxy(actual, { dataRoot: tempRoot });
@@ -28,6 +28,13 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
       return Reflect.get(target, property, receiver);
     },
   });
+});
+vi.mock('../../lib/mediaFileInfo.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, localMediaFilenames: (...args) => {
+    snapshotSpy(...args);
+    return actual.localMediaFilenames(...args);
+  } };
 });
 afterAll(() => rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
@@ -58,6 +65,7 @@ beforeEach(async () => {
   peerFetch.mockReset();
   __resetPeerCooldown();
   readJSONFileSpy.mockClear();
+  snapshotSpy.mockClear();
   getPeers.mockImplementation(async () => [PEER]);
   rmSync(join(tempRoot, 'peer-hosted-media.json'), { force: true });
   rmSync(join(tempRoot, 'video-history.json'), { force: true });
@@ -133,6 +141,15 @@ describe('resolveMediaLocations', () => {
       { location: 'remote', hostPeerId: PEER.instanceId, hostPeerName: 'Studio Mac' },
       { location: 'missing' },
     ]);
+  });
+
+  it('snapshots only the needed directory once and treats symlinks to regular files as local', async () => {
+    symlinkSync('local.png', join(tempRoot, 'images', 'linked.png'), 'file');
+    mkdirSync(join(tempRoot, 'images', 'folder.png'));
+    const names = ['folder.png', ...Array(20).fill('linked.png')];
+    const result = await resolveMediaLocations(names.map(ref => ({ kind: 'image', ref })));
+    expect(result.map(item => item.location)).toEqual(['missing', ...Array(20).fill('local')]);
+    expect(snapshotSpy.mock.calls).toEqual([[join(tempRoot, 'images')]]);
   });
 
   it('never marks a file that already exists locally as hosted', async () => {

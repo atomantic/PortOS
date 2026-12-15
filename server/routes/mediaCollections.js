@@ -30,7 +30,7 @@ import { asyncHandler, ServerError, createServiceErrorMapper } from '../lib/erro
 import { validateRequest } from '../lib/validateRequest.js';
 import { mediaCollectionBulkItemsSchema, mediaCollectionJoinSchema, mediaCollectionPrimarySchema } from '../lib/mediaValidation.js';
 import * as svc from '../services/mediaCollections.js';
-import { resolveMediaLocations, unmarkHosted, findHostPeer } from '../services/peer/peerHostedMedia.js';
+import { resolveMediaLocations, unmarkHostedBatch, findHostPeer } from '../services/peer/peerHostedMedia.js';
 import { pullMissingAssetsFromPeer } from '../services/sharing/peerSyncAssets.js';
 
 const router = Router();
@@ -117,11 +117,18 @@ router.post('/:id/localize', asyncHandler(async (req, res) => {
     byPeer.set(locations[i].hostPeerId, list);
   });
   const started = [...byPeer.values()].reduce((n, list) => n + list.length, 0);
-  Promise.all([...byPeer.entries()].map(async ([peerId, list]) => {
-    if (!await findHostPeer(peerId)) return; // disabled or removed peer: nothing to pull from
+  Promise.allSettled([...byPeer.entries()].map(async ([peerId, list]) => {
+    if (!await findHostPeer(peerId)) return []; // disabled or removed peer: nothing to pull from
     await pullMissingAssetsFromPeer(peerId, list, { includeMismatched: false });
-    await Promise.all(list.map((entry) => unmarkHosted(entry.kind, entry.filename)));
-  })).catch((err) => console.error(`❌ localize collection media failed: ${err.message}`));
+    return list;
+  })).then((results) => {
+    const assets = results.flatMap((result) => {
+      if (result.status === 'fulfilled') return result.value;
+      console.error(`❌ localize collection media failed: ${result.reason.message}`);
+      return [];
+    });
+    return unmarkHostedBatch(assets);
+  }).catch((err) => console.error(`❌ localize collection media failed: ${err.message}`));
   res.status(202).json({ requested: items.length, started });
 }));
 
