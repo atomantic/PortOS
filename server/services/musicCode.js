@@ -86,7 +86,9 @@ function briefSections({ description, lyrics, scene, durationSec, guidance, curr
   return [
     section('MUSIC TO WRITE', trimTo(description, MAX_DESCRIPTION) || (scene ? '(score the animation below)' : '(none given)')),
     section('ANIMATION THIS SCORES (a soundtrack for the film, not a standalone song: unless the description says otherwise, write sound design synced to what happens on screen, such as whirrs, blips, sweeps, risers and impacts built from synths and noise at the moments they occur, over a musical bed that follows its mood and pacing; nothing is sung)', trimTo(scene, MAX_SCENE)),
-    durationSec ? section('LENGTH', `The piece plays for exactly ${durationSec} seconds. Shape intro, build, peak and ending to fit that length, and land the ending at ${durationSec}s.`) : '',
+    durationSec ? section('LENGTH', synth
+      ? `The piece plays for exactly ${durationSec} seconds. Land the ending at ${durationSec}s.`
+      : `The piece plays for exactly ${durationSec} seconds. Shape intro, build, peak and ending to fit that length, and land the ending at ${durationSec}s.`) : '',
     section(synth ? 'LYRICS / THEME (sing these with Chimera when requested, otherwise use them as mood guidance)' : 'LYRICS / THEME (mood only; nothing is sung, so instruments carry the melody)', trimTo(lyrics, MAX_LYRICS)),
     section('ADDITIONAL GUIDANCE FROM THE USER', trimTo(guidance, MAX_GUIDANCE)),
     current ? section('CURRENT CODE (revise it per the request above; keep what works, change what is asked)', current) : '',
@@ -141,16 +143,18 @@ Return ONLY the sclang code: no prose and no markdown fence. Rules for the code:
 Compose real music: a memorable melody, a bassline that moves, harmony, and percussion from synths that grooves unless the description asks otherwise. Stay in key and vary the patterns over several bars so the piece develops instead of looping one bar.`;
 }
 
-/** The PortOS Synth writing contract: the whole language reference, since no model has seen this language. */
+/** The PortOS Synth writing contract and portable language guide. */
 function buildSynthPrompt(input) {
   const error = trimTo(input.compileError, 2000);
   return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. Use the supplied score and any measured mix report. Never claim to have listened. Only reuse local sample IDs already in the score.${briefSections(input, true)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
 
-Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only what this reference lists; it is the complete language, and anything else fails to compile.
+Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only imports supported by the existing Synth sandbox.
+
+Use the inline reference as a portable guide. If you already have workspace tools, you may inspect the installed public Synth language, Studio validator, engine and examples under server/lib/songSynth/. Use the existing compiler and Studio validator to verify additional syntax or behavior with a small self-contained fixture. If you lack workspace tools, stick to the inline guide and avoid guessing.
 
 ${SONG_SYNTH_REFERENCE}
 
-Compose real music: a melody, a bassline that moves, harmony, and percussion that grooves unless the description asks otherwise. Stay in key, give every part a name and a short comment, use .during() so parts enter and leave across the bars instead of repeating one bar, and keep gains low enough that the parts fit in one mix.`;
+When matching supplied music, prioritize the source's timing, tuning, dynamics, timbres and rests. Preserve unmetered phrasing and add percussion or quantization only when the source or request calls for it. When reference audio and render tools are available, compare measured onsets, pitch and levels to guide revisions. For original pieces, choose parts and development that fit the brief. Name parts clearly and leave enough headroom for the mix.`;
 }
 
 const PROMPT_BUILDERS = {

@@ -118,10 +118,33 @@ describe('shipped song synth sources', () => {
     expect(score.tracks[2].layers[0].notes).toHaveLength(16 * 24);
   });
 
-  it('the reference names every method and its example compiles', () => {
+  it('documents common methods and compiles the reference example', () => {
     expect(validateSongSynthScore(compileSongSynth(SONG_SYNTH_EXAMPLE)).ok).toBe(true);
     for (const name of ['lpf', 'vowel', 'buslpf', 'delaysync', 'duck', 'during', 'voicing', 'arp', 'stack', 'saturate', 'crush', 'coarse', 'wow', 'crackle']) {
       expect(SONG_SYNTH_REFERENCE).toContain(name);
+    }
+  });
+
+  it('preserves extended chord voicings, fractional pitch and off-grid timing through Studio validation', () => {
+    const source = `export default song({ bpm: 60, bars: 2 }, {
+      Color: chord("Gm6 D7sus4 Cm11 GmM7"),
+      Pitch: note("67.12@1.25 65@0.75").slow(1.5).late(0.25).during("0.25-1.75"),
+    });`;
+    const compiled = compileSongSynth(source);
+    const checked = validateStudioScore(compiled, source);
+    expect(checked.ok).toBe(true);
+    for (const { tracks: [color, pitch] } of [compiled, checked.score]) {
+      const chords = color.layers[0].notes;
+      expect([0, 1, 2, 3].map((time) => chords.filter(({ t }) => t === time).map(({ n }) => n))).toEqual([
+        [55, 58, 62, 64],
+        [50, 55, 57, 60],
+        [48, 51, 55, 58, 62, 65],
+        [55, 58, 62, 66],
+      ]);
+      expect(pitch.layers[0].notes.map(({ t, d, n }) => ({ t, d, n }))).toEqual([
+        { t: 1, d: 3.75, n: 67.12 },
+        { t: 4.75, d: 2.25, n: 65 },
+      ]);
     }
   });
 });
