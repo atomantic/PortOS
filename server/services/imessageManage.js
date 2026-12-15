@@ -54,12 +54,25 @@ async function saveBlocklist(handles) {
   return saved;
 }
 
+const directHandleFromChatGuid = (chatGuid) => /^[^;]+;-;(.+)$/.exec(chatGuid ?? '')?.[1] ?? '';
+
+const matchesHandleKeys = (row, keys) => {
+  const directKey = blocklistKey(directHandleFromChatGuid(row?.metadata?.chatGuid));
+  if (directKey && keys.has(directKey)) return true;
+  const parts = Array.isArray(row?.participants) ? row.participants : [];
+  return parts.some((p) => {
+    const key = blocklistKey(p?.phone || p?.email);
+    return !!(key && keys.has(key));
+  });
+};
+
 /**
  * Erase PortOS-side data for blocked handles, mirroring what the sync filter
  * would have skipped: received events whose stored counterpart handle normalizes
- * to a blocked key, plus from-me events in those chats whose participants are
- * all blocked. A chat left with no events also loses its `imsg:<chat>:<day>`
- * Tribe touchpoints (a chat that still holds other people's events keeps them).
+ * to a blocked key, plus from-me events (including sent-only threads) matching
+ * the requested handles whose participants/direct chat are all blocked. A chat
+ * left with no events also loses its `imsg:<chat>:<day>` Tribe touchpoints (a
+ * chat that still holds other people's events keeps them).
  * One transaction so a failure leaves nothing half-erased.
  */
 async function purgeHandles(keys, blockedKeys) {
@@ -70,7 +83,7 @@ async function purgeHandles(keys, blockedKeys) {
     // resolve the matching raw values in JS from the distinct (handle, chat) pairs.
     const pairs = await client.query(
       `SELECT DISTINCT metadata->>'handle' AS handle, metadata->>'chatGuid' AS chat_guid
-       FROM human_activity_events WHERE source = $1 AND metadata->>'handle' IS NOT NULL`,
+       FROM human_activity_events WHERE source = $1 AND COALESCE(metadata->>'handle', '') <> ''`,
       [SOURCE],
     );
     const wanted = new Set(keys);
@@ -80,18 +93,36 @@ async function purgeHandles(keys, blockedKeys) {
     for (const handle of new Set(matching.map((row) => row.handle))) {
       events += (await humanActivity.deleteEvents({ source: SOURCE, handle, client })).deleted;
     }
-    if (chatGuids.size === 0) return { events, touchpoints: 0 };
 
+    // Outgoing iMessages store metadata.handle = '' and record recipients in
+    // participants / metadata.chatGuid. Inspect all handle-less events so
+    // sent-only threads (and threads whose incoming rows were already pruned)
+    // are also purged along with their Tribe touchpoints.
     const sent = await client.query(
       `SELECT id, participants, metadata FROM human_activity_events
-       WHERE source = $1 AND metadata->>'chatGuid' = ANY($2::text[])
-         AND COALESCE(metadata->>'handle', '') = ''`,
-      [SOURCE, [...chatGuids]],
+       WHERE source = $1 AND COALESCE(metadata->>'handle', '') = ''`,
+      [SOURCE],
     );
-    const { kept } = filterBlockedActivityCandidates(sent.rows, blockedKeys);
-    const keptIds = new Set(kept.map((row) => row.id));
-    const sentIds = sent.rows.filter((row) => !keptIds.has(row.id)).map((row) => row.id);
-    if (sentIds.length > 0) events += (await humanActivity.deleteEvents({ source: SOURCE, ids: sentIds, client })).deleted;
+    const sentCandidates = sent.rows.filter(
+      (row) => chatGuids.has(row.metadata?.chatGuid) || matchesHandleKeys(row, wanted),
+    );
+    if (sentCandidates.length > 0) {
+      const { kept } = filterBlockedActivityCandidates(sentCandidates, blockedKeys);
+      const keptIds = new Set(kept.map((row) => row.id));
+      const toDelete = sentCandidates.filter((row) => !keptIds.has(row.id));
+      if (toDelete.length > 0) {
+        events += (await humanActivity.deleteEvents({
+          source: SOURCE,
+          ids: toDelete.map((row) => row.id),
+          client,
+        })).deleted;
+        for (const row of toDelete) {
+          if (row.metadata?.chatGuid) chatGuids.add(row.metadata.chatGuid);
+        }
+      }
+    }
+
+    if (chatGuids.size === 0) return { events, touchpoints: 0 };
 
     const remaining = await client.query(
       `SELECT DISTINCT metadata->>'chatGuid' AS chat_guid FROM human_activity_events
@@ -169,12 +200,17 @@ export function filterBlockedActivityCandidates(candidates = [], blockedKeys) {
     // Group chats / from-me: skip only when EVERY participant is blocked (rare);
     // if any participant is clean, keep — the user may still want the thread.
     const parts = Array.isArray(c?.participants) ? c.participants : [];
-    if (!handle && parts.length > 0) {
-      const allBlocked = parts.every((p) => {
-        const key = p.phone || p.email || '';
-        return key && blockedKeys.has(key);
-      });
-      if (allBlocked) {
+    if (!handle) {
+      if (parts.length > 0) {
+        const allBlocked = parts.every((p) => {
+          const key = blocklistKey(p?.phone || p?.email);
+          return key && blockedKeys.has(key);
+        });
+        if (allBlocked) {
+          skipped += 1;
+          continue;
+        }
+      } else if (isHandleBlocked(directHandleFromChatGuid(c?.metadata?.chatGuid), blockedKeys)) {
         skipped += 1;
         continue;
       }
