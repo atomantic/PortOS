@@ -88,7 +88,7 @@ async function createDocumentLeased(data, operatorAuthored) {
     throw err;
   });
   if (fileExisted && documentRecords(meta).some(d => d?.filename === data.filename)) {
-    throw new Error(`Document ${data.filename} already exists`);
+    throw new ServerError(`Document ${data.filename} already exists`, { status: 409, code: 'CONFLICT' });
   }
 
   await atomicWrite(filePath, data.content, { mode: 0o600, dirMode: 0o700 });

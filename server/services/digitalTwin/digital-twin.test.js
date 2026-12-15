@@ -1222,7 +1222,7 @@ Forgets the budget and recommends lodging that exceeds it.
     it('should throw when provider is not found', async () => {
       getProviderById.mockResolvedValue(null);
       await expect(analyzeEnrichmentList('favorite_books', [{ title: 'Book 1' }], 'p1', 'm1'))
-        .rejects.toThrow('Provider not found or disabled');
+        .rejects.toMatchObject({ status: 404, code: 'PROVIDER_NOT_FOUND', message: 'Provider p1 not found' });
     });
   });
 

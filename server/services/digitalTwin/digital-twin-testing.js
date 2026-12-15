@@ -2,7 +2,7 @@ import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { getProviderById } from '../provider/providers.js';
+import { requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
 import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, resolveTestConcurrency } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, cache, CACHE_TTL_MS } from './digital-twin-meta.js';
@@ -48,10 +48,7 @@ export async function runTests(providerId, model, testIds = null, personaId = nu
   // that persona (P7 "per-persona testing"); with none it tests the base twin.
   const { content: soulContext, documentsUsed } = await getDigitalTwinContextWithDocs({ includePrivacyContext: false, ...(personaId ? { personaId } : {}) });
 
-  const provider = await getProviderById(providerId);
-  if (!provider || !provider.enabled) {
-    throw new Error(`Provider ${providerId} not found or disabled`);
-  }
+  const provider = await requireEnabledProvider(providerId);
 
   const testsToRun = testIds
     ? tests.filter(t => testIds.includes(t.testId))
