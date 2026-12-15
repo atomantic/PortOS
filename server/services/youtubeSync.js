@@ -30,7 +30,7 @@
  * exported and unit-tested against saved DOM-shaped fixtures — no browser or DB.
  */
 import { dataPath, sleep } from '../lib/fileUtils.js';
-import { createPeriodicSyncRunner } from '../lib/personalSync/periodicSyncRunner.js';
+import { createPeriodicSyncRunner } from '../lib/periodicSync/periodicSyncRunner.js';
 import { todayInTimezone, localDayRangeUtc } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { getSettings } from './settings.js';

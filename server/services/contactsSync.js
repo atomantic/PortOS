@@ -15,7 +15,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expandHome, dataPath, unlinkGuarded, tryReadFile, safeJSONParse, pathExists } from '../lib/fileUtils.js';
-import { createPeriodicSyncRunner } from '../lib/personalSync/periodicSyncRunner.js';
+import { createPeriodicSyncRunner } from '../lib/periodicSync/periodicSyncRunner.js';
 import { writeSecureJson } from '../lib/secureAuthStore.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { identityFromHandle, normalizeIdentifier, normalizePhone } from '../lib/tribeMatch.js';
