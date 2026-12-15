@@ -304,6 +304,20 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/:id/scenes/:sceneId/greybox-motion/:jobId/events',
   // Discovers host applications for the code-animation runtime.
   'GET /api/code-animation/execution/blender-candidates',
+  // Fleet reads probe host topology and fan out to paired peers (#23413).
+  'GET /api/providers/fleet-host/usage',
+  'GET /api/providers/fleet-peer-hosts',
+  'GET /api/sync/tombstones/status',
+  // Private integration data, including YouTube's signed-in browser check (#23413).
+  'GET /api/x/*path',
+  'GET /api/stacker-news/*path',
+  // Spotify's cross-site browser callback is separately admitted by one-use OAuth state.
+  'GET /api/spotify/liked-songs',
+  'GET /api/spotify/playlists',
+  'GET /api/spotify/status',
+  'GET /api/youtube/*path',
+  'GET /api/datadog/*path',
+  'GET /api/settings/credentials',
   // Which binaries, args and endpoints a provider can run with (#8721).
   'GET /api/providers/:id/execution-options',
   // The managed browser carries the operator's signed-in sessions and saves
@@ -327,8 +341,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/:id/dependency-impact',
   // Re-encodes the video with ffmpeg on every request (#13156).
   'GET /api/video-gen/history/:id/sharing-download',
-  // Opens or reuses a tab in the signed-in managed browser and reads it.
-  'GET /api/youtube/setup-check',
   // The local recovery command checks private runner process and workspace identities.
   'GET /api/system/maintenance/runner-owner/:agentId',
   // Spawns `pm2 logs` per request or streams live PM2 output (#18224).

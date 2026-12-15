@@ -70,6 +70,7 @@ const authorizeSyncPull = (req, category) => authorizePeerPull(req, {
 // Tombstone GC routes go before `/:category/*` so the literal "tombstones"
 // segment wins Express's first-match lookup.
 
+// The global host-control gate protects this operator diagnostic (#23413).
 // `heldByPausedPeers` names who is holding deletes. The Data Manager (and the
 // gc-tombstones CLI) tell the operator to resume or remove that peer — pausing
 // does not release the hold, and neither does this route.

@@ -33,6 +33,10 @@ describe('peer API surface (#8387)', () => {
     expect(isPeerBasicBootstrapRequest('POST', '/api/instances/peers/pair-secret')).toBe(true);
     expect(isPeerBasicBootstrapRequest('GET', '/api/instances/peers/pair-secret')).toBe(false);
     expect(isPeerApiRequestAllowed('POST', '/api/sync/tombstones/sweep')).toBe(false);
+    for (const method of ['GET', 'HEAD']) {
+      expect(isPeerApiRequestAllowed(method, '/api/sync/tombstones/status/')).toBe(false);
+      expect(isPeerApiRequestAllowed(method, '/api/sync/usage/snapshot/')).toBe(true);
+    }
     expect(isPeerApiRequestAllowed('POST', '/api/apps/example-app/restart')).toBe(false);
     expect(isPeerApiRequestAllowed('GET', '/api/apps/example-app')).toBe(false);
     expect(isPeerApiRequestAllowed('POST', '/api/cos/tasks')).toBe(false);
