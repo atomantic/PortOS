@@ -146,8 +146,18 @@ function captureClip(entry, input, pythonPath, job, jobId) {
     let failure = null;
     let killTimer;
     let stopping = false;
+    let settled = false;
+    const finish = (err, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      clearTimeout(killTimer);
+      entry.stop = null;
+      if (err) reject(err);
+      else resolve(result);
+    };
     const stop = (reason) => {
-      if (stopping) return;
+      if (stopping || settled) return;
       stopping = true;
       failure ||= new Error(reason);
       child.kill('SIGTERM');
@@ -199,13 +209,11 @@ function captureClip(entry, input, pythonPath, job, jobId) {
     child.stdin.on('error', () => stop('Could not send request to Reactor renderer'));
     child.on('error', () => {
       failure ||= new Error('Could not start Reactor renderer; retry the render to verify its runtime');
+      if (!child.pid) finish(failure);
     });
     child.on('close', (code) => {
-      clearTimeout(timeout);
-      clearTimeout(killTimer);
-      entry.stop = null;
-      if (failure || code !== 0 || !complete) reject(failure || new Error('Reactor renderer failed before completing a clip; check the installed SDK runtime'));
-      else resolve(complete);
+      if (failure || code !== 0 || !complete) finish(failure || new Error('Reactor renderer failed before completing a clip; check the installed SDK runtime'));
+      else finish(null, complete);
     });
     child.stdin.end(JSON.stringify(input));
     if (entry.aborted) stop('Canceled');
