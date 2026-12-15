@@ -29,6 +29,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `voice/` | Voice pipeline (STT/TTS, tools, config). |
 | `provider/`, `backup/`, `sharing/`, `identity/`, `worktree/`, `branchReconcile/` | Provider execution, backups, sharing, identity, worktree and branch maintenance. |
 | `agentTuiSpawning/` | Agent PTY lifecycle, invocation configuration, output spooling, and completion sentinels. |
+| `trackAudioIntel/` | Local per-render audio measurements, file freshness, manual tempo and section edits, and Synth reference evidence. |
 | `albums/`, `artists/`, `authors/`, `tracks/` | Record logic and persistence for music and author catalogs. |
 | `autonomousJobs/` | Autonomous job handlers, state, and run notes. |
 | `blenderModels/` | Blender model generation, baking, review views, and records. |

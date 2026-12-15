@@ -404,7 +404,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/music!(Video*)',
       'server/services/music/**',
       'server/services/{albums,artists,tracks,audioGen,chiptune,sunoShareLink,superCollider,track}*',
-      'server/services/{albums,artists,audioGen,tracks,sunoMcp}/**',
+      'server/services/{albums,artists,audioGen,trackAudioIntel,tracks,sunoMcp}/**',
       'client/src/pages/Music!(Video*)',
       'client/src/pages/SongBook*',
       'client/src/components/{music,songbook,songs}/**',

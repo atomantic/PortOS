@@ -3,7 +3,7 @@
  * music-library list + audio upload/attach + saving drawn-waveform and code-engine takes.
  */
 
-import { request } from './apiCore.js';
+import { queryString, request } from './apiCore.js';
 
 // Static-asset URL for a track's audio bytes in the shared music library
 // (data/music/). Not an API call — a plain href for <audio>/download links.
@@ -29,6 +29,17 @@ export const updateTrack = (id, patch, requestOptions = {}) => request(`/tracks/
 export const deleteTrack = (id, requestOptions = {}) => request(`/tracks/${encodeURIComponent(id)}`, {
   method: 'DELETE',
   ...requestOptions,
+});
+
+export const getTrackIntel = (id, renderId, options = {}) => request(`/tracks/${encodeURIComponent(id)}/intel${queryString({ renderId })}`, options);
+export const analyzeTrack = (id, renderId, body = {}, options = {}) => request(`/tracks/${encodeURIComponent(id)}/analyze${queryString({ renderId })}`, {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});
+export const setTrackManualTempo = (id, renderId, tempo, options = {}) => request(`/tracks/${encodeURIComponent(id)}/analyze/manual${queryString({ renderId })}`, {
+  method: 'POST', body: JSON.stringify(tempo), ...options,
+});
+export const setTrackSections = (id, renderId, sections, options = {}) => request(`/tracks/${encodeURIComponent(id)}/analyze/sections${queryString({ renderId })}`, {
+  method: 'PATCH', body: JSON.stringify({ sections }), ...options,
 });
 
 // Shared music library (uploaded + generated tracks under data/music/). Used to

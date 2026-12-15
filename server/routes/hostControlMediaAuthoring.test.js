@@ -44,12 +44,15 @@ vi.mock('../services/musicWaveform.js', () => ({
   drawWaveSketchForTrack: vi.fn(async () => ({ track: {} })),
   renderWaveSketchToTrack: vi.fn(async () => ({ filename: 'example.wav' })),
 }));
+vi.mock('../services/trackAudioIntel/index.js', () => ({
+  analyzeTrack: vi.fn(async () => ({ audioAnalysis: {} })),
+}));
 vi.mock('../lib/songSynth/songSynthLibraryAudio.js', async (importOriginal) => ({
   ...await importOriginal(),
   loadSynthLibraryAudio: vi.fn(async () => Float32Array.of(0.1, 0.2)),
 }));
 vi.mock('../services/music/synthAudioReference.js', () => ({
-  analyzeSynthYoutubeTrack: vi.fn(async () => ({ summary: 'Estimated tempo: 100 BPM', audioFilename: 'example.mp3' })),
+  analyzeSynthReferenceTrack: vi.fn(async () => ({ summary: 'Estimated tempo: 100 BPM', audioFilename: 'example.mp3' })),
 }));
 vi.mock('../services/musicCode.js', () => ({
   MUSIC_CODE_LANGUAGES: ['strudel', 'tonejs', 'supercollider'], MUSIC_CODE_MAX: 20000,
@@ -144,8 +147,9 @@ import musicRoutes from './music.js';
 import tracksRoutes from './tracks.js';
 import musicVideoRoutes from './musicVideo/index.js';
 import { buildCodeAnimationRequest, generateCodeAnimationBrief, } from '../services/codeAnimation/index.js';
+import { analyzeTrack } from '../services/trackAudioIntel/index.js';
+import { analyzeSynthReferenceTrack } from '../services/music/synthAudioReference.js';
 import { loadSynthLibraryAudio } from '../lib/songSynth/songSynthLibraryAudio.js';
-import { analyzeSynthYoutubeTrack } from '../services/music/synthAudioReference.js';
 import { writeLyrics } from '../services/musicDesigner.js';
 import { drawWaveSketchForTrack } from '../services/musicWaveform.js';
 
@@ -174,7 +178,7 @@ beforeEach(() => {
 
 describe('media authoring behind the default-deny gate (#9512, #9869, #16114)', () => {
   it('analyzes a library reference only under operator authority and never accepts a URL', async () => {
-    const entry = ['post', '/api/music/code/reference-audio', { trackId: id }, analyzeSynthYoutubeTrack, 200];
+    const entry = ['post', '/api/music/code/reference-audio', { trackId: id }, analyzeSynthReferenceTrack, 200];
     await expectRemoteRefusal(mounts, entry);
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [entry] });
     auth.enabled = false;
@@ -182,6 +186,12 @@ describe('media authoring behind the default-deny gate (#9512, #9869, #16114)', 
       'post', '/api/music/code/reference-audio', { trackId: id, url: 'https://example.com/reference.mp3' },
     ]);
     expect(rejected.status).toBe(400);
+  });
+
+  it('requires operator authority to analyze a Track render', async () => {
+    const entry = ['post', `/api/tracks/${id}/analyze?renderId=take`, {}, analyzeTrack, 200];
+    await expectRemoteRefusal(mounts, entry);
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: [entry] });
   });
 
   it('serves decoded Synth library samples only under operator authority', async () => {

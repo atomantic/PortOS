@@ -1932,6 +1932,14 @@ CREATE TABLE IF NOT EXISTS tracks (
 
 CREATE INDEX IF NOT EXISTS idx_tracks_live ON tracks (deleted) WHERE deleted = FALSE;
 
+CREATE TABLE IF NOT EXISTS track_audio_intel (
+      track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+      audio_filename TEXT NOT NULL,
+      audio_sha256 TEXT NOT NULL,
+      data JSONB NOT NULL,
+      PRIMARY KEY (track_id, audio_filename)
+    );
+
 CREATE TABLE IF NOT EXISTS pipeline_series (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,

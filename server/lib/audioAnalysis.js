@@ -453,12 +453,17 @@ const truncatedAtSecFor = ({ samples, sampleRate }, maxDurationSec) => {
  * @param {string} audioPath absolute path to the source audio
  * @param {{ signal?: AbortSignal, maxDurationSec?: number, inputFormat?: string }} [opts]
  */
-export async function analyzeAudioFile(audioPath, { signal, maxDurationSec, inputFormat } = {}) {
+export async function analyzeAudioFile(audioPath, options = {}) {
+  return (await analyzeAudioFileWithPcm(audioPath, options))?.analysis ?? null;
+}
+
+/** Also return the decoded samples for callers measuring additional features. */
+export async function analyzeAudioFileWithPcm(audioPath, { signal, maxDurationSec, inputFormat } = {}) {
   const decoded = await decodeAudioToPcm(audioPath, { signal, maxDurationSec, inputFormat });
   if (!decoded) return null;
   // A short stereo probe, because the mono mix below cannot show cancellation.
   const probe = await decodeAudioToPcm(audioPath, { signal, inputFormat, maxDurationSec: Math.min(PHASE_PROBE_SEC, boundedAnalysisDuration(maxDurationSec)), channels: 2 });
-  return {
+  const analysis = {
     ...analyzePcm(decoded.samples, decoded.sampleRate, {
       truncatedAtSec: truncatedAtSecFor(decoded, maxDurationSec),
       phaseCancellation: probe ? stereoPhaseCancellation(probe.samples) : false,
@@ -466,6 +471,7 @@ export async function analyzeAudioFile(audioPath, { signal, maxDurationSec, inpu
     // Which file the beat grid came from, so a take replaced in place is noticed (#14793).
     masterFilename: basename(audioPath),
   };
+  return { analysis, ...decoded };
 }
 
 // Manual-tempo fallback (see `estimateTempo`'s TEMPO_PEAK_MIN/MIN_BPM/MAX_BPM

@@ -178,3 +178,6 @@ export const chimeraSchema = z.object({
   bpm: z.number().min(40).max(240),
   vibrato: z.number().min(0).max(100),
 });
+
+export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
+export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();

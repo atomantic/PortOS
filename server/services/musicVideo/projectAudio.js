@@ -28,7 +28,13 @@ export const resolveProjectAudioPath = (project) => resolveMasterAudioPath(proje
  */
 export async function analyzeProjectSong(projectId) {
   const project = await requireProject(projectId);
-  const analysis = await analyzeAudioFile(await resolveProjectAudioPath(project));
+  const path = await resolveProjectAudioPath(project);
+  let cached = null;
+  if (project.trackId) {
+    const { cachedMasterAnalysis } = await import('../trackAudioIntel/index.js');
+    cached = await cachedMasterAnalysis(project.trackId, path);
+  }
+  const analysis = cached ?? await analyzeAudioFile(path);
   if (!analysis) {
     throw new ServerError('Could not analyze audio (decode failed or ffmpeg unavailable)', { status: 422, code: 'ANALYZE_FAILED' });
   }

@@ -10,6 +10,7 @@
 
 import { Sparkles, CheckCircle2, Download, Trash2, X, Film } from '../icons';
 import Modal from '../ui/Modal';
+import TrackAudioAnalysis from './TrackAudioAnalysis.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
 import { trackAudioUrl } from '../../services/apiTracks.js';
@@ -24,7 +25,7 @@ function MetaRow({ label, children }) {
   );
 }
 
-export default function TrackRenderModal({ render, active = false, onClose, onSelect, onRemix, onDelete, onSendToVideo }) {
+export default function TrackRenderModal({ trackId, render, active = false, onClose, onSelect, onRemix, onDelete, onSendToVideo }) {
   if (!render) return null;
   const { prompt, lyrics, engine, modelId, durationSec, audioFilename, createdAt } = render;
   const isUpload = !engine;
@@ -58,6 +59,8 @@ export default function TrackRenderModal({ render, active = false, onClose, onSe
         <audio controls preload="metadata" src={trackAudioUrl(audioFilename)} className="w-full">
           <track kind="captions" />
         </audio>
+
+        {trackId && <TrackAudioAnalysis key={`${trackId}/${render.id}`} trackId={trackId} renderId={render.id} />}
 
         <div className="space-y-1.5">
           {sourceLabel ? (

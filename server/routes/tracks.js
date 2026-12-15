@@ -13,6 +13,10 @@
  *   GET    /api/tracks/:id              → Track
  *   PATCH  /api/tracks/:id              → Track
  *   DELETE /api/tracks/:id              → { id }     (soft delete)
+ *   GET    /api/tracks/:id/intel        → local cached audio intelligence or null
+ *   POST   /api/tracks/:id/analyze      → measure the active take (or ?renderId=); { refresh: true } recomputes it
+ *   POST   /api/tracks/:id/analyze/manual → set { bpm, offsetSec } on the selected take
+ *   PATCH  /api/tracks/:id/analyze/sections → replace section boundaries on the selected take
  *   POST   /api/tracks/:id/audio/upload → Track      (multipart 'track' file + optional
  *                                                   source/prompt/lyrics provenance fields)
  *   POST   /api/tracks/:id/audio/attach → Track      (attach a library filename)
@@ -40,6 +44,8 @@
  */
 
 import {
+  trackRenderQuerySchema,
+  trackAnalyzeSchema,
   createSchema,
   patchSchema,
   attachSchema,
@@ -55,6 +61,7 @@ import {
   chimeraSchema,
   superColliderTakeSchema,
 } from '../lib/trackValidation.js';
+import { musicVideoManualAnalysisSchema, musicVideoSectionsEditSchema } from '../lib/musicVideo/routeValidation/project.js';
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -118,6 +125,33 @@ async function requireTrack(id) {
   if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
   return track;
 }
+
+router.get('/:id/intel', asyncHandler(async (req, res) => {
+  const { renderId } = validateRequest(trackRenderQuerySchema, req.query);
+  const { getTrackIntel } = await import('../services/trackAudioIntel/index.js');
+  res.json(await getTrackIntel(req.params.id, renderId));
+}));
+
+router.post('/:id/analyze', asyncHandler(async (req, res) => {
+  const { renderId } = validateRequest(trackRenderQuerySchema, req.query);
+  const { refresh } = validateRequest(trackAnalyzeSchema, req.body ?? {});
+  const { analyzeTrack } = await import('../services/trackAudioIntel/index.js');
+  res.json(await analyzeTrack(req.params.id, { renderId, refresh }));
+}));
+
+router.post('/:id/analyze/manual', asyncHandler(async (req, res) => {
+  const { renderId } = validateRequest(trackRenderQuerySchema, req.query);
+  const tempo = validateRequest(musicVideoManualAnalysisSchema, req.body ?? {});
+  const { setManualTempo } = await import('../services/trackAudioIntel/index.js');
+  res.json(await setManualTempo(req.params.id, renderId, tempo));
+}));
+
+router.patch('/:id/analyze/sections', asyncHandler(async (req, res) => {
+  const { renderId } = validateRequest(trackRenderQuerySchema, req.query);
+  const { sections } = validateRequest(musicVideoSectionsEditSchema, req.body ?? {});
+  const { setSections } = await import('../services/trackAudioIntel/index.js');
+  res.json(await setSections(req.params.id, renderId, sections));
+}));
 
 // Backward-compatible by default: returns the full tracks array. When a client
 // passes `limit`/`offset`, the response becomes the bounded
