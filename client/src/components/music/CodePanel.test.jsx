@@ -4,6 +4,7 @@ import CodePanel from './CodePanel';
 import {
   writeMusicCode, previewMusicCode, getSuperColliderStatus, renderSuperCollider,
 } from '../../services/apiMusic.js';
+import { getRuns, getRunOutput } from '../../services/apiRuns.js';
 import { renderTrackCode, listCodeSongs, getTrack } from '../../services/apiTracks.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import * as codePalette from './codePalette';
@@ -19,6 +20,7 @@ vi.mock('../../services/apiMusic.js', () => ({
   cancelSuperColliderRender: vi.fn(),
   superColliderRenderEventsUrl: (id) => `/events/${id}`,
 }));
+vi.mock('../../services/apiRuns.js', () => ({ getRuns: vi.fn(), getRunOutput: vi.fn() }));
 vi.mock('../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
@@ -255,6 +257,20 @@ describe('<CodePanel>', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Download generated source' }));
     expect(downloadBlob).toHaveBeenCalledWith(code, 'generated-track.js', 'text/plain');
     expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
+  });
+
+  it('recovers a completed run from server history after the editor remounts', async () => {
+    const extracted = 'generated source retained on the server';
+    const initial = renderPanel({ layout: 'studio' });
+    initial.unmount();
+    getRuns.mockResolvedValueOnce({ runs: [{ id: 'running' }, { id: 'saved-run', success: true }] });
+    getRunOutput.mockResolvedValueOnce(extracted);
+    renderPanel({ layout: 'studio' });
+    fireEvent.click(screen.getByRole('button', { name: 'Download latest completed music-code run' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(extracted, 'latest-music-code-run.txt', 'text/plain'));
+    expect(getRuns).toHaveBeenCalledWith(20, 0, 'music-code', { silent: true });
+    expect(getRunOutput).toHaveBeenCalledWith('saved-run', { silent: true });
+    expect(writeMusicCode).not.toHaveBeenCalled();
   });
 
   it('writes code from the description with the chosen provider, then revises the edited code', async () => {

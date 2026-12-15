@@ -55,6 +55,7 @@ import StudioEditor from './studio/StudioEditor';
 import ScoreStage from './ScoreStage';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
+import { getRuns, getRunOutput } from '../../services/apiRuns.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
 import {
   STRUDEL_VERSION, TONE_VERSION, buildStrudelFrameDoc, buildToneFrameDoc,
@@ -500,6 +501,7 @@ export default function CodePanel({
   const lengthTypedRef = useRef(false);
   const [writeError, setWriteError] = useState('');
   const [downloadableSource, setDownloadableSource] = useState(null);
+  const [recovering, setRecovering] = useState(false);
   const [writing, setWriting] = useState(null); // 'fresh' | 'revise' | null
   const languageRef = useRef(language);
   languageRef.current = language;
@@ -790,6 +792,24 @@ export default function CodePanel({
     <WriteButtons write={write} writing={writing} hasCode={hasCode} constrained={constrained} canRevise={canRevise}
       codeOverLimit={codeOverLimit} disabled={locked || briefOverLimit || !brief || filmTooLong || instructions.length > 4000} />
   );
+  const recoverLastRun = async () => {
+    setRecovering(true);
+    try {
+      const history = await getRuns(20, 0, 'music-code', { silent: true });
+      const latest = history.runs?.find((run) => run.success === true && run.id);
+      if (!latest) { toast.error('No completed music-code run was found.'); return; }
+      const output = await getRunOutput(encodeURIComponent(latest.id), { silent: true });
+      if (!mountedRef.current) return;
+      if (!output?.trim()) { toast.error('The latest completed run has no saved output.'); return; }
+      downloadBlob(output, 'latest-music-code-run.txt', 'text/plain');
+      if (latest.outputTruncated) toast.error('The saved run output was truncated by the provider.');
+    } catch (err) {
+      if (mountedRef.current) toast.error(err?.message || 'Could not recover the music-code run.');
+    } finally {
+      if (mountedRef.current) setRecovering(false);
+    }
+  };
+
   const writeFeedback = (
     <>
       {writeError && <p role="alert" className="text-sm text-port-error">{writeError}</p>}
@@ -825,6 +845,10 @@ export default function CodePanel({
         <div className="min-w-0">{providerPicker}</div>
       </div>
       {writeFeedback}
+      <button type="button" className={GHOST_BTN} onClick={recoverLastRun} disabled={locked || recovering}>
+        <Download className="h-4 w-4" />
+        <span>{recovering ? 'Recovering…' : 'Download latest completed music-code run'}</span>
+      </button>
       {sentInput}
     </div>
   ) : (
