@@ -42,10 +42,41 @@ describe('FeaturePrioritiesSection', () => {
     expect(screen.getByText(/Security, privacy and data-safety audits always cover everything/)).toBeTruthy();
   });
 
+  it('orders by effective tier, then pins, then active days, and combines search with the tier filter', async () => {
+    mock.get.mockResolvedValue(payload([
+      area({ areaId: 'signal', label: 'Signal', tier: 'P3', source: 'feature-off', activeDays30: 0 }),
+      area({ areaId: 'notes', label: 'Notes', activeDays30: 2 }),
+      area({ areaId: 'media-gen', label: 'Media Generation', tier: 'P1', source: 'pinned', activeDays30: 30 }),
+      area(),
+      area({ areaId: 'music-video', label: 'Music Video', source: 'pinned', activeDays30: 1 }),
+      area({ areaId: 'apps', label: 'Apps', tier: 'P2' }),
+    ]));
+    render(<FeaturePrioritiesSection />);
+    await screen.findByRole('heading', { name: 'Music Video' });
+    const rows = () => screen.queryAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    expect(rows()).toEqual(['Music Video', 'Brain', 'Notes', 'Media Generation', 'Apps', 'Signal']);
+
+    const search = screen.getByRole('searchbox', { name: 'Search feature areas' });
+    const tier = screen.getByRole('combobox', { name: 'Audit tier' });
+    fireEvent.change(tier, { target: { value: 'P0' } });
+    expect(rows()).toEqual(['Music Video', 'Brain', 'Notes']);
+    fireEvent.change(search, { target: { value: '  VIDEO ' } });
+    expect(rows()).toEqual(['Music Video']);
+    fireEvent.change(search, { target: { value: 'media-gen' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No feature areas match these filters.');
+    expect(rows()).toEqual([]);
+
+    emit('feature-priorities:updated', { areaId: 'media-gen', tier: 'P0' });
+    expect(rows()).toEqual(['Media Generation']);
+    fireEvent.change(search, { target: { value: '' } });
+    expect(rows()).toEqual(['Media Generation', 'Music Video', 'Brain', 'Notes']);
+    expect(mock.get).toHaveBeenCalledTimes(1);
+  });
+
   it('says it is still learning before the evidence threshold', async () => {
     mock.get.mockResolvedValue(payload([area({ tier: 'P1', source: 'default', activeDays30: 0, lastActiveDay: null })], 3));
     render(<FeaturePrioritiesSection />);
-    await screen.findByText(/Still learning: every enabled area is treated as P1/);
+    await screen.findByText(/Still learning: enabled areas without a pin default to P1/);
     expect(within(rowOf('Brain')).getByText('Still learning')).toBeTruthy();
     expect(screen.queryByText(/Active 0 of the last 30 days/)).toBeNull();
   });

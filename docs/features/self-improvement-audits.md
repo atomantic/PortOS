@@ -19,6 +19,37 @@ Registry: `server/lib/auditCatalog.js` (what each lane is and how it files),
 `server/services/taskScheduleRegistry.js` (cadence and posture),
 `server/services/taskPromptDefaults/prompts.js` (the mission bodies).
 
+## Audit priorities
+
+Scheduled quality audits use feature priorities to focus on the areas that
+matter most to each installation or managed app.
+
+| Tier | Audit treatment |
+| --- | --- |
+| P0 | Audit these areas first. |
+| P1 | Apply normal audit coverage. |
+| P2 | Report real defects only. |
+| P3 | Skip these areas during routine quality audits. |
+
+Security, privacy and data-integrity audits keep full coverage regardless of
+tier.
+
+For PortOS itself, open **Settings → Features → Audit priority**, or search
+for **audit priority** or **feature priorities** in ⌘K. PortOS learns from
+distinct days with focused visits during the past 90 days, giving recent
+activity more weight. It defaults unpinned areas to P1 until it has 14 distinct
+active days across the install, with inactive, disabled optional features
+eligible for P3 sooner. Once learning starts, optional areas with no visit in
+the past 30 days move to P3. Core areas can learn as low as P2. Select a tier
+to pin it above the automatic rules, then select **Auto** to clear the pin.
+
+For another managed app, open **Edit App → Workflow → Audit priorities**.
+Add a name, one or more repository-relative path globs, a tier, and an
+optional note. These entries are stored on the app as
+`app.featurePriorities` with `id`, `label`, `paths`, `priority`, and
+optional `note` fields. Managed-app priorities come from those entries.
+Paths without an entry receive normal P1 coverage.
+
 ## Codex security scans
 
 When a `security` task runs through a Codex CLI/TUI provider, dispatch adds a

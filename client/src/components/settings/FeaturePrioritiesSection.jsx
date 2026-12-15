@@ -28,6 +28,13 @@ const TIER_LEGEND = [
   ['P3', 'dormant, skipped'],
 ];
 
+const FILTER_FIELD = 'min-h-[44px] max-w-full rounded-lg border border-port-border bg-port-bg px-3 text-sm text-white focus:border-port-accent';
+
+const comparePriorities = (left, right) => TIER_CHOICES.indexOf(left.tier) - TIER_CHOICES.indexOf(right.tier)
+  || Number(right.source === 'pinned') - Number(left.source === 'pinned')
+  || (right.activeDays30 ?? 0) - (left.activeDays30 ?? 0)
+  || left.label.localeCompare(right.label);
+
 const pinRow = (row, tier) => ({ ...row, tier, source: 'pinned' });
 
 const activityText = (row, learning) => {
@@ -58,6 +65,8 @@ export function FeaturePrioritiesSection() {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [savingIds, setSavingIds] = useState(() => new Set());
+  const [areaSearch, setAreaSearch] = useState('');
+  const [tierFilter, setTierFilter] = useState('');
   const dataRef = useRef(null);
   const loadGeneration = useRef(0);
   const pendingLoads = useRef(0);
@@ -139,10 +148,18 @@ export function FeaturePrioritiesSection() {
 
   const learning = data ? data.evidenceDays < data.minEvidenceDays : false;
 
+  const query = areaSearch.trim().toLowerCase();
+  const visibleAreas = data?.areas.filter((row) => (
+    (!tierFilter || row.tier === tierFilter)
+    && (row.label.toLowerCase().includes(query) || row.areaId.includes(query))
+  )).sort(comparePriorities);
+
   return (
-    <section aria-labelledby="audit-priority-heading" className="space-y-3">
+    <details open className="space-y-3 rounded-lg border border-port-border p-4">
+      <summary className="min-h-[44px] cursor-pointer py-2 text-white">
+        <h2 className="inline text-lg font-semibold">Audit priority</h2>
+      </summary>
       <div>
-        <h2 id="audit-priority-heading" className="text-lg font-semibold text-white">Audit priority</h2>
         <p className="text-sm text-gray-400 mt-1">
           Scheduled code-quality audits favor the areas you use. Pin a tier to override what PortOS learned, or choose Auto to let it decide.
         </p>
@@ -151,7 +168,7 @@ export function FeaturePrioritiesSection() {
         </p>
         {learning && (
           <p className="text-sm text-port-warning mt-2">
-            Still learning: every enabled area is treated as P1 until this install has {data.minEvidenceDays} days of activity ({data.evidenceDays} so far).
+            Still learning: enabled areas without a pin default to P1 until this install has {data.minEvidenceDays} days of activity ({data.evidenceDays} so far).
           </p>
         )}
       </div>
@@ -172,8 +189,41 @@ export function FeaturePrioritiesSection() {
       {!data && !loadError && <BrailleSpinner text="Loading audit priorities" />}
 
       {data && (
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1 basis-48">
+            <label htmlFor="audit-priority-search" className="mb-1 block text-xs text-gray-400">Search feature areas</label>
+            <input
+              id="audit-priority-search"
+              type="search"
+              value={areaSearch}
+              onChange={(event) => setAreaSearch(event.target.value)}
+              className={`${FILTER_FIELD} w-full`}
+            />
+          </div>
+          <div>
+            <label htmlFor="audit-priority-tier" className="mb-1 block text-xs text-gray-400">Audit tier</label>
+            <select
+              id="audit-priority-tier"
+              value={tierFilter}
+              onChange={(event) => setTierFilter(event.target.value)}
+              className={FILTER_FIELD}
+            >
+              <option value="">All tiers</option>
+              {TIER_CHOICES.map((tier) => <option key={tier} value={tier}>{tier}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
+
+      {visibleAreas?.length === 0 && (
+        <p role="status" className="text-sm text-gray-400">
+          {data.areas.length ? 'No feature areas match these filters.' : 'No feature areas are registered.'}
+        </p>
+      )}
+
+      {visibleAreas?.length > 0 && (
         <ul className="space-y-2">
-          {data.areas.map((row) => {
+          {visibleAreas.map((row) => {
             const badge = SOURCE_BADGES[row.source] || SOURCE_BADGES.default;
             const saving = savingIds.has(row.areaId);
             return (
@@ -208,7 +258,7 @@ export function FeaturePrioritiesSection() {
           })}
         </ul>
       )}
-    </section>
+    </details>
   );
 }
 

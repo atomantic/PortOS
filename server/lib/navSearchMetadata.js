@@ -276,7 +276,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.settings.backup': { aliases: ['backup', 'settings-backup'] },
   'nav.settings.credentials': { aliases: ['settings-credentials', 'credentials', 'api-keys', 'tokens'], keywords: ['configured', 'unconfigured', 'env', 'huggingface', 'civitai', 'jira', 'datadog', 'telegram'] },
   'nav.settings.database': { aliases: ['settings-database', 'database'] },
-  'nav.settings.features': { aliases: ['settings-features', 'instance-features', 'feature-usage'], keywords: ['enabled', 'disabled', 'instance', 'optional', 'participation', 'metrics', 'reminders'] },
+  'nav.settings.features': { aliases: ['settings-features', 'instance-features', 'feature-usage', 'audit-priority', 'feature-priorities'], keywords: ['enabled', 'disabled', 'instance', 'optional', 'participation', 'metrics', 'reminders', 'priority', 'pin', 'p0', 'dormant'] },
   'nav.settings.general': { aliases: ['settings', 'settings-general', 'general'] },
   'nav.models.comparison': { aliases: ['model-comparison', 'model-cost', 'model-intelligence'], keywords: ['benchmark', 'effort', 'cost', 'quota', 'compare', 'intelligence'] },
   'nav.models.fallbacks': { aliases: ['fallbacks', 'provider-fallbacks', 'fallback-list', 'fallback-order'], keywords: ['failover', 'preset order', 'retry', 'next provider', 'usage limit', 'ordered list', 'wrap'] },
