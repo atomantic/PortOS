@@ -3,7 +3,7 @@
 import { Suspense, useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from '../lib/router/index.js';
-import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Video, PenLine, Globe, Layers, Target, Users, BookOpen } from './icons';
+import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Video, PenLine, Globe, Layers, Target, Users, BookOpen, X } from './icons';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
 import { useEscLayer } from '../hooks/useEscLayer.js';
 import useFocusTrap, { FocusTrapParent } from '../hooks/useFocusTrap.js';
@@ -35,7 +35,7 @@ import PaletteActionResult, { keepsPaletteResult } from './PaletteActionResult.j
 import { NAV_COMMANDS_WITH_SEARCH } from '../../../server/lib/navSearchMetadata.js';
 
 const sourceList = new Intl.ListFormat('en', { type: 'conjunction' });
-const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video, PenLine, Globe, Layers, Target, Users, BookOpen };
+const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video, PenLine, Globe, Layers, Target, Users, BookOpen, X };
 
 function Highlight({ text, query }) {
   if (!query || !text) return <span>{text}</span>;
@@ -660,9 +660,17 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
                 aria-activedescendant={activeResult ? optionId(activeResult) : undefined}
                 aria-label="Command palette"
               />
-              <span className="text-xs text-gray-500 border border-port-border rounded px-1.5 py-0.5 shrink-0">
+              <span className="hidden text-xs text-gray-500 border border-port-border rounded px-1.5 py-0.5 shrink-0 sm:inline">
                 {`${modKey}+K`}
               </span>
+              <button
+                type="button"
+                aria-label="Close command palette"
+                onClick={close}
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded border border-port-border text-gray-400 hover:text-white"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
             </div>
             <div className="min-h-0 max-h-96 overflow-y-auto p-2">
               {actionPending && <p role="status" className="px-3 py-2 text-sm text-gray-400">Running action…</p>}
@@ -767,19 +775,19 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
               {!loading && searchResults.filter((source) => source.results.length > 3 && !expandedSources.has(source.id)).map((source) => (
                 <button
                   key={source.id}
+                  type="button"
                   onClick={() => {
                     inputRef.current?.focus();
                     setExpandedSources((prev) => new Set(prev).add(source.id));
                   }}
-                  className="text-xs text-port-accent px-3 py-1 hover:underline"
+                  className="min-h-11 rounded border border-port-border px-3 py-1 text-xs text-port-accent hover:bg-port-border/50"
                 >
                   Show {source.results.length - 3} more from {source.label}
                 </button>
               ))}
             </div>
-            <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2 border-t border-port-border text-[11px] text-gray-500">
+            <div className="hidden shrink-0 items-center px-4 py-2 border-t border-port-border text-[11px] text-gray-500 sm:flex">
               <span>↑↓ navigate · ↵ run · Esc close</span>
-              <span>Shared backbone with voice agent</span>
             </div>
           </>
         )}

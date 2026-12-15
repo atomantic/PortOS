@@ -228,7 +228,7 @@ function ServerRow({ row, busy, actionInProgress, selected, hideActions, childre
       </div>
       <div className="flex items-center gap-2 flex-wrap shrink-0">
         {!hideActions && row.onInstall && (
-          <button
+          <button type="button"
             onClick={() => row.onInstall()}
             disabled={busy}
             className={accentBtn}
@@ -257,7 +257,7 @@ function ServerRow({ row, busy, actionInProgress, selected, hideActions, childre
           </a>
         )}
         {!hideActions && row.onStart && (
-          <button
+          <button type="button"
             onClick={() => row.onStart()}
             disabled={busy}
             className={neutralBtn}
@@ -271,7 +271,7 @@ function ServerRow({ row, busy, actionInProgress, selected, hideActions, childre
           <span className="text-xs text-gray-500 max-w-xs">{row.startBlockedReason}</span>
         )}
         {!hideActions && row.onStop && (
-          <button
+          <button type="button"
             onClick={() => row.onStop()}
             disabled={busy}
             className={neutralBtn}
@@ -282,7 +282,7 @@ function ServerRow({ row, busy, actionInProgress, selected, hideActions, childre
           </button>
         )}
         {!hideActions && row.onUpgrade && (
-          <button
+          <button type="button"
             onClick={() => row.onUpgrade()}
             disabled={busy}
             className={`${accentBtn} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
@@ -335,6 +335,7 @@ export default function RuntimeServersCard({
   fleetHostStatus,
   onStopFleetHost,
   selectedRuntime,
+  showSelectedOnNarrow = false,
   onSelectRuntime,
 }) {
   const ollamaService = status?.ollama?.service;
@@ -384,7 +385,7 @@ export default function RuntimeServersCard({
     <div className="@container bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-medium text-gray-300">Local Runtime Servers</h2>
-        <button
+        <button type="button"
           onClick={onRefresh}
           disabled={loading}
           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white transition-colors"
@@ -400,10 +401,11 @@ export default function RuntimeServersCard({
 
       <div className="space-y-2">
         {rows.map((row) => (
-          <ServerRow key={row.id} row={row} busy={busy} actionInProgress={actionInProgress} selected={selectedRuntime === row.id}
+          <div key={row.id} className={showSelectedOnNarrow && selectedRuntime !== row.id ? 'hidden @min-[80rem]/runtime-view:block' : undefined}>
+          <ServerRow row={row} busy={busy} actionInProgress={actionInProgress} selected={selectedRuntime === row.id}
             hideActions={selectedRuntime === row.id && row.hideActionsInDetail}>
             {onSelectRuntime && row.configure === 'detail' && (
-              <button onClick={() => onSelectRuntime(row.id)} className={neutralBtn} aria-pressed={selectedRuntime === row.id}><Settings2 size={12} />Configure</button>
+              <button type="button" onClick={() => onSelectRuntime(row.id)} className={neutralBtn} aria-pressed={selectedRuntime === row.id}><Settings2 size={12} />Configure</button>
             )}
             {row.hostSetup && (
               <Link
@@ -419,7 +421,7 @@ export default function RuntimeServersCard({
               <details className="open:w-full">
                 <summary className="min-h-[44px] content-center cursor-pointer text-xs text-gray-400">Startup &amp; residency</summary>
                 {row.startupControl && (
-                  <button
+                  <button type="button"
                     onClick={() => onControlOllama(ollamaRunsAtStartup ? 'disable' : 'enable')}
                     disabled={busy}
                     className={neutralBtn}
@@ -458,7 +460,7 @@ export default function RuntimeServersCard({
               </details>
             )}
             {onSelectRuntime && row.configure === 'pm2' && row.state !== 'unsupported' && (
-              <button
+              <button type="button"
                 onClick={() => onSelectRuntime(row.id)}
                 className={neutralBtn}
                 title={`Configure ${row.label}`}
@@ -469,6 +471,7 @@ export default function RuntimeServersCard({
               </button>
             )}
           </ServerRow>
+          </div>
         ))}
       </div>
 
@@ -480,7 +483,7 @@ export default function RuntimeServersCard({
 
       </details>
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-        <button onClick={onSaveStartup} disabled={busy} className={accentBtn} title="Run `pm2 save` so the running PM2 processes are in the list a reboot resurrects">
+        <button type="button" onClick={onSaveStartup} disabled={busy} className={accentBtn} title="Run `pm2 save` so the running PM2 processes are in the list a reboot resurrects">
           {actionInProgress === 'runtime-save-startup' ? <BrailleSpinner /> : <Save size={12} />}
           Save PM2 list for reboot
         </button>

@@ -74,10 +74,27 @@ describe.skipIf(!chrome)('command palette viewport and keyboard layout', () => {
       // Trial click waits for the input to receive pointer events through the stacked backdrops.
       await input.click({ trial: true });
       await page.keyboard.press('Tab');
-      expect(await input.evaluate(el => el === document.activeElement)).toBe(true);
+      expect(await page.getByRole('button', { name: 'Close command palette' }).evaluate(el => el === document.activeElement)).toBe(true);
       await page.keyboard.press('Escape');
       await input.waitFor({ state: 'detached' });
       expect(await confirm.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('dismisses the palette with a 44px touch target at 375px', async () => {
+    const page = await browser.newPage({ viewport: { width: 375, height: 667 }, hasTouch: true });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: { nav: [], actions: [], features: [] } }));
+      await page.goto(`${origin}palette-test`);
+      await page.locator('#opener').focus();
+      await page.keyboard.press('ControlOrMeta+k');
+      const close = page.getByRole('button', { name: 'Close command palette' });
+      await close.waitFor();
+      expect(await close.boundingBox()).toMatchObject({ width: 44, height: 44 });
+      await close.tap();
+      await page.getByRole('dialog', { name: 'Command palette' }).waitFor({ state: 'detached' });
     } finally {
       await page.close();
     }

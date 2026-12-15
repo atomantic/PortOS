@@ -149,6 +149,22 @@ describe('batch image verification', () => {
 });
 
 describe('bounded media history', () => {
+  it('toggles the secondary toolbar without clearing its filters', async () => {
+    open();
+    await screen.findByText('Picture 0');
+    const disclosure = screen.getByRole('button', { name: 'Filters & tools' });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    const localOnly = screen.getByRole('button', { name: 'On this machine' });
+    expect(localOnly.closest('[id]').id).toBe(disclosure.getAttribute('aria-controls'));
+    fireEvent.click(localOnly);
+    fireEvent.click(disclosure);
+    fireEvent.click(disclosure);
+    expect(localOnly).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(fetchPage).toHaveBeenCalledWith(expect.objectContaining({ localOnly: true }), { silent: true }));
+  });
+
   it('shows unknown counts while loading and after failure, then real zeros after Retry', async () => {
     rows = [];
     fetchPage.mockRejectedValueOnce(new Error('Page unavailable'));

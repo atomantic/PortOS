@@ -525,6 +525,16 @@ describe('CmdKSearch action dispatch', () => {
 });
 
 describe('CmdKSearch dialog accessibility', () => {
+  it('closes the palette from the header button', async () => {
+    render(<MemoryRouter><CmdKSearch /></MemoryRouter>);
+    fireEvent.keyDown(document, { key: 'k', metaKey: true });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Command palette' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close command palette' }));
+
+    expect(dialog).not.toBeInTheDocument();
+  });
+
   it('keeps the active option stable through filtering and executes the indicated destination', async () => {
     render(
       <MemoryRouter initialEntries={['/current']}>
@@ -644,9 +654,11 @@ describe('CmdKSearch dialog accessibility', () => {
     const input = within(dialog).getByRole('combobox', { name: 'Command palette' });
     expect(input).toHaveFocus();
 
-    fireEvent.keyDown(input, { key: 'Tab' });
-    expect(input).toHaveFocus();
-    fireEvent.keyDown(input, { key: 'Tab', shiftKey: true });
+    const close = within(dialog).getByRole('button', { name: 'Close command palette' });
+    const user = userEvent.setup();
+    await user.tab({ shift: true });
+    expect(close).toHaveFocus();
+    await user.tab();
     expect(input).toHaveFocus();
 
     fireEvent.keyDown(input, { key: 'Escape' });
@@ -706,7 +718,7 @@ describe('CmdKSearch dialog accessibility', () => {
     expect(input).toHaveFocus();
 
     await user.tab();
-    expect(input).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Close command palette' })).toHaveFocus();
     await user.tab({ shift: true });
     expect(input).toHaveFocus();
 

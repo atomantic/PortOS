@@ -184,6 +184,27 @@ describe('LocalLlmRuntimesView information architecture', () => {
     expect(label).toHaveTextContent('Runtimes');
   });
 
+  it('offers one Ollama update and one status refresh after a failed read is retried', async () => {
+    getLocalLlmStatus.mockRejectedValueOnce(new Error('Status unavailable'));
+    getLocalLlmStatus.mockResolvedValue({
+      backend: 'ollama',
+      ollama: { installed: true, available: true, version: '1.0', latestVersion: '1.1', updateAvailable: true, canUpgrade: true },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/models/llms-runtimes/ollama']}>
+        <Routes><Route path="/models/llms-runtimes/:runtimeId?" element={<RoutedRuntimes />} /></Routes>
+      </MemoryRouter>,
+    );
+
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Could not load local LLM status');
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Update to v1.1' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /refresh .*status/i })).toBeEnabled();
+    expect(error).not.toBeInTheDocument();
+  });
+
   it('focuses the import choices and returns focus to the opener on Escape', async () => {
     getLocalLlmStatus.mockResolvedValue({
       backend: 'ollama',

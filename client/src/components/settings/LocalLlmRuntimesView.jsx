@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
-import { RefreshCw, Copy } from '../icons';
+import { Copy } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatBytes } from '../../lib/formatters';
@@ -38,6 +38,7 @@ import MtplxServerCard from './MtplxServerCard.jsx';
 import SlotstreamServerCard from './SlotstreamServerCard.jsx';
 import HardwareLlmRecommendation from './HardwareLlmRecommendation.jsx';
 import LocalPersistentMindSetupCard from './LocalPersistentMindSetupCard.jsx';
+import ListLoadError from '../ui/ListLoadError.jsx';
 import LocalLlmBackendCard from './LocalLlmBackendCard.jsx';
 import DownloadPreflightConfirm from '../models/DownloadPreflightConfirm.jsx';
 import { LOCAL_LLM_BACKENDS as BACKENDS, localLlmBackendLabel as labelFor } from '../../lib/localLlmBackends.js';
@@ -268,7 +269,6 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       return result;
     },
   );
-  // The roster's update action; same endpoint and toast as the Ollama detail card's button.
   const runtimeUpgradeOllama = () => runAction(
     'runtime-upgrade-ollama',
     () => upgradeLocalLlmBackend('ollama'),
@@ -405,6 +405,8 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       if (kind === 'pm2') loadRuntime(id);
     }
   });
+  const showBackendRoster = BACKENDS.some((backend) => backend.id === selectedRuntime);
+
   return (
     <section aria-labelledby="llm-runtimes-heading" className="space-y-4">
       {runtimeConfirm && (
@@ -435,11 +437,12 @@ export default function LocalLlmRuntimesView({ view } = {}) {
           ))}
         </div>
       )}
-      <div className="@container">
-      <div className="grid items-start gap-4 @min-[80rem]:grid-cols-2">
-      <div ref={rosterRef} className={view ? 'hidden @min-[80rem]:block min-w-0' : 'min-w-0 @min-[80rem]:col-span-2'}>
+      <div className="@container/runtime-view">
+      <div className="grid items-start gap-4 @min-[80rem]/runtime-view:grid-cols-2">
+      <div ref={rosterRef} className={`min-w-0 ${!view ? '@min-[80rem]/runtime-view:col-span-2' : showBackendRoster ? '' : 'hidden @min-[80rem]/runtime-view:block'}`}>
       <RuntimeServersCard
         selectedRuntime={selectedRuntime}
+        showSelectedOnNarrow={showBackendRoster}
         onSelectRuntime={selectRuntime}
         status={status}
         runtimes={descriptors.map((descriptor) => ({ descriptor, status: statuses[descriptor.id] }))}
@@ -470,13 +473,8 @@ export default function LocalLlmRuntimesView({ view } = {}) {
             checkpoint searches, progress subscriptions or explicit cancellation. */}
 
       {/* Backends — model catalog, default marker, cross-backend import */}
-      <div hidden={!BACKENDS.some((b) => b.id === selectedRuntime)} className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium text-gray-300">Local LLM Backends</h2>
-          <button onClick={loadStatus} disabled={loading} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white transition-colors" title="Refresh" aria-label="Refresh local LLM status">
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          </button>
-        </div>
+      <div hidden={!showBackendRoster} className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
+        <h2 className="text-sm font-medium text-gray-300">Local LLM Backends</h2>
         <p className="text-xs text-gray-500">
           Ollama and LM Studio are the two backends PortOS keeps a model catalog for — both can be installed and running at once, and <span className="text-gray-400">Default</span> just sets which one PortOS routes local-LLM runs to. Use <span className="text-gray-400">Import from…</span> to copy or link models between them without re-downloading. Start and stop them (and llama.cpp and MTPLX) from <span className="text-gray-400">Local Runtime Servers</span> above.
         </p>
@@ -530,7 +528,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
             )}
           </>
         ) : (
-          <p className="text-sm text-gray-500">Unable to load local LLM status</p>
+          <ListLoadError what="local LLM status" onRetry={loadStatus} />
         )}
       </div>
 
