@@ -278,8 +278,10 @@ export const appSchema = z.object({
   // Code-owner-blocked PRs (resolveAutoApprovePR / resolveAdminMerge). Unset = off everywhere, PortOS included.
   autoApprovePR: z.boolean().optional(),
   adminMerge: z.boolean().optional(),
-  // Input only: apps.js binds the resulting policy to the resolved GitHub origin.
+  // Input only: apps.js binds each resulting policy to the resolved GitHub origin.
   prReviewerAuthors: z.array(z.string().max(80).refine(isPrReviewerLogin, 'Invalid GitHub username'))
+    .max(MAX_PR_REVIEWER_AUTHORS).transform(values => [...new Set(values.map(prReviewerLoginKey))]).optional(),
+  trustedIssueAuthors: z.array(z.string().max(80).refine(isPrReviewerLogin, 'Invalid GitHub username'))
     .max(MAX_PR_REVIEWER_AUTHORS).transform(values => [...new Set(values.map(prReviewerLoginKey))]).optional(),
   // Unset/false = off (default); true = land a `.quality.json` quality snapshot through an immediately-merged PR after each audit.
   publishQualitySnapshot: z.boolean().optional(),

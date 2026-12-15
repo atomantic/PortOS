@@ -46,6 +46,7 @@ const PAYLOAD_FIELDS = [
   ['autoApprovePR', ['autoApprovePR'], f => f.autoApprovePR],
   ['adminMerge', ['adminMerge'], f => f.adminMerge],
   ['prReviewerAuthors', ['prReviewerAuthors'], f => f.prReviewerAuthors.split(/[,\s]+/).filter(Boolean)],
+  ['trustedIssueAuthors', ['trustedIssueAuthors'], f => f.trustedIssueAuthors.split(/[,\s]+/).filter(Boolean)],
   ['verifyRepoStateOnCompletion', ['verifyRepoStateOnCompletion'], f => f.verifyRepoStateOnCompletion],
   ['publishQualitySnapshot', ['publishQualitySnapshot'], f => f.publishQualitySnapshot],
   ['skillDiscovery', ['skillDiscovery'], f => f.skillDiscovery],

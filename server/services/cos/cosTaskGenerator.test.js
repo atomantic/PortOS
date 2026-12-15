@@ -345,7 +345,7 @@ describe('work-item target', () => {
 
     it('re-checks the SAME resolved exclude-labels list Phase 1 uses, not just the fixed 3, so a pinned target can\'t bypass a configured exclusion (e.g. a stale picker selection that gained the label after being selected)', () => {
       const block = buildTargetWorkItemBlock('claim-issue', '42', resolveIssueExcludeLabelsBlock(['good first issue']));
-      expect(block).toContain('already carries any of `in-progress`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `good first issue`');
+      expect(block).toContain('already carries any of `in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `good first issue`');
     });
 
     it('threads the same wiring through the gitlab flow', () => {

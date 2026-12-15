@@ -333,14 +333,20 @@ export function createApp(appData) {
   return withAppsWrite(() => createAppUnlocked(appData));
 }
 
-async function bindPrReviewerAuthorPolicy(repoPath, logins) {
+async function bindGithubAuthorPolicy(repoPath, logins, errorMessage) {
   if (logins.length === 0) return null;
   const origin = await getOriginInfo(repoPath).catch(() => null);
   if (!githubRepoSpec(origin)) {
-    throw new ServerError('A GitHub origin is required to watch PR authors', { status: 422, code: 'PR_REVIEWER_ORIGIN_REQUIRED' });
+    throw new ServerError(errorMessage, { status: 422, code: 'PR_REVIEWER_ORIGIN_REQUIRED' });
   }
   return { repository: prReviewerRepositoryKey(githubApiHost(origin.host), origin.fullName), logins };
 }
+
+const bindPrReviewerAuthorPolicy = (repoPath, logins) =>
+  bindGithubAuthorPolicy(repoPath, logins, 'A GitHub origin is required to watch PR authors');
+
+const bindTrustedIssueAuthorPolicy = (repoPath, logins) =>
+  bindGithubAuthorPolicy(repoPath, logins, 'A GitHub origin is required to list trusted issue contributors');
 
 async function createAppUnlocked(appData) {
   const data = await loadApps();
@@ -406,6 +412,8 @@ async function createAppUnlocked(appData) {
     ...(typeof appData.adminMerge === 'boolean' ? { adminMerge: appData.adminMerge } : {}),
     ...(appData.prReviewerAuthors?.length
       ? { prReviewerAuthorPolicy: await bindPrReviewerAuthorPolicy(appData.repoPath, appData.prReviewerAuthors) } : {}),
+    ...(appData.trustedIssueAuthors?.length
+      ? { trustedIssueAuthorPolicy: await bindTrustedIssueAuthorPolicy(appData.repoPath, appData.trustedIssueAuthors) } : {}),
     ...(appData.skillDiscovery === true ? { skillDiscovery: true } : {}),
     ...(typeof appData.publishQualitySnapshot === 'boolean'
       ? { publishQualitySnapshot: appData.publishQualitySnapshot }
@@ -460,9 +468,12 @@ async function updateAppUnlocked(id, updates) {
   }
 
   // Remove id and uiUrl from updates if present (id is key, uiUrl is derived)
-  const { id: _id, uiUrl: _uiUrl, prReviewerAuthors, ...cleanUpdates } = updates;
+  const { id: _id, uiUrl: _uiUrl, prReviewerAuthors, trustedIssueAuthors, ...cleanUpdates } = updates;
   if (prReviewerAuthors !== undefined) {
     cleanUpdates.prReviewerAuthorPolicy = await bindPrReviewerAuthorPolicy(cleanUpdates.repoPath ?? existing.repoPath, prReviewerAuthors);
+  }
+  if (trustedIssueAuthors !== undefined) {
+    cleanUpdates.trustedIssueAuthorPolicy = await bindTrustedIssueAuthorPolicy(cleanUpdates.repoPath ?? existing.repoPath, trustedIssueAuthors);
   }
   // Feature overrides are a partial map: changing one app feature must not
   // erase the other per-app choices that are already persisted.
