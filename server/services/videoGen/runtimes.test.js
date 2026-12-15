@@ -306,17 +306,52 @@ describe('stale lock verdict caching', () => {
     expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
   });
 
-  it('re-probes after invalidation and keeps no current verdict', async () => {
+  it('re-probes after invalidation and caches the current verdict', async () => {
     await read();
     invalidateByovReadyCache('wan22_cuda');
     runtimeMocks.spawn.mockImplementation(() => exitChild(0));
     await expect(read()).resolves.toBe(true);
     await expect(read()).resolves.toBe(true);
-    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(3);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
+    mtimes.set(lock, 2);
     runtimeMocks.spawn.mockImplementation(() => exitChild(78));
     await read();
     expect(log).toHaveBeenCalledTimes(2);
   });
+
+  it('coalesces concurrent currency and readiness checks and re-probes after a site-packages change', async () => {
+    runtimeMocks.spawn.mockImplementation(() => exitChild(0));
+    const ready = () => isByovRuntimeReady(info.id);
+    await expect(Promise.all([ready(), read(), ready()])).resolves.toEqual([true, true, true]);
+    await expect(ready()).resolves.toBe(true);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
+
+    mtimes.set(join(dirname(dirname(info.venvPython)), 'Lib', 'site-packages'), 2);
+    await expect(ready()).resolves.toBe(true);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not reuse or repopulate an invalidated in-flight readiness check', async () => {
+    const child = new EventEmitter();
+    const started = Promise.withResolvers();
+    runtimeMocks.spawn.mockImplementation(() => exitChild(0))
+      .mockImplementationOnce(() => exitChild(0))
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return child;
+      });
+    const old = isByovRuntimeReady(info.id);
+    await started.promise;
+    invalidateByovReadyCache(info.id);
+    const fresh = isByovRuntimeReady(info.id);
+
+    child.emit('close', 0);
+    await expect(old).resolves.toBe(false);
+    await expect(fresh).resolves.toBe(true);
+    await expect(isByovRuntimeReady(info.id)).resolves.toBe(true);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(4);
+  });
+
 });
 
 describe('MiniMax H3 Ref2VA runtime', () => {
@@ -343,6 +378,22 @@ describe('MiniMax H3 Ref2VA runtime', () => {
     runtimeMocks.spawn.mockImplementationOnce(() => statusChild('0.46.1\n'));
     await expect(isByovRuntimeCurrent('minimax_h3_ref2va')).resolves.toBe(false);
   });
+
+  it('shares the version probe with readiness and invalidates it on binary replacement', async () => {
+    const info = BYOV_RUNTIME_INFO.minimax_h3_ref2va;
+    let mtimeMs = 1;
+    runtimeMocks.stat.mockImplementation((path) => path === info.venvPython ? { mtimeMs, size: 10 } : undefined);
+    runtimeMocks.spawn.mockImplementationOnce(() => statusChild(info.expectedVersion));
+    await expect(isByovRuntimeReady(info.id)).resolves.toBe(true);
+    await expect(isByovRuntimeCurrent(info.id)).resolves.toBe(true);
+    expect(runtimeMocks.spawn).toHaveBeenCalledOnce();
+
+    mtimeMs += 1;
+    runtimeMocks.spawn.mockImplementationOnce(() => statusChild('0.46.1'));
+    await expect(isByovRuntimeReady(info.id)).resolves.toBe(false);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
+  });
+
 });
 
 describe('isPinnedSourceStatusClean', () => {

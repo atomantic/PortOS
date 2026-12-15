@@ -15,6 +15,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expandHome, dataPath, unlinkGuarded, tryReadFile, safeJSONParse, pathExists } from '../lib/fileUtils.js';
+import { createPeriodicSyncRunner } from '../lib/periodicSync/periodicSyncRunner.js';
 import { writeSecureJson } from '../lib/secureAuthStore.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { identityFromHandle, normalizeIdentifier, normalizePhone } from '../lib/tribeMatch.js';
@@ -406,15 +407,6 @@ async function doClearContactCache() {
   return { ok: true, cleared: true, cacheRemoved, stateRemoved };
 }
 
-export async function readSyncState() {
-  const raw = await tryReadFile(statePath());
-  const parsed = raw ? safeJSONParse(raw, null, { allowArray: false }) : null;
-  return {
-    lastRunAt: parsed?.lastRunAt ? scrubHomePath(parsed.lastRunAt) : null,
-    lastResult: parsed?.lastResult ? scrubSyncValue(parsed.lastResult) : null,
-  };
-}
-
 function scrubSyncValue(value) {
   if (typeof value === 'string') return scrubHomePath(value);
   if (Array.isArray(value)) return value.map(scrubSyncValue);
@@ -422,10 +414,6 @@ function scrubSyncValue(value) {
     return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, scrubSyncValue(entry)]));
   }
   return value;
-}
-
-async function writeSyncState(state) {
-  await writeSecureJson(statePath(), JSON.stringify(scrubSyncValue(state), null, 2));
 }
 
 // ---------------------------------------------------------------------------
@@ -521,27 +509,23 @@ export async function checkSetup() {
   });
 }
 
-/**
- * Full sync: read all AddressBook sources, merge, write cache.
- */
-let syncInFlight = null;
-export async function runSync() {
-  if (syncInFlight) return syncInFlight;
-  syncInFlight = withCacheLock(doRunSync).then(scrubSyncValue).finally(() => { syncInFlight = null; });
-  return syncInFlight;
-}
+export const { getStatus, readSyncState, runSync } = createPeriodicSyncRunner({
+  statePath,
+  sync: doRunSync,
+  withLock: withCacheLock,
+  scrub: scrubSyncValue,
+  loadStatus: readCacheStatus,
+});
 
-async function doRunSync() {
+async function doRunSync({ saveResult }) {
   const scan = await scanAddressBookSources();
   if (!scan.ok) {
-    const result = {
+    return saveResult({
       ok: false,
       error: scan.error,
       fullDiskAccessRequired: scan.fullDiskAccessRequired,
       remediation: scan.remediation,
-    };
-    await writeSyncState({ lastRunAt: new Date().toISOString(), lastResult: result });
-    return result;
+    });
   }
 
   const { lists, errors } = scan;
@@ -556,22 +540,21 @@ async function doRunSync() {
     errors: errors.length ? errors : undefined,
     syncedAt: cache.syncedAt,
   };
-  await writeSyncState({ lastRunAt: new Date().toISOString(), lastResult: result });
+  const recorded = await saveResult(result);
   console.log(`📇 Contacts sync: ${result.contactCount} contact(s) from ${result.sourceCount} source(s)`);
-  return result;
+  return recorded;
 }
 
 // Reads only machine-local cache and state files. Never calls checkSetup(): that
 // opens every AddressBook database and can spawn `ps` probes (#18279).
-export async function getStatus() {
-  const [cache, state] = await Promise.all([readContactCache(), readSyncState()]);
+async function readCacheStatus() {
+  const cache = await readContactCache();
   return {
     cache: {
       contactCount: cache.contacts.length,
       syncedAt: cache.syncedAt,
       sourceCount: cache.sourceCount,
     },
-    state,
   };
 }
 

@@ -219,7 +219,12 @@ describe('useMusicVideoTakes edit results beyond the take decisions', () => {
     checkMusicVideoSceneTake.mockReturnValueOnce(reply.promise);
     reviewMusicVideoSceneTake.mockResolvedValueOnce({ ...scene, edit: null });
     let checking;
-    act(() => { checking = result.current.checkTake(scene, take); });
+    checkMusicVideoSceneTake.mockClear();
+    act(() => {
+      checking = result.current.checkTake(scene, take);
+      result.current.checkTake(scene, take);
+    });
+    expect(checkMusicVideoSceneTake).toHaveBeenCalledTimes(1);
     await act(() => result.current.reviewTake(scene, take, { note: 'Typed meanwhile' }));
     reply.resolve({ ...scene, takes: [], edit: EDIT });
     await act(() => checking);

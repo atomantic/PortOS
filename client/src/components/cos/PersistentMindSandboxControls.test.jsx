@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 const api = vi.hoisted(() => ({ getProviders: vi.fn(), updateCosConfig: vi.fn() }));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
@@ -47,4 +47,71 @@ it('prevents self evaluation and preserves failed saves as editable drafts', asy
   expect(await screen.findByRole('alert')).toHaveTextContent('Save unavailable');
   expect(screen.getByLabelText('Evaluator provider')).toHaveValue('trusted-api');
   expect(saved).not.toHaveBeenCalled();
+});
+
+it('keeps edits across equivalent and changed refreshes and cancels to the latest settings', async () => {
+  const user = userEvent.setup();
+  const capabilities = { sandboxDelegation: { workers: [], evaluator: null } };
+  const { rerender } = render(<PersistentMindSandboxControls capabilities={capabilities} />);
+  await waitFor(() => expect(screen.getByLabelText('Evaluator provider')).toHaveTextContent('Trusted API'));
+  await user.selectOptions(screen.getByLabelText('Evaluator provider'), 'trusted-api');
+  await user.click(screen.getByLabelText('Allow tool-free delegation'));
+
+  rerender(<PersistentMindSandboxControls capabilities={structuredClone(capabilities)} />);
+  expect(screen.getByLabelText('Evaluator provider')).toHaveValue('trusted-api');
+  expect(screen.getByLabelText('Allow tool-free delegation')).toBeChecked();
+
+  const refreshed = { sandboxDelegation: { workers: [], evaluator: { model: 'openrouter/free', providerId: 'free-api' } } };
+  rerender(<PersistentMindSandboxControls capabilities={refreshed} />);
+  expect(screen.getByLabelText('Evaluator provider')).toHaveValue('trusted-api');
+
+  await user.click(screen.getByRole('button', { name: 'Cancel delegation changes' }));
+  expect(screen.getByLabelText('Evaluator provider')).toHaveValue('free-api');
+  expect(screen.getByLabelText('Allow tool-free delegation')).not.toBeChecked();
+});
+
+it('preserves the surviving worker input when removing a sibling', async () => {
+  const user = userEvent.setup();
+  render(<PersistentMindSandboxControls capabilities={{ sandboxDelegation: {
+    workers: [
+      { providerId: 'trusted-api', model: 'example-evaluator' },
+      { providerId: 'free-api', model: 'openrouter/free' },
+    ],
+    evaluator: null,
+  } }} />);
+  await waitFor(() => expect(screen.getByLabelText('Worker 2 provider')).toHaveValue('free-api'));
+  const survivingProvider = screen.getByLabelText('Worker 2 provider');
+  await user.click(screen.getByRole('button', { name: 'Remove worker 1' }));
+  expect(screen.getByLabelText('Worker 1 provider')).toBe(survivingProvider);
+  expect(screen.getByLabelText('Worker 1 model')).toHaveValue('openrouter/free');
+});
+
+it('locks overlapping saves before rendering the disabled state', async () => {
+  let finishSave;
+  api.updateCosConfig.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
+  const savingChanged = vi.fn();
+  render(<PersistentMindSandboxControls onSavingChange={savingChanged} />);
+  await waitFor(() => expect(screen.getByLabelText('Evaluator provider')).toHaveTextContent('Trusted API'));
+
+  const save = screen.getByRole('button', { name: 'Save delegation access' });
+  act(() => {
+    save.click();
+    save.click();
+  });
+  expect(api.updateCosConfig).toHaveBeenCalledTimes(1);
+  expect(savingChanged.mock.calls).toEqual([[true]]);
+  await act(async () => finishSave({}));
+  expect(savingChanged.mock.calls).toEqual([[true], [false]]);
+  expect(save).toBeEnabled();
+});
+
+it('aborts the provider list subscription on unmount', async () => {
+  api.getProviders.mockImplementation(({ signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const { unmount } = render(<PersistentMindSandboxControls />);
+  const [{ signal }] = api.getProviders.mock.lastCall;
+  expect(signal.aborted).toBe(false);
+  await act(async () => unmount());
+  expect(signal.aborted).toBe(true);
 });

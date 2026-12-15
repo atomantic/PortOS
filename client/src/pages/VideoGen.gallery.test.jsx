@@ -7,6 +7,12 @@ import {
 
 // Exercise the page's real gallery, card, and delete confirmation together.
 vi.doUnmock('../components/videoGen/VideoGenGallery');
+vi.doUnmock('../components/media/MediaJobsQueue');
+vi.doMock('../services/apiMediaJobs.js', () => ({
+  listQueueMediaJobs: vi.fn(async () => []),
+  listMediaVideoHolds: vi.fn(async () => []),
+}));
+vi.doMock('../hooks/useGpuQuietHours.js', () => ({ useGpuQuietHours: () => ({ data: null }) }));
 vi.doMock('../components/media/AddToCollectionMenu', () => ({ default: () => null }));
 vi.doMock('../components/media/PinToMoodBoardMenu', () => ({ default: () => null }));
 await loadVideoGenPage();
@@ -16,7 +22,7 @@ const { default: toast } = await import('../components/ui/Toast');
 const model = videoGenModel('example-video');
 const record = { id: 'video-example', filename: 'example.mp4', prompt: 'A paper boat on a canal', modelId: model.id };
 
-describe('VideoGen gallery deletion', () => {
+describe('VideoGen gallery', () => {
   beforeEach(() => {
     resetVideoGenMockState();
     state.getVideoGenStatus.mockResolvedValue(videoGenStatus([model]));
@@ -39,6 +45,15 @@ describe('VideoGen gallery deletion', () => {
 
     expect(screen.getByRole('button', { name: record.prompt })).toBeInTheDocument();
     expect(screen.queryByText('No favorited videos yet.')).not.toBeInTheDocument();
+  });
+
+  it('renders the gallery after the primary queue when the auxiliary queues are empty', async () => {
+    await renderVideoGenPage();
+    await screen.findByText('No video renders queued.');
+    expect(screen.getByRole('button', { name: record.prompt })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Video Render Queues' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Upscale Render Queue' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Object Erase Render Queue' })).not.toBeInTheDocument();
   });
 
   it('keeps a failed deletion visible and removes it only after a successful retry', async () => {

@@ -17,12 +17,11 @@ import {
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   BYOV_RUNTIME_INFO,
+  checkByovRuntimeReadiness,
   invalidateByovLoraCapabilityCache,
   invalidateByovReadyCache,
   invalidateRuntimeFingerprintCache,
-  isByovRuntimeCurrent,
   isByovRuntimeInstalled,
-  isByovRuntimeReady,
 } from './runtimes.js';
 
 // In-flight singleton per runtime. A rapid double-click of the install button
@@ -41,8 +40,9 @@ export async function getVideoRuntimeStatus(runtime) {
   const binaryPresent = await isByovRuntimeInstalled(info.id);
   // Source-only runtimes execute checkout code during the import probe, so an
   // outdated or dirty checkout must be rejected before anything imports it.
-  const current = binaryPresent ? await isByovRuntimeCurrent(info.id) : false;
-  const packagesReady = current ? await isByovRuntimeReady(info.id) : false;
+  const { current, packagesReady } = binaryPresent
+    ? await checkByovRuntimeReadiness(info.id)
+    : { current: false, packagesReady: false };
   return {
     runtime: info.id,
     label: info.label,
@@ -110,9 +110,7 @@ export async function streamVideoRuntimeInstall({
 
   try {
     const alreadyInstalled = await isByovRuntimeInstalled(info.id);
-    const alreadyCurrent = alreadyInstalled && await isByovRuntimeCurrent(info.id);
-    if (aborted) return;
-    const alreadyReady = alreadyCurrent && await isByovRuntimeReady(info.id);
+    const alreadyReady = alreadyInstalled && (await checkByovRuntimeReadiness(info.id, () => !aborted)).packagesReady;
     if (aborted) return;
     if (alreadyReady) {
       releaseReservation();
@@ -207,9 +205,9 @@ export async function streamVideoRuntimeInstall({
       // package writes can still leave a binary with a broken import surface.
       const binaryPresent = await isByovRuntimeInstalled(info.id);
       if (aborted) return;
-      const current = binaryPresent && await isByovRuntimeCurrent(info.id);
-      if (aborted) return;
-      const packagesReady = current && await isByovRuntimeReady(info.id);
+      const { current, packagesReady } = binaryPresent
+        ? await checkByovRuntimeReadiness(info.id, () => !aborted)
+        : { current: false, packagesReady: false };
       if (aborted) return;
       if (code === 0 && binaryPresent && packagesReady && current) {
         emit({ type: 'complete', message: `${info.label} ready: ${info.venvPython}` });

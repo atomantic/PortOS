@@ -67,6 +67,8 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
   const location = useLocation();
   const focusTaskDescription = searchParams.get('new') === 'task' ? location.key : null;
   const [userTasksLocal, setUserTasksLocal] = useState([]);
+  const latestUserTasks = useRef([]);
+  const reorderInFlight = useRef(false);
   const [showCompletedUserTasks, setShowCompletedUserTasks] = useState(false);
   const [showCompletedSystemTasks, setShowCompletedSystemTasks] = useState(false);
   const fetchUserHistory = useCallback(({ cursor, signal }) => getCosTasks({ view: 'completed', source: 'user', limit: 25, cursor, signal, silent: true }), []);
@@ -76,14 +78,12 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
   const refreshHistory = () => { userHistory.reload(); systemHistory.reload(); onRefresh(); };
 
   const handleTaskDeleted = useCallback((taskId, taskSource) => {
-    if (taskSource === 'user') {
+    if (taskSource !== 'internal' && taskSource !== 'cos') {
+      latestUserTasks.current = latestUserTasks.current.filter(t => t.id !== taskId);
       setUserTasksLocal(prev => prev.filter(t => t.id !== taskId));
       userHistory.setItems(prev => prev.filter(t => t.id !== taskId));
-    } else if (taskSource === 'internal' || taskSource === 'cos') {
-      systemHistory.setItems(prev => prev.filter(t => t.id !== taskId));
-    } else {
-      setUserTasksLocal(prev => prev.filter(t => t.id !== taskId));
-      userHistory.setItems(prev => prev.filter(t => t.id !== taskId));
+    }
+    if (taskSource !== 'user') {
       systemHistory.setItems(prev => prev.filter(t => t.id !== taskId));
     }
     onTaskDeleted?.(taskId, taskSource);
@@ -150,8 +150,9 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
     [pendingUserTasksLocal]
   );
 
-  // Keep local state in sync with server state
+  // Incoming snapshots replace the optimistic order and stay available for rollback.
   useEffect(() => {
+    latestUserTasks.current = userTasks;
     setUserTasksLocal(userTasks);
   }, [userTasks]);
 
@@ -200,26 +201,31 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
 
   const handleDragEnd = async (event) => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
+    if (reorderInFlight.current || !over || active.id === over.id) return;
 
     const oldIndex = userTasksLocal.findIndex(t => t.id === active.id);
     const newIndex = userTasksLocal.findIndex(t => t.id === over.id);
     if (oldIndex === -1 || newIndex === -1) return;
 
-    // Optimistically update local state
+    reorderInFlight.current = true;
+    const previousOrder = latestUserTasks.current;
     const newOrder = arrayMove(userTasksLocal, oldIndex, newIndex);
     setUserTasksLocal(newOrder);
 
-    // Persist to server
-    const taskIds = newOrder.map(t => t.id);
-    const result = await reorderCosTasks(taskIds, { silent: true }).catch(err => {
-      toast.error(err.message);
-      setUserTasksLocal(userTasks); // Revert on error
-      return null;
-    });
-    if (result?.success) {
-      toast.success('Tasks reordered');
-      onRefresh();
+    try {
+      const result = await reorderCosTasks(newOrder.map(t => t.id), { silent: true }).catch(err => {
+        toast.error(err.message);
+        return null;
+      });
+      if (result?.success) {
+        if (latestUserTasks.current === previousOrder) latestUserTasks.current = newOrder;
+        toast.success('Tasks reordered');
+        onRefresh();
+      } else {
+        setUserTasksLocal(latestUserTasks.current);
+      }
+    } finally {
+      reorderInFlight.current = false;
     }
   };
 

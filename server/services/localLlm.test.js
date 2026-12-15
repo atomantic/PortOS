@@ -1425,6 +1425,21 @@ describe('localLlm', () => {
       expect(mocks.ollama.getModelCapabilities).toHaveBeenCalledWith('granite4.1:8b');
     });
 
+    it('caps concurrent Ollama capability probes at six', async () => {
+      mocks.ollama.getInstalledModels.mockResolvedValueOnce(Array.from({ length: 10 }, (_, i) => ({ id: `vision-${i}` })));
+      let active = 0;
+      let peak = 0;
+      mocks.ollama.getModelCapabilities.mockImplementation(async () => {
+        peak = Math.max(peak, ++active);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        active--;
+        return ['vision'];
+      });
+
+      expect(await svc.listVisionModels()).toHaveLength(10);
+      expect(peak).toBe(6);
+    });
+
     it('rejects a heuristic match when /api/show reports text-only capabilities', async () => {
       mocks.ollama.getInstalledModels.mockResolvedValueOnce([
         { id: 'gemma3:1b', name: 'gemma3:1b', family: 'gemma3' },
@@ -1851,9 +1866,10 @@ describe('syncLocalProviderModels', () => {
   const stored = { ollama: 'example-a:7b', lmstudio: 'example-a-7b' };
   const added = { ollama: 'example-b:3b', lmstudio: 'example-b-3b' };
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    const { setIo } = await import('./socketIo.js');
     emit.mockClear();
-    svc.bindLocalLlmIo(recordingOperatorIo(emit));
+    setIo(recordingOperatorIo(emit));
     mocks.providers.refreshProviderModelsBatch.mockImplementation(async (ids) => [
       { ids: [...ids], leadId: ids[0], status: 'updated' },
     ]);

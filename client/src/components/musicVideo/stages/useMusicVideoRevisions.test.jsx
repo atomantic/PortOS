@@ -83,6 +83,29 @@ it('a cancel the server accepted but whose follow-up throws reloads rather than 
   expect(toast.error).not.toHaveBeenCalled();
 });
 
+it('holds one action lock from opening a revision through resume and releases it afterward', async () => {
+  const resume = Promise.withResolvers();
+  resumeMusicVideoRevision.mockReturnValueOnce(resume.promise);
+  cancelMusicVideoRevision.mockResolvedValueOnce({ project: opened });
+  const { result } = setup();
+  let repair;
+  await act(async () => {
+    repair = result.current.repair('basis-example');
+    await result.current.repair('basis-example');
+  });
+  expect(result.current.busy).toBe(true);
+  await act(() => result.current.resume('mvrev-example'));
+  expect(startMusicVideoDependencyRepair).toHaveBeenCalledTimes(1);
+  expect(resumeMusicVideoRevision).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    resume.resolve({ project: opened, needsGeneration: [] });
+    await repair;
+  });
+  expect(result.current.busy).toBe(false);
+  await act(() => result.current.cancel('mvrev-example'));
+  expect(cancelMusicVideoRevision).toHaveBeenCalledTimes(1);
+});
+
 it('hands out only the sections the server says need a take once a repair resumes', async () => {
   resumeMusicVideoRevision.mockResolvedValue({
     project: opened, revision: { id: 'mvrev-example', sections: [] },

@@ -17,11 +17,12 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
  * overhead, while finalization and startup failure still flush immediately.
  */
 
-import { appendFile, writeFile } from 'fs/promises';
+import { appendFile } from 'fs/promises';
 import { appendAgentOutputLines, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { OUTPUT_BUFFER_CAP, OUTPUT_BUFFER_HEADROOM, RAW_SPOOL_MAX_BYTES } from '../../lib/tuiHandshake.js';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { atomicWrite } from '../../lib/fileCore.js';
 import { trackPrivateRecording } from '../../lib/privacyRecording.js';
 
 // Status updates stay responsive; raw recovery output can tolerate a longer
@@ -170,7 +171,7 @@ export function createOutputSpooler({ agentId, outputFile, rawFile, prompt = '' 
     const size = batchBytes + Buffer.byteLength(next.tail);
     if (!truncate && size > 0 && rawBytesWritten + size > RAW_SPOOL_MAX_BYTES) return false;
     if (truncate) {
-      await writeFile(rawFile, next.output);
+      await atomicWrite(rawFile, next.output, { createParent: false });
       rawBytesWritten = batchBytes;
     } else if (next.output) {
       await appendFile(rawFile, next.output);

@@ -15,7 +15,7 @@ import { musicVideoUpscaleSettings } from '../../lib/musicVideo/musicVideoUpscal
 import { resolveFalApiKey } from '../falQueue.js';
 import { getSettings } from '../settings.js';
 import { upscalePlanBlocker } from '../videoGen/upscalePlanBlocker.js';
-import { updateScene } from './projects.js';
+import { mutateProjectRecord } from './projects.js';
 import { submitShotUpscale } from './shots/shotUpscale.js';
 import { requireProject } from './requireProject.js';
 import { renderSceneClips } from './sceneCardRender.js';
@@ -31,18 +31,23 @@ const findScene = (project, sceneId) => {
  * `{ edit: true }` the edit result (editResult.js) between the record before and after.
  */
 export async function approveFinal(projectId, { sceneIds, approved }, { edit = false } = {}) {
-  const project = await requireProject(projectId);
-  const patches = sceneIds.map((sceneId) => {
-    const outcome = finalApprovalPatch(findScene(project, sceneId), approved);
-    if (outcome.problem) throw new ServerError(`${outcome.problem} (${sceneId})`, { status: 422, code: 'MUSIC_VIDEO_FINAL_NEEDS_CLIP' });
-    return { sceneId, patch: outcome.patch };
-  });
-  const scenes = [];
-  for (const { sceneId, patch } of patches) scenes.push(await updateScene(projectId, sceneId, patch));
-  const latest = await requireProject(projectId);
-  if (!edit) return { scenes, counts: finalTierCounts(latest.scenes) };
+  const { applySceneUpdate } = await import('./projectsLogic.js');
+  const editWindow = edit ? {} : null;
+  const { project, scenes } = await mutateProjectRecord(projectId, (current) => {
+    let project = current;
+    const scenes = sceneIds.map((sceneId) => {
+      const outcome = finalApprovalPatch(findScene(current, sceneId), approved);
+      if (outcome.problem) throw new ServerError(`${outcome.problem} (${sceneId})`, { status: 422, code: 'MUSIC_VIDEO_FINAL_NEEDS_CLIP' });
+      const { project: next, updated } = applySceneUpdate(project, sceneId, outcome.patch);
+      project = next;
+      return updated;
+    });
+    return { project, scenes };
+  }, { presentProject: false, edit: editWindow });
+  const counts = finalTierCounts(project.scenes);
+  if (!editWindow) return { scenes, counts };
   const { presentEditResult } = await import('./editResult.js');
-  return { scenes, counts: finalTierCounts(latest.scenes), edit: await presentEditResult({ before: project, after: latest }) };
+  return { scenes, counts, edit: await presentEditResult(editWindow) };
 }
 
 /** One shot's upgrade plan: `{ sceneId, status, ... }` where `status` is `ready` or the reason it is skipped. */

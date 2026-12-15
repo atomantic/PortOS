@@ -75,6 +75,37 @@ describe('SlotstreamServerCard', () => {
     expect(handlers.onSaveLaunch).toHaveBeenCalledWith({ model: 'qwen-moe', port: 5566, memoryGb: 22 });
   });
 
+  it('preserves a saved checkpoint when cache lookup fails', () => {
+    const handlers = renderCard({
+      installed: true,
+      running: false,
+      supported: true,
+      cachedModels: [],
+      cacheError: 'EACCES',
+      launch: { model: 'qwen-moe', port: 5565 },
+    });
+    expect(screen.getByLabelText('Checkpoint')).toHaveValue('qwen-moe');
+    expect(screen.getByRole('option', { name: 'qwen-moe (saved)' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Port'), { target: { value: '5566' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save configuration/ }));
+    expect(handlers.onSaveLaunch).toHaveBeenCalledWith({ model: 'qwen-moe', port: 5566 });
+  });
+
+  it('blocks the Ollama port with inline guidance', () => {
+    const handlers = renderCard({
+      installed: true,
+      running: false,
+      supported: true,
+      cachedModels: ['qwen-moe'],
+    });
+    fireEvent.change(screen.getByLabelText('Port'), { target: { value: '11434' } });
+    expect(screen.getByLabelText('Port')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Port 11434 is reserved for Ollama. Choose another port.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Save configuration/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Start Slotstream/ })).toBeDisabled();
+    expect(handlers.onSaveLaunch).not.toHaveBeenCalled();
+  });
+
   it('does not name a terminal command when the cache is empty', () => {
     renderCard({ installed: true, running: false, supported: true, cachedModels: [], cacheError: null });
     expect(screen.getByText(/choose one below and select download checkpoint/i)).toBeInTheDocument();

@@ -16,8 +16,8 @@
  * The pure mappers (candidate mapping and dedupe keys) are exported
  * and unit-tested with fixture payloads — no network or DB required.
  */
-import { dataPath, atomicWrite } from '../lib/fileUtils.js';
-import { readSyncCursorState, readSyncCursorStateForStatus } from '../lib/syncCursorState.js';
+import { dataPath } from '../lib/fileUtils.js';
+import { createPeriodicSyncRunner } from '../lib/periodicSync/periodicSyncRunner.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { getSettings } from './settings.js';
 import { getAccessToken, getAuthStatus } from './spotifyAuth.js';
@@ -125,50 +125,27 @@ export async function getSpotifyConfig() {
   };
 }
 
-function stateFilePath() {
-  return dataPath('spotify', STATE_FILE);
-}
-
-// Machine-local incremental cursor. NOT federated — the recently-played window
-// and its timestamps are per-account, so this must never sync to a peer.
-export async function readSyncState() {
-  return readSyncCursorState(stateFilePath(), 'cursorAfter');
-}
-
-async function writeSyncState(state) {
-  await atomicWrite(stateFilePath(), JSON.stringify(state, null, 2), { mode: 0o600, dirMode: 0o700 });
-}
-
 // ---------------------------------------------------------------------------
 // Sync (side-effecting — network + DB). Runs outside the request lifecycle
 // (scheduler / explicit endpoint), so network/persist failures return an error
 // report instead of throwing.
 // ---------------------------------------------------------------------------
 
-// Re-entrancy guard: a manual "Sync now" overlapping a scheduler tick would
-// double-read the same cursor (deduped, but doubled work, and the slower writer
-// could stamp a stale cursor over the fresher one) — so concurrent callers share
-// the in-flight pass.
-let syncInFlight = null;
-export async function runSync() {
-  if (syncInFlight) return syncInFlight;
-  syncInFlight = doRunSync().finally(() => { syncInFlight = null; });
-  return syncInFlight;
-}
+// This per-account cursor stays on the local machine.
+export const { getStatus, readSyncState, runSync } = createPeriodicSyncRunner({
+  statePath: () => dataPath('spotify', STATE_FILE),
+  cursorKey: 'cursorAfter',
+  sync: doRunSync,
+  loadStatus: async (options = {}) => {
+    const [config, auth] = await Promise.all([getSpotifyConfig(), getAuthStatus(options)]);
+    return { config, auth };
+  },
+});
 
-async function doRunSync() {
-  const state = await readSyncState();
+async function doRunSync({ state, saveResult }) {
   const started = Date.now();
 
-  const fail = async (failure) => {
-    const lastResult = { ok: false, failedAt: new Date().toISOString(), ...failure };
-    await writeSyncState({
-      cursorAfter: state.cursorAfter,
-      lastRunAt: state.lastRunAt,
-      lastResult,
-    });
-    return lastResult;
-  };
+  const fail = (failure) => saveResult({ ok: false, ...failure }, { keepLastRunAt: true });
 
   let accessToken = null;
   try {
@@ -282,17 +259,7 @@ async function doRunSync() {
     hasMore: false,
     durationMs: Date.now() - started,
   };
-  await writeSyncState({ cursorAfter: nextCursor, lastRunAt: new Date().toISOString(), lastResult: result });
+  await saveResult(result);
   console.log(`🎧 Spotify sync: scanned ${result.scanned}, recorded ${result.recorded} listen(s), cursor→${result.cursorAfter} in ${result.durationMs}ms`);
   return result;
-}
-
-// Status for the settings UI: config + cursor state + auth status (no API call).
-export async function getStatus(options = {}) {
-  const [config, { state, stateError }, auth] = await Promise.all([
-    getSpotifyConfig(),
-    readSyncCursorStateForStatus(stateFilePath(), 'cursorAfter'),
-    getAuthStatus(options),
-  ]);
-  return { config, state, auth, ...(stateError ? { stateError } : {}) };
 }

@@ -53,6 +53,7 @@ export {
 export {
   isByovRuntimeInstalled,
   invalidateByovReadyCache,
+  checkByovRuntimeReadiness,
   isByovRuntimeReady,
   invalidateByovLoraCapabilityCache,
   resolveByovRuntimeLoraCapable,

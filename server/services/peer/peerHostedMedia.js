@@ -25,6 +25,8 @@ import { stat } from 'fs/promises';
 import { pipeline } from 'stream/promises';
 import { randomUUID } from 'crypto';
 import { PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
+import { localMediaFilenames } from '../../lib/mediaFileInfo.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { isStr } from '../../lib/textUtils.js';
@@ -306,34 +308,56 @@ export function dropHostedEntry(kind, filename) {
 
 /** Drop a hosted entry once its bytes are local; a still-absent file keeps its entry. */
 export function unmarkHosted(kind, filename) {
+  return unmarkHostedBatch([{ kind, filename }]);
+}
+
+/** Prune a batch of landed files with one serialized index update. */
+export function unmarkHostedBatch(assets) {
+  if (!assets.length) return Promise.resolve(false);
   return queueWrite(async () => {
-    const dir = KIND_DIRS[kind]?.();
-    if (!dir || !existsSync(join(dir, filename))) return false;
     const entries = await readEntries();
-    const key = hostedKey(kind, filename);
-    if (!(key in entries)) return false;
-    delete entries[key];
-    await writeEntries(entries);
-    return true;
+    const checks = await mapWithConcurrency(assets, 4, async ({ kind, filename }) => {
+      const key = hostedKey(kind, filename);
+      if (!Object.hasOwn(entries, key) || !Object.hasOwn(KIND_DIRS, kind)
+          || !filename || sanitizeAssetFilename(filename) !== filename) return null;
+      const info = await stat(join(KIND_DIRS[kind](), filename)).catch(() => null);
+      return info?.isFile() ? key : null;
+    });
+    let changed = false;
+    for (const key of checks) {
+      if (!key) continue;
+      delete entries[key];
+      changed = true;
+    }
+    if (changed) await writeEntries(entries);
+    return changed;
   });
 }
 
 /** Where does this media file live? `local` | `remote` (hosted by a peer) | `missing`. */
 export async function resolveMediaLocations(items, { includeFilename = false, knownFilenames = false } = {}) {
-  const collectionItems = Array.isArray(items) ? items : [];
-  const videoFilenames = knownFilenames ? undefined : await loadCollectionVideoFilenames(collectionItems);
-  const entries = await readEntriesOrEmpty();
-  const peers = await getPeers().catch(() => []);
-  const peerName = new Map(peers.map((p) => [p.instanceId, p.name || null]));
-  // A hosted image's pending delete lives in the delete queue, not a sidecar.
-  const queued = await import('../mediaRemoteDelete.js').then((m) => m.listQueuedImageDeletes()).catch(() => new Map());
-  return collectionItems.map((item) => {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const videoFilenames = knownFilenames ? undefined : await loadCollectionVideoFilenames(items);
+  const probes = items.map((item) => {
     const kind = item?.kind === 'video' ? 'video' : 'image';
     const safe = kind === 'video' && !knownFilenames
       ? resolveCollectionVideoFilename(item.ref, videoFilenames)
       : sanitizeAssetFilename(item?.ref);
+    return { kind, safe };
+  });
+  const kinds = new Set(probes.filter(({ safe }) => safe).map(({ kind }) => kind));
+  const [localFiles, entries, peers, queued] = await Promise.all([
+    Promise.all([...kinds].map(async (kind) => [kind, await localMediaFilenames(KIND_DIRS[kind]())])),
+    readEntriesOrEmpty(),
+    getPeers().catch(() => []),
+    // A hosted image's pending delete lives in the delete queue, not a sidecar.
+    import('../mediaRemoteDelete.js').then((m) => m.listQueuedImageDeletes()).catch(() => new Map()),
+  ]);
+  const localByKind = new Map(localFiles);
+  const peerName = new Map(peers.map((p) => [p.instanceId, p.name || null]));
+  return probes.map(({ kind, safe }) => {
     if (!safe) return { location: 'missing' };
-    if (existsSync(join(KIND_DIRS[kind](), safe))) return { location: 'local' };
+    if (localByKind.get(kind).has(safe)) return { location: 'local' };
     const hosted = entries[hostedKey(kind, safe)];
     if (!hosted) return { location: 'missing' };
     const pendingDelete = kind === 'image' ? queued.get(safe) : null;

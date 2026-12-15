@@ -7,13 +7,15 @@ import CollapsibleListItem from '../ui/CollapsibleListItem';
 import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, retryMediaJob, runMediaJobNow, listMediaVideoHolds, resumeMediaVideoHold } from '../../services/apiMediaJobs.js';
 import { Link } from '../../lib/router/index.js';
 import { useGpuQuietHours } from '../../hooks/useGpuQuietHours.js';
-import { formatDateTime } from '../../lib/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 import { mediaJobLane } from '../../lib/imageGenBackends';
+import useMounted from '../../hooks/useMounted';
+import useSingleFlight from '../../hooks/useSingleFlight';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount } from '../../lib/formatters';
 import JobRow from './MediaJobRow';
 
 const QUEUE_EVENTS = ['media-jobs:changed'];
+const KIND_LABEL = { image: 'Image', video: 'Video', 'video-upscale': 'Upscale', 'video-erase': 'Object Erase', training: 'Training' };
 
 // Video jobs are scheduled by the server into independent execution lanes.
 // Keep the UI labels aligned with the user-facing targets rather than exposing
@@ -37,12 +39,15 @@ const keepsCompletedRows = (kind) => kind === 'video-upscale' || kind === 'video
 // user can watch in-flight jobs (and cancel them) without leaving the page.
 // Completed jobs are excluded from the recent reel — those render as preview
 // cards on the gen page already, so listing them here is duplicate noise.
-export default function MediaJobsQueue({ kind, recentLimit = 10, className = '', allowClearFailed = kind === 'image' || kind === 'video' }) {
+export default function MediaJobsQueue({ kind, recentLimit = 10, className = '', hideWhenEmpty = false, allowClearFailed = kind === 'image' || kind === 'video' }) {
   const [showRecent, setShowRecent] = useState(false);
   const [resumingHold, setResumingHold] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [confirmClearQueued, setConfirmClearQueued] = useState(false);
+  const [clearingQueued, setClearingQueued] = useState(false);
   const [exitingJobs, setExitingJobs] = useState([]);
+  const mounted = useMounted();
   const clearInFlight = useRef(false);
   const deferredQueueEvent = useRef(false);
   const pendingExits = useRef(new Set());
@@ -234,26 +239,39 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
   useEffect(() => {
     if (!clearing && !canClearFailed) setConfirmClear(false);
   }, [clearing, canClearFailed]);
-  const KIND_LABEL = { image: 'Image', video: 'Video', 'video-upscale': 'Upscale', 'video-erase': 'Object Erase', training: 'Training' };
   const headerLabel = kind
     ? `${KIND_LABEL[kind] || ''} ${kind === 'training' ? 'Queue' : kind === 'video' ? 'Render Queues' : 'Render Queue'}`.trim()
     : 'Render Queue';
 
-  const handleClearQueued = () => {
-    if (!queuedCount) return;
-    cancelQueuedMediaJobs(kind ? { kind } : {}, { silent: true })
-      .then(({ canceled }) => {
-        // Optimistic flip: queued → canceled (running jobs stay untouched).
-        // The queue change event reconciles anything that raced through.
-        setJobs((prev) => prev.map((j) => (j.status === 'queued' ? { ...j, status: 'canceled' } : j)));
-        toast.success(`Cleared ${canceled} queued job${canceled === 1 ? '' : 's'}`);
-      })
-      .catch((err) => toast.error(err?.message || 'Clear failed'));
-  };
+  const canClearQueued = queuedCount > 0 && kind !== 'video-upscale';
+  useEffect(() => {
+    if (!clearingQueued && !canClearQueued) setConfirmClearQueued(false);
+  }, [clearingQueued, canClearQueued]);
+  const handleClearQueued = useSingleFlight(async () => {
+    if (!canClearQueued || !mounted.current) return;
+    setClearingQueued(true);
+    try {
+      const { canceled } = await cancelQueuedMediaJobs(kind ? { kind } : {}, { silent: true });
+      toast.success(`Cleared ${formatCount(canceled)} queued job${canceled === 1 ? '' : 's'}`);
+    } catch (err) {
+      toast.error(err?.message || 'Clear failed');
+    } finally {
+      // The response contains only a count. Reconcile the queue to learn which
+      // jobs were canceled and which started running while the request was pending.
+      await fetchJobs();
+      if (mounted.current) {
+        setClearingQueued(false);
+        setConfirmClearQueued(false);
+      }
+    }
+  });
+
+  const empty = live.length === 0 && displayedRecent.length === 0;
+  if (hideWhenEmpty && !loadError && empty && holds.length === 0 && !clearingQueued) return null;
 
   return (
     <div ref={queueRef} tabIndex={-1} className={`bg-port-card border border-port-border rounded-xl p-4 space-y-2 ${className}`}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <ListOrdered className="w-4 h-4 text-port-accent shrink-0" />
           <h2 className="text-xs font-medium text-gray-400 uppercase tracking-wide truncate">{headerLabel}</h2>
@@ -261,20 +279,25 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
             {loadError && !hasSnapshot ? 'status unavailable' : formatCounts(live, recent, failedCount)}
           </span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {queuedCount > 0 && kind !== 'video-upscale' && (
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {(clearingQueued || (confirmClearQueued && canClearQueued)) ? (
+            <ConfirmButtonPair prompt="Cancel all queued jobs?" confirmText="Cancel jobs" cancelText="Keep jobs"
+              className="flex-wrap justify-end" responsiveTouchTargets busy={clearingQueued} busyText="Canceling jobs…"
+              onConfirm={handleClearQueued} onCancel={() => setConfirmClearQueued(false)} />
+          ) : canClearQueued && (
             <button
-              onClick={handleClearQueued}
-              className="flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-300 hover:text-port-error hover:bg-port-error/10 border border-port-border hover:border-port-error/40"
-              title={`Cancel all ${queuedCount} queued job${queuedCount === 1 ? '' : 's'} (running jobs are not affected)`}
+              type="button"
+              onClick={() => setConfirmClearQueued(true)}
+              className="flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-300 hover:text-port-error hover:bg-port-error/10 border border-port-border hover:border-port-error/40 pointer-coarse:min-h-11"
+              title={`Cancel all ${formatCount(queuedCount)} queued job${queuedCount === 1 ? '' : 's'} (running jobs are not affected)`}
             >
               <Trash2 className="w-3 h-3" />
-              <span>Clear queued ({queuedCount})</span>
+              <span>Clear queued ({formatCount(queuedCount)})</span>
             </button>
           )}
           <button
             onClick={fetchJobs}
-            disabled={clearing}
+            disabled={clearing || clearingQueued}
             className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded text-gray-400 hover:text-white hover:bg-port-border/50"
             title="Refresh" aria-label="Refresh"
           >
@@ -313,9 +336,9 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
         <div className="text-xs"><BrailleSpinner text="Loading…" /></div>
       ) : loadError && !hasSnapshot ? (
         <div className="text-xs text-port-warning">Queue status unavailable.</div>
-      ) : live.length === 0 && displayedRecent.length === 0 ? (
+      ) : empty ? (
         <div className="text-port-text-muted text-xs">
-          No {kind || 'media'} {kind === 'training' ? 'runs' : 'renders'} queued.
+          No {KIND_LABEL[kind]?.toLowerCase() || 'media'} {kind === 'training' ? 'runs' : 'renders'} queued.
         </div>
       ) : (
         <div className="space-y-2">

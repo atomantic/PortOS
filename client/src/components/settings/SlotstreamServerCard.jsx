@@ -102,7 +102,10 @@ export default function SlotstreamServerCard({
   if (exiting && !checkpointRows.some((row) => row.id === exiting.row.id)) {
     checkpointRows.splice(exiting.index, 0, exiting.row);
   }
-  const selectedModel = cached.includes(model) ? model : '';
+  const selectedModel = model;
+  const portError = port && Number(port) === 11434
+    ? 'Port 11434 is reserved for Ollama. Choose another port.'
+    : '';
   const emptyCache = Boolean(status?.installed) && cached.length === 0 && !status?.cacheError;
   const external = status?.running && status?.managed === false;
   const plan = status?.memoryPlan;
@@ -201,6 +204,7 @@ export default function SlotstreamServerCard({
                   className="w-full bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white"
                 >
                   <option value="">Auto — first checkpoint in the cache</option>
+                  {model && !cached.includes(model) && <option value={model}>{model} (saved)</option>}
                   {cached.map((id) => <option key={id} value={id}>{id}</option>)}
                 </select>
               </div>
@@ -209,13 +213,16 @@ export default function SlotstreamServerCard({
                 <input
                   id="slotstream-port"
                   aria-describedby="slotstream-port-help"
+                  aria-invalid={Boolean(portError)}
                   type="number"
                   value={port}
                   placeholder={String(status?.port ?? PORTS.SLOTSTREAM)}
                   onChange={(e) => setPort(e.target.value)}
                   className="w-full bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white"
                 />
-                <p id="slotstream-port-help" className="text-[11px] text-gray-500">Dedicated loopback port. Never 11434.</p>
+                <p id="slotstream-port-help" className={`text-[11px] ${portError ? 'text-port-warning' : 'text-gray-500'}`}>
+                  {portError || 'Dedicated loopback port. Never 11434.'}
+                </p>
               </div>
               <div className="space-y-1">
                 <label htmlFor="slotstream-memory" className="block text-xs text-gray-400">Memory cap (GB)</label>
@@ -244,7 +251,7 @@ export default function SlotstreamServerCard({
               <button
                 type="button"
                 onClick={() => onStart(launchPayload())}
-                disabled={busy}
+                disabled={busy || Boolean(portError)}
                 className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
                 title="Start Slotstream with the cached checkpoint; no weights are downloaded"
               >
@@ -255,7 +262,7 @@ export default function SlotstreamServerCard({
             <button
               type="button"
               onClick={() => onSaveLaunch(launchPayload())}
-              disabled={busy || emptyCache}
+              disabled={busy || emptyCache || Boolean(portError)}
               className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
               title={emptyCache ? 'Add a checkpoint first — a start never fetches weights' : 'Remember these options for the next on-demand start'}
             >

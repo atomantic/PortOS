@@ -260,10 +260,13 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
 
   // A vision check can take minutes, so it stays off the serialized chain; its answer is the scene as saved after it.
   const [checking, setChecking] = useState(() => new Set());
+  const checkingRef = useRef(new Set());
   // Its reply carries the edit result, applied unless a take decision started while the check ran: its optimistic
   // change is not in the reply's copy of the shot, so then only the take list is patched, as before.
   const checkTake = (scene, take) => {
     const projectId = project.id;
+    if (checkingRef.current.has(take.takeId)) return Promise.resolve(false);
+    checkingRef.current.add(take.takeId);
     const mark = startedRef.current;
     setChecking((prev) => new Set(prev).add(take.takeId));
     return checkMusicVideoSceneTake(projectId, scene.sceneId, take.takeId, own())
@@ -273,7 +276,10 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
         return true;
       })
       .catch((err) => { toast.error(err?.message || 'Failed to check the frame'); return false; })
-      .finally(() => setChecking((prev) => { const next = new Set(prev); next.delete(take.takeId); return next; }));
+      .finally(() => {
+        checkingRef.current.delete(take.takeId);
+        setChecking((prev) => { const next = new Set(prev); next.delete(take.takeId); return next; });
+      });
   };
 
   // Mark a take's file bad (or clear it): a project-wide mark, separate from rejecting it from this shot.

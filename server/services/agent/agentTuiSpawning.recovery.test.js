@@ -931,7 +931,7 @@ describe('spawnTuiAgent runtime', () => {
   // RAW_SPOOL_MAX_BYTES so a runaway agent can't fill the volume. The mock
   // above shrinks the cap to 100 bytes so we can trip it with two ~80-byte
   // chunks instead of pushing hundreds of MB through the spawner. The wiring
-  // under test (Buffer.byteLength count, writeFile vs appendFile dispatch,
+  // under test (Buffer.byteLength count, atomic replacement,
   // once-per-run warn + metadata flag) is identical at any cap.
   it('raw spool: truncates instead of appending once it crosses the cap', async () => {
     const fsPromises = await import('fs/promises');
@@ -944,16 +944,23 @@ describe('spawnTuiAgent runtime', () => {
     await vi.advanceTimersByTimeAsync(5000);
     await flushMicrotasks();
 
-    // Second chunk (80 bytes) would push total to 160 > 100 → writeFile.
+    // Second chunk (80 bytes) would push total to 160 > 100 → atomic replacement.
     await sessionCallbacks.onData(Buffer.alloc(80, 0x62));
     await flushMicrotasks();
     await vi.advanceTimersByTimeAsync(5000);
     await flushMicrotasks();
 
-    const writeFileRawCalls = vi.mocked(fsPromises.writeFile).mock.calls.filter(
-      ([p]) => typeof p === 'string' && p.endsWith('raw.txt')
+    const rawAppends = vi.mocked(fsPromises.appendFile).mock.calls.filter(
+      ([path]) => typeof path === 'string' && path.endsWith('raw.txt')
     );
-    expect(writeFileRawCalls.length).toBeGreaterThan(0);
+    expect(rawAppends).toHaveLength(1);
+    const [rawFile] = rawAppends[0];
+    const rawReplacements = vi.mocked(fsPromises.rename).mock.calls.filter(([, to]) => to === rawFile);
+    expect(rawReplacements).toHaveLength(1);
+    const [[temporaryFile]] = rawReplacements;
+    expect(temporaryFile).toMatch(/raw\.txt\..+\.tmp$/);
+    expect(fsPromises.writeFile).toHaveBeenCalledWith(temporaryFile, 'b'.repeat(80), expect.any(Object));
+    expect(vi.mocked(fsPromises.writeFile).mock.calls.some(([path]) => path === rawFile)).toBe(false);
 
     const truncWarns = warnSpy.mock.calls.filter(args =>
       typeof args[0] === 'string' && args[0].includes('raw PTY spool reached')

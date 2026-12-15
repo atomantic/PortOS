@@ -1,13 +1,14 @@
 /** Probe local Video Gen runtime readiness, source currency and generation capabilities. */
 
 import { spawn } from '../../lib/childProcess.js';
-import { readdir, stat } from 'fs/promises';
+import { lstat, readFile, readdir, stat } from 'fs/promises';
 import { pathExists } from '../../lib/fileCore.js';
-import { dirname, join } from 'path';
+import { dirname, join, relative } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
+import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
 import {
   BYOV_RUNTIME_INFO,
   MINIMAX_H3_VENV_PYTHON,
@@ -21,27 +22,12 @@ export async function isByovRuntimeInstalled(runtimeId) {
   return pathExists(info.venvPython);
 }
 
-// Cache the import-probe result per runtime for the life of the server
-// process (or until invalidateByovReadyCache is called). The probe itself
-// spawns python + imports torch — measured ~500ms-2s warm, ~5s cold — so
-// repeating it on every status request is too slow. Positive results are
-// stable (you don't accidentally uninstall packages); negative results we
-// re-probe each request so a finished install reflects immediately. The
-// install-completion path in routes/videoGen.js explicitly invalidates
-// the entry for the runtime it just installed.
-const readyCache = new Map();
-// Stale lock verdicts, keyed by the on-disk state they judged. Status polls would
-// otherwise spawn python and log on every read until the user upgrades. Only the
-// stale answer is cached: "current" and probes that failed to answer re-run.
-const staleCurrencyCache = new Map();
+// Each invalidation detaches both the cached verdicts and their flights.
+const byovProbeStates = new Map();
 export function invalidateByovReadyCache(runtimeId) {
-  if (runtimeId) readyCache.delete(runtimeId); else readyCache.clear();
-  if (runtimeId) staleCurrencyCache.delete(runtimeId); else staleCurrencyCache.clear();
+  if (runtimeId) byovProbeStates.delete(runtimeId); else byovProbeStates.clear();
 }
 
-// `null` means the state can't be observed, so no verdict may be reused. The venv
-// interpreter is usually a symlink whose mtime survives a package sync, so
-// site-packages is included to notice an upgrade run outside PortOS.
 function statIfPresent(path) {
   return stat(path).catch((err) => {
     if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return undefined;
@@ -49,61 +35,145 @@ function statIfPresent(path) {
   });
 }
 
-async function currencyStateKey({ venvPython, currencyProbeArgs }) {
-  // Every currency probe takes its lock file as the last argument.
-  const [lock, python] = await Promise.all([statIfPresent(currencyProbeArgs.at(-1)), statIfPresent(venvPython)]);
-  if (!lock || !python) return null;
-  const venvDir = dirname(dirname(venvPython));
-  const posixLib = join(venvDir, 'lib');
-  const versions = await statIfPresent(posixLib) ? await readdir(posixLib) : [];
-  const sitePackages = await Promise.all([
-    join(venvDir, 'Lib', 'site-packages'),
-    ...versions.sort().map((name) => join(posixLib, name, 'site-packages')),
-  ].map(statIfPresent));
-  return [lock.mtimeMs, lock.size, python.mtimeMs, ...sitePackages.map((entry) => entry?.mtimeMs)].join(':');
+function fileStamp(entry) {
+  return entry && [entry.ino, entry.size, entry.mtimeMs, entry.ctimeMs].join(':');
+}
+
+async function gitStateKey({ repoDir, sourcePath }) {
+  const gitDir = join(repoDir, '.git');
+  const head = (await readFile(join(gitDir, 'HEAD'), 'utf8')).trim();
+  const oid = /^[a-f0-9]{40}$/;
+  let ref;
+  let packed;
+  if (!oid.test(head)) {
+    const name = /^ref: (refs\/[-\w./]+)$/.exec(head)?.[1];
+    if (!name || name.includes('..') || name.endsWith('/')) return null;
+    ref = await readFile(join(gitDir, name), 'utf8').catch((err) => {
+      if (err.code === 'ENOENT') return undefined;
+      throw err;
+    });
+    if (ref === undefined) packed = await statIfPresent(join(gitDir, 'packed-refs'));
+    if (ref === undefined ? !packed : !oid.test(ref.trim())) return null;
+  }
+
+  const gitFiles = await Promise.all(
+    ['HEAD', 'index', 'config', 'info/exclude'].map((name) => statIfPresent(join(gitDir, name))),
+  );
+  if (!sourcePath) return [head, ref, fileStamp(packed), gitFiles.map(fileStamp)];
+
+  // Git metadata misses unstaged edits and new modules. Observe only the
+  // package covered by the existing scoped git status check.
+  const root = join(repoDir, sourcePath);
+  const paths = (await walkTree(root)).map(treeEntryPath).sort();
+  const tree = [];
+  for (let start = 0; start < paths.length; start += 64) {
+    tree.push(...await Promise.all(paths.slice(start, start + 64).map(async (path) => (
+      [relative(root, path), fileStamp(await lstat(path))]
+    ))));
+  }
+  const [rootStamp, ignore] = await Promise.all([lstat(root), statIfPresent(join(repoDir, '.gitignore'))]);
+  return [head, ref, fileStamp(packed), gitFiles.map(fileStamp), fileStamp(rootStamp), fileStamp(ignore), tree];
 }
 
 async function observeCurrencyState(info) {
   try {
-    return await currencyStateKey(info);
+    const python = await stat(info.venvPython);
+    if (info.expectedVersion) return fileStamp(python);
+    const venvDir = dirname(dirname(info.venvPython));
+    const posixLib = join(venvDir, 'lib');
+    const versions = await statIfPresent(posixLib) ? await readdir(posixLib) : [];
+    const paths = [
+      join(venvDir, 'pyvenv.cfg'),
+      join(venvDir, 'Lib', 'site-packages'),
+      ...versions.sort().map((name) => join(posixLib, name, 'site-packages')),
+    ];
+    const lockPath = info.currencyProbeArgs?.at(-1);
+    const [lock, git, ...venv] = await Promise.all([
+      lockPath && stat(lockPath),
+      info.expectedRevision && gitStateKey(info),
+      ...paths.map(statIfPresent),
+    ]);
+    if (git === null) return null;
+    return JSON.stringify([fileStamp(python), fileStamp(lock), git, venv.map(fileStamp)]);
   } catch {
-    // An unreadable venv must not fail the status read; the probe still answers.
+    // Unobservable layouts still run the real probes without caching.
     return null;
   }
 }
 
-async function isByovRuntimeLockCurrent(runtimeId, info) {
-  // Read before probing: a change made while the probe runs must force a re-probe.
-  const key = await observeCurrencyState(info);
-  if (key !== null && staleCurrencyCache.get(runtimeId) === key) return false;
-  let stale = false;
-  const current = await runVenvProbe(info.venvPython, info.currencyProbeArgs, `${runtimeId} locked dependencies`, {
-    staleExitCode: 78,
-    onStale: () => {
-      stale = true;
-      const alreadyReported = staleCurrencyCache.has(runtimeId);
-      if (key !== null) staleCurrencyCache.set(runtimeId, key);
-      return !alreadyReported;
-    },
-  });
-  if (!stale) staleCurrencyCache.delete(runtimeId);
-  return current;
+function getByovProbeState(runtimeId) {
+  let state = byovProbeStates.get(runtimeId);
+  if (!state) {
+    state = { currentFlight: createSingleFlight(), readyFlight: createSingleFlight() };
+    byovProbeStates.set(runtimeId, state);
+  }
+  return state;
 }
-export async function isByovRuntimeReady(runtimeId) {
+
+async function checkByovCurrency(info, state) {
+  return state.currentFlight.run(info.id, async () => {
+    if (!await pathExists(info.venvPython)) {
+      state.currency = undefined;
+      state.readyKey = undefined;
+      return { current: false };
+    }
+    const key = await observeCurrencyState(info);
+    if (key !== null && state.currency?.key === key) return state.currency;
+
+    // Any observed change must invalidate readiness, even when currency fails.
+    state.readyKey = undefined;
+    const previous = state.currency;
+    state.currency = undefined;
+
+    if (info.expectedRevision && !await isByovRuntimeSourceCurrent(info)) return { current: false };
+    let stale = false;
+    let current = true;
+    if (info.currencyProbeArgs) {
+      current = await runVenvProbe(info.venvPython, info.currencyProbeArgs, `${info.id} locked dependencies`, {
+        staleExitCode: 78,
+        onStale: () => {
+          stale = true;
+          return previous?.current !== false;
+        },
+      });
+    } else if (info.expectedVersion) {
+      current = await isByovRuntimeVersionCurrent(info);
+    }
+
+    const verdict = { key, current };
+    // Do not cache a verdict across a mutation or use a superseded positive
+    // verdict to start a readiness probe.
+    if (key !== null && key !== await observeCurrencyState(info)) return { current: false };
+    if (key !== null && (current || stale)) state.currency = verdict;
+    return verdict;
+  });
+}
+
+export async function checkByovRuntimeReadiness(runtimeId, shouldProbe = () => true) {
   const info = BYOV_RUNTIME_INFO[runtimeId];
-  if (!info) return false;
-  if (!await pathExists(info.venvPython)) return false;
-  // Never execute a source checkout until its immutable revision and scoped
-  // executable package have passed the clean-status check. Keep this ahead of
-  // the positive readiness cache too: a checkout can be edited after an
-  // earlier successful probe.
-  if ((info.expectedRevision || info.expectedVersion || info.currencyProbeArgs) && !await isByovRuntimeCurrent(runtimeId)) return false;
-  if (readyCache.get(runtimeId) === true) return true;
-  const probeOk = await runVenvProbe(
-    info.venvPython, info.probeArgs || ['-c', info.importProbe], `${runtimeId} readiness`,
-  );
-  if (probeOk) readyCache.set(runtimeId, true);
-  return probeOk;
+  if (!info) return { current: false, packagesReady: false };
+  const state = getByovProbeState(runtimeId);
+  const { current, key } = await checkByovCurrency(info, state);
+  if (byovProbeStates.get(runtimeId) !== state) return { current: false, packagesReady: false };
+  if (!current || !shouldProbe()) return { current, packagesReady: false };
+
+  // The pinned executable's --version check also establishes readiness.
+  if (info.expectedVersion) return { current, packagesReady: true };
+  const packagesReady = await state.readyFlight.run(key, async () => {
+    if (key !== null && state.readyKey === key) return true;
+    const ready = await runVenvProbe(
+      info.venvPython, info.probeArgs || ['-c', info.importProbe], `${runtimeId} readiness`,
+    );
+    if (key !== null && key !== await observeCurrencyState(info)) return false;
+    if (byovProbeStates.get(runtimeId) !== state) return false;
+    if (ready && key !== null) state.readyKey = key;
+    return ready;
+  });
+  return { current, packagesReady };
+}
+
+export async function isByovRuntimeReady(runtimeId) {
+  return (await checkByovRuntimeReadiness(runtimeId)).packagesReady;
 }
 
 // How much probe stderr to retain. The probes emit single diagnostic lines, so
@@ -314,30 +384,28 @@ export function isPinnedSourceStatusClean(stdout, expectedRevision) {
 
 export async function isByovRuntimeCurrent(runtimeId) {
   const info = BYOV_RUNTIME_INFO[runtimeId];
-  if (info?.expectedRevision && !await isByovRuntimeSourceCurrent(info)) return false;
-  if (info?.currencyProbeArgs) {
-    if (!await pathExists(info.venvPython)) return false;
-    return isByovRuntimeLockCurrent(runtimeId, info);
-  }
-  if (info?.expectedVersion) {
-    if (!await pathExists(info.venvPython)) return false;
-    return new Promise((resolve) => {
-      let stdout = '';
-      const child = spawn(info.venvPython, ['--version'], safeChildProcessOptions({
-        env: withoutServerSecretsEnv(process.env),
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }));
-      const timer = setTimeout(() => { if (!child.killed) child.kill('SIGKILL'); resolve(false); }, 10000);
-      timer.unref?.();
-      child.stdout.on('data', (chunk) => { if (stdout.length < 128) stdout += chunk.toString(); });
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        resolve(code === 0 && stdout.trim() === info.expectedVersion);
-      });
-      child.on('error', () => { clearTimeout(timer); resolve(false); });
+  if (!(info?.expectedRevision || info?.expectedVersion || info?.currencyProbeArgs)) return true;
+  const state = getByovProbeState(runtimeId);
+  const { current } = await checkByovCurrency(info, state);
+  return byovProbeStates.get(runtimeId) === state && current;
+}
+
+function isByovRuntimeVersionCurrent(info) {
+  return new Promise((resolve) => {
+    let stdout = '';
+    const child = spawn(info.venvPython, ['--version'], safeChildProcessOptions({
+      env: withoutServerSecretsEnv(process.env),
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }));
+    const timer = setTimeout(() => { if (!child.killed) child.kill('SIGKILL'); resolve(false); }, 10000);
+    timer.unref?.();
+    child.stdout.on('data', (chunk) => { if (stdout.length < 128) stdout += chunk.toString(); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 && stdout.trim() === info.expectedVersion);
     });
-  }
-  return true;
+    child.on('error', () => { clearTimeout(timer); resolve(false); });
+  });
 }
 
 // Cap git status/rev-parse stdout at 64 KiB and fail closed if exceeded so
@@ -350,7 +418,7 @@ async function isByovRuntimeSourceCurrent(info) {
     let stdout = '';
     let truncated = false;
     const args = info.sourcePath
-      ? ['-C', info.repoDir, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '--', info.sourcePath]
+      ? ['--no-optional-locks', '-C', info.repoDir, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '--', info.sourcePath]
       : ['-C', info.repoDir, 'rev-parse', 'HEAD'];
     const child = spawn('git', args, safeChildProcessOptions({
       env: withoutServerSecretsEnv(process.env),

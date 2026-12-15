@@ -85,12 +85,12 @@ beforeEach(() => {
 
 describe('BlenderModelDetail', () => {
   it('makes a showcase film from a published model and opens it, and offers none before publishing', async () => {
-    const user = userEvent.setup();
     createShowcaseFilm.mockResolvedValue({ id: 'film-1' });
     serve(modelState({ status: 'published', publishedBuildId: A, builds: [build(A)] }));
     renderAt();
-    await user.click(await screen.findByRole('button', { name: 'Make showcase film' }));
-    expect(createShowcaseFilm).toHaveBeenCalledWith(ID, { silent: true });
+    const makeFilm = await screen.findByRole('button', { name: 'Make showcase film' });
+    await act(async () => { fireEvent.click(makeFilm); fireEvent.click(makeFilm); });
+    expect(createShowcaseFilm).toHaveBeenCalledExactlyOnceWith(ID, { silent: true });
     await waitFor(() => expect(screen.getByLabelText('Current location')).toHaveTextContent('/code-animation/production/films/film-1'));
   });
 

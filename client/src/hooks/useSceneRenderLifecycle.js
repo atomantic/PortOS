@@ -76,7 +76,7 @@ function failureToastMessage(failMessage, failures) {
  *                        land within a short window (a batch) collapse into ONE
  *                        summary toast instead of one identical toast per scene.
  *
- * Returns `{ genScenes, sceneProgress, sceneJobs, failedScenes, startScene, clearScene, trackJob, restoreJobs, reconcileJobs }`
+ * Returns `{ genScenes, sceneProgress, sceneJobs, failedScenes, isSceneInFlight, startScene, clearScene, trackJob, restoreJobs, reconcileJobs }`
  * (`sceneProgress`: sceneId → `{ progress }` once a job reports running; a scene
  * in `genScenes` with no entry is still queued;
  * `sceneJobs`: sceneId → every render in flight for it, `{ key, jobId, label, running, progress, retry }`
@@ -116,15 +116,20 @@ export default function useSceneRenderLifecycle({
   // A shot can have several at once (a local clip and a grok clip, #15128); `jobId`
   // is null until the kickoff returns, `running` flips on the job's started/progress event.
   const [sceneJobs, setSceneJobs] = useState({});
+  // Kickoffs and socket handlers update the same snapshot before React commits it.
+  const sceneJobsRef = useRef({});
   const keySeq = useRef(0);
-  const editJobs = useCallback((sceneId, edit) => setSceneJobs((prev) => {
+  const isSceneInFlight = useCallback((sceneId) => Object.hasOwn(sceneJobsRef.current, sceneId), []);
+  const editJobs = useCallback((sceneId, edit) => {
+    const prev = sceneJobsRef.current;
     const current = prev[sceneId] || [];
     const nextList = edit(current);
-    if (nextList === current) return prev;
+    if (nextList === current) return;
     const next = { ...prev };
     if (nextList.length) next[sceneId] = nextList; else delete next[sceneId];
-    return next;
-  }), []);
+    sceneJobsRef.current = next;
+    setSceneJobs(next);
+  }, []);
   const genScenes = useMemo(() => Object.fromEntries(Object.keys(sceneJobs).map((sceneId) => [sceneId, true])), [sceneJobs]);
   // A scene with no running render has no entry (it is still queued).
   const sceneProgress = useMemo(() => Object.fromEntries(Object.entries(sceneJobs)
@@ -318,5 +323,5 @@ export default function useSceneRenderLifecycle({
     };
   }, [attachEvent, completedEvent, failedEvent, canceledEvent, startedEvent, progressEvent, settleJob, editJobs, markFailed, reportFailure]);
 
-  return { genScenes, sceneProgress, sceneJobs, failedScenes, startScene, clearScene, trackJob, restoreJobs, reconcileJobs };
+  return { genScenes, sceneProgress, sceneJobs, failedScenes, isSceneInFlight, startScene, clearScene, trackJob, restoreJobs, reconcileJobs };
 }

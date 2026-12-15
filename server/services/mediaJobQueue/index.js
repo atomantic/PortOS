@@ -473,22 +473,16 @@ export async function resumeVideoHold(holdId) {
   return true;
 }
 
-// Bulk-cancel every queued job (optionally filtered by kind: 'image' | 'video').
-// Running jobs are left alone — they have to be canceled individually with
-// cancelJob(id) so the SIGTERM path runs. Returns the count of jobs that were
-// dropped from the queue.
+// Bulk-cancel waiting jobs, optionally filtered by kind.
 export async function cancelQueuedJobs({ kind } = {}) {
-  // Snapshot the IDs before cancel — cancelJob mutates the queue array, and
-  // we don't want our iteration to skip entries when prior splices shift
-  // indexes. The cancelJob path already handles upload cleanup, archive
-  // push, position recompute, and SSE broadcast, so reuse it.
-  const ids = queue
-    .filter((j) => !kind || j.kind === kind)
-    .map((j) => j.id);
+  // Snapshot the queue because cancellation removes entries from it. Each
+  // cancellation awaits persistence, so a later entry may start meanwhile.
+  const waiting = queue.filter((job) => !kind || job.kind === kind);
   let canceled = 0;
-  for (const id of ids) {
-    const r = await cancelJob(id);
-    if (r?.ok && r.status === 'canceled') canceled += 1;
+  for (const job of waiting) {
+    if (!queue.includes(job)) continue;
+    const result = await cancelJob(job.id);
+    if (result?.ok && result.status === 'canceled') canceled += 1;
   }
   return { canceled };
 }

@@ -89,7 +89,7 @@ router.get('/python', asyncHandler(async (_req, res) => {
 // In-flight singleton: a rapid double-click would otherwise race two pip
 // processes against the same venv directory. resolveFlux2Python() can't
 // gate the second click — the first install hasn't created the python yet.
-let flux2InstallInFlight = null;
+let flux2InstallInFlight = false;
 
 // The model the caller named, resolved ONCE per request — `getImageModels()`
 // re-derives hardware compatibility for the whole registry on every call, and
@@ -139,69 +139,60 @@ router.get('/flux2-install', asyncHandler(sendFlux2Status));
 router.post('/flux2-install', asyncHandler(async (req, res) => {
   const model = requestedModel(req);
   const { send, safeEnd } = openSseStream(res);
-  let clientGone = false;
-  let installLog = null;
-  let killInstall = null;
-
-  // Register before the health probe: it can take long enough for a client to
-  // leave, and starting the multi-GB install after that would orphan the work.
-  onClientDisconnect(req, res, () => {
-    clientGone = true;
-    installLog?.cancel();
-    killInstall?.();
-    safeEnd();
-  });
-
-  // Skip only when re-running the install would change nothing — the venv
-  // binary, every pipeline class the verify stage guarantees, and the selected
-  // model's own class must all import. A half-broken venv (binary present,
-  // packages missing from a killed mid-install) or one whose diffusers predates
-  // the selected model's pipeline needs the install, not "nothing to do".
-  if (await isFlux2InstallSatisfied(pipelineClassOf(model))) {
-    send({ type: 'stage', stage: 'verify', message: 'FLUX.2 venv already installed.' });
-    send({ type: 'complete', message: 'Already installed — nothing to do.' });
-    return safeEnd();
-  }
-  if (clientGone) return safeEnd();
   if (flux2InstallInFlight) {
     send({ type: 'error', message: 'Another FLUX.2 install is already running. Wait for it to finish or restart PortOS.' });
     return safeEnd();
   }
 
-  // Server-console visibility for the multi-GB torch install (start / stage
-  // milestones / outcome) — installFlux2Venv streams progress only to `send`.
-  installLog = createInstallLogger({ installer: 'FLUX.2 venv', target: FLUX2_VENV_DEFAULT });
-  // The client reads a stream that closes with no terminal frame as
-  // "Connection to installer lost" — a phantom transport error that hides the
-  // real cause. installFlux2Venv emits one on every non-cancelled failure;
-  // this tracks whether it did so the reconcile below can backstop a path that
-  // ever forgets, rather than letting the modal lie about why it stopped.
+  flux2InstallInFlight = true;
+  let clientGone = false;
+  let installLog = null;
+  let killInstall = null;
   let terminalSent = false;
-  const emit = (ev) => {
-    if (ev?.type === 'error' || ev?.type === 'complete') terminalSent = true;
-    installLog.onEvent(ev);
-    send(ev);
+  const emit = (event) => {
+    if (event.type === 'error' || event.type === 'complete') terminalSent = true;
+    installLog?.onEvent(event);
+    send(event);
   };
-  installLog.start();
 
-  const { promise, kill } = installFlux2Venv(emit);
-  killInstall = kill;
-  flux2InstallInFlight = promise;
-  promise
-    // Reconcile the outcome from the result — a no-op for the console logger if
-    // `onEvent` already saw a complete/error frame.
-    .then((result) => {
-      if (result?.ok) installLog.success(result?.pythonPath ? `ready: ${result.pythonPath}` : undefined);
-      else installLog.failure(`failed at stage ${result?.stage || 'unknown'}`);
-      if (!result?.ok && !result?.cancelled && !terminalSent) {
-        emit({ type: 'error', message: `FLUX.2 install failed at the ${result?.stage || 'unknown'} stage. See the install log above.` });
-      }
-    })
-    .catch((err) => emit({ type: 'error', message: err?.message || 'Unknown installer failure' }))
-    .finally(() => {
-      flux2InstallInFlight = null;
+  try {
+    // The probe can outlast the client. Watch for disconnects before starting it.
+    onClientDisconnect(req, res, () => {
+      clientGone = true;
+      installLog?.cancel();
+      killInstall?.();
       safeEnd();
     });
+
+    // A usable venv must import both the guaranteed classes and the selected
+    // model's pipeline. A python binary alone can survive an interrupted install.
+    const satisfied = await isFlux2InstallSatisfied(pipelineClassOf(model));
+    if (clientGone) return;
+    if (satisfied) {
+      send({ type: 'stage', stage: 'verify', message: 'FLUX.2 venv already installed.' });
+      send({ type: 'complete', message: 'Already installed — nothing to do.' });
+      return;
+    }
+
+    installLog = createInstallLogger({ installer: 'FLUX.2 venv', target: FLUX2_VENV_DEFAULT });
+    installLog.start();
+    const { promise, kill } = installFlux2Venv(emit);
+    killInstall = kill;
+    const result = await promise;
+
+    // Backstop failures that didn't send a terminal frame. The client treats
+    // a stream that ends without one as a lost connection.
+    if (result?.ok) installLog.success(result.pythonPath ? `ready: ${result.pythonPath}` : undefined);
+    else installLog.failure(`failed at stage ${result?.stage || 'unknown'}`);
+    if (!result?.ok && !result?.cancelled && !terminalSent) {
+      emit({ type: 'error', message: `FLUX.2 install failed at the ${result?.stage || 'unknown'} stage. See the install log above.` });
+    }
+  } catch (error) {
+    if (!clientGone) emit({ type: 'error', message: error?.message || 'Unknown installer failure' });
+  } finally {
+    flux2InstallInFlight = false;
+    safeEnd();
+  }
 }));
 
 // Used by the FLUX.2 model picker: surface a banner when the gated repo's

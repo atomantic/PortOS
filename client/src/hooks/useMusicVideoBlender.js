@@ -52,6 +52,7 @@ export default function useMusicVideoBlender(projectId, { enabled = true, api = 
   const [status, setStatus] = useState(enabled && projectId ? 'loading' : 'idle');
   const [error, setError] = useState(null);
   const [pending, setPending] = useState({});
+  const pendingKeysRef = useRef(new Set());
   const [drafts, setDrafts] = useState(EMPTY_DRAFTS);
   // Bumped when the source tree may have changed under the Files list.
   const [filesRevision, setFilesRevision] = useState(0);
@@ -130,6 +131,7 @@ export default function useMusicVideoBlender(projectId, { enabled = true, api = 
     rereadQueued.current = false;
     setState(null);
     setError(null);
+    pendingKeysRef.current = new Set();
     setPending({});
     setDrafts(EMPTY_DRAFTS);
     if (!projectId || !enabled) {
@@ -188,6 +190,9 @@ export default function useMusicVideoBlender(projectId, { enabled = true, api = 
 
   const run = (key, call, fallback, { reread = false, quiet = [] } = {}) => {
     const issued = generation.current;
+    const pendingKeys = pendingKeysRef.current;
+    if (pendingKeys.has(key)) return Promise.resolve({ ok: false, answer: null, error: null });
+    pendingKeys.add(key);
     const issuedAt = ++clock.current;
     setPending((current) => ({ ...current, [key]: true }));
     // The request leaves in this tick (so a click is on the wire before anything re-renders); a
@@ -208,6 +213,7 @@ export default function useMusicVideoBlender(projectId, { enabled = true, api = 
         return { ok: false, answer: null, error: err };
       })
       .finally(() => {
+        pendingKeys.delete(key);
         if (issued === generation.current) setPending((current) => without(current, key));
       });
   };

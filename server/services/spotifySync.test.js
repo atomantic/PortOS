@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: (...args) => mocks.fetchWithTimeout(...args) }));
-vi.mock('../lib/syncCursorState.js', () => ({
+vi.mock('../lib/periodicSync/syncCursorState.js', () => ({
   readSyncCursorState: (...args) => mocks.readSyncCursorState(...args),
   readSyncCursorStateForStatus: vi.fn(),
 }));

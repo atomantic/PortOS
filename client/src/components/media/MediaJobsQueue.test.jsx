@@ -9,6 +9,8 @@ import { findEnabledByRole } from '../../test/enabledBarrier.js';
 // the network. The socket resource fetches once on mount.
 const listQueueMediaJobs = vi.fn();
 const cancelMediaJob = vi.fn();
+const cancelQueuedMediaJobs = vi.fn();
+const runMediaJobNow = vi.fn();
 const deleteFailedCanceledMediaJobs = vi.fn();
 const retryMediaJob = vi.fn();
 const previewMediaJobRetry = vi.fn();
@@ -19,12 +21,12 @@ const getGpuQuietHours = vi.fn();
 vi.mock('../../services/apiMediaJobs.js', () => ({
   listQueueMediaJobs: (...a) => listQueueMediaJobs(...a),
   cancelMediaJob: (...a) => cancelMediaJob(...a),
-  cancelQueuedMediaJobs: vi.fn(),
+  cancelQueuedMediaJobs: (...a) => cancelQueuedMediaJobs(...a),
   deleteMediaJob: vi.fn(),
   deleteFailedCanceledMediaJobs: (...a) => deleteFailedCanceledMediaJobs(...a),
   retryMediaJob: (...a) => retryMediaJob(...a),
   previewMediaJobRetry: (...a) => previewMediaJobRetry(...a),
-  runMediaJobNow: vi.fn(),
+  runMediaJobNow: (...a) => runMediaJobNow(...a),
   bypassMediaJobGpuQuietHours: (...args) => bypassMediaJobGpuQuietHours(...args),
   resumeMediaVideoHold: (...a) => resumeMediaVideoHold(...a),
   listMediaVideoHolds: (...a) => listMediaVideoHolds(...a),
@@ -36,12 +38,13 @@ vi.mock('../ui/Toast', () => ({ default: toast }));
 const getVideoGenModelContext = vi.fn();
 const getTopazJobStatus = vi.fn();
 const cancelTopazRemoteJob = vi.fn();
+const recoverTopazJob = vi.fn();
 vi.mock('../../services/apiImageVideo.js', () => ({
   getVideoGenModelContext: (...a) => getVideoGenModelContext(...a),
   getVideoHistoryItem: vi.fn(async () => ({ filename: 'source.mp4' })),
   getTopazJobStatus: (...a) => getTopazJobStatus(...a),
   cancelTopazRemoteJob: (...a) => cancelTopazRemoteJob(...a),
-  recoverTopazJob: vi.fn(),
+  recoverTopazJob: (...a) => recoverTopazJob(...a),
   listLorasFull: (...a) => listLorasFull(...a),
   listImageModels: (...a) => listImageModels(...a),
 }));
@@ -95,6 +98,11 @@ beforeEach(() => {
   previewMediaJobRetry.mockReset().mockResolvedValue({ sentPrompt: 'Example' });
   socketEmit.mockClear();
   cancelMediaJob.mockReset().mockResolvedValue({ ok: true, status: 'canceling' });
+  cancelQueuedMediaJobs.mockReset();
+  runMediaJobNow.mockReset();
+  getTopazJobStatus.mockReset();
+  cancelTopazRemoteJob.mockReset();
+  recoverTopazJob.mockReset();
   deleteFailedCanceledMediaJobs.mockReset();
   toast.mockClear();
   toast.success.mockClear();
@@ -503,6 +511,107 @@ describe('MediaJobsQueue — cancellation state', () => {
     expect(screen.queryByText('cancelling…')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
+});
+
+it('confirms bulk cancellation and reconciles jobs that started while it was pending', async () => {
+  const jobs = [
+    { id: 'queued-1', kind: 'image', status: 'queued', params: {} },
+    { id: 'queued-2', kind: 'image', status: 'queued', params: {} },
+  ];
+  listQueueMediaJobs.mockResolvedValue(jobs);
+  const cancellation = Promise.withResolvers();
+  cancelQueuedMediaJobs.mockReturnValue(cancellation.promise);
+  const user = userEvent.setup();
+  render(<MediaJobsQueue kind="image" />);
+
+  await user.click(await screen.findByRole('button', { name: 'Clear queued (2)' }));
+  const confirmation = () => within(screen.getByRole('group', { name: 'Cancel all queued jobs?' }));
+  await user.click(confirmation().getByRole('button', { name: 'Keep jobs' }));
+  expect(cancelQueuedMediaJobs).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole('button', { name: 'Clear queued (2)' }));
+  const confirm = confirmation().getByRole('button', { name: 'Cancel jobs' });
+  act(() => {
+    confirm.click();
+    confirm.click();
+  });
+  expect(cancelQueuedMediaJobs).toHaveBeenCalledExactlyOnceWith({ kind: 'image' }, { silent: true });
+  expect(confirmation().getByRole('button', { name: 'Canceling jobs…' })).toBeDisabled();
+  expect(confirmation().getByRole('button', { name: 'Keep jobs' })).toBeDisabled();
+
+  listQueueMediaJobs.mockResolvedValue([{ ...jobs[0], status: 'canceled' }, { ...jobs[1], status: 'running' }]);
+  await act(async () => cancellation.resolve({ canceled: 1 }));
+  expect(screen.getByText('1 active • 1 canceled')).toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Cancel all queued jobs?' })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['Run now', 'queued', runMediaJobNow, { status: 'running' }],
+  ['Cancel', 'queued', cancelMediaJob, { status: 'canceled' }],
+  ['Retry', 'failed', retryMediaJob, { jobId: 'retry-job' }],
+])('dispatches %s once when activated twice before the disabled state renders', async (label, status, request, result) => {
+  const job = { id: 'image-job', kind: 'image', status, executionLane: 'cloud', params: { mode: 'codex' } };
+  listQueueMediaJobs.mockResolvedValue([job]);
+  const pending = Promise.withResolvers();
+  request.mockReturnValue(pending.promise);
+  render(<MediaJobsQueue kind="image" />);
+  if (status === 'failed') await expandReel(userEvent.setup());
+  const button = await screen.findByRole('button', { name: label });
+  act(() => {
+    button.click();
+    expect(button).toBeEnabled();
+    button.click();
+  });
+  expect(request).toHaveBeenCalledOnce();
+  expect(button).toBeDisabled();
+  await act(async () => pending.resolve(result));
+});
+
+it.each([
+  ['Check Topaz status', getTopazJobStatus, 'Topaz request request-1: processing'],
+  ['Request Topaz cancellation', cancelTopazRemoteJob, 'Topaz request request-1: processing'],
+  ['Retrieve Topaz result', recoverTopazJob, 'Result retrieval queued.'],
+])('dispatches %s once and blocks other provider actions while pending', async (label, request, message) => {
+  const job = { id: 'topaz-job', kind: 'video-upscale', status: 'failed', params: { mode: 'topaz' },
+    result: { topazUncertain: true, topazRecoveryAvailable: true } };
+  listQueueMediaJobs.mockResolvedValue([job]);
+  const pending = Promise.withResolvers();
+  request.mockReturnValue(pending.promise);
+  render(<MediaJobsQueue kind="video-upscale" />);
+  await expandReel(userEvent.setup());
+  const button = screen.getByRole('button', { name: label });
+  const cancel = screen.getByRole('button', { name: 'Request Topaz cancellation' });
+  act(() => {
+    button.click();
+    expect(button).toBeEnabled();
+    button.click();
+    cancel.click();
+  });
+  expect(request).toHaveBeenCalledExactlyOnceWith(job.id, { silent: true });
+  expect(cancelTopazRemoteJob).toHaveBeenCalledTimes(request === cancelTopazRemoteJob ? 1 : 0);
+  expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Retrieve Topaz result' })).toBeDisabled();
+  expect(cancel).toBeDisabled();
+  await act(async () => pending.resolve({ requestId: 'request-1', status: 'processing' }));
+  expect(screen.getByText(message)).toBeInTheDocument();
+  expect(button).toBeEnabled();
+});
+
+it.each([
+  ['video-upscale', 'Upscale Render Queue', 'No upscale renders queued.'],
+  ['video-erase', 'Object Erase Render Queue', 'No object erase renders queued.'],
+])('shows a readable empty message for %s and still discovers new jobs when hidden', async (kind, title, emptyMessage) => {
+  listQueueMediaJobs.mockResolvedValue([]);
+  const { rerender } = render(<MediaJobsQueue kind={kind} />);
+  await screen.findByText(emptyMessage);
+
+  rerender(<MediaJobsQueue kind={kind} hideWhenEmpty />);
+  expect(screen.queryByRole('heading', { name: title })).not.toBeInTheDocument();
+
+  listQueueMediaJobs.mockResolvedValue([{ id: 'video-edit', kind, status: 'queued', params: {} }]);
+  act(() => emitSocket('media-jobs:changed', {}));
+  expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+  expect(screen.getByText('1 active')).toBeInTheDocument();
 });
 
 describe('MediaJobsQueue — clearing failed and canceled jobs', () => {

@@ -136,6 +136,13 @@ const renderTab = (agents, onRefresh = vi.fn(), initialEntry = '/cos/agents') =>
   </MemoryRouter>
 );
 
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   getCosCompletedAgents.mockResolvedValue({ items: [], total: 0, nextCursor: null });
@@ -566,6 +573,27 @@ describe('AgentsTab hydrates a clipped description before reusing it', () => {
     expect(hydrateCosAgentDescription).toHaveBeenCalledWith(clipped);
     expect(resumeCosAgent.mock.calls[0][1].description).toBe('[Resume] Half-finished work, in full');
   });
+
+  it('keeps the most recent Resume selection when an earlier hydration settles last', async () => {
+    const user = userEvent.setup();
+    const other = { ...clipped, id: 'agent-other', taskId: 'task-other' };
+    const first = deferred();
+    const second = deferred();
+    hydrateCosAgentDescription.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    resumeCosAgent.mockResolvedValueOnce({ success: true, taskId: other.taskId, mode: 'requeued' });
+
+    renderTab([clipped, other]);
+    await user.click(screen.getByRole('button', { name: 'Resume agent-paused' }));
+    await user.click(screen.getByRole('button', { name: 'Resume agent-other' }));
+    await act(async () => second.resolve({ ...other, metadata: { taskDescription: 'Newer selection in full' } }));
+    await screen.findByRole('button', { name: 'Submit resume' });
+    await act(async () => first.resolve(clipped));
+    await user.click(screen.getByRole('button', { name: 'Submit resume' }));
+
+    expect(resumeCosAgent).toHaveBeenCalledExactlyOnceWith(
+      other.id, expect.objectContaining({ description: '[Resume] Newer selection in full' }), { silent: true },
+    );
+  });
 });
 
 
@@ -576,6 +604,30 @@ it('makes the clear scope explicit when the feedback filter hides completed reco
   await userEvent.click(screen.getByRole('button', { name: 'Clear all completed agents' }));
   expect(screen.getByText(/including records outside the current filter and unloaded pages/)).toBeInTheDocument();
   expect(screen.queryByText(/removes 1 agent record/)).not.toBeInTheDocument();
+});
+
+it('locks Clear Completed until a failed request settles and then allows retry', async () => {
+  const user = userEvent.setup();
+  const clear = deferred();
+  getCosCompletedAgents.mockResolvedValue({ items: [completedAgent('done', 'Completed work')], total: 1, nextCursor: null });
+  clearCompletedCosAgents.mockReturnValueOnce(clear.promise).mockResolvedValueOnce({ cleared: 1 });
+  renderTab([]);
+  await screen.findByText('Completed work');
+
+  const button = screen.getByRole('button', { name: 'Clear all completed agents' });
+  await user.click(button);
+  await user.click(screen.getByRole('button', { name: 'Clear all' }));
+  expect(button).toBeDisabled();
+  await user.click(button);
+  expect(screen.queryByRole('button', { name: 'Clear all' })).not.toBeInTheDocument();
+  expect(clearCompletedCosAgents).toHaveBeenCalledTimes(1);
+
+  await act(async () => clear.reject(new Error('Clear failed')));
+  expect(toast.error).toHaveBeenCalledWith('Clear failed');
+  expect(button).toBeEnabled();
+  await user.click(button);
+  await user.click(screen.getByRole('button', { name: 'Clear all' }));
+  expect(clearCompletedCosAgents).toHaveBeenCalledTimes(2);
 });
 
 it('explains retained active cleanup owners when clearing completed agents', async () => {
@@ -591,13 +643,6 @@ it('explains retained active cleanup owners when clearing completed agents', asy
   expect(onRefresh).toHaveBeenCalled();
 });
 
-
-const deferred = () => {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-};
 
 describe('AgentsTab confirmed deletion', () => {
   it('retains other card instances, search, filter and loaded pages without a list reload', async () => {

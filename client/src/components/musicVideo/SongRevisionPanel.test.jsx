@@ -9,9 +9,9 @@ vi.mock('../../services/apiMusicVideo.js', () => ({ saveMusicVideoSongRevision: 
 vi.mock('../../services/socket', () => ({ default: socket }));
 const fields = { title: 'Example song', style: 'Pop', lyrics: 'New morning', instrumental: false };
 const base = { id: 'fork', parentProjectId: 'original', version: 2, songRevision: { id: 'rev', fields, status: 'draft', candidates: [] } };
-function Harness({ initial = base }) {
+function Harness({ initial = base, disabled }) {
   const [project, setProject] = useState(initial);
-  return <MemoryRouter><SongRevisionPanel project={project} onUpdated={setProject} onFork={() => {}} /></MemoryRouter>;
+  return <MemoryRouter><SongRevisionPanel project={project} onUpdated={setProject} onFork={() => {}} disabled={disabled} /></MemoryRouter>;
 }
 beforeEach(() => { vi.clearAllMocks(); api.get.mockResolvedValue(base); });
 describe('song revision UI', () => {
@@ -36,6 +36,30 @@ describe('song revision UI', () => {
     expect(screen.getByRole('link', { name: /Follow the re-time on the Song step/ })).toHaveAttribute('href', '/music-video/fork/setup');
     expect(screen.getByRole('link', { name: /Render a draft of the changed sections/ })).toHaveAttribute('href', '/music-video/fork/review#mv-draft-excerpts');
     expect(api.act.mock.calls.map((call) => call[1])).toEqual(['generate', 'select']);
+  });
+  it('submits a paid generation once and disables it while Suno is generating', async () => {
+    const answer = Promise.withResolvers();
+    api.act.mockReturnValueOnce(answer.promise);
+    render(<Harness />);
+    const generate = screen.getByRole('button', { name: /Generate with Suno/ });
+    act(() => { fireEvent.click(generate); fireEvent.click(generate); });
+    expect(api.act).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve({ project: { ...base, songRevision: { ...base.songRevision, status: 'generating' } } }));
+    expect(generate).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel song revision' })).toBeEnabled();
+  });
+  it('renders all five actions as bordered buttons and honors the parent lock', async () => {
+    const initial = { ...base, songRevision: { ...base.songRevision, status: 'failed',
+      candidates: [{ songId: 'song-a', filename: 'example.m4a' }] } };
+    render(<Harness initial={initial} disabled />);
+    fireEvent.play(screen.getByLabelText('Listen to candidate 1'));
+    expect(screen.getAllByRole('button')).toHaveLength(5);
+    for (const button of screen.getAllByRole('button')) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveClass('border', 'min-h-[44px]');
+    }
+    await act(async () => {});
+    expect(api.act).not.toHaveBeenCalled();
   });
   it('recovers a revision completed while Setup was closed and adopts its saved fields', async () => {
     api.get.mockResolvedValue({ ...base, songRevision: { ...base.songRevision, id: 'recovered', sequence: 5,

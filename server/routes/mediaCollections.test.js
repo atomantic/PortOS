@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -5,8 +7,20 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // Real mediaCollections service (collection store on disk) over a temp data root.
-vi.mock('../lib/fileUtils.js', async (importOriginal) =>
-  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-media-collections-') }));
+const { hostedWrite } = vi.hoisted(() => ({ hostedWrite: vi.fn() }));
+vi.mock('../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  const proxied = makePathsProxy(actual, { dataRoot: () => lazyTempDataRoot('portos-media-collections-') });
+  return new Proxy(proxied, {
+    get(target, property, receiver) {
+      if (property === 'atomicWrite') return (path, ...args) => {
+        if (path.endsWith('peer-hosted-media.json')) hostedWrite();
+        return actual.atomicWrite(path, ...args);
+      };
+      return Reflect.get(target, property, receiver);
+    },
+  });
+});
 afterAll(cleanupTempDataRoots);
 
 // Only POST /:id/localize uses the peer-pull module, and it is network-bound. Stubbing it also
@@ -32,7 +46,8 @@ const { default: router } = await import('./mediaCollections.js');
 const { codedError } = await import('../lib/codedError.js');
 const { ERR_DUPLICATE, ERR_VALIDATION } = await import('../services/mediaCollections.js');
 const { getPeers } = await import('../services/instances.js');
-const { markHosted } = await import('../services/peer/peerHostedMedia.js');
+const { PATHS } = await import('../lib/fileUtils.js');
+const { listHostedEntries, markHosted } = await import('../services/peer/peerHostedMedia.js');
 const { pullMissingAssetsFromPeer } = await import('../services/sharing/peerSyncAssets.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
 
@@ -60,6 +75,36 @@ it('copies the hosted filename attached to the collection video ID by history', 
   expect(response.body).toEqual({ requested: 1, started: 1 });
   await vi.waitFor(() => expect(pullMissingAssetsFromPeer).toHaveBeenCalledWith('video-peer',
     [{ kind: 'video', filename: 'imported.webm' }], { includeMismatched: false }));
+});
+
+it('prunes arrived files from multiple peers in one write and retains absent files', async () => {
+  const { id } = await create('Batch localization');
+  for (const ref of ['first.png', 'second.png', 'absent.png']) {
+    expect((await api('post', `/${id}/items`, { kind: 'image', ref })).status).toBe(200);
+  }
+  await markHosted('peer-a', ['first.png', 'absent.png'].map(filename => ({ kind: 'image', filename })));
+  await markHosted('peer-b', [{ kind: 'image', filename: 'second.png' }]);
+  hostedWrite.mockClear();
+  const peers = [{ instanceId: 'peer-a' }, { instanceId: 'peer-b' }];
+  vi.mocked(getPeers).mockResolvedValueOnce(peers).mockResolvedValueOnce(peers).mockResolvedValueOnce(peers);
+  await mkdir(PATHS.images, { recursive: true });
+  const pull = vi.mocked(pullMissingAssetsFromPeer);
+  pull.mockImplementation(async (peerId) => {
+    const name = peerId === 'peer-a' ? 'first' : 'second';
+    await writeFile(join(PATHS.images, `${name}.png`), name);
+  });
+
+  const response = await api('post', `/${id}/localize`, {});
+  expect(response.status).toBe(202);
+  expect(response.body).toEqual({ requested: 3, started: 3 });
+  await vi.waitFor(async () => {
+    const entries = await listHostedEntries();
+    expect(entries).not.toHaveProperty(['image:first.png']);
+    expect(entries).not.toHaveProperty(['image:second.png']);
+    expect(entries).toHaveProperty(['image:absent.png']);
+  });
+  expect(hostedWrite).toHaveBeenCalledTimes(1);
+  pull.mockReset();
 });
 
 describe('mediaCollections routes — create / read / patch / delete', () => {

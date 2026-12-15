@@ -12,6 +12,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import useSingleFlight from '../../../hooks/useSingleFlight.js';
 import toast from '../../ui/Toast';
 import {
   getMusicVideoProject,
@@ -112,37 +113,37 @@ export default function useMusicVideoExcerpts({ project, replaceProject } = {}) 
       });
   };
 
-  const deleteExcerpt = (excerptId) => {
+  const deleteExcerpt = useSingleFlight((excerptId) => {
     setDeletingId(excerptId);
     return deleteMusicVideoExcerpt(projectId, excerptId, { silent: true })
       .then(replaceProject)
       .catch((err) => toast.error(err?.message || 'Failed to delete the excerpt'))
-      .finally(() => setDeletingId(null));
-  };
+      .finally(() => setDeletingId((id) => id === excerptId ? null : id));
+  }, (excerptId) => excerptId);
 
-  const addNote = (excerptId, { atSec, note, verdict }) => {
+  const addNote = useSingleFlight((excerptId, { atSec, note, verdict }) => {
     setNoteBusyId(excerptId);
     return addMusicVideoExcerptNote(projectId, excerptId, { atSec, note, ...(verdict ? { verdict } : {}) }, { silent: true })
       .then(({ project: next }) => { replaceProject(next); return next; })
       .catch((err) => { toast.error(err?.message || 'Failed to add the note'); return null; })
-      .finally(() => setNoteBusyId(null));
-  };
+      .finally(() => setNoteBusyId((id) => id === excerptId ? null : id));
+  }, (excerptId) => excerptId);
 
-  const editNote = (excerptId, noteId, patch) => {
+  const editNote = useSingleFlight((excerptId, noteId, patch) => {
     setNoteBusyId(excerptId);
     return updateMusicVideoExcerptNote(projectId, excerptId, noteId, patch, { silent: true })
       .then(({ project: next }) => { replaceProject(next); return next; })
       .catch((err) => { toast.error(err?.message || 'Failed to update the note'); return null; })
-      .finally(() => setNoteBusyId(null));
-  };
+      .finally(() => setNoteBusyId((id) => id === excerptId ? null : id));
+  }, (excerptId) => excerptId);
 
-  const deleteNote = (excerptId, noteId) => {
+  const deleteNote = useSingleFlight((excerptId, noteId) => {
     setNoteBusyId(excerptId);
     return deleteMusicVideoExcerptNote(projectId, excerptId, noteId, { silent: true })
       .then(replaceProject)
       .catch((err) => toast.error(err?.message || 'Failed to delete the note'))
-      .finally(() => setNoteBusyId(null));
-  };
+      .finally(() => setNoteBusyId((id) => id === excerptId ? null : id));
+  }, (excerptId) => excerptId);
 
   return {
     occupied: job.active,

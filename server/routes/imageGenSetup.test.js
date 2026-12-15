@@ -189,6 +189,54 @@ describe('Image Gen setup routes', () => {
       expect(response.text).not.toContain('"type":"error"');
     });
 
+    it('holds the install lock from the health probe through installer settlement', async () => {
+      const { installFlux2Venv, isFlux2InstallSatisfied } = await import('../lib/pythonSetup.js');
+      const probe = Promise.withResolvers();
+      const install = Promise.withResolvers();
+      isFlux2InstallSatisfied.mockReturnValueOnce(probe.promise);
+      installFlux2Venv.mockImplementationOnce((emit) => ({
+        promise: install.promise.then(() => {
+          emit({ type: 'complete', message: 'Fixture install ready' });
+          return { ok: true };
+        }),
+        kill: vi.fn(),
+      }));
+
+      const url = '/api/image-gen/setup/flux2-install';
+      const first = request(app).post(url).then((response) => response);
+      try {
+        await vi.waitFor(() => expect(isFlux2InstallSatisfied).toHaveBeenCalledTimes(1));
+        const duringProbe = await request(app).post(url);
+        expect(duringProbe.text).toContain('Another FLUX.2 install is already running');
+        expect(isFlux2InstallSatisfied).toHaveBeenCalledTimes(1);
+        expect(installFlux2Venv).not.toHaveBeenCalled();
+
+        probe.resolve(false);
+        await vi.waitFor(() => expect(installFlux2Venv).toHaveBeenCalledTimes(1));
+        const duringInstall = await request(app).post(url);
+        expect(duringInstall.text).toContain('Another FLUX.2 install is already running');
+        expect(installFlux2Venv).toHaveBeenCalledTimes(1);
+      } finally {
+        probe.resolve(false);
+        install.resolve();
+        await first;
+      }
+      expect((await first).text).toContain('Fixture install ready');
+      expect((await request(app).post(url)).text).toContain('Already installed');
+    });
+
+    it('streams probe failures as SSE errors and allows the next request through', async () => {
+      const { installFlux2Venv, isFlux2InstallSatisfied } = await import('../lib/pythonSetup.js');
+      isFlux2InstallSatisfied.mockRejectedValueOnce(new Error('Fixture probe failed'));
+
+      const url = '/api/image-gen/setup/flux2-install';
+      const response = await request(app).post(url);
+      expect(response.status).toBe(200);
+      expect(response.text).toContain('data: {"type":"error","message":"Fixture probe failed"}\n\n');
+      expect(installFlux2Venv).not.toHaveBeenCalled();
+      expect((await request(app).post(url)).text).toContain('Already installed');
+    });
+
     it('does not start an install after the client disconnects during the health probe', async () => {
       const { installFlux2Venv, isFlux2InstallSatisfied } = await import('../lib/pythonSetup.js');
       let finishProbe;
@@ -215,6 +263,8 @@ describe('Image Gen setup routes', () => {
         await closeLoopbackServer(server);
         serverClosed = true;
         expect(installFlux2Venv).not.toHaveBeenCalled();
+        const retry = await request(app).post('/api/image-gen/setup/flux2-install');
+        expect(retry.text).toContain('Already installed');
       } finally {
         finishProbe?.(false);
         if (!serverClosed) await closeLoopbackServer(server);

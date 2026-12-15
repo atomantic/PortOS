@@ -19,7 +19,7 @@
  * Cross-backend GGUF migration is implemented in localLlmMigration.js.
  */
 
-import { emitToOperatorsOn } from './socketIo.js';
+import { emitToOperators } from './socketIo.js';
 import { localBackendForProvider } from '../lib/modelPinMembership.js'
 import { isLocalInstanceHost } from '../lib/localEndpoint.js'
 import { localModelSafety } from '../lib/localModelSafety.js';
@@ -48,6 +48,7 @@ import { resolveModelFetcher } from '../lib/aiToolkit/internal/modelFetchers.js'
 import { hasLocalRuntimeMarker } from '../lib/aiToolkit/internal/localRuntimeMarkers.js'
 import { isOllamaBackedProvider, ollamaBaseFromProvider } from '../lib/aiToolkit/internal/ollamaBacked.js'
 import { createSingleFlight } from '../lib/singleFlight.js'
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js'
 import { getSettings } from './settings.js'
 import { canAutoInstall, canAutoUpgrade, DOWNLOAD_URL, ollamaUpgradeJobs, resolveLatestOllamaVersion } from './localLlmBackendInstall.js'
 import { migrateLocalModels } from './localLlmMigration.js'
@@ -56,6 +57,7 @@ export { getLatestOllamaVersion, installBackend, upgradeBackend } from './localL
 
 const execFileAsync = promisify(execFile)
 const DEFAULT_BACKEND = 'ollama'
+const MODEL_CAPABILITY_PROBE_CONCURRENCY = 6
 
 // `lms get` blocks until the download finishes — generous but finite so a
 // stalled connection (or an unexpected interactive prompt) can't hang the
@@ -384,10 +386,10 @@ export async function listVisionModels() {
     probeSplashEndpoint().catch(() => null),
   ])
   // Probe every model: a family name cannot override reported text-only metadata.
-  const ollamaVision = await Promise.all(ollama.map(async (m) => {
+  const ollamaVision = await mapWithConcurrency(ollama, MODEL_CAPABILITY_PROBE_CONCURRENCY, async (m) => {
     const capabilities = await ollamaManager.getModelCapabilities(m.id).catch(() => null)
     return { ...m, vision: isVisionModel({ id: m.id, capabilities }) }
-  }))
+  })
   const tag = (backend, models) => models
     .filter((m) => m.vision)
     .map((m) => ({ providerId: LOCAL_LLM_PROVIDER_ID_BY_BACKEND[backend], backend, id: m.id, name: m.name || m.id, vision: true }))
@@ -451,13 +453,13 @@ export async function listToolUseModels() {
   // path there is no id short-circuit: an id-regex hit is exactly the case the
   // client can already decide for itself, so skipping the round-trip would leave
   // this list adding nothing beyond what the caller already knows.
-  const ollamaToolUse = await Promise.all(ollama.map(async (m) => {
+  const ollamaToolUse = await mapWithConcurrency(ollama, MODEL_CAPABILITY_PROBE_CONCURRENCY, async (m) => {
     const capabilities = await ollamaManager.getModelCapabilities(m.id).catch(() => null)
     // `isToolUseModel` treats a NON-EMPTY capabilities array as authoritative in
     // both directions; null/empty (probe failed or daemon didn't report) falls
     // back to the id regex.
     return { ...m, toolUse: isToolUseModel({ id: m.id, capabilities }) }
-  }))
+  })
   // LM Studio reports no tool-calling flag, so `lmStudioBadgeCapabilities`
   // already resolved `tools` from the shared id heuristic — read that rather
   // than re-deriving it, so this endpoint and the Local LLMs tab's badges can
@@ -510,13 +512,6 @@ async function listVisionCliModels(visionIdsByBackend = {}, { splashVisionDisabl
 }
 
 // ---- provider catalog sync ---------------------------------------------------
-
-// Bound at boot (bootstrap.js) rather than imported, so this module adds no
-// socket.js edge to the suites that reach it.
-let providersIo = null
-export function bindLocalLlmIo(io) {
-  providersIo = io
-}
 
 const BACKEND_LABEL = { ollama: 'Ollama', lmstudio: 'LM Studio' }
 
@@ -649,7 +644,7 @@ export async function syncLocalProviderModels({ backend, force = false, provider
         return false
       }))))
   const changed = results.some(Boolean)
-  if (changed) emitToOperatorsOn(providersIo, 'providers:changed')
+  if (changed) emitToOperators('providers:changed')
   return changed
 }
 
