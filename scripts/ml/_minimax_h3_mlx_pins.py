@@ -13,7 +13,7 @@ Both readers import it, so there is one copy to re-record when the pin moves:
   line of defence for a checkout overridden after install; and
 - `minimax_h3_runtime_probe.py --verify-seams`, which Install / Repair passes,
   so whoever bumps `MINIMAX_H3_EXPECTED_REVISION` (server/services/videoGen/
-  runtimes.js) hears about a moved pin at the action that moved it, rather than
+  runtimeRegistry.js) hears about a moved pin at the action that moved it, rather than
   minutes into a failed keyframe render.
 
 The probe's bare readiness path (`isByovRuntimeReady`) deliberately skips

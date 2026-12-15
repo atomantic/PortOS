@@ -804,7 +804,7 @@ if [[ "$INSTALL_LTX25" == "1" ]]; then
   # than only the last. A revision that does not renders a coherent clip
   # unrelated to the picture the user handed in. Moving this pin means
   # re-reading that loop and moving `i2vAnchorVerifiedRevision` in
-  # server/services/videoGen/runtimes.js with it (runtimes.test.js fails until
+  # server/services/videoGen/runtimeRegistry.js with it (runtimes.test.js fails until
   # both agree); scripts/ml/generate_ltx2.py also checks the LIVE checkout at
   # render time and refuses rather than drifting.
   LTX25_AUDITED_REVISION="6a25c29131bb5a99720f1d3a668b5bd435188a00"
@@ -1091,7 +1091,7 @@ if [[ "$INSTALL_MINIMAX_H3_CUDA" == "1" ]]; then
   # torch, a diffusers without the H3 integration, or a missing torchao. Check
   # all three here so the failure names itself, instead of surfacing hours later
   # as an ImportError inside a render. Same assertions as the runtime's
-  # `importProbe` in server/services/videoGen/runtimes.js.
+  # `importProbe` in server/services/videoGen/runtimeRegistry.js.
   if ! "$MINIMAX_H3_CUDA_PY" -c "import torch; from diffusers import MiniMaxH3Transformer3DModel; from diffusers.modular_pipelines.minimax_h3 import MiniMaxH3ImageReference; import torchao; assert torch.cuda.is_available(), 'no CUDA device'"; then
     echo "❌ MiniMax H3 CUDA installed but its readiness check failed (see the error above)." >&2
     echo "   A 'no CUDA device' assertion means torch cannot see your GPU; anything else means the" >&2

@@ -2,7 +2,7 @@
  * Measured local-model assessments — the run + durable store.
  * One bounded generation per context length through the SAME provider seam the Local LLM
  * playground uses (`localLlmPlayground.runLocalLlmTest`), recording throughput, time-to-first-token,
- * resident footprint and environment. This is evidence where `huggingFaceCatalog.js#classifyFit`
+ * resident footprint and environment. This is evidence where `server/lib/huggingFace/scoring.js#classifyFit`
  * only estimates; `lib/localModelAssessment.js` turns it into a verdict and ranking.
  *
  * ## AI Provider Usage Policy (root AGENTS.md) — read before editing
