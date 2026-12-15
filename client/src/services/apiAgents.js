@@ -330,7 +330,7 @@ export const restoreCosRecommendation = (id) => request('/cos/learning/recommend
   body: JSON.stringify({ id })
 });
 export const clearDismissedCosRecommendations = () => request('/cos/learning/recommendations/clear-dismissed', { method: 'POST' });
-export const getCosPopularTemplates = (limit = 5, options) => request(`/cos/templates/popular?limit=${limit}`, options);
+export const getCosPopularTemplates = (limit = 5, options) => request(`/cos/templates/popular?${new URLSearchParams({ limit })}`, options);
 export const createCosTaskTemplate = (data, options = {}) => request('/cos/templates', {
   method: 'POST',
   body: JSON.stringify(data),
@@ -355,9 +355,9 @@ export const generateCosDigest = (weekId = null) => request('/cos/digest/generat
 });
 
 // Activity
-export const getCosActivityCalendar = (weeks = 12, options) => request(`/cos/activity-calendar?weeks=${weeks}`, options);
+export const getCosActivityCalendar = (weeks = 12, options) => request(`/cos/activity-calendar?${new URLSearchParams({ weeks })}`, options);
 export const getCosQuickSummary = (options) => request('/cos/quick-summary', options);
-export const getCosRecentTasks = (limit = 10, options) => request(`/cos/recent-tasks?limit=${limit}`, options);
+export const getCosRecentTasks = (limit = 10, options) => request(`/cos/recent-tasks?${new URLSearchParams({ limit })}`, options);
 export const getCosActionableInsights = ({ cachedHealth = false, ...options } = {}) => request(`/cos/actionable-insights${cachedHealth ? '?cachedHealth=1' : ''}`, options);
 export const getCosGoalProgressSummary = (options) => request('/cos/goal-progress/summary', options);
 
@@ -366,7 +366,7 @@ export const getAutoFixMetrics = (options) => request('/autofix/metrics', option
 export const getCosDecisionSummary = (options) => request('/cos/decisions/summary', options);
 
 // Task Schedule (Configurable Intervals)
-export const getCosUpcomingTasks = (limit = 10, options) => request(`/cos/upcoming?limit=${limit}`, options);
+export const getCosUpcomingTasks = (limit = 10, options) => request(`/cos/upcoming?${new URLSearchParams({ limit })}`, options);
 export const getCosSchedule = (options) => request('/cos/schedule', options);
 // Unified task interval update
 export const updateCosTaskInterval = (taskType, settings, options = {}) => {
@@ -463,7 +463,7 @@ export const deleteCosJobNote = (id, key, options = {}) => request(notepadPath(i
 export const clearCosJobNotepad = (id, options = {}) => request(notepadPath(id), { method: 'DELETE', ...options });
 
 // Workflow visualizer — canonical scheduled-task ordering across tasks + jobs
-export const getCosWorkflow = (hours = 168, options) => request(`/cos/workflow?hours=${hours}`, options);
+export const getCosWorkflow = (hours = 168, options) => request(`/cos/workflow?${new URLSearchParams({ hours })}`, options);
 
 // Automation optimizer: owner settings, the agent's inventory and the reviewable change log.
 export const getAutomationOptimizer = (options = {}) => request('/cos/automation-optimizer', options);
@@ -495,7 +495,7 @@ export const pauseFeatureAgent = (id, options = {}) => request(`/feature-agents/
 export const resumeFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}/resume`, { method: 'POST', ...options });
 export const triggerFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}/trigger`, { method: 'POST', ...options });
 export const stopFeatureAgent = (id, options = {}) => request(`/feature-agents/${enc(id)}/stop`, { method: 'POST', ...options });
-export const getFeatureAgentRuns = (id, limit, options) => request(`/feature-agents/${enc(id)}/runs${limit ? `?limit=${limit}` : ''}`, options);
+export const getFeatureAgentRuns = (id, limit, options) => request(`/feature-agents/${enc(id)}/runs${limit ? `?${new URLSearchParams({ limit })}` : ''}`, options);
 export const getFeatureAgentOutput = (id, options) => request(`/feature-agents/${enc(id)}/output`, options);
 
 export const setMaintenanceRunArchived = (id, appId, archived, options = {}) => request(`/cos/schedule/maintenance-runs/${enc(id)}/archive`, {

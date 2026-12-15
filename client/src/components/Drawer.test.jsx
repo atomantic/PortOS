@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import Drawer from './Drawer';
 import Modal from './ui/Modal';
+import TabPills from './ui/TabPills';
 
 const TABS = [
   { id: 'general', label: 'General' },
@@ -192,17 +193,50 @@ describe('Drawer', () => {
     it('renders a tablist and a labelled tabpanel when tabs are provided (uncontrolled)', () => {
       render(<Drawer open onClose={() => {}} title="Edit App" tabs={TABS}><div>panel body</div></Drawer>);
       expect(screen.getByRole('tablist')).toBeInTheDocument();
-      const panel = screen.getByRole('tabpanel');
+      const panel = screen.getByRole('tabpanel', { name: 'General' });
       expect(within(panel).getByText('panel body')).toBeInTheDocument();
-      // defaults to the first tab
-      expect(panel).toHaveAttribute('id', 'drawer-tabpanel-general');
+      expect(screen.getByRole('tab', { name: 'General', selected: true })).toHaveAttribute('aria-controls', panel.id);
+    });
+
+    it('keeps overlapping page and drawer tabs and mobile selects uniquely associated', () => {
+      const { container } = render(
+        <>
+          <TabPills tabs={TABS} activeTab="general" onChange={() => {}} controlsIdPrefix="page-panel"
+            mobileCompact mobileSelectId="page-tab-select" />
+          <div id="page-panel-general" role="tabpanel" aria-labelledby="page-panel-tab-general">page body</div>
+          <Drawer open onClose={() => {}} title="Settings" tabs={TABS}>drawer body</Drawer>
+        </>,
+      );
+
+      // The modal makes the background inert, but its IDs are still in the document.
+      const dialog = screen.getByRole('dialog');
+      const ids = Array.from(document.body.querySelectorAll('[id]'), (node) => node.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      const drawerTab = within(dialog).getByRole('tab', { name: 'General' });
+      const drawerPanel = within(dialog).getByRole('tabpanel', { name: 'General' });
+      expect(drawerTab).toHaveAttribute('aria-controls', drawerPanel.id);
+      const pageTab = container.querySelector('[role="tab"][aria-selected="true"]');
+      expect(pageTab).toHaveAttribute('aria-controls', 'page-panel-general');
+    });
+
+    it('gives each open drawer its own mobile select and label', () => {
+      render(
+        <>
+          <Drawer open onClose={() => {}} title="First" tabs={TABS}>first body</Drawer>
+          <Drawer open onClose={() => {}} title="Second" tabs={TABS}>second body</Drawer>
+        </>,
+      );
+      const [first, second] = screen.getAllByRole('combobox', { hidden: true });
+      expect(first.id).not.toBe(second.id);
+      expect(first.labels[0]).toHaveTextContent('First sections');
+      expect(second.labels[0]).toHaveTextContent('Second sections');
     });
 
     it('switches tabs internally when uncontrolled', () => {
       render(<Drawer open onClose={() => {}} title="X" tabs={TABS}>body</Drawer>);
       // TabPills renders a mobile <select> plus the desktop tab buttons.
       fireEvent.click(screen.getByRole('tab', { name: 'JIRA' }));
-      expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'drawer-tabpanel-jira');
+      expect(screen.getByRole('tabpanel', { name: 'JIRA' })).toBeInTheDocument();
     });
 
     it('renders the mobile <select> fallback for tabbed drawers', () => {
@@ -211,7 +245,8 @@ describe('Drawer', () => {
       // mobileCompact wiring).
       render(<Drawer open onClose={() => {}} title="X" tabs={TABS} activeTab="ports" onTabChange={() => {}}>body</Drawer>);
       const select = screen.getByRole('combobox');
-      expect(select).toHaveAttribute('id', 'drawer-tab-select');
+      expect(select).toHaveAccessibleName('X sections');
+      expect(select.labels[0].htmlFor).toBe(select.id);
       expect(select).toHaveValue('ports');
     });
 
@@ -220,13 +255,13 @@ describe('Drawer', () => {
       const { rerender } = render(
         <Drawer open onClose={() => {}} title="X" tabs={TABS} activeTab="ports" onTabChange={onTabChange}>body</Drawer>
       );
-      expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'drawer-tabpanel-ports');
+      expect(screen.getByRole('tabpanel', { name: 'Ports & TLS' })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('tab', { name: 'JIRA' }));
       expect(onTabChange).toHaveBeenCalledWith('jira');
       // controlled: nothing changes until the parent updates activeTab
-      expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'drawer-tabpanel-ports');
+      expect(screen.getByRole('tabpanel', { name: 'Ports & TLS' })).toBeInTheDocument();
       rerender(<Drawer open onClose={() => {}} title="X" tabs={TABS} activeTab="jira" onTabChange={onTabChange}>body</Drawer>);
-      expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'drawer-tabpanel-jira');
+      expect(screen.getByRole('tabpanel', { name: 'JIRA' })).toBeInTheDocument();
     });
 
     it('applies bodyClassName to the scroll region for multi-column layouts', () => {

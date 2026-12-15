@@ -20,7 +20,7 @@ export const installMotionSkills = (options) => request('/html-composition/toolk
 
 export const getApp = (id, { includeQuality = false, ...options } = {}) => request(includeQuality ? `/apps/${enc(id)}?includeQuality=true` : `/apps/${enc(id)}`, options);
 export const getAppQualitySummaries = (options) => request('/apps/quality/summaries', options);
-export const getAppQualityHistory = (id, days, options) => request(`/apps/${enc(id)}/quality-history?days=${days}`, { silent: true, ...options });
+export const getAppQualityHistory = (id, days, options) => request(`/apps/${enc(id)}/quality-history?${new URLSearchParams({ days })}`, { silent: true, ...options });
 // Per-lane outcome of filed audit issues (#12088); the table renders its own
 // unavailable state, so the wrapper is silent.
 export const getAppLaneHealth = (id, { refresh = false, ...options } = {}) => request(`/apps/${enc(id)}/lane-health${refresh ? '?refresh=1' : ''}`, { silent: true, ...options });
@@ -326,4 +326,4 @@ export const saveAppDocument = (id, filename, content, commitMessage, options) =
     method: 'PUT',
     body: JSON.stringify({ content, ...(commitMessage && { commitMessage }) })
   });
-export const getAppAgents = (id, limit = 50, options = {}) => request(`/apps/${enc(id)}/agents?limit=${limit}`, options);
+export const getAppAgents = (id, limit = 50, options = {}) => request(`/apps/${enc(id)}/agents?${new URLSearchParams({ limit })}`, options);

@@ -1,0 +1,414 @@
+/** Registry of Video Gen runtime paths, versions, and static capabilities. */
+
+import { join } from 'path';
+import { homedir } from 'os';
+import { PATHS } from '../../lib/fileUtils.js';
+import { LAST_FRAME_ANCHORED_RUNTIMES } from '../../lib/runners.js';
+
+// Path to the dgrauet/ltx-2-mlx venv populated by `INSTALL_LTX2=1
+// scripts/setup-image-video.sh`. Used when a model entry has
+// `runtime: 'ltx2'`. The companion helper at scripts/ml/generate_ltx2.py
+// imports `ltx_pipelines_mlx` from this venv and emits the same SSE
+// progress protocol (STAGE:/STATUS:/DOWNLOAD:) as the mlx_video CLI.
+export const LTX2_VENV_PYTHON = join(homedir(), '.portos', 'ltx-2-mlx', '.venv', 'bin', 'python3');
+export const LTX2_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_ltx2.py');
+const LTX2_EXPECTED_REVISION = '1192051fd380e0501adb5f3c0e9a216e679cb123';
+
+// LTX-2.5 MLX runtime — upstream dgrauet/ltx-2-mlx at a reviewed revision with
+// native LTX-2.5 support (#20707). It replaced MrMoferFRAN's one-day community
+// fork of 0.14.15, which predates upstream's attention-mask bias (#252),
+// denoised-token guidance rescale (#249) and 2.5 spatial-upsampler (#244)
+// fixes. Same helper script as `ltx2`, separate checkout so the 2.3 pin stays
+// frozen. 6a25c29 is main after those fixes, with green CI.
+export const LTX25_VENV_PYTHON = join(homedir(), '.portos', 'ltx-2.5-mlx', '.venv', 'bin', 'python3');
+export const LTX25_REPO_DIR = join(homedir(), '.portos', 'ltx-2.5-mlx');
+export const LTX25_EXPECTED_REVISION = '6a25c29131bb5a99720f1d3a668b5bd435188a00';
+// Shim roots for a substituted prompt conditioner (lib/videoTextEncoders.js).
+// Unlike the H3 sibling below — which composes a whole checkpoint root and
+// replaces only `text_encoder/` — an ltx25 shim is a standalone Gemma 4
+// checkpoint directory the runner points the pack's PromptEncoder at, so
+// nothing here links back into the model snapshot. Deliberately OUTSIDE
+// LTX25_REPO_DIR for the same reason: anything written inside the checkout
+// would read as untracked in that pin verification.
+export const LTX25_ENCODER_SHIM_DIR = join(homedir(), '.portos', 'ltx25-encoder-shims');
+
+// Generative video upscale (#6511). A spatial-upscale pass fuses the LTX-2.5
+// Pixel Spatial Upscaler IC-LoRA over a source clip, which is a different
+// entry point from a text/image render — so it gets its own helper script per
+// runtime rather than another mode flag on the generation script. Both runners
+// have landed (#6512 MLX / #6513 CUDA) and share one argv contract
+// (`scripts/ml/_upscale_contract.py`); per-backend verification status lives in
+// `docs/features/video-generation.md` "Video upscale". An install with neither
+// runtime's venv present still has no generative upscale, which is what gates
+// the feature off per host.
+export const LTX25_UPSCALE_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'upscale_ltx25.py');
+
+// Wan 2.2 MLX runtime — pinned MLX-Gen checkout provisioned on demand.
+export const WAN22_VENV_PYTHON = join(homedir(), '.portos', 'mlx-gen', '.venv', 'bin', 'python3');
+export const WAN22_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_wan22.py');
+export const WAN22_REPO_DIR = join(homedir(), '.portos', 'mlx-gen');
+export const WAN22_EXPECTED_REVISION = '2452f0c12edcc8886eebf15772205ce9c417a618';
+
+// MiniMax H3 MLX runtime — PipeNetwork's Apple-Silicon port, provisioned only
+// after the user selects Install in Video Gen. The model weights remain a
+// separate, explicitly accepted/downloaded Hugging Face operation.
+export const MINIMAX_H3_VENV_PYTHON = join(homedir(), '.portos', 'minimax-h3-mlx', '.venv', 'bin', 'python3');
+export const MINIMAX_H3_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_minimax_h3.py');
+export const MINIMAX_H3_RUNTIME_PROBE_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'minimax_h3_runtime_probe.py');
+export const MINIMAX_H3_LORA_PROBE_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'minimax_h3_lora_probe.py');
+export const MINIMAX_H3_REPO_DIR = join(homedir(), '.portos', 'minimax-h3-mlx');
+export const MINIMAX_H3_EXPECTED_REVISION = 'fcd9e9b79a1d6018d91ac477c0968de1fa067e49';
+// Composed checkpoint roots for a substituted prompt conditioner
+// (lib/videoTextEncoders.js). Each is a tree of symlinks into the upstream
+// FL2VA snapshot with only `text_encoder/` replaced, so the pinned runtime's
+// own `from_pretrained` loads it unmodified. Deliberately OUTSIDE
+// MINIMAX_H3_REPO_DIR: anything written inside the checkout would show up as
+// untracked in the pin verification that both /status and the render helper run.
+export const MINIMAX_H3_ENCODER_SHIM_DIR = join(homedir(), '.portos', 'minimax-h3-encoder-shims');
+
+// Reusable Qwen3-VL prompt embeddings (#5443). The MLX runner keys each entry
+// on the prompt text plus the CONTENT digest of every conditioning image and
+// holds the directory under its own byte ceiling, so this is a plain cache the
+// user can delete at any time. Outside MINIMAX_H3_REPO_DIR for the same reason
+// the shim roots are: a file written inside the checkout reads as untracked in
+// the pin verification /status and the render helper both run.
+export const MINIMAX_H3_PROMPT_EMBEDDING_CACHE_DIR = join(homedir(), '.portos', 'minimax-h3-prompt-embeddings');
+
+// MiniMax H3 Ref2VA runtime — the signed mere.run release provides the native
+// MLX implementation and stays separate from model weights. PortOS installs it
+// into a user-owned directory so the in-app flow never needs sudo.
+export const MERE_RUN_VERSION = '0.47.0';
+export const MERE_RUN_DIR = join(homedir(), '.portos', 'mere-run');
+export const MERE_RUN_BIN = join(MERE_RUN_DIR, 'mere.run');
+export const MINIMAX_H3_REF2VA_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'generate_minimax_h3_ref2va.js');
+
+// MiniMax H3 on CUDA — the diffusers `MiniMaxH3ModularPipeline` rather than a
+// pinned source checkout, so this runtime is a plain pip venv with no revision
+// to verify and no source package to keep clean.
+//
+// SHIPPED FOR WINDOWS AND LINUX. The venv is not win32-specific (which is why
+// the interpreter is resolved by venv layout below rather than assumed), and
+// since #4142 neither is the catalog: `getVideoModels()` selects `video.cuda`
+// on every non-Darwin platform, so a Linux install sees this runtime's model
+// row exactly as a Windows one does.
+export const MINIMAX_H3_CUDA_REPO_DIR = join(homedir(), '.portos', 'minimax-h3-cuda');
+export const MINIMAX_H3_CUDA_VENV_PYTHON = process.platform === 'win32'
+  ? join(MINIMAX_H3_CUDA_REPO_DIR, '.venv', 'Scripts', 'python.exe')
+  : join(MINIMAX_H3_CUDA_REPO_DIR, '.venv', 'bin', 'python3');
+export const MINIMAX_H3_CUDA_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_minimax_h3_cuda.py');
+// Mirrors OFFLOAD_PROFILES in scripts/ml/generate_minimax_h3_cuda.py. Kept in sync
+// by hand — the helper's argparse `choices=` is the enforcement, this list is
+// what lets the server reject a bad `offloadProfile` before queueing a render.
+export const MINIMAX_H3_CUDA_OFFLOAD_PROFILES = Object.freeze([
+  'auto', 'bf16', 'int8-stream', 'int8-lean',
+]);
+
+// FastVideo MLX runtime — Hao AI Lab's FastVideo / FastMetal Apple Silicon framework.
+export const FASTVIDEO_VENV_PYTHON = join(homedir(), '.portos', 'fastvideo', '.venv', 'bin', 'python3');
+export const FASTVIDEO_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_fastvideo.py');
+export const FASTVIDEO_REPO_DIR = join(homedir(), '.portos', 'fastvideo');
+// FastH3's two derived-artifact roots, declared here for the same reason the
+// H3 shim and prompt-embedding roots above are: the server owns WHERE they
+// live so it can name, report and reclaim them, and the helper owns only the
+// layout underneath. Both are plain caches the user can delete at any time —
+// but the converted DiT is multi-GB per (snapshot, format), so leaving PortOS
+// with no name for it is what makes it unreclaimable.
+// Pinned to the model-root registry (`lib/modelRoots.js`, id `fastvideo-mlx`) by
+// `lib/modelRoots.test.js`; the registry is not imported here because it would join the boot closure.
+export const FASTVIDEO_MLX_CHECKPOINT_DIR = join(homedir(), '.portos', 'fastvideo', 'mlx-checkpoints');
+export const FASTVIDEO_PROMPT_CACHE_DIR = join(homedir(), '.portos', 'fastvideo', 'prompt-cache');
+
+// LTX-2.5 on CUDA — the official Lightricks ltx-core / ltx-pipelines runtime.
+export const LTX25_CUDA_REPO_DIR = join(homedir(), '.portos', 'ltx-2.5-cuda');
+export const LTX25_CUDA_VENV_PYTHON = process.platform === 'win32'
+  ? join(LTX25_CUDA_REPO_DIR, '.venv', 'Scripts', 'python.exe')
+  : join(LTX25_CUDA_REPO_DIR, '.venv', 'bin', 'python3');
+export const LTX25_CUDA_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_ltx25_cuda.py');
+export const LTX25_CUDA_UPSCALE_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'upscale_ltx25_cuda.py');
+
+// Wan 2.2 TI2V 5B on CUDA — official Diffusers checkpoint.
+export const WAN22_CUDA_REPO_DIR = join(homedir(), '.portos', 'wan2.2-cuda');
+export const WAN22_CUDA_VENV_PYTHON = process.platform === 'win32'
+  ? join(WAN22_CUDA_REPO_DIR, '.venv', 'Scripts', 'python.exe')
+  : join(WAN22_CUDA_REPO_DIR, '.venv', 'bin', 'python3');
+export const WAN22_CUDA_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_wan22_cuda.py');
+
+// LTX and Wan have flat arm64 CPython 3.11 locks. FastVideo has a
+// universal lock, so only pins active in the target venv count.
+const mlxVideoCurrencyProbe = (profile, pythonVersionCheck = 'sys.version_info[:2] == (3, 11)') => ['-I', '-c', String.raw`import importlib.metadata as metadata
+from pathlib import Path
+import platform, re, sys
+
+if platform.machine() != 'arm64'${pythonVersionCheck ? ` or not (${pythonVersionCheck})` : ''}:
+    sys.exit(78)
+pins = re.findall(r'^([a-z0-9-]+)==([^\s;]+)(?:[ \t]*;[ \t]*([^\\\r\n]+))?', Path(sys.argv[1]).read_text(encoding='utf-8'), re.M)
+assert pins, 'empty runtime lock'
+if any(marker for _, _, marker in pins):
+    try:
+        from packaging.markers import Marker
+    except ModuleNotFoundError:
+        sys.exit(78)
+    pins = [(name, version, marker) for name, version, marker in pins
+            if not marker or Marker(marker).evaluate()]
+try:
+    current = bool(pins) and all(metadata.version(name) == version for name, version, _ in pins)
+except metadata.PackageNotFoundError:
+    current = False
+sys.exit(0 if current else 78)
+`, join(PATHS.root, 'scripts', 'ml', 'requirements', `requirements-${profile}-mlx.lock.txt`)];
+
+// Per-runtime metadata for "bring-your-own-venv" video runtimes — those that
+// resolve their own Python interpreter inside buildArgs (so the legacy
+// mlx_video `settings.imageGen.local.pythonPath` is irrelevant). Single
+// source of truth: the BYOV_VIDEO_RUNTIMES Set + the /setup/runtime-* routes
+// + the client install banner all derive from this map's keys.
+//
+// `importProbe` (or `probeArgs` for a dedicated script) is run by
+// isByovRuntimeReady() to
+// confirm the venv's *packages* are actually installed (not just the venv
+// binary). A partial install (e.g. setup script aborted after `uv venv`
+// before `uv pip install`) leaves the binary present but no torch — without
+// this probe the UI would hide the install banner and renders would fail
+// with a deep ImportError inside the runner script.
+export const BYOV_RUNTIME_INFO = Object.freeze({
+  minimax_h3_ref2va: {
+    id: 'minimax_h3_ref2va',
+    label: 'MiniMax H3 Ref2VA MLX',
+    venvPython: MERE_RUN_BIN,
+    repoDir: MERE_RUN_DIR,
+    installEnvVar: 'INSTALL_MERERUN',
+    cacheOnly: true,
+    killProcessGroup: true,
+    repoUrl: `https://github.com/sawfwair/mere-run/releases/tag/v${MERE_RUN_VERSION}`,
+    installSourceLabel: `signed mere.run v${MERE_RUN_VERSION} release`,
+    expectedVersion: MERE_RUN_VERSION,
+    probeArgs: ['--version'],
+    fingerprintProbeArgs: ['--version'],
+    fingerprintVersionKey: 'mere.run',
+    // The PortOS Hugging Face downloader must use its own Python helper and
+    // saved token; mere.run is an executable, not a Python interpreter.
+    hfDownloadPython: false,
+  },
+  minimax_h3: {
+    id: 'minimax_h3',
+    label: 'MiniMax H3 MLX',
+    venvPython: MINIMAX_H3_VENV_PYTHON,
+    repoDir: MINIMAX_H3_REPO_DIR,
+    installEnvVar: 'INSTALL_MINIMAX_H3',
+    // Cache-only: the runner never reaches the network, so the spawn site hands
+    // it a bare env and strips any ambient HF credential rather than passing one
+    // it neither needs nor may transmit. Absent means "the runner may fetch".
+    cacheOnly: true,
+    // The runner spawns children of its own (an ffmpeg mux, a git pin probe), so
+    // cancelling has to signal the whole group or they outlive the render.
+    killProcessGroup: true,
+    repoUrl: 'https://github.com/PipeNetwork/minimax-h3-mlx',
+    expectedRevision: MINIMAX_H3_EXPECTED_REVISION,
+    // Source-only runtime: both status and the render helper verify this
+    // package is clean so a modified/untracked module cannot shadow the pin.
+    sourcePath: 'minimax_h3_mlx',
+    pinEnvVar: 'MINIMAX_H3_PIN',
+    // Setup defaults to 3.11 and can reuse a compatible pre-existing venv.
+    currencyProbeArgs: mlxVideoCurrencyProbe('minimax-h3', null),
+    // The port is source-only rather than pip-installed. The dedicated probe
+    // registers only the source package namespace; it never prepends the whole
+    // checkout, where an untracked root module could shadow a locked venv dep.
+    // Deliberately WITHOUT the probe's --verify-seams flag: that flag asserts the
+    // encoder seams generate_minimax_h3.py patches, and a moved seam breaks only
+    // the keyframe / substituted-conditioner paths. Failing readiness over it
+    // would set byovGateBlocked and disable Generate for text-only renders too —
+    // the same trap minimax_h3_lora_probe.py is kept a separate probe to avoid.
+    // Install / Repair passes the flag (scripts/setup-image-video.sh), which is
+    // where a pin bump is actionable.
+    probeArgs: [MINIMAX_H3_RUNTIME_PROBE_SCRIPT, MINIMAX_H3_REPO_DIR],
+    // Separate, OPTIONAL capability probe: can PortOS apply LoRAs to this
+    // checkout's quantized DiT at runtime? H3's shipped weights are 8-bit, so
+    // the applicator must read logical layer dims from quantization metadata
+    // and add deltas in the forward pass (fusing into packed-uint32 weights is
+    // not possible). The probe exercises the local adapter against the pinned
+    // runtime without loading the model. Absence of this key means "runtime can
+    // never take LoRAs", which is the correct answer for wan22.
+    loraProbeArgs: [MINIMAX_H3_LORA_PROBE_SCRIPT, MINIMAX_H3_REPO_DIR],
+    fingerprintPackages: ['mlx', 'mlx-metal', 'mlx-vlm', 'transformers', 'huggingface-hub'],
+  },
+  minimax_h3_cuda: {
+    id: 'minimax_h3_cuda',
+    label: 'MiniMax H3 CUDA',
+    venvPython: MINIMAX_H3_CUDA_VENV_PYTHON,
+    repoDir: MINIMAX_H3_CUDA_REPO_DIR,
+    installEnvVar: 'INSTALL_MINIMAX_H3_CUDA',
+    // Cache-only: see minimax_h3 above. The Video Gen UI owns every download.
+    cacheOnly: true,
+    killProcessGroup: true,
+    // Everything this runtime executes is an installed distribution, so there
+    // is no `expectedRevision` / `sourcePath` clean-checkout probe to run: the
+    // `==` set in scripts/ml/requirements/requirements-minimax-h3-cuda.txt is the pin. `repoUrl`
+    // is therefore the integration's documentation rather than a clone source —
+    // there is no checkout under repoDir, only the venv.
+    repoUrl: 'https://huggingface.co/docs/diffusers/main/en/api/pipelines/minimax_h3',
+    // Because `repoUrl` is documentation here, the install banner must not say
+    // PortOS fetches the runtime "from" it — this names what is actually
+    // installed. Optional: a runtime that clones its repoUrl leaves it unset and
+    // the banner falls back to the URL, which is accurate for those.
+    installSourceLabel: 'pinned PyPI wheels',
+    // Three things must hold before a render is even attempted, and each fails
+    // as an unusable install rather than as a bad render: diffusers must carry
+    // the H3 modular integration (merged to main after v0.39.0 and released in
+    // diffusers 0.40.0; the requirements file now pins 0.42.0),
+    // torchao must be present
+    // (int8 weight-only is the only way the 133 GB bf16 pair fits a consumer
+    // card), and CUDA must actually be visible. A CPU-only torch is the trap
+    // here: it installs cleanly on Windows, hides the setup banner, and then
+    // renders a 33B model on the CPU.
+    importProbe: 'import torch; from diffusers import MiniMaxH3Transformer3DModel; from diffusers.modular_pipelines.minimax_h3 import MiniMaxH3ImageReference; import torchao; assert torch.cuda.is_available(), "no CUDA device"',
+    // Mirror scripts/ml/generate_minimax_h3_cuda.py's emit_runtime_fingerprint list.
+    fingerprintPackages: ['torch', 'diffusers', 'transformers', 'torchao', 'accelerate', 'huggingface-hub'],
+    loraProbeArgs: [join(PATHS.root, 'scripts', 'ml', 'minimax_h3_cuda_lora.py'), '--probe'],
+  },
+  ltx25_cuda: {
+    id: 'ltx25_cuda',
+    label: 'LTX-2.5 CUDA',
+    venvPython: LTX25_CUDA_VENV_PYTHON,
+    repoDir: LTX25_CUDA_REPO_DIR,
+    installEnvVar: 'INSTALL_LTX25_CUDA',
+    cacheOnly: true,
+    killProcessGroup: true,
+    repoUrl: 'https://github.com/Lightricks/LTX-2',
+    installSourceLabel: 'official Lightricks ltx-core / ltx-pipelines packages',
+    currencyProbeArgs: [join(PATHS.root, 'scripts', 'ml', 'ltx25_cuda_currency.py'), join(PATHS.root, 'scripts', 'ml', 'requirements', `requirements-ltx25-cuda-${process.platform === 'win32' ? 'windows' : 'linux'}.lock.txt`)],
+    importProbe: 'import torch; import ltx_core, ltx_pipelines; from ltx_pipelines.distilled import DistilledPipeline; assert torch.cuda.is_available(), "no CUDA device"',
+    fingerprintPackages: ['torch', 'ltx-core', 'ltx-pipelines', 'transformers', 'accelerate', 'huggingface-hub'],
+  },
+  wan22_cuda: {
+    id: 'wan22_cuda',
+    label: 'Wan 2.2 CUDA',
+    venvPython: WAN22_CUDA_VENV_PYTHON,
+    repoDir: WAN22_CUDA_REPO_DIR,
+    installEnvVar: 'INSTALL_WAN22_CUDA',
+    cacheOnly: true,
+    killProcessGroup: true,
+    repoUrl: 'https://huggingface.co/docs/diffusers/main/api/pipelines/wan',
+    installSourceLabel: 'pinned Diffusers and CUDA PyTorch packages',
+    currencyProbeArgs: [join(PATHS.root, 'scripts', 'ml', 'wan22_cuda_currency.py'), join(PATHS.root, 'scripts', 'ml', 'requirements', `requirements-wan22-cuda-${process.platform === 'win32' ? 'windows' : 'linux'}.lock.txt`)],
+    importProbe: 'import torch, hf_xet; from diffusers import AutoencoderKLWan, WanPipeline; assert torch.cuda.is_available(), "no CUDA device"',
+    fingerprintPackages: ['torch', 'diffusers', 'transformers', 'accelerate', 'huggingface-hub', 'hf-xet'],
+  },
+  wan22: {
+    id: 'wan22',
+    label: 'Wan 2.2 MLX',
+    venvPython: WAN22_VENV_PYTHON,
+    repoDir: WAN22_REPO_DIR,
+    installEnvVar: 'INSTALL_WAN22',
+    killProcessGroup: true,
+    repoUrl: 'https://github.com/lpalbou/mlx-gen',
+    expectedRevision: WAN22_EXPECTED_REVISION,
+    pinEnvVar: 'WAN22_PIN',
+    currencyProbeArgs: mlxVideoCurrencyProbe('wan22'),
+    importProbe: 'import mflux.models.wan.cli.wan_generate',
+    // Mirror scripts/ml/generate_wan22.py's emit_runtime_fingerprint package list.
+    fingerprintPackages: ['mlx-gen', 'mlx', 'mlx_metal', 'huggingface-hub'],
+  },
+  ltx2: {
+    id: 'ltx2',
+    label: 'LTX-2 MLX',
+    venvPython: LTX2_VENV_PYTHON,
+    repoDir: join(homedir(), '.portos', 'ltx-2-mlx'),
+    installEnvVar: 'INSTALL_LTX2',
+    repoUrl: 'https://github.com/dgrauet/ltx-2-mlx',
+    expectedRevision: LTX2_EXPECTED_REVISION,
+    pinEnvVar: 'LTX2_PIN',
+    currencyProbeArgs: mlxVideoCurrencyProbe('ltx23'),
+    // Matches the post-install check setup-image-video.sh runs after
+    // `uv sync` (`import ltx_pipelines_mlx` is the canonical health signal
+    // for this venv).
+    importProbe: 'import ltx_pipelines_mlx',
+    // Mirror scripts/ml/generate_ltx2.py's emit_runtime_fingerprint package list.
+    fingerprintPackages: ['ltx_pipelines_mlx', 'ltx_core_mlx', 'mlx', 'mlx_metal'],
+  },
+  ltx25: {
+    id: 'ltx25',
+    label: 'LTX-2.5 MLX',
+    venvPython: LTX25_VENV_PYTHON,
+    repoDir: LTX25_REPO_DIR,
+    installEnvVar: 'INSTALL_LTX25',
+    repoUrl: 'https://github.com/dgrauet/ltx-2-mlx',
+    expectedRevision: LTX25_EXPECTED_REVISION,
+    pinEnvVar: 'LTX25_PIN',
+    currencyProbeArgs: mlxVideoCurrencyProbe('ltx25'),
+    importProbe: 'import ltx_pipelines_mlx',
+    fingerprintPackages: ['ltx_pipelines_mlx', 'ltx_core_mlx', 'mlx', 'mlx_metal'],
+    // The revision whose ancestral (SDE) Euler loop was READ and confirmed to
+    // re-apply the conditioning mask after its renoise — the invariant an
+    // image-to-video render depends on to keep frame one equal to the supplied
+    // picture at every step, not only the last (#5422). This is deliberately a
+    // literal rather than a reference to LTX25_EXPECTED_REVISION: bumping the
+    // pin without re-reading that loop turns runtimes.test.js red, which is the
+    // whole point. scripts/ml/generate_ltx2.py enforces the invariant against the
+    // LIVE pin regardless, and refuses the render when it cannot.
+    // At 6a25c29 the loop is `_ancestral_euler_denoising_loop` in
+    // utils/samplers.py: after `step_fn(...)` injects noise it calls
+    // `apply_denoise_mask(x_next, clean_latent, denoise_mask)` for video and
+    // audio before casting back (read 2026-11-29, #20707).
+    i2vAnchorVerifiedRevision: '6a25c29131bb5a99720f1d3a668b5bd435188a00',
+  },
+  fastvideo: {
+    id: 'fastvideo',
+    label: 'FastVideo MLX',
+    venvPython: FASTVIDEO_VENV_PYTHON,
+    repoDir: FASTVIDEO_REPO_DIR,
+    installEnvVar: 'INSTALL_FASTVIDEO',
+    killProcessGroup: true,
+    repoUrl: 'https://github.com/hao-ai-lab/FastVideo',
+    pinEnvVar: 'FASTVIDEO_PIN',
+    expectedRevision: 'fa2d1324c60050cd65209c6aaeac470e7fb412f5',
+    currencyProbeArgs: mlxVideoCurrencyProbe('fastvideo', 'sys.version_info[:2] >= (3, 11)'),
+    importProbe: 'import fastvideo; import mlx.core',
+    fingerprintPackages: ['fastvideo', 'mlx', 'mlx_metal', 'torch', 'transformers', 'huggingface-hub'],
+  },
+});
+
+export const BYOV_VIDEO_RUNTIMES = Object.freeze(new Set(Object.keys(BYOV_RUNTIME_INFO)));
+
+// Only these BYOV runtimes drive MLX/Metal on macOS. Keep this execution fact
+// here with the runtime registry, rather than teaching each spawn site which
+// model names need the M5 GPU-watchdog mitigation.
+export const BYOV_MLX_VIDEO_RUNTIMES = Object.freeze(new Set([
+  'wan22', 'ltx2', 'ltx25', 'fastvideo', 'minimax_h3',
+]));
+export const runtimeUsesMlx = (runtime) => BYOV_MLX_VIDEO_RUNTIMES.has(runtime);
+
+// Per-runtime EXECUTION facts, read off the registry rather than re-derived from
+// a runtime id at the spawn site. Both are "key absent means off", the same
+// convention `loraProbeArgs` / `expectedRevision` already use here — so the next
+// cache-only or group-killed runtime is a line in the table above rather than an
+// edit to the child-spawn path in local.js.
+export const runtimeIsCacheOnly = (runtime) => BYOV_RUNTIME_INFO[runtime]?.cacheOnly === true;
+export const runtimeNeedsProcessGroupKill = (runtime) => BYOV_RUNTIME_INFO[runtime]?.killProcessGroup === true;
+
+// Does this model render through the legacy CUDA helper, `generate_win.py`?
+// Despite its historical name, the diffusers script is portable CUDA Python and
+// runs on Linux as well as Windows. Windows keeps its legacy fallback for any
+// non-BYOV model; Linux reaches it only for an entry that explicitly declares
+// `cuda_video`, so a Linux custom `mlx_video` entry cannot silently ignore its
+// own repo. This replaces the bare win32 predicate that used to be spelled at
+// three separate sites in local.js.
+//
+// Unlike H3 CUDA, the legacy helper accepts just the first conditioning image.
+export const routesToWindowsHelper = (model) => (
+  process.platform === 'win32'
+    ? !BYOV_VIDEO_RUNTIMES.has(model?.runtime)
+    : process.platform !== 'darwin' && model?.runtime === 'cuda_video'
+);
+
+// Runtimes whose FFLF *last* frame is a real conditioning anchor rather than an
+// advisory hint: ltx2 runs a true keyframe-interpolation pipeline, and
+// both MiniMax H3 runtimes pack both frames as fl2va conditioning rows (the
+// anchoring is the checkpoint's, so the MLX and CUDA runners agree). Every other runtime
+// conditions on a single frame and drops the other. Declared once here because
+// three consumers must agree — buildArgs (which forwards it), the last-frame
+// resize in local.js (wasted ffmpeg work otherwise), and the client's
+// "last frame is advisory" note, which reads it off the model payload via
+// `lastFrameAnchored`.
+export { LAST_FRAME_ANCHORED_RUNTIMES };
+
+export const modelAnchorsLastFrame = (model) => LAST_FRAME_ANCHORED_RUNTIMES.has(model?.runtime);

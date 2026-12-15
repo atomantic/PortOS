@@ -33,8 +33,8 @@ The first-run install pipeline, `scripts/setup.js`; `install:all` is an alias an
 ## Repository discovery
 
 Run `node scripts/lib-catalog.js <term>` to search module paths, exports, and
-header comments. Use `--dir <directory>` to narrow the module search or
-`--services` to include service directories.
+header comments. Use `--dir <directory>` to narrow the module search and
+`--all` to show every match.
 
 | Command | Output |
 | --- | --- |

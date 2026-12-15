@@ -99,7 +99,7 @@ it('switching steps fetches and renders each stage on first open', async () => {
   await screen.findByTestId('stage-setup');
   for (const id of STAGE_IDS.filter((stage) => stage !== 'setup')) {
     expect(loaded.has(id)).toBe(false);
-    fireEvent.click(screen.getAllByRole('tab').find((tab) => tab.id === `tab-${id}`));
+    fireEvent.click(screen.getAllByRole('tab').find((tab) => tab.id === `mv-stage-tab-${id}`));
     expect(await screen.findByTestId(`stage-${id}`)).toBeTruthy();
     expect(loaded.has(id)).toBe(true);
   }

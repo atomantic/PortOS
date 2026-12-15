@@ -139,7 +139,7 @@ describe('TabPills — underline variant (default)', () => {
   it('wires aria-controls + button id when controlsIdPrefix is provided', () => {
     render(<TabPills tabs={sampleTabs} activeTab="cast" onChange={() => {}} controlsIdPrefix="tabpanel" />);
     const castBtn = screen.getByRole('tab', { name: /Cast/i });
-    expect(castBtn).toHaveAttribute('id', 'tab-cast');
+    expect(castBtn).toHaveAttribute('id', 'tabpanel-tab-cast');
     expect(castBtn).toHaveAttribute('aria-controls', 'tabpanel-cast');
   });
 
@@ -153,18 +153,33 @@ describe('TabPills — underline variant (default)', () => {
     }
     // `id` stays on every tab: a caller that keeps every panel mounted and
     // toggles `hidden` (rather than conditionally rendering) gives each panel
-    // a static `aria-labelledby="tab-<id>"`, which would dangle without it.
-    expect(screen.getByRole('tab', { name: /Places/i })).toHaveAttribute('id', 'tab-places');
+    // a static `aria-labelledby="<prefix>-tab-<id>"`, which would dangle without it.
+    expect(screen.getByRole('tab', { name: /Places/i })).toHaveAttribute('id', 'tabpanel-tab-places');
+  });
+
+  it('generates distinct fallback IDs for tab bars with overlapping tab IDs', () => {
+    render(
+      <>
+        <TabPills tabs={sampleTabs} activeTab="cast" onChange={() => {}} />
+        <TabPills variant="pills" tabs={sampleTabs} activeTab="cast" onChange={() => {}} />
+      </>,
+    );
+    const [underline, pills] = screen.getAllByRole('tab', { name: 'Cast 3' });
+    expect(underline.id).toBeTruthy();
+    expect(pills.id).toBeTruthy();
+    expect(underline.id).not.toBe(pills.id);
+    expect(underline).not.toHaveAttribute('aria-controls');
+    expect(pills).not.toHaveAttribute('aria-controls');
   });
 
   it('same contract in the pills variant', () => {
     render(<TabPills variant="pills" tabs={sampleTabs} activeTab="cast" onChange={() => {}} controlsIdPrefix="tabpanel" />);
     const castBtn = screen.getByRole('tab', { name: /Cast/i });
-    expect(castBtn).toHaveAttribute('id', 'tab-cast');
+    expect(castBtn).toHaveAttribute('id', 'tabpanel-tab-cast');
     expect(castBtn).toHaveAttribute('aria-controls', 'tabpanel-cast');
     const placesBtn = screen.getByRole('tab', { name: /Places/i });
     expect(placesBtn).not.toHaveAttribute('aria-controls');
-    expect(placesBtn).toHaveAttribute('id', 'tab-places');
+    expect(placesBtn).toHaveAttribute('id', 'tabpanel-tab-places');
   });
 });
 

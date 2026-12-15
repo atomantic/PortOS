@@ -55,7 +55,7 @@ export const promoteAskReviewQueueItem = (id, target, { goalId, ...options } = {
   body: JSON.stringify({ id, target, ...(goalId ? { goalId } : {}) }),
   ...options
 }).then(actionChanged);
-export const updateReviewItem = (id, data, options = {}) => request(`/review/items/${id}`, {
+export const updateReviewItem = (id, data, options = {}) => request(`/review/items/${encodeURIComponent(id)}`, {
   method: 'PATCH',
   body: JSON.stringify(data),
   ...options

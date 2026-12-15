@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { CheckCircle2, ChevronDown, Loader2, Package, Play } from '../../../icons';
 import { failureParkScope, triggerButtonClass } from './scheduleConstants';
 import useEscapeKey from '../../../../hooks/useEscapeKey.js';
-import useFocusTrap from '../../../../hooks/useFocusTrap.js';
+import useFocusTrap, { FocusTrapParent } from '../../../../hooks/useFocusTrap.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../../../hooks/usePopoverPosition.js';
 
 const MENU_WIDTH = 256; // w-64
@@ -68,7 +68,7 @@ export default function RunTaskButton({
   // Portaled to <body> and hidden until measured (menuStyle), so wait for that:
   // move focus into the panel, wrap Tab inside it, and
   // return focus to the trigger on close.
-  useFocusTrap(dialogOpen && !!menuStyle, popoverRef);
+  useFocusTrap(dialogOpen && !!menuStyle, popoverRef, { isolateBackground: true });
 
   // Close the picker when running or when the task can no longer pick an app.
   useEffect(() => {
@@ -164,6 +164,7 @@ export default function RunTaskButton({
   }
 
   return (
+    <FocusTrapParent.Provider value={popoverRef}>
     <div className="min-w-0">
       {/* Tooltip on the wrapper, not the button: most browsers skip hover events on disabled controls. */}
       <span title={triggering ? 'Sending run request' : disabledReason || 'Run this task on a specific app'} className="inline-block">
@@ -220,7 +221,7 @@ export default function RunTaskButton({
                   key={app.id}
                   type="button"
                   onClick={() => { setOpen(false); triggerTask(app); }}
-                  className="w-full px-3 py-2 text-left text-sm hover:bg-port-border/50 flex items-center gap-2 min-h-[40px]"
+                  className="w-full px-3 py-2 text-left text-sm hover:bg-port-border/50 flex items-center gap-2 min-h-[44px]"
                 >
                   <Package size={14} className="text-gray-400 shrink-0" />
                   <div className="min-w-0 flex-1">
@@ -244,5 +245,6 @@ export default function RunTaskButton({
         document.body
       )}
     </div>
+    </FocusTrapParent.Provider>
   );
 }

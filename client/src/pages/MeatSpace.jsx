@@ -6,7 +6,7 @@ import { Skull } from '../components/icons';
 import { TABS } from '../components/meatspace/constants';
 import MortalLoomBanner from '../components/MortalLoomBanner';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import BrailleSpinner from '../components/BrailleSpinner';
 
 // Lazy-load tab bodies so opening one tab doesn't pull in all eleven (GenomeTab
@@ -89,7 +89,7 @@ export default function MeatSpace() {
       <div
         role="tabpanel"
         id={`meatspace-panel-${activeTab}`}
-        aria-labelledby={`tab-${activeTab}`}
+        aria-labelledby={tabButtonId('meatspace-panel', activeTab)}
         tabIndex={0}
         className="flex-1 overflow-auto p-3 sm:p-6 print:overflow-visible print:p-0"
       >

@@ -26,7 +26,7 @@ import {
 } from '../../../services/apiBrainThreads.js';
 import Drawer from '../../Drawer';
 import Pill from '../../ui/Pill';
-import TabPills from '../../ui/TabPills';
+import TabPills, { tabButtonId } from '../../ui/TabPills';
 import { FormField } from '../../ui/FormField';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import toast from '../../ui/Toast';
@@ -429,7 +429,7 @@ export default function ThreadsTab() {
         </div>
       </div>
 
-      <div id={`brain-threads-${statusView}`} role="tabpanel" aria-labelledby={`tab-${statusView}`} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
+      <div id={`brain-threads-${statusView}`} role="tabpanel" aria-labelledby={tabButtonId('brain-threads', statusView)} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
         {loading && (!hasCurrentList || threads.length === 0) && <p className="text-sm text-gray-500">Loading threads…</p>}
         {listError && (
           <UnavailableState

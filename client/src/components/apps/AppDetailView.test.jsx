@@ -559,12 +559,12 @@ describe('AppDetailView tabpanel and heading hierarchy', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: FULL_APP.name })).toBeInTheDocument();
     const overviewTab = screen.getByRole('tab', { name: 'Overview' });
-    expect(overviewTab).toHaveAttribute('id', 'tab-overview');
+    expect(overviewTab).toHaveAttribute('id', 'app-detail-tabpanel-tab-overview');
     expect(overviewTab).toHaveAttribute('aria-controls', 'app-detail-tabpanel-overview');
 
     const overviewPanel = screen.getByRole('tabpanel');
     expect(overviewPanel).toHaveAttribute('id', 'app-detail-tabpanel-overview');
-    expect(overviewPanel).toHaveAttribute('aria-labelledby', 'tab-overview');
+    expect(overviewPanel).toHaveAttribute('aria-labelledby', 'app-detail-tabpanel-tab-overview');
     expect(screen.getByRole('heading', { level: 2, name: 'Repository Path' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Agent Operations' })).toBeInTheDocument();
 
@@ -576,7 +576,7 @@ describe('AppDetailView tabpanel and heading hierarchy', () => {
 
     const docsPanel = screen.getByRole('tabpanel');
     expect(docsPanel).toHaveAttribute('id', 'app-detail-tabpanel-documents');
-    expect(docsPanel).toHaveAttribute('aria-labelledby', 'tab-documents');
+    expect(docsPanel).toHaveAttribute('aria-labelledby', 'app-detail-tabpanel-tab-documents');
   });
 });
 

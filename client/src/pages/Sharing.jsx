@@ -44,7 +44,7 @@ import {
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 
 const emptyForm = () => ({ name: '', path: '', mode: 'inbox', displayNameOverride: '', bioOverride: '' });
 
@@ -498,7 +498,7 @@ function SharingBuckets({ selectedId }) {
                 className="mb-3"
               />
 
-              <div role="tabpanel" id={`bucket-panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`}>
+              <div role="tabpanel" id={`bucket-panel-${activeTab}`} aria-labelledby={tabButtonId('bucket-panel', activeTab)}>
                 {activeTab === 'inbox' && (
                   <Inboxlist
                     bucket={selected}

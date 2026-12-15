@@ -1,5 +1,5 @@
-import TabPills from '../components/ui/TabPills';
-import { useEffect, useCallback } from 'react';
+import TabPills, { tabButtonId, tabPanelId } from '../components/ui/TabPills';
+import { useEffect, useCallback, useId } from 'react';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
 import { useParams, useNavigate, Link } from '../lib/router/index.js';
@@ -29,6 +29,7 @@ const fetchAgentRecord = id => getFeatureAgent(id, { silent: true }).catch(err =
 });
 
 export default function FeatureAgentDetail() {
+  const tabPrefix = useId();
   const { id } = useParams();
   const navigate = useNavigate();
   const isCreate = !id;
@@ -117,11 +118,15 @@ export default function FeatureAgentDetail() {
       </div>
       {!isCreate && (
         <TabPills tabs={TABS} activeTab={activeTab} onChange={(tab) => navigate(`/feature-agents/${id}/${tab}`)}
-          ariaLabel="Feature agent sections" mobileCompact className="shrink-0 min-w-0" />
+          ariaLabel="Feature agent sections" controlsIdPrefix={tabPrefix} mobileCompact className="shrink-0 min-w-0" />
       )}
 
       {/* Content */}
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-6" {...(!isCreate && {
+        role: 'tabpanel',
+        id: tabPanelId(tabPrefix, activeTab),
+        'aria-labelledby': tabButtonId(tabPrefix, activeTab),
+      })}>
         {appsError && (isCreate || activeTab === 'config') && (
           <ListLoadError what="managed apps" error={appsError} onRetry={retryApps} className="mb-4" />
         )}

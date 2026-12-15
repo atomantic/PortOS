@@ -10,7 +10,7 @@ import GameBindings from '../components/games/GameBindings.jsx';
 import GameCompilePanel from '../components/games/GameCompilePanel.jsx';
 import GameFeedback from '../components/games/GameFeedback.jsx';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow.jsx';
-import TabPills from '../components/ui/TabPills.jsx';
+import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
 import useDrawerTab from '../hooks/useDrawerTab.js';
 import useFieldDraft from '../hooks/useFieldDraft.js';
 import useListResource from '../hooks/useListResource.js';
@@ -642,7 +642,7 @@ export default function Game() {
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {activeTab === 'bundle' && (
-            <div id="game-panel-bundle" role="tabpanel" aria-labelledby="tab-bundle">
+            <div id="game-panel-bundle" role="tabpanel" aria-labelledby={tabButtonId('game-panel', 'bundle')}>
               <GameCompilePanel
                 game={game}
                 sprites={sprites}
@@ -659,7 +659,7 @@ export default function Game() {
             </div>
           )}
           {activeTab === 'assets' && (
-            <div id="game-panel-assets" role="tabpanel" aria-labelledby="tab-assets">
+            <div id="game-panel-assets" role="tabpanel" aria-labelledby={tabButtonId('game-panel', 'assets')}>
               <GameBindings
                 game={game}
                 sprites={sprites}
@@ -701,7 +701,7 @@ export default function Game() {
             </div>
           )}
           {activeTab === 'feedback' && (
-            <div id="game-panel-feedback" role="tabpanel" aria-labelledby="tab-feedback">
+            <div id="game-panel-feedback" role="tabpanel" aria-labelledby={tabButtonId('game-panel', 'feedback')}>
               <GameFeedback history={game.feedbackHistory} submitting={busy === 'feedback'} onSubmit={feedback} />
             </div>
           )}

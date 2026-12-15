@@ -29,4 +29,6 @@ All four accept `--json` and run locally without model or network calls.
 
 ## Local experiments
 
+The [Eidoverse Video acceptance harness](EIDOVERSE_VIDEO_ACCEPTANCE.md) covers opt-in verification of the production renderer.
+
 Run `node scripts/voice-over-qc-shadow.js --native-port <port> --whisper-port <port> --model <model>` to compare the pipeline’s speech-to-text check with a local native-audio model on synthetic voice-over clips. Both endpoints must be on loopback. The script prints a JSON report.

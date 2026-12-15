@@ -1,7 +1,8 @@
+import { useId } from 'react';
 import { useNavigate, useLocation, Outlet } from '../lib/router/index.js';
 import { Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, ScanEye, LayoutGrid } from '../components/icons';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId, tabPanelId } from '../components/ui/TabPills';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 
@@ -26,6 +27,7 @@ const TAB_PRESENTATION = {
 export const TABS = buildPageNavTabs(getPageNavTabs('media'), TAB_PRESENTATION, 'Media Gen');
 
 export default function MediaGen() {
+  const tabPrefix = useId();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const activeTab = pathname.split('/')[2]?.toLowerCase() || 'image';
@@ -39,12 +41,14 @@ export default function MediaGen() {
         activeTab={activeTab}
         onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
         ariaLabel="Media Gen sections"
+        controlsIdPrefix={tabPrefix}
         mobileCompact
         size={activeTab === 'video' ? 'sm' : 'md'}
         className="w-full min-w-0"
       />
 
-      <div className={`min-w-0 flex-1 overflow-auto px-3 sm:px-4 ${activeTab === 'video' ? 'py-2' : 'py-3 sm:py-4'}`}>
+      <div role="tabpanel" id={tabPanelId(tabPrefix, activeTab)} aria-labelledby={tabButtonId(tabPrefix, activeTab)}
+        className={`min-w-0 flex-1 overflow-auto px-3 sm:px-4 ${activeTab === 'video' ? 'py-2' : 'py-3 sm:py-4'}`}>
         <Outlet />
       </div>
     </div>

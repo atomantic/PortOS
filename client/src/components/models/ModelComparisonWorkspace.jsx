@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { Brain, Code2 } from '../icons';
 import PageSkeleton from '../ui/PageSkeleton';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId } from '../ui/TabPills';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const GeneralComparison = lazyWithReload(() => import('./ModelComparison'));
@@ -18,7 +18,7 @@ export default function ModelComparisonWorkspace({ view }) {
   const active = view === 'coding' ? 'coding' : 'general';
   return <div className="min-w-0">
     <TabPills tabs={TABS} activeTab={active} onChange={tab => navigate(PATHS[tab])} mobileCompact ariaLabel="Model comparison view" controlsIdPrefix="comparison-panel" className="mx-3 md:mx-5" />
-    <div role="tabpanel" id={`comparison-panel-${active}`} aria-labelledby={`tab-${active}`}>
+    <div role="tabpanel" id={`comparison-panel-${active}`} aria-labelledby={tabButtonId('comparison-panel', active)}>
       <Suspense fallback={<PageSkeleton header="none" label="Loading comparison" sidebar={false} />}>
         {active === 'coding' ? <CodingBenchmarkComparison /> : <GeneralComparison />}
       </Suspense>

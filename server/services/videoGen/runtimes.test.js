@@ -118,7 +118,10 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[2])
 sys.version_info = tuple(map(int, sys.argv[3].split('.')))
 sys.base_prefix = sys.argv[4]
-${BYOV_RUNTIME_INFO.wan22_cuda.currencyProbeArgs[1]}`, lock, root, version, base], { encoding: 'utf8', timeout: 10000 });
+from runpy import run_path
+script = sys.argv[5]
+sys.argv = [script, sys.argv[1]]
+run_path(script, run_name='__main__')`, lock, root, version, base, BYOV_RUNTIME_INFO.wan22_cuda.currencyProbeArgs[0]], { encoding: 'utf8', timeout: 10000 });
 
       expect(probe().status).toBe(0);
       for (const name of ['av', 'imageio', 'imageio-ffmpeg']) {

@@ -16,7 +16,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import Banner from '../components/ui/Banner';
 import ListLoadError from '../components/ui/ListLoadError';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import useListResource from '../hooks/useListResource.js';
 import useLatestRequest from '../hooks/useLatestRequest.js';
 import OperatorLedger from './OperatorLedger.jsx';
@@ -68,7 +68,7 @@ export function HistoryPage() {
       bodyProps={{
         role: 'tabpanel',
         id: `history-panel-${activeTab}`,
-        'aria-labelledby': `tab-${activeTab}`,
+        'aria-labelledby': tabButtonId('history-panel', activeTab),
       }}
     >
       {activeTab === 'operator-ledger' ? <OperatorLedger /> : <ProcessHistory />}

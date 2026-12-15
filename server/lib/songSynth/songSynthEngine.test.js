@@ -57,7 +57,7 @@ describe('song synth engine', () => {
 
   it('renders bounded, finite, repeatable audio for every sound and effect', () => {
     const all = scoreOf(`
-      const drums = sound("kick snare clap hat openhat rim tom crash ride cowbell shaker ~");
+      const drums = sound("kick snare clap hat openhat rim tom crash ride cowbell shaker ~").scoop(-4);
       const waves = note("c3 e3 g3 b3 c4 e4 g4").sound("sine triangle sawtooth square pulse supersaw noise")
         .lpf(2000).lpenv(2).hpf(80).drive(0.4).sub(0.5).noise(0.1).glide(0.05).vibrato(0.2).ftype("ladder");
       const voice = note("c4 e4").sound("sawtooth").vowel("<a o>").fm(2);

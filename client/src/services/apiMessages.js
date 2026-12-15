@@ -7,18 +7,18 @@ import { request } from './apiCore.js';
 // Messages
 export const getMessageAccounts = (options) => request('/messages/accounts', options);
 export const createMessageAccount = (data, options = {}) => request('/messages/accounts', { method: 'POST', body: JSON.stringify(data), ...options });
-export const updateMessageAccount = (id, data, options = {}) => request(`/messages/accounts/${id}`, { method: 'PUT', body: JSON.stringify(data), ...options });
-export const deleteMessageAccount = (id) => request(`/messages/accounts/${id}`, { method: 'DELETE' });
+export const updateMessageAccount = (id, data, options = {}) => request(`/messages/accounts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data), ...options });
+export const deleteMessageAccount = (id) => request(`/messages/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 // Chat bridge pairing: one step per call (start with phone, then code, then password when asked).
-export const pairBridgeAccount = (id, step, options = {}) => request(`/messages/accounts/${id}/bridge/pair`, { method: 'POST', body: JSON.stringify(step), ...options });
-export const getSlackBridgeChannels = (id, options) => request(`/messages/accounts/${id}/bridge/slack/channels`, options);
-export const cancelBridgePairing = (id, options = {}) => request(`/messages/accounts/${id}/bridge/cancel`, { method: 'POST', ...options });
-export const connectBridgeAccount = (id, options = {}) => request(`/messages/accounts/${id}/bridge/connect`, { method: 'POST', ...options });
-export const unpairBridgeAccount = (id, options = {}) => request(`/messages/accounts/${id}/bridge/unpair`, { method: 'POST', ...options });
+export const pairBridgeAccount = (id, step, options = {}) => request(`/messages/accounts/${encodeURIComponent(id)}/bridge/pair`, { method: 'POST', body: JSON.stringify(step), ...options });
+export const getSlackBridgeChannels = (id, options) => request(`/messages/accounts/${encodeURIComponent(id)}/bridge/slack/channels`, options);
+export const cancelBridgePairing = (id, options = {}) => request(`/messages/accounts/${encodeURIComponent(id)}/bridge/cancel`, { method: 'POST', ...options });
+export const connectBridgeAccount = (id, options = {}) => request(`/messages/accounts/${encodeURIComponent(id)}/bridge/connect`, { method: 'POST', ...options });
+export const unpairBridgeAccount = (id, options = {}) => request(`/messages/accounts/${encodeURIComponent(id)}/bridge/unpair`, { method: 'POST', ...options });
 export const getMessageTokenStatus = (options = {}) => request('/messages/debug/token-status', options);
 export const testMessageToken = (provider, options = {}) => request('/messages/debug/test-token', { method: 'POST', body: JSON.stringify({ provider }), ...options });
 export const clearMessageToken = (provider) => request('/messages/debug/clear-token', { method: 'POST', body: JSON.stringify({ provider }) });
-export const syncMessageAccount = (accountId, mode = 'unread', options = {}) => request(`/messages/sync/${accountId}`, { method: 'POST', body: JSON.stringify({ mode }), ...options });
+export const syncMessageAccount = (accountId, mode = 'unread', options = {}) => request(`/messages/sync/${encodeURIComponent(accountId)}`, { method: 'POST', body: JSON.stringify({ mode }), ...options });
 // Returns evaluations plus missingMessageIds for explicit requests (1–100 IDs).
 // Default requests evaluate at most 20 pending messages; accountId is optional.
 export const evaluateMessages = (data = {}, options = {}) => request('/messages/evaluate', { method: 'POST', body: JSON.stringify(data), ...options });
@@ -32,8 +32,8 @@ export const getMessageInbox = (params = {}, options = {}) => {
   const str = qs.toString();
   return request(`/messages/inbox${str ? `?${str}` : ''}`, options);
 };
-export const getMessageDetail = (accountId, messageId, options = {}) => request(`/messages/${accountId}/${messageId}`, options);
-export const getMessageThread = (accountId, threadId, options = {}) => request(`/messages/thread/${accountId}/${threadId}`, options);
+export const getMessageDetail = (accountId, messageId, options = {}) => request(`/messages/${encodeURIComponent(accountId)}/${encodeURIComponent(messageId)}`, options);
+export const getMessageThread = (accountId, threadId, options = {}) => request(`/messages/thread/${encodeURIComponent(accountId)}/${encodeURIComponent(threadId)}`, options);
 export const getMessageDrafts = (params = {}, options = {}) => {
   const qs = new URLSearchParams();
   if (params.accountId) qs.set('accountId', params.accountId);
@@ -43,27 +43,27 @@ export const getMessageDrafts = (params = {}, options = {}) => {
 };
 export const createMessageDraft = (data) => request('/messages/drafts', { method: 'POST', body: JSON.stringify(data) });
 export const generateMessageDraft = (data) => request('/messages/drafts/generate', { method: 'POST', body: JSON.stringify(data) });
-export const updateMessageDraft = (id, data) => request(`/messages/drafts/${id}`, { method: 'PUT', body: JSON.stringify(data) });
-export const approveMessageDraft = (id, destination) => request(`/messages/drafts/${id}/approve`, {
+export const updateMessageDraft = (id, data) => request(`/messages/drafts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) });
+export const approveMessageDraft = (id, destination) => request(`/messages/drafts/${encodeURIComponent(id)}/approve`, {
   method: 'POST', ...(destination && { body: JSON.stringify(destination) })
 });
-export const reconcileMessageDraft = (id, data, options = {}) => request(`/messages/drafts/${id}/reconcile`, {
+export const reconcileMessageDraft = (id, data, options = {}) => request(`/messages/drafts/${encodeURIComponent(id)}/reconcile`, {
   method: 'POST', body: JSON.stringify(data), ...options
 });
-export const sendMessageDraft = (id) => request(`/messages/drafts/${id}/send`, { method: 'POST' });
-export const deleteMessageDraft = (id) => request(`/messages/drafts/${id}`, { method: 'DELETE' });
+export const sendMessageDraft = (id) => request(`/messages/drafts/${encodeURIComponent(id)}/send`, { method: 'POST' });
+export const deleteMessageDraft = (id) => request(`/messages/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const getMessageSelectors = (options = {}) => request('/messages/selectors', options);
-export const updateMessageSelectors = (provider, selectors) => request(`/messages/selectors/${provider}`, { method: 'PUT', body: JSON.stringify({ selectors }) });
-export const testMessageSelectors = (provider) => request(`/messages/selectors/${provider}/test`, { method: 'POST' });
-export const launchMessageBrowser = (accountId) => request(`/messages/launch/${accountId}`, { method: 'POST' });
+export const updateMessageSelectors = (provider, selectors) => request(`/messages/selectors/${encodeURIComponent(provider)}`, { method: 'PUT', body: JSON.stringify({ selectors }) });
+export const testMessageSelectors = (provider) => request(`/messages/selectors/${encodeURIComponent(provider)}/test`, { method: 'POST' });
+export const launchMessageBrowser = (accountId) => request(`/messages/launch/${encodeURIComponent(accountId)}`, { method: 'POST' });
 export const refreshMessage = (accountId, messageId) =>
-  request(`/messages/${accountId}/${messageId}/refresh`, { method: 'POST' });
+  request(`/messages/${encodeURIComponent(accountId)}/${encodeURIComponent(messageId)}/refresh`, { method: 'POST' });
 export const fetchFullContent = (accountId, { force } = {}) =>
-  request(`/messages/fetch-full/${accountId}`, { method: 'POST', body: force ? JSON.stringify({ force: true }) : undefined });
+  request(`/messages/fetch-full/${encodeURIComponent(accountId)}`, { method: 'POST', body: force ? JSON.stringify({ force: true }) : undefined });
 export const executeMessageAction = (accountId, messageId, action, options = {}) =>
-  request(`/messages/${accountId}/${messageId}/action`, { method: 'POST', body: JSON.stringify({ action }), silent: true, ...options });
+  request(`/messages/${encodeURIComponent(accountId)}/${encodeURIComponent(messageId)}/action`, { method: 'POST', body: JSON.stringify({ action }), silent: true, ...options });
 export const clearMessageCache = (accountId) =>
-  request(`/messages/accounts/${accountId}/cache/clear`, { method: 'POST' });
+  request(`/messages/accounts/${encodeURIComponent(accountId)}/cache/clear`, { method: 'POST' });
 export const enableGmailApi = (options = {}) => request('/messages/gmail/enable-api', { method: 'POST', ...options });
 
 // iMessage ingestion (#2151) — read-only chat.db sync, tribe + timeline feed.
@@ -115,11 +115,11 @@ export const addFeed = (url) => request('/feeds', {
   method: 'POST',
   body: JSON.stringify({ url })
 });
-export const removeFeed = (id) => request(`/feeds/${id}`, { method: 'DELETE' });
-export const refreshFeed = (id) => request(`/feeds/${id}/refresh`, { method: 'POST' });
+export const removeFeed = (id) => request(`/feeds/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const refreshFeed = (id) => request(`/feeds/${encodeURIComponent(id)}/refresh`, { method: 'POST' });
 export const refreshAllFeeds = () => request('/feeds/refresh-all', { method: 'POST' });
-export const markFeedItemRead = (id) => request(`/feeds/items/${id}/read`, { method: 'POST' });
+export const markFeedItemRead = (id) => request(`/feeds/items/${encodeURIComponent(id)}/read`, { method: 'POST' });
 export const markAllFeedItemsRead = (feedId) => {
-  const params = feedId ? `?feedId=${feedId}` : '';
+  const params = feedId ? `?${new URLSearchParams({ feedId })}` : '';
   return request(`/feeds/items/read-all${params}`, { method: 'POST' });
 };

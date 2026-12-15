@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../services/apiSystem.js', () => ({
   getSubscriptions: api.getSubscriptions,
+  getSettings: async () => ({}),
   getUsage: api.getUsage,
   getProviderUsage: api.getProviderUsage,
   updateSubscriptions: api.updateSubscriptions,

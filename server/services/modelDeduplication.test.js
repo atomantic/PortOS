@@ -4,13 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HUB_MIN_BYTES, scanModelDuplicates, rectifyModelDuplicates } from './modelDeduplication.js';
 
-const spawnState = vi.hoisted(() => ({ failCp: false }));
+const spawnState = vi.hoisted(() => ({ failCp: false, missingCompiler: null }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal();
   const { EventEmitter } = await import('node:events');
   return {
     ...actual,
     spawn(command, args, options) {
+      if (spawnState.missingCompiler && command === 'cc') {
+        return actual.spawn(spawnState.missingCompiler(), args, options);
+      }
       if (spawnState.failCp && command === 'cp') {
         const child = new EventEmitter();
         child.stdout = new EventEmitter();
@@ -46,6 +49,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   spawnState.failCp = false;
+  spawnState.missingCompiler = null;
   await fs.rm(root, { recursive: true, force: true });
 });
 
@@ -132,6 +136,28 @@ async function hubFixture(hub, repo, name, data) {
   await fs.symlink(join('..', '..', 'blobs', name), link);
   return { path, link };
 }
+
+it.skipIf(process.platform !== 'darwin')('keeps scanning when the APFS extent compiler is missing', async () => {
+  // Use a fresh helper cache and skip any cached binary from earlier scans.
+  vi.resetModules();
+  const { scanModelDuplicates: scan } = await import('./modelDeduplication.js');
+  const access = fs.access.bind(fs);
+  vi.spyOn(fs, 'access').mockImplementation((path, ...args) => (
+    typeof path === 'string' && path.startsWith(join(tmpdir(), 'portos-apfs-extent-'))
+      ? Promise.reject(new Error('No cached extent helper'))
+      : access(path, ...args)
+  ));
+  spawnState.missingCompiler = vi.fn(() => join(root, 'missing-cc'));
+  const hub = join(root, 'missing-compiler-hub');
+  const blobName = 'd'.repeat(64);
+  const data = Buffer.alloc(4096, 4);
+  await hubFixture(hub, 'models--example--first', blobName, data);
+  await hubFixture(hub, 'models--example--second', blobName, data);
+
+  const report = await scan({ roots: null, hubRoot: hub, minHubBytes: 1024 });
+  expect(report.hub.groups).toHaveLength(1);
+  if (report.hub.cloneSupported) expect(spawnState.missingCompiler).toHaveBeenCalledOnce();
+});
 
 it('keeps the production hub blob threshold at 50 MB', () => {
   expect(HUB_MIN_BYTES).toBe(50 * 1024 * 1024);

@@ -22,10 +22,10 @@ export const deleteHtmlPageRun = (id, options) =>
   request(`/html-pages/runs/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
 // One stored page as a file under data/html-pages: a URL for a plain download link, and the file's absolute path on the server machine.
-export const htmlPageFileUrl = (id, index) => `${API_BASE}/html-pages/runs/${encodeURIComponent(id)}/pages/${index}/file`;
+export const htmlPageFileUrl = (id, index) => `${API_BASE}/html-pages/runs/${encodeURIComponent(id)}/pages/${encodeURIComponent(index)}/file`;
 
 export const getHtmlPageFilePath = (id, index, options) =>
-  request(`/html-pages/runs/${encodeURIComponent(id)}/pages/${index}/path`, options);
+  request(`/html-pages/runs/${encodeURIComponent(id)}/pages/${encodeURIComponent(index)}/path`, options);
 
 // The person's own benchmark tasks (story challenges), saved beside the built-in ones.
 export const listHtmlStoryTasks = (options) => request('/html-pages/tasks', options);

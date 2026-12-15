@@ -19,13 +19,13 @@ export const scanNotesVault = (id, { folder, limit, offset, ...requestOptions } 
   if (folder) params.set('folder', folder);
   if (limit) params.set('limit', limit);
   if (offset) params.set('offset', offset);
-  return request(`/notes/vaults/${id}/scan?${params}`, requestOptions);
+  return request(`/notes/vaults/${encodeURIComponent(id)}/scan?${params}`, requestOptions);
 };
 
 export const getNote = (vaultId, path, options) =>
-  request(`/notes/vaults/${vaultId}/note?path=${encodeURIComponent(path)}`, options);
+  request(`/notes/vaults/${encodeURIComponent(vaultId)}/note?${new URLSearchParams({ path })}`, options);
 
-export const createNote = (vaultId, path, content = '', options = {}) => request(`/notes/vaults/${vaultId}/note`, {
+export const createNote = (vaultId, path, content = '', options = {}) => request(`/notes/vaults/${encodeURIComponent(vaultId)}/note`, {
   method: 'POST',
   body: JSON.stringify({ path, content }),
   ...options
@@ -35,25 +35,25 @@ export const createNote = (vaultId, path, content = '', options = {}) => request
 // it from an explicit user click on the "Save anyway" override — never as an
 // automatic retry.
 export const updateNote = (vaultId, path, content, { force = false, ...options } = {}) =>
-  request(`/notes/vaults/${vaultId}/note?path=${encodeURIComponent(path)}`, {
+  request(`/notes/vaults/${encodeURIComponent(vaultId)}/note?${new URLSearchParams({ path })}`, {
     method: 'PUT',
     body: JSON.stringify({ content, force }),
     ...options
   });
 
 export const deleteNote = (vaultId, path, options = {}) =>
-  request(`/notes/vaults/${vaultId}/note?path=${encodeURIComponent(path)}`, { method: 'DELETE', ...options });
+  request(`/notes/vaults/${encodeURIComponent(vaultId)}/note?${new URLSearchParams({ path })}`, { method: 'DELETE', ...options });
 
 // Notes - Search & Discovery
 export const searchNotes = (vaultId, q, limit, options = {}) => {
   const params = new URLSearchParams({ q });
   if (limit) params.set('limit', limit);
-  return request(`/notes/vaults/${vaultId}/search?${params}`, options);
+  return request(`/notes/vaults/${encodeURIComponent(vaultId)}/search?${params}`, options);
 };
 
 export const getNotesVaultTags = (vaultId, { tag, ...options } = {}) => {
   const query = tag ? `?${new URLSearchParams({ tag })}` : '';
-  return request(`/notes/vaults/${vaultId}/tags${query}`, options);
+  return request(`/notes/vaults/${encodeURIComponent(vaultId)}/tags${query}`, options);
 };
-export const getNotesVaultFolders = (vaultId, options) => request(`/notes/vaults/${vaultId}/folders`, options);
-export const getNotesVaultGraph = (vaultId, options) => request(`/notes/vaults/${vaultId}/graph`, options);
+export const getNotesVaultFolders = (vaultId, options) => request(`/notes/vaults/${encodeURIComponent(vaultId)}/folders`, options);
+export const getNotesVaultGraph = (vaultId, options) => request(`/notes/vaults/${encodeURIComponent(vaultId)}/graph`, options);

@@ -725,6 +725,8 @@ export default function AIProviders() {
   const headerActions = activeTab === 'presets' ? (
     <>
       <button
+        type="button"
+        aria-expanded={quickRun.showRunPanel}
         onClick={() => quickRun.setShowRunPanel(!quickRun.showRunPanel)}
         className="inline-flex min-h-[40px] items-center rounded-lg bg-port-accent px-3 py-1.5 text-sm text-white transition-colors hover:bg-port-accent/80"
       >

@@ -949,7 +949,7 @@ describe('Actions view tabs wiring', () => {
     expect(panel).toBeTruthy();
     expect(panel.getAttribute('role')).toBe('tabpanel');
     expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
-    expect(tab.id).toBe(`tab-${view}`);
+    expect(tab.id).toBe(`actions-view-tab-${view}`);
   });
 });
 

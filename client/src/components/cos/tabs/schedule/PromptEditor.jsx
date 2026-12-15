@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import {
   Shield, BadgeCheck, Hammer, Layers, GitBranch, FileText, Sparkles, Bot,
   Cpu, Workflow, Boxes, ScanSearch, ListChecks, PenLine, Clapperboard, Rocket,
   Shapes,
 } from '../../../icons';
 import { pipelineStages } from './scheduleConstants';
-import TabPills from '../../../ui/TabPills';
+import TabPills, { tabButtonId, tabPanelId } from '../../../ui/TabPills';
 
 const STAGE_ICONS = [
   Shield, BadgeCheck, Hammer, Layers, GitBranch, FileText, Sparkles, Bot,
@@ -19,6 +19,7 @@ const STAGE_ICONS = [
 const FALLBACK_STAGE_ICON = Shapes;
 
 export default function PromptEditor({ config, promptValue, setPromptValue, editingPrompt, setEditingPrompt, handleSavePrompt, updating, activeApps }) {
+  const tabPrefix = useId();
   const stages = pipelineStages(config);
   const stagePrompts = config.stagePrompts;
   const hasPipeline = stages?.length > 0 && stagePrompts?.length > 0;
@@ -127,8 +128,10 @@ export default function PromptEditor({ config, promptValue, setPromptValue, edit
           size="sm"
           mobileCompact
           ariaLabel="Stage prompts"
+          controlsIdPrefix={tabPrefix}
         />
-        <div className="bg-port-bg px-3 py-2 text-xs text-gray-400 font-mono max-h-64 overflow-y-auto">
+        <div role="tabpanel" id={tabPanelId(tabPrefix, activeTab)} aria-labelledby={tabButtonId(tabPrefix, activeTab)}
+          className="bg-port-bg px-3 py-2 text-xs text-gray-400 font-mono max-h-64 overflow-y-auto">
           <pre className="whitespace-pre-wrap break-words">{stagePrompts[activeTab] || 'No prompt configured'}</pre>
         </div>
       </div>

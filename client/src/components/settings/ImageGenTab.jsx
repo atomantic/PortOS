@@ -18,7 +18,7 @@ import {
   Sparkles, Terminal, Clapperboard, CloudCog, Key, SlidersHorizontal, Bot, FlaskConical,
 } from '../icons';
 import toast from '../ui/Toast';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId } from '../ui/TabPills';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -564,7 +564,7 @@ export function ImageGenTab() {
       <div
         id={`media-settings-tabpanel-${mediaTab}`}
         role="tabpanel"
-        aria-labelledby={`tab-${mediaTab}`}
+        aria-labelledby={tabButtonId('media-settings-tabpanel', mediaTab)}
         className="space-y-5"
       >
         <ImageGenBackendSections

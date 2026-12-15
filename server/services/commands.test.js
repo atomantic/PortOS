@@ -128,6 +128,47 @@ describe('executeCommand stop and timeout lifecycle (#12021)', () => {
   });
 });
 
+describe('executeCommand retained output and callbacks', () => {
+  it('bounds the completion output, redacts a clipped value and still delivers later chunks', () => {
+    logAction.mockReset();
+    const child = createChild();
+    spawnMock.mockReturnValue(child);
+    const onData = vi.fn();
+    const onComplete = vi.fn();
+    executeCommand('pwd', null, onData, onComplete);
+    child.stdout.emit('data', Buffer.from('a'.repeat(256 * 1024 - 50)));
+    child.stdout.emit('data', Buffer.from('{"API_KEY":"'));
+    child.stdout.emit('data', Buffer.from('fake-secret'.repeat(10)));
+    child.stderr.emit('data', Buffer.from('last line'));
+    child.emit('close', 0, null);
+
+    expect(onData).toHaveBeenLastCalledWith('last line', 'stderr');
+    const [{ output }] = onComplete.mock.calls[0];
+    expect(output.length).toBeLessThanOrEqual(256 * 1024 + 20);
+    expect(output).toContain('"API_KEY":"[REDACTED]"');
+    expect(output).not.toContain('fake-secret');
+    expect(output).toContain('[Output truncated]');
+  });
+
+  it.each(['close', 'error'])('contains callback throws on data and %s', (event) => {
+    logAction.mockReset();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const child = createChild();
+      spawnMock.mockReturnValue(child);
+      const fail = () => { throw new Error('callback failed'); };
+      const id = executeCommand('pwd', null, fail, fail);
+      child.stdout.emit('data', Buffer.from('stdout'));
+      child.stderr.emit('data', Buffer.from('stderr'));
+      child.emit(event, event === 'close' ? 0 : new Error('spawn failed'));
+      expect(log).toHaveBeenCalledTimes(3);
+      expect(stopCommand(id)).toBe(false);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
 describe('executeCommand history is best-effort (#12978)', () => {
   it('logs a failed history write instead of leaving an unowned rejection', async () => {
     spawnMock.mockReset();

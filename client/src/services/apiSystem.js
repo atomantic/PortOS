@@ -521,7 +521,7 @@ export const getBrowserUpdatePreflight = (options) => request('/browser/update-p
 export const restartBrowser = ({ ticket, ...options } = {}) => request('/browser/restart', {
   method: 'POST', ...options, ...(ticket ? { body: JSON.stringify({ ticket }) } : {}),
 });
-export const getBrowserLogs = (lines = 50, options) => request(`/browser/logs?lines=${lines}`, options);
+export const getBrowserLogs = (lines = 50, options) => request(`/browser/logs?${new URLSearchParams({ lines })}`, options);
 export const deleteBrowserDownload = (name, options = {}) =>
   request(`/browser/downloads/${encodeURIComponent(name)}`, { method: 'DELETE', ...options });
 export const browserDownloadUrl = (name) =>
@@ -590,7 +590,7 @@ export const saveCredential = (id, value, options) => request(`/settings/credent
 
 // CoS raw recordings; metadata, prompts and parsed output are retained.
 export const getCosStorage = (options) => request('/data/cos/storage', options);
-export const previewCosStorage = (filter, offset = 0, options) => request(`/data/cos/storage/preview?offset=${offset}`, { ...options, method: 'POST', body: JSON.stringify(filter) });
+export const previewCosStorage = (filter, offset = 0, options) => request(`/data/cos/storage/preview?${new URLSearchParams({ offset })}`, { ...options, method: 'POST', body: JSON.stringify(filter) });
 export const runCosStorage = (input, options) => request('/data/cos/storage/run', { ...options, method: 'POST', body: JSON.stringify(input) });
 export const cancelCosStorage = (options) => request('/data/cos/storage/cancel', { ...options, method: 'POST' });
 export const saveCosStoragePolicy = (policy, options) => request('/data/cos/storage/policy', { ...options, method: 'PUT', body: JSON.stringify(policy) });

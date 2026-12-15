@@ -389,7 +389,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
               type="button"
               onClick={() => setFeedbackFilter('all')}
               aria-pressed={feedbackFilter === 'all'}
-              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs transition-colors ${
+              className={`px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
                 feedbackFilter === 'all'
                   ? 'bg-port-accent text-white'
                   : 'bg-port-card border border-port-border text-gray-400 hover:text-white'
@@ -403,7 +403,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
 
               aria-label={`Needs feedback: ${needsFeedbackCount}`}
               aria-pressed={feedbackFilter === 'needs-feedback'}
-              className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg text-xs transition-colors disabled:opacity-50 ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors disabled:opacity-50 ${
                 feedbackFilter === 'needs-feedback'
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                   : 'bg-port-card border border-port-border text-gray-400 hover:text-white'

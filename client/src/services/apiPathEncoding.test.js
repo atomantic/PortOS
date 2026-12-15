@@ -6,6 +6,7 @@ import { getGsdDocument, triggerGsdPhaseAction } from './apiGSD';
 import { updateCosTaskInterval, unparkCosScheduledTask, deleteCosTask } from './apiAgents';
 import { deleteVideoHostedCopy, deleteImageHostedCopy } from './apiImageVideo';
 import { getRuns, getRunOutput, getRunPrompt, stopRun, deleteRun } from './apiRuns';
+import { getNote } from './apiNotes';
 import { getDataCategory, deleteDataBackup } from './apiSystem';
 
 const reserved = 'id#?%&/ with space';
@@ -101,4 +102,15 @@ it('encodes taskType query parameter in deleteCosTask', async () => {
   await deleteCosTask(reserved, reserved);
 
   expect(fetchMock.mock.calls[0][0]).toContain(`/cos/tasks/${encoded}?type=${encoded}`);
+});
+
+it('keeps the Notes vault ID in one path segment and round-trips the note path as one query value', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(okJson());
+  vi.stubGlobal('fetch', fetchMock);
+
+  await getNote(reserved, reserved);
+
+  const url = new URL(fetchMock.mock.calls[0][0], 'https://portos.test');
+  expect(url.pathname).toBe(`/api/notes/vaults/${encoded}/note`);
+  expect([...url.searchParams]).toEqual([['path', reserved]]);
 });

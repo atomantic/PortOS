@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
 import { Download, AlertTriangle, Check, Package, Compass } from '../components/icons';
 import EmptyState from '../components/EmptyState';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import DownloadPreflightConfirm from '../components/models/DownloadPreflightConfirm.jsx';
@@ -232,7 +232,7 @@ export default function Loras() {
       )}
 
       {view === VIEW_DISCOVER && (
-        <div id={`${VIEW_PANEL_PREFIX}-${VIEW_DISCOVER}`} role="tabpanel" aria-labelledby={`tab-${VIEW_DISCOVER}`} className="space-y-6">
+        <div id={`${VIEW_PANEL_PREFIX}-${VIEW_DISCOVER}`} role="tabpanel" aria-labelledby={tabButtonId(VIEW_PANEL_PREFIX, VIEW_DISCOVER)} className="space-y-6">
           {lastInstalled && (
             <Banner
               tone="success"
@@ -275,7 +275,7 @@ export default function Loras() {
       )}
 
       {view === VIEW_INSTALLED && (
-        <div id={`${VIEW_PANEL_PREFIX}-${VIEW_INSTALLED}`} role="tabpanel" aria-labelledby={`tab-${VIEW_INSTALLED}`}>
+        <div id={`${VIEW_PANEL_PREFIX}-${VIEW_INSTALLED}`} role="tabpanel" aria-labelledby={tabButtonId(VIEW_PANEL_PREFIX, VIEW_INSTALLED)}>
           <h2 className="text-lg font-semibold text-white mb-3">Installed</h2>
           {loading && <PageSkeleton header="none" label="Loading installed LoRAs" layout="grid" cards={6} />}
           {error && (

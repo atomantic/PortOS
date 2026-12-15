@@ -19,16 +19,16 @@ export const getMemories = (options = {}, requestOptions = {}) => {
   if (options.sortOrder) params.set('sortOrder', options.sortOrder);
   return request(`/memory?${params}`, requestOptions);
 };
-export const getMemory = (id, options) => request(`/memory/${id}`, options);
-export const getMemoryVersion = (id, version, options) => request(`/memory/${id}?version=${version}`, options);
-export const getMemoryVersions = (id, offset = 0, options) => request(`/memory/${id}/versions?limit=20&offset=${offset}`, options);
-export const getMemoryRuns = (id, options) => request(`/memory/${id}/runs`, options);
-export const updateMemory = (id, data, options = {}) => request(`/memory/${id}`, {
+export const getMemory = (id, options) => request(`/memory/${encodeURIComponent(id)}`, options);
+export const getMemoryVersion = (id, version, options) => request(`/memory/${encodeURIComponent(id)}?${new URLSearchParams({ version })}`, options);
+export const getMemoryVersions = (id, offset = 0, options) => request(`/memory/${encodeURIComponent(id)}/versions?${new URLSearchParams({ limit: 20, offset })}`, options);
+export const getMemoryRuns = (id, options) => request(`/memory/${encodeURIComponent(id)}/runs`, options);
+export const updateMemory = (id, data, options = {}) => request(`/memory/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteMemory = (id, hard = false, options = {}) => request(`/memory/${id}?hard=${hard}`, { method: 'DELETE', ...options });
+export const deleteMemory = (id, hard = false, options = {}) => request(`/memory/${encodeURIComponent(id)}?${new URLSearchParams({ hard })}`, { method: 'DELETE', ...options });
 export const searchMemories = (query, options = {}, requestOptions = {}) => request('/memory/search', {
   method: 'POST',
   body: JSON.stringify({ query, ...options }),
@@ -41,5 +41,5 @@ export const getEmbeddingStatus = (options) => request('/memory/embeddings/statu
 // pair) without probing it — safe for read-only summaries.
 export const getEmbeddingConfig = (options = {}) => request('/memory/embeddings/config', options);
 export const getMemoryBackendStatus = (options) => request('/memory/backend/status', { silent: true, ...options });
-export const approveMemory = (id, options = {}) => request(`/memory/${id}/approve`, { method: 'POST', ...options });
-export const rejectMemory = (id, options = {}) => request(`/memory/${id}/reject`, { method: 'POST', ...options });
+export const approveMemory = (id, options = {}) => request(`/memory/${encodeURIComponent(id)}/approve`, { method: 'POST', ...options });
+export const rejectMemory = (id, options = {}) => request(`/memory/${encodeURIComponent(id)}/reject`, { method: 'POST', ...options });

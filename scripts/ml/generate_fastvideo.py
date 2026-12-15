@@ -235,7 +235,7 @@ def find_entry_script(repo_dir: Path, family: str = "fastmetal") -> Path:
 # running FastVideo's own converter once, so a row can point at the upstream
 # checkpoint instead of depending on a third party having published a repack.
 MLX_DIT_FORMATS = ("int8", "int6", "int4")
-# PortOS declares both of these roots in server/services/videoGen/runtimes.js and
+# PortOS declares both of these roots in server/services/videoGen/runtimeRegistry.js and
 # passes them as flags. These defaults exist only so the script runs standalone,
 # the same role --repo-dir's fallback plays.
 MLX_CHECKPOINT_CACHE = Path.home() / ".portos" / "fastvideo" / "mlx-checkpoints"

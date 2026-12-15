@@ -1,3 +1,4 @@
+import { tabButtonId } from '../components/ui/TabPills';
 import { useCallback, Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { useParams, useNavigate } from '../lib/router/index.js';
@@ -180,7 +181,7 @@ export default function DigitalTwin() {
       bodyProps={{
         role: 'tabpanel',
         id: `digital-twin-panel-${activeTab}`,
-        'aria-labelledby': hasTab ? `tab-${activeTab}` : undefined,
+        'aria-labelledby': hasTab ? tabButtonId('digital-twin-panel', activeTab) : undefined,
         'aria-label': hasTab ? undefined : activeSection.label,
         tabIndex: 0,
       }}

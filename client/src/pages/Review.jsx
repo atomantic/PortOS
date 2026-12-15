@@ -16,7 +16,7 @@ import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
 import ActionQueueRow, { safeExternalHttpUrl } from '../components/review/ActionQueueRow';
 import ActionDetailDrawer from '../components/review/ActionDetailDrawer';
 import ReviewHistoryDisclosure from '../components/review/ReviewHistoryDisclosure';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -256,7 +256,7 @@ export default function Review() {
           mobileSelectId="actions-view-select"
           controlsIdPrefix="actions-view"
         />
-        <div role="tabpanel" id={`actions-view-${actionView}`} aria-labelledby={`tab-${actionView}`} className="space-y-3">
+        <div role="tabpanel" id={`actions-view-${actionView}`} aria-labelledby={tabButtonId('actions-view', actionView)} className="space-y-3">
           {/* Triage summary */}
           <section className="flex flex-wrap gap-2">
             {emptyToday && (

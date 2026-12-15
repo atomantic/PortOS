@@ -27,7 +27,7 @@ import { providerVisionTestSchema, providerVisionSuiteSchema } from './providerV
 import { providerSchema } from './aiToolkit/validation.js';
 import { runSchema } from './processValidation.js';
 import { validate } from './validateRequest.js';
-import { featureProviderConfigSchema, seriesAutopilotSettingsSchema } from './settingsValidation.js';
+import { featureProviderConfigSchema, localLlmSettingsSchema, seriesAutopilotSettingsSchema } from './settingsValidation.js';
 import { locationSettingsSchema } from './instanceSettingsValidation.js';
 import { restoreRequestSchema, subdirFilterSchema } from './backupValidation.js';
 import { isPaginationRequested, paginateArray, parseIndexParam, parsePagination } from './queryValidation.js';
@@ -229,6 +229,18 @@ describe('domain validation schemas', () => {
 
     it('rejects a non-string providerId', () => {
       expect(featureProviderConfigSchema.safeParse({ providerId: 42 }).success).toBe(false);
+    });
+  });
+
+  describe('localLlmSettingsSchema', () => {
+    it('rejects the Ollama port for Slotstream launch settings', () => {
+      const result = localLlmSettingsSchema.safeParse({ slotstream: { launch: { port: 11434 } } });
+      expect(result.success).toBe(false);
+      expect(result.error.issues[0].message).toMatch(/reserved for Ollama/);
+    });
+
+    it('accepts a different Slotstream launch port', () => {
+      expect(localLlmSettingsSchema.safeParse({ slotstream: { launch: { port: 5565 } } }).success).toBe(true);
     });
   });
 

@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { spawn } from '../lib/childProcess.js';
+import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
 import { parseFilesystemStats, sha256File } from '../lib/fileCore.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { getHfCacheRoot } from '../lib/hfCache.js';
@@ -84,25 +84,14 @@ function emptyHub(cloneSupported = false) {
   };
 }
 
-function runCommand(command, args, { input, capture } = {}) {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, {
-      stdio: [input ? 'pipe' : 'ignore', capture ? 'pipe' : 'ignore', 'ignore'],
-    });
-    const chunks = [];
-    if (capture) child.stdout.on('data', (chunk) => chunks.push(chunk));
-    const timer = setTimeout(() => child.kill(), 120000);
-    child.on('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolvePromise(capture ? Buffer.concat(chunks).toString('utf8') : '');
-      else reject(new Error(`${command} failed`));
-    });
-    if (input) child.stdin.end(input);
+async function runCommand(command, args, { input, capture } = {}) {
+  const { stdout } = await bufferedSpawnOrThrow(command, args, {
+    stdin: input,
+    timeoutMs: 120_000,
+    processGroup: true,
+    shell: false,
   });
+  return capture ? stdout : '';
 }
 
 function cloneArgs(source, destination) {

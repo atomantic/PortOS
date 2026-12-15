@@ -13,7 +13,7 @@ import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../server/lib/t
 // at ~/.portos/ltx-2.5-mlx, or one named by PORTOS_LTX25_TEST_PYTHON — and
 // skips otherwise (CI has no MLX runtime). No weights are read.
 const probe = fileURLToPath(new URL('./ltx25_guard_probe.py', import.meta.url));
-const runtimes = readFileSync(new URL('../../server/services/videoGen/runtimes.js', import.meta.url), 'utf8');
+const runtimes = readFileSync(new URL('../../server/services/videoGen/runtimeRegistry.js', import.meta.url), 'utf8');
 const pin = runtimes.match(/export const LTX25_EXPECTED_REVISION = '([a-f0-9]{40})'/)[1];
 
 const python = [

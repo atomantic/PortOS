@@ -4,7 +4,13 @@ import { EventEmitter } from 'events';
 const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock('./childProcess.js', async (orig) => ({ ...(await orig()), spawn: spawnMock }));
 
-import { runFfmpegProcess, FFMPEG_KILL_GRACE_MS } from './ffmpeg.js';
+vi.mock('./ffmpeg/discovery.js', async (orig) => ({
+  ...await orig(),
+  findFfmpeg: vi.fn(async () => 'ffmpeg'),
+}));
+
+import { runFfmpegProcess, FFMPEG_KILL_GRACE_MS, FFMPEG_SCAN_TIMEOUT_MS } from './ffmpeg.js';
+import { computeRmsEnvelope } from './audioFingerprint.js';
 
 // A child that records kills and only closes when told (a wedged ffmpeg).
 function stuckChild({ honorsSigterm = false } = {}) {
@@ -66,5 +72,22 @@ describe('runFfmpegProcess stall handling', () => {
     await vi.advanceTimersByTimeAsync(FFMPEG_KILL_GRACE_MS);
     expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
     expect(await p).toEqual({ ok: false, reason: 'cancelled (SIGKILL)' });
+  });
+
+  it.each(['deadline', 'abort'])('stops an audio fingerprint scan at its %s', async (trigger) => {
+    const child = stuckChild();
+    child.stdout = new EventEmitter();
+    spawnMock.mockReturnValue(child);
+    const controller = new AbortController();
+    const scan = computeRmsEnvelope('song.wav', { signal: controller.signal });
+    const checked = expect(scan).rejects.toThrow(trigger === 'deadline' ? 'timed out' : 'cancelled');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    if (trigger === 'deadline') await vi.advanceTimersByTimeAsync(FFMPEG_SCAN_TIMEOUT_MS);
+    else controller.abort();
+    expect(child.signals).toEqual(['SIGTERM']);
+    await vi.advanceTimersByTimeAsync(FFMPEG_KILL_GRACE_MS);
+    expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+    await checked;
   });
 });

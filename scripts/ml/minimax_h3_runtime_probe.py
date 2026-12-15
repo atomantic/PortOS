@@ -3,7 +3,7 @@
 
 Two callers, and they want different strictness — hence `--verify-seams`:
 
-  - `isByovRuntimeReady` (server/services/videoGen/runtimes.js) runs this bare,
+  - `isByovRuntimeReady` (server/services/videoGen/runtimeProbes.js) runs this bare,
     as a readiness check. It must answer ONLY "can this runtime render at all",
     because a false negative there sets `byovGateBlocked` in the Video Gen page
     and disables Generate outright. Same rule minimax_h3_lora_probe.py is kept

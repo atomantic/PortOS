@@ -12,7 +12,7 @@
 import { request } from './apiCore.js';
 
 export const listCodeAnimationProjects = ({ cursor, signal, limit = 50 } = {}) =>
-  request(`/code-animation/projects?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { signal, silent: true });
+  request(`/code-animation/projects?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}) })}`, { signal, silent: true });
 export const createCodeAnimationProject = (input, options) => request('/code-animation/projects', { method: 'POST', body: JSON.stringify(input), ...options });
 export const getCodeAnimationProject = (id, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, options);
 export const updateCodeAnimationProject = (id, input, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input), ...options });
@@ -21,7 +21,7 @@ export const acceptCodeAnimationSource = (id, revisionId, options) => request(`/
 export const getCodeAnimationProjectBrief = (id, options) => request(`/code-animation/projects/${encodeURIComponent(id)}/brief`, options);
 export const getCodeAnimationRevisionPackage = (id, revisionId, options) => request(`/code-animation/projects/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}/package`, options);
 export const listCodeAnimationProjectHistory = (id, { cursor, signal, limit = 50 } = {}) =>
-  request(`/code-animation/projects/${encodeURIComponent(id)}/history?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { signal, silent: true });
+  request(`/code-animation/projects/${encodeURIComponent(id)}/history?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}) })}`, { signal, silent: true });
 
 // Code Animation — build an LLM prompt for a procedurally coded animation film
 // styled by a universe (plus mood board, references, audio), and optionally run
@@ -72,7 +72,7 @@ export const cancelCodeAnimationGeneration = (id, options) => request(`/code-ani
 });
 
 export const listCodeAnimationJobPage = ({ cursor, signal, limit = 50 } = {}) =>
-  request(`/code-animation/jobs?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+  request(`/code-animation/jobs?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}) })}`,
     { signal, silent: true });
 
 // `version` is the poster's mtime from the jobs page; the server caches each URL forever.

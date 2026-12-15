@@ -11,7 +11,7 @@
 // legacy route redirects, and (via navSearchMetadata.js) voice/Cmd+K search.
 // Entry: { id, path, label, section, tabId?, tabGroup?, navGroup?, parentPath?, tabLabel?, previousPaths?, preservePreviousPathSuffix? }.
 // Search aliases and keywords live in `server/lib/navSearchMetadata.js` keyed by `id`.
-// See AGENTS.md "Command Palette & Voice Nav" for the contract.
+// See .agents/skills/portos-add-page/SKILL.md for the contract.
 //
 // `previousPaths` lists every path this page has ANSWERED TO BEFORE — including
 // its parameterized drill-downs as React Router patterns (a deep link into a

@@ -56,7 +56,7 @@ const CALLER_SUPPLIED_PATH_SITES = [
  * The server routes behind them sit in the `client-dynamic` class when the reverse scan cannot reach them.
  */
 const DYNAMIC_SEGMENT_SITES = [
-  { file: 'client/src/services/apiVoice.js', expression: '`/voice/facetime/${action}`', path: '/api/voice/facetime/:p' },
+  { file: 'client/src/services/apiVoice.js', expression: '`/voice/facetime/${encodeURIComponent(action)}`', path: '/api/voice/facetime/:p' },
   // `fineTunePath(profileId, jobId)` also folds its no-job branch, which a cancel or promote never takes.
   // Only that synthetic path is exempt: the real `/fine-tune/:p/cancel` path still has to be mounted.
   { file: 'client/src/services/apiVoice.js', expression: '`${fineTunePath(profileId, jobId)}/cancel`', path: '/api/voice/profiles/:p/fine-tune/cancel' },
@@ -145,7 +145,7 @@ describe('client ↔ server API route parity', () => {
     const unmounted = findUnmountedClientPaths(clientPaths, serverPaths);
     expect([...new Set(unmounted.map(describeSitePath))].sort())
       .toEqual(DYNAMIC_SEGMENT_SITES.map(describeSitePath).sort());
-    expect(FACETIME_ACTIONS.filter((action) => !serverPaths.includes(`/api/voice/facetime/${action}`)),
+    expect(FACETIME_ACTIONS.filter((action) => !serverPaths.includes(`/api/voice/facetime/${encodeURIComponent(action)}`)),
       'facetime actions the client can post that the server no longer mounts').toEqual([]);
   });
 
