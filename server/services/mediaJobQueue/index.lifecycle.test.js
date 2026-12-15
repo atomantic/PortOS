@@ -236,6 +236,42 @@ describe('mediaJobQueue', () => {
     await flush();
   });
 
+  it('does not signal cancellation for a job promoted during a bulk clear', async () => {
+    mediaJobQueue.setCodexParallelLimit(1);
+    stubs.generateImageCodex.mockImplementation(() => new Promise(() => {}));
+    const enqueue = (prompt) => mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt, mode: 'codex' } });
+    const running = await enqueue('Running render');
+    await waitFor(() => stubs.generateImageCodex.mock.calls.length === 1);
+    const canceled = await enqueue('Waiting render');
+    const promoted = await enqueue('Run now render');
+
+    const realWrite = atomicWriteSpy.getMockImplementation();
+    const savingCancellation = Promise.withResolvers();
+    const releaseCancellation = Promise.withResolvers();
+    atomicWriteSpy.mockImplementationOnce(async (...args) => {
+      savingCancellation.resolve();
+      await releaseCancellation.promise;
+      return realWrite(...args);
+    });
+    const clearing = mediaJobQueue.cancelQueuedJobs({ kind: 'image' });
+    try {
+      await savingCancellation.promise;
+      expect(mediaJobQueue.runJobNow(promoted.jobId)).toMatchObject({ ok: true, status: 'running' });
+    } finally {
+      releaseCancellation.resolve();
+      await clearing;
+    }
+
+    expect(await clearing).toEqual({ canceled: 1 });
+    expect(mediaJobQueue.getJob(canceled.jobId).status).toBe('canceled');
+    expect(mediaJobQueue.getJob(promoted.jobId).status).toBe('running');
+    expect(stubs.cancelImageCodex).not.toHaveBeenCalled();
+
+    imageGenEvents.emit('failed', { generationId: running.jobId, error: 'cleanup' });
+    imageGenEvents.emit('failed', { generationId: promoted.jobId, error: 'cleanup' });
+    await flush();
+  });
+
   it('reports cancellation staged during admission without announcing an enqueue', async () => {
     const realWrite = atomicWriteSpy.getMockImplementation();
     let releaseAdmission;

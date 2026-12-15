@@ -7,6 +7,8 @@ import { mediaJobLane } from '../../lib/imageGenModes';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../lib/providers/providerModels';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useMounted from '../../hooks/useMounted';
+import useSingleFlight from '../../hooks/useSingleFlight';
 import { formatTimeOfDaySeconds } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
@@ -149,6 +151,7 @@ function TopazJobSection({ job, canCancel }) {
   const [topazStatus, setTopazStatus] = useState(null);
   const [checkingTopaz, setCheckingTopaz] = useState(false);
   const [topazSource, setTopazSource] = useState(null);
+  const mounted = useMounted();
   useEffect(() => {
     if (job.status !== 'completed' || !job.result?.upscaledFrom) return undefined;
     let current = true;
@@ -157,20 +160,24 @@ function TopazJobSection({ job, canCancel }) {
       .catch(() => { if (current) setTopazSource(null); });
     return () => { current = false; };
   }, [job.status, job.result?.upscaledFrom]);
-  const checkTopaz = (cancelRemote = false) => {
+  const inspectTopaz = useSingleFlight(async (request, describeResult, fallbackError) => {
+    if (!mounted.current) return;
     setCheckingTopaz(true);
-    (cancelRemote ? cancelTopazRemoteJob(job.id, { silent: true }) : getTopazJobStatus(job.id, { silent: true }))
-      .then(result => setTopazStatus(`Topaz request ${result.requestId}: ${result.status}`))
-      .catch(error => setTopazStatus(error.message || 'Could not check Topaz status'))
-      .finally(() => setCheckingTopaz(false));
-  };
-  const recoverTopaz = () => {
-    setCheckingTopaz(true);
-    recoverTopazJob(job.id, { silent: true })
-      .then(() => setTopazStatus('Result retrieval queued.'))
-      .catch(error => setTopazStatus(error.message || 'Could not retrieve Topaz result'))
-      .finally(() => setCheckingTopaz(false));
-  };
+    try {
+      const result = await request(job.id, { silent: true });
+      if (mounted.current) setTopazStatus(describeResult(result));
+    } catch (error) {
+      if (mounted.current) setTopazStatus(error?.message || fallbackError);
+    } finally {
+      if (mounted.current) setCheckingTopaz(false);
+    }
+  });
+  const checkTopaz = (cancelRemote = false) => inspectTopaz(
+    cancelRemote ? cancelTopazRemoteJob : getTopazJobStatus,
+    (result) => `Topaz request ${result.requestId}: ${result.status}`,
+    'Could not check Topaz status',
+  );
+  const recoverTopaz = () => inspectTopaz(recoverTopazJob, () => 'Result retrieval queued.', 'Could not retrieve Topaz result');
   return (
     <>
       {!canCancel && (job.result?.topazUncertain || topazStatus || job.result?.topazProviderStatus || job.result?.topazRecoveryAvailable) && (
@@ -223,16 +230,18 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
       setBypassingGpu(false);
     }
   };
-  const [retrying, setRetrying] = useState(false);
-  const submitRetry = async (overrides) => {
-    if (retrying) return;
-    setRetrying(true);
+  const mounted = useMounted();
+  const [acting, setActing] = useState(false);
+  const runJobAction = useSingleFlight(async (action, ...args) => {
+    if (!mounted.current) return;
+    setActing(true);
     try {
-      await onRetry(job.id, overrides);
+      await action(job.id, ...args);
     } finally {
-      setRetrying(false);
+      if (mounted.current) setActing(false);
     }
-  };
+  });
+  const submitRetry = (overrides) => runJobAction(onRetry, overrides);
   // A federated job renders from the wire request inside its `remoteMedia`
   // marker, so a prompt/model edit here would never reach the peer — and the
   // server re-normalizes the retry anyway. Offer the plain Retry, not the
@@ -276,8 +285,9 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           )}
           {canRunNow && (
             <button
-              onClick={() => onRunNow(job.id)}
-              className="flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-warning hover:border-port-warning/50"
+              onClick={() => runJobAction(onRunNow)}
+              disabled={acting}
+              className="flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-warning hover:border-port-warning/50 disabled:opacity-50"
               title="Run now — start in parallel with currently-running jobs (bypasses the configured codex parallel limit for this one job)"
             >
               <Zap className="w-3 h-3" />
@@ -286,8 +296,9 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           )}
           {canCancel && !job.cancelRequested && (
             <button
-              onClick={() => onCancel(job.id)}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs hover:bg-port-error/20 hover:text-port-error"
+              onClick={() => runJobAction(onCancel)}
+              disabled={acting}
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs hover:bg-port-error/20 hover:text-port-error disabled:opacity-50"
               aria-label="Cancel"
               title="Cancel"
             >
@@ -296,9 +307,9 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           )}
           {canEdit && (
             <button
-              disabled={retrying}
+              disabled={acting}
               onClick={() => setEditing((s) => !s)}
-              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border rounded text-xs ${editing ? 'border-port-accent/60 text-port-accent' : 'border-port-border text-gray-500 hover:text-gray-300 hover:border-port-border'}`}
+              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border rounded text-xs ${editing ? 'border-port-accent/60 text-port-accent' : 'border-port-border text-gray-500 hover:text-gray-300 hover:border-port-border'} disabled:opacity-50`}
               title="Edit prompt / config, then retry"
               aria-label="Edit and retry"
             >
@@ -307,9 +318,9 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           )}
           {canRetry && (
             <button
-              disabled={retrying}
+              disabled={acting}
               onClick={() => submitRetry(null)}
-              className="flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50"
+              className="flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50 disabled:opacity-50"
               title="Re-queue this job with the same params"
             >
               <RotateCw className="w-3 h-3" />
@@ -375,14 +386,14 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
       {editing && canEdit && (job.kind === 'video' ? (
           <VideoRetryForm
             job={job}
-            retrying={retrying}
+            retrying={acting}
             onSubmit={submitRetry}
             onCancel={() => setEditing(false)}
           />
         ) : (
           <EditRetryForm
             job={job}
-            retrying={retrying}
+            retrying={acting}
             onSubmit={submitRetry}
             onCancel={() => setEditing(false)}
           />
