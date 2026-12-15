@@ -381,6 +381,63 @@ describe('AutonomousRunPanel stage output', () => {
 });
 
 describe('AutonomousStartDrawer', () => {
+  it('shows the core controls while advanced sections are collapsed and keeps submit in the drawer footer', async () => {
+    render(<AutonomousStartDrawer open onClose={vi.fn()} onStarted={vi.fn()} />);
+    await act(async () => {});
+
+    for (const label of ['Prompt', 'Song to use', 'Song source', 'Design and composition media', 'Who reviews each step', 'Video generation budget (USD)']) {
+      expect(screen.getByLabelText(label).closest('details')).toBeNull();
+    }
+    for (const title of ['Audio & style', 'Models & review']) {
+      expect(screen.getByText(title).closest('details')).not.toHaveAttribute('open');
+    }
+    const submit = screen.getByRole('button', { name: 'Start autonomous video' });
+    expect(submit.closest('footer')).not.toBeNull();
+    expect(submit.form).toContainElement(screen.getByLabelText('Prompt'));
+  });
+
+  it('dismisses on Escape or backdrop only before the draft has been edited', async () => {
+    const onClose = vi.fn();
+    render(<AutonomousStartDrawer open onClose={onClose} onStarted={vi.fn()} />);
+    await act(async () => {});
+    const backdrop = screen.getByRole('dialog').previousElementSibling;
+    fireEvent.click(screen.getByText('Models & review'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    // A changed planning grant is an edit even when all the draft fields are untouched.
+    fireEvent.click(screen.getByLabelText('Art', { selector: '#mv-auto-auto-approve-art' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts once when two submit events arrive before the button is disabled', async () => {
+    let finish;
+    api.startAutonomousMusicVideo.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const onClose = vi.fn();
+    const onStarted = vi.fn();
+    render(<AutonomousStartDrawer open onClose={onClose} onStarted={onStarted} />);
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'One start' } });
+    fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
+    const submit = screen.getByRole('button', { name: 'Start autonomous video' });
+    act(() => {
+      fireEvent.submit(submit.form);
+      expect(submit).toBeEnabled();
+      fireEvent.submit(submit.form);
+    });
+    expect(api.startAutonomousMusicVideo).toHaveBeenCalledTimes(1);
+    expect(submit).toBeDisabled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('dialog').previousElementSibling);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { finish({ project: { id: 'mv-new' } }); });
+    expect(onStarted).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('requires an explicit compatible code author before starting with the free tools', async () => {
     api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new', name: 'New' }, run: baseRun() });
     const onStarted = vi.fn();
@@ -412,6 +469,7 @@ describe('AutonomousStartDrawer', () => {
     });
     api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new', autonomousRun: run }, run });
     const { rerender } = render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
+    fireEvent.click(screen.getByText('Audio & style'));
     const duration = screen.getByLabelText('Target duration (seconds)');
     expect(duration.value).toBe('');
     expect(duration.placeholder).toBe('Full song');
@@ -431,7 +489,9 @@ describe('AutonomousStartDrawer', () => {
     api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new' }, run: baseRun() });
     render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'p' } });
+    fireEvent.click(screen.getByText('Models & review'));
     fireEvent.click(screen.getByLabelText('Lyrics', { selector: '#mv-auto-checkpoint-lyrics' }));
+    fireEvent.click(screen.getByText('Audio & style'));
     await waitFor(() => expect(screen.getByRole('option', { name: 'Example image' })).toBeTruthy());
     fireEvent.change(screen.getByLabelText(/local image gen model/i), { target: { value: 'example-image' } });
     fireEvent.change(screen.getByLabelText(/video generation budget/i), { target: { value: '12' } });
@@ -443,6 +503,8 @@ describe('AutonomousStartDrawer', () => {
     fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
     fireEvent.change(screen.getByLabelText('Reviewer'), { target: { value: 'fixture-api' } });
     fireEvent.change(screen.getByLabelText('Reviewer model'), { target: { value: 'fixture-model' } });
+    fireEvent.click(screen.getByText('Audio & style'));
+    fireEvent.click(screen.getByText('Models & review'));
     fireEvent.click(screen.getByRole('button', { name: /start autonomous video/i }));
     await waitFor(() => expect(api.startAutonomousMusicVideo).toHaveBeenCalled());
     expect(api.startAutonomousMusicVideo.mock.calls[0][0]).toMatchObject({
@@ -456,6 +518,7 @@ describe('AutonomousStartDrawer', () => {
     api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new' }, run: baseRun() });
     render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'p' } });
+    fireEvent.click(screen.getByText('Models & review'));
     fireEvent.click(screen.getByLabelText('Lyrics', { selector: '#mv-auto-checkpoint-lyrics' }));
     await waitFor(() => expect(screen.getByRole('option', { name: 'Use the song from Example Song' })).toBeTruthy());
     expect(screen.queryByRole('option', { name: 'Use the song from No audio yet' })).toBeNull();
@@ -476,6 +539,7 @@ describe('AutonomousStartDrawer', () => {
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'p' } });
     fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
     const submit = screen.getByRole('button', { name: /start autonomous video/i });
+    fireEvent.click(screen.getByText('Audio & style'));
     fireEvent.change(screen.getByLabelText('Suno model'), { target: { value: 'latest' } });
     expect(submit.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Suno model'), { target: { value: 'v6' } });
@@ -489,6 +553,7 @@ describe('AutonomousStartDrawer', () => {
   it('offers local video models in a menu and pins only the one the director picks', async () => {
     api.startAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-new' }, run: baseRun() });
     render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
+    fireEvent.click(screen.getByText('Audio & style'));
     const model = screen.getByLabelText(/local video gen model/i);
     expect(model.tagName).toBe('SELECT');
     expect(await screen.findByRole('option', { name: 'Install default (Example LTX)' })).toBeTruthy();
@@ -506,6 +571,7 @@ describe('AutonomousStartDrawer', () => {
   it('keeps the local video field a menu when the catalog cannot load or is empty', async () => {
     getVideoGenModelContext.mockRejectedValueOnce(new Error('offline'));
     const { unmount } = render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
+    fireEvent.click(screen.getByText('Audio & style'));
     const failed = await screen.findByLabelText(/local video gen model/i);
     expect(failed.tagName).toBe('SELECT');
     expect(await screen.findByText('Could not load local video models.')).toBeTruthy();
@@ -514,6 +580,7 @@ describe('AutonomousStartDrawer', () => {
 
     getVideoGenModelContext.mockResolvedValueOnce({ models: [], defaultModel: null });
     render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
+    fireEvent.click(screen.getByText('Audio & style'));
     expect(await screen.findByText('No local video models are compatible with this machine.')).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Install default (no compatible local model)' })).toBeTruthy();
   });
@@ -547,6 +614,7 @@ describe('auto-approve the rest', () => {
     render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'p' } });
     fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
+    fireEvent.click(screen.getByText('Models & review'));
     expect(screen.queryByLabelText('Instance password to grant this')).toBeNull();
     expect(screen.queryByLabelText('Proof', { selector: '#mv-auto-auto-approve-proof' })).toBeNull();
     fireEvent.click(screen.getByLabelText('Art', { selector: '#mv-auto-auto-approve-art' }));
@@ -607,6 +675,7 @@ describe('orchestrated mode', () => {
     render(<AutonomousStartDrawer open onClose={() => {}} onStarted={() => {}} />);
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'p' } });
     fireEvent.change(screen.getByLabelText('Code authoring provider'), { target: { value: 'fixture-api' } });
+    fireEvent.click(screen.getByText('Models & review'));
     fireEvent.click(screen.getByLabelText('Lyrics', { selector: '#mv-auto-checkpoint-lyrics' }));
     fireEvent.change(screen.getByLabelText('Who reviews each step'), { target: { value: 'orchestrated' } });
     // The orchestrator clears every review point, so the director's stops and grants go away.
