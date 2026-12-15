@@ -46,27 +46,31 @@ function actionInputDefaults(actionYaml) {
  * test reads the job GitHub actually runs. The calling step stays verbatim and
  * is followed by the action's `runs.steps`, re-indented to job-step depth with
  * each `${{ inputs.<name> }}` replaced by the caller's `with:` value (or the
- * input's default). Composite actions do not nest here, so one pass suffices.
+ * input's default). Expands nested local composite actions recursively.
  *
  * @param {Record<string, string>} jobs - from workflowJobs()
  * @param {(path: string) => string} readFile - repo-relative path → contents
  * @returns {Record<string, string>} job id → expanded job body
  */
 export function expandLocalActions(jobs, readFile) {
-  const expandStep = (step) => {
+  const expandStep = (step, seen = new Set()) => {
     const uses = step.match(LOCAL_ACTION_USES);
     if (!uses) return step;
-    const action = readFile(`${uses[1]}/action.yml`);
+    const actionPath = uses[1];
+    if (seen.has(actionPath)) throw new Error(`Cyclic local action: ${actionPath}`);
+    const action = readFile(`${actionPath}/action.yml`);
     const inputs = actionInputDefaults(action);
     const withBlock = step.split(/^ {8}with:\n/m)[1] ?? '';
     for (const [, key, value] of withBlock.matchAll(/^ {10}([A-Za-z][\w-]*):\s*(.*)$/gm)) inputs[key] = value;
     const steps = action.split(/^ {2}steps:\n/m)[1] ?? '';
+    const nextSeen = new Set([...seen, actionPath]);
     const body = steps.replace(/\$\{\{\s*inputs\.([\w-]+)\s*\}\}/g, (match, key) => (key in inputs ? inputs[key] : match))
       .split('\n').map((line) => (line ? `  ${line}` : line)).join('\n');
-    return `${step.replace(/\n*$/, '')}\n${body.replace(/\n*$/, '')}\n`;
+    const expandedBody = body.split(/(?=^ {6}- )/m).map((nested) => expandStep(nested, nextSeen)).join('');
+    return `${step.replace(/\n*$/, '')}\n${expandedBody.replace(/\n*$/, '')}\n`;
   };
   return Object.fromEntries(Object.entries(jobs).map(([id, body]) => [
     id,
-    body.split(/(?=^ {6}- )/m).map(expandStep).join(''),
+    body.split(/(?=^ {6}- )/m).map((step) => expandStep(step)).join(''),
   ]));
 }
