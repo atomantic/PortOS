@@ -20,7 +20,7 @@ export function createPeriodicSyncRunner({
   const flight = createSingleFlight();
   const readSyncState = async () => scrub(await readSyncCursorState(statePath(), cursorKey));
 
-  const runSync = () => flight.run('sync', () => withLock(async () => {
+  const runSync = (...args) => flight.run('sync', () => withLock(async () => {
     const path = statePath();
     const state = cursorKey ? await readSyncCursorState(path, cursorKey) : null;
     const saveResult = async (result, { keepLastRunAt = false } = {}) => {
@@ -33,7 +33,7 @@ export function createPeriodicSyncRunner({
       }, null, 2), { mode: 0o600, dirMode: 0o700 });
       return lastResult;
     };
-    return sync({ state, saveResult });
+    return sync({ state, saveResult }, ...args);
   }));
 
   const getStatus = async (...args) => {

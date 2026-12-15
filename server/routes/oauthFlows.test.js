@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
+import { writeFile, readdir } from 'node:fs/promises';
 import express from '../lib/http/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { dataPath } from '../lib/fileUtils.js';
 import { closeLoopbackServer, startLoopbackServer } from '../lib/testHelper.js';
 import { remoteRequestHandler } from '../lib/requestOrigin.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -22,7 +24,9 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   });
 });
 
-const { googleToken, spotifyToken } = vi.hoisted(() => ({ googleToken: vi.fn(), spotifyToken: vi.fn() }));
+const { googleToken, spotifyToken, eraseEvents } = vi.hoisted(() => ({
+  googleToken: vi.fn(), spotifyToken: vi.fn(), eraseEvents: vi.fn(async () => ({ deleted: 2 })),
+}));
 vi.mock('../lib/googleOAuthClient.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -37,6 +41,7 @@ vi.mock('../services/calendarGoogleSync.js', () => ({}));
 vi.mock('../services/dailyReview.js', () => ({}));
 vi.mock('../services/calendarGoogleApiSync.js', () => ({}));
 vi.mock('../services/googleOAuthAutoConfig.js', () => ({}));
+vi.mock('../services/humanActivity.js', () => ({ eraseEvents }));
 vi.mock('../services/spotifySync.js', () => ({}));
 vi.mock('../services/spotifyPlaylists.js', () => ({}));
 
@@ -87,9 +92,11 @@ afterAll(async () => {
 beforeEach(() => {
   vi.stubEnv('SPOTIFY_REDIRECT_URI', undefined);
   for (const { tokenEndpoint } of providers) {
-    tokenEndpoint.mockReset().mockImplementation(async () => Response.json({
-      access_token: 'example-access', refresh_token: 'example-refresh', expires_in: 3600,
-    }));
+    tokenEndpoint.mockReset().mockImplementation(async url => Response.json(
+      url === 'https://api.spotify.com/v1/me'
+        ? { account_id: 'example-spotify-account' }
+        : { access_token: 'example-access', refresh_token: 'example-refresh', expires_in: 3600 }
+    ));
   }
 });
 
@@ -161,7 +168,7 @@ describe.each(providers)('$name OAuth', ({ start, callback, success, fallback, s
     expect(await service.getTokens()).toMatchObject({ access_token: 'example-access' });
 
     await expectOAuthError(localServer, path, fallback);
-    expect(tokenEndpoint).toHaveBeenCalledTimes(1);
+    expect(tokenEndpoint.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
   });
 
   it('accepts a provider denial once and preserves the verified destination', async () => {
@@ -195,9 +202,36 @@ it('preserves authenticated operator and delegated agent initiation and authenti
       const response = await call(remoteServer, `${callback}?code=example-code&state=${params.get('state')}`, { headers });
       expect(response.status).toBe(302);
       expect(response.headers.get('location')).toBe(success);
-      expect(tokenEndpoint).toHaveBeenCalledTimes(1);
+      expect(tokenEndpoint.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
     }
   } finally {
     await clearPassword({ currentPassword: newPassword });
   }
+});
+
+it('erases Spotify account files and history on an account switch or disconnect through HTTP', async () => {
+  const connect = async () => {
+    const params = await authorize(localServer, '/api/spotify/auth/url');
+    return call(localServer, `/api/spotify/oauth/callback?code=example-code&state=${params.get('state')}`);
+  };
+  const snapshots = ['playlists.json', 'liked-songs.json', 'sync-state.json'];
+  const seedSnapshots = () => Promise.all(snapshots.map(file => writeFile(dataPath('spotify', file), '{}')));
+  await writeFile(dataPath('spotify', 'tokens.json'), JSON.stringify({
+    access_token: 'previous-access', accountId: 'previous-account', expires_at: Date.now() + 120_000,
+  }));
+  await seedSnapshots();
+  eraseEvents.mockClear().mockRejectedValueOnce(new Error('Temporary Timeline outage'));
+  expect((await connect()).headers.get('location')).toContain('oauthError=');
+  expect(await spotifyAuth.getTokens()).toMatchObject({ accountId: 'previous-account' });
+
+  expect((await connect()).headers.get('location')).toBe('/brain/spotify?oauthConnected=1');
+  expect(await spotifyAuth.getTokens()).toMatchObject({ accountId: 'example-spotify-account' });
+  expect((await readdir(dataPath('spotify'))).sort()).toEqual(['credentials.json', 'tokens.json']);
+
+  await seedSnapshots();
+  const disconnected = await call(localServer, '/api/spotify/auth/clear', { method: 'POST' });
+  expect(disconnected.status).toBe(200);
+  expect(await disconnected.json()).toEqual({ cleared: true });
+  expect(await readdir(dataPath('spotify'))).toEqual(['credentials.json']);
+  expect(eraseEvents.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ source: 'spotify' }]));
 });

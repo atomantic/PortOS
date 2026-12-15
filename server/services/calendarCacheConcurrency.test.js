@@ -18,7 +18,10 @@ vi.mock('./humanActivity.js', async importOriginal => ({
   ...await importOriginal(), recordEvents: vi.fn(), deleteEvents: vi.fn(),
 }));
 vi.mock('./tribe.js', () => ({ autoLogTouchpoints: vi.fn(), deleteAutoTouchpoints: vi.fn() }));
-vi.mock('./dailyReview.js', () => ({}));
+vi.mock('./identity.js', () => ({
+  getGoals: vi.fn(async () => ({ goals: [] })),
+  reconcileCalendarProgress: vi.fn(),
+}));
 vi.mock('./googleOAuthAutoConfig.js', () => ({}));
 vi.mock('./messageTokenExtractor.js', () => ({}));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
@@ -43,6 +46,7 @@ import { apiSyncAccount } from './calendarGoogleApiSync.js';
 import { getAuthenticatedClient } from './googleAuth.js';
 import { recordEvents, deleteEvents } from './humanActivity.js';
 import { autoLogTouchpoints, deleteAutoTouchpoints } from './tribe.js';
+import { reconcileCalendarProgress } from './identity.js';
 
 const ACCOUNT = '11111111-1111-1111-1111-111111111111';
 const OTHER = '22222222-2222-2222-2222-222222222222';
@@ -81,7 +85,9 @@ beforeEach(() => {
   listAccounts.mockImplementation(async () => structuredClone([...accounts.values()]));
   deleteAccount.mockImplementation(async id => accounts.delete(id));
   autoLogTouchpoints.mockResolvedValue({ created: 0, matched: 0 });
-  readdir.mockImplementation(async () => [...persisted.keys()].map(id => `${id}.json`));
+  readdir.mockImplementation(async path => [...persisted.keys()]
+    .filter(id => (basename(path) === 'daily-reviews') === /^\d{4}-\d{2}-\d{2}$/.test(id))
+    .map(id => `${id}.json`));
   readJSONFile.mockImplementation(async (path, fallback) =>
     persisted.has(basename(path, '.json'))
       ? structuredClone(persisted.get(basename(path, '.json')))
@@ -205,6 +211,69 @@ describe('calendar cache mutation ownership', () => {
     const missing = await loadCache(OTHER);
     missing.events.push({ id: 'unsaved' });
     expect((await loadCache(OTHER)).events).toEqual([]);
+  });
+});
+
+describe('daily review erasure at the Calendar route', () => {
+  const date = '2099-01-01';
+  const event = { id: 'current-event', startTime: `${date}T12:00:00Z` };
+  let app;
+  beforeEach(() => {
+    app = express();
+    app.use(express.json());
+    app.use('/calendar', calendarRoutes);
+    persisted.set(ACCOUNT, { events: [event, { id: 'legacy-event' }, { externalId: 'legacy-external-event' }] });
+    persisted.set(OTHER, { events: [{ id: 'other-event' }] });
+  });
+
+  const confirm = () => request(app).post(`/calendar/review/${date}/confirm`)
+    .send({ eventId: event.id, happened: true, note: 'Practice' });
+
+  it('purges tagged and cached legacy confirmations and pending notes while preserving other accounts', async () => {
+    const saved = await confirm();
+    expect(saved.status).toBe(200);
+    expect(saved.body.confirmation).toMatchObject({ accountId: ACCOUNT, note: 'Practice' });
+    const review = persisted.get(date);
+    review.confirmations['legacy-event'] = { note: 'Old private note' };
+    review.confirmations['other-event'] = { note: 'Keep this untagged note' };
+    review.confirmations['legacy-external-event'] = { accountId: OTHER, note: 'Known different owner' };
+    const oldDate = '2098-01-01';
+    persisted.set(oldDate, {
+      confirmations: { 'pruned-event': { accountId: ACCOUNT, note: 'No longer in the cache' } },
+      pendingOperations: {
+        'legacy-external-event': { sourceKey: 'legacy-pending', confirmation: { note: 'Interrupted private note' } }
+      }
+    });
+    expect((await request(app).delete(`/calendar/accounts/${ACCOUNT}`)).status).toBe(204);
+    expect(persisted.get(date).confirmations).toEqual({
+      'other-event': { note: 'Keep this untagged note' },
+      'legacy-external-event': { accountId: OTHER, note: 'Known different owner' }
+    });
+    expect(persisted.get(oldDate).confirmations).toEqual({});
+    expect(persisted.get(oldDate).pendingOperations).toBeUndefined();
+    expect(reconcileCalendarProgress).toHaveBeenCalledWith('legacy-pending', { goalId: null });
+    expect(reconcileCalendarProgress).toHaveBeenCalledWith(`calendar-review:${date}:${event.id}`, { goalId: null });
+  });
+
+  it('drains the first confirmation write before scrubbing and rejects a stale confirmation afterward', async () => {
+    const write = holdFirstWrite();
+    const confirming = Promise.resolve(confirm());
+    await write.entered;
+    const removed = barrier();
+    deleteAccount.mockImplementationOnce(async id => {
+      const deleted = accounts.delete(id);
+      removed.release();
+      return deleted;
+    });
+    const deletion = Promise.resolve(request(app).delete(`/calendar/accounts/${ACCOUNT}`));
+    await removed.promise;
+    expect(persisted.has(date)).toBe(false);
+    write.release();
+    expect((await confirming).status).toBe(200);
+    expect((await deletion).status).toBe(204);
+    expect(persisted.get(date).confirmations).toEqual({});
+    expect((await confirm()).status).toBe(404);
+    expect(persisted.get(date).confirmations).toEqual({});
   });
 });
 

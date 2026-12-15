@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
 const mocks = {
   ensureDir: vi.fn(async () => {}),
@@ -11,6 +11,7 @@ const mocks = {
   writeSecureJson: vi.fn(async () => {}),
   rm: vi.fn(async () => {}),
   rmdir: vi.fn(async () => {}),
+  eraseEvents: vi.fn(async () => ({ deleted: 1 })),
 };
 
 vi.mock('../lib/fileCore.js', () => ({
@@ -36,6 +37,8 @@ vi.mock('../lib/fetchWithTimeout.js', () => ({
   fetchWithTimeout: (...args) => mocks.fetchWithTimeout(...args),
 }));
 
+vi.mock('./humanActivity.js', () => ({ eraseEvents: (...args) => mocks.eraseEvents(...args) }));
+
 vi.mock('../lib/peerSelfHost.js', () => ({
   getSelfHost: (...args) => mocks.getSelfHost(...args),
 }));
@@ -47,12 +50,24 @@ vi.mock('../lib/httpsState.js', () => ({
 import { isTokenExpired, withExpiry, getRedirectUri, getAuthStatus, getAccessToken, getAuthUrl, handleCallback, clearAuth, saveCredentials, SPOTIFY_SCOPES } from './spotifyAuth.js';
 
 describe('clearAuth', () => {
-  it('removes playlist data and legacy raw cache idempotently', async () => {
-    mocks.rm.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
-    await expect(clearAuth()).resolves.toEqual({ cleared: true });
-    expect(mocks.rm).toHaveBeenCalledWith('/tmp/spotify/playlists.json', { force: true });
-    expect(mocks.rm).toHaveBeenCalledWith('/tmp/spotify/cache/recently-played.json', { force: true });
+  beforeEach(() => vi.clearAllMocks());
+
+  it('removes the grant, derived snapshots, and legacy raw cache idempotently', async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(clearAuth()).resolves.toEqual({ cleared: true, deleted: 1 });
+    }
+    const files = ['playlists.json', 'liked-songs.json', 'sync-state.json', 'cache/recently-played.json', 'tokens.json']
+      .map(file => [`/tmp/spotify/${file}`, { force: true }]);
+    expect(mocks.rm.mock.calls).toEqual([...files, ...files]);
     expect(mocks.rmdir).toHaveBeenCalledWith('/tmp/spotify/cache');
+    expect(mocks.eraseEvents.mock.calls).toEqual([[{ source: 'spotify' }], [{ source: 'spotify' }]]);
+  });
+
+  it('retains the grant for retry if timeline erasure fails', async () => {
+    mocks.eraseEvents.mockRejectedValueOnce(new Error('Storage unavailable'));
+    await expect(clearAuth()).rejects.toThrow('Storage unavailable');
+    expect(mocks.rm).not.toHaveBeenCalledWith('/tmp/spotify/tokens.json', { force: true });
+    await expect(clearAuth()).resolves.toEqual({ cleared: true, deleted: 1 });
   });
 });
 
@@ -182,7 +197,7 @@ describe('getAccessToken', () => {
     mocks.fetchWithTimeout.mockReset();
   });
 
-  const expiredTokens = JSON.stringify({ access_token: 'old', refresh_token: 'r1', expires_at: 1 });
+  const expiredTokens = JSON.stringify({ access_token: 'old', refresh_token: 'r1', expires_at: 1, accountId: 'old-account' });
   const credentials = JSON.stringify({ clientId: 'cid', clientSecret: 'secret' });
 
   // tryReadFile is called per file (tokens.json then credentials.json inside
@@ -240,21 +255,23 @@ describe('getAccessToken', () => {
 
     const refresh = getAccessToken();
     await started.promise;
-    let expectedTokens = {};
+    const expectedWrites = [];
     if (action === 'disconnect') {
-      await expect(clearAuth()).resolves.toEqual({ cleared: true });
+      await expect(clearAuth()).resolves.toEqual({ cleared: true, deleted: 1 });
     } else {
       const { url } = await getAuthUrl();
       const state = new URL(url).searchParams.get('state');
       const newTokens = { access_token: 'new-grant', refresh_token: 'new-refresh', expires_in: 3600 };
-      mocks.fetchWithTimeout.mockResolvedValueOnce({ ok: true, json: async () => newTokens });
+      mocks.fetchWithTimeout
+        .mockResolvedValueOnce({ ok: true, json: async () => newTokens })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ account_id: 'new-account' }) });
       await expect(handleCallback({ code: 'new-code', state })).resolves.toEqual({ success: true });
-      expectedTokens = expect.objectContaining(newTokens);
+      expectedWrites.push(['/tmp/spotify/tokens.json', expect.objectContaining({ ...newTokens, accountId: 'new-account' })]);
     }
 
     response.resolve({ ok: true, json: async () => ({ access_token: 'stale', expires_in: 3600 }) });
     await expect(refresh).resolves.toBeNull();
-    expect(mocks.writeSecureJson.mock.calls).toEqual([['/tmp/spotify/tokens.json', expectedTokens]]);
+    expect(mocks.writeSecureJson.mock.calls).toEqual(expectedWrites);
   });
 
   it('discards a pending refresh when its Spotify app credentials are replaced', async () => {
@@ -314,6 +331,51 @@ describe('getAccessToken', () => {
 });
 
 describe('handleCallback', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.fetchWithTimeout.mockReset();
+  });
+
+  it.each([
+    ['same account', { accountId: 'profile-account' }, false],
+    ['different account', { accountId: 'old-account' }, true],
+    ['same legacy account', {}, false],
+    ['different legacy account', { access_token: 'other' }, true],
+    ['legacy disconnect with residual history', null, true],
+  ])('handles %s without mixing listening histories', async (_name, previous, erases) => {
+    const oldTokens = previous ? { access_token: 'old', expires_at: Date.now() + 120_000, ...previous } : {};
+    mocks.tryReadFile.mockImplementation(async path => JSON.stringify(path.endsWith('credentials.json')
+      ? { clientId: 'cid', clientSecret: 'secret' }
+      : oldTokens));
+    mocks.fetchWithTimeout.mockImplementation(async (url, options) => {
+      if (url.endsWith('/api/token')) return { ok: true, json: async () => ({ access_token: 'new-grant', expires_in: 3600 }) };
+      expect(url).toBe('https://api.spotify.com/v1/me');
+      const accountId = options.headers.Authorization === 'Bearer other' ? 'old-account' : 'profile-account';
+      return { ok: true, json: async () => ({ account_id: accountId, id: 'unused-user-id' }) };
+    });
+    const { url } = await getAuthUrl();
+    const state = new URL(url).searchParams.get('state');
+    await expect(handleCallback({ code: 'new-code', state })).resolves.toEqual({ success: true });
+    for (const file of ['playlists.json', 'sync-state.json']) {
+      expect(mocks.rm.mock.calls.some(([path]) => path.endsWith(file))).toBe(erases);
+    }
+    expect(mocks.rm).toHaveBeenCalledWith('/tmp/spotify/liked-songs.json', { force: true });
+    expect(mocks.eraseEvents.mock.calls).toEqual(erases ? [[{ source: 'spotify' }]] : []);
+    expect(mocks.writeSecureJson).toHaveBeenCalledWith('/tmp/spotify/tokens.json', expect.objectContaining({
+      access_token: 'new-grant', accountId: 'profile-account',
+    }));
+  });
+
+  it('refuses an authorization started before disconnect', async () => {
+    const { url } = await getAuthUrl();
+    const state = new URL(url).searchParams.get('state');
+    await clearAuth();
+    await expect(handleCallback({ code: 'stale-code', state })).resolves.toMatchObject({
+      error: expect.stringMatching(/OAuth state/),
+    });
+    expect(mocks.fetchWithTimeout).not.toHaveBeenCalled();
+  });
+
   it('requests playlist scopes for the expanded Brain integration', () => {
     expect(SPOTIFY_SCOPES).toEqual([
       'user-read-recently-played',
@@ -332,7 +394,9 @@ describe('handleCallback', () => {
     const url = new URL((await getAuthUrl({ origin: 'https://example.test' })).url);
     const state = url.searchParams.get('state');
     let resolveFetch;
-    mocks.fetchWithTimeout.mockReturnValue(new Promise((resolve) => { resolveFetch = resolve; }));
+    mocks.fetchWithTimeout
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFetch = resolve; }))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'legacy-profile-id' }) });
 
     const callback = { code: 'one-time-code', state };
     const first = handleCallback(callback);
@@ -343,7 +407,7 @@ describe('handleCallback', () => {
     await expect(first).resolves.toEqual({ success: true });
     await expect(handleCallback(callback)).resolves.toEqual(refusal);
     await expect(handleCallback({ ...callback, state: 'z'.repeat(32) })).resolves.toEqual(refusal);
-    expect(mocks.fetchWithTimeout).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchWithTimeout).toHaveBeenCalledTimes(2);
     const [, options] = mocks.fetchWithTimeout.mock.calls[0];
     expect(new URLSearchParams(options.body).get('redirect_uri')).toBe(url.searchParams.get('redirect_uri'));
   });

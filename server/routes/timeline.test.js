@@ -89,7 +89,7 @@ vi.mock('../services/humanActivity.js', () => ({
   eraseEvents: vi.fn(async () => ({ deleted: 4 })),
   listSourceCounts: vi.fn(async () => [{ source: 'location', eventCount: 4, earliestAt: null, latestAt: null }]),
 }));
-vi.mock('../services/spotifyAuth.js', () => ({ clearAuth: vi.fn(async () => ({ cleared: true })) }));
+vi.mock('../services/spotifyAuth.js', () => ({ clearAuth: vi.fn(async () => ({ cleared: true, deleted: 7 })) }));
 vi.mock('../services/twinEnrichment.js', () => ({
   aggregateTwinEvidence: vi.fn(async () => ({ derivedAt: '2026-07-10T00:00:00.000Z' })),
 }));
@@ -554,8 +554,11 @@ describe('timeline erase routes (#12987)', () => {
     expect(tribe.deleteAutoTouchpoints).not.toHaveBeenCalled();
   });
 
-  it('clears Spotify local stores only after an unbounded Spotify erasure and refreshes twin evidence', async () => {
-    await request(app).delete('/api/timeline/events?source=spotify');
+  it('disconnects Spotify on a full source erasure, returns its count, and refreshes twin evidence', async () => {
+    const response = await request(app).delete('/api/timeline/events?source=spotify');
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ deleted: 7 });
+    expect(humanActivity.eraseEvents).not.toHaveBeenCalled();
     expect(spotifyAuth.clearAuth).toHaveBeenCalledTimes(1);
     expect(twinEnrichment.aggregateTwinEvidence).toHaveBeenCalledWith({ erased: true });
     expect(tribe.deleteAutoTouchpoints).not.toHaveBeenCalled();
