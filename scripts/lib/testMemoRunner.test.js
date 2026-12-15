@@ -1309,7 +1309,7 @@ describe('planTestMemo and recordTestMemo', () => {
       'scripts/db-lifecycle-dispatch.test.js',
       'scripts/vitestCiPool.test.js',
       'server/services/backup.authority.test.js',
-      'server/services/musicVideo/autonomousService.test.js',
+      'server/services/musicVideo/autonomousService.delivery.test.js',
       'server/services/musicVideo/documentGeneration.test.js',
     ].map((file) => SERVER_HEAVY_SHARD_OWNERS[file]);
     expect([...new Set(formerlyColocated)].sort()).toEqual(shardIndexes('full', count));
@@ -1347,7 +1347,11 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/services/eidoverse/eidoverseWorld.runtime.test.js': 9.24,
       'server/services/git.sharedRecovery.test.js': 2.85,
       'server/services/musicVideo/audioAnalysis.test.js': 22.34,
-      'server/services/musicVideo/autonomousService.test.js': 9.15,
+      // Divide the historical 9.15 s total by the split suites' measured runtime shares.
+      'server/services/musicVideo/autonomousService.checkpoints.test.js': 2.26,
+      'server/services/musicVideo/autonomousService.delivery.test.js': 2.41,
+      'server/services/musicVideo/autonomousService.orchestrator.test.js': 1.77,
+      'server/services/musicVideo/autonomousService.pipeline.test.js': 2.71,
       'server/services/musicVideo/cast/castAndSetsService.test.js': 30.18,
       'server/services/musicVideo/documentGeneration.test.js': 7.55,
       'server/services/musicVideo/publishKit.test.js': 0.64,
