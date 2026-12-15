@@ -18,6 +18,9 @@ export const TOOLS_MENU_BUTTON = /^(Upload & tools|Open input menu)/i;
 export const UPLOAD_FILES_ITEM = /Upload files/i;
 export const MODEL_RESPONSE_SELECTOR = 'model-response, [data-test-id="model-response"], [data-testid="model-response"]';
 export const RESPONSE_ACTIONS_SELECTOR = 'message-actions button, [data-testid="chat-response-action-bar"] button, [data-test-id="chat-response-action-bar"] button';
+// Page chrome inside an answer: its buttons, the action bar and icon-font glyphs, whose text is a
+// ligature name ("thumb_up", "more_horiz"). An answer's reported text skips all of it.
+export const RESPONSE_CHROME_SELECTOR = 'button, [role="button"], message-actions, [data-testid="chat-response-action-bar"], [data-test-id="chat-response-action-bar"], mat-icon, .material-icons, .material-symbols-outlined, .google-symbols, style, script';
 export const fail = (code, message, status = 502, context = {}) => new ServerError(message, { status, code, context });
 
 // Only an answer in the chat with no media is safe to resend: a timeout may still render and charge.

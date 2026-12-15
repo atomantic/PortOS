@@ -12,7 +12,7 @@ import { getBrowserHealthProbe } from '../browserService.js';
 import { loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
 import {
   describeGeminiChatState, fail, GEMINI_APP_URL, hasSignInLink, isToolChipActive, LABEL,
-  MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RETRIED_MARK, STEP_TIMEOUT_MS,
+  MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RESPONSE_CHROME_SELECTOR, RETRIED_MARK, STEP_TIMEOUT_MS,
   TOOLS_MENU_BUTTON, visibleToolChip,
 } from '../geminiWebSession.js';
 import { GEMINI_WEB_TOOLS, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
@@ -91,11 +91,25 @@ async function chooseAspectIfOffered(page, aspectChoice) {
   }
 }
 
-const readLatestResponse = (page) => page.evaluate(({ mark, minEdge, responseSelector, actionsSelector }) => {
+export const readLatestImageResponse = (page) => page.evaluate(({ mark, minEdge, responseSelector, actionsSelector, chromeSelector }) => {
   const responses = document.querySelectorAll(responseSelector);
   const latest = responses[responses.length - 1];
   if (!latest) return { responded: false };
   const content = latest.querySelector('model-response-content') || latest;
+  // The answer's own words, without its buttons and icon glyphs (RESPONSE_CHROME_SELECTOR): they
+  // are hidden only for this synchronous read, so the page never paints them hidden.
+  // Kept in step with the other Gemini Web reader: page.evaluate cannot share a helper.
+  const chrome = Array.from(content.querySelectorAll(chromeSelector), (el) => [el, el.style.getPropertyValue('display'), el.style.getPropertyPriority('display')]);
+  let words;
+  try {
+    for (const [el] of chrome) el.style.setProperty('display', 'none', 'important');
+    words = content.innerText || '';
+  } finally {
+    for (const [el, value, priority] of chrome) {
+      if (value) el.style.setProperty('display', value, priority);
+      else el.style.removeProperty('display');
+    }
+  }
   const preferred = Array.from(content.querySelectorAll('generated-image img, single-image img, response-element img, img'));
   let bestImg = null;
   let bestArea = 0;
@@ -116,7 +130,7 @@ const readLatestResponse = (page) => page.evaluate(({ mark, minEdge, responseSel
     retried: latest.hasAttribute(mark),
     mediaUrl: bestImg,
     hasDownloadBtn: Boolean(latest.querySelector('button[aria-label*="Download full size" i]')),
-    text: (content.innerText || '').trim(),
+    text: words.replace(/\s+/g, ' ').trim(),
     finished: Boolean(latest.querySelector(actionsSelector)) || latest.getAttribute('data-turn-status') === 'settled',
   };
 }, {
@@ -124,6 +138,7 @@ const readLatestResponse = (page) => page.evaluate(({ mark, minEdge, responseSel
   minEdge: MIN_GENERATED_IMAGE_EDGE,
   responseSelector: MODEL_RESPONSE_SELECTOR,
   actionsSelector: RESPONSE_ACTIONS_SELECTOR,
+  chromeSelector: RESPONSE_CHROME_SELECTOR,
 });
 
 /**
@@ -267,7 +282,7 @@ export async function renderOnGeminiWebImage({ aspectChoice = null, ...request }
     enableTool: enableImageTool,
     // On the React island composer, Aspect ratio only mounts after prompt text is entered.
     chooseOptionsAfterPrompt: (page) => step(LABEL, 'choose aspect ratio if offered', () => chooseAspectIfOffered(page, aspectChoice)),
-    readLatestResponse,
+    readLatestResponse: readLatestImageResponse,
     download: downloadImageBytes,
   });
   return { bytes, chatUrl };
