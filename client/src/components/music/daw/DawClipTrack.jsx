@@ -1,0 +1,169 @@
+/**
+ * DawClipTrack — one lane's clips on the timeline.
+ *
+ * Drag a clip to move it, its edges to trim it, and the small top-corner
+ * handles to shape its fades. Positions snap to the session grid (fades do
+ * not). A gesture previews locally and commits a single edit on release; a
+ * press that does not move selects the clip. A press on an empty spot seeks there.
+ */
+
+import { useEffect, useRef, useState } from 'react';
+import { fitCanvas } from '../studio/studioCanvas';
+import {
+  clipPassSeconds, clipPlaySeconds, mapClip, moveClip, setClipFades, snapSeconds, trimClipEnd, trimClipStart,
+} from './dawArrangement.js';
+import { synthBufferKey, synthClip } from './dawAudioEngine.js';
+
+const DRAG_SLOP_PX = 3;
+const EDGE = 'absolute inset-y-0 z-10 w-2 cursor-ew-resize touch-none bg-white/0 hover:bg-white/30 pointer-coarse:w-4';
+const FADE = 'absolute top-0 z-10 h-3 w-3 cursor-ew-resize touch-none rounded-sm border border-white/70 bg-port-bg pointer-coarse:h-5 pointer-coarse:w-5';
+
+/** Min/max waveform of the part of the source a clip plays, repeated across a looped clip. */
+function ClipWave({ clip, source, pxPerSec, color }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas && fitCanvas(canvas);
+    if (!ctx || !source?.peaks || !(source.seconds > 0)) return;
+    const { width, height } = canvas;
+    const scale = width / (canvas.clientWidth || width);
+    const buckets = source.peaks.length / 2;
+    const playEnd = clipPlaySeconds(clip);
+    const pass = clip.outSec - clip.inSec;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = color;
+    for (let x = 0; x < width; x += 1) {
+      const time = x / scale / pxPerSec;
+      if (time >= playEnd) break;
+      const played = time * clip.playbackRate;
+      const at = clip.inSec + (clip.loop ? played % pass : played);
+      const bucket = Math.min(buckets - 1, Math.floor((at / source.seconds) * buckets)) * 2;
+      const low = source.peaks[bucket];
+      const high = source.peaks[bucket + 1];
+      const top = ((1 - high) / 2) * height;
+      ctx.fillRect(x, top, 1, Math.max(1, ((high - low) / 2) * height));
+    }
+  }, [clip, source, pxPerSec, color]);
+  return <canvas ref={ref} className="pointer-events-none absolute inset-0 h-full w-full opacity-80" />;
+}
+
+function FadeShape({ clip, pxPerSec }) {
+  const width = clip.durationSec * pxPerSec;
+  const fadeIn = clip.fadeInSec * pxPerSec;
+  const fadeOutStart = (clipPlaySeconds(clip) - clip.fadeOutSec) * pxPerSec;
+  const end = clipPlaySeconds(clip) * pxPerSec;
+  if (!fadeIn && !clip.fadeOutSec) return null;
+  return (
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${Math.max(1, width)} 100`} preserveAspectRatio="none">
+      {fadeIn > 0 && <polygon points={`0,0 ${fadeIn},0 0,100`} className="fill-black/40" />}
+      {clip.fadeOutSec > 0 && <polygon points={`${fadeOutStart},0 ${end},0 ${end},100`} className="fill-black/40" />}
+    </svg>
+  );
+}
+
+export default function DawClipTrack({ lane, color, session, sources, width, pxPerSec, snap, selectedClipId, onSelect, onEdit, onSeek }) {
+  const [drag, setDrag] = useState(null); // { clipId, mode, x, origin, preview, moved }
+  const synthPreview = !lane.clips.length && lane.kind === 'synth' ? sources[synthBufferKey(lane.id)] : null;
+  const clips = lane.clips.length ? lane.clips : synthPreview?.status === 'ready' ? [synthClip(lane, synthPreview.seconds)] : [];
+
+  const begin = (clip, mode) => (event) => {
+    if (event.button > 0) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setDrag({ clipId: clip.id, mode, x: event.clientX, origin: clip, preview: clip, moved: false });
+  };
+  const move = (event) => {
+    if (!drag) return;
+    const dx = event.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < DRAG_SLOP_PX) return;
+    const delta = dx / pxPerSec;
+    const { origin } = drag;
+    const at = (seconds) => snapSeconds(seconds, session, snap);
+    const sourceSeconds = sources[origin.audioFilename]?.seconds ?? null;
+    const preview = {
+      move: () => moveClip(origin, at(origin.startSec + delta)),
+      start: () => trimClipStart(origin, at(origin.startSec + delta)),
+      end: () => trimClipEnd(origin, at(origin.startSec + origin.durationSec + delta), sourceSeconds),
+      fadeIn: () => setClipFades(origin, { fadeInSec: origin.fadeInSec + delta }),
+      fadeOut: () => setClipFades(origin, { fadeOutSec: origin.fadeOutSec - delta }),
+    }[drag.mode]();
+    setDrag({ ...drag, preview, moved: true });
+  };
+  const end = (event) => {
+    if (!drag) {
+      // A press on empty track space (not a clip) seeks there.
+      if (event.target === event.currentTarget) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        onSeek((event.clientX - rect.left) / pxPerSec);
+        onSelect(null);
+      }
+      return;
+    }
+    setDrag(null);
+    if (!drag.moved) {
+      onSelect(drag.clipId);
+      return;
+    }
+    onEdit((current) => mapClip(current, lane.id, drag.clipId, () => drag.preview));
+    onSelect(drag.clipId);
+  };
+
+  return (
+    // The clip buttons and the ruler are the keyboard path; a press on empty track space is a pointer shortcut for seeking.
+    <div
+      className="relative h-20 shrink-0 bg-port-bg/60"
+      style={{ width }}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={() => setDrag(null)}
+    >
+      {synthPreview?.status === 'loading' && <span className="absolute left-2 top-2 text-[10px] text-gray-400">Rendering synth…</span>}
+      {synthPreview?.status === 'error' && <span role="alert" className="absolute left-2 top-2 text-[10px] text-port-error">{synthPreview.error}</span>}
+      {clips.map((stored) => {
+        const clip = drag?.clipId === stored.id ? drag.preview : stored;
+        const source = sources[clip.audioFilename];
+        const derived = !lane.clips.length;
+        const selected = selectedClipId === clip.id;
+        const looped = clip.loop && clip.durationSec > clipPassSeconds(clip);
+        return (
+          <div
+            key={clip.id}
+            data-clip-id={clip.id}
+            className={`absolute inset-y-1 overflow-hidden rounded border ${selected ? 'border-white' : 'border-black/30'} ${derived ? 'opacity-80' : ''}`}
+            style={{ left: clip.startSec * pxPerSec, width: Math.max(2, clip.durationSec * pxPerSec), backgroundColor: `color-mix(in srgb, ${color} 25%, transparent)` }}
+          >
+            <ClipWave clip={clip} source={source} pxPerSec={pxPerSec} color={color} />
+            <FadeShape clip={clip} pxPerSec={pxPerSec} />
+            {looped && Array.from({ length: Math.ceil(clip.durationSec / clipPassSeconds(clip)) - 1 }, (_, index) => (
+              <span key={index} aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-white/40"
+                style={{ left: (index + 1) * clipPassSeconds(clip) * pxPerSec }} />
+            ))}
+            {derived ? (
+              <span className="absolute left-1 top-1 truncate text-[10px] text-white/80">{clip.label}</span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  aria-label={`Clip ${clip.label}`}
+                  aria-pressed={selected}
+                  className="absolute inset-0 cursor-grab touch-pan-y text-left active:cursor-grabbing"
+                  onPointerDown={begin(stored, 'move')}
+                  onKeyDown={(event) => { if (event.key === 'Enter') onSelect(clip.id); }}
+                >
+                  <span className="block truncate px-2 pt-0.5 text-[10px] font-medium text-white drop-shadow">{clip.label}</span>
+                  {source?.status === 'loading' && <span className="block px-2 text-[10px] text-gray-300">Loading audio…</span>}
+                  {source?.status === 'error' && <span className="block px-2 text-[10px] text-port-error">{source.error}</span>}
+                </button>
+                <span aria-hidden="true" className={`${EDGE} left-0`} onPointerDown={begin(stored, 'start')} />
+                <span aria-hidden="true" className={`${EDGE} right-0`} onPointerDown={begin(stored, 'end')} />
+                <span aria-hidden="true" title="Fade in" className={FADE} style={{ left: Math.max(0, clip.fadeInSec * pxPerSec - 6) }} onPointerDown={begin(stored, 'fadeIn')} />
+                <span aria-hidden="true" title="Fade out" className={FADE}
+                  style={{ left: Math.max(0, (clipPlaySeconds(clip) - clip.fadeOutSec) * pxPerSec - 6) }} onPointerDown={begin(stored, 'fadeOut')} />
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

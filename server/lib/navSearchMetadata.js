@@ -95,6 +95,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.create.music-code-strudel': { aliases: ['strudel', 'strudel-code'], keywords: ['strudel', 'tidal', 'live code', 'pattern', 'music code'] },
   'nav.create.music-code-tonejs': { aliases: ['tonejs', 'tone-js', 'tone'], keywords: ['tone.js', 'web audio', 'synth', 'music code'] },
   'nav.create.music-code-supercollider': { aliases: ['supercollider', 'super-collider', 'sclang'], keywords: ['supercollider', 'synthdef', 'scsynth', 'music code'] },
+  'nav.create.music-daw': { aliases: ['daw', 'music-daw', 'workstation', 'multitrack', 'mixer', 'arrange'], keywords: ['digital audio workstation', 'multi-track', 'timeline', 'arrangement', 'mix', 'bounce', 'stems', 'clips', 'lanes', 'master'] },
   'nav.create.music-artists': { aliases: ['music-artists', 'artists', 'artist', 'artist-persona', 'musician', 'band'], keywords: ['artist persona', 'musician', 'band', 'byline', 'portrait', 'genre', 'musical style', 'stage name'] },
   'nav.create.music-albums': { aliases: ['albums', 'album', 'music-albums', 'discography', 'lp', 'ep'], keywords: ['album', 'cover art', 'tracklist', 'release', 'discography', 'record'] },
   'nav.create.music-tracks': { aliases: ['tracks', 'track', 'music-tracks', 'singles', 'songs-audio'], keywords: ['track', 'single', 'audio', 'recording', 'lyrics', 'mp3', 'wav', 'generate track'] },
