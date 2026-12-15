@@ -1,10 +1,25 @@
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from '../../lib/childProcess.js';
 import { spawnSetupScript, stopSetupScript } from '../../lib/setupScriptRunner.js';
 import { getVideoRuntimeStatus, streamVideoRuntimeInstall } from './runtimeInstaller.js';
-import { BYOV_RUNTIME_INFO, invalidateByovReadyCache, isByovRuntimeCurrent, isByovRuntimeInstalled, isByovRuntimeReady } from './runtimes.js';
+import { BYOV_RUNTIME_INFO, checkByovRuntimeReadiness, invalidateByovReadyCache, isByovRuntimeCurrent, isByovRuntimeInstalled, isByovRuntimeReady } from './runtimes.js';
+
+const runtimeHome = await vi.hoisted(async () => {
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  return mkdtemp(join(tmpdir(), 'portos-byov-status-'));
+});
+afterAll(() => rm(runtimeHome, { recursive: true, force: true }));
+
+vi.mock('os', async (original) => {
+  const os = await original();
+  return { ...os, homedir: () => runtimeHome };
+});
 
 vi.mock('fs/promises', async (original) => ({ ...(await original()), access: async () => {} }));
 vi.mock('fs', async (importOriginal) => {
@@ -43,6 +58,7 @@ vi.mock('./runtimes.js', async (importOriginal) => ({
   invalidateByovLoraCapabilityCache: vi.fn(),
   invalidateByovReadyCache: vi.fn(),
   invalidateRuntimeFingerprintCache: vi.fn(),
+  checkByovRuntimeReadiness: vi.fn(),
   isByovRuntimeInstalled: vi.fn(),
   isByovRuntimeCurrent: vi.fn(),
   isByovRuntimeReady: vi.fn(),
@@ -82,6 +98,10 @@ describe('streamVideoRuntimeInstall', () => {
     isByovRuntimeInstalled.mockReturnValue(true);
     isByovRuntimeCurrent.mockResolvedValue(true);
     isByovRuntimeReady.mockResolvedValue(true);
+    checkByovRuntimeReadiness.mockImplementation(async (runtime, shouldProbe) => {
+      const current = await isByovRuntimeCurrent(runtime);
+      return { current, packagesReady: current && shouldProbe() && await isByovRuntimeReady(runtime) };
+    });
   });
 
   it('rejects overlapping callers without letting their disconnect release the active preflight', async () => {
@@ -241,20 +261,35 @@ describe('locked runtime upgrades', () => {
     const info = BYOV_RUNTIME_INFO[runtime];
     existsSync.mockReturnValue(true);
     isByovRuntimeInstalled.mockImplementation(actual.isByovRuntimeInstalled);
-    isByovRuntimeCurrent.mockImplementation(actual.isByovRuntimeCurrent);
-    isByovRuntimeReady.mockImplementation(actual.isByovRuntimeReady);
+    checkByovRuntimeReadiness.mockImplementation(actual.checkByovRuntimeReadiness);
     invalidateByovReadyCache.mockImplementation(actual.invalidateByovReadyCache);
     actual.invalidateByovReadyCache(runtime);
 
+    const git = join(info.repoDir, '.git');
+    const ref = join(git, 'refs', 'heads', 'main');
+    const source = info.sourcePath && join(info.repoDir, info.sourcePath, 'pipeline.py');
+    await mkdir(dirname(info.venvPython), { recursive: true });
+    await mkdir(dirname(ref), { recursive: true });
+    await writeFile(info.venvPython, '');
+    await writeFile(join(git, 'HEAD'), 'ref: refs/heads/main\n');
+    await writeFile(ref, info.expectedRevision);
+    if (source) {
+      await mkdir(dirname(source), { recursive: true });
+      await writeFile(source, 'original');
+    }
     let locked = false;
+    let revision = info.expectedRevision;
+    let dirty = false;
     const importProbe = vi.fn(() => 0);
     spawn.mockImplementation((file, args) => {
       const child = new EventEmitter();
       child.stdout = new EventEmitter();
       queueMicrotask(() => {
         if (file === 'git') {
-          const revision = info.sourcePath ? `# branch.oid ${info.expectedRevision}` : info.expectedRevision;
-          child.stdout.emit('data', `${revision}\n`);
+          const stdout = info.sourcePath
+            ? `# branch.oid ${revision}\n${dirty ? `? ${info.sourcePath}/pipeline.py\n` : ''}`
+            : `${revision}\n`;
+          child.stdout.emit('data', stdout);
           child.emit('close', 0);
           return;
         }
@@ -281,8 +316,10 @@ describe('locked runtime upgrades', () => {
       });
 
       locked = true;
+      spawn.mockClear();
       child.emit('close', 0);
       await upgrade.closed;
+      expect(spawn.mock.calls.map(([file]) => file)).toEqual(['git', info.venvPython, info.venvPython]);
       expect(importProbe).toHaveBeenCalledOnce();
       expect(upgrade.send).toHaveBeenLastCalledWith({ type: 'complete', message: expect.stringContaining('ready') });
       await expect(getVideoRuntimeStatus(runtime)).resolves.toMatchObject({
@@ -293,6 +330,24 @@ describe('locked runtime upgrades', () => {
       await current.started;
       expect(current.send).toHaveBeenLastCalledWith({ type: 'complete', message: expect.stringContaining('Already installed') });
       expect(spawnSetupScript).toHaveBeenCalledOnce();
+      expect(spawn).toHaveBeenCalledTimes(3);
+
+      spawn.mockClear();
+      await writeFile(join(git, 'index'), 'updated index');
+      await expect(getVideoRuntimeStatus(runtime)).resolves.toMatchObject({ current: true, installed: true });
+      await expect(getVideoRuntimeStatus(runtime)).resolves.toMatchObject({ current: true, installed: true });
+      expect(spawn.mock.calls.map(([file]) => file)).toEqual(['git', info.venvPython, info.venvPython]);
+
+      spawn.mockClear();
+      if (source) {
+        await writeFile(source, 'edited source');
+        dirty = true;
+      } else {
+        revision = '0'.repeat(40);
+        await writeFile(ref, revision);
+      }
+      await expect(getVideoRuntimeStatus(runtime)).resolves.toMatchObject({ current: false, installed: false });
+      expect(spawn.mock.calls.map(([file]) => file)).toEqual(['git']);
     } finally { log.mockRestore(); }
   });
 });
