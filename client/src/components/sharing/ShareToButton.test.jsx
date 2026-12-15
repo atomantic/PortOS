@@ -20,6 +20,7 @@ import {
   subscribeToShareBucket,
   exportToShareBucket,
 } from '../../services/apiSharing.js';
+import Drawer from '../Drawer';
 import ShareToButton from './ShareToButton';
 
 const BUCKET_A = { id: 'bkt-a', name: 'Bucket A', mode: 'auto-merge', path: '/exports/a' };
@@ -70,12 +71,17 @@ describe('ShareToButton', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('moves focus into a labelled dialog, traps Tab, and restores focus on Escape', async () => {
+  it('traps Tab in the sharing dialog and closes it before the drawer on Escape', async () => {
     const user = userEvent.setup();
-    render(<ShareToButton kind="series" ids={['s1']} />);
+    const onClose = vi.fn();
+    render(<Drawer open title="Series settings" onClose={onClose}>
+      <ShareToButton kind="series" ids={['s1']} />
+    </Drawer>);
     const trigger = screen.getByRole('button', { name: /Share/i });
     await user.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: 'Subscribe to bucket' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).not.toHaveAttribute('inert');
     const rowA = await screen.findByRole('button', { name: /Bucket A/i });
     const rowB = screen.getByRole('button', { name: /Bucket B/i });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
@@ -85,8 +91,11 @@ describe('ShareToButton', () => {
     await user.tab({ shift: true });
     expect(document.activeElement).toBe(rowB);
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Subscribe to bucket' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('labels the dialog "Share to bucket" for one-shot media and restores focus after sharing', async () => {
