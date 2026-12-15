@@ -6,6 +6,7 @@ import { getMessage, removeMessageFromCache } from './messageSync.js';
 import { findOrOpenPage, getPages, isAuthPage, evaluateOnPage } from './messagePlaywrightSync.js';
 import { recordCorrection } from './messageTriageRules.js';
 import { UUID_RE, sleep } from '../lib/fileUtils.js';
+import { matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
 
 const PROVIDER_URLS = {
   outlook: 'https://outlook.office.com/mail/',
@@ -34,11 +35,11 @@ async function ensureProviderPage(accountType) {
   const pollInterval = 3000;
   const start = Date.now();
 
+  const targetUrl = new URL(url);
   while (Date.now() - start < maxWait) {
     await sleep(pollInterval);
     const pages = await getPages().catch(() => []);
-    const hostname = new URL(url).hostname;
-    page = pages.find(p => p.url?.includes(hostname));
+    page = pages.find(p => matchesTargetOrigin(p.url, targetUrl));
     if (page && !isAuthPage(page)) {
       console.log(`📧 ${accountType} auth complete, proceeding`);
       return page;

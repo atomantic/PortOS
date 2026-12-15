@@ -1,9 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runInNewContext } from 'node:vm';
-const mocks = vi.hoisted(() => ({ account: vi.fn(), message: vi.fn(), evaluate: vi.fn(), write: vi.fn(), trash: vi.fn(), modify: vi.fn(), correction: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  account: vi.fn(),
+  message: vi.fn(),
+  evaluate: vi.fn(),
+  write: vi.fn(),
+  trash: vi.fn(),
+  modify: vi.fn(),
+  correction: vi.fn(),
+  findOrOpenPage: vi.fn(),
+  getPages: vi.fn(),
+  isAuthPage: vi.fn(),
+}));
 vi.mock('./messageAccounts.js', () => ({ getAccount: mocks.account }));
 vi.mock('./messageSync.js', () => ({ getMessage: mocks.message, removeMessageFromCache: mocks.write }));
-vi.mock('./messagePlaywrightSync.js', () => ({ findOrOpenPage: async () => ({}), getPages: async () => [], isAuthPage: () => false, evaluateOnPage: mocks.evaluate }));
+vi.mock('./messagePlaywrightSync.js', () => ({
+  findOrOpenPage: (...args) => mocks.findOrOpenPage(...args),
+  getPages: (...args) => mocks.getPages(...args),
+  isAuthPage: (...args) => mocks.isAuthPage(...args),
+  evaluateOnPage: mocks.evaluate,
+}));
 vi.mock('./messageTriageRules.js', () => ({ recordCorrection: mocks.correction }));
 vi.mock('./googleAuth.js', () => ({ getAuthenticatedClient: async () => ({}), GOOGLE_API_TIMEOUT_MS: 30_000 }));
 vi.mock('./gmailApi.js', () => ({ createGmailApi: () => ({ trashMessage: mocks.trash, modifyMessage: mocks.modify }) }));
@@ -44,7 +60,14 @@ function mailbox(records, { remove = true, scroll = false, missingControl = fals
   }));
   return clicked;
 }
-beforeEach(() => { vi.clearAllMocks(); mocks.message.mockResolvedValue({ ...message }); mocks.correction.mockResolvedValue(undefined); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.message.mockResolvedValue({ ...message });
+  mocks.correction.mockResolvedValue(undefined);
+  mocks.findOrOpenPage.mockResolvedValue({ url: 'https://outlook.office.com/mail/' });
+  mocks.getPages.mockResolvedValue([]);
+  mocks.isAuthPage.mockReturnValue(false);
+});
 for (const provider of ['gmail', 'outlook']) describe(`${provider} browser identity`, () => {
   beforeEach(() => mocks.account.mockResolvedValue({ type: provider }));
   it('selects the stable ID despite duplicate blank subjects and removes only its cache record', async () => {
@@ -130,4 +153,33 @@ it('keeps a confirmed provider action successful when triage persistence fails',
   expect(mocks.write).toHaveBeenCalledWith(accountId, message.id);
   expect(log).toHaveBeenCalledWith('❌ Message triage correction could not be persisted');
   log.mockRestore();
+});
+
+it('ensureProviderPage ignores spoofed tabs while polling after an auth redirect', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.account.mockResolvedValue({ type: 'outlook' });
+    const authPage = { id: 'auth', url: 'https://login.microsoftonline.com/oauth2' };
+    const legitPage = { id: 'legit', url: 'https://outlook.office.com/mail/inbox' };
+    mocks.findOrOpenPage.mockResolvedValue(authPage);
+    mocks.isAuthPage.mockImplementation((page) => page?.id === 'auth');
+    mocks.getPages
+      .mockResolvedValueOnce([
+        { id: 'spoof-1', url: 'https://outlook.office.com.attacker.test/mail/' },
+        { id: 'spoof-2', url: 'https://attacker.test/outlook.office.com' },
+        { id: 'spoof-3', url: 'http://outlook.office.com/mail/' },
+      ])
+      .mockResolvedValueOnce([
+        { id: 'spoof-1', url: 'https://outlook.office.com.attacker.test/mail/' },
+        legitPage,
+      ]);
+    mocks.evaluate.mockResolvedValue({ success: true, messageId: message.id });
+
+    const pending = executeAction(accountId, message.id, 'archive');
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(await pending).toMatchObject({ success: true, messageId: message.id });
+    expect(mocks.evaluate).toHaveBeenCalledWith(legitPage, expect.any(String));
+  } finally {
+    vi.useRealTimers();
+  }
 });

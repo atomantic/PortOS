@@ -1105,4 +1105,35 @@ describe('read-only browser observation', () => {
     probe.mockResolvedValue(new Response(JSON.stringify({ status: 'healthy', cdpHost: '', cdpPort: 0, headless: false })));
     await expect(service.getHealthStatus({ strict: true })).rejects.toThrow('Browser health unavailable');
   });
+
+  it('findOrOpenPage matches exact HTTPS origins and refuses lookalike or downgraded tabs', async () => {
+    const service = await import('./browserService.js');
+    const spoofedPages = [
+      { id: 'spoof-1', url: 'https://outlook.office.com.attacker.test/mail/' },
+      { id: 'spoof-2', url: 'https://attacker.test/?q=outlook.office.com' },
+      { id: 'spoof-3', url: 'http://outlook.office.com/mail/' },
+      { id: 'spoof-4', url: 'javascript://outlook.office.com/%0aalert(1)' },
+    ];
+    const openedPage = { id: 'opened', url: 'https://outlook.office.com/mail/' };
+    probe.mockImplementation(async (url) => {
+      if (url.endsWith('/json/list')) return new Response(JSON.stringify(spoofedPages));
+      if (url.includes('/json/new?')) return new Response(JSON.stringify(openedPage));
+      return new Response(JSON.stringify({}));
+    });
+
+    const created = await service.findOrOpenPage('https://outlook.office.com/mail/');
+    expect(created).toEqual(openedPage);
+    expect(probe.mock.calls.some(([url]) => url.includes('/json/new?'))).toBe(true);
+
+    probe.mockClear();
+    const legitPage = { id: 'legit', url: 'https://outlook.office.com/mail/inbox' };
+    probe.mockImplementation(async (url) => {
+      if (url.endsWith('/json/list')) return new Response(JSON.stringify([...spoofedPages, legitPage]));
+      return new Response(JSON.stringify({}));
+    });
+
+    const reused = await service.findOrOpenPage('https://outlook.office.com/mail/');
+    expect(reused).toEqual(legitPage);
+    expect(probe.mock.calls.some(([url]) => url.includes('/json/new?'))).toBe(false);
+  });
 });
