@@ -259,14 +259,12 @@ describe('videoGen routes', () => {
         runtime: 'wan22', installed: false, binaryPresent: false,
         packagesReady: false, current: false, upgradeAvailable: false,
       });
-      expect(videoGenService.isByovRuntimeReady).not.toHaveBeenCalled();
-      expect(videoGenService.isByovRuntimeCurrent).not.toHaveBeenCalled();
+      expect(videoGenService.checkByovRuntimeReadiness).not.toHaveBeenCalled();
     });
 
     it('reports a ready runtime as installed only when its checkout is current', async () => {
       videoGenService.isByovRuntimeInstalled.mockReturnValueOnce(true);
-      videoGenService.isByovRuntimeReady.mockResolvedValueOnce(true);
-      videoGenService.isByovRuntimeCurrent.mockResolvedValueOnce(true);
+      videoGenService.checkByovRuntimeReadiness.mockResolvedValueOnce({ current: true, packagesReady: true });
       const r = await request(app).get('/api/video-gen/setup/runtime-status?runtime=wan22');
       expect(r.body).toMatchObject({
         installed: true, binaryPresent: true, packagesReady: true,
@@ -274,15 +272,14 @@ describe('videoGen routes', () => {
       });
     });
 
-    it('offers an upgrade without importing an outdated checkout', async () => {
+    it('offers an upgrade for an outdated checkout', async () => {
       videoGenService.isByovRuntimeInstalled.mockReturnValueOnce(true);
-      videoGenService.isByovRuntimeCurrent.mockResolvedValueOnce(false);
+      videoGenService.checkByovRuntimeReadiness.mockResolvedValueOnce({ current: false, packagesReady: false });
       const r = await request(app).get('/api/video-gen/setup/runtime-status?runtime=wan22');
       expect(r.body).toMatchObject({
         installed: false, binaryPresent: true, packagesReady: false,
         current: false, upgradeAvailable: true,
       });
-      expect(videoGenService.isByovRuntimeReady).not.toHaveBeenCalled();
     });
 
     // The install banner renders "PortOS can fetch and install it from X". For a
@@ -338,8 +335,7 @@ describe('videoGen routes', () => {
 
     it('short-circuits only when the runtime packages and pinned revision are current', async () => {
       videoGenService.isByovRuntimeInstalled.mockReturnValueOnce(true);
-      videoGenService.isByovRuntimeReady.mockResolvedValueOnce(true);
-      videoGenService.isByovRuntimeCurrent.mockResolvedValueOnce(true);
+      videoGenService.checkByovRuntimeReadiness.mockResolvedValueOnce({ current: true, packagesReady: true });
       const r = await request(app).post('/api/video-gen/setup/runtime-install?runtime=wan22');
       expect(r.status).toBe(200);
       expect(r.text).toContain('"type":"complete"');
@@ -351,12 +347,9 @@ describe('videoGen routes', () => {
       videoGenService.isByovRuntimeInstalled
         .mockReturnValueOnce(true)
         .mockReturnValueOnce(true);
-      videoGenService.isByovRuntimeReady
-        .mockResolvedValueOnce(true)
-        .mockResolvedValueOnce(true);
-      videoGenService.isByovRuntimeCurrent
-        .mockResolvedValueOnce(false)
-        .mockResolvedValueOnce(true);
+      videoGenService.checkByovRuntimeReadiness
+        .mockResolvedValueOnce({ current: false, packagesReady: false })
+        .mockResolvedValueOnce({ current: true, packagesReady: true });
       const r = await request(app).post('/api/video-gen/setup/runtime-install?runtime=wan22');
       expect(r.status).toBe(200);
       expect(r.text).toContain('"type":"complete"');

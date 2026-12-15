@@ -108,8 +108,8 @@ const loraCapability = vi.hoisted(() => ({ capable: false }));
 
 const runtimeProbes = vi.hoisted(() => ({
   isByovRuntimeInstalled: vi.fn(() => false),
+  checkByovRuntimeReadiness: vi.fn(async () => ({ current: false, packagesReady: false })),
   isByovRuntimeReady: vi.fn(async () => false),
-  isByovRuntimeCurrent: vi.fn(async () => false),
   invalidateByovReadyCache: vi.fn(),
   invalidateByovLoraCapabilityCache: vi.fn(),
   warmByovLoraCapabilities: vi.fn(async () => {}),
@@ -446,8 +446,7 @@ function installVideoRouteHooks() {
     pendingUpload.current = null;
     installProcess.spawn.mockReset().mockImplementation(() => installProcess.makeChild());
     runtimeProbes.isByovRuntimeInstalled.mockReturnValue(false);
-    runtimeProbes.isByovRuntimeReady.mockResolvedValue(false);
-    runtimeProbes.isByovRuntimeCurrent.mockResolvedValue(false);
+    runtimeProbes.checkByovRuntimeReadiness.mockResolvedValue({ current: false, packagesReady: false });
     probeVideoDuration.mockResolvedValue(41.041281);
     probeFirstAudioStream.mockResolvedValue({ present: null, endSec: null });
     prepareSourceAudioWindow.mockReset();
