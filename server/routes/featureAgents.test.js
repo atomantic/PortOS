@@ -84,6 +84,39 @@ describe('Feature agent mutations', () => {
     }));
   });
 
+  it('accepts quiet hours on create and clears them through a partial update', async () => {
+    featureAgents.createFeatureAgent.mockResolvedValue(agent);
+    featureAgents.updateFeatureAgent.mockResolvedValue(agent);
+    const schedule = { mode: 'cron', cronExpression: '0 9 * * *', quietHours: [
+      { start: '22:00', end: '07:00', daysOfWeek: [1, 2, 3] },
+      { start: '08:00', end: '09:00' },
+    ] };
+    expect((await request(app).post(base).send({ name: agent.name, description: 'Example', appId: 'app-1', schedule })).status).toBe(201);
+    expect(featureAgents.createFeatureAgent).toHaveBeenCalledWith(expect.objectContaining({
+      schedule: { ...schedule, pauseBetweenRunsMs: 60000 },
+    }));
+    const patch = { schedule: { quietHours: [] } };
+    expect((await request(app).put(agentUrl).send(patch)).status).toBe(200);
+    expect(featureAgents.updateFeatureAgent).toHaveBeenCalledWith(agent.id, patch);
+  });
+
+  const validWindow = { start: '09:00', end: '17:00' };
+  it.each([
+    { times: [{ ...validWindow, start: '9:00' }] },
+    { times: [{ ...validWindow, end: '24:00' }] },
+    { times: [{ ...validWindow, end: validWindow.start }] },
+    { times: [{ ...validWindow, daysOfWeek: [1, 1] }] },
+    { times: [{ ...validWindow, daysOfWeek: [7] }] },
+    { times: [{ ...validWindow, daysOfWeek: [] }] },
+    { times: Array(11).fill(validWindow) },
+  ])('rejects invalid quiet hours on create and update ($times)', async ({ times }) => {
+    const schedule = { quietHours: times };
+    expect((await request(app).post(base).send({ name: agent.name, description: 'Example', appId: 'app-1', schedule })).status).toBe(400);
+    expect((await request(app).put(agentUrl).send({ schedule })).status).toBe(400);
+    expect(featureAgents.createFeatureAgent).not.toHaveBeenCalled();
+    expect(featureAgents.updateFeatureAgent).not.toHaveBeenCalled();
+  });
+
   it('accepts explicit start-on-create and returns the saved activation state', async () => {
     const input = { name: agent.name, description: 'Example description', appId: 'app-1', startOnCreate: true };
     const active = { ...agent, status: 'active' };

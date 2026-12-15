@@ -4,6 +4,7 @@ import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsVa
 import { z } from '../schema/index.js';
 import { isValidCronExpression } from '../cronValidation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
+import { HHMM_STRICT_RE } from '../timezone.js';
 
 // A feature agent's `status` is server-owned — stamped by the start/pause/
 // complete routes, never accepted from a request body — so it has no request
@@ -19,6 +20,12 @@ const featureAgentReviewSchema = z.record(z.string(), z.unknown()).nullable().op
 const cronExpressionSchema = z.string().trim().min(1).max(120).refine(isValidCronExpression, 'Invalid cron expression');
 const requireCronExpression = (schedule) => schedule.mode !== 'cron' || Boolean(schedule.cronExpression);
 const cronRequired = { path: ['cronExpression'], message: 'Enter a cron expression for this schedule' };
+const quietHoursSchema = z.array(z.object({
+  start: z.string().regex(HHMM_STRICT_RE),
+  end: z.string().regex(HHMM_STRICT_RE),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7)
+    .refine(days => new Set(days).size === days.length, 'Days must be unique').optional(),
+}).refine(({ start, end }) => start !== end, 'Start and end must differ')).max(10).optional();
 
 export const featureAgentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -33,6 +40,7 @@ export const featureAgentSchema = z.object({
     intervalMs: z.number().int().min(30000).optional(),
     pauseBetweenRunsMs: z.number().int().min(0).default(60000),
     cronExpression: cronExpressionSchema.optional(),
+    quietHours: quietHoursSchema,
   }).refine(requireCronExpression, cronRequired).prefault({}),
   goals: z.array(z.string()).default([]),
   constraints: z.array(z.string()).default([]),
@@ -57,6 +65,7 @@ export const featureAgentUpdateSchema = z.object({
     intervalMs: z.number().int().min(30000).optional(),
     pauseBetweenRunsMs: z.number().int().min(0).optional(),
     cronExpression: cronExpressionSchema.optional(),
+    quietHours: quietHoursSchema,
   }).refine(requireCronExpression, cronRequired).optional(),
   goals: z.array(z.string()).optional(),
   constraints: z.array(z.string()).optional(),

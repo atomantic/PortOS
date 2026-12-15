@@ -321,6 +321,145 @@ describe('triggerFeatureAgent', () => {
     }
   });
 
+  it.each(['continuous', 'interval'])('defers an overdue %s agent and wakes once at the overnight window end', async mode => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date('2026-12-15T14:59:55Z')); // Tuesday 06:59:55 in Los Angeles.
+    const wake = vi.fn();
+    cosEvents.on('cos:dequeue-requested', wake);
+    try {
+      const quietHours = [{ start: '22:00', end: '07:00', daysOfWeek: [1] }];
+      writeFileSync(dataPath(), JSON.stringify({ agents: [{ ...agent, lastRunAt: null, schedule: { mode, quietHours } }] }));
+      await startFeatureAgentSchedule();
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(await getDueFeatureAgents()).toEqual([]);
+      expect(await queueFeatureAgentTask(generateTaskFromFeatureAgent(agent))).toMatchObject({ reason: 'Feature Agent is in quiet hours' });
+      expect(addTask).not.toHaveBeenCalled();
+      expect(wake).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
+    } finally {
+      stopFeatureAgentSchedule();
+      cosEvents.off('cos:dequeue-requested', wake);
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips quiet cron occurrences and re-arms the wake timer after quiet-hour edits', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date('2026-12-15T16:59:55Z'));
+    const wake = vi.fn();
+    cosEvents.on('cos:dequeue-requested', wake);
+    try {
+      writeFileSync(dataPath(), JSON.stringify({ agents: [{ ...agent, lastRunAt: null }] }));
+      await startFeatureAgentSchedule();
+      const initial = await updateFeatureAgent(agent.id, { schedule: {
+        mode: 'cron', cronExpression: '0 9,10,11 * * *', quietHours: [{ start: '09:00', end: '09:30' }],
+      } });
+      expect(initial.schedule.timezone).toBe('America/Los_Angeles');
+      wake.mockClear();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(wake).not.toHaveBeenCalled();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(30 * 60000);
+      expect(wake).not.toHaveBeenCalled();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      const extended = await updateFeatureAgent(agent.id, { schedule: { quietHours: [{ start: '09:00', end: '11:00' }] } });
+      expect(extended.schedule.timezone).toBe(initial.schedule.timezone);
+      wake.mockClear();
+      await vi.advanceTimersByTimeAsync(30 * 60000);
+      expect(wake).not.toHaveBeenCalled();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await updateFeatureAgent(agent.id, { schedule: { quietHours: [{ start: '09:00', end: '12:00' }] } });
+      await updateFeatureAgent(agent.id, { schedule: { quietHours: [] } });
+      wake.mockClear();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(60 * 60000);
+      expect(wake).toHaveBeenCalledOnce();
+      expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
+    } finally {
+      stopFeatureAgentSchedule();
+      cosEvents.off('cos:dequeue-requested', wake);
+      vi.useRealTimers();
+    }
+  });
+
+  it('finds a spring-forward cron slot after months of quiet occurrences', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T08:00:00Z'));
+      writeFileSync(dataPath(), JSON.stringify({ agents: [{ ...agent, lastRunAt: null }] }));
+      await updateFeatureAgent(agent.id, { schedule: {
+        mode: 'cron', cronExpression: '30 2 * * *', quietHours: [{ start: '02:00', end: '03:00' }],
+      } });
+      expect(await getDueFeatureAgents()).toEqual([]);
+      vi.setSystemTime(new Date('2026-03-08T09:59:59Z'));
+      expect(await getDueFeatureAgents()).toEqual([]);
+      vi.setSystemTime(new Date('2026-03-08T10:00:00Z'));
+      expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('defers admission when a worktree prerequisite check crosses into quiet hours', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T16:59:59Z'));
+    const started = Promise.withResolvers();
+    const checked = Promise.withResolvers();
+    try {
+      await updateFeatureAgent(agent.id, { lastRunAt: null, schedule: {
+        quietHours: [{ start: '09:00', end: '11:00' }],
+      } });
+      getAppById.mockImplementationOnce(() => {
+        started.resolve();
+        return checked.promise;
+      });
+      const pending = queueFeatureAgentTask(generateTaskFromFeatureAgent(agent));
+      await started.promise;
+      vi.setSystemTime(new Date('2026-12-15T17:00:00Z'));
+      checked.resolve({ id: agent.appId, repoPath });
+      await expect(pending).resolves.toMatchObject({ reason: 'Feature Agent is in quiet hours', deferred: true });
+      expect(addTask).not.toHaveBeenCalled();
+    } finally {
+      checked.resolve({ id: agent.appId, repoPath });
+      vi.useRealTimers();
+    }
+  });
+
+  it('allows Run Now during quiet hours and keeps its run when quiet hours change', async () => {
+    const quietHours = [{ start: '00:00', end: '12:00' }, { start: '12:00', end: '00:00' }];
+    const [{ default: express }, { errorMiddleware }, { request }, { default: featureAgentRoutes }] = await Promise.all([
+      import('../lib/http/index.js'), import('../lib/errorHandler.js'), import('../lib/testHelper.js'), import('../routes/featureAgents.js'),
+    ]);
+    const app = express();
+    app.use(express.json());
+    app.use('/api/feature-agents', featureAgentRoutes);
+    app.use(errorMiddleware);
+    const route = `/api/feature-agents/${agent.id}`;
+    const created = await request(app).post('/api/feature-agents').send({
+      name: 'Quiet agent', description: 'Example', appId: agent.appId, schedule: { mode: 'interval', quietHours },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.schedule).toMatchObject({ quietHours, timezone: 'America/Los_Angeles' });
+    expect((await request(app).put(route).send({ schedule: { quietHours } })).status).toBe(200);
+    const scheduled = await queueFeatureAgentTask(generateTaskFromFeatureAgent(agent));
+    expect(scheduled.reason).toBe('Feature Agent is in quiet hours');
+    expect(await getDueFeatureAgents()).toEqual([]);
+    const manual = await request(app).post(`${route}/trigger`);
+    expect(manual.status).toBe(200);
+    const result = manual.body;
+    expect(result).toMatchObject({ triggered: true });
+    expect(forceSpawnTask).toHaveBeenCalledWith(result.taskId);
+    const updated = await updateFeatureAgent(agent.id, { schedule: { quietHours: quietHours.slice().reverse() } });
+    expect(updated).toMatchObject({ currentAgentId: result.taskId, status: 'active' });
+    const completed = new Promise(resolve => cosEvents.once('feature-agent:run-complete', resolve));
+    cosEvents.emit('agent:completed', {
+      id: 'agent-real', taskId: result.taskId, metadata: runMetadata, result: { success: true }
+    });
+    await expect(completed).resolves.toMatchObject({ status: 'completed' });
+  });
+
   it('labels legacy completed runs correctly without rewriting their records', async () => {
     const dir = join(tempRoot, 'cos', 'feature-agents', agent.id, 'runs');
     const path = join(dir, 'run-1.json');

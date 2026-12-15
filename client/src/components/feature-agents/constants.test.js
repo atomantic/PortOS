@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { AUTONOMY_OPTIONS, PRIORITY_OPTIONS } from './constants';
+import { AUTONOMY_OPTIONS, PRIORITY_OPTIONS, describeFeatureAgentSchedule } from './constants';
 import { featureAgentAutonomySchema, featureAgentPrioritySchema } from '../../../../server/lib/agent/agentValidation.js';
 
 describe('feature agent option lists', () => {
@@ -10,5 +10,17 @@ describe('feature agent option lists', () => {
   });
   it('priority options equal the server enum, in order', () => {
     expect(PRIORITY_OPTIONS.map(o => o.value)).toEqual(featureAgentPrioritySchema.options);
+  });
+});
+
+
+describe('Feature Agent schedule summaries', () => {
+  it('keeps the legacy summary and includes configured quiet windows', () => {
+    const first = { start: '22:00', end: '07:00' };
+    expect(describeFeatureAgentSchedule({ mode: 'continuous' })).toBe('Continuous');
+    expect(describeFeatureAgentSchedule({ mode: 'interval', timezone: 'America/Los_Angeles', quietHours: [first] }))
+      .toBe('Interval · America/Los_Angeles · Quiet 22:00–07:00');
+    expect(describeFeatureAgentSchedule({ mode: 'cron', cronExpression: '0 9 * * *', quietHours: [first, { start: '10:00', end: '15:00' }] }))
+      .toMatch(/ · 2 quiet windows$/);
   });
 });

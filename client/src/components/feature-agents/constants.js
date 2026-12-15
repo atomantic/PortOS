@@ -54,11 +54,18 @@ const SCHEDULE_LABELS = {
 };
 
 export function describeFeatureAgentSchedule(schedule) {
-  if (schedule?.mode === 'cron' && schedule.cronExpression) {
-    const description = describeCron(schedule.cronExpression) || schedule.cronExpression;
-    return schedule.timezone ? `${description} · ${schedule.timezone}` : description;
+  const { mode, cronExpression, timezone, quietHours } = schedule ?? {};
+  const segments = [mode === 'cron' && cronExpression
+    ? describeCron(cronExpression) || cronExpression
+    : SCHEDULE_LABELS[mode] || 'Continuous'];
+  if (timezone && (mode === 'cron' || quietHours?.length)) segments.push(timezone);
+  if (quietHours?.length === 1) {
+    const [{ start, end }] = quietHours;
+    segments.push(`Quiet ${start}–${end}`);
+  } else if (quietHours?.length > 1) {
+    segments.push(`${quietHours.length} quiet windows`);
   }
-  return SCHEDULE_LABELS[schedule?.mode] || 'Continuous';
+  return segments.join(' · ');
 }
 
 export const AUTONOMY_LABELS = {

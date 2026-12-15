@@ -221,7 +221,7 @@ export async function admitFeatureAgentTasks({
       return null;
     });
     if (queued?.reason && !queued.taskId) {
-      emitLog('warn', `Feature Agent could not queue: ${queued.reason}`, { featureAgentId: fa.id });
+      emitLog(queued.deferred ? 'debug' : 'warn', `Feature Agent could not queue: ${queued.reason}`, { featureAgentId: fa.id });
     }
     if (!queued?.task) continue;
     emitSpawn(queued.task);
