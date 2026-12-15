@@ -204,7 +204,7 @@ export const updateCosTask = (id, updates, options = {}) => request(`/cos/tasks/
   body: JSON.stringify(updates),
   ...options
 });
-export const deleteCosTask = (id, taskType = 'user', options = {}) => request(`/cos/tasks/${enc(id)}?type=${taskType}`, { method: 'DELETE', ...options });
+export const deleteCosTask = (id, taskType = 'user', options = {}) => request(`/cos/tasks/${enc(id)}?type=${enc(taskType)}`, { method: 'DELETE', ...options });
 export const reorderCosTasks = (taskIds, options = {}) => request('/cos/tasks/reorder', {
   method: 'POST',
   body: JSON.stringify({ taskIds }),
