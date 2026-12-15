@@ -23,7 +23,7 @@ export async function forgetDeletedMusicVideoAssets(keys, { mutateProjectRecord:
   const gone = new Set(keys);
   try {
     const { getCollection, musicVideoCollectionId, bulkUpdateCollectionItems } = await import('../mediaCollections.js');
-    for (const project of await listProjects()) {
+    for (const project of await listProjects({ stored: true })) {
       const held = Object.keys(project.assetMarks || {}).some((key) => gone.has(key))
         || (project.scenes || []).some((scene) => (scene.takes || []).some((take) => gone.has(`${KIND_OF_SLOT[take?.kind]}:${take?.assetId}`)));
       // The take removal files dropped takes into the collection, so the rows go after it.
@@ -61,39 +61,35 @@ export async function deleteMusicVideoPoolAssets(project, items) {
   // Backup admission precedes the project boundary, matching gallery/history
   // deletion; one lease covers physical deletion and project cleanup.
   return withBackupAssetPublication(async () => {
-    await withProjectMediaMutation(async () => {
+    const keys = items.map(assetKey);
+    const releases = await withProjectMediaMutation(async () => {
       const current = await requireProject(project.id);
       const pool = new Set((await getMusicVideoMediaPool(current)).items.map(assetKey));
       const usedAnywhere = new Set((await listProjects({ stored: true })).flatMap(other => [...usedKeys(other)]));
-      const refused = items.map(assetKey).filter(key => !pool.has(key) || usedAnywhere.has(key) || isPoolDeletionReserved(key));
+      const refused = keys.filter(key => !pool.has(key) || usedAnywhere.has(key) || isPoolDeletionReserved(key));
       if (refused.length) refuseUsed(refused.length);
+      // Reserve the entire batch before releasing the write queue for physical deletion.
+      return [...new Set(keys)].map(reservePoolDeletion);
     });
-    const { deleteMediaAnywhere } = await import('../mediaRemoteDelete.js');
     const results = [];
     const forget = [];
     try {
+      const { deleteMediaAnywhere } = await import('../mediaRemoteDelete.js');
       for (const item of items) {
-        const key = assetKey(item);
-        const release = await withProjectMediaMutation(async () => {
-          // Later items can be selected while a previous delete is in progress.
-          const projects = await listProjects({ stored: true });
-          if (isPoolDeletionReserved(key) || projects.some(other => usedKeys(other).has(key))) refuseUsed(1);
-          return reservePoolDeletion(key);
-        });
-        try {
-          // The owner deletes first; a peer-owned asset is never tombstoned here ahead of it.
-          const result = await deleteMediaAnywhere(item.kind, item.assetId, { forgetInMusicVideos: false })
-            .catch((err) => { if (err?.code === 'NOT_FOUND') return { status: 'deleted' }; throw err; });
-          results.push({ kind: item.kind, assetId: item.assetId, ...result });
-          if (poolCopyGone(result)) forget.push(key);
-        } finally {
-          release();
-        }
+        // The owner deletes first; a peer-owned asset is never tombstoned here ahead of it.
+        const result = await deleteMediaAnywhere(item.kind, item.assetId, { forgetInMusicVideos: false })
+          .catch((err) => { if (err?.code === 'NOT_FOUND') return { status: 'deleted' }; throw err; });
+        results.push({ kind: item.kind, assetId: item.assetId, ...result });
+        if (poolCopyGone(result)) forget.push(assetKey(item));
       }
     } finally {
       // Even when a later deletion fails, forget the completed prefix. Keep the
       // failed item's evidence, and let the original error reach the caller.
-      if (forget.length) await withProjectMediaMutation(admitted => forgetDeletedMusicVideoAssets(forget, admitted));
+      try {
+        if (forget.length) await withProjectMediaMutation(admitted => forgetDeletedMusicVideoAssets(forget, admitted));
+      } finally {
+        for (const release of releases) release();
+      }
     }
     return { deleted: forget.length, items: results };
   });
