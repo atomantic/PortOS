@@ -1,10 +1,9 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getImageUpscalePlan, queueImageUpscale } from '../../services/apiImageVideo.js';
-import { Maximize2 } from '../icons';
 import FooterAction from './FooterAction.jsx';
 import RealesrganInstallButton from './RealesrganInstallButton.jsx';
 
-function UpscalePlan({ filename, id }) {
+export default function ImageUpscalePlan({ filename }) {
   const [plan, setPlan] = useState(null);
   const [readError, setReadError] = useState(null);
   const [requestError, setRequestError] = useState(null);
@@ -42,7 +41,7 @@ function UpscalePlan({ filename, id }) {
 
   const runtime = plan?.runtime;
   return (
-    <section id={id} aria-label="Image upscale plan" className="w-full space-y-2 rounded border border-port-border p-2 text-xs">
+    <section aria-label="Image upscale plan" className="w-full space-y-2 rounded border border-port-border p-2 text-xs">
       {queued ? <p role="status">Upscale queued. Track progress or cancel in Media Jobs.</p> : (
         <>
           {!plan && !readError && <p role="status">Checking image and Real-ESRGAN…</p>}
@@ -69,18 +68,5 @@ function UpscalePlan({ filename, id }) {
         </>
       )}
     </section>
-  );
-}
-
-export default function LightboxImageUpscale({ filename }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  return (
-    <>
-      <FooterAction aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(value => !value)}>
-        <Maximize2 className="w-3.5 h-3.5" /> Upscale 2×
-      </FooterAction>
-      {open && <UpscalePlan filename={filename} id={id} />}
-    </>
   );
 }

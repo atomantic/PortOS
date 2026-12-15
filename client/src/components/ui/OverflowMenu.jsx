@@ -16,7 +16,8 @@ import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosi
 // renders a real `<Link>` so middle-click and open-in-new-tab keep working —
 // the reason a page header's navigation actions can be demoted here without
 // losing anchor semantics. Navigation is never conditionally unavailable here,
-// so `to` items have no disabled state; omit the item instead.
+// so `to` items have no disabled state; omit the item instead. An optional
+// `onNavigate` dismisses caller UI when following a link in this tab.
 // Keyboard: ArrowDown from the trigger opens and focuses the first item,
 // ArrowUp/ArrowDown cycle, Escape closes and returns focus to the trigger.
 // Trigger and items are >=44px on phones (the repo's touch-target floor) and
@@ -60,6 +61,8 @@ export default function OverflowMenu({
     minWidth: MENU_WIDTH,
     gap: 4,
     position: 'below',
+    constrainHeight: true,
+    contentDeps: [items.length],
   });
   const menuRef = useFocusTrapPortalRef(triggerRef, popoverRef);
 
@@ -139,11 +142,12 @@ export default function OverflowMenu({
           role="menu"
           aria-label={label}
           onKeyDown={handleMenuKeyDown}
-          className="fixed z-[100] max-w-[calc(100vw-1rem)] rounded-lg border border-port-border bg-port-card shadow-lg py-1"
+          className="fixed z-[100] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card shadow-lg py-1"
           style={{
             left: style?.left ?? `${VIEWPORT_PADDING}px`,
             top: style?.top ?? `${VIEWPORT_PADDING}px`,
             width: style?.width ?? `${MENU_WIDTH}px`,
+            maxHeight: style?.maxHeight,
             visibility: style ? 'visible' : 'hidden',
           }}
         >
@@ -162,7 +166,11 @@ export default function OverflowMenu({
             // focus on <body> whenever the route renders in place.
             if (item.to) {
               return (
-                <Link key={item.id} to={item.to} role="menuitem" className={itemClass} onClick={() => close(true)}>
+                <Link key={item.id} to={item.to} role="menuitem" title={item.title} className={itemClass}
+                  onClick={(event) => {
+                    close(true);
+                    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) item.onNavigate?.();
+                  }}>
                   {content}
                 </Link>
               );
@@ -172,6 +180,7 @@ export default function OverflowMenu({
                 key={item.id}
                 type="button"
                 role="menuitem"
+                title={item.title}
                 disabled={item.disabled}
                 // Close first so focus lands somewhere real; an item that reveals
                 // follow-up UI (an inline confirm) owns moving focus onward from
