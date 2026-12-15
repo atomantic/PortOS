@@ -1,4 +1,4 @@
-/** Music Video asset handoff, MIDI transcription, rendering and render cache endpoints. */
+/** Music Video asset handoff, rendering and render cache endpoints. */
 
 import { request } from './apiCore.js';
 
@@ -19,26 +19,6 @@ export const importMusicVideoHandoff = (id, body, options = {}) => request(`/mus
   method: 'POST', body: JSON.stringify(body), ...options,
 });
 
-// ---- Audio → MIDI transcription (MuScriptor) ----
-// Transcribe the project's source audio into a .mid via the local MuScriptor
-// sidecar. Kickoff resolves to { jobId, model } (503 with an install hint when
-// the runtime isn't provisioned). Progress streams over SSE; the terminal
-// `complete` frame carries the server-persisted `midiTranscription` pointer.
-export const transcribeMusicVideoMidi = (id, body = {}, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/transcribe-midi`, {
-    method: 'POST', body: JSON.stringify(body), ...options,
-  });
-
-// What shot planning and Cast & Sets read from the transcription (null facts without one).
-export const getMusicVideoMidiPlanning = (id, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/midi-planning`, options);
-
-export const musicVideoMidiEventsUrl = (jobId) =>
-  `/api/music-video/transcribe-midi/${encodeURIComponent(jobId)}/events`;
-
-export const cancelMusicVideoMidiTranscription = (jobId, options = {}) =>
-  request(`/music-video/transcribe-midi/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
-
 // ---- Render (#1760, Phase 2) ----
 // Kick off the master-bed render; resolves to { jobId }. Progress streams over
 // the SSE URL below (subscribe with useSseProgress). cancel stops an in-flight job.
@@ -49,19 +29,6 @@ export const renderMusicVideoProject = (id, options = {}) =>
 // stream. Never starts a render — only the POST above does (#9940).
 export const getMusicVideoActiveRender = (id, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/render`, options);
-// Read-only: resolves { jobs: [{ jobId, lane: 'image'|'video', sceneId, status }] }
-// — the project's in-flight scene frame/clip renders on this install — so a
-// reloaded board restores its spinners instead of allowing duplicate submits (#10154).
-export const getMusicVideoSceneJobs = (id, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/scene-jobs`, options);
-export const getMusicVideoCodeDocument = (id, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/code/document`, options);
-export const generateMusicVideoCode = (id, body = {}, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/code/generate`, { method: 'POST', body: JSON.stringify(body), ...options });
-export const regenerateMusicVideoCodeSection = (id, sectionId, body = {}, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/code/sections/${encodeURIComponent(sectionId)}/regenerate`, {
-    method: 'POST', body: JSON.stringify(body), ...options,
-  });
 
 // ---- Per-shot render segments ----
 // Every shot's cache state for the composed final render:
@@ -123,3 +90,8 @@ export const getMusicVideoSocialCuts = (id, { count, minSec, maxSec } = {}, opti
   const qs = params.toString();
   return request(`/music-video/${encodeURIComponent(id)}/social-cuts${qs ? `?${qs}` : ''}`, options);
 };
+
+export const getMusicVideoRenderCleanup = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/render-cleanup`, options);
+export const cleanupMusicVideoRenders = (id, body = {}, options = {}) => request(`/music-video/${encodeURIComponent(id)}/render-cleanup`, {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});

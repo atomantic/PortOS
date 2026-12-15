@@ -1,4 +1,4 @@
-/** Scene editing, audio layers and take management for the Music Video board. */
+/** Scene editing, take management and performance repair for the Music Video board. */
 
 import { request } from './apiCore.js';
 
@@ -115,36 +115,6 @@ export const undoMusicVideoBoardEdit = (id, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/scenes/undo`, {
     method: 'POST', ...options,
   });
-// Optional vocal stem (#8977): a full-length vocal bounce on the master's
-// timebase that performance shots are conditioned on. Both → the project.
-export const uploadMusicVideoVocalStem = (id, file, options = {}) => {
-  const body = new FormData();
-  body.append('stem', file, file.name || 'vocal-stem');
-  return request(`/music-video/${encodeURIComponent(id)}/vocal-stem`, { method: 'POST', body, ...options });
-};
-export const removeMusicVideoVocalStem = (id, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/vocal-stem`, { method: 'DELETE', ...options });
-// Separate the vocal out of the song with demucs and attach it as the stem.
-// Kickoff resolves to { jobId }; the terminal `complete` frame carries the
-// updated project. The first run installs demucs, so it can take minutes.
-export const separateMusicVideoVocals = (id, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/vocal-stem/separate`, { method: 'POST', body: '{}', ...options });
-export const musicVideoVocalSeparationEventsUrl = (jobId) =>
-  `/api/music-video/vocal-stem/separate/${encodeURIComponent(jobId)}/events`;
-export const cancelMusicVideoVocalSeparation = (jobId, options = {}) =>
-  request(`/music-video/vocal-stem/separate/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
-
-// ---- Timeline audio layers ----
-// An audio file placed over the song at `startSec` → { project, layer }.
-// Moving, re-levelling, muting, trimming or removing layers is a project PATCH of
-// `audioLayers: [{ id, startSec?, volume?, muted?, label?, inSec?, outSec? }]` (one left out is removed;
-// a null inSec/outSec clears that trim edge).
-export const uploadMusicVideoAudioLayer = (id, file, { startSec = 0, ...options } = {}) => {
-  const body = new FormData();
-  body.append('file', file, file.name || 'audio');
-  const at = Math.max(0, Math.round((Number(startSec) || 0) * 1000) / 1000);
-  return request(`/music-video/${encodeURIComponent(id)}/audio-layers?startSec=${at}`, { method: 'POST', body, ...options });
-};
 
 // ---- Scene takes (#8965) ----
 // Every render/import for a scene slot is an immutable take; the scene's
@@ -222,3 +192,14 @@ export const reviewMusicVideoSceneTake = (id, sceneId, takeId, review, options =
 // A vision model checks one frame take against its shot → the scene.
 export const checkMusicVideoSceneTake = (id, sceneId, takeId, options = {}) =>
   request(`${takesPath(id, sceneId)}/${encodeURIComponent(takeId)}/check`, { method: 'POST', ...options });
+
+// Read-only: resolves { jobs: [{ jobId, lane: 'image'|'video', sceneId, status }] }
+// — the project's in-flight scene frame/clip renders on this install — so a
+// reloaded board restores its spinners instead of allowing duplicate submits (#10154).
+export const getMusicVideoSceneJobs = (id, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/scene-jobs`, options);
+
+export const repairMusicVideoPerformance = (id, sceneId, input, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/performance-repair`, {
+    method: 'POST', body: JSON.stringify(input), ...options,
+  });

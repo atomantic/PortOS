@@ -1,4 +1,4 @@
-/** Music Video publishing kit and posting endpoints. */
+/** Music Video publishing kit, posting and private sharing endpoints. */
 
 import { request } from './apiCore.js';
 
@@ -119,3 +119,11 @@ export const deleteMusicVideoExcerptNote = (id, excerptId, noteId, options = {})
   request(`/music-video/${encodeURIComponent(id)}/excerpt/${encodeURIComponent(excerptId)}/notes/${encodeURIComponent(noteId)}`, {
     method: 'DELETE', ...options,
   });
+
+// Source-bound private sharing export; the server rejects stale download URLs.
+export const getMusicVideoSharingCopy = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sharing-copy`, options);
+export const prepareMusicVideoSharingCopy = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sharing-copy`, { method: 'POST', ...options });
+export const musicVideoSharingCopyDownloadUrl = (id) => `/api/music-video/${encodeURIComponent(id)}/sharing-copy/download`;
+
+export const captureMusicVideoPublishFrame = (id, atSec, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/publish-kit/frame`, { method: 'POST', body: JSON.stringify({ atSec }), ...options });

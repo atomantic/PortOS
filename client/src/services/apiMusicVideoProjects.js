@@ -1,4 +1,4 @@
-/** Music Video project, song and analysis endpoints. */
+/** Music Video project listing, record management and project-level settings. */
 
 import { request } from './apiCore.js';
 
@@ -49,8 +49,7 @@ export const listMusicVideoCharacterStyles = (options = {}) => request('/music-v
 export const setMusicVideoCharacterStyleReference = (id, imageId, options = {}) => request(`/music-video/character-styles/${encodeURIComponent(id)}/reference`, {
   method: 'PUT', body: JSON.stringify({ imageId }), ...options,
 });
-// Newest MIDI transcription per track — bounded projection for the Tracks page (#10203).
-export const listMusicVideoMidiSources = (options = {}) => request('/music-video/midi-sources', options);
+
 export const createMusicVideoProject = (data, options = {}) => request('/music-video', {
   method: 'POST', body: JSON.stringify(data), ...options,
 });

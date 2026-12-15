@@ -1,6 +1,9 @@
-/** Music Video song preparation, analysis and lyric timing endpoints. */
+/** Music Video song preparation, revision, analysis and lyric timing endpoints. */
 
 import { request } from './apiCore.js';
+
+// Newest MIDI transcription per track — bounded projection for the Tracks page (#10203).
+export const listMusicVideoMidiSources = (options = {}) => request('/music-video/midi-sources', options);
 
 // Run the offline analyzer on the project's audio and cache the result. Returns
 // the updated project (with `audioAnalysis` populated).
@@ -85,3 +88,80 @@ export const cancelMusicVideoLyricAlign = (jobId, options = {}) =>
 // reloaded Setup reattaches instead of starting a new run.
 export const getMusicVideoActiveJobs = (id, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/active-jobs`, options);
+
+// Optional vocal stem (#8977): a full-length vocal bounce on the master's
+// timebase that performance shots are conditioned on. Both → the project.
+export const uploadMusicVideoVocalStem = (id, file, options = {}) => {
+  const body = new FormData();
+  body.append('stem', file, file.name || 'vocal-stem');
+  return request(`/music-video/${encodeURIComponent(id)}/vocal-stem`, { method: 'POST', body, ...options });
+};
+export const removeMusicVideoVocalStem = (id, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/vocal-stem`, { method: 'DELETE', ...options });
+// Separate the vocal out of the song with demucs and attach it as the stem.
+// Kickoff resolves to { jobId }; the terminal `complete` frame carries the
+// updated project. The first run installs demucs, so it can take minutes.
+export const separateMusicVideoVocals = (id, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/vocal-stem/separate`, { method: 'POST', body: '{}', ...options });
+export const musicVideoVocalSeparationEventsUrl = (jobId) =>
+  `/api/music-video/vocal-stem/separate/${encodeURIComponent(jobId)}/events`;
+export const cancelMusicVideoVocalSeparation = (jobId, options = {}) =>
+  request(`/music-video/vocal-stem/separate/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
+
+// ---- Timeline audio layers ----
+// An audio file placed over the song at `startSec` → { project, layer }.
+// Moving, re-levelling, muting, trimming or removing layers is a project PATCH of
+// `audioLayers: [{ id, startSec?, volume?, muted?, label?, inSec?, outSec? }]` (one left out is removed;
+// a null inSec/outSec clears that trim edge).
+export const uploadMusicVideoAudioLayer = (id, file, { startSec = 0, ...options } = {}) => {
+  const body = new FormData();
+  body.append('file', file, file.name || 'audio');
+  const at = Math.max(0, Math.round((Number(startSec) || 0) * 1000) / 1000);
+  return request(`/music-video/${encodeURIComponent(id)}/audio-layers?startSec=${at}`, { method: 'POST', body, ...options });
+};
+
+// ---- Audio → MIDI transcription (MuScriptor) ----
+// Transcribe the project's source audio into a .mid via the local MuScriptor
+// sidecar. Kickoff resolves to { jobId, model } (503 with an install hint when
+// the runtime isn't provisioned). Progress streams over SSE; the terminal
+// `complete` frame carries the server-persisted `midiTranscription` pointer.
+export const transcribeMusicVideoMidi = (id, body = {}, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/transcribe-midi`, {
+    method: 'POST', body: JSON.stringify(body), ...options,
+  });
+
+// What shot planning and Cast & Sets read from the transcription (null facts without one).
+export const getMusicVideoMidiPlanning = (id, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/midi-planning`, options);
+
+export const musicVideoMidiEventsUrl = (jobId) =>
+  `/api/music-video/transcribe-midi/${encodeURIComponent(jobId)}/events`;
+
+export const cancelMusicVideoMidiTranscription = (jobId, options = {}) =>
+  request(`/music-video/transcribe-midi/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
+
+export const previewMusicVideoAudioTiming = (id, data, options = {}) => request(`/music-video/${encodeURIComponent(id)}/audio-timing/preview`, {
+  method: 'POST', body: JSON.stringify(data), ...options,
+});
+export const applyMusicVideoAudioTiming = (id, data, options = {}) => request(`/music-video/${encodeURIComponent(id)}/audio-timing/apply`, {
+  method: 'POST', body: JSON.stringify(data), ...options,
+});
+
+// Drafting is free; generation and candidate selection are separate explicit actions.
+export const saveMusicVideoSongRevision = (id, fields, options = {}) => request(`/music-video/${encodeURIComponent(id)}/song-revision`, { method: 'POST', body: JSON.stringify(fields), ...options });
+export const actOnMusicVideoSongRevision = (id, action, data, options = {}) => {
+  const config = { method: 'POST', body: JSON.stringify(data), ...options };
+  if (action === 'generate') return request(`/music-video/${encodeURIComponent(id)}/song-revision/generate`, config);
+  if (action === 'cancel') return request(`/music-video/${encodeURIComponent(id)}/song-revision/cancel`, config);
+  if (action === 'select') return request(`/music-video/${encodeURIComponent(id)}/song-revision/select`, config);
+  return Promise.reject(new Error('Unknown song revision action'));
+};
+
+// Revise the song from a library track (an imported Suno link): forks a new version on it and starts its re-time job.
+export const reviseMusicVideoSongFromTrack = (id, trackId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/song-revision/track`, { method: 'POST', body: JSON.stringify({ trackId }), ...options });
+// Act on the shots a song revision flagged: `replan` (LLM), `remove` (cut shots) or `dismiss`.
+export const actOnMusicVideoSongRevisionScenes = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/song-revision/scenes`, { method: 'POST', body: JSON.stringify(body), ...options });
+
+export const verifyMusicVideoLyrics = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/lyrics/verify`, { method: 'POST', body: '{}', ...options });
+export const musicVideoLyricVerifyEventsUrl = jobId => `/api/music-video/lyrics/verify/${encodeURIComponent(jobId)}/events`;
+export const cancelMusicVideoLyricVerify = (jobId, options = {}) => request(`/music-video/lyrics/verify/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
