@@ -9,7 +9,7 @@
  * import, jobs queue) hidden so the viewport is dedicated to browsing.
  */
 
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive, LayoutGrid } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
@@ -103,6 +103,8 @@ export default function MediaHistory({ galleryRoute = false }) {
   );
   // History-only tools are hidden in the full-bleed Gallery-route view.
   const showTools = !(isGalleryRoute && galleryView);
+  const [showFiltersAndTools, setShowFiltersAndTools] = useState(false);
+  const filtersAndToolsId = useId();
   const [selected, setSelected] = useState([]); // video ids
   const [stitching, setStitching] = useState(false);
   // Stitch job ids still running server-side; the toast waits for the job's own
@@ -308,8 +310,8 @@ export default function MediaHistory({ galleryRoute = false }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 flex-1 min-w-[200px]">
-          <div className="relative flex-1 max-w-md">
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto sm:flex-1 sm:min-w-[200px]">
+          <div className="relative w-full min-w-0 sm:flex-1 sm:max-w-md">
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500 pointer-events-none" />
             <input
               type="text"
@@ -317,13 +319,13 @@ export default function MediaHistory({ galleryRoute = false }) {
               onChange={(e) => setQuery(e.target.value)}
               aria-label={`Search ${pageLabel}`}
               placeholder="Search prompt, model, character, place…"
-              className="w-full pl-7 pr-7 py-1 bg-port-bg border border-port-border rounded text-xs text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
+              className="w-full min-h-[44px] pointer-fine:sm:min-h-0 pl-7 pr-12 pointer-fine:sm:pr-8 py-1 bg-port-bg border border-port-border rounded text-xs text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 hover:text-white"
+                className="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-6 pointer-fine:sm:min-w-6 inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 hover:text-white"
                 title="Clear search" aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" />
@@ -335,7 +337,7 @@ export default function MediaHistory({ galleryRoute = false }) {
               aria-label="Filter by collection"
               value={collectionId}
               onChange={(e) => setCollectionId(e.target.value)}
-              className="min-h-[44px] pointer-fine:sm:min-h-0 max-w-[220px] rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-xs text-port-text truncate"
+              className="min-h-[44px] pointer-fine:sm:min-h-0 w-full sm:w-auto sm:max-w-[220px] rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-xs text-port-text truncate"
             >
               <option value="">All media</option>
               {collections.map((c) => (
@@ -363,6 +365,17 @@ export default function MediaHistory({ galleryRoute = false }) {
               {f.label} <span className={filter === f.id ? '' : 'text-gray-400'}>{counts?.[f.id] ?? '—'}</span>
             </button>
           ))}
+        </div>
+        <button
+          type="button"
+          aria-expanded={showFiltersAndTools}
+          aria-controls={filtersAndToolsId}
+          onClick={() => setShowFiltersAndTools((value) => !value)}
+          className="min-h-11 rounded border border-port-border px-2 text-xs text-gray-300 hover:text-white sm:hidden"
+        >
+          Filters &amp; tools
+        </button>
+        <div id={filtersAndToolsId} className={`${showFiltersAndTools ? 'flex' : 'hidden'} flex-wrap items-center gap-1 text-xs sm:flex`}>
           <FavoritesFilterChip active={favoritesOnly} onToggle={() => setFavoritesOnly((v) => !v)} size="md" />
           <button
             type="button"
@@ -417,8 +430,6 @@ export default function MediaHistory({ galleryRoute = false }) {
               ))}
             </div>
           )}
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
           <Link to="/media/image" className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50">
             <ImageIcon className="w-3.5 h-3.5" /> Image
           </Link>

@@ -1,11 +1,11 @@
-import { ArrowRightLeft, ArrowUpCircle, Power, PowerOff, Star } from '../icons';
+import { ArrowRightLeft, Power, PowerOff, Star } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatContextLength } from '../../lib/formatters';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
-import { switchLocalLlmBackend, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
+import { switchLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 
-const btnClass = 'flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded transition-colors disabled:opacity-50';
+const btnClass = 'min-h-11 flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded transition-colors disabled:opacity-50';
 
 const labelForBackend = (id) => ({ ollama: LOCAL_RUNTIME_LABELS.ollama, lmstudio: LOCAL_RUNTIME_LABELS.lmstudio }[id] || id);
 
@@ -71,37 +71,11 @@ export default function LocalLlmBackendCard({
         )}
       </div>
 
-      {data?.installed && (
+      {data?.installed && (!isDefault || otherData?.available) && (
         <div className="flex flex-wrap gap-1.5 pt-1 border-t border-port-border/50">
-          {backend.id === 'ollama' && data?.updateAvailable && (
-            data?.canUpgrade ? (
-              <button
-                onClick={() => runAction(
-                  'upgrade-ollama',
-                  () => upgradeLocalLlmBackend('ollama'),
-                )}
-                disabled={busy}
-                className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
-                title={`Update Ollama from v${data.version} to v${data.latestVersion} in place (${data.latestVersionSource === 'homebrew' ? 'upgrades it through Homebrew' : 'downloads the latest release'} and restarts it)`}
-              >
-                {actionInProgress === 'upgrade-ollama' || data.job ? <BrailleSpinner /> : <ArrowUpCircle size={12} />}
-                Update to v{data.latestVersion}
-              </button>
-            ) : (
-              <a
-                href={data.downloadUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={`${btnClass} bg-port-warning/20 hover:bg-port-warning/30 text-port-warning no-underline`}
-                title={`Ollama v${data.latestVersion} is available — automatic updates aren't supported on this platform`}
-              >
-                <ArrowUpCircle size={12} />
-                Update available
-              </a>
-            )
-          )}
           {!isDefault && (
             <button
+              type="button"
               onClick={() => runAction(`switch-${backend.id}`, () => switchLocalLlmBackend(backend.id), `${backend.label} is now the default backend`)}
               disabled={busy}
               className={`${btnClass} bg-port-border hover:bg-port-border/70 text-white`}
@@ -132,9 +106,10 @@ export default function LocalLlmBackendCard({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2 pt-1 border-t border-port-border/50">
+      <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-port-border/50">
         <span className="text-xs text-gray-500">{data?.disabled ? 'PortOS will not expect this backend to be running.' : 'Show a warning when this backend is offline.'}</span>
         <button
+          type="button"
           onClick={() => runAction(
             `toggle-disabled-${backend.id}`,
             () => patchSettingsSlice(`localLlm.${backend.id}`, { disabled: !data?.disabled }),
