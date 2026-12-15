@@ -49,6 +49,12 @@ const BROWSER_SUITE_OWNERS = {
   'server/services/musicVideo/devArtifactPdf.browser.test.js': 1,
 };
 export const BROWSER_SUITES = Object.keys(BROWSER_SUITE_OWNERS);
+
+// Hosted Linux Chromium lacks the hardware H.264 quantizer these cases probe.
+// Keep them discoverable in the ordinary server workspace on capable hosts.
+export const HARDWARE_BROWSER_SUITES = [
+  'server/services/musicVideo/filmLookFinish.webcodecs.browser.test.js',
+];
 export const FULL_BROWSER_SHARD_COUNT = 7;
 
 // Spread the visual and audio/timeline renders, HTML composition, and

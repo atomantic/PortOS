@@ -7,8 +7,9 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { BROWSER_SUITES } from './browserSuites.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
-import { globToRegExp, listWorkspaceTests, toRepoPath, toWorkspacePath } from './workspaceTests.js';
+import { globToRegExp, listWorkspaceTests, serverTestSelectors, toRepoPath, toWorkspacePath } from './workspaceTests.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
@@ -69,6 +70,20 @@ describe('workspace test enumeration', () => {
     expect(resolveDbTestFiles([
       ...included, 'scripts/db.test.js', 'client/src/store.db.test.js', 'docs/example.db.test.js',
     ])).toEqual(included);
+  });
+
+  it('keeps the hardware film look suite discoverable locally and out of software-rendered Linux jobs', () => {
+    const cpu = 'server/services/musicVideo/filmLookFinish.browser.test.js';
+    const hardware = 'server/services/musicVideo/filmLookFinish.webcodecs.browser.test.js';
+    expect(BROWSER_SUITES).toContain(cpu);
+    expect(BROWSER_SUITES).not.toContain(hardware);
+    const env = { PORTOS_CI_BROWSER_OWNER: 'unit' };
+    expect(serverTestSelectors([cpu, hardware], env)).toEqual([]);
+    expect(serverTestSelectors([cpu, hardware], {})).toEqual([cpu, hardware]);
+    const local = listWorkspaceTests('server', { repoRoot: REPO_ROOT, env: {} });
+    expect(local).toContain(toWorkspacePath('server', hardware));
+    const owned = listWorkspaceTests('server', { repoRoot: REPO_ROOT, env });
+    expect(owned).not.toContain(toWorkspacePath('server', hardware));
   });
 
   it('drops the registered browser suites for an explicit unit owner on every platform', () => {

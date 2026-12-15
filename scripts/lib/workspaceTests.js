@@ -14,7 +14,7 @@
 
 import { readdirSync, statSync } from 'node:fs';
 import { join, posix, sep } from 'node:path';
-import { BROWSER_SUITES } from './browserSuites.js';
+import { BROWSER_SUITES, HARDWARE_BROWSER_SUITES } from './browserSuites.js';
 import { DB_TEST_INCLUDE, resolveDbTestFiles } from './dbTestFiles.js';
 import { WORKSPACE_TEST_CACHE_ROOTS } from '../../server/lib/workspaceTestCacheRoots.js';
 
@@ -60,11 +60,12 @@ export const CLIENT_TEST_EXCLUDE = Object.freeze(['**/node_modules/**', '**/.git
  * Linux CI gives the registered browser contracts one browser-owner job. An
  * explicitly exported `PORTOS_CI_BROWSER_OWNER=unit` (CI's Linux server shards,
  * and pregate on every platform) excludes them from the server unit runner, so
- * they run once in the browser stage. Local and Windows defaults keep them.
+ * the hosted contracts run once in the browser stage. Hardware-only suites
+ * stay out of the software-rendered jobs. Local and Windows defaults keep both.
  */
 export function browserOwnerExcludes({ env = process.env } = {}) {
   return env.PORTOS_CI_BROWSER_OWNER === 'unit'
-    ? BROWSER_SUITES.map(path => path.slice('server/'.length)) : [];
+    ? [...BROWSER_SUITES, ...HARDWARE_BROWSER_SUITES].map(path => path.slice('server/'.length)) : [];
 }
 
 /** Explicit server selectors must respect the same ownership as workspace discovery. */
