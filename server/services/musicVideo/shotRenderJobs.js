@@ -1,11 +1,12 @@
 /** Track, start and cancel per-shot Music Video render jobs. */
 
 import { existsSync } from 'fs';
-import { join } from 'path';
+import { readdir } from 'node:fs/promises';
+import { basename, join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { CLIP_PROBE_UNAVAILABLE } from './renderPlan.js';
 import { nameShots } from './productionReview.js';
-import { shotSegmentDir } from './shotSegmentPaths.js';
+import { shotFailures, shotSegmentDir } from './shotSegmentPaths.js';
 import { requireProject } from './requireProject.js';
 import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -18,38 +19,46 @@ import { cleanupAfterShot } from './shotSegmentCleanup.js';
  * The shot panel's view of the cache: per shot, whether every section it plays
  * is rendered and whether one is rendering now, plus the playable files.
  */
-function segmentStatus(plan) {
+async function segmentStatus(plan) {
+  const files = new Set(await readdir(plan.dir).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }));
   const byShot = new Map();
+  let ready = 0;
   for (const segment of plan.segments) {
     const entry = byShot.get(segment.sceneId) || { sceneId: segment.sceneId, sections: 0, rendered: 0, rendering: false, startSec: segment.startSec, endSec: segment.endSec, files: [] };
     entry.sections += 1;
-    if (segmentRendered(segment)) { entry.rendered += 1; entry.files.push(segment.path.slice(plan.dir.length + 1)); }
+    const name = basename(segment.path);
+    if (files.has(name)) {
+      entry.rendered += 1;
+      entry.files.push(name);
+      ready += 1;
+    }
     if (segmentRendering(segment)) entry.rendering = true;
     entry.endSec = Math.max(entry.endSec, segment.endSec);
     entry.look = !!segment.look;
     byShot.set(segment.sceneId, entry);
   }
   const shots = [...byShot.values()].map(({ rendered, sections, ...rest }) => ({ ...rest, state: rendered === sections ? 'rendered' : 'stale' }));
-  const all = [...plan.segments, ...(plan.outro ? [plan.outro] : [])];
+  const outroRendered = plan.outro && files.has(basename(plan.outro.path));
   return {
     shots,
-    outro: plan.outro ? { state: segmentRendered(plan.outro) ? 'rendered' : 'stale', rendering: segmentRendering(plan.outro) } : null,
-    ready: all.filter(segmentRendered).length,
-    total: all.length,
+    outro: plan.outro ? { state: outroRendered ? 'rendered' : 'stale', rendering: segmentRendering(plan.outro) } : null,
+    ready: ready + Number(Boolean(outroRendered)),
+    total: plan.segments.length + Number(Boolean(plan.outro)),
   };
 }
 
 const shotJobKey = (projectId, sceneId) => `${projectId}:${sceneId}`;
 
-// The failure of the last attempt. Gone when that shot starts again or renders.
-// In memory, like shotJobs: a restart drops both, and the cache is regenerated.
-const shotFailures = new Map();
+const MAX_SHOT_FAILURES = 1000;
 
 function withShotOutcome(projectId, shot, running) {
   if (running.has(shot.sceneId)) return { ...shot, rendering: true, startedAt: running.get(shot.sceneId) };
   if (shot.state === 'rendered') return shot;
   const failure = shotFailures.get(shotJobKey(projectId, shot.sceneId));
-  return failure ? { ...shot, state: 'failed', error: failure.error, failedAt: failure.failedAt } : shot;
+  return failure?.failedAt ? { ...shot, state: 'failed', error: failure.error, failedAt: failure.failedAt } : shot;
 }
 
 async function loadProjectScene(projectId, sceneId) {
@@ -72,7 +81,7 @@ export async function getShotRenderStatus(projectId, options) {
     return { error: { message: err.message, code: err.code || null, ...(retryable && { retryable }) } };
   });
   if (plan.error) return { available: true, error: plan.error, shots: [], outro: null, ready: 0, total: 0 };
-  const status = segmentStatus(plan);
+  const status = await segmentStatus(plan);
   const running = new Map([...shotJobs.entries()].filter(([key]) => key.startsWith(`${projectId}:`)).map(([key, job]) => [key.slice(projectId.length + 1), job.startedAt]));
   return { available: true, ...status, shots: status.shots.map((shot) => withShotOutcome(projectId, shot, running)) };
 }
@@ -105,7 +114,11 @@ export async function startShotRender(projectId, sceneId) {
       const controller = new AbortController();
       // startedAt identifies this attempt: a client can tell a replacement render from a progress tick of the same one.
       const startedAt = Date.now();
-      shotFailures.delete(key);
+      // Keep the outcome slot tied to this attempt so deletion can unlink it
+      // even if the renderer reports its failure after the project is gone.
+      const failure = {};
+      shotFailures.set(key, failure);
+      if (shotFailures.size > MAX_SHOT_FAILURES) shotFailures.delete(shotFailures.keys().next().value);
       shotJobs.set(key, { controller, startedAt });
       handedOff = true;
       const total = segments.reduce((sum, s) => sum + s.frames, 0) || 1;
@@ -135,11 +148,12 @@ export async function startShotRender(projectId, sceneId) {
         const log = canceled ? console.log : console.error;
         log(`${canceled ? '🛑' : '❌'} Music-video shot render ${canceled ? 'cancelled' : 'failed'} [${projectId.slice(0, 8)}]: ${err.message}`);
         if (canceled) {
+          shotFailures.delete(key);
           emitShotRender({ projectId, sceneId, state: 'canceled', error: null });
           return;
         }
         const failedAt = new Date().toISOString();
-        shotFailures.set(key, { error: err.message, failedAt });
+        Object.assign(failure, { error: err.message, failedAt });
         emitShotRender({ projectId, sceneId, state: 'failed', error: err.message, failedAt });
       }).finally(async () => {
         shotJobs.delete(key);

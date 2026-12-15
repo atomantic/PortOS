@@ -9,7 +9,7 @@
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { existsSync } from 'fs';
 import { stat } from 'fs/promises';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
@@ -29,9 +29,9 @@ const sidecarPaths = (filename) => [
   join(PATHS.images, `${filename}.metadata.json`),
 ];
 
-async function readSidecar(filename) {
+async function readSidecar(filename, localFilenames) {
   for (const path of sidecarPaths(filename)) {
-    if (!existsSync(path)) continue;
+    if (!(localFilenames ? localFilenames.has(basename(path)) : existsSync(path))) continue;
     const parsed = await readJSONFile(path, null, { logError: false });
     return isPlainObject(parsed) ? parsed : {};
   }
@@ -39,9 +39,9 @@ async function readSidecar(filename) {
 }
 
 /** Read the primary designation without consulting the image bytes or origin. */
-export async function readImagePrimary(filename) {
+export async function readImagePrimary(filename, localFilenames) {
   if (!isGalleryName(filename)) return null;
-  const sidecar = await readSidecar(filename);
+  const sidecar = await readSidecar(filename, localFilenames);
   if (!isNonBlankStr(sidecar?.primaryInstanceId)) return null;
   return {
     primaryInstanceId: sidecar.primaryInstanceId,

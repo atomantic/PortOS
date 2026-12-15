@@ -9,7 +9,7 @@
 
 import { createHash, randomUUID } from 'crypto';
 import { existsSync } from 'fs';
-import { mkdir, readdir, rename, rm, stat } from 'fs/promises';
+import { access, mkdir, readdir, rename, rm, stat } from 'fs/promises';
 import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -83,7 +83,7 @@ async function layerSources(project, preMusic) {
     }
     const track = await getTrack(layer.trackId);
     const path = track?.audioFilename ? safeUnder(PATHS.music, track.audioFilename) : null;
-    if (!path || !existsSync(path)) return { missing: true };
+    if (!path || !await access(path).then(() => true, () => false)) return { missing: true };
     layers.push({ path, atSec: layer.atSec, durationSec: layer.durationSec, volume: layer.volume });
   }
   return { layers };
