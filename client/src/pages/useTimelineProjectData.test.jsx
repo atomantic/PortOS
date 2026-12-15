@@ -1,0 +1,168 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getGalleryImages, getTimelineProject, getVideoHistoryByIds, updateTimelineProject } from '../services/apiImageVideo.js';
+import { listMusicLibrary } from '../services/apiTracks.js';
+import { showBoardUndoToast } from '../components/musicVideo/BoardUndoToast.jsx';
+import toast from '../components/ui/Toast';
+import { useTimelineProjectData } from './useTimelineProjectData';
+
+vi.mock('../services/apiImageVideo.js', () => ({
+  getGalleryImages: vi.fn(), getTimelineProject: vi.fn(), getVideoHistoryByIds: vi.fn(), updateTimelineProject: vi.fn(),
+}));
+vi.mock('../services/apiTracks.js', () => ({ listMusicLibrary: vi.fn() }));
+vi.mock('../hooks/useGalleryPage', () => {
+  const page = { items: [] };
+  return { useGalleryPage: () => page };
+});
+vi.mock('../hooks/useUnsavedChangesGuard', () => ({ default: (dirty) => ({ dirty }) }));
+vi.mock('../components/musicVideo/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
+vi.mock('../components/ui/Toast', () => ({ default: { error: vi.fn() } }));
+
+const clip = { type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 4 };
+const overlay = { type: 'image', assetKind: 'images', assetFile: 'title.png', durationSec: 2 };
+const bed = { assetKind: 'music', assetFile: 'score.mp3', durationSec: 3 };
+const project = {
+  id: 'timeline-1', name: 'Rough cut', updatedAt: 'revision-1',
+  segments: [clip], overlays: [overlay], audio: { clipVolume: 1, tracks: [bed] },
+};
+const conflict = Object.assign(new Error('Revision changed'), { code: 'CONFLICT' });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  getTimelineProject.mockResolvedValue(project);
+  getGalleryImages.mockResolvedValue([{ filename: overlay.assetFile }]);
+  getVideoHistoryByIds.mockResolvedValue([{ id: clip.clipId, filename: 'clip.mp4' }]);
+  listMusicLibrary.mockResolvedValue({ tracks: [{ filename: bed.assetFile }] });
+  updateTimelineProject.mockResolvedValue({ updatedAt: 'revision-2' });
+});
+
+afterEach(() => vi.useRealTimers());
+
+async function mountProject() {
+  const hook = renderHook(() => useTimelineProjectData(project.id));
+  await waitFor(() => expect(hook.result.current.loading).toBe(false));
+  return hook;
+}
+
+describe('useTimelineProjectData', () => {
+  it('debounces a coherent three-lane snapshot and uses the returned revision on the next write', async () => {
+    const { result } = await mountProject();
+    const originalKey = result.current.lanes.segments[0]._key;
+    vi.useFakeTimers();
+    act(() => {
+      const { lanes, patchLane } = result.current;
+      patchLane('segment', originalKey, () => ({ outSec: 3 }));
+      patchLane('overlay', lanes.overlays[0]._key, () => ({ durationSec: 1 }));
+      patchLane('audio', lanes.audio.tracks[0]._key, () => ({ volume: 0.4 }));
+    });
+    expect(result.current.save.routeGuard.dirty).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(399));
+    expect(updateTimelineProject).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(updateTimelineProject).toHaveBeenCalledExactlyOnceWith(project.id, {
+      expectedUpdatedAt: 'revision-1', segments: [{ ...clip, outSec: 3 }],
+      overlays: [{ ...overlay, durationSec: 1 }], audio: { clipVolume: 1, tracks: [{ ...bed, volume: 0.4 }] },
+    }, { silent: true });
+    expect(result.current.lanes.segments[0]._key).toBe(originalKey);
+    expect(result.current.save.routeGuard.dirty).toBe(false);
+
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
+      expectedUpdatedAt: 'revision-2',
+    }), { silent: true });
+  });
+
+  it('reloads a conflict without a pending edit and restores selection on the new revision', async () => {
+    getTimelineProject.mockResolvedValueOnce(project).mockResolvedValueOnce({
+      ...project, updatedAt: 'remote-revision', segments: [{ ...clip, outSec: 2 }],
+    });
+    updateTimelineProject.mockRejectedValueOnce(conflict);
+    const { result } = await mountProject();
+    const originalKey = result.current.lanes.segments[0]._key;
+    act(() => result.current.setSelection({ lane: 'segment', key: originalKey }));
+
+    await act(async () => { expect(await result.current.save.flushForRender()).toBe(false); });
+
+    expect(getTimelineProject).toHaveBeenCalledTimes(2);
+    expect(result.current.selected).toMatchObject({ clipId: clip.clipId, outSec: 2 });
+    expect(result.current.selected._key).not.toBe(originalKey);
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
+      expectedUpdatedAt: 'remote-revision',
+    }), { silent: true });
+  });
+
+  it('retains conflicting local edits and lets Undo restore removal order and identity', async () => {
+    const first = { ...clip, clipId: 'first' };
+    getTimelineProject.mockResolvedValue({ ...project, segments: [first, clip] });
+    updateTimelineProject.mockRejectedValueOnce(conflict);
+    const { result } = await mountProject();
+    const key = result.current.lanes.segments[0]._key;
+    act(() => result.current.setSelection({ lane: 'segment', key }));
+    act(() => result.current.removeFromLane('segment', key));
+    expect(result.current.selected).toBeNull();
+
+    await act(async () => { expect(await result.current.save.flushForRender()).toBe(false); });
+    expect(result.current.lanes.segments.map((entry) => entry.clipId)).toEqual([clip.clipId]);
+    expect(result.current.save.saveError).toMatch(/edits are retained/);
+    expect(result.current.save.routeGuard.dirty).toBe(true);
+    expect(getTimelineProject).toHaveBeenCalledTimes(1);
+
+    const [message, undo] = showBoardUndoToast.mock.lastCall;
+    expect(message).toBe('Block removed');
+    await act(async () => { expect(await undo()).toBe(true); });
+    expect(result.current.selected._key).toBe(key);
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
+      segments: [first, clip],
+    }), { silent: true });
+    expect(result.current.save.routeGuard.dirty).toBe(false);
+  });
+
+  it('preserves asset availability on failed reads and treats successful empty results as missing', async () => {
+    getGalleryImages.mockRejectedValueOnce(new Error('Images offline')).mockResolvedValueOnce([]);
+    getVideoHistoryByIds.mockRejectedValueOnce(new Error('Videos offline')).mockResolvedValueOnce([]);
+    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: bed.assetFile }] })
+      .mockRejectedValueOnce(new Error('Music offline')).mockResolvedValueOnce({ tracks: [] });
+    const { result } = await mountProject();
+    expect(result.current.isSegmentMissing(clip)).toBe(false);
+    expect(result.current.isOverlayMissing(overlay)).toBe(false);
+
+    updateTimelineProject.mockRejectedValueOnce(conflict);
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(result.current.isSegmentMissing(clip)).toBe(true);
+    expect(result.current.isOverlayMissing(overlay)).toBe(true);
+    expect(result.current.library.musicStatus.loadFailure).toMatch(/couldn't load/i);
+    expect(result.current.library.musicTracks).toEqual([{ filename: bed.assetFile }]);
+    expect(result.current.isBedMissing(bed)).toBe(false);
+
+    await act(async () => { await result.current.library.retryMusic(); });
+    expect(result.current.library.musicStatus.loadFailure).toBeNull();
+    expect(result.current.isBedMissing(bed)).toBe(true);
+  });
+
+  it('refuses additions at each lane ceiling without scheduling a save', async () => {
+    getTimelineProject.mockResolvedValue({
+      ...project, segments: Array(200).fill(clip), overlays: Array(50).fill(overlay),
+      audio: { clipVolume: 1, tracks: Array(20).fill(bed) },
+    });
+    const { result } = await mountProject();
+
+    act(() => {
+      result.current.library.addClip({ id: 'new-clip' });
+      result.current.library.addOverlay({ filename: 'new.png' }, 0, 4);
+      result.current.library.addBed({ filename: 'new.mp3' }, 0, 4);
+    });
+
+    expect(toast.error.mock.calls.map(([message]) => message)).toEqual([
+      expect.stringContaining('Video lane limit reached (200)'),
+      expect.stringContaining('Overlay lane limit reached (50)'),
+      expect.stringContaining('Audio lane limit reached (20)'),
+    ]);
+    expect(result.current.lanes.segments).toHaveLength(200);
+    expect(result.current.lanes.overlays).toHaveLength(50);
+    expect(result.current.lanes.audio.tracks).toHaveLength(20);
+    expect(result.current.save.routeGuard.dirty).toBe(false);
+    expect(updateTimelineProject).not.toHaveBeenCalled();
+  });
+});
