@@ -17,7 +17,7 @@
  * Nothing here calls an AI provider.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Save, Settings2, Sparkles, Square } from '../icons';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
@@ -26,6 +26,7 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyl
 import AudioDeck from './studio/AudioDeck';
 import SuperColliderPartDeck from './studio/SuperColliderPartDeck';
 import {
+  bounceSuperCollider,
   cancelSuperColliderRender,
   getSuperColliderStatus,
   renderSuperCollider,
@@ -35,9 +36,11 @@ import {
 import { saveSuperColliderTake } from '../../services/apiTracks.js';
 
 const LOG_TAIL = 6;
+// Largest whole-second preview that can fit two stereo float32 pairs in 112 MiB.
+const MAX_PART_SECONDS = 152;
 
 export default function SuperColliderStage({
-  code, durationSec, seed, allowParts = false, trackId, description = '', title = '', disabled = false, onRendered, resolveTrackId = null,
+  code, durationSec, seed, initialTempoBpm = 120, allowParts = false, trackId, description = '', title = '', disabled = false, onRendered, resolveTrackId = null,
 }) {
   const mountedRef = useMounted();
   const [status, setStatus] = useState(null); // null = checking
@@ -49,9 +52,13 @@ export default function SuperColliderStage({
   const [preview, setPreview] = useState(null); // validated preview for `job`
   const [renderError, setRenderError] = useState('');
   const [saving, setSaving] = useState(false);
+  const tempoId = useId();
+  const [tempoInput, setTempoInput] = useState(null);
+  const tempoBpm = Number(tempoInput ?? initialTempoBpm);
+  const validTempo = tempoBpm >= 40 && tempoBpm <= 240;
   const [partLength, setPartLength] = useState(null);
   const partSeconds = Number(partLength ?? Math.min(durationSec, 20));
-  const canRenderParts = Number.isInteger(partSeconds) && partSeconds >= 4 && partSeconds <= 120;
+  const canRenderParts = Number.isInteger(partSeconds) && partSeconds >= 4 && partSeconds <= MAX_PART_SECONDS;
   const handledRef = useRef(null);
 
   const refreshStatus = async () => {
@@ -106,7 +113,7 @@ export default function SuperColliderStage({
     setPreview(null);
     setProgress({ message: '', progress: null });
     handledRef.current = null;
-    const queued = await renderSuperCollider({ code, durationSec: mixParts ? partSeconds : durationSec, ...(Number.isInteger(seed) ? { seed } : {}), ...(mixParts ? { mixParts } : {}) }, { silent: true })
+    const queued = await renderSuperCollider({ code, durationSec: mixParts ? partSeconds : durationSec, tempoBpm, ...(Number.isInteger(seed) ? { seed } : {}), ...(mixParts ? { mixParts } : {}) }, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Could not start the render'); if (err?.code === 'SUPERCOLLIDER_UNAVAILABLE') refreshStatus(); return null; });
     if (!mountedRef.current || !queued) return;
     setQueuePosition(queued.position ?? null);
@@ -135,6 +142,29 @@ export default function SuperColliderStage({
     if (!res?.track) return;
     toast.success(`Saved the SuperCollider take (${res.durationSec}s)`);
     onRendered?.(res.track);
+  };
+
+  const bounce = async (mode, parts) => {
+    setSaving(true);
+    try {
+      const body = { mode };
+      if (mode === 'mix') {
+        const id = trackId || await resolveTrackId?.();
+        if (!id || !mountedRef.current) return null;
+        Object.assign(body, { parts, trackId: id, prompt: description.trim(), title: title.trim() });
+      }
+      const result = await bounceSuperCollider(preview.jobId, body, { silent: true });
+      if (mountedRef.current && result.track) {
+        toast.success(`Saved the SuperCollider mix (${result.durationSec}s)`);
+        onRendered?.(result.track);
+      }
+      return result;
+    } catch (err) {
+      if (mountedRef.current) toast.error(err?.message || 'Could not bounce the part preview');
+      return null;
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
   };
 
   // A preview stands for the source it rendered; once the editor changes, saving
@@ -182,8 +212,14 @@ export default function SuperColliderStage({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => render()} disabled={disabled || rendering || saving || !hasCode} className={PRIMARY_BTN}>
+      <div className="flex flex-wrap items-end gap-2">
+        <label htmlFor={tempoId} className="block w-24">
+          <span className={LABEL_CLASS}>Tempo (BPM)</span>
+          <input id={tempoId} type="number" min={40} max={240} step="any"
+            value={tempoInput ?? initialTempoBpm} onChange={(event) => setTempoInput(event.target.value)}
+            disabled={disabled || rendering || saving} className={FIELD_CLASS} />
+        </label>
+        <button type="button" onClick={() => render()} disabled={disabled || rendering || saving || !hasCode || !validTempo} className={PRIMARY_BTN}>
           {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
           <span>{rendering ? 'Rendering…' : 'Render preview'}</span>
         </button>
@@ -204,12 +240,12 @@ export default function SuperColliderStage({
         <div className="flex flex-wrap items-end gap-2">
           <label className="block w-40">
             <span className={LABEL_CLASS}>Mixer preview length (sec)</span>
-            <input type="number" min={4} max={120} value={partLength ?? Math.min(durationSec, 20)}
+            <input type="number" min={4} max={MAX_PART_SECONDS} value={partLength ?? Math.min(durationSec, 20)}
               onChange={(event) => setPartLength(event.target.value)} className={FIELD_CLASS}
               disabled={disabled || rendering || saving} />
           </label>
           <button type="button" onClick={() => render(true)}
-            disabled={disabled || rendering || saving || !hasCode || !canRenderParts} className={GHOST_BTN}>
+            disabled={disabled || rendering || saving || !hasCode || !canRenderParts || !validTempo} className={GHOST_BTN}>
             Open part mixer
           </button>
         </div>
@@ -228,15 +264,16 @@ export default function SuperColliderStage({
       {stale && <p className="text-xs text-port-warning">The code changed after this preview. Render again to save it.</p>}
       {preview?.partCount && (
         <div className="space-y-1">
-          <SuperColliderPartDeck key={preview.jobId} url={preview.audioUrl} partCount={preview.partCount} source={job.code} />
-          <p className="text-xs text-gray-500">Listening mix only. Render a stereo preview to save a take.</p>
+          <SuperColliderPartDeck key={preview.jobId} url={preview.audioUrl} partCount={preview.partCount} partNames={preview.partNames}
+            onBounce={bounce} disabled={disabled || stale || saving} canSave={!!(trackId || resolveTrackId)} bouncing={saving} />
+          <p className="text-xs text-gray-500">Mixer preview at {preview.settings?.tempoBpm ?? 120} BPM.</p>
         </div>
       )}
       {preview && !preview.partCount && (
         <div className="space-y-1">
           <AudioDeck url={preview.audioUrl} label="SuperCollider preview" engineInfo="SuperCollider · rendered offline" />
           <p className="text-xs text-gray-500">
-            Preview only, not saved. Seed {preview.seed}, {preview.settings?.durationSec}s at {preview.settings?.sampleRate} Hz.
+            Preview only, not saved. Seed {preview.seed}, {preview.settings?.durationSec}s at {preview.settings?.sampleRate} Hz and {preview.settings?.tempoBpm ?? 120} BPM.
             {' '}Saving keeps this exact render with its source, seed and runtime version.
           </p>
         </div>

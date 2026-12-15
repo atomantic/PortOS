@@ -4,15 +4,10 @@
  */
 import { useEffect, useState } from 'react';
 import { acquireAudioSession, getAudioContext, resumeAudioContext } from '../../../lib/audioContext.js';
+import { trackAudioUrl } from '../../../services/apiTracks.js';
+import { GHOST_BTN } from '../designerStyles';
 import StudioDeck from './StudioDeck';
 import { audioBufferPeaks } from './useAudioDeck';
-
-const partNames = (source, count) => {
-  const explicit = source.match(/^\s*\/\/\s*PortOS parts:\s*([^\n]*)/im)?.[1].split(',').map((name) => name.trim().slice(0, 48));
-  return explicit?.length === count && explicit.every(Boolean) && new Set(explicit).size === count
-    ? explicit
-    : Array.from({ length: count }, (_, index) => `Part ${index + 1}`);
-};
 
 function createPartPlayer(context, buffer, names, setState) {
   const splitter = context.createChannelSplitter(buffer.numberOfChannels);
@@ -99,6 +94,7 @@ function createPartPlayer(context, buffer, names, setState) {
     for (const [name, output] of outputs) applyLevel(name, output);
   };
   return {
+    partMix: () => names.map((name, index) => ({ index, gain: outputs.get(name).level, muted: muted.has(name) })),
     controls: {
       start, resume: start, pause: () => move(position(), true), stop: () => move(0), seek,
       position, analyser: () => analyser, setTrackLevel, setSilent,
@@ -123,7 +119,8 @@ const pairPeaks = (buffer, index) => audioBufferPeaks({
   getChannelData: (channel) => buffer.getChannelData(index * 2 + channel),
 });
 
-export default function SuperColliderPartDeck({ url, partCount, source }) {
+export default function SuperColliderPartDeck({ url, partCount, partNames, onBounce, disabled, canSave, bouncing }) {
+  const [stems, setStems] = useState([]);
   const [deck, setDeck] = useState(null);
   const [state, setState] = useState({ playing: false, paused: false, error: '' });
   useEffect(() => {
@@ -138,21 +135,41 @@ export default function SuperColliderPartDeck({ url, partCount, source }) {
       const buffer = await context.decodeAudioData(bytes);
       if (abort.signal.aborted) return;
       if (buffer.numberOfChannels !== partCount * 2) throw new Error('This browser could not decode all stereo parts.');
-      const names = partNames(source, partCount);
+      const names = partNames ?? Array.from({ length: partCount }, (_, index) => `Part ${index + 1}`);
       const lanes = names.map((name, index) => ({ name, peaks: pairPeaks(buffer, index) }));
       player = createPartPlayer(context, buffer, names, setState);
-      setDeck({ controls: player.controls, timeline: { seconds: buffer.duration, lanes } });
+      setDeck({ controls: player.controls, partMix: player.partMix, timeline: { seconds: buffer.duration, lanes } });
     };
     load().catch((err) => {
       if (!abort.signal.aborted) setState({ playing: false, paused: false, error: err?.message || 'Could not open the part preview.' });
     });
     return () => { abort.abort(); player?.dispose(); };
-  }, [url, partCount, source]);
+  }, [url, partCount, partNames]);
 
+  const exportStems = async () => {
+    const result = await onBounce('stems');
+    if (result) setStems(result);
+  };
   return (
     <div role="group" aria-label="SuperCollider part mixer" className="grid gap-3">
       <StudioDeck {...state} controls={deck?.controls} timeline={deck?.timeline}
         canPlay={!!deck} busy={!deck && !state.error} engineInfo="SuperCollider · synchronized stereo parts" />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={GHOST_BTN} disabled={disabled || !canSave || !deck}
+          onClick={() => onBounce('mix', deck.partMix())}>Bounce Mix as Take</button>
+        <button type="button" className={GHOST_BTN} disabled={disabled} onClick={exportStems}>Export Part Stems to Library</button>
+      </div>
+      {bouncing && <p role="status" className="text-xs text-gray-500">Bouncing SuperCollider audio…</p>}
+      {stems.length > 0 && (
+        <ul className="grid gap-1 text-sm">
+          {stems.map(({ index, name, audioFilename }) => (
+            <li key={index} className="flex flex-wrap items-center gap-2">
+              <a className="text-port-accent underline" href={trackAudioUrl(audioFilename)} download>{name} WAV</a>
+              <a className="text-port-accent underline" href={trackAudioUrl(audioFilename)} target="_blank" rel="noreferrer">Audition {name}</a>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

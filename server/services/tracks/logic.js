@@ -60,6 +60,7 @@ import { sanitizeChiptuneScore } from '../../lib/chiptuneScore.js';
 import { normalizeWaveSketch } from '../../lib/waveSketch.js';
 import { normalizeSunoSongId } from '../../lib/sunoSong.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
+import { partMixSchema } from '../../lib/superColliderValidation.js';
 import { promptAdditionsSchema } from '../../lib/modelInput.js';
 import { TITLE_MAX, ALBUM_ID_MAX, ARTIST_ID_MAX, ARTIST_NAME_MAX, CONCEPT_MAX, LYRICS_MAX, PROMPT_MAX, ENGINE_MAX, MODEL_ID_MAX, EXECUTION_PROFILE_MAX, AUDIO_FILENAME_MAX, RENDER_ID_MAX, RENDER_SOURCE_MAX, RENDERS_MAX } from '../../lib/trackLimits.js';
 import { DURATION_MIN_SEC, DURATION_MAX_SEC } from '../../lib/trackLimits.js';
@@ -107,6 +108,8 @@ function sanitizeCodeProvenance(raw) {
   if (!isStr(raw.language) || !CODE_LANGUAGE_RE.test(raw.language)) return null;
   if (!isStr(raw.source) || !raw.source.trim() || raw.source.length > MUSIC_CODE_MAX) return null;
   const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+  const isSuperCollider = raw.language === 'supercollider';
+  const partMix = isSuperCollider && partMixSchema.safeParse(settings.partMix);
   return {
     language: raw.language,
     source: raw.source,
@@ -118,7 +121,9 @@ function sanitizeCodeProvenance(raw) {
       durationSec: posInt(settings.durationSec, raw.language === 'synth' ? SYNTH_WAV_MAX_SECONDS : DURATION_MAX_SEC),
       sampleRate: posInt(settings.sampleRate, 384000),
       channels: posInt(settings.channels, 64),
-      tempoBpm: posInt(settings.tempoBpm, 1000),
+      tempoBpm: isSuperCollider && Number.isFinite(settings.tempoBpm) && settings.tempoBpm >= 40 && settings.tempoBpm <= 240
+        ? settings.tempoBpm : posInt(settings.tempoBpm, 1000),
+      ...(partMix?.success ? { partMix: partMix.data } : {}),
     },
   };
 }

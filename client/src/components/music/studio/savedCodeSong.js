@@ -14,5 +14,5 @@ export async function loadSavedCodeSong(trackId, renderId, options) {
   if (!take) throw new Error('This take could not be found.');
   const { source, language, seed, settings } = take.codeProvenance || {};
   if (typeof source !== 'string' || !source.trim()) return null;
-  return { trackId, renderId, title: track.title, code: source, language, ...(language === 'supercollider' ? { seed, durationSec: settings?.durationSec } : {}) };
+  return { trackId, renderId, title: track.title, code: source, language, ...(language === 'supercollider' ? { seed, durationSec: settings?.durationSec, tempoBpm: settings?.tempoBpm } : {}) };
 }

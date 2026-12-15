@@ -76,13 +76,14 @@ const readStoredCode = (draftId, requestedLanguageId, fallbackLanguage, storageK
 function describeCodePanel({ code, description, scene, audioReference, language, lengthInput, fixedLengthSec }) {
   const codeOverLimit = isTextOverLimit(code, MUSIC_CODE_MAX);
   const brief = description.trim() || scene.trim() || audioReference;
-  const filmTooLong = language !== 'synth' && !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
+  const maxTakeSec = language === 'supercollider' ? TAKE_SEC.SUPERCOLLIDER_MAX : TAKE_SEC.MAX;
+  const filmTooLong = language !== 'synth' && !!fixedLengthSec && fixedLengthSec > maxTakeSec;
   const hasCode = !!code.trim();
   const lang = LANGUAGES[language];
   const serverRendered = !!lang.serverRendered;
   const isScoreEngine = language === 'synth';
-  const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, isScoreEngine ? 1 : TAKE_SEC.MIN, isScoreEngine ? Infinity : TAKE_SEC.MAX);
-  return { codeOverLimit, brief, filmTooLong, hasCode, lang, serverRendered, isScoreEngine, takeLength };
+  const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, isScoreEngine ? 1 : TAKE_SEC.MIN, isScoreEngine ? Infinity : maxTakeSec);
+  return { codeOverLimit, brief, filmTooLong, hasCode, lang, serverRendered, isScoreEngine, takeLength, maxTakeSec };
 }
 
 export default function CodePanel({
@@ -119,7 +120,7 @@ export default function CodePanel({
   const [writing, setWriting] = useState(null); // fresh or revise
   const languageRef = useRef(language);
   languageRef.current = language;
-  const { codeOverLimit, brief, filmTooLong, hasCode, lang, serverRendered, isScoreEngine, takeLength } =
+  const { codeOverLimit, brief, filmTooLong, hasCode, lang, serverRendered, isScoreEngine, takeLength, maxTakeSec } =
     describeCodePanel({ code, description, scene, audioReference, language, lengthInput, fixedLengthSec });
   const take = useCodeTake({ trackId, description, title, onRendered, resolveTrackId, mountedRef, takeLength,
     fixedLengthSec, lengthTypedRef, lang, saveBlocked: codeOverLimit || briefOverLimit || filmTooLong });
@@ -187,13 +188,13 @@ export default function CodePanel({
   useScoreTakeLength(language, scorePlayback, lengthTypedRef, setLengthInput);
   const languagePicker = <CodeLanguagePicker {...{ studio, language, locked, switchLanguage, loadLibrarySong,
     startNewTrack, loadedTitle, songLink }} />;
-  const lengthField = <TakeLengthField {...{ fixedLengthSec, serverRendered, isScoreEngine, lengthInput,
+  const lengthField = <TakeLengthField {...{ fixedLengthSec, serverRendered, isScoreEngine, maxTakeSec, lengthInput,
     lengthTypedRef, setLengthInput, locked }} />;
   const aiBlock = <CodePanelWriter {...{ writer, score, studio, synthStudio, briefField, hasCode, locked, serverRendered,
     referenceKey, audioReference, setReferenceSummary, guidance, setGuidance, disabled, busy, code, brief, filmTooLong,
     codeOverLimit, briefOverLimit, description, lyrics, scene, language, fixedLengthSec, providerPicker, lengthField }} />;
   return (
-    <CodePanelLayout {...{ studio, lang, language, serverRendered, isScoreEngine, synthStudio, filmTooLong,
+    <CodePanelLayout {...{ studio, lang, language, serverRendered, isScoreEngine, synthStudio, filmTooLong, maxTakeSec,
       fixedLengthSec, languagePicker, aiBlock, visual, collapsed, setCollapsed, scorePlayback }}
       editor={<PanelEditor {...{ studio, synthStudio, languagePicker, focus, onFocusLane, score, code, starter, locked,
         loadLibrarySong, aiBlock, visual, lang, editorRef, replaceCode, frame, rememberCode, isScoreEngine, language,
@@ -215,7 +216,7 @@ function useScoreTakeLength(language, scorePlayback, lengthTypedRef, setLengthIn
   }, [songSeconds]);
 }
 
-function CodePanelLayout({ studio, lang, language, serverRendered, isScoreEngine, synthStudio, filmTooLong,
+function CodePanelLayout({ studio, lang, language, serverRendered, isScoreEngine, synthStudio, filmTooLong, maxTakeSec,
   fixedLengthSec, languagePicker, aiBlock, visual, collapsed, setCollapsed, scorePlayback, editor, transport }) {
   return (
     <div className={studio ? 'space-y-2' : 'space-y-4'}>
@@ -233,7 +234,7 @@ function CodePanelLayout({ studio, lang, language, serverRendered, isScoreEngine
 
       {filmTooLong && (
         <p role="alert" className="text-xs text-port-warning">
-          The film is {fixedLengthSec}s; coded audio renders at most {TAKE_SEC.MAX}s. Use a music model for this film, or shorten it.
+          The film is {fixedLengthSec}s; coded audio renders at most {maxTakeSec}s. Use a music model for this film, or shorten it.
         </p>
       )}
 
