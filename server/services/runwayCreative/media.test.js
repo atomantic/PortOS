@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
+import runwayCreative from '../../routes/runwayCreative.js';
 import { getRunwayCreativeTask, importRunwayCreativeTask, inspectRunwayCreative, submitRunwayCreative } from './media.js';
 
 const mocks = vi.hoisted(() => ({
@@ -61,6 +65,52 @@ describe('Runway Creative Media Gen', () => {
     expect(mocks.download).toHaveBeenCalledWith(url, expect.objectContaining({ blockPrivate: true }));
     expect(mocks.download.mock.calls[0][1].headers).toBeUndefined();
     expect(mocks.saveVideo).toHaveBeenCalledWith(buffer, 'Runway Creative');
+  });
+
+  it('checks and imports a completed Creative video without a separate status field', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/video-gen/runway-creative', runwayCreative);
+    app.use(errorMiddleware);
+    const post = (action) => request(app).post(`/api/video-gen/runway-creative/${action}`).send(task);
+    const url = 'https://media.cloudfront.net/video.mp4';
+    mocks.call.mockResolvedValue({ structuredContent: {
+      kind: 'video', taskId: task.id, url, previewUrl: 'https://media.cloudfront.net/thumbnail.jpg',
+    } });
+    mocks.download.mockResolvedValue({ buffer: Buffer.from('synthetic') });
+    mocks.saveVideo.mockResolvedValue({ id: 'saved-video' });
+    expect(await post('task')).toMatchObject({ status: 200, body: { status: 'ready' } });
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(await post('import')).toMatchObject({ status: 200, body: { key: 'video:saved-video' } });
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(url, expect.objectContaining({ blockPrivate: true }));
+    expect(mocks.call.mock.calls).toEqual([['get_task', { id: task.id }], ['get_task', { id: task.id }]]);
+  });
+
+  it('imports a matching Creative image without a separate status field', async () => {
+    const image = { id: 'test-image-task', kind: 'image' };
+    mocks.call.mockResolvedValue({ structuredContent: { kind: image.kind, taskId: image.id, url: 'https://media.runwayml.com/image.png' } });
+    mocks.download.mockResolvedValue({ buffer: Buffer.from('synthetic') });
+    mocks.saveImage.mockResolvedValue({ filename: 'saved.png' });
+    expect(await importRunwayCreativeTask(image)).toEqual({ key: 'image:saved.png' });
+  });
+
+  it.each([
+    { taskId: 'other-task' }, { taskId: 'other-task', status: 'SUCCEEDED' }, { taskId: undefined }, { kind: 'image' },
+    { url: undefined, previewUrl: 'https://media.runwayml.com/thumbnail.jpg' },
+    { url: 'https://media.runwayml.com.example.test/movie.mp4' }, { status: 'UNKNOWN' }, { status: null },
+  ])('rejects incomplete or contradictory media results %j before downloading', async (change) => {
+    mocks.call.mockResolvedValue({ structuredContent: {
+      taskId: task.id, kind: task.kind, url: 'https://media.runwayml.com/movie.mp4', ...change,
+    } });
+    await expect(importRunwayCreativeTask(task)).rejects.toMatchObject({ code: 'RUNWAY_CREATIVE_ERROR' });
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
+  it.each([['RUNNING', 'running'], ['FAILED', 'failed']])('honors explicit %s even with a media URL', async (status, expected) => {
+    mocks.call.mockResolvedValue({ structuredContent: {
+      taskId: task.id, kind: task.kind, url: 'https://media.runwayml.com/movie.mp4', status,
+    } });
+    expect(await getRunwayCreativeTask(task)).toEqual({ status: expected });
   });
 
   it('refuses a hostile or non-media result before fetching it', async () => {

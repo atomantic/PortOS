@@ -109,11 +109,16 @@ export function submitRunwayCreative({ kind, model, prompt }) {
 async function readTask(client, id, kind) {
   const value = payload(await client.call('get_task', { id }));
   const task = value.task ?? value;
+  if (task.taskId !== undefined && task.taskId !== id) throw creativeError('Runway returned a different task. Check its task history.');
   const status = typeof task.status === 'string' ? task.status.toUpperCase() : null;
   if (['QUEUED', 'PENDING', 'THROTTLED', 'RUNNING', 'PROCESSING'].includes(status)) return { status: 'running' };
   if (['FAILED', 'CANCELED', 'CANCELLED'].includes(status)) return { status: 'failed' };
-  if (status !== 'SUCCEEDED') throw creativeError('Runway did not return a recognized task status. Check its task history.');
-  const url = providerAsset(outputUrlFrom(task, kind));
+  // Creative can return the finished media directly, with no status field.
+  // Require the matching task and original URL for that response shape.
+  const directMedia = task === value && task.status === undefined
+    && task.taskId === id && task.kind === kind && typeof task.url === 'string';
+  if (!directMedia && status !== 'SUCCEEDED') throw creativeError('Runway did not return a recognized task status. Check its task history.');
+  const url = providerAsset(directMedia ? task.url : outputUrlFrom(task, kind));
   if (!url) throw creativeError('Runway completed the task, but did not expose a supported file to import. Open it in Runway.');
   return { status: 'ready', url };
 }
