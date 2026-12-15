@@ -58,7 +58,7 @@ export const FULL_TRIGGER_RULES = [
   // The Windows runner executes the diff-base and npm launch code and consumes
   // the planner outputs. Lint, hidden-content scanning and status verification
   // run on Linux only.
-  { re: /^scripts\/(?:lib\/(?:githubOutput|ciNpmRunner|ciTestDiagnosticsFormat)|ci-base-sha|run-ci-tests)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
+  { re: /^scripts\/(?:lib\/(?:githubOutput|ciNpmRunner|ciTestDiagnosticsFormat)|ci-base-sha|run-ci-tests(?:\.(?:launcherIntegration|selection|shardIntegration|workflow))?)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
   // The planner, the modules it is split into and the module graph it walks (#16998).
   { re: /^scripts\/(?:ci-test-plan|lib\/(?:ciPlan[A-Za-z]+|moduleGraph))(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
   { re: /^scripts\/(?:run-ci-lint|run-actionlint|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false },
@@ -218,6 +218,10 @@ export const FIXTURE_OWNERS = [
     fileRe: /^requirements-[^/]+\.txt$/,
     tests: [
       'scripts/setup-image-video.test.js',
+      'scripts/setup-image-video.audioRuntimes.test.js',
+      'scripts/setup-image-video.imageAndAceStep.test.js',
+      'scripts/setup-image-video.privateUv.test.js',
+      'scripts/setup-image-video.videoRuntimes.test.js',
       'server/lib/pythonSetup.install.test.js',
       'server/lib/pythonSetup.test.js',
       'server/services/imageGen/flux3Runtime.test.js',

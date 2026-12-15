@@ -75,7 +75,7 @@ export function planCrashRetry(scope, output) {
  *        Tests  3 failed | 15074 passed | 61 skipped (15145)
  *       Errors  1 error
  * The crashed file itself is never counted as "failed" (it errored, not
- * failed — see the fixture in run-ci-tests.test.js) and contributes exactly
+ * failed — see the fixture in run-ci-tests.launcherIntegration.test.js) and contributes exactly
  * one unhandled error, so a nonzero "failed" count in either summary, or more
  * than one unhandled error, means a REAL, unrelated problem shared the run.
  */

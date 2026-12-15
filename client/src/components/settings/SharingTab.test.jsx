@@ -319,6 +319,7 @@ describe('SharingTab — bulk enable/disable and loading state', () => {
     });
     renderSharing();
     const imgA = await screen.findByLabelText(/img-a/);
+    await awaitEnabled(() => screen.getByLabelText('Display name'));
     fireEvent.click(screen.getByRole('button', { name: 'Enable all' }));
     expect(imgA).toBeChecked();
     expect(screen.getByLabelText(/vid-a/)).toBeChecked();
