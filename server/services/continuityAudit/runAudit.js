@@ -2,7 +2,6 @@
 
 import { lstat, realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 import { extractEvaluationFrames, safeUnder } from '../../lib/ffmpeg.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -14,7 +13,7 @@ import { getProviderById } from '../provider/providers.js';
 import { assertVisionRunUsedImages, runPromptThroughProvider } from '../promptRunner.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { videoGenEvents } from '../videoGen/events.js';
-import { reportFrameDirectory } from './renderInputs.js';
+import { reportFrameDirectory, withContinuityFrameMutation } from './reportFrames.js';
 import { getContinuityReport, saveContinuityReport } from './reports.js';
 
 const active = new Map();
@@ -110,7 +109,7 @@ async function previousShotExit({ jobId, previousFrame, previousAssetId, signal 
   if (!previousAssetId) return null;
   const history = await getHistoryItem(previousAssetId);
   const path = await containedFile(PATHS.videos, history?.filename);
-  const frames = await withBackupAssetPublication(() =>
+  const frames = await withContinuityFrameMutation(() =>
     extractEvaluationFrames(path, `${jobId}-previous`, 2, { outputDir: reportFrameDirectory(), signal }));
   if (!frames.length) throw new Error('The previous shot exit frame is unavailable');
   return { filename: frames.at(-1) };
@@ -129,7 +128,7 @@ export async function runContinuityAudit({ jobId, continuityAudit: { shot, setti
     }
     const history = await getHistoryItem(assetId);
     const path = await containedFile(PATHS.videos, history?.filename);
-    const frames = await withBackupAssetPublication(() =>
+    const frames = await withContinuityFrameMutation(() =>
       extractEvaluationFrames(path, jobId, 5, { outputDir: reportFrameDirectory(), timestamps: true, signal }));
     report.frames = frames.map(frame => ({ ...frame, findings: [] }));
     const provider = await resolveAuditProvider(settings);
