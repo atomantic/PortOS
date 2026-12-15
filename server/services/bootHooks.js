@@ -28,6 +28,7 @@ const managedVisitors = () => import('./managedVisitors.js');
 const branchReconcile = () => import('./branchReconcile.js');
 const musicVideoRender = () => import('./musicVideo/render.js');
 const musicVideoExcerptRender = () => import('./musicVideo/excerptRender.js');
+const musicVideoSongRevision = () => import('./musicVideo/songRevision.js');
 const autonomousJobIncidents = () => import('./autonomousJobs/incidents.js');
 const tag = key => job => job.params?.[key];
 const musicProject = job => job.params?.musicVideo || job.params?.musicVideoProjectId;
@@ -158,6 +159,7 @@ export const warmOtherBootHooks = (options) => warmModuleLoads([
   ['Branch reconciliation', branchReconcile],
   ['Music Video render', musicVideoRender],
   ['Music Video excerpt render', musicVideoExcerptRender],
+  ['Music Video song revision', musicVideoSongRevision],
   ['Autonomous job incidents', autonomousJobIncidents],
 ], options);
 
@@ -181,6 +183,7 @@ export function registerBootHooks() {
   registerMusicVideoRecovery({
     recoverRenders: () => musicVideoRender().then(m => m.recoverStuckMusicVideoRenders()),
     recoverExcerpts: () => musicVideoExcerptRender().then(m => m.recoverStuckMusicVideoExcerpts()),
+    recoverSongRevisions: () => musicVideoSongRevision().then(m => m.recoverInterruptedSongRevisions()),
   });
   registerAutonomousJobIncidentCleanup(async () => (await autonomousJobIncidents()).cleanStaleJobIncidentNotifications());
 }

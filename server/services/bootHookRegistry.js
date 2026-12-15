@@ -114,12 +114,14 @@ export function requireAutonomousJobIncidentCleanup() {
 }
 
 /**
- * @param {{ recoverRenders: () => Promise<void>, recoverExcerpts: () => Promise<void> }} loaders
+ * @param {{ recoverRenders: () => Promise<void>, recoverExcerpts: () => Promise<void>, recoverSongRevisions: () => Promise<number> }} loaders
  * Each loader imports its pipeline module and runs that module's boot recovery.
  */
 export function registerMusicVideoRecovery(loaders) {
-  if (typeof loaders?.recoverRenders !== 'function' || typeof loaders?.recoverExcerpts !== 'function') {
-    throw new Error('Music Video recovery loaders missing: recoverRenders, recoverExcerpts');
+  if (typeof loaders?.recoverRenders !== 'function'
+    || typeof loaders?.recoverExcerpts !== 'function'
+    || typeof loaders?.recoverSongRevisions !== 'function') {
+    throw new Error('Music Video recovery loaders missing: recoverRenders, recoverExcerpts, recoverSongRevisions');
   }
   musicVideoRecovery = loaders;
 }

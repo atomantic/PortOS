@@ -7,6 +7,7 @@ const calls = vi.hoisted(() => ({
   cleanupMerged: vi.fn(async () => ({ cleaned: ['b'], skipped: [] })),
   recoverRenders: vi.fn(async () => undefined),
   recoverExcerpts: vi.fn(async () => undefined),
+  recoverSongRevisions: vi.fn(async () => 0),
   restoreCredentialLock: vi.fn(async operation => operation()),
   importTopaz: vi.fn(),
   importBlenderHook: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock('./creativeDirector/videoExecution.js', () => ({ settleVideoAttempt: () 
 vi.mock('./musicVideo/projects.js', () => ({ getProject: () => 'project' }));
 vi.mock('./musicVideo/render.js', () => ({ recoverStuckMusicVideoRenders: () => calls.recoverRenders() }));
 vi.mock('./musicVideo/excerptRender.js', () => ({ recoverStuckMusicVideoExcerpts: () => calls.recoverExcerpts() }));
+vi.mock('./musicVideo/songRevision.js', () => ({ recoverInterruptedSongRevisions: () => calls.recoverSongRevisions() }));
 vi.mock('./managedVisitors.js', () => ({
   getManagedVisitorBroker: () => ({ withLiveCredentialRestore: operation => calls.restoreCredentialLock(operation) }),
 }));
@@ -106,8 +108,10 @@ describe('boot hook registration (#17499, #18217)', () => {
 
     await expect(requireMusicVideoRecovery().recoverRenders()).resolves.toBeUndefined();
     await expect(requireMusicVideoRecovery().recoverExcerpts()).resolves.toBeUndefined();
+    await expect(requireMusicVideoRecovery().recoverSongRevisions()).resolves.toBe(0);
     expect(calls.recoverRenders).toHaveBeenCalledOnce();
     expect(calls.recoverExcerpts).toHaveBeenCalledOnce();
+    expect(calls.recoverSongRevisions).toHaveBeenCalledOnce();
 
     const restored = await requireManagedVisitorCredentialRestore()(() => Promise.resolve('restored'));
     expect(restored).toBe('restored');

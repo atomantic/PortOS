@@ -160,7 +160,7 @@ vi.mock('./bootHooks.js', async () => {
   return {
     registerBootHooks() {
       registerMediaJobTerminalHooks([]);
-      registerMusicVideoRecovery({ recoverRenders: asyncNoop, recoverExcerpts: asyncNoop });
+      registerMusicVideoRecovery({ recoverRenders: asyncNoop, recoverExcerpts: asyncNoop, recoverSongRevisions: asyncNoop });
       registerAutonomousJobIncidentCleanup(asyncNoop);
     },
   };

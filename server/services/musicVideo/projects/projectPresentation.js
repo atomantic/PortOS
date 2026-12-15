@@ -88,6 +88,10 @@ export async function presentProjectForRead(project, { catalogCheckinResolved = 
     const { reconcileInterruptedCoverArt } = await import('../coverArt.js');
     current = await reconcileInterruptedCoverArt(current);
   }
+  if (current?.songRevision?.status === 'generating' || current?.songRevision?.retime?.status === 'running') {
+    const { reconcileInterruptedSongRevision } = await import('../songRevision.js');
+    current = await reconcileInterruptedSongRevision(current);
+  }
   if (current?.castAndSets?.source === 'catalog' && !(catalogCheckinResolved && current.castAndSets.catalogCheckin)) {
     current = await withCatalogCheckin(current);
   }
