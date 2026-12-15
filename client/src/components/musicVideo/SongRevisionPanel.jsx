@@ -1,5 +1,6 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
+import useMounted from '../../hooks/useMounted.js';
 import { Link } from '../../lib/router/index.js';
 import { saveMusicVideoSongRevision, actOnMusicVideoSongRevision, getMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
@@ -8,6 +9,7 @@ import { formatCount } from '../../lib/formatters.js';
 
 const STYLE_LIMIT = 1000;
 const LYRICS_LIMIT = 5000;
+const actionClass = 'min-h-[44px] rounded-md border border-port-border px-3 py-2 text-sm text-port-accent enabled:hover:border-port-accent focus-visible:outline-2 focus-visible:outline-port-accent disabled:opacity-50';
 
 /** A saved draft never changes the current master. Only a listened-to candidate may replace it. */
 export default function SongRevisionPanel({ project, tracks = [], onUpdated, onFork, disabled }) {
@@ -20,6 +22,8 @@ export default function SongRevisionPanel({ project, tracks = [], onUpdated, onF
   const localEdited = useRef(false);
   const editFields = (next) => { localEdited.current = true; setFields(next); };
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const mounted = useMounted();
   const [error, setError] = useState('');
   const [heard, setHeard] = useState({});
   const updateRef = useRef(onUpdated);
@@ -51,10 +55,20 @@ export default function SongRevisionPanel({ project, tracks = [], onUpdated, onF
   }, [project.id]);
   const revision = project.songRevision;
   const dirty = JSON.stringify(fields) !== JSON.stringify(revision?.fields);
-  const run = (request) => {
-    setBusy(true); setError('');
-    return request().then(({ project: next }) => updateRef.current(next))
-      .catch((err) => setError(err.message)).finally(() => setBusy(false));
+  const run = async (request, onSaved) => {
+    if (disabled || busyRef.current || !mounted.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const { project: next } = await request();
+      if (mounted.current && updateRef.current(next)) onSaved?.(next);
+    } catch (err) {
+      if (mounted.current) setError(err.message);
+    } finally {
+      busyRef.current = false;
+      if (mounted.current) setBusy(false);
+    }
   };
   const action = (name, extra = {}) => run(() => actOnMusicVideoSongRevision(project.id, name, { revisionId: revision.id, ...extra }, { silent: true }));
   const settled = ['review', 'failed'].includes(revision?.status);
@@ -70,7 +84,7 @@ export default function SongRevisionPanel({ project, tracks = [], onUpdated, onF
   return <section aria-label="Song revision" className="min-w-0 space-y-3 rounded-lg border border-port-border bg-port-card p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-medium">Revise lyrics & song</h3>
-      <button type="button" disabled={busy || disabled} onClick={onFork} className="min-h-[44px] text-sm text-port-accent">Fork & revise song</button>
+      <button type="button" disabled={busy || disabled} onClick={() => { if (!disabled && !busyRef.current && mounted.current) onFork?.(); }} className={actionClass}>Fork & revise song</button>
     </div>
     <p className="text-xs text-port-text-muted">Fork preserves this version and its video. Edit the fork’s song, generate Suno candidates, then listen and select new audio. Saving a draft uses no credits.</p>
     {project.parentProjectId && <p className="text-xs">Version {formatCount(project.version || 2)} · <Link className="text-port-accent" to={`/music-video/${project.parentProjectId}`}>Previous version</Link> · {formatCount(project.songRevisionHistory?.length || 0)} prior song revisions</p>}
@@ -80,20 +94,20 @@ export default function SongRevisionPanel({ project, tracks = [], onUpdated, onF
         <div><label htmlFor="song-revision-style" className="block text-xs">Suno musical style</label><LimitedTextarea id="song-revision-style" value={fields.style} limit={STYLE_LIMIT} onChange={(e) => editFields({ ...fields, style: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2" /></div>
         <div className="sm:col-span-2"><label htmlFor="song-revision-lyrics" className="block text-xs">Revision lyrics</label><LimitedTextarea id="song-revision-lyrics" rows={6} value={fields.lyrics} limit={LYRICS_LIMIT} onChange={(e) => editFields({ ...fields, lyrics: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2" /></div>
         <label className="flex items-center gap-2 text-xs" htmlFor="song-revision-instrumental"><input id="song-revision-instrumental" type="checkbox" checked={fields.instrumental} onChange={(e) => editFields({ ...fields, instrumental: e.target.checked })} />Instrumental</label>
-        <button type="button" disabled={!dirty || overLimit || !fields.title.trim() || !fields.style.trim() || (!fields.instrumental && !fields.lyrics.trim())} onClick={() => run(() => saveMusicVideoSongRevision(project.id, fields, { silent: true })).then(next => { if (next) { localEdited.current = false; setFields(next.songRevision.fields); } })} className="min-h-[44px] text-sm text-port-accent">Save song draft</button>
+        <button type="button" disabled={!dirty || overLimit || !fields.title.trim() || !fields.style.trim() || (!fields.instrumental && !fields.lyrics.trim())} onClick={() => run(() => saveMusicVideoSongRevision(project.id, fields, { silent: true }), (next) => { localEdited.current = false; setFields(next.songRevision.fields); })} className={actionClass}>Save song draft</button>
       </fieldset>
       {revision && <>
         <p role="status" className="text-sm">Song revision: {revision.status}</p>
         {revision.error && <p role="alert" className="text-sm text-port-warning">{revision.error}. Downloads can resume using the same submitted songs. If no song IDs were returned, check Suno before creating another draft.</p>}
         <div className="flex flex-wrap gap-3">
-          {['draft', 'failed', 'generating'].includes(revision.status) && <button type="button" disabled={busy || disabled || dirty} onClick={() => action('generate')} className="min-h-[44px] text-sm text-port-accent">{revision.submitted ? 'Resume candidate downloads' : 'Generate with Suno — uses credits'}</button>}
-          {revision.status !== 'selected' && revision.status !== 'canceled' && <button type="button" disabled={busy} onClick={() => action('cancel')} className="min-h-[44px] text-sm">Cancel song revision</button>}
+          {['draft', 'failed', 'generating'].includes(revision.status) && <button type="button" disabled={busy || disabled || dirty || revision.status === 'generating'} onClick={() => action('generate')} className={actionClass}>{revision.submitted ? 'Resume candidate downloads' : 'Generate with Suno — uses credits'}</button>}
+          {revision.status !== 'selected' && revision.status !== 'canceled' && <button type="button" disabled={busy || disabled} onClick={() => action('cancel')} className={actionClass}>Cancel song revision</button>}
         </div>
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
           {(revision.candidates || []).map((candidate, index) => <div key={`${revision.id}:${candidate.songId}`} className="min-w-0 space-y-2 rounded border border-port-border p-2">
             <a href={`https://suno.com/song/${encodeURIComponent(candidate.songId)}`} target="_blank" rel="noreferrer" className="text-sm text-port-accent">Suno candidate {formatCount(index + 1)}</a>
             <audio controls preload="none" src={trackAudioUrl(candidate.filename)} aria-label={`Listen to candidate ${index + 1}`} onPlay={() => setHeard((old) => ({ ...old, [`${revision.id}:${candidate.songId}`]: true }))} className="w-full" />
-            <button type="button" disabled={busy || disabled || !settled || !heard[`${revision.id}:${candidate.songId}`]} onClick={() => action('select', { songId: candidate.songId })} className="min-h-[44px] text-sm text-port-accent">Use candidate {formatCount(index + 1)}</button>
+            <button type="button" disabled={busy || disabled || !settled || !heard[`${revision.id}:${candidate.songId}`]} onClick={() => action('select', { songId: candidate.songId })} className={actionClass}>Use candidate {formatCount(index + 1)}</button>
           </div>)}
         </div>
         {revision.status === 'selected' && <div className="space-y-2 text-sm" role="status">

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MockEventSource, lastEventSource } from '../../../test/mockEventSource.js';
 import useMusicVideoExcerpts from './useMusicVideoExcerpts.js';
 import toast from '../../ui/Toast';
-import { getMusicVideoProject, renderMusicVideoExcerpt, cancelMusicVideoExcerptRender } from '../../../services/apiMusicVideo.js';
+import { addMusicVideoExcerptNote, getMusicVideoProject, renderMusicVideoExcerpt, cancelMusicVideoExcerptRender } from '../../../services/apiMusicVideo.js';
 
 vi.mock('../../../services/apiMusicVideo.js', () => ({
   getMusicVideoProject: vi.fn(), renderMusicVideoExcerpt: vi.fn(),
@@ -81,4 +81,18 @@ it('toasts the error when an excerpt cancel request rejects', async () => {
   await act(async () => result.current.cancelExcerpt('draft-job'));
   expect(toast.error).toHaveBeenCalledWith('Synthetic 500');
   expect(result.current.cancellingId).toBe(null);
+});
+
+it('adds an excerpt note once even when submitted twice before the response', async () => {
+  const project = { id: 'first', excerpts: [] };
+  addMusicVideoExcerptNote.mockResolvedValue({ project });
+  const replaceProject = vi.fn();
+  const { result } = renderHook(() => useMusicVideoExcerpts({ project, replaceProject }));
+  await act(async () => {
+    const note = { atSec: 1, note: 'Check the cut' };
+    await Promise.all([result.current.addNote('draft-job', note), result.current.addNote('draft-job', note)]);
+  });
+  expect(addMusicVideoExcerptNote).toHaveBeenCalledExactlyOnceWith('first', 'draft-job', { atSec: 1, note: 'Check the cut' }, { silent: true });
+  expect(replaceProject).toHaveBeenCalledExactlyOnceWith(project);
+  expect(result.current.noteBusyId).toBe(null);
 });

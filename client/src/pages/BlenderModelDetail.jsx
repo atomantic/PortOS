@@ -1,3 +1,4 @@
+import useSingleFlight from '../hooks/useSingleFlight.js';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import { Activity, ArrowLeft, Box, Boxes, ClipboardCopy, Clapperboard, Columns2, FileCode, Hammer, Images, SlidersHorizontal, Square } from '../components/icons';
@@ -69,7 +70,7 @@ function BlenderModelPage({ id }) {
   };
 
   // Starts no job: it makes an editable film from the published build and opens it.
-  const makeShowcaseFilm = async () => {
+  const makeShowcaseFilm = useSingleFlight(async () => {
     setMakingFilm(true);
     const film = await createShowcaseFilm(id, { silent: true }).catch((err) => {
       if (err?.code !== 'HOST_CONTROL_FORBIDDEN') toast.error(err?.message || 'Could not make the showcase film');
@@ -78,7 +79,7 @@ function BlenderModelPage({ id }) {
     if (!mountedRef.current) return;
     setMakingFilm(false);
     if (film) navigate(`/code-animation/production/films/${encodeURIComponent(film.id)}`);
-  };
+  });
 
   if (!state) {
     if (model.loading) return <PageSkeleton header="bar" label="Loading Blender model" tabs={4} sidebar={false} />;

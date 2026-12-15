@@ -135,7 +135,12 @@ describe('useMusicVideoBlender', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
     renderMusicVideoBlender.mockResolvedValueOnce({ jobs: [{ ...frame().job, status: 'queued', index: undefined }] });
     let outcome;
-    await act(async () => { outcome = await result.current.render({ shotIds: ['s030'], quality: 'preview' }, 's030'); });
+    await act(async () => {
+      const first = result.current.render({ shotIds: ['s030'], quality: 'preview' }, 's030');
+      await result.current.render({ shotIds: ['s030'], quality: 'preview' }, 's030');
+      outcome = await first;
+    });
+    expect(renderMusicVideoBlender).toHaveBeenCalledTimes(1);
     expect(outcome.ok).toBe(true);
     expect(renderMusicVideoBlender).toHaveBeenCalledWith('mv-test', { shotIds: ['s030'], quality: 'preview' }, { silent: true });
     expect(jobOf(result).status).toBe('queued');

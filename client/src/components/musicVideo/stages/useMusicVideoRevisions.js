@@ -14,6 +14,7 @@
  */
 
 import { useState } from 'react';
+import useSingleFlight from '../../../hooks/useSingleFlight.js';
 import toast from '../../ui/Toast';
 import { toastWorkflowError } from '../workflowErrorToast.jsx';
 import {
@@ -69,12 +70,24 @@ export default function useMusicVideoRevisions({ project, replaceProject, sceneM
   const projectId = project?.id || null;
   const [busy, setBusy] = useState(false);
 
-  // The SERVER call: a failure here means the action did not happen.
-  const run = (request) => {
+  const run = useSingleFlight(async (send, followUp) => {
     setBusy(true);
-    return request()
-      .catch((err) => { toastWorkflowError(err, 'Revision request failed', { reload: reloadProject }); return null; })
-      .finally(() => setBusy(false));
+    try {
+      const res = await request(send);
+      return res ? await followUp(res) : null;
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  // The SERVER call: a failure here means the action did not happen.
+  const request = async (send) => {
+    try {
+      return await send();
+    } catch (err) {
+      toastWorkflowError(err, 'Revision request failed', { reload: reloadProject });
+      return null;
+    }
   };
 
   // The record the server holds, for when this tab's own follow-up broke after
@@ -139,9 +152,8 @@ export default function useMusicVideoRevisions({ project, replaceProject, sceneM
     toast.info(`${parts.join('; ') || 'Waiting on the revised sections'} — resume again once their takes land`);
   };
 
-  // A director's own Resume: the resume request is the server call.
-  const resume = (revisionId) => run(() => callResume(revisionId))
-    .then((res) => (res ? settle(res, (r) => applyResume(r, revisionId), 'The revision resumed') : null));
+  const resume = (revisionId) => run(() => callResume(revisionId),
+    (res) => settle(res, (r) => applyResume(r, revisionId), 'The revision resumed'));
 
   // The follow-up of an open/repair/revise step: the revision it opened is
   // saved, so ANY failure resuming it — the request or what follows — leaves it
@@ -149,41 +161,35 @@ export default function useMusicVideoRevisions({ project, replaceProject, sceneM
   const resumeOpened = (opened) => {
     if (!opened?.revision) return null;
     const revisionId = opened.revision.id;
-    setBusy(true);
     return callResume(revisionId)
       .then((res) => applyResume(res, revisionId).then(() => res))
       .catch((err) => {
         console.error(`❌ Music Video revision ${revisionId.slice(4, 12)} could not resume: ${err?.message || 'unknown error'}`);
         toast.info(`The revision is open but could not continue (${err?.message || 'unknown error'}) — resume or cancel it under "Needs attention" above.`);
         return reloadProject().then(() => null);
-      })
-      .finally(() => setBusy(false));
+      });
   };
 
-  const startRevision = (excerptId, sceneIds) => run(() => startMusicVideoRevision(projectId, excerptId, sceneIds ? { sceneIds } : {}, { silent: true }))
-    .then((res) => (res ? settle(res, (r) => {
+  // Open the revision and immediately resume it to generate the rejected sections.
+  const revise = (excerptId, sceneIds) => run(
+    () => startMusicVideoRevision(projectId, excerptId, sceneIds ? { sceneIds } : {}, { silent: true }),
+    (res) => settle(res, (r) => {
       replaceProject(r.project);
       if (r.skippedSceneIds?.length) toast.info(`Skipped ${pluralize(r.skippedSceneIds.length, 'title card')} — edit card text instead`);
-    }, 'The revision opened') : null));
+    }, 'The revision opened').then(resumeOpened),
+  );
 
-  // The one-click path from a review: open the revision, then resume it at
-  // once, which generates the rejected sections (an explicit director action).
-  const revise = (excerptId, sceneIds) => startRevision(excerptId, sceneIds).then(resumeOpened);
+  const openRepair = (send) => run(send,
+    (res) => settle(res, (r) => replaceProject(r.project), 'The repair revision opened').then(resumeOpened));
+  const repairPerformance = (sceneId, input) => openRepair(() => repairMusicVideoPerformance(projectId, sceneId, input, { silent: true }));
+  const repair = (basis) => openRepair(() => startMusicVideoDependencyRepair(projectId, basis, { silent: true }));
 
-  const repairPerformance = (sceneId, input) => run(() => repairMusicVideoPerformance(projectId, sceneId, input, { silent: true }))
-    .then((res) => (res ? settle(res, (r) => replaceProject(r.project), 'The repair revision opened') : null))
-    .then(resumeOpened);
-
-  const cancel = (revisionId) => run(() => cancelMusicVideoRevision(projectId, revisionId, { silent: true }))
-    .then((res) => (res ? settle(res, (r) => {
+  const cancel = (revisionId) => run(() => cancelMusicVideoRevision(projectId, revisionId, { silent: true }),
+    (res) => settle(res, (r) => {
       replaceProject(r.project);
       const stopped = r.canceledJobIds?.length || 0;
       toast.info(stopped ? `Revision cancelled — stopped ${pluralize(stopped, 'generation job')}` : 'Revision cancelled');
-    }, 'The revision was cancelled') : null));
-
-  const repair = (basis) => run(() => startMusicVideoDependencyRepair(projectId, basis, { silent: true }))
-    .then((res) => (res ? settle(res, (r) => replaceProject(r.project), 'The repair revision opened') : null))
-    .then(resumeOpened);
+    }, 'The revision was cancelled'));
 
   return { busy, repair, repairPerformance, revise, resume, cancel };
 }
