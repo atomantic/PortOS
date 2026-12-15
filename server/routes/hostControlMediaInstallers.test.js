@@ -56,8 +56,7 @@ vi.mock('../services/videoGen/runtimes.js', () => ({
     venvPython: '/example/video/bin/python', repoDir: '/example/video',
   } },
   isByovRuntimeInstalled: vi.fn(() => state.installed.has('video')),
-  isByovRuntimeCurrent: vi.fn(async () => true),
-  isByovRuntimeReady: vi.fn(async () => true),
+  checkByovRuntimeReadiness: vi.fn(async () => ({ current: true, packagesReady: true })),
   invalidateByovReadyCache: vi.fn(),
   invalidateByovLoraCapabilityCache: vi.fn(),
   invalidateRuntimeFingerprintCache: vi.fn(),
@@ -101,8 +100,7 @@ import videoRoutes from './videoGen.js';
 import superColliderRoutes from './superCollider.js';
 import { spawnSetupScript } from '../lib/setupScriptRunner.js';
 import { isEngineHealthy, isEnginePlatformSupported } from '../services/pipeline/musicGen.js';
-import { isByovRuntimeInstalled, isByovRuntimeCurrent, isByovRuntimeReady,
-} from '../services/videoGen/runtimes.js';
+import { checkByovRuntimeReadiness, isByovRuntimeInstalled } from '../services/videoGen/runtimes.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../services/superColliderRuntime.js';
 import { enqueueJob } from '../services/mediaJobQueue/index.js';
 
@@ -128,7 +126,7 @@ describe('media installer operator authority (#9513)', () => {
   it('refuses a remote caller before SSE, readiness probes or installation', async () => {
     await expectRemoteRefusal(mounts, ['post', installers[0][0], installers[0][1], spawnSetupScript]);
     for (const probe of [isEngineHealthy, isEnginePlatformSupported,
-      isByovRuntimeInstalled, isByovRuntimeCurrent, isByovRuntimeReady, getSuperColliderStatus]) {
+      isByovRuntimeInstalled, checkByovRuntimeReadiness, getSuperColliderStatus]) {
       expect(probe).not.toHaveBeenCalled();
     }
   });
@@ -173,13 +171,12 @@ describe('media installer operator authority (#9513)', () => {
   it('requires operator authority for video runtime and SuperCollider probes', async () => {
     state.installed.add('video');
     const workflows = [
-      ['get', '/api/video-gen/setup/runtime-status?runtime=example', undefined, isByovRuntimeReady, 200],
-      ['get', installers[1][0], undefined, isByovRuntimeReady, 200],
+      ['get', '/api/video-gen/setup/runtime-status?runtime=example', undefined, checkByovRuntimeReadiness, 200],
+      ['get', installers[1][0], undefined, checkByovRuntimeReadiness, 200],
       ['get', '/api/music/supercollider/status', undefined, getSuperColliderStatus, 200],
     ];
     for (const workflow of workflows) await expectRemoteRefusal(mounts, workflow);
     expect(isByovRuntimeInstalled).not.toHaveBeenCalled();
-    expect(isByovRuntimeCurrent).not.toHaveBeenCalled();
     await expectAuthorizedWorkflows({ auth: state, mounts, workflows });
     expect(spawnSetupScript).not.toHaveBeenCalled();
     expect(setupSuperColliderRuntime).not.toHaveBeenCalled();
