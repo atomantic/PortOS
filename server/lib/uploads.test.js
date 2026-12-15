@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 import { writeFile } from 'fs/promises';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, realpathSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import * as fsPromises from 'fs/promises';
@@ -250,7 +250,7 @@ describe('serveLocalFile (shared attachment serving pipeline)', () => {
     await serveLocalFile(res, dir, 'safe.txt');
     expect(res.headers['X-Content-Type-Options']).toBe('nosniff');
     expect(res.headers['Content-Disposition']).toBeUndefined();
-    expect(res.sendFile).toHaveBeenCalledWith(join(dir, 'safe.txt'));
+    expect(res.sendFile).toHaveBeenCalledWith(realpathSync(join(dir, 'safe.txt')));
   });
 
   it('forces Content-Disposition: attachment for a risky MIME (svg)', async () => {
@@ -259,7 +259,7 @@ describe('serveLocalFile (shared attachment serving pipeline)', () => {
     await serveLocalFile(res, dir, 'sheet.svg');
     expect(res.headers['X-Content-Type-Options']).toBe('nosniff');
     expect(res.headers['Content-Disposition']).toBe('attachment; filename="sheet.svg"');
-    expect(res.sendFile).toHaveBeenCalledWith(join(dir, 'sheet.svg'));
+    expect(res.sendFile).toHaveBeenCalledWith(realpathSync(join(dir, 'sheet.svg')));
   });
 
   it('404s with the parametrized missingError for absent bytes', async () => {

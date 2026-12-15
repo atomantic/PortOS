@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { existsSync, readdirSync, rmSync, readFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -123,6 +123,21 @@ describe('uploads routes (#4101)', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['content-type']).toContain('text/plain');
     expect(res.headers['content-disposition']).toBeUndefined();
+  });
+
+  it('GET :filename refuses file symlinks under the uploads root', async () => {
+    mkdirSync(PATHS.uploads, { recursive: true });
+    const target = join(PATHS.uploads, 'target.txt');
+    writeFileSync(target, 'upload fixture');
+    symlinkSync(target, join(PATHS.uploads, 'linked.txt'), 'file');
+    try {
+      const res = await request(buildApp()).get('/api/uploads/linked.txt');
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('NOT_FOUND');
+    } finally {
+      rmSync(join(PATHS.uploads, 'linked.txt'), { force: true });
+      rmSync(target, { force: true });
+    }
   });
 
   it('GET :filename forces an attachment disposition for risky types (HTML)', async () => {

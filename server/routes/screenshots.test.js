@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
 import { rmSync } from 'fs';
-import { dirname } from 'path';
+import { dirname, join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -22,7 +22,7 @@ vi.mock('fs/promises', async (importOriginal) => {
   return { ...actual, writeFile: vi.fn((...args) => actual.writeFile(...args)) };
 });
 
-import { readFileSync, readdirSync } from 'fs';
+import { readFileSync, readdirSync, symlinkSync } from 'fs';
 import * as fsPromises from 'fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import screenshotRoutes from './screenshots.js';
@@ -63,6 +63,20 @@ describe('screenshots routes (#2518)', () => {
     expect(first.body.filename).toBe(`${first.body.id}-dup.png`);
     expect(readFileSync(`${PATHS.screenshots}/${first.body.filename}`)).toEqual(Buffer.from(pngBase64, 'base64'));
     expect(readFileSync(`${PATHS.screenshots}/${second.body.filename}`)).toEqual(other);
+  });
+
+  it('GET serves a stored screenshot and refuses file symlinks under the screenshot root', async () => {
+    const app = buildApp();
+    const uploaded = await request(app).post('/api/screenshots').send({ data: pngBase64, filename: 'image.png' });
+    expect(uploaded.status).toBe(200);
+    symlinkSync(join(PATHS.screenshots, uploaded.body.filename), join(PATHS.screenshots, 'linked.png'), 'file');
+
+    const file = await request(app).get(uploaded.body.path);
+    expect(file.status).toBe(200);
+    expect(file.headers['content-type']).toBe('image/png');
+    const linked = await request(app).get('/api/screenshots/linked.png');
+    expect(linked.status).toBe(404);
+    expect(linked.body.code).toBe('NOT_FOUND');
   });
 
   it('keeps a traversal-shaped name inside the bucket and prefixed with the server id', async () => {

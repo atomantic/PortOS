@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm, utimes, writeFile } from 'fs/promises';
+import { mkdir, readFile, rm, symlink, utimes, writeFile } from 'fs/promises';
 import { createServer } from 'http';
 import { join } from 'path';
 import { WebSocketServer } from 'ws';
@@ -41,6 +41,25 @@ describe('browserService config persistence', () => {
     });
     return import('./browserService.js');
   }
+
+  it('serves regular downloads and refuses file symlinks under the download root', async () => {
+    await importService();
+    const router = (await import('../routes/browser.js')).default;
+    const app = express();
+    app.use('/api/browser', router);
+    app.use(errorMiddleware);
+
+    const downloads = join(tempRoot, 'downloads');
+    await mkdir(downloads);
+    await writeFile(join(downloads, 'example.txt'), 'download fixture');
+    await symlink(join(downloads, 'example.txt'), join(downloads, 'linked.txt'), 'file');
+
+    const file = await request(app).get('/api/browser/downloads/example.txt');
+    expect(file.status).toBe(200);
+    expect(file.text).toBe('download fixture');
+    const linked = await request(app).get('/api/browser/downloads/linked.txt');
+    expect(linked.status).toBe(404);
+  });
 
   it('atomically saves normalized config with a derived macOS app bundle', async () => {
     const service = await importService();
