@@ -46,32 +46,25 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Managed credential inventory includes private scopes and app identifiers.
   'GET /api/managed-untrusted-admin',
   'GET /api/managed-visitor-admin',
-  'GET /api/review/required-ci-migrations/:id',
-  // Workbench retains private idea snapshots, provider choices and exact prompts.
-  'GET /api/brain/workbench/providers',
-  'GET /api/brain/workbench/drafts',
-  'GET /api/brain/workbench/drafts/:draftId',
-  // Full imported conversation transcripts and personal health and identity records.
-  'GET /api/brain/import/chatgpt/archive/:name',
+  // Private review queues, pending message drafts, and migration diagnostics (#23349).
+  'GET /api/review/*path',
+  // Timeline personal history: GPS coordinates, browsing URLs, and correspondents (#23349).
+  'GET /api/timeline/*path',
+  // AI toolkit run prompts and completions (#23349).
+  'GET /api/runs',
+  'GET /api/runs/*path',
+  // Private "Ask Yourself" conversations (#23349).
+  'GET /api/ask',
+  'GET /api/ask/*path',
+  // Brain records, workbench drafts/prompts, and imported archives (#23349);
+  // PEER_API_SURFACE federation pull routes take precedence.
+  'GET /api/brain/*path',
+  // Private memories and graph (#23349); /api/memory/sync stays on PEER_API_SURFACE.
+  'GET /api/memory',
+  'GET /api/memory/*path',
+  // Personal health, identity, substance, and POST cognitive records (#23135, #23349).
   'GET /api/meatspace',
-  'GET /api/meatspace/activities',
-  'GET /api/meatspace/birth-date',
-  'GET /api/meatspace/blood',
-  'GET /api/meatspace/blood-pressure',
-  'GET /api/meatspace/body',
-  'GET /api/meatspace/calendar',
-  'GET /api/meatspace/config',
-  'GET /api/meatspace/death-clock',
-  'GET /api/meatspace/epigenetic',
-  'GET /api/meatspace/export/mortalloom',
-  'GET /api/meatspace/eyes',
-  'GET /api/meatspace/genome',
-  'GET /api/meatspace/genome/clinvar/status',
-  'GET /api/meatspace/genome/epigenetic',
-  'GET /api/meatspace/genome/epigenetic/compliance',
-  'GET /api/meatspace/genome/epigenetic/recommendations',
-  'GET /api/meatspace/logging-stats',
-  'GET /api/meatspace/workouts',
+  'GET /api/meatspace/*path',
   'GET /api/health/correlation',
   'GET /api/health/metrics/available',
   'GET /api/health/metrics/latest',
@@ -436,9 +429,10 @@ export const hostControlGetRouteFor = (method, path) => {
   if (typeof method !== 'string' || typeof path !== 'string') return null;
   const verb = method.toUpperCase();
   if (verb !== 'GET' && verb !== 'HEAD') return null;
-  // This literal federation route precedes the managed-app detail handler and
-  // checks the paired peer's grants itself.
-  if (/^\/api\/apps\/quality-federation\/?$/i.test(path)) return null;
+  // Federation pull routes on PEER_API_SURFACE (e.g. /api/apps/quality-federation,
+  // /api/brain/sync, /api/brain/reconcile/{checksum,snapshot,manifest}, /api/memory/sync)
+  // enforce their own peer-pull authorization rather than host-control operator authority.
+  if (isPeerApiRequestAllowed(verb, path.toLowerCase())) return null;
   return COMPILED_GET_ROUTES.find((entry) => entry.pattern.test(path))?.route ?? null;
 };
 
