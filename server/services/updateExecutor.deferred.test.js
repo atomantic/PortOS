@@ -14,12 +14,12 @@ vi.mock('./updateChecker.js', () => ({ recordUpdateResult: vi.fn(async () => {})
 
 // Match the detached attempt by its PID. The automatic waiter has a separate
 // control directory and can leave its own exit record while the manual run settles.
-async function manualCompletionEvidence(root, admission, launch, outcome) {
+async function completionEvidence(root, admission, launch, outcome) {
   const completion = {
     success: outcome.success === true,
     uncertain: outcome.uncertain === true,
     failedStep: outcome.failedStep === 'starting' ? 'starting' : null,
-    errorCode: outcome.errorCode === 'UPDATE_INTERRUPTION_REQUIRED' ? outcome.errorCode : null,
+    errorCode: ['UPDATE_INTERRUPTION_REQUIRED', 'MAINTENANCE_HELD'].includes(outcome.errorCode) ? outcome.errorCode : null,
   };
   const control = join(root, 'data', 'update-detached');
   const attempts = await readdir(control).catch(() => []);
@@ -31,7 +31,7 @@ async function manualCompletionEvidence(root, admission, launch, outcome) {
     let admissionTerminal = null;
     try {
       const result = admission.deferredUpdate.get().result;
-      if (result?.id === attempt) admissionTerminal = { success: result.success === true };
+      if (result?.id === attempt) admissionTerminal = { success: result.success === true, interrupted: result.interrupted === true };
     } catch {
       admissionTerminal = 'unreadable';
     }
@@ -48,6 +48,13 @@ async function manualCompletionEvidence(root, admission, launch, outcome) {
 
 describe.skipIf(process.platform === 'win32')('service launch through the real detached supervisor', () => {
   let root, admission, launchUpdate, completions;
+
+  async function expectSuccessfulCompletion(launch) {
+    const outcome = await launch.completion;
+    const evidence = outcome.success === true ? undefined : await completionEvidence(root, admission, launch, outcome);
+    expect(outcome.success, JSON.stringify(evidence)).toBe(true);
+  }
+
   beforeEach(async () => {
     const fixtureRoot = createTempDataRoot('update-service-');
     root = fixtureRoot;
@@ -82,7 +89,10 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
       });
       const launched = attempts.map(attempt => join(control, attempt)).filter(directory => existsSync(join(directory, 'pid')));
       await vi.waitFor(async () => {
-        for (const directory of launched) expect((await stat(join(directory, 'exit'))).size).toBeGreaterThan(0);
+        for (const directory of launched) {
+          const exit = await stat(join(directory, 'exit')).catch(() => null);
+          expect(exit?.size, 'Detached supervisor exit unavailable').toBeGreaterThan(0);
+        }
       }, { timeout: 10000 });
     } finally {
       vi.doUnmock('../lib/paths.js');
@@ -95,8 +105,7 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
     installAdmittedUpdateFixture(root, "writeFileSync('request-consent', process.env.PORTOS_UPDATE_INTERRUPT || '');");
     const launch = await requestManualUpdate({ args: ['--request'], root,
       launch: launchUpdate, emit: vi.fn() });
-    const outcome = await launch.completion;
-    expect(outcome, JSON.stringify(outcome)).toMatchObject({ success: true });
+    await expectSuccessfulCompletion(launch);
     expect(await readFile(join(root, 'request-consent'), 'utf8')).toBe('');
   });
   it('continues a legacy browser confirmation through the real detached update with its prior acknowledgments', async () => {
@@ -124,8 +133,7 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
     admission.deferredUpdate.finish(newer.id, false);
     const id = await request();
     const continued = await continueManualUpdateRecovery({ id, root, directory: admission.directory, launch: launchUpdate });
-    const outcome = await continued.completion;
-    expect(outcome, JSON.stringify(outcome)).toMatchObject({ success: true });
+    await expectSuccessfulCompletion(continued);
     expect(await readFile(join(root, 'browser-consent-applied'), 'utf8')).toBe('client|1');
     expect(admission.deferredUpdate.operation()).toBeNull();
   });
@@ -138,17 +146,16 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
       expect(initial.started).toBe(true);
       const refusal = await initial.completion;
       expect(refusal).toMatchObject({ success: false, errorCode: 'UPDATE_INTERRUPTION_REQUIRED' });
-      expect(await manualCompletionEvidence(root, admission, initial, refusal)).toEqual({
+      expect(await completionEvidence(root, admission, initial, refusal)).toEqual({
         completion: { success: false, uncertain: false, failedStep: 'starting', errorCode: 'UPDATE_INTERRUPTION_REQUIRED' },
-        admissionTerminal: { success: false },
+        admissionTerminal: { success: false, interrupted: false },
         supervisorExitStatus: 1,
       });
       expect(existsSync(join(root, 'consent-applied'))).toBe(false);
       expect(Object.keys(admission.deferredUpdate.get().result)).toHaveLength(4);
       const continued = await launchUpdate('v0.0.0', vi.fn(), { acknowledgeInterruption: true });
       expect(continued.started, JSON.stringify(continued.result)).toBe(true);
-      const outcome = await continued.completion;
-      expect(outcome, JSON.stringify(outcome)).toMatchObject({ success: true });
+      await expectSuccessfulCompletion(continued);
       expect(existsSync(join(root, 'consent-applied'))).toBe(true);
     } finally { await render.finish(); }
   });
@@ -167,7 +174,7 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
       expect(duplicate.started).toBe(false);
       expect(existsSync(join(root, 'applied'))).toBe(false);
       await render.finish();
-      expect(await launch.completion).toMatchObject({ success: true });
+      await expectSuccessfulCompletion(launch);
       expect(existsSync(join(root, 'applied'))).toBe(true);
       expect(admission.held()).toBe(false);
     } finally { await render.finish(); }
@@ -185,9 +192,7 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
       expect(manual.started).toBe(true);
       const outcome = await automatic.completion;
       expect(outcome).toMatchObject({ success: false, superseded: true });
-      const manualOutcome = await manual.completion;
-      const evidence = manualOutcome.success === true ? undefined : await manualCompletionEvidence(root, admission, manual, manualOutcome);
-      expect(manualOutcome.success, JSON.stringify(evidence)).toBe(true);
+      await expectSuccessfulCompletion(manual);
       expect(report.mock.calls.some(([, status]) => status === 'error')).toBe(false);
       expect(existsSync(join(root, 'manual-applied'))).toBe(true);
     } finally { await render.finish(); }
@@ -198,15 +203,19 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
     const manual = await launchUpdate('v0.0.0', vi.fn());
     expect(manual.started).toBe(true);
     const outcome = await manual.completion;
-    expect(await manualCompletionEvidence(root, admission, manual, outcome)).toEqual({
+    expect(await completionEvidence(root, admission, manual, outcome)).toEqual({
       completion: { success: false, uncertain: false, failedStep: 'starting', errorCode: null },
-      admissionTerminal: { success: false },
+      admissionTerminal: { success: false, interrupted: false },
       supervisorExitStatus: 19,
+    });
+    expect(await completionEvidence(root, admission, { supervisorPid: null }, outcome)).toMatchObject({
+      admissionTerminal: null,
+      supervisorExitStatus: null,
     });
     const unrelatedAdmission = {
       deferredUpdate: { get: () => ({ result: { id: 'another-attempt', success: true } }) },
     };
-    expect(await manualCompletionEvidence(root, unrelatedAdmission, manual, outcome)).toMatchObject({
+    expect(await completionEvidence(root, unrelatedAdmission, manual, outcome)).toMatchObject({
       admissionTerminal: null,
       supervisorExitStatus: 19,
     });
