@@ -26,10 +26,12 @@ vi.mock('../services/fableLoom/hostedSession.js', () => {
   return {
     _getInternalSession: () => session,
     abortHostedTurn: vi.fn(),
+    acknowledgeHostedSpeech: vi.fn(async () => {}),
     endHostedSession: vi.fn(),
     processHostedUtterance: vi.fn(async (_id, { io }) => {
       io.of('/fableloom-hosted').emit('hosted:accepted');
     }),
+    releaseHostedSpeechOutput: vi.fn(),
     sanitizeHostedSession: () => session,
     startHostedListening: vi.fn(),
     switchHostedEpisode: vi.fn(),

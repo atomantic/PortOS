@@ -37,6 +37,7 @@ vi.mock('./pm2.js', () => ({
 }));
 vi.mock('./streamingDetect.js', () => ({ streamDetection: vi.fn() }));
 vi.mock('./cos/cosEvents.js', () => ({ cosEvents: { on: vi.fn((...args) => queueListeners.cos.push(args)) }, emitLog: vi.fn() }));
+vi.mock('./socket/appsEvents.js', () => ({ appsEvents: { on: vi.fn() } }));
 vi.mock('./apps.js', () => ({ appsEvents: { on: vi.fn() }, getAppById: vi.fn(), notifyAppsChanged: vi.fn(), updateApp: vi.fn() }));
 vi.mock('./appProcessStatus.js', () => ({ resolvePm2HomeForProcess: vi.fn() }));
 const processHandlers = vi.hoisted(() => ({ register: vi.fn((socket) => socket.on('processes:subscribe', vi.fn())) }));
@@ -49,13 +50,14 @@ vi.mock('../lib/errorHandler.js', async (importOriginal) => ({
 }));
 vi.mock('./autoFixer.js', () => ({ handleErrorRecovery: vi.fn() }));
 vi.mock('./pm2Standardizer.js', () => ({ analyzeApp: vi.fn(), createGitBackup: vi.fn(), applyStandardization: vi.fn(), runStandardizeFlow: vi.fn(), standardizeRefusalFor: vi.fn(() => null) }));
+vi.mock('./socket/notificationEvents.js', () => ({ notificationEvents: { on: vi.fn() } }));
 vi.mock('./notifications.js', () => ({ notificationEvents: { on: vi.fn() }, getNotifications: vi.fn(async () => []) }));
-vi.mock('./updateChecker.js', () => ({ updateEvents: { on: vi.fn() } }));
+vi.mock('./socket/updateEvents.js', () => ({ updateEvents: { on: vi.fn() } }));
 // Pin the bundle hash so the assertion does not depend on whether a dist
 // happens to exist in the checkout the suite runs from.
 vi.mock('../lib/buildId.js', () => ({ getBuildId: vi.fn(() => 'test-build-id') }));
-vi.mock('./digitalTwin/digital-twin-meta.js', () => ({ digitalTwinEvents: { on: vi.fn((...args) => queueListeners.twin.push(args)) } }));
-vi.mock('./brain/brainStorage.js', () => ({ BRAIN_ENTITY_TYPES: ['links', 'inbox', 'memories'], brainEvents: { on: vi.fn((...args) => queueListeners.brain.push(args)) } }));
+vi.mock('./digitalTwin/digitalTwinEvents.js', () => ({ digitalTwinEvents: { on: vi.fn((...args) => queueListeners.twin.push(args)) } }));
+vi.mock('./brain/brainEvents.js', () => ({ BRAIN_ENTITY_TYPES: ['links', 'inbox', 'memories'], brainEvents: { on: vi.fn((...args) => queueListeners.brain.push(args)) } }));
 vi.mock('./instanceEvents.js', async () => ({ instanceEvents: new (await import('node:events')).EventEmitter() }));
 import { instanceEvents } from './instanceEvents.js';
 vi.mock('./auth.js', async (importActual) => ({
@@ -66,8 +68,8 @@ vi.mock('./auth.js', async (importActual) => ({
 vi.mock('./authGate.js', async (importActual) => ({ ...(await importActual()), verifyPeerToken: vi.fn(async () => null) }));
 vi.mock('./tailcatPeer.js', () => ({ attachTailcatForwardsToPeers: vi.fn(async (peers) => peers) }));
 import { attachTailcatForwardsToPeers } from './tailcatPeer.js';
-vi.mock('./review.js', () => ({ reviewEvents: { on: vi.fn((...args) => queueListeners.review.push(args)), emit: vi.fn() } }));
-vi.mock('./loops.js', () => ({ loopEvents: { on: vi.fn() } }));
+vi.mock('./reviewEvents.js', () => ({ reviewEvents: { on: vi.fn((...args) => queueListeners.review.push(args)), emit: vi.fn() } }));
+vi.mock('./socket/loopEvents.js', () => ({ loopEvents: { on: vi.fn() } }));
 vi.mock('./shell.js', () => ({
   createShellSession: vi.fn(),
   submitToSession: vi.fn(),
@@ -517,7 +519,7 @@ describe('socket.js — initSocket', () => {
       sourceType: 'link', sourceId: 'example-link', alertsChanged: true, text: 'Fetched source data',
     });
     expect(io.emitted).toEqual([['brain:watches:changed', { sourceType: 'link', sourceId: 'example-link' }]]);
-    const { reviewEvents } = await import('./review.js');
+    const { reviewEvents } = await import('./reviewEvents.js');
     expect(reviewEvents.emit).toHaveBeenCalledWith('queue:changed');
   });
 

@@ -10,7 +10,7 @@
 
 import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { EventEmitter } from 'events';
+import { notificationEvents } from './socket/notificationEvents.js';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createMutex } from '../lib/asyncMutex.js';
 
@@ -19,8 +19,8 @@ const withLock = createMutex();
 const DATA_DIR = PATHS.data;
 const NOTIFICATIONS_FILE = join(DATA_DIR, 'notifications.json');
 
-// Event emitter for notification changes
-export const notificationEvents = new EventEmitter();
+// Re-exported for backwards compatibility; leaf emitter lives in notificationEvents.js.
+export { notificationEvents };
 
 // In-memory cache
 let notificationsCache = null;

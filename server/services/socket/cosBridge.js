@@ -7,7 +7,7 @@ import { toAgentListItem } from '../../lib/cos/cosAgentListProjection.js';
 import { runEventLogEvents } from '../agent/agentRunEventLog.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
-import { settingsEvents } from '../settings.js';
+import { settingsEvents } from './settingsEvents.js';
 import { emitToOperators } from '../socketIo.js';
 
 export const PEER_COS_EVENTS = new Set([

@@ -15,11 +15,11 @@ import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { musicVideoEvents } from '../musicVideo/events.js';
 import { nativeUsageEvents } from '../nativeUsageEvents.js';
 import { providerQuotaEvents } from '../provider/providerQuotaEvents.js';
-import { settingsEvents } from '../settings.js';
+import { settingsEvents } from './settingsEvents.js';
 import { emitToOperators } from '../socketIo.js';
-import { updateEvents } from '../updateChecker.js';
+import { updateEvents } from './updateEvents.js';
 import { usageBackfillEvents } from '../usage/usageBackfillEvents.js';
-import { callStateEvents } from '../voice/callSession.js';
+import { callStateEvents } from '../voice/callStateEvents.js';
 import { fineTuningEvents } from '../voice/fineTuningEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 

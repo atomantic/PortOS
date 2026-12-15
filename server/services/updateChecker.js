@@ -1,7 +1,7 @@
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { join } from 'path';
 import { readFile, unlink } from 'fs/promises';
-import { EventEmitter } from 'events';
+import { updateEvents } from './socket/updateEvents.js';
 import { noteSystemActivity } from './systemActivityNotify.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { readJSONFile, PATHS, ensureDir, atomicWrite } from '../lib/fileUtils.js';
@@ -30,7 +30,7 @@ const STARTUP_DELAY_MS = 10 * 1000; // 10 seconds
  */
 export const FORK_SYNC_FRESHNESS_MS = 10 * 60 * 1000;
 
-export const updateEvents = new EventEmitter();
+export { updateEvents };
 
 const withLock = createMutex();
 

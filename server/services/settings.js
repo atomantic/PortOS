@@ -2,7 +2,7 @@ import { hydratePrivateKeys, persistPrivateKeys } from './privateKeyStore.js';
 import { join } from 'path';
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { EventEmitter } from 'events';
+import { settingsEvents } from './socket/settingsEvents.js';
 import { safeJSONParse, PATHS, atomicWrite, tryReadFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue, drainDetachedWrites, trackDetachedWrite } from '../lib/fileWriteQueue.js';
 import { syncGpuQuietHours } from './gpuReservation.js';
@@ -42,11 +42,8 @@ const stripStoreKeys = (settings) => {
   return cleaned;
 };
 
-// Pub/sub so cache holders invalidate on writes without socket.io; listeners receive the
-// merged settings. Shared module-level emitter so duplicate imports see one bus.
-export const settingsEvents = new EventEmitter();
-// Raised listener cap: hot-reload / per-test re-imports trip the default-10 warning.
-settingsEvents.setMaxListeners(50);
+// Re-exported for backwards compatibility; leaf emitter lives in settingsEvents.js.
+export { settingsEvents };
 
 // Reads are silent (a polluted file would spam every GET). `save()` warns on what it is
 // HANDED: `updateSettings(patch)` exposes disk and patch pollution for one consolidated

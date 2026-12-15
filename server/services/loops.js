@@ -10,7 +10,7 @@ import { removeLegacyLoopOutput } from '../lib/loops/legacyOutput.js';
  * Output streams in real-time via EventEmitter → Socket.IO.
  */
 
-import { EventEmitter } from 'events';
+import { loopEvents } from './socket/loopEvents.js';
 import { join } from 'path';
 import { PATHS, atomicWrite, tryReadFile } from '../lib/fileUtils.js';
 import { randomUUID } from 'crypto';
@@ -20,7 +20,7 @@ import { stopRun } from './runner.js';
 import { resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import { listSelectableProviders, getActiveProvider } from './provider/providers.js';
 
-export const loopEvents = new EventEmitter();
+export { loopEvents };
 
 const LOOPS_FILE = join(PATHS.data, 'loops.json');
 const MAX_HISTORY_ENTRIES = 50;
