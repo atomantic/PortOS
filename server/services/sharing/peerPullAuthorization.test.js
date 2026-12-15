@@ -304,6 +304,19 @@ describe('peerPullAuthorization', () => {
         .rejects.toMatchObject({ status: 403, code: 'PEER_PULL_FORBIDDEN' });
     });
 
+    it('403s an outbound-disabled peer on kind-less alwaysEnforce routes with strictPullAuthorization off', async () => {
+      settings = { federation: { strictPullAuthorization: false } };
+      for (const peer of [
+        universePeer({ syncEnabled: false }),
+        universePeer({ directions: ['inbound'] }),
+        universePeer({ enabled: false }),
+      ]) {
+        setPeers(peer);
+        await expect(authorizePeerPull(req(PEER_A), { route: 'cos-tasks', alwaysEnforce: true }))
+          .rejects.toMatchObject({ status: 403, code: 'PEER_PULL_FORBIDDEN', context: { reason: PULL_DENY_OUTBOUND } });
+      }
+    });
+
     it('still allows a configured, outbound-allowed peer', async () => {
       setPeers(universePeer());
       const decision = await authorizePeerPull(req(PEER_A), { route: 'sync digitalTwin', alwaysEnforce: true });

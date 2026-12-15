@@ -211,10 +211,10 @@ router.get('/library-manifest', asyncHandler(async (req, res) => {
 //
 // Returns `{ schemaVersion, manifestHash, entries: [{ date, agentId, file,
 // sha256 }] }` over data/cos/agents/<date>/<agentId>/{metadata,output,prompt}.
-// Unauthenticated like every peer-sync route (Tailnet-only per the threat
-// model); the receiver gates the PULL on its own `fullSync` flag.
+// Always enforced (`alwaysEnforce: true`) so unidentified or outbound-disabled
+// callers are refused even when `federation.strictPullAuthorization` is off.
 router.get('/cos-history-manifest', asyncHandler(async (req, res) => {
-  await authorizePeerPull(req, { route: 'cos-history-manifest' });
+  await authorizePeerPull(req, { route: 'cos-history-manifest', alwaysEnforce: true });
   res.json(await buildCosHistoryManifest());
 }));
 
@@ -226,10 +226,9 @@ router.get('/cos-history-manifest', asyncHandler(async (req, res) => {
 // queues' working sets. Unlike the cos-history archives this is a MERGE
 // source, not byte replication — the task metadata carries claim/lease fields
 // (#1563) the receiver respects so a peer's fresh claim is never clobbered.
-// Unauthenticated like every peer-sync route (Tailnet-only per the threat model);
-// the receiver gates the MERGE on its own `fullSync` flag.
+// Always enforced (`alwaysEnforce: true`) so only outbound-allowed peers can pull.
 router.get('/cos-tasks', asyncHandler(async (req, res) => {
-  await authorizePeerPull(req, { route: 'cos-tasks' });
+  await authorizePeerPull(req, { route: 'cos-tasks', alwaysEnforce: true });
   res.json(await buildCosTasksPayload());
 }));
 
@@ -270,7 +269,7 @@ router.get('/cos-agent-archive', asyncHandler(async (req, res) => {
   // Gate the bytes the same way /cos-history-manifest gates the listing —
   // otherwise a peer denied the manifest could still fetch archives by guessing
   // (or remembering) a path.
-  await authorizePeerPull(req, { route: 'cos-agent-archive' });
+  await authorizePeerPull(req, { route: 'cos-agent-archive', alwaysEnforce: true });
   const directory = join(PATHS.cos, 'agents', date, agentId);
   const abs = join(directory, file);
   if (!existsSync(abs) || !await isFederatableCosArchive(directory)) {
