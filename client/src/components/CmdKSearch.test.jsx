@@ -42,11 +42,9 @@ vi.mock('../services/apiAgents.js', () => ({
   resumeCos: (...args) => resumeCos(...args),
 }));
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
-vi.mock('../services/apiPalette.js', () => ({
+vi.mock('../services/apiAppShell.js', () => ({
   getPaletteManifest: (...args) => getPaletteManifest(...args),
   runPaletteAction: (...args) => runPaletteAction(...args),
-}));
-vi.mock('../services/apiAppShell.js', () => ({
   getInstanceFeatures: (...args) => getInstanceFeatures(...args),
   getSettings: vi.fn().mockResolvedValue({}),
   updateSettings: vi.fn().mockResolvedValue({}),

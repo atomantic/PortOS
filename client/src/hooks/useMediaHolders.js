@@ -11,7 +11,7 @@
 
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import { useEffect, useSyncExternalStore } from 'react';
-import { getMediaHolders } from '../services/apiMediaHolders.js';
+import { getMediaHolders } from '../services/apiMedia.js';
 
 // One shared holders map for every mounted card: the first consumer fetches it
 // and listens for `media:holders:changed` (and reconnects), the last one stops.

@@ -5,7 +5,7 @@ import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import { CATALOG_NAV_TABS } from '../lib/creativeLibraries';
 import { useSocketResource } from '../hooks/useSocketResource';
-import { getVoiceDesign } from '../services/apiVoiceDesigns';
+import { getVoiceDesign } from '../services/apiCatalog';
 import VoiceDesignList, { voiceDesignButton } from '../components/catalog/VoiceDesignList';
 import VoiceDesignEditor from '../components/catalog/VoiceDesignEditor';
 

@@ -2,7 +2,7 @@
  * Tabletop (board game) studio API — game CRUD, component and rulebook curation, the rules spec, component art renders and the AI writer.
  */
 
-import { API_BASE, request } from './apiCore.js';
+import { request, rawFetch } from './apiCore.js';
 import { fetchExportDownload } from './apiDownload.js';
 
 // `options` is forwarded to the request helper so callers that own their own
@@ -65,4 +65,4 @@ export const importTabletopDeck = (id, body, options) =>
 
 // Print-ready PDF; `query` is the print settings as query parameters.
 export const downloadTabletopPrintPdf = (id, query) =>
-  fetchExportDownload(`${API_BASE}/tabletop/${encodeURIComponent(id)}/print.pdf?${new URLSearchParams(query)}`, 'print.pdf');
+  fetchExportDownload(rawFetch(`/tabletop/${encodeURIComponent(id)}/print.pdf?${new URLSearchParams(query)}`), 'print.pdf');

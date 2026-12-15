@@ -4,7 +4,7 @@ const api = vi.hoisted(() => ({
   listSignalConversations: vi.fn(), getSignalBlocklist: vi.fn(), setSignalBlocklist: vi.fn(),
   purgeSignalConversation: vi.fn(), blockSignalConversation: vi.fn(),
 }));
-vi.mock('../../services/apiSignal.js', () => ({
+vi.mock('../../services/apiMessages.js', () => ({
   listSignalConversations: api.listSignalConversations,
   getSignalBlocklist: api.getSignalBlocklist,
   setSignalBlocklist: api.setSignalBlocklist,

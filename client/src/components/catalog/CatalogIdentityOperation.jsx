@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
-import { acceptCatalogIdentity, advanceCatalogIdentity, abortCatalogIdentity, recoverCatalogIdentity, getCatalogIdentity } from '../../services/apiCatalogIdentity';
+import { acceptCatalogIdentity, advanceCatalogIdentity, abortCatalogIdentity, recoverCatalogIdentity, getCatalogIdentity } from '../../services/apiCatalog';
 import CatalogIdentityEvidence, { IdentityValues, identityButtonClass as buttonClass } from './CatalogIdentityEvidence';
 import { formatDateTime } from '../../lib/formatters';
 

@@ -19,8 +19,10 @@ vi.mock('../services/apiImageVideo.js', () => ({
   listMediaAnnotations: (...args) => listMediaAnnotations(...args),
   setMediaAnnotation: (...args) => setMediaAnnotation(...args),
 }));
-vi.mock('../services/apiMediaHolders.js', () => ({ getMediaHolders: vi.fn(async () => ({ items: {} })) }));
-vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
+vi.mock('../services/apiMedia.js', () => ({
+  getMediaHolders: vi.fn(async () => ({ items: {} })),
+  getMediaUsages: vi.fn(async () => ({ items: {} })),
+}));
 
 vi.mock('../components/ui/Toast');
 

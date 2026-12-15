@@ -36,3 +36,11 @@ export const retargetImageTo3dModel = (id, input = {}, options) =>
     body: JSON.stringify(input),
     ...options,
   });
+
+// Selectable rigged + animated records for the avatar surfaces (#5894).
+// `GET /avatar/rigged` answers the install's verified animated records, each
+// with the `?variant=` spelling that selects it, the serving URL, the
+// retargeted clip name, and the server-computed CoS-state coverage — so a
+// selector shows what a character covers without re-deriving the vocabulary.
+export const getRiggedAvatars = (options) =>
+  request('/avatar/rigged', options);

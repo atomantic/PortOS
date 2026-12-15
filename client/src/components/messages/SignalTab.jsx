@@ -1,7 +1,7 @@
 import { Lock } from '../icons';
 import SignalManager from './SignalManager';
 import LocalMessageSyncSettings from './LocalMessageSyncSettings';
-import { getSignalStatus, checkSignalSetup, syncSignal } from '../../services/apiSignal.js';
+import { getSignalStatus, checkSignalSetup, syncSignal } from '../../services/apiMessages.js';
 import { formatDateTime } from '../../lib/formatters';
 import { pluralize } from '../../lib/textUtils';
 

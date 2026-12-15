@@ -437,3 +437,30 @@ export const saveCatalogIdeaRating = (id, rating, options) =>
   request(ideaReviewPath(id), { method: 'PUT', body: JSON.stringify(rating), ...options });
 export const queueCatalogIdeaReview = (id, options) =>
   request(`${ideaReviewPath(id)}/queue`, { method: 'POST', body: JSON.stringify({}), ...options });
+
+// Owner-coordinated shared identity operations.
+export const listCatalogIdentities = ({ ingredientId, limit = 10, offset = 0, ...options } = {}) => {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (ingredientId) params.set('ingredientId', ingredientId);
+  return request(`/catalog/identity?${params}`, options);
+};
+export const getCatalogIdentity = (id, options) => request(`/catalog/identity/${encodeURIComponent(id)}`, options);
+export const previewCatalogIdentity = (body, options) => request('/catalog/identity/preview', { method: 'POST', body: JSON.stringify(body), ...options });
+export const createCatalogIdentity = (body, options) => request('/catalog/identity/create', { method: 'POST', body: JSON.stringify(body), ...options });
+export const importCatalogIdentity = (body, options) => request('/catalog/identity/import', { method: 'POST', body: JSON.stringify(body), ...options });
+export const acceptCatalogIdentity = (id, planHash, options) => request(`/catalog/identity/${encodeURIComponent(id)}/accept`, { method: 'POST', body: JSON.stringify({ planHash }), ...options });
+export const advanceCatalogIdentity = (id, options) => request(`/catalog/identity/${encodeURIComponent(id)}/advance`, { method: 'POST', body: JSON.stringify({}), ...options });
+export const abortCatalogIdentity = (id, options) => request(`/catalog/identity/${encodeURIComponent(id)}/abort`, { method: 'POST', body: JSON.stringify({}), ...options });
+export const recoverCatalogIdentity = (id, planHash, options) => request(`/catalog/identity/${encodeURIComponent(id)}/recover`, { method: 'POST', body: JSON.stringify({ planHash }), ...options });
+
+// Creative Catalog voice designs.
+export const listVoiceDesigns = ({ q, cursor }, options) =>
+  request(`/catalog/voice-designs?${new URLSearchParams({ q, offset: cursor ?? 0 })}`, options);
+export const getVoiceDesign = (id, options) => request(`/catalog/voice-designs/${encodeURIComponent(id)}`, options);
+export const saveVoiceDesign = (id, payload, options) => id
+  ? request(`/catalog/voice-designs/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload), ...options })
+  : request('/catalog/voice-designs', { method: 'POST', body: JSON.stringify(payload), ...options });
+export const draftVoiceDesign = (payload, options) =>
+  request('/catalog/voice-designs/draft', { method: 'POST', body: JSON.stringify(payload), ...options });
+export const deleteVoiceDesign = (id, options) =>
+  request(`/catalog/voice-designs/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });

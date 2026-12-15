@@ -2,8 +2,7 @@
  * File browser / picker backend.
  */
 
-import { API_BASE, request } from './apiCore.js';
-import { openStreamResponse, readStreamFrames } from './streamResponse.js';
+import { rawFetch, request, openStreamResponse, readStreamFrames } from './apiCore.js';
 
 export const getOpenClawStatus = () => request('/openclaw/status', { silent: true });
 export const getOpenClawSessions = () => request('/openclaw/sessions', { silent: true });
@@ -15,7 +14,7 @@ export const getOpenClawMessages = (sessionId, options = {}) => {
 };
 
 export async function streamOpenClawMessage(sessionId, { message, context, attachments, signal, onEvent }) {
-  const response = await openStreamResponse(fetch(`${API_BASE}/openclaw/sessions/${encodeURIComponent(sessionId)}/messages/stream`, {
+  const response = await openStreamResponse(rawFetch(`/openclaw/sessions/${encodeURIComponent(sessionId)}/messages/stream`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -23,7 +22,7 @@ export async function streamOpenClawMessage(sessionId, { message, context, attac
     },
     body: JSON.stringify({ message, context, attachments }),
     signal
-  }));
+  }), signal);
   await readStreamFrames(response, {
     format: 'sse',
     onFrame: ({ event, data: raw }) => {

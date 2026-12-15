@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import CodeReviewersTab from './CodeReviewersTab';
-import { getReviewerIdentities, getCodeReviewDefaults } from '../../services/apiCodeReview.js';
+import { getReviewerIdentities, getCodeReviewDefaults } from '../../services/apiReview.js';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
 import toast from '../ui/Toast';
 
-vi.mock('../../services/apiCodeReview.js', () => ({
+vi.mock('../../services/apiReview.js', () => ({
   getCodeReviewDefaults: vi.fn(),
   getReviewerIdentities: vi.fn(),
 }));

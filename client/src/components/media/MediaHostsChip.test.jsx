@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ makeMediaPrimary: vi.fn(), getMediaHolders: vi.fn() }));
-vi.mock('../../services/apiMediaHolders.js', () => ({
+vi.mock('../../services/apiMedia.js', () => ({
   makeMediaPrimary: api.makeMediaPrimary,
   getMediaHolders: api.getMediaHolders,
 }));

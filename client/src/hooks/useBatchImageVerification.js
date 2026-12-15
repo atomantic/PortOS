@@ -11,7 +11,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import toast from '../components/ui/Toast';
-import { verifyImageNow } from '../services/apiImageVerifier';
+import { verifyImageNow } from '../services/apiMedia';
 
 export default function useBatchImageVerification({ onVerified, onSettled }) {
   const [selected, setSelected] = useState([]); // filenames

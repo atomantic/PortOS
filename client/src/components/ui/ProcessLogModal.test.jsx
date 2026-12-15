@@ -3,15 +3,12 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 
 vi.mock('../../services/apiCommands.js', () => ({
   getProcessesList: vi.fn(),
-}));
-vi.mock('../../services/apiLogs.js', () => ({
   getProcessLogs: vi.fn(),
 }));
 
 vi.mock('../../lib/clipboard', () => ({ copyToClipboard: vi.fn() }));
 
-import { getProcessesList } from '../../services/apiCommands.js';
-import { getProcessLogs } from '../../services/apiLogs.js';
+import { getProcessesList, getProcessLogs } from '../../services/apiCommands.js';
 import { copyToClipboard } from '../../lib/clipboard';
 import ProcessLogModal from './ProcessLogModal';
 

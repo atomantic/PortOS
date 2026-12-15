@@ -123,7 +123,7 @@ vi.mock('../../services/voiceFastPath', () => ({
 }));
 
 vi.mock('../../services/browserLlm', () => ({ warmNano: vi.fn() }));
-vi.mock('../../services/apiPalette', () => ({ getPaletteManifest: vi.fn() }));
+vi.mock('../../services/apiAppShell', () => ({ getPaletteManifest: vi.fn() }));
 vi.mock('../../services/apiVoice', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
   listVoiceEngines: vi.fn(async () => ({ engines: [] })),

@@ -9,7 +9,7 @@
  */
 
 import { uploadGalleryVideo, uploadGalleryImage } from './apiImageVideo.js';
-import { uploadBody, request, API_BASE, throwApiError } from './apiCore.js';
+import { uploadBody, request, rawFetch, throwApiError } from './apiCore.js';
 import { formatBytes } from '../lib/formatters.js';
 import {
   validateImageFile,
@@ -265,10 +265,7 @@ export const deleteAllUploads = (options = {}) => request('/uploads?confirm=true
 // Image Cleaner — composable opt-in pipeline (metadata strip and/or denoise).
 // Uploads the RAW image bytes (no base64 inflation) with the step selection in
 // the query string; the cleaned bytes come back as the response body and the
-// per-step report rides in the `X-Clean-Report` header. Bypasses request()
-// because that helper assumes a JSON response and can't surface a Blob body +
-// custom header. Returns `{ blob, mimeType, report }`. Throws on failure so the
-// page's own catch can toast (no silent flag needed — this never double-toasts).
+// per-step report rides in the `X-Clean-Report` header. The page owns error toasts.
 //
 // `steps` is `{ metadata?: boolean, denoise?: boolean, diffusion?: 'off'|'light'|'gpu',
 //   mask?: Blob, feather?: number, strength?: number, maxMp?: number }`.
@@ -318,17 +315,11 @@ export const cleanImage = async (file, steps = {}) => {
   // route's express.raw() type-filter would refuse to parse — that would fail
   // with an empty body before the magic-byte sniff ever runs. octet-stream is
   // always in the parser's accepted set.
-  const response = await fetch(`${API_BASE}/image-clean${qs ? `?${qs}` : ''}`, {
+  const response = await rawFetch(`/image-clean${qs ? `?${qs}` : ''}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body,
-  }).catch(() => null);
-
-  if (!response) throw new Error('Server unreachable — check your connection and try again');
-
-  if (!response.ok) {
-    await throwApiError(response);
-  }
+  });
 
   // GPU FLUX round-trip: the server enqueued a job and returned 202 + JSON
   // (no image bytes). Hand the job descriptor back so the caller tracks progress
@@ -338,12 +329,20 @@ export const cleanImage = async (file, steps = {}) => {
     return { gpu: true, job };
   }
 
+  return readCleanImageResponse(response, (report) => report?.format || 'application/octet-stream');
+};
+
+async function readCleanImageResponse(response, defaultMimeType) {
+  if (!response.ok) await throwApiError(response);
   const reportHeader = response.headers.get('X-Clean-Report');
   let report = null;
-  if (reportHeader) { try { report = JSON.parse(reportHeader); } catch { report = null; } }
+  if (reportHeader) {
+    try { report = JSON.parse(reportHeader); } catch { /* An unreadable report does not invalidate the image. */ }
+  }
   const blob = await response.blob();
-  return { blob, mimeType: blob.type || report?.format || 'application/octet-stream', report };
-};
+  const mimeType = blob.type || defaultMimeType(report);
+  return { blob, mimeType, report };
+}
 
 // Fetch the finished bytes for a GPU FLUX clean job (issue #2264). Returns
 // `{ blob, mimeType, report }` on 200, `{ pending: true }` while the job is
@@ -351,23 +350,15 @@ export const cleanImage = async (file, steps = {}) => {
 // media-job channel), or throws on a hard failure (404/JOB_FAILED). The result
 // is ephemeral; call `saveCleanResult` to keep it in the gallery.
 export const fetchCleanResult = async (jobId) => {
-  const response = await fetch(`${API_BASE}/image-clean/result/${encodeURIComponent(jobId)}`).catch(() => null);
-  if (!response) throw new Error('Server unreachable — check your connection and try again');
+  const response = await rawFetch(`/image-clean/result/${encodeURIComponent(jobId)}`);
   if (response.status === 409) {
     const err = await response.json().catch(() => ({}));
     if (err?.code === 'RESULT_NOT_READY') return { pending: true };
-    const e = new Error(err.error || 'Clean job failed');
-    e.code = err.code; e.status = 409;
+    const e = new Error(err?.error || 'Clean job failed');
+    e.code = err?.code; e.status = 409;
     throw e;
   }
-  if (!response.ok) {
-    await throwApiError(response);
-  }
-  const reportHeader = response.headers.get('X-Clean-Report');
-  let report = null;
-  if (reportHeader) { try { report = JSON.parse(reportHeader); } catch { report = null; } }
-  const blob = await response.blob();
-  return { blob, mimeType: blob.type || 'image/png', report };
+  return readCleanImageResponse(response, () => 'image/png');
 };
 
 // Explicit save-to-gallery for a finished GPU clean result (the default is NOT
@@ -395,3 +386,32 @@ export const assignImportedMedia = (collectionId, item, options = {}) => request
   `/media/collections/${encodeURIComponent(collectionId)}/items/bulk`, {
     method: 'POST', body: JSON.stringify({ add: [{ kind: item.kind, ref: item.ref }] }), ...options,
   });
+
+// On-demand image evaluations and manual overrides.
+export const verifyImageNow = (params, options = {}) =>
+  request('/image-verifier/verify', {
+    method: 'POST',
+    body: JSON.stringify(params),
+    ...options,
+  });
+
+export const overrideVerification = (params, options = {}) =>
+  request('/image-verifier/override', {
+    method: 'POST',
+    body: JSON.stringify(params),
+    ...options,
+  });
+
+// Which machines hold each media file: { self, items: { '<kind>:<filename>': { holders, primaryInstanceId } } }.
+export const getMediaHolders = (options = {}) => request('/media/holders', options);
+
+// Keep `instanceId`'s copy of the file and release every other holder's.
+// Resolves { primaryInstanceId, released, pending, kept }.
+export const makeMediaPrimary = ({ kind, filename, instanceId }, options = {}) => request('/media/holders/primary', {
+  method: 'POST',
+  body: JSON.stringify({ kind, filename, instanceId }),
+  ...options,
+});
+
+// Where each media file is used: { items: { '<kind>:<ref>': [{ source, label, id, title, role, href }] } }.
+export const getMediaUsages = (options = {}) => request('/media/usages', options);

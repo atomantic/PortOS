@@ -92,3 +92,29 @@ export const eraseTimelineSource = (source, { from, to, kind, silent } = {}) => 
   if (kind) params.set('kind', kind);
   return request(`/timeline/events?${params}`, { method: 'DELETE', silent });
 };
+
+// Spotify listening-history ingestion (#2152) — OAuth + recently-played polling
+// into the machine-local activity timeline. Credentials/tokens live server-side
+// under data/spotify/; these wrappers drive the settings tab.
+export const getSpotifyStatus = (options = {}) => request('/spotify/status', options);
+export const getSpotifyAuthUrl = (options = {}) => request('/spotify/auth/url', { method: 'POST', ...options });
+export const saveSpotifyCredentials = (data, options = {}) =>
+  request('/spotify/auth/credentials', { method: 'POST', body: JSON.stringify(data), ...options });
+export const clearSpotifyAuth = (options = {}) =>
+  request('/spotify/auth/clear', { method: 'POST', ...options });
+export const syncSpotify = (options = {}) => request('/spotify/sync', { method: 'POST', ...options });
+export const getSpotifyPlaylists = (options = {}) => request('/spotify/playlists', options);
+export const syncSpotifyPlaylists = (options = {}) => request('/spotify/playlists/sync', { method: 'POST', ...options });
+export const getSpotifyLikedSongs = ({ q = '', offset = 0, limit = 50 } = {}, options = {}) =>
+  request(`/spotify/liked-songs?${new URLSearchParams({ q, offset, limit })}`, options);
+export const syncSpotifyLikedSongs = (options = {}) => request('/spotify/liked-songs/sync', { method: 'POST', ...options });
+
+// YouTube watch-history ingestion (#2153) — CDP scrape of the signed-in history
+// page in the managed browser + Takeout backfill, into the machine-local activity
+// timeline. Config lives in settings.youtube; last-run state under data/youtube/.
+// These wrappers drive the settings tab.
+export const getYoutubeStatus = (options = {}) => request('/youtube/status', options);
+export const getYoutubeSetupCheck = (options = {}) => request('/youtube/setup-check', options);
+export const syncYoutube = (options = {}) => request('/youtube/sync', { method: 'POST', ...options });
+export const getYoutubePlaylists = (options = {}) => request('/youtube/playlists', options);
+export const syncYoutubePlaylists = (options = {}) => request('/youtube/playlists/sync', { method: 'POST', ...options });

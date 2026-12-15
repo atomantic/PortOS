@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
   completeSunoConnection, connectSuno, disconnectSuno, generateSunoSong, getSunoCapabilities, getSunoStatus, listSunoLibrary, lookupSunoSong,
-} from '../../services/apiSunoMcp.js';
+} from '../../services/apiMusic.js';
 import { uuidv4 } from '../../lib/uuid.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles.js';
 

@@ -6,7 +6,7 @@
  */
 
 import { createContext, useContext, useEffect, useState } from 'react';
-import { getCodeReviewDefaults } from '../services/apiCodeReview.js';
+import { getCodeReviewDefaults } from '../services/apiReview.js';
 import { DEFAULT_REVIEWERS, DEFAULT_REVIEW_STOP_MODE, EFFORT_SELECTABLE_REVIEWERS, MODEL_SELECTABLE_REVIEWERS } from '../components/cos/constants';
 
 // The per-reviewer scalars, generated from the same rosters the picker renders

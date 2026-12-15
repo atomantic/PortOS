@@ -2,12 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
-vi.mock('../../services/apiModelScans.js', () => ({
+vi.mock('../../services/apiLocalLlm.js', () => ({
   getModelScans: vi.fn(async () => ({ scans: [] })),
   getModelScan: vi.fn(),
   runModelScan: vi.fn(),
-}));
-vi.mock('../../services/apiLocalLlm.js', () => ({
   getLocalLlmStatus: vi.fn(),
   getLocalLlmCatalog: vi.fn(),
   checkConversationalGemmaAccess: vi.fn(),

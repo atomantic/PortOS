@@ -29,7 +29,7 @@ vi.mock('../../../services/apiAgents.js', () => ({
   backfillCosLearning: api.backfillCosLearning,
   dismissCosRecommendation: api.dismissCosRecommendation,
 }));
-vi.mock('../../../services/apiCodeReview.js', () => ({ getReviewerVerdictStats: api.getReviewerVerdictStats }));
+vi.mock('../../../services/apiReview.js', () => ({ getReviewerVerdictStats: api.getReviewerVerdictStats }));
 vi.mock('../../../services/socket', () => ({ default: socket }));
 vi.mock('../../ui/Toast');
 

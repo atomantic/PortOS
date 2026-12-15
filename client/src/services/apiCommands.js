@@ -19,3 +19,9 @@ export const getProcessesList = ({ appId, ...options } = {}) => request(
 export const applyProcessAction = (name, action, appId) => request(`/commands/processes/${encodeURIComponent(name)}/action`, {
   method: 'POST', body: JSON.stringify({ action, appId })
 });
+
+// Fetch the recent tail of a PM2 process's system log. Returns
+// `{ processName, lines, logs }` where `logs` is the raw multi-line text.
+// (The PM2 process *list* comes from the existing `getProcessesList` wrapper.)
+export const getProcessLogs = (processName, lines = 200, options) =>
+  request(`/logs/${encodeURIComponent(processName)}?${new URLSearchParams({ lines })}`, options);

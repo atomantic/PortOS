@@ -4,9 +4,9 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import ModelComparison from './ModelComparison';
 import { ScatterChart } from '../ui/charts';
 import MetricEvidence from './ComparisonMetricEvidence';
-import * as api from '../../services/apiModelComparison';
+import * as api from '../../services/apiProviders';
 import { triggerCosOnDemandTask } from '../../services/apiAgents';
-vi.mock('../../services/apiModelComparison', () => ({ getModelComparison: vi.fn() }));
+vi.mock('../../services/apiProviders', () => ({ getModelComparison: vi.fn() }));
 vi.mock('../../services/apiAgents', () => ({ triggerCosOnDemandTask: vi.fn() }));
 vi.mock('./ComparisonResearch', () => ({ default: () => <div>Research configuration</div> }));
 vi.mock('./ComparisonMetricEvidence', async importOriginal => {

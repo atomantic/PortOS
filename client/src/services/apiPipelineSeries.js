@@ -1,6 +1,6 @@
 /** Client API for Pipeline series, issues, volumes, arc planning, and exports. */
 
-import { request, API_BASE } from './apiCore.js';
+import { request, rawFetch } from './apiCore.js';
 import { fetchExportDownload } from './apiDownload.js';
 
 export const getPipelineConfig = (options = {}) => request('/pipeline/config', options);
@@ -207,17 +207,17 @@ export const cancelPipelineVolumeBeats = (seriesId, seasonId, options = {}) =>
 export const pipelineVolumeBeatsSseUrl = (seriesId, seasonId) =>
   `/api/pipeline/series/${encodeURIComponent(seriesId)}/seasons/${encodeURIComponent(seasonId)}/generate-beats/progress`;
 
-// Build the trade-paperback PDF download URL for one volume.
-const pipelineVolumePdfUrl = (seriesId, seasonId, { size } = {}) => {
+// Download the trade-paperback PDF for one volume.
+export const fetchVolumePdf = (seriesId, seasonId, { size } = {}) => {
   const qs = size ? `?size=${encodeURIComponent(size)}` : '';
-  return `/api/pipeline/series/${encodeURIComponent(seriesId)}/seasons/${encodeURIComponent(seasonId)}/volume.pdf${qs}`;
+  return fetchExportDownload(
+    rawFetch(`/pipeline/series/${encodeURIComponent(seriesId)}/seasons/${encodeURIComponent(seasonId)}/volume.pdf${qs}`),
+    'volume.pdf',
+  );
 };
 
-export const fetchVolumePdf = (seriesId, seasonId, options) =>
-  fetchExportDownload(pipelineVolumePdfUrl(seriesId, seasonId, options), 'volume.pdf');
-
 export const fetchComicPdf = (issueId) =>
-  fetchExportDownload(`${API_BASE}/pipeline/issues/${encodeURIComponent(issueId)}/comic.pdf`, 'comic.pdf');
+  fetchExportDownload(rawFetch(`/pipeline/issues/${encodeURIComponent(issueId)}/comic.pdf`), 'comic.pdf');
 
 // Prose-series export downloads (#2181, #17102). Fetched rather than linked so a
 // refusal (409 no drafted prose, 5xx) surfaces as a structured error on the page
@@ -225,9 +225,9 @@ export const fetchComicPdf = (issueId) =>
 // per-series export settings, so callers gate on the form being saved.
 export const PROSE_EXPORT_NO_CONTENT = 'PIPELINE_PROSE_EXPORT_NO_CONTENT';
 const proseExportFetchers = {
-  md: (id) => fetchExportDownload(`${API_BASE}/pipeline/series/${encodeURIComponent(id)}/export/manuscript.md`, 'manuscript.md'),
-  epub: (id) => fetchExportDownload(`${API_BASE}/pipeline/series/${encodeURIComponent(id)}/export/book.epub`, 'book.epub'),
-  pdf: (id) => fetchExportDownload(`${API_BASE}/pipeline/series/${encodeURIComponent(id)}/export/interior.pdf`, 'interior.pdf'),
+  md: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/manuscript.md`), 'manuscript.md'),
+  epub: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/book.epub`), 'book.epub'),
+  pdf: (id) => fetchExportDownload(rawFetch(`/pipeline/series/${encodeURIComponent(id)}/export/interior.pdf`), 'interior.pdf'),
 };
 
 export const fetchProseExport = (seriesId, kind) => {

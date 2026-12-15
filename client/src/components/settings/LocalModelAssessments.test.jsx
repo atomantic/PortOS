@@ -18,6 +18,9 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   })),
   runModelCapabilityTest: vi.fn(),
   deleteModelCapabilityTest: vi.fn(),
+  getModelPerformanceBenchmarks: vi.fn(),
+  discoverModelPerformanceModels: vi.fn(),
+  runModelPerformanceBenchmark: vi.fn(),
 }));
 
 vi.mock('../ui/Toast');
@@ -28,11 +31,6 @@ vi.mock('../../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn() },
 }));
 
-vi.mock('../../services/apiModelPerformance', () => ({
-  getModelPerformanceBenchmarks: vi.fn(),
-  discoverModelPerformanceModels: vi.fn(),
-  runModelPerformanceBenchmark: vi.fn(),
-}));
 
 import {
   getModelCapabilityTests,
@@ -44,13 +42,11 @@ import {
   getLocalLlmAssessmentSweep,
   startLocalLlmAssessmentSweep,
   cancelLocalLlmAssessmentSweep,
+  getModelPerformanceBenchmarks,
+  runModelPerformanceBenchmark,
 } from '../../services/apiLocalLlm.js';
 import toast from '../ui/Toast';
 import socket from '../../services/socket';
-import {
-  getModelPerformanceBenchmarks,
-  runModelPerformanceBenchmark,
-} from '../../services/apiModelPerformance';
 import { localModelAssessmentPath } from '../../lib/localModelAssessmentKey';
 import LocalModelAssessments from './LocalModelAssessments.jsx';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';

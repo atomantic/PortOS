@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
 }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }));
 vi.mock('../../../services/apiSystem.js', () => ({ getSettings: api.getSettings, updateSettings: api.updateSettings }));
-vi.mock('../../../services/apiSpotify.js', () => ({
+vi.mock('../../../services/apiTimeline.js', () => ({
   getSpotifyStatus: api.getSpotifyStatus,
   getSpotifyAuthUrl: api.getSpotifyAuthUrl,
   saveSpotifyCredentials: api.saveSpotifyCredentials,

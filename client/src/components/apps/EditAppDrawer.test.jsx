@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
-import { getDatadogInstances } from '../../services/apiDatadog.js';
 import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
@@ -15,20 +14,19 @@ vi.mock('../../services/apiApps.js', () => ({
   updateAppTaskTypeOverride: vi.fn(),
   updateApp: vi.fn(),
   upgradeAppTls: vi.fn(),
+  getDatadogInstances: vi.fn(),
 }));
 vi.mock('../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
 }));
 
-vi.mock('../../services/apiDatadog.js', () => ({
-  getDatadogInstances: vi.fn(),
-}));
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures,
 }));
 
 import {
+  getDatadogInstances,
   getAppWorkTracker,
   getAppLayeredIntelligence,
   getAppLayeredIntelligenceOutcomes,

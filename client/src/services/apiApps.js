@@ -327,3 +327,12 @@ export const saveAppDocument = (id, filename, content, commitMessage, options) =
     body: JSON.stringify({ content, ...(commitMessage && { commitMessage }) })
   });
 export const getAppAgents = (id, limit = 50, options = {}) => request(`/apps/${enc(id)}/agents?${new URLSearchParams({ limit })}`, options);
+
+// Datadog instances and error searches.
+export const getDatadogInstances = (options) => request('/datadog/instances', options);
+export const searchDatadogErrors = (instanceId, serviceName, environment, fromTime, options) =>
+  request(`/datadog/instances/${encodeURIComponent(instanceId)}/search-errors`, {
+    method: 'POST',
+    body: JSON.stringify({ serviceName, environment, fromTime }),
+    ...options
+  });

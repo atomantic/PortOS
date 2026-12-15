@@ -9,7 +9,7 @@ import {
   getHistoryStats,
   clearHistory,
   deleteHistoryEntry,
-} from '../services/apiHistory.js';
+} from '../services/apiRuns.js';
 import { formatTime, formatRuntime, formatDateTime } from '../lib/formatters';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import PageSkeleton from '../components/ui/PageSkeleton';

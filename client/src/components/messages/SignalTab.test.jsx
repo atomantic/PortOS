@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
 }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings, patchSettingsSlice: api.patchSettingsSlice }));
-vi.mock('../../services/apiSignal.js', () => ({
+vi.mock('../../services/apiMessages.js', () => ({
   getSignalStatus: api.getSignalStatus,
   checkSignalSetup: api.checkSignalSetup,
   syncSignal: api.syncSignal,

@@ -2,11 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
-vi.mock('../services/apiPalette.js', () => ({
+vi.mock('../services/apiAppShell.js', () => ({
   getPaletteManifest: vi.fn(() => Promise.resolve({ actions: [] })),
   runPaletteAction: vi.fn(() => Promise.resolve({ ok: true })),
-}));
-vi.mock('../services/apiAppShell.js', () => ({
   getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
 }));
 vi.mock('../services/apiDashboard.js', () => ({

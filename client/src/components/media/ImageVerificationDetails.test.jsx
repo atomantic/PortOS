@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ImageVerificationDetails from './ImageVerificationDetails';
-import * as api from '../../services/apiImageVerifier';
+import * as api from '../../services/apiMedia';
 
-vi.mock('../../services/apiImageVerifier', () => ({
+vi.mock('../../services/apiMedia', () => ({
   verifyImageNow: vi.fn(),
   overrideVerification: vi.fn(),
 }));

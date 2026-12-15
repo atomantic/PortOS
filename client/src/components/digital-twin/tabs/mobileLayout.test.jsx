@@ -15,10 +15,15 @@ const api = vi.hoisted(() => ({
   getDigitalTwinDocument: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
-vi.mock('../../../services/apiModelPersonality.js', () => ({
+vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getModelPersonalityHistory: api.getModelPersonalityHistory,
   getModelPersonalitySettings: api.getModelPersonalitySettings,
   deleteModelPersonalityResult: vi.fn(),
+  getDigitalTwinDocuments: api.getDigitalTwinDocuments,
+  getDigitalTwinDocument: api.getDigitalTwinDocument,
+  updateSoulDocument: vi.fn(),
+  createSoulDocument: vi.fn(),
+  deleteSoulDocument: vi.fn(),
 }));
 vi.mock('../../../services/apiGoals.js', () => ({
   getGoals: api.getGoals,
@@ -27,13 +32,6 @@ vi.mock('../../../services/apiGoals.js', () => ({
   setBirthDate: vi.fn(),
   addGoalMilestone: vi.fn(),
   completeGoalMilestone: vi.fn(),
-}));
-vi.mock('../../../services/apiDigitalTwin.js', () => ({
-  getDigitalTwinDocuments: api.getDigitalTwinDocuments,
-  getDigitalTwinDocument: api.getDigitalTwinDocument,
-  updateSoulDocument: vi.fn(),
-  createSoulDocument: vi.fn(),
-  deleteSoulDocument: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
 vi.mock('../../../hooks/useChartColors.js', () => ({ default: () => ({}) }));

@@ -22,7 +22,7 @@ import {
   runModelPersonalityTest,
   deleteModelPersonalityResult,
   updateModelPersonalitySettings,
-} from '../../../services/apiModelPersonality.js';
+} from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';

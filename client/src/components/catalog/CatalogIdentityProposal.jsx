@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
-import { getCatalogIngredientDetails } from '../../services/apiCatalog';
-import { createCatalogIdentity, previewCatalogIdentity } from '../../services/apiCatalogIdentity';
+import {
+  getCatalogIngredientDetails,
+  createCatalogIdentity,
+  previewCatalogIdentity,
+} from '../../services/apiCatalog';
 import { humanizeIntegrityField } from '../../lib/characterIntegrity';
 import { safeReadJsonSession, safeWriteJsonSession, safeRemoveSession } from '../../lib/safeStorage';
 import CatalogIdentityEvidence, { identityButtonClass as buttonClass, identityValueText } from './CatalogIdentityEvidence';

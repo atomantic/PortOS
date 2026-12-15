@@ -2,8 +2,7 @@
  * Ask page (chat-like).
  */
 
-import { request, API_BASE } from './apiCore.js';
-import { openStreamResponse, readStreamFrames } from './streamResponse.js';
+import { request, rawFetch, openStreamResponse, readStreamFrames } from './apiCore.js';
 
 export const listAskConversations = (options) => request('/ask', options);
 export const getAskConversation = (id, options) => request(`/ask/${encodeURIComponent(id)}`, options);
@@ -39,12 +38,12 @@ export const promoteAskTurn = (conversationId, turnId, payload, options = {}) =>
  * Events: 'open' | 'sources' | 'delta' | 'error' | 'done'
  */
 export async function streamAskTurn(payload, { onEvent, signal } = {}) {
-  const response = await openStreamResponse(fetch(`${API_BASE}/ask`, {
+  const response = await openStreamResponse(rawFetch('/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(payload),
     signal,
-  }));
+  }), signal);
   await readStreamFrames(response, {
     format: 'sse',
     onFrame: ({ event, data: raw }) => {

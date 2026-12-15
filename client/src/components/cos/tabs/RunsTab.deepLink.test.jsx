@@ -31,7 +31,7 @@ vi.mock('../../../services/apiRuns.js', () => ({
   deleteFailedRuns: api.deleteFailedRuns,
   stopRun: api.stopRun,
 }));
-vi.mock('../../../services/apiLogs.js', () => ({ getProcessLogs: api.getProcessLogs }));
+vi.mock('../../../services/apiCommands.js', () => ({ getProcessLogs: api.getProcessLogs }));
 vi.mock('../../../services/socket', () => ({ default: socket }));
 vi.mock('../../ui/ProcessLogModal', () => ({
   default: () => null,

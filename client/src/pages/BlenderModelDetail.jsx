@@ -22,7 +22,7 @@ import useMounted from '../hooks/useMounted';
 import useUrlParams from '../hooks/useUrlParams';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getBlenderModelBuildReport } from '../services/apiBlenderModels.js';
-import { createShowcaseFilm } from '../services/apiCodeAnimationFilm.js';
+import { createShowcaseFilm } from '../services/apiCodeAnimation.js';
 import toast from '../components/ui/Toast';
 import { BLENDER_MODEL_TABS, blenderModelAgentBrief, blenderModelBuilds, blenderModelStatusMeta, shownBlenderModelBuild } from '../lib/blenderModels.js';
 import { copyToClipboard } from '../lib/clipboard.js';

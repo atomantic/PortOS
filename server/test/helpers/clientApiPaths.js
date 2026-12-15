@@ -29,7 +29,7 @@
  *
  * Two passes, with different strictness (#18656):
  *
- * 1. The forward check reads request, api.<verb> and API_BASE fetch calls in
+ * 1. The forward check reads request, rawFetch, api.<verb> and API_BASE fetch calls in
  *    client/src/services/api*.js. It reports paths it cannot fold as unresolved.
  * 2. The reverse check reads all client sources. It ignores API wrapper exports
  *    that production code never imports or references, then matches calls by
@@ -70,7 +70,7 @@ const API_MODULE = /^services\/api.*\.js$/;
 const isScannedWrapper = (file) => API_MODULE.test(file) && file !== `services/${TRANSPORT_MODULE}`;
 
 /** Calls whose first argument may identify a PortOS API route. */
-const REQUEST_CALL = /(?<![.\w$])(request|fetch|EventSource|api\.(?:get|post|put|patch|delete))\s*\(/g;
+const REQUEST_CALL = /(?<![.\w$])(request|rawFetch|fetch|EventSource|api\.(?:get|post|put|patch|delete))\s*\(/g;
 const API_BASE_SCOPE = new Map([['API_BASE', ['']]]);
 
 /**

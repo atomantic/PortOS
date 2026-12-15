@@ -3,7 +3,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import Pill from '../components/ui/Pill';
 import { usePagedCollection } from '../hooks/usePagedCollection.js';
-import { getUserActions } from '../services/apiHistory.js';
+import { getUserActions } from '../services/apiRuns.js';
 import { formatDateTime } from '../lib/formatters';
 
 const PAGE_SIZE = 50;

@@ -5,9 +5,12 @@ vi.mock('../services/apiLocalLlm', () => ({ getVisionModels: async () => ({ mode
 const jobsApi = vi.hoisted(() => ({ getMediaJob: vi.fn() }));
 vi.mock('../services/apiMediaJobs', () => jobsApi);
 const verifierApi = vi.hoisted(() => ({ verifyImageNow: vi.fn() }));
-vi.mock('../services/apiImageVerifier', () => verifierApi);
+vi.mock('../services/apiMedia', () => ({
+  ...verifierApi,
+  ...batchApi,
+  getMediaUsages: vi.fn(async () => ({ items: {} })),
+}));
 const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedMedia: vi.fn() }));
-vi.mock('../services/apiMedia', () => batchApi);
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
@@ -30,7 +33,6 @@ vi.mock('../services/apiImageVideo', () => ({
   setMediaCollectionPrimary: primaryApi.setMediaCollectionPrimary,
 }));
 vi.mock('../services/apiInstances.js', () => ({ getInstances: deleteApi.getInstances }));
-vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
 vi.mock('../services/socket', () => ({ default: { on: (event, fn) => socketHandlers.set(event, fn), off: (event) => socketHandlers.delete(event) } }));
 vi.mock('../components/ui/Toast', () => ({ default: toast }));
 vi.mock('../hooks/useMediaCompletionRefresh', () => ({ useMediaCompletionRefresh: () => {} }));

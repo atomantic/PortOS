@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({
   connectSuno: vi.fn(),
   disconnectSuno: vi.fn(),
 }));
-vi.mock('../../services/apiSunoMcp.js', () => api);
+vi.mock('../../services/apiMusic.js', () => api);
 
 const source = { id: '23f0b3ef-84a9-4f11-bbf9-5ed0d2ec3667', title: 'Example demo', songUrl: 'https://suno.com/song/23f0b3ef-84a9-4f11-bbf9-5ed0d2ec3667' };
 const result = { id: 'ba144294-bf3b-4198-80e6-beb44ef5f863', songUrl: 'https://suno.com/song/ba144294-bf3b-4198-80e6-beb44ef5f863' };

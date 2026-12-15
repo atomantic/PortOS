@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
-vi.mock('../services/apiWorkspaceContexts.js', () => ({
+vi.mock('../services/apiGit.js', () => ({
   listWorkspaceContexts: vi.fn(),
   getWorkspaceContext: vi.fn(),
   saveWorkspaceContext: vi.fn(),
@@ -12,7 +12,7 @@ vi.mock('../services/apiWorkspaceContexts.js', () => ({
 vi.mock('../components/ui/Toast');
 
 import WorkspaceContexts from './WorkspaceContexts';
-import { listWorkspaceContexts, getWorkspaceContext, restoreWorkspaceContext } from '../services/apiWorkspaceContexts.js';
+import { listWorkspaceContexts, getWorkspaceContext, restoreWorkspaceContext } from '../services/apiGit.js';
 
 import { useParams } from '../lib/router/index.js';
 const ShellProbe = () => <div>shell {useParams().id}</div>;

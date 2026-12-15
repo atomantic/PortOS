@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from '../../lib/router/index.js';
 
-vi.mock('../../services/apiFeaturePriorities', () => ({ postFeatureVisit: vi.fn() }));
+vi.mock('../../services/apiAppShell', () => ({ postFeatureVisit: vi.fn() }));
 
-import { postFeatureVisit } from '../../services/apiFeaturePriorities';
+import { postFeatureVisit } from '../../services/apiAppShell';
 import useFeatureUsageBeacon, { FEATURE_VISIT_DWELL_MS, FEATURE_VISIT_REPORT_INTERVAL_MS } from './useFeatureUsageBeacon';
 
 let visibility;

@@ -67,18 +67,9 @@ vi.mock('../services/apiLocalLlm.js', async (importOriginal) => ({
 vi.mock('../services/apiApps.js', () => ({ getApps: api.getApps }));
 
 // The Mixture of Agents section mounts on the presets view; it has its own suite.
-vi.mock('../services/apiMoaPresets', () => ({
+vi.mock('../services/apiProviders', () => ({
   listMoaPresets: vi.fn(async () => ({ presets: [], maxReferenceModels: 5, instructions: null })),
   createMoaPreset: vi.fn(), updateMoaPreset: vi.fn(), deleteMoaPreset: vi.fn(),
-}));
-
-vi.mock('../services/apiInstances.js', () => ({ getInstances: api.getInstances }));
-
-vi.mock('../services/apiRuns.js', () => ({ createRun: api.createRun, stopRun: api.stopRun }));
-
-vi.mock('../services/apiHarnesses.js', () => ({ getHarnesses: api.getHarnesses }));
-
-vi.mock('../services/apiProviders', () => ({
   getFleetLlmHost: vi.fn(() => new Promise(() => {})),
   getFleetPeerHosts: vi.fn(() => new Promise(() => {})),
   getRecommendedLocalSetup: vi.fn(() => new Promise(() => {})),
@@ -106,6 +97,13 @@ vi.mock('../services/apiProviders', () => ({
   createProviderPreset: api.createProviderPreset,
   getProviderServices: api.getProviderServices,
 }));
+
+vi.mock('../services/apiInstances.js', () => ({ getInstances: api.getInstances }));
+
+vi.mock('../services/apiRuns.js', () => ({ createRun: api.createRun, stopRun: api.stopRun }));
+
+vi.mock('../services/apiHarnesses.js', () => ({ getHarnesses: api.getHarnesses }));
+
 
 vi.mock('../components/ui/Toast', () => ({
   default: toast,

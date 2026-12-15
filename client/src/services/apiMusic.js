@@ -8,8 +8,7 @@
  * SuperCollider runtime (status, setup, render, cancel).
  */
 
-import { request } from './apiCore.js';
-import { openStreamResponse, readStreamFrames } from './streamResponse.js';
+import { rawFetch, request, openStreamResponse, readStreamFrames } from './apiCore.js';
 
 // ---- Music generation (on-device) ----
 // The Music studio's generator surface over server/services/pipeline/musicGen.js
@@ -89,14 +88,8 @@ export const removeAudioModel = (engine, id, requestOptions = {}) =>
     ...requestOptions,
   });
 
-// Install an additional audio model from HuggingFace into an engine. The server
-// streams the download as Server-Sent Events and invokes
-// `onEvent({ type, progress, message, ... })` per frame, resolving only after a
-// complete frame. Error frames or interrupted streams reject.
-export const installAudioModel = ({ engine, repo, name }, onEvent) => postForSseFrames('/api/music/models', { engine, repo, name }, onEvent);
-
-async function postForSseFrames(url, payload, onEvent) {
-  const response = await openStreamResponse(fetch(url, {
+async function postForSseFrames(endpoint, payload, onEvent) {
+  const response = await openStreamResponse(rawFetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -119,13 +112,19 @@ async function postForSseFrames(url, payload, onEvent) {
   if (!completed) throw new Error('Installation connection ended before completion. Check installation status before retrying.');
 }
 
+// Install an additional audio model from HuggingFace into an engine. The server
+// streams the download as Server-Sent Events and invokes
+// `onEvent({ type, progress, message, ... })` per frame, resolving only after a
+// complete frame. Error frames or interrupted streams reject.
+export const installAudioModel = ({ engine, repo, name }, onEvent) => postForSseFrames('/music/models', { engine, repo, name }, onEvent);
+
 // ---- SuperCollider (contained offline renders for the Code engine, #9414) ----
 // Readiness is read-only: status never builds or renders. → { state, ready, message, action, ... }.
 export const getSuperColliderStatus = (requestOptions = {}) => request('/music/supercollider/status', requestOptions);
 
 // Explicit setup (builds the managed image, 10–30 min first time). Streams
 // { type: 'log' | 'complete' | 'error', ... } frames to `onEvent`.
-export const setupSuperCollider = ({ rebuild = false } = {}, onEvent) => postForSseFrames('/api/music/supercollider/setup', { rebuild }, onEvent);
+export const setupSuperCollider = ({ rebuild = false } = {}, onEvent) => postForSseFrames('/music/supercollider/setup', { rebuild }, onEvent);
 
 // Queue a render of the editor's source → { jobId, position, status, seed, sourceHash }.
 // body: { code, durationSec, seed? }. 409 SUPERCOLLIDER_UNAVAILABLE when not ready.
@@ -141,3 +140,13 @@ export const cancelSuperColliderRender = (jobId, requestOptions = {}) => request
   method: 'POST',
   ...requestOptions,
 });
+
+// Music Designer connection, song generation and read-only library access.
+export const getSunoStatus = (options) => request('/music/suno/status', options);
+export const connectSuno = (data, options) => request('/music/suno/connect', { method: 'POST', ...options, body: JSON.stringify(data) });
+export const completeSunoConnection = (data, options) => request('/music/suno/callback', { method: 'POST', ...options, body: JSON.stringify(data) });
+export const disconnectSuno = (options) => request('/music/suno/disconnect', { method: 'POST', ...options });
+export const getSunoCapabilities = (options) => request('/music/suno/capabilities', { method: 'POST', ...options });
+export const listSunoLibrary = (data, options) => request('/music/suno/library', { method: 'POST', ...options, body: JSON.stringify(data) });
+export const lookupSunoSong = (id, options) => request('/music/suno/song', { method: 'POST', ...options, body: JSON.stringify({ id }) });
+export const generateSunoSong = (data, options) => request('/music/suno/generate', { method: 'POST', ...options, body: JSON.stringify(data) });

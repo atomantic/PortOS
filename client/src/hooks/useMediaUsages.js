@@ -8,7 +8,7 @@
 
 import { subscribeSocketReconcile } from './useSocketEvent';
 import { useEffect, useSyncExternalStore } from 'react';
-import { getMediaUsages } from '../services/apiMediaUsage.js';
+import { getMediaUsages } from '../services/apiMedia.js';
 
 // One shared usage map for every mounted card and viewer: fetched when the
 // first consumer mounts (each visit to a media page), on reconnect, and after

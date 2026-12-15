@@ -53,7 +53,7 @@ vi.mock('../../../services/apiApps.js', () => ({
 vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
 }));
-vi.mock('../../../services/apiCodeReview.js', () => ({
+vi.mock('../../../services/apiReview.js', () => ({
   getCodeReviewDefaults: vi.fn(),
 }));
 
@@ -71,7 +71,7 @@ import {
   mergeAppPullRequest,
 } from '../../../services/apiApps.js';
 import { getProviders } from '../../../services/apiProviders.js';
-import { getCodeReviewDefaults } from '../../../services/apiCodeReview.js';
+import { getCodeReviewDefaults } from '../../../services/apiReview.js';
 import { getLocalLlmStatus } from '../../../services/apiLocalLlm.js';
 import PullRequestsTab from './PullRequestsTab';
 

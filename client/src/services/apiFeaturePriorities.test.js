@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('./apiCore.js', () => ({ request: vi.fn() }));
 
 import { request } from './apiCore.js';
-import { postFeatureVisit } from './apiFeaturePriorities.js';
+import { postFeatureVisit } from './apiAppShell.js';
 
 describe('postFeatureVisit', () => {
   beforeEach(() => vi.mocked(request).mockReset().mockResolvedValue({ recorded: true }));

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useCancelableDebounce from '../../hooks/useCancelableDebounce';
-import { listVoiceDesigns } from '../../services/apiVoiceDesigns';
+import { listVoiceDesigns } from '../../services/apiCatalog';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 

@@ -113,9 +113,9 @@ vi.mock('../services/apiProviders.js', () => ({
 
 vi.mock('../services/apiApps.js', () => ({ getApps: api.getApps }));
 
-vi.mock('../services/apiCodeReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
+vi.mock('../services/apiReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
 
-vi.mock('../services/apiAvatar.js', () => ({ getRiggedAvatars: api.getRiggedAvatars }));
+vi.mock('../services/apiRigging.js', () => ({ getRiggedAvatars: api.getRiggedAvatars }));
 
 // useInstanceFeatures reads apiAppShell.js directly, not the api barrel (#16562).
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({

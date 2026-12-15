@@ -8,7 +8,7 @@ import { usePagedCollection } from '../hooks/usePagedCollection';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { listUniverseNames, getUniverse } from '../services/apiUniverseBuilder';
 import { listStudioVoices, getStudioVoice, getVoiceStudioStatus } from '../services/apiVoice';
-import { getVoiceDesign } from '../services/apiVoiceDesigns';
+import { getVoiceDesign } from '../services/apiCatalog';
 import { VoiceLibraryPanel, VoiceWorkspace, VoiceEnginePanel, VoiceCharacterTarget, buttonClass } from '../components/voice/VoiceStudioPanels';
 
 const EVENTS = ['voice-studio:changed'];

@@ -1,54 +1,23 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// cleanImage / fetchCleanResult call global fetch() directly (Blob body + custom
-// header, which the JSON-oriented request() helper can't surface). saveCleanResult
-// goes through request(). Mock both layers.
-const request = vi.fn();
-vi.mock('./apiCore.js', () => {
-  // Mirrors the real apiCore.throwApiError, including the maybeRedirectToLogin
-  // call — routing through the SAME mock the test file asserts against, so a
-  // regression in the consumer-side auth-redirect contract actually fails
-  // these tests instead of a mock that silently drops the side effect.
-  const maybeRedirectToLogin = vi.fn();
-  const throwApiError = vi.fn(async (response) => {
-    // Mirrors apiCore's own null-safety: a valid JSON body that isn't an
-    // object (e.g. a bare `null`) has no `.error`/`.code`/`.context` to read,
-    // so it falls back to the same HTTP-status shape as non-JSON bodies.
-    const parsedError = await response.json().catch(() => null);
-    const error =
-      parsedError && typeof parsedError === 'object' ? parsedError : { error: `HTTP ${response.status}` };
-    maybeRedirectToLogin(response, error);
-    const err = new Error(error.error || `HTTP ${response.status}`);
-    err.code = error?.code;
-    err.status = response.status;
-    if (error?.context) err.context = error.context;
-    throw err;
-  });
-  return {
-    request: (...a) => request(...a),
-    API_BASE: '/api',
-    maybeRedirectToLogin,
-    throwApiError,
-  };
-});
+import { cleanImage, fetchCleanResult, saveCleanResult } from './apiMedia.js';
 
-let cleanImage;
-let fetchCleanResult;
-let saveCleanResult;
-let maybeRedirectToLogin;
+// Exercise the real raw transport and HTTP error handling. The gallery save
+// call uses the JSON request wrapper instead.
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock('./apiCore.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  request,
+}));
 
-beforeEach(async () => {
-  vi.resetModules();
+beforeEach(() => {
   request.mockReset();
-  ({ cleanImage, fetchCleanResult, saveCleanResult } = await import('./apiMedia.js'));
-  ({ maybeRedirectToLogin } = await import('./apiCore.js'));
-  maybeRedirectToLogin.mockClear();
-  global.fetch = vi.fn();
+  vi.stubGlobal('fetch', vi.fn());
 });
 
 afterEach(() => {
-  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 // Minimal fetch Response stub. `blob()` returns a Blob-like with a `.type`.
@@ -102,10 +71,12 @@ describe('cleanImage', () => {
   });
 
   it('honors session expiry the same way request() does (401 AUTH_REQUIRED)', async () => {
+    const replace = vi.fn();
+    vi.stubGlobal('window', { location: { pathname: '/media', search: '?tab=clean', replace } });
     const response = makeResponse({ status: 401, ok: false, json: { error: 'auth required', code: 'AUTH_REQUIRED' } });
     global.fetch.mockResolvedValue(response);
     await expect(cleanImage(fakeFile, { diffusion: 'gpu' })).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
-    expect(maybeRedirectToLogin).toHaveBeenCalledWith(response, expect.objectContaining({ code: 'AUTH_REQUIRED' }));
+    expect(replace).toHaveBeenCalledWith('/login?next=%2Fmedia%3Ftab%3Dclean');
   });
 });
 

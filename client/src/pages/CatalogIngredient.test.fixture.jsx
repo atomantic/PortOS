@@ -90,6 +90,7 @@ vi.mock('../services/apiCatalog', () => ({
   getCatalogIdeaReview: vi.fn(async () => ({ rating: null, ready: false, assessment: null, status: null })),
   saveCatalogIdeaRating: vi.fn(),
   queueCatalogIdeaReview: vi.fn(),
+  listCatalogIdentities: vi.fn(async () => ({ items: [], nextOffset: null })), getCatalogIdentity: vi.fn(), acceptCatalogIdentity: vi.fn(), abortCatalogIdentity: vi.fn(),
 }));
 
 // Universe-delegated sheet renders announce completion on this broadcast.
@@ -109,9 +110,6 @@ vi.mock('../services/socket', () => ({
 vi.mock('../services/apiSystem', () => ({ getSettings: vi.fn(async () => ({})), updateSettings: vi.fn(async () => ({})), getSelfInstance: vi.fn(async () => ({ instanceId: 'canonical-owner' })) }));
 vi.mock('../services/apiInstances', () => ({ getInstances: vi.fn(async () => ({ peers: [{ instanceId: 'canonical-owner', host: 'canonical.example', port: 5555 }] })) }));
 
-vi.mock('../services/apiCatalogIdentity', () => ({
-  listCatalogIdentities: vi.fn(async () => ({ items: [], nextOffset: null })), getCatalogIdentity: vi.fn(), acceptCatalogIdentity: vi.fn(), abortCatalogIdentity: vi.fn(),
-}));
 
 vi.mock('../services/apiCatalogTypes', () => ({
   listCatalogTypes: vi.fn(async () => ({ types: [] })),

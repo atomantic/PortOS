@@ -3,7 +3,7 @@ import { Check, Pencil, Plus, Trash2, X } from '../icons';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useProviderModels from '../../hooks/useProviderModels';
 import { updateCosConfig } from '../../services/apiAgents.js';
-import { listMoaPresets } from '../../services/apiMoaPresets.js';
+import { listMoaPresets } from '../../services/apiProviders.js';
 import { moaProviderOptions } from '../../lib/moaProviderOptions.js';
 import { classifyMindRouteBilling, formatMindRoute, mintMindPresetId, mindProviderSelectionPolicy } from '../../lib/mindThinkingPresets.js';
 import MindRouteBadge, { BILLING_TONE } from './MindRouteBadge.jsx';

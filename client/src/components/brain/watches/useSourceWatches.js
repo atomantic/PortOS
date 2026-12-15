@@ -1,5 +1,5 @@
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
-import { getSourceWatches } from '../../../services/apiSourceWatches.js';
+import { getSourceWatches } from '../../../services/apiBrain.js';
 
 const EVENTS = ['brain:watches:changed'];
 

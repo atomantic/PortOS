@@ -7,7 +7,7 @@ import {
 } from '../../services/voiceClient';
 import { resolveTurn, buildRouterSystemPrompt, TIER } from '../../services/voiceFastPath';
 import { warmNano } from '../../services/browserLlm';
-import { getPaletteManifest } from '../../services/apiPalette';
+import { getPaletteManifest } from '../../services/apiAppShell';
 import { settleStage } from './voiceStage';
 
 /**

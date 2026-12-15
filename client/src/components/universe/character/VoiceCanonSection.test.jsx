@@ -1,10 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { listVoiceDesigns } from '../../../services/apiVoiceDesigns';
+import { listVoiceDesigns } from '../../../services/apiCatalog';
 import VoiceCanonSection from './VoiceCanonSection';
 
-vi.mock('../../../services/apiVoiceDesigns', () => ({ listVoiceDesigns: vi.fn() }));
+vi.mock('../../../services/apiCatalog', () => ({ listVoiceDesigns: vi.fn() }));
 
 it('copies a selected library description into the cast draft without assigning audio or preserving approval', async () => {
   const onPatch = vi.fn();

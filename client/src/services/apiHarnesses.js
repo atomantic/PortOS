@@ -6,8 +6,7 @@
  */
 
 import { safeParseJSON } from '../lib/genUtils.js';
-import { API_BASE, request } from './apiCore.js';
-import { openStreamResponse, readStreamFrames } from './streamResponse.js';
+import { rawFetch, request, openStreamResponse, readStreamFrames } from './apiCore.js';
 
 /**
  * Every harness with its installed version, the latest published version and its provider records. `fresh` bypasses the runtime-status TTL and the npm-registry cache (the Refresh button, and the re-read after an action so a just-installed version shows).
@@ -33,10 +32,10 @@ export const refreshHarnessModels = (id, options) => request(
  * the server treats a dropped stream as a cancel.
  */
 export async function runHarnessAction(runtime, action, { signal, onProgress } = {}) {
-  const response = await openStreamResponse(fetch(
-    `${API_BASE}/harnesses/action?runtime=${encodeURIComponent(runtime)}&action=${encodeURIComponent(action)}`,
+  const response = await openStreamResponse(rawFetch(
+    `/harnesses/action?runtime=${encodeURIComponent(runtime)}&action=${encodeURIComponent(action)}`,
     { method: 'POST', signal, headers: { 'Content-Type': 'application/json' } },
-  ));
+  ), signal);
   let failure = null;
   let complete = null;
   await readStreamFrames(response, {

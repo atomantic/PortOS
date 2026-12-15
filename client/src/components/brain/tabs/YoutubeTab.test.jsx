@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   syncYoutubePlaylists: vi.fn(),
 }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
-vi.mock('../../../services/apiYoutube.js', () => ({
+vi.mock('../../../services/apiTimeline.js', () => ({
   getYoutubeStatus: api.getYoutubeStatus,
   getYoutubeSetupCheck: api.getYoutubeSetupCheck,
   syncYoutube: api.syncYoutube,

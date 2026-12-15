@@ -4,11 +4,11 @@ import { MemoryRouter, Route, Routes, useLocation } from '../../lib/router/index
 import { blenderFilmState } from '../../test/blenderFilmFixture.js';
 
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
-vi.mock('../../services/apiCodeAnimation', () => ({ getCodeAnimationProject: vi.fn() }));
-vi.mock('../../services/apiCodeAnimationFilm.js', async load => {
+vi.mock('../../services/apiCodeAnimation.js', async load => {
   const actual = await load();
   return {
     ...actual,
+    getCodeAnimationProject: vi.fn(),
     codeAnimationFilmApi: {
       ...actual.codeAnimationFilmApi,
       getMusicVideoBlender: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock('../../services/apiMedia.js', () => ({
 vi.mock('../musicVideo/blender/BlenderReadiness.jsx', () => ({ default: () => <div>Blender setup</div> }));
 import ProductionFilm from './ProductionFilm.jsx';
 import { getCodeAnimationProject } from '../../services/apiCodeAnimation';
-import * as filmApi from '../../services/apiCodeAnimationFilm.js';
+import * as filmApi from '../../services/apiCodeAnimation.js';
 import socket from '../../services/socket';
 import { listTracks } from '../../services/apiTracks.js';
 

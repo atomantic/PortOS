@@ -6,10 +6,9 @@
  * models, LoRAs, cancel and delete.
  */
 
-import { uploadBody, request, API_BASE } from './apiCore.js';
+import { rawFetch, uploadBody, request, API_BASE, openStreamResponse, readStreamFrames } from './apiCore.js';
 import { saveCredential } from './apiSystem.js';
 import { fetchByIds, normalizeIds } from './apiBatch.js';
-import { openStreamResponse, readStreamFrames } from './streamResponse.js';
 import { filterHardwareCompatibleModels } from '../lib/systemCapabilities.js';
 
 // Image Generation
@@ -774,12 +773,12 @@ export const previewLoraInstall = ({ url, source = 'civitai', family, file, sile
 // Use a single POST: installing changes state and EventSource would replay the
 // non-idempotent request after a disconnect, starting a second download.
 export async function installLoraFromHuggingfaceStream({ url, family, file, onProgress, signal } = {}) {
-  const response = await openStreamResponse(fetch(`${API_BASE}/loras/install/huggingface/stream`, {
+  const response = await openStreamResponse(rawFetch('/loras/install/huggingface/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, ...(family ? { family } : {}), ...(file ? { file } : {}) }),
     signal,
-  }));
+  }), signal);
   let sidecar;
   let streamError = null;
 

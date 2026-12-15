@@ -17,7 +17,7 @@ import {
   enhanceCosTaskPrompt,
   addCosTask,
 } from '../../services/apiAgents.js';
-import { getCodeReviewDefaults } from '../../services/apiCodeReview.js';
+import { getCodeReviewDefaults } from '../../services/apiReview.js';
 import { getAppWorkTracker, getAppRepositorySources } from '../../services/apiApps.js';
 import { processScreenshotUploads, processAttachmentUploads } from '../../services/apiMedia';
 import { isCompositeProviderId } from '../../lib/providers/providerRef';

@@ -19,7 +19,7 @@ import {
   saveWorkspaceContext,
   restoreWorkspaceContext,
   deleteWorkspaceContext,
-} from '../services/apiWorkspaceContexts.js';
+} from '../services/apiGit.js';
 
 // Light-weight project switcher (#902): pick a project to see, save and compare
 // its working context — git branch, in-repo shell sessions, scoped tasks.

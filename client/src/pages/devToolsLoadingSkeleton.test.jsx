@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import IntegrationInstancesPage from '../components/integrations/IntegrationInstancesPage';
 import { MemoryRouter } from '../lib/router/index.js';
 import api from '../services/apiCore.js';
-import * as historyApi from '../services/apiHistory.js';
+import * as historyApi from '../services/apiRuns.js';
 import * as mediaApi from '../services/apiMedia.js';
 import { HistoryPage } from './HistoryPage';
 import Uploads from './Uploads';

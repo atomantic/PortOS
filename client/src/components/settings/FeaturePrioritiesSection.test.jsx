@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 const mock = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
 
-vi.mock('../../services/apiFeaturePriorities.js', () => ({
+vi.mock('../../services/apiAppShell.js', () => ({
   getFeaturePriorities: mock.get,
   setFeaturePriorityPin: mock.set,
 }));

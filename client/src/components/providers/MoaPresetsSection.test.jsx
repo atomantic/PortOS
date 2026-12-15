@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   updateMoaPreset: vi.fn(),
   deleteMoaPreset: vi.fn(),
 }));
-vi.mock('../../services/apiMoaPresets', () => api);
+vi.mock('../../services/apiProviders', () => api);
 
 import MoaPresetsSection from './MoaPresetsSection';
 

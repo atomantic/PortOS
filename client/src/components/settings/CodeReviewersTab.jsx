@@ -8,7 +8,7 @@ import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import Drawer from '../Drawer';
 import TabPills, { tabButtonId } from '../ui/TabPills';
-import { getCodeReviewDefaults, getReviewerIdentities } from '../../services/apiCodeReview.js';
+import { getCodeReviewDefaults, getReviewerIdentities } from '../../services/apiReview.js';
 import ReviewerGroupsEditor from '../cos/ReviewerGroupsEditor';
 import GoalFidelityControls from './GoalFidelityControls';
 import CodeReviewHelp from './CodeReviewHelp';

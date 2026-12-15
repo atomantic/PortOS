@@ -28,7 +28,7 @@ vi.mock('../../services/apiMoodBoard.js', () => ({
   addMoodBoardItem: api.addMoodBoardItem,
   removeMoodBoardItem: api.removeMoodBoardItem,
 }));
-vi.mock('../../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
+vi.mock('../../services/apiMedia.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
 vi.mock('../ui/Toast');
 const item = {
   kind: 'image', key: 'image:fixture.png', filename: 'fixture.png',

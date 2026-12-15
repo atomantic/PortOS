@@ -9,7 +9,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useLocation } from '../../lib/router/index.js';
-import { postFeatureVisit } from '../../services/apiFeaturePriorities';
+import { postFeatureVisit } from '../../services/apiAppShell';
 
 export const FEATURE_VISIT_DWELL_MS = 10_000;
 export const FEATURE_VISIT_REPORT_INTERVAL_MS = 6 * 60 * 60 * 1000;

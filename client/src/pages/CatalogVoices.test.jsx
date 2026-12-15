@@ -2,10 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import CatalogVoices from './CatalogVoices';
-import * as api from '../services/apiVoiceDesigns';
+import * as api from '../services/apiCatalog';
 import socket from '../services/socket';
 
-vi.mock('../services/apiVoiceDesigns', () => ({
+vi.mock('../services/apiCatalog', () => ({
   draftVoiceDesign: vi.fn(), getVoiceDesign: vi.fn(), listVoiceDesigns: vi.fn(), saveVoiceDesign: vi.fn(), deleteVoiceDesign: vi.fn(),
 }));
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));

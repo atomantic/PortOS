@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ getDatadogInstances: vi.fn(), searchDatadogErrors: vi.fn() }));
-vi.mock('../../../services/apiDatadog.js', () => api);
+vi.mock('../../../services/apiApps.js', () => api);
 
 import DatadogTab from './DatadogTab';
 

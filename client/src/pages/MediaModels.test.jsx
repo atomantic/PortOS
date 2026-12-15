@@ -38,7 +38,7 @@ const { textEncoderDownloadId, textEncoderDownloads } = vi.hoisted(() => {
   };
 });
 
-vi.mock('../services/apiModelScans.js', () => ({
+vi.mock('../services/apiLocalLlm.js', () => ({
   getModelScans: vi.fn(async () => ({ scans: [] })),
   getModelScan: vi.fn(),
   runModelScan: vi.fn(),

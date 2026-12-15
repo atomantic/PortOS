@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getDatadogInstances, searchDatadogErrors } from '../../../services/apiDatadog.js';
+import { getDatadogInstances, searchDatadogErrors } from '../../../services/apiApps.js';
 import { RefreshCw, AlertTriangle, Clock, ExternalLink } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 
