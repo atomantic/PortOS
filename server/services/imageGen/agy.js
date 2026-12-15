@@ -31,6 +31,7 @@ import {
   splitAntigravityModel,
 } from '../../lib/provider/providerModels.js';
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
+import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildNoImageReason } from './noImageReason.js';
@@ -53,6 +54,8 @@ const AGY_TIMEOUT_MS = (() => {
 const OUTPUT_NAME = 'output.png';
 const DEFAULT_BIN = 'agy';
 const DEFAULT_HARVEST_TIMEOUT_MS = 5000;
+const LIST_MODELS_TIMEOUT_MS = 15_000;
+const LIST_MODELS_MAX_BUFFER_BYTES = 1024 * 1024;
 let harvestTimeoutMs = DEFAULT_HARVEST_TIMEOUT_MS;
 
 const runner = createCliImageJobRunner({
@@ -68,13 +71,20 @@ export async function checkConnection({ agyPath } = {}) {
   });
 }
 
+const appendBounded = (buf, chunk) => {
+  if (buf.length >= LIST_MODELS_MAX_BUFFER_BYTES) return buf;
+  const remaining = LIST_MODELS_MAX_BUFFER_BYTES - buf.length;
+  const text = chunk.toString();
+  return text.length <= remaining ? buf + text : buf + text.slice(0, remaining);
+};
+
 // `agy models` waits for stdin EOF before printing its catalog, so this probe
 // intentionally owns the child instead of using bufferedSpawn.
 export function listModels({ agyPath } = {}) {
   const bin = agyPath || DEFAULT_BIN;
   const { command, args } = prepareCliSpawn(bin, ['models']);
   return new Promise((resolve) => {
-    const proc = spawn(command, args, { shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = spawn(command, args, safeChildProcessOptions({ shell: false, stdio: ['pipe', 'pipe', 'pipe'] }));
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -87,11 +97,12 @@ export function listModels({ agyPath } = {}) {
     const timer = setTimeout(() => {
       killProcessTree(proc);
       finish({ models: [], error: 'agy models timed out' });
-    }, 15_000);
+    }, LIST_MODELS_TIMEOUT_MS);
+    timer.unref?.();
     proc.stdin.on('error', () => {});
     proc.stdin.end();
-    proc.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-    proc.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    proc.stdout.on('data', (chunk) => { stdout = appendBounded(stdout, chunk); });
+    proc.stderr.on('data', (chunk) => { stderr = appendBounded(stderr, chunk); });
     proc.on('error', (err) => finish({ models: [], error: `Failed to run ${bin}: ${err.message}` }));
     proc.on('close', (code) => {
       if (code !== 0) {

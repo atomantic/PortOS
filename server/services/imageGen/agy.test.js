@@ -25,7 +25,7 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
     ...actual,
     spawn: vi.fn((bin, args, options) => {
       const child = makeFakeChild();
-      spawnCalls.push({ bin, args, cwd: options?.cwd, child });
+      spawnCalls.push({ bin, args, cwd: options?.cwd, options, child });
       return child;
     }),
   };
@@ -111,6 +111,58 @@ describe('agy image provider', () => {
     await expect(pending).resolves.toEqual({
       models: ['gemini-3.6-flash-high', 'gemini-3.1-pro-high', 'claude-sonnet-4-6'],
       error: null,
+    });
+  });
+
+  it('spawns listModels with safeChildProcessOptions, an unrefed timeout timer, and 1 MiB stdout/stderr caps', async () => {
+    const prevMalloc = process.env.MallocStackLogging;
+    process.env.MallocStackLogging = '1';
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      const pending = agy.listModels({ agyPath: '/opt/agy' });
+      const { options, child } = spawnCalls[0];
+      expect(options.windowsHide).toBe(true);
+      expect(options.env).toBeDefined();
+      expect(options.env.MallocStackLogging).toBeUndefined();
+
+      const timer = setTimeoutSpy.mock.results.at(-1)?.value;
+      expect(timer?.hasRef?.()).toBe(false);
+
+      // Oversized stdout past 1 MiB should keep the leading models and drop trailing overflow.
+      const padding = ' '.repeat(1024 * 1024);
+      child.stdout.emit('data', `gemini-image\n${padding}\n`);
+      child.stdout.emit('data', 'late-overflow-model\n');
+      child.emit('close', 0, null);
+      await expect(pending).resolves.toEqual({
+        models: ['gemini-image'],
+        error: null,
+      });
+
+      // Oversized stderr on failure is capped at 1 MiB.
+      const pendingErr = agy.listModels({ agyPath: '/opt/agy' });
+      const errChild = spawnCalls[1].child;
+      errChild.stderr.emit('data', 'e'.repeat(1024 * 1024 + 512));
+      errChild.stderr.emit('data', 'MORE');
+      errChild.emit('close', 1, null);
+      const errResult = await pendingErr;
+      expect(errResult.models).toEqual([]);
+      expect(errResult.error.length).toBe(1024 * 1024);
+      expect(errResult.error.endsWith('MORE')).toBe(false);
+    } finally {
+      setTimeoutSpy.mockRestore();
+      if (prevMalloc === undefined) delete process.env.MallocStackLogging;
+      else process.env.MallocStackLogging = prevMalloc;
+    }
+  });
+
+  it('kills and resolves with a timeout error if listModels exceeds 15s', async () => {
+    vi.useFakeTimers();
+    const pending = agy.listModels({ agyPath: '/opt/agy' });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(spawnCalls[0].child.kill).toHaveBeenCalledWith('SIGTERM');
+    await expect(pending).resolves.toEqual({
+      models: [],
+      error: 'agy models timed out',
     });
   });
 
