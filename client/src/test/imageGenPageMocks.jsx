@@ -130,6 +130,8 @@ export const state = {
   flux2Status: { installed: true, ready: true },
   /** `useHfTokenStatus` → `{ present, refresh }`. */
   hfTokenPresent: true,
+  hfTokenRefresh: vi.fn(),
+  getFlux2Status: vi.fn(async () => state.flux2Status),
   /** The library `listLorasFull` resolves to by default. */
   availableLoras: [],
   /** `listLorasFull`; a spy so a suite can defer or seed the library. */
@@ -179,6 +181,8 @@ export function resetImageGenMockState() {
   state.listImageGalleryPage.mockReset().mockResolvedValue({ items: [], total: 0, hiddenTotal: 0 });
   state.flux2Status = { installed: true, ready: true };
   state.hfTokenPresent = true;
+  state.hfTokenRefresh.mockReset();
+  state.getFlux2Status.mockReset().mockImplementation(async () => state.flux2Status);
   state.availableLoras = [];
   state.listLorasFull.mockReset().mockImplementation(async () => state.availableLoras);
   state.initImagePickerFactory = null;
@@ -221,7 +225,7 @@ vi.mock('../services/apiImageVideo', () => ({
   regenerateGalleryImage: vi.fn(async () => ({})),
   getRegenAvailability: vi.fn(async () => ({ available: false })),
   removeImageWatermark: vi.fn(async () => ({})),
-  getFlux2Status: vi.fn(async () => state.flux2Status),
+  getFlux2Status: (...args) => state.getFlux2Status(...args),
 }));
 
 vi.mock('../services/socket', async () => {
@@ -235,7 +239,7 @@ vi.mock('../hooks/useModelDownloadStatus', () => ({
   }),
 }));
 vi.mock('../hooks/useHfTokenStatus', () => ({
-  useHfTokenStatus: () => ({ present: state.hfTokenPresent, refresh: vi.fn() }),
+  useHfTokenStatus: () => ({ present: state.hfTokenPresent, refresh: state.hfTokenRefresh }),
 }));
 // The music-video picker lists projects over the network; its own suite covers it.
 vi.mock('../components/media/MusicVideoFilingSelect', () => ({ default: () => null }));
@@ -309,9 +313,16 @@ vi.mock('../components/media/MediaPreview', () => ({
 // Keep the policy-bearing controls real; replace unrelated, heavyweight page
 // surfaces so these stay focused orchestration tests rather than a gallery/SSE
 // integration suite.
-vi.mock('../components/Drawer', () => ({ default: () => null }));
+vi.mock('../components/Drawer', () => ({ default: ({ open, onClose, children }) => open ? (
+  <div role="dialog" aria-label="Media Generation Settings">
+    <button type="button" onClick={onClose}>Close settings</button>
+    {children}
+  </div>
+) : null }));
 vi.mock('../components/settings/ImageGenTab', () => ({ ImageGenTab: () => null }));
-vi.mock('../components/imageGen/Flux2InstallModal', () => ({ default: () => null }));
+vi.mock('../components/imageGen/Flux2InstallModal', () => ({ default: ({ open, onComplete }) => open ? (
+  <button type="button" onClick={onComplete}>Complete runtime install</button>
+) : null }));
 vi.mock('../components/imageGen/LoraPicker', () => ({
   default: (props) => {
     state.loraPickerProps = props;

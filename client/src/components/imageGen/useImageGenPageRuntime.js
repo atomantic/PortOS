@@ -145,6 +145,7 @@ export function useImageGenPageRuntime() {
   const form = useImageGenForm({ searchParams, setSearchParams, backend, handoffStylePreset: location.state?.imageStylePreset });
   const gallery = useImageGenGallery({ previewParam: searchParams.get('preview') });
   const [flux2Status, setFlux2Status] = useState(null);
+  const flux2StatusRequestRef = useRef(0);
   // The remedy kind whose installer is open (see RuntimeRemedyModals), or null.
   const [runtimeInstallKind, setRuntimeInstallKind] = useState(null);
   const [generating, setGenerating] = useState(false);
@@ -202,9 +203,14 @@ export function useImageGenPageRuntime() {
     backend.refreshStatus(effectiveMode, fields.modelId);
   }, [effectiveMode, fields.modelId, backend.refreshStatus]);
 
-  const refreshFlux2Status = useCallback((signal) => getFlux2Status({ modelId: fields.modelId, signal })
-    .then((status) => { if (status) setFlux2Status(status); })
-    .catch(() => {}), [fields.modelId]);
+  const refreshFlux2Status = useCallback((signal) => {
+    const requestId = ++flux2StatusRequestRef.current;
+    return getFlux2Status({ modelId: fields.modelId, signal })
+      .then((status) => {
+        if (requestId === flux2StatusRequestRef.current && status) setFlux2Status(status);
+      })
+      .catch(() => {});
+  }, [fields.modelId]);
 
   const handleRuntimeInstallClose = useCallback(() => setRuntimeInstallKind(null), []);
   const handleRuntimeInstallComplete = useCallback(() => {
@@ -270,9 +276,11 @@ export function useImageGenPageRuntime() {
     if (wasSettingsOpenRef.current && !settingsOpen) {
       refreshRegenAvailability();
       form.settings.reloadBackends();
+      refreshHfTokenStatus();
+      backend.refreshStatus(effectiveMode, fields.modelId);
     }
     wasSettingsOpenRef.current = settingsOpen;
-  }, [settingsOpen, refreshRegenAvailability, form.settings.reloadBackends]);
+  }, [settingsOpen, refreshRegenAvailability, form.settings.reloadBackends, refreshHfTokenStatus, backend.refreshStatus, effectiveMode, fields.modelId]);
 
   const { data: queueJobs, updateData: updateQueueJobs } = useSocketResource(
     () => listMediaJobs({ kind: 'image' }),
