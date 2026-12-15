@@ -208,7 +208,7 @@ export const getMoodBoardGeneration = (id, options) =>
 export const pinImportedMedia = (boardId, { kind, data }, options) => addMoodBoardItem(boardId, {
   type: kind,
   mediaKey: `${kind}:${data.filename}`,
-  imageUrl: kind === 'image' ? data.path : data.thumbnail ? `/data/video-thumbnails/${data.thumbnail}` : null,
+  imageUrl: kind === 'image' ? data.path : data.thumbnail ? `/data/video-thumbnails/${encodeURIComponent(data.thumbnail)}` : null,
   prompt: data.prompt || null,
   caption: data.prompt?.slice(0, 2000) || null,
 }, options);

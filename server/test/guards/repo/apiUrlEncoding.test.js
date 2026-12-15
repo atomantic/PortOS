@@ -44,7 +44,7 @@ function unsafeInterpolations(ast, file) {
       case 'LogicalExpression':
         return [...(node.operator === '&&' ? [] : visit(node.left)), ...visit(node.right)];
       case 'BinaryExpression':
-        if (node.operator === '+') return [...visit(node.left), ...visit(node.right)];
+        if (node.operator === '+') return [...visit(node.left, true), ...visit(node.right, true)];
         break;
       case 'StringLiteral':
       case 'NumericLiteral':
@@ -115,6 +115,7 @@ it.each([
   'rawFetch(\n`/foo${filter ? `?q=${filter}` : ""}`, { silent: true })',
   'const route = (id) => `/foo/${id}`; request(route(id))',
   'const route = `/foo/${id}`; api.get(route)',
+  "request('/foo/' + id)",
   'request(`/foo?${query}`)',
 ])('flags raw interpolation in %s', source => {
   expect(unsafeInterpolations(parseGuardSource(source))).toHaveLength(1);
