@@ -4,6 +4,7 @@ import { query } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { continuityAuditSettingsSchema, continuityReportSchema } from '../../lib/continuityValidation.js';
 import { videoGenEvents } from '../videoGen/events.js';
+import { withLiveContinuityScope } from './scopeLifecycle.js';
 import { loadContinuityScope, requireShot } from './ledger.js';
 
 const shotKey = ({ kind, id, shotId }) => [kind, id, shotId];
@@ -22,18 +23,18 @@ export async function setContinuitySettings(shot, settings) {
   if (settings === null) {
     await query('DELETE FROM continuity_shot_settings WHERE project_kind = $1 AND project_id = $2 AND shot_id = $3', key);
   } else {
-    await query(`INSERT INTO continuity_shot_settings (project_kind, project_id, shot_id, data) VALUES ($1, $2, $3, $4)
-      ON CONFLICT (project_kind, project_id, shot_id) DO UPDATE SET data = EXCLUDED.data`, [...key, toPgJson(settings)]);
+    await withLiveContinuityScope(shot, execute => execute(`INSERT INTO continuity_shot_settings (project_kind, project_id, shot_id, data) VALUES ($1, $2, $3, $4)
+      ON CONFLICT (project_kind, project_id, shot_id) DO UPDATE SET data = EXCLUDED.data`, [...key, toPgJson(settings)]));
   }
   return settings;
 }
 
 export async function saveContinuityReport(shot, report) {
   const data = continuityReportSchema.parse(report);
-  const { rowCount } = await query(`INSERT INTO continuity_reports (project_kind, project_id, shot_id, job_id, asset_id, data)
+  const { rowCount } = await withLiveContinuityScope(shot, execute => execute(`INSERT INTO continuity_reports (project_kind, project_id, shot_id, job_id, asset_id, data)
     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (job_id) DO NOTHING`, [
     ...shotKey(shot), data.jobId, data.assetId, toPgJson(data),
-  ]);
+  ]));
   if (rowCount) videoGenEvents.emit('continuity-report', data);
   return data;
 }

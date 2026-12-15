@@ -34,8 +34,9 @@ export async function assertCanonRemovable(universeId, kind, entryId, options) {
     { status: 409, code: 'UNIVERSE_CANON_IN_USE' });
 }
 
-export async function assertUniversePrimitivesRemovable(universeId) {
-  const { rows } = await query(`SELECT
+export async function assertUniversePrimitivesRemovable(universeId, { client } = {}) {
+  const exec = client ? client.query.bind(client) : query;
+  const { rows } = await exec(`SELECT
     EXISTS(SELECT 1 FROM catalog_identity_read_refs r JOIN catalog_ingredients i ON i.id = catalog_canonical_ingredient_id(r.ingredient_id)
       WHERE r.ref_kind = 'universe' AND r.ref_id = $1 AND r.role = 'owner' AND r.deleted = false AND i.deleted = false)
     OR EXISTS(SELECT 1 FROM fableloom_stories WHERE universe_id = $1 AND deleted = false)

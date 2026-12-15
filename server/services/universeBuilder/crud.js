@@ -928,16 +928,30 @@ export async function deleteUniverse(id) {
     );
   }
   await s.queueRecordWrite(id, async () => {
-    const cur = await s.loadOne(id);
-    if (!cur) throw codedError(`Universe not found: ${id}`, ERR_NOT_FOUND);
-    if (cur.deleted) throw codedError(`Universe not found: ${id}`, ERR_NOT_FOUND);
-    if (!isFileBackend()) {
-      const { assertUniversePrimitivesRemovable } = await import('../catalog/catalogPrimitiveUsage.js');
-      await assertUniversePrimitivesRemovable(id);
+    const writeTombstone = async (client) => {
+      const cur = await s.loadOne(id, { client });
+      if (!cur || cur.deleted) throw codedError(`Universe not found: ${id}`, ERR_NOT_FOUND);
+      const now = new Date().toISOString();
+      const tombstone = { ...cur, deleted: true, deletedAt: now, updatedAt: now };
+      await s.writeRecord(id, tombstone, { client });
+      if (client) {
+        // The uncommitted tombstone holds the parent row lock before checking
+        // dependencies. A binding published first is visible to the guard.
+        const { assertUniversePrimitivesRemovable } = await import('../catalog/catalogPrimitiveUsage.js');
+        await assertUniversePrimitivesRemovable(id, { client });
+        const { deleteContinuityScope } = await import('../continuityAudit/scopeLifecycle.js');
+        await deleteContinuityScope({ kind: 'universe', id }, client.query.bind(client));
+      }
+    };
+    if (isFileBackend()) {
+      await writeTombstone();
+      return;
     }
-    const now = new Date().toISOString();
-    const tombstone = { ...cur, deleted: true, deletedAt: now, updatedAt: now };
-    await s.writeRecord(id, tombstone);
+    await s.prepare();
+    await withTransaction(writeTombstone);
+    s.transactionCommitted();
+    const { deleteVoiceProfilesForUniverse } = await import('../voice/profiles.js');
+    await deleteVoiceProfilesForUniverse(id);
   });
   // Drop runs referencing the deleted universe — they're useless without it.
   // The facade's removeRunsForUniverses serializes the runs read→filter→write on

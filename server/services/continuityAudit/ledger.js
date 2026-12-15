@@ -6,6 +6,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { withLiveContinuityScope } from './scopeLifecycle.js';
 import { resolveShotBindings } from '../../lib/continuity/continuityBindings.js';
 import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -92,10 +93,10 @@ export async function readContinuityLedger(scope, { shotId, context } = {}) {
 export async function createContinuityEntity(scope, input) {
   await loadContinuityScope(scope);
   checkReferenceImages(input.referenceImages);
-  const { rows: [row] } = await query(
+  const { rows: [row] } = await withLiveContinuityScope(scope, execute => execute(
     'INSERT INTO continuity_entities (id, scope_kind, scope_id, data) VALUES ($1, $2, $3, $4) RETURNING *',
     [randomUUID(), scope.kind, scope.id, toPgJson(input)],
-  );
+  ));
   console.log('🎬 Created continuity entity');
   return entityFromRow(row);
 }
@@ -133,7 +134,7 @@ export async function setContinuityBinding({ kind, id, shotId, entityId }, input
     throw invalid('The transition must start within its shot');
   }
   checkReferenceImages(input.override?.referenceImages);
-  const { rows: [row] } = await query(
+  const { rows: [row] } = await withLiveContinuityScope({ kind, id }, execute => execute(
     `INSERT INTO shot_continuity_bindings (project_kind, project_id, shot_id, entity_id, data)
       SELECT $1, $2, $3, id, $5 FROM continuity_entities
       WHERE id = $4 AND ((scope_kind = $1 AND scope_id = $2) OR (scope_kind = 'universe' AND scope_id = $6))
@@ -141,7 +142,7 @@ export async function setContinuityBinding({ kind, id, shotId, entityId }, input
       ON CONFLICT (project_kind, project_id, shot_id, entity_id) DO UPDATE SET data = EXCLUDED.data
       RETURNING *`,
     [kind, id, shotId, entityId, toPgJson(input), universeId, input.fromSeconds !== null],
-  );
+  ));
   if (!row) throw invalid('The entity must be in this ledger, and only state transitions can begin at a timestamp');
   return bindingFromRow(row);
 }
