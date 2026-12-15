@@ -24,7 +24,7 @@ import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';
 import {
   describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL,
-  MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS,
+  MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RESPONSE_CHROME_SELECTOR, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS,
   TOOLS_MENU_BUTTON, visibleToolChip,
 } from '../geminiWebSession.js';
 
@@ -110,23 +110,37 @@ async function chooseOption(page, { button: name, choice }) {
   );
 }
 
-const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.evaluate(({ mark, selector, responseSelector, actionsSelector }) => {
+export const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.evaluate(({ mark, selector, responseSelector, actionsSelector, chromeSelector }) => {
   const responses = document.querySelectorAll(responseSelector);
   const latest = responses[responses.length - 1];
   if (!latest) return { responded: false };
   const player = latest.querySelector(selector);
   const content = latest.querySelector('model-response-content') || latest;
+  // The answer's own words, without its buttons and icon glyphs (RESPONSE_CHROME_SELECTOR): they
+  // are hidden only for this synchronous read, so the page never paints them hidden.
+  // Kept in step with the other Gemini Web reader: page.evaluate cannot share a helper.
+  const chrome = Array.from(content.querySelectorAll(chromeSelector), (el) => [el, el.style.getPropertyValue('display'), el.style.getPropertyPriority('display')]);
+  let words;
+  try {
+    for (const [el] of chrome) el.style.setProperty('display', 'none', 'important');
+    words = content.innerText || '';
+  } finally {
+    for (const [el, value, priority] of chrome) {
+      if (value) el.style.setProperty('display', value, priority);
+      else el.style.removeProperty('display');
+    }
+  }
   return {
     responded: true,
     // Set on the answer Retry was pressed on, so a later poll can tell it from its replacement.
     retried: latest.hasAttribute(mark),
     mediaUrl: player?.currentSrc || player?.src || player?.querySelector('source')?.src || null,
-    text: (content.innerText || '').trim(),
+    text: words.replace(/\s+/g, ' ').trim(),
     image: Boolean(content.querySelector('img')),
     // Gemini shows the feedback row (or data-turn-status="settled" on the React island) only on a finished answer.
     finished: Boolean(latest.querySelector(actionsSelector)) || latest.getAttribute('data-turn-status') === 'settled',
   };
-}, { mark: RETRIED_MARK, selector: media, responseSelector: MODEL_RESPONSE_SELECTOR, actionsSelector: RESPONSE_ACTIONS_SELECTOR });
+}, { mark: RETRIED_MARK, selector: media, responseSelector: MODEL_RESPONSE_SELECTOR, actionsSelector: RESPONSE_ACTIONS_SELECTOR, chromeSelector: RESPONSE_CHROME_SELECTOR });
 
 /** Build a timeout error that reflects whether a Gemini conversation tab is actually open. */
 function buildTimeoutError(page, tool, { responded = false, finished = false, hasMedia = false, promptSent = true } = {}) {
