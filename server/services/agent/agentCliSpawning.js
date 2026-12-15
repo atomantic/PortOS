@@ -46,6 +46,7 @@ import { isOllamaBackedProvider } from '../provider/providers.js';
 import { isPublicReviewRestrictedProfile } from '../../lib/agent/agentExecutionProfiles.js';
 
 const _AGENTS_DIR = PATHS.cosAgents;
+const FALLBACK_KILL_GRACE_MS = 5000;
 
 /**
  * Build spawn command and arguments for a CLI provider.
@@ -531,7 +532,14 @@ export async function spawnDirectly({
   // One ordered queue for both streams: buffering them separately would lose
   // the relative order of interleaved stdout/stderr chunks in the transcript.
   const pendingChildOutput = [];
+  let fallbackKillTimer = null;
+  const clearFallbackKillTimer = () => {
+    if (!fallbackKillTimer) return;
+    clearTimeout(fallbackKillTimer);
+    fallbackKillTimer = null;
+  };
   claudeProcess.on('error', (err) => {
+    clearFallbackKillTimer();
     if (handleSpawnError) void handleSpawnError(err);
     else pendingSpawnError = err;
   });
@@ -543,7 +551,9 @@ export async function spawnDirectly({
     if (handleStderr) handleStderr(data);
     else pendingChildOutput.push({ stream: 'stderr', data });
   });
+  claudeProcess.on('exit', clearFallbackKillTimer);
   claudeProcess.on('close', (code) => {
+    clearFallbackKillTimer();
     if (handleClose) void handleClose(code);
     else pendingClose = { code };
   });
@@ -589,7 +599,21 @@ export async function spawnDirectly({
     agentId, task, runId, provider, cliConfig, prompt, agentDir,
     isProcessStopped: () => claudeProcess.killed,
     // killProcessTree so a Windows cmd.exe-wrapped shim's real child isn't orphaned (#2243).
-    stopProcess: () => killProcessTree(claudeProcess, 'SIGTERM', { processGroup }),
+    stopProcess: () => {
+      killProcessTree(claudeProcess, 'SIGTERM', { processGroup });
+      if (fallbackKillTimer || claudeProcess.exitCode != null || claudeProcess.signalCode != null) return;
+      fallbackKillTimer = setTimeout(() => {
+        fallbackKillTimer = null;
+        try {
+          if (claudeProcess.exitCode != null || claudeProcess.signalCode != null) return;
+          console.log(`⚠️ Agent ${agentId} ignored SIGTERM on fallback stop — escalating to SIGKILL`);
+          killProcessTree(claudeProcess, 'SIGKILL', { processGroup });
+        } catch (err) {
+          console.error(`❌ Agent ${agentId} fallback SIGKILL failed: ${err.message}`);
+        }
+      }, FALLBACK_KILL_GRACE_MS);
+      fallbackKillTimer.unref?.();
+    },
   });
   if (ollamaContext?.warning) pipeline.push(ollamaContext.warning);
   if (ollamaContext?.applied) pipeline.push(`🪟 Reloaded Ollama at a ${ollamaContext.contextLength}-token context window`);

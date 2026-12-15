@@ -1783,5 +1783,75 @@ describe('stream error containment', () => {
       fakeProcess.emit('close', 143);
       await spawnPromise.catch(() => {});
     });
+
+    it('escalates SIGTERM to SIGKILL after 5s with an unrefed timer when fallback stop does not exit', async () => {
+      killProcessTree.mockClear();
+      vi.useFakeTimers();
+      try {
+        const spawnPromise = spawnDirectly(bootstrapArgs);
+        await vi.advanceTimersByTimeAsync(10);
+
+        fakeProcess.stdout.emit('data', Buffer.from('Now using extra usage\n'));
+        expect(killProcessTree).toHaveBeenCalledTimes(1);
+        expect(killProcessTree.mock.calls[0][1]).toBe('SIGTERM');
+
+        await vi.advanceTimersByTimeAsync(4999);
+        expect(killProcessTree).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(killProcessTree).toHaveBeenCalledTimes(2);
+        expect(killProcessTree.mock.calls[1][1]).toBe('SIGKILL');
+        expect(killProcessTree.mock.calls[1][2]).toEqual({ processGroup: EXPECT_GROUP });
+
+        fakeProcess.killed = true;
+        fakeProcess.emit('close', 137);
+        await spawnPromise.catch(() => {});
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('cancels the SIGKILL escalation timer when the child exits on SIGTERM', async () => {
+      killProcessTree.mockClear();
+      vi.useFakeTimers();
+      try {
+        const spawnPromise = spawnDirectly(minimalArgs);
+        await vi.advanceTimersByTimeAsync(10);
+
+        fakeProcess.stdout.emit('data', Buffer.from('Now using extra usage\n'));
+        expect(killProcessTree).toHaveBeenCalledTimes(1);
+        expect(killProcessTree.mock.calls[0][1]).toBe('SIGTERM');
+
+        fakeProcess.killed = true;
+        fakeProcess.emit('exit', 143);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(killProcessTree).toHaveBeenCalledTimes(1);
+
+        fakeProcess.emit('close', 143);
+        await spawnPromise.catch(() => {});
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('unrefs the SIGKILL escalation timer so it does not keep the event loop alive', async () => {
+      killProcessTree.mockClear();
+      const spawnPromise = spawnDirectly(minimalArgs);
+      await new Promise((r) => setTimeout(r, 10));
+
+      const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+      try {
+        fakeProcess.stdout.emit('data', Buffer.from('Now using extra usage\n'));
+        const escalationTimer = setTimeoutSpy.mock.results.at(-1)?.value;
+        expect(escalationTimer?.hasRef?.()).toBe(false);
+      } finally {
+        setTimeoutSpy.mockRestore();
+      }
+
+      fakeProcess.killed = true;
+      fakeProcess.emit('exit', 143);
+      fakeProcess.emit('close', 143);
+      await spawnPromise.catch(() => {});
+    });
   });
 });
