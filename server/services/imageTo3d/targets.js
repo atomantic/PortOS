@@ -12,6 +12,17 @@ import os from 'os';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { getCudaCapability } from '../../lib/cudaCapability.js';
 
+/** Stable codes returned by unavailableReason; use these constants at every return site. */
+export const UNAVAILABLE_REASON_CODES = Object.freeze({
+  UNKNOWN_TARGET: 'unknown-target',
+  REQUIRES_APPLE_SILICON: 'requires-apple-silicon',
+  INSUFFICIENT_MEMORY: 'insufficient-memory',
+  REQUIRES_CUDA: 'requires-cuda',
+  REQUIRES_LINUX_HOST: 'requires-linux-host',
+  INSUFFICIENT_VRAM: 'insufficient-vram',
+  CUDA_PROBE_FAILED: 'cuda-probe-failed',
+});
+
 /**
  * How a target's inference runs. A target declares exactly one lane; the lane decides which hardware gate
  * `unavailableReason` applies and which installer/runner the service dispatches to.
@@ -224,13 +235,14 @@ export function getTarget(id) {
  * @returns {string|null} a stable reason code, or null when available.
  */
 export function unavailableReason(target, caps = {}) {
+  const reason = UNAVAILABLE_REASON_CODES;
   const t = typeof target === 'string' ? getTarget(target) : target;
-  if (!t) return 'unknown-target';
+  if (!t) return reason.UNKNOWN_TARGET;
   const req = t.requires || {};
   if (t.executionLane === EXECUTION_LANE.LOCAL_MPS) {
-    if (req.appleSilicon && !caps.appleSilicon) return 'requires-apple-silicon';
+    if (req.appleSilicon && !caps.appleSilicon) return reason.REQUIRES_APPLE_SILICON;
     if (req.minUnifiedMemoryGb && Number(caps.unifiedMemoryGb) < req.minUnifiedMemoryGb) {
-      return 'insufficient-memory';
+      return reason.INSUFFICIENT_MEMORY;
     }
   } else if (t.executionLane === EXECUTION_LANE.LOCAL_CUDA) {
     // Order matters: report the most fundamental unmet requirement first, so a Mac is told it needs an NVIDIA GPU
@@ -238,14 +250,14 @@ export function unavailableReason(target, caps = {}) {
     if (!caps.cuda) {
       // "The probe couldn't run" is not "there is no GPU" — never report absent
       // hardware we failed to look for (AGENTS.md sentinel rule).
-      return caps.cudaProbe === 'unknown' ? 'cuda-probe-failed' : 'requires-cuda';
+      return caps.cudaProbe === 'unknown' ? reason.CUDA_PROBE_FAILED : reason.REQUIRES_CUDA;
     }
-    if (req.linuxHost && !caps.linuxHost) return 'requires-linux-host';
+    if (req.linuxHost && !caps.linuxHost) return reason.REQUIRES_LINUX_HOST;
     if (req.minVramGb) {
       // A VRAM column that didn't parse is a failed measurement, not a small card, so it must not read as
             // "insufficient" (which would tell the user to buy hardware they may own).
-      if (!Number.isFinite(caps.cudaVramGb)) return 'cuda-probe-failed';
-      if (caps.cudaVramGb < req.minVramGb) return 'insufficient-vram';
+      if (!Number.isFinite(caps.cudaVramGb)) return reason.CUDA_PROBE_FAILED;
+      if (caps.cudaVramGb < req.minVramGb) return reason.INSUFFICIENT_VRAM;
     }
   }
   // hosted-api has no local hardware requirement.
