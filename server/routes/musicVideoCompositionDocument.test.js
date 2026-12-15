@@ -655,6 +655,32 @@ describe('music-video composition documents', () => {
     expect(traversal.status).toBe(400);
   });
 
+  it('serves nested document assets through a canonical root and refuses symlink escapes', async () => {
+    const zip = createZip([
+      { name: 'index.html', data: PAGE },
+      { name: 'assets/sample.txt', data: 'nested fixture' },
+    ]);
+    const uploaded = await uploadZip(project.id, zip);
+    expect(uploaded.status).toBe(201);
+
+    const directory = join(ROOT(), uploaded.body.document.directory);
+    const sibling = directory + '-fixture';
+    await mkdir(sibling);
+    await writeFile(join(sibling, 'sample.txt'), 'outside fixture');
+    await symlink(join(directory, 'assets', 'sample.txt'), join(directory, 'linked.txt'), 'file');
+    await symlink(sibling, join(directory, 'alias'), 'junction');
+
+    const endpoint = `/api/music-video/${project.id}/composition/document/file`;
+    const nested = await request(app).get(`${endpoint}?path=assets/sample.txt`);
+    expect(nested.status).toBe(200);
+    expect(nested.text).toBe('nested fixture');
+    for (const path of ['linked.txt', 'alias/sample.txt']) {
+      const refused = await request(app).get(`${endpoint}?path=${path}`);
+      expect(refused.status).toBe(404);
+      expect(refused.body.code).toBe('NOT_FOUND');
+    }
+  });
+
   it('refuses a zip member that climbs out of the document and writes nothing', async () => {
     const zip = createZip([{ name: 'index.html', data: PAGE }, { name: '../../escape.js', data: 'x' }]);
     const res = await uploadZip(project.id, zip);

@@ -13,6 +13,7 @@ import { join, basename, dirname, resolve, extname } from 'path';
 import { EventEmitter } from 'events';
 import { ensureDir, safeJSONParse, PATHS, readJSONFileStrict, unreadableStoreError, atomicWrite, sleep } from '../lib/fileUtils.js';
 import { PORTS } from '../lib/ports.js';
+import { resolveContainedRegularFile } from '../lib/pathSafety.js';
 import { normalizeBrowserConfig } from '../lib/browserConfig.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -1113,10 +1114,10 @@ export async function resolveDownload(name) {
   const downloadDir = resolve(config.downloadDir || DEFAULT_DOWNLOAD_DIR);
   const safeName = basename(name || '');
   if (!safeName || safeName.startsWith('.') || safeName.endsWith('.crdownload')) return null;
-  const absPath = resolve(downloadDir, safeName);
-  if (dirname(absPath) !== downloadDir) return null;
-  const info = await stat(absPath).catch(() => null);
-  if (!info?.isFile()) return null;
+  const target = resolve(downloadDir, safeName);
+  if (dirname(target) !== downloadDir) return null;
+  const absPath = await resolveContainedRegularFile(downloadDir, target);
+  if (!absPath) return null;
   const ext = extname(safeName).toLowerCase();
   return {
     absPath,

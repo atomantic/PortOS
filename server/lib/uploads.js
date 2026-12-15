@@ -7,13 +7,13 @@ import { open, stat, unlink } from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { join, resolve as resolvePath } from 'path';
 import { ServerError } from './errorHandler.js';
-import { copyFileGuarded, ensureDir, pathExists, renameGuarded, unlinkGuarded, writeFileGuarded } from './fileCore.js';
+import { copyFileGuarded, ensureDir, renameGuarded, unlinkGuarded, writeFileGuarded } from './fileCore.js';
 import {
   detectImageFormat, detectMediaManifest, getFileExtension, getMimeType, id3v2TagLength,
   MEDIA_MANIFEST_PROBE_BYTES, RISKY_MIME_TYPES, sanitizeFilename,
 } from './mimeTypes.js';
 import { PATHS } from './paths.js';
-import { isPathInsideDir } from './pathSafety.js';
+import { isPathInsideDir, resolveContainedRegularFile } from './pathSafety.js';
 
 // Uploads under these types may later be probed, thumbnailed or rendered by ffmpeg.
 const isFfmpegInputExtension = (ext) => /^(audio|video|image)\//.test(getMimeType(ext));
@@ -197,7 +197,7 @@ export async function saveBase64Upload(dir, { filename, data }, { allowedExtensi
 }
 
 /**
- * Serve a machine-local file from `dir` by user-supplied filename (mirrors `routes/attachments.js`): sanitize → containment guard (400 `INVALID_FILENAME`) → existence check (404, message/code via `missingError`)
+ * Serve a machine-local file from `dir` by user-supplied filename (mirrors `routes/attachments.js`): sanitize → containment guard (400 `INVALID_FILENAME`) → canonical regular-file check (404, message/code via `missingError`)
  * → `X-Content-Type-Options: nosniff` → attachment disposition for RISKY_MIME_TYPES → `res.sendFile`.
  *
  * @param {import('./http/index.js').Response} res
@@ -213,7 +213,8 @@ export async function serveLocalFile(res, dir, filename, { missingError } = {}) 
     throw new ServerError('Invalid filename', { status: 400, code: 'INVALID_FILENAME' });
   }
 
-  if (!(await pathExists(filePath))) {
+  const file = await resolveContainedRegularFile(dir, filePath);
+  if (!file) {
     const { message = 'Attachment not found', code = 'NOT_FOUND' } = missingError || {};
     throw new ServerError(message, { status: 404, code });
   }
@@ -223,5 +224,5 @@ export async function serveLocalFile(res, dir, filename, { missingError } = {}) 
   if (RISKY_MIME_TYPES.has(mimeType)) {
     res.set('Content-Disposition', `attachment; filename="${safeFilename}"`);
   }
-  res.type(mimeType).sendFile(filePath);
+  res.type(mimeType).sendFile(file);
 }

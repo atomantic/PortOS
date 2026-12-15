@@ -34,7 +34,7 @@ import { randomUUID } from 'crypto';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { isPathInsideDir } from '../../lib/pathSafety.js';
+import { isPathInsideDir, resolveContainedRegularFile } from '../../lib/pathSafety.js';
 import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
 import { createZip } from '../../lib/zipWriter.js';
 import { getStoredProjectRecord, listProjects, withProjectMediaMutation } from './projects.js';
@@ -550,15 +550,15 @@ export async function exportDocumentZip(project) {
   return { zip: createZip(entries, { compress: true }), filename: `music-video-${project.id}-composition.zip` };
 }
 
-/** Absolute path of one document file for the preview bridge, refusing traversal and symlinks. */
+/** Absolute path of one document file for the preview bridge, refusing traversal and symlink escapes. */
 export async function resolveDocumentFile(project, relPath) {
   const dir = await requireDocument(project);
   if (unsafeZipEntryName(relPath)) throw refuse('Invalid document file path', 'VALIDATION_ERROR', 400);
   const abs = resolve(dir, relPath);
   if (!isPathInsideDir(dir, abs)) throw refuse('Invalid document file path', 'VALIDATION_ERROR', 400);
-  const info = await lstat(abs).catch(() => null);
-  if (!info?.isFile()) throw new ServerError('Document file not found', { status: 404, code: 'NOT_FOUND' });
-  return abs;
+  const file = await resolveContainedRegularFile(dir, abs);
+  if (!file) throw new ServerError('Document file not found', { status: 404, code: 'NOT_FOUND' });
+  return file;
 }
 
 /** Point the project back at no document (the folders are pruned). */

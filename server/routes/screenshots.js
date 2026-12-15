@@ -1,10 +1,10 @@
 import { Router } from '../lib/http/index.js';
-import { existsSync } from 'fs';
 import { resolve } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { PATHS, isPathInsideDir } from '../lib/fileUtils.js';
+import { PATHS } from '../lib/fileUtils.js';
+import { isPathInsideDir, resolveContainedRegularFile } from '../lib/pathSafety.js';
 import { sanitizeFilename } from '../lib/mimeTypes.js';
 import { saveImageUpload } from '../lib/uploads.js';
 import { MAX_SCREENSHOT_BYTES } from '../lib/uploadLimits.js';
@@ -58,7 +58,8 @@ router.get('/:filename', asyncHandler(async (req, res) => {
     throw new ServerError('Invalid filename', { status: 400, code: 'INVALID_FILENAME' });
   }
 
-  if (!existsSync(filepath)) {
+  const file = await resolveContainedRegularFile(SCREENSHOTS_DIR, filepath);
+  if (!file) {
     throw new ServerError('Screenshot not found', { status: 404, code: 'NOT_FOUND' });
   }
 
@@ -66,7 +67,7 @@ router.get('/:filename', asyncHandler(async (req, res) => {
   const mimeTypes = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
   const mimeType = mimeTypes[ext] || 'application/octet-stream';
 
-  res.type(mimeType).sendFile(filepath);
+  res.type(mimeType).sendFile(file);
 }));
 
 export default router;

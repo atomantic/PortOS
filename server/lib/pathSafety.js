@@ -1,5 +1,6 @@
 /** Filename validation, containment checks, and approved image-asset resolution. */
 import { statSync } from 'fs';
+import { lstat, realpath } from 'fs/promises';
 import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep as PATH_SEP } from 'path';
 import { platform } from 'os';
 import { ServerError } from './errorHandler.js';
@@ -89,6 +90,20 @@ export function isPathInsideDir(dir, candidatePath) {
   const fold = (p) => (CASE_INSENSITIVE_FS ? p.toLowerCase() : p);
   const rootPrefix = fold(resolvePath(dir) + PATH_SEP);
   return fold(resolvePath(candidatePath)).startsWith(rootPrefix);
+}
+
+/** Return the canonical name of a regular file under root, or null if it cannot be served. */
+export async function resolveContainedRegularFile(root, target) {
+  const info = await lstat(target).catch(() => null);
+  if (!info?.isFile()) return null; // lstat rejects leaf symlinks even when they point inside the root.
+
+  const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(target)]).catch(() => []);
+  if (!realRoot || !realTarget || realTarget === realRoot) return null;
+
+  // Canonical names use the filesystem's stored casing. Preserve it so a sibling
+  // with a case-only difference on a case-sensitive volume stays outside.
+  const prefix = realRoot.endsWith(PATH_SEP) ? realRoot : realRoot + PATH_SEP;
+  return realTarget.startsWith(prefix) ? realTarget : null;
 }
 
 /**
