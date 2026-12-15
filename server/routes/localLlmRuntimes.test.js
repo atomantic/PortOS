@@ -582,18 +582,18 @@ it.each([peer, null])('refuses oMLX uninstall without host control (%j)', async 
 
 describe.each([
   {
-    kind: 'splash', label: 'Splash', install: splash.installSplashRuntime, start: splash.startSplashServer,
-    stop: splash.stopSplashServer, uninstall: splash.uninstallSplashRuntime,
+    kind: 'splash', label: 'Splash', getStatus: getSplashRuntimeStatus, install: splash.installSplashRuntime,
+    start: splash.startSplashServer, stop: splash.stopSplashServer, uninstall: splash.uninstallSplashRuntime,
   },
   {
-    kind: 'mkserve', label: 'mkserve', install: mkserve.installMkserve, start: mkserve.startMkserveServer,
-    stop: mkserve.stopMkserveServer, uninstall: mkserve.uninstallMkserve,
+    kind: 'mkserve', label: 'mkserve', getStatus: mkserve.getMkserveRuntimeStatus, install: mkserve.installMkserve,
+    start: mkserve.startMkserveServer, stop: mkserve.stopMkserveServer, uninstall: mkserve.uninstallMkserve,
   },
   {
-    kind: 'omlx', label: 'oMLX', install: omlx.installOmlxRuntime, start: omlx.startOmlxServer,
-    stop: omlx.stopOmlxServer, uninstall: omlx.uninstallOmlxRuntime,
+    kind: 'omlx', label: 'oMLX', getStatus: omlx.getOmlxRuntimeStatus, install: omlx.installOmlxRuntime,
+    start: omlx.startOmlxServer, stop: omlx.stopOmlxServer, uninstall: omlx.uninstallOmlxRuntime,
   },
-])('$kind background lifecycle', ({ kind, label, install, start, stop, uninstall }) => {
+])('$kind background lifecycle', ({ kind, label, getStatus, install, start, stop, uninstall }) => {
   it.each([
     ['install', install],
     ['upgrade', install],
@@ -742,6 +742,51 @@ describe.each([
       install.mockResolvedValueOnce({});
       await post(`${kind}/install`);
     }
+  });
+
+  it('reports idle, service-initiated, and route-initiated operation states in status', async () => {
+    const { get, post } = makeApp();
+
+    // Idle: absent or null status.operation normalizes to null.
+    expect((await get(`${kind}/status`)).body).toEqual({ ...bundleStatus, operation: null, lastError: null });
+    getStatus.mockResolvedValueOnce({ ...bundleStatus, operation: null });
+    expect((await get(`${kind}/status`)).body).toEqual({ ...bundleStatus, operation: null, lastError: null });
+
+    // Service-initiated string operation normalizes to { id: null, action, message: '' }.
+    getStatus.mockResolvedValueOnce({ ...bundleStatus, operation: 'start' });
+    expect((await get(`${kind}/status`)).body).toEqual({
+      ...bundleStatus,
+      operation: { id: null, action: 'start', message: '' },
+      lastError: null,
+    });
+
+    // Service-initiated object operation is preserved as-is.
+    const serviceOp = { id: 'svc-op', action: 'install', message: 'Installing…' };
+    getStatus.mockResolvedValueOnce({ ...bundleStatus, operation: serviceOp });
+    expect((await get(`${kind}/status`)).body).toEqual({
+      ...bundleStatus,
+      operation: serviceOp,
+      lastError: null,
+    });
+
+    // Route-initiated operation takes precedence over daemon-reported status.operation.
+    const work = Promise.withResolvers();
+    start.mockReturnValueOnce(work.promise);
+    getStatus.mockResolvedValueOnce({ ...bundleStatus, operation: 'start' });
+    try {
+      const accepted = await post(`${kind}/start`);
+      expect(accepted.status).toBe(202);
+      const status = await get(`${kind}/status`);
+      expect(status.status).toBe(200);
+      expect(status.body).toEqual({
+        ...bundleStatus,
+        operation: { id: accepted.body.operation.id, action: 'start', message: `${label}: Starting` },
+        lastError: null,
+      });
+    } finally {
+      work.resolve();
+    }
+    expect((await get(`${kind}/status`)).body).toEqual({ ...bundleStatus, operation: null, lastError: null });
   });
 });
 
