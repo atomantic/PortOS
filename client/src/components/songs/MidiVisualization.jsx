@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, Loader2, Maximize2, Minimize2, Pause, Play, ZoomIn, ZoomOut } from '../icons';
 import useMidiNotes from './useMidiNotes';
 import useMidiPlayer from './useMidiPlayer';
-import { detectChordWindows } from '../../../../server/lib/midiChords.js';
+import { detectChordWindows } from '../../../../server/lib/harmony/midiChords.js';
 import { midiNoteName } from '../../lib/pianoKeyboard';
 import { layerColor, ROLL_BG } from '../../lib/canvasRoll.js';
 import { formatCount, formatTimecode } from '../../lib/formatters';

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { midiNoteName, isBlackKey } from '../../lib/pianoKeyboard';
-import { chordNoteNames } from '../../../../server/lib/midiChords.js';
+import { chordNoteNames } from '../../../../server/lib/harmony/midiChords.js';
 import { roundRect, layerColor, ROLL_BG } from '../../lib/canvasRoll.js';
 import { formatTimecode, formatDurationSec } from '../../lib/formatters';
 import useCanvasDprSize from '../../hooks/useCanvasDprSize.js';

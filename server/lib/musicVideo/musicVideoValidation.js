@@ -1023,6 +1023,9 @@ export const musicVideoAudioAnalysisSchema = z.object({
   // Compact normalized loudness envelope for the director timeline. Optional
   // so cached analyses from older installs remain readable.
   waveform: z.array(z.number().min(0).max(1)).max(1024).optional(),
+  key: z.object({ key: z.string(), mode: z.enum(['major', 'minor']), confidence: z.number().min(0).max(1) }).nullable().optional(),
+  chords: z.array(z.object({ startSec: z.number(), endSec: z.number(), label: z.string() })).max(600).optional(),
+  waveformPeaks: z.array(z.object({ min: z.array(z.number()).max(8192), max: z.array(z.number()).max(8192) })).max(3).optional(),
   sections: z.array(z.object({
     label: z.string(),
     startSec: z.number(),

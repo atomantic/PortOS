@@ -24,6 +24,9 @@ export const ANALYSIS_SAMPLE_RATE = 22050;
 // ffmpeg truncate the decode itself instead of PortOS buffering (and then
 // discarding) the rest of the stream.
 export const MAX_ANALYSIS_SEC = 300;
+export const boundedAnalysisDuration = (seconds) => Number.isFinite(seconds) && seconds > 0
+  ? Math.min(seconds, 600)
+  : MAX_ANALYSIS_SEC;
 
 // Hard wall-clock cap on one ffmpeg decode. Without it a wedged ffmpeg (bad
 // container, pipe backpressure) never settles and pins callers forever.
@@ -133,20 +136,11 @@ export function fftInPlace(real, imaginary, plan) {
  * analyze" rather than throwing (this runs outside the request lifecycle when
  * driven by the render queue).
  *
- * Decodes at most MAX_ANALYSIS_SEC seconds of the source (see its doc
- * comment) — a track longer than the cap gets tempo/section data from that
- * leading window only.
+ * Defaults to five minutes. Full DAW analyses can request up to ten.
+ * Stereo probes return interleaved L/R samples.
  *
  * @param {string} audioPath absolute path to the source audio
- * @param {{ signal?: AbortSignal, maxDurationSec?: number, channels?: 1|2 }} [opts]
- *   `channels: 2` returns interleaved L/R samples (the beat-grid trust probe,
- *   `stereoPhaseCancellation`); the default mixes to mono. `maxDurationSec` overrides MAX_ANALYSIS_SEC — a test-only seam so the
- *   truncation path can be exercised against a short fixture rather than a
- *   real multi-minute file; real callers should not pass it. Clamped to
- *   MAX_ANALYSIS_SEC — it can only shrink the decode window, never grow it,
- *   so it can't be used to defeat the memory bound. `timeoutMs` overrides
- *   AUDIO_DECODE_TIMEOUT_MS (test seam); on expiry ffmpeg is killed and the
- *   result is `null`.
+ * @param {{ signal?: AbortSignal, maxDurationSec?: number, channels?: 1|2, timeoutMs?: number, inputFormat?: string }} [opts]
  * @returns {Promise<{ samples: Float32Array, sampleRate: number } | null>}
  */
 export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX_ANALYSIS_SEC, timeoutMs = AUDIO_DECODE_TIMEOUT_MS, channels = 1, inputFormat } = {}) {
@@ -161,9 +155,7 @@ export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX
   // the listener below would again attach to an already-aborted signal.
   if (signal?.aborted) return null;
 
-  const boundedDurationSec = Number.isFinite(maxDurationSec) && maxDurationSec > 0
-    ? Math.min(maxDurationSec, MAX_ANALYSIS_SEC)
-    : MAX_ANALYSIS_SEC;
+  const boundedDurationSec = boundedAnalysisDuration(maxDurationSec);
 
   return new Promise((resolve) => {
     const args = [
