@@ -4,12 +4,12 @@
  * identical with and without it.
  */
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { staticEdges } from '../sourceTokens.js';
-import { mergeMemoStore } from '../testMemoStore.js';
+import { MAX_ENTRY_AGE_MS, mergeMemoStore } from '../testMemoStore.js';
 import { computeTestMemoKeys } from './analyzer.js';
 import { tokenizeModule, matchBrackets } from './tokens.js';
 import { FACTS_CODE, createFactsCache, encodeExact, factsCodeVersion, loadFactsCache, saveFactsCache } from './factsCache.js';
@@ -167,7 +167,84 @@ describe('test memo facts cache', () => {
     expect(Object.keys(soon.toJSON().entries)).toHaveLength(Object.keys(elsewhere.toJSON().entries).length);
 
     // A trusted run's merged store starts from a lineage's facts.
-    mergeMemoStore(merged, second);
+    mergeMemoStore(merged, second, { now });
     expect(loadFactsCache(merged, 'server', { version: 'v1', now }).toJSON().entries).toEqual(loadFactsCache(second, 'server', { version: 'v1', now }).toJSON().entries);
+  });
+
+  it('merges facts/<workspace>.json across shards with usedAt conflict resolution, age pruning, and version precedence', () => {
+    dir = mkdtempSync(join(tmpdir(), 'portos-facts-merge-'));
+    const [shard1, shard2, shard3, shard4, merged] = ['s1', 's2', 's3', 's4', 'merged'].map((name) => join(dir, name));
+    const now = Date.parse('2026-11-23T12:00:00.000Z');
+    const at = (offsetMs) => new Date(now + offsetMs).toISOString();
+    const writeFacts = (root, workspace, payload) => {
+      mkdirSync(join(root, 'facts'), { recursive: true });
+      writeFileSync(join(root, 'facts', `${workspace}.json`), typeof payload === 'string' ? payload : JSON.stringify(payload));
+    };
+    const readFacts = (root, workspace) => JSON.parse(readFileSync(join(root, 'facts', `${workspace}.json`), 'utf8'));
+    const entry = (label, offsetMs) => ({ facts: { label }, lookups: [], usedAt: at(offsetMs) });
+
+    // Multi-shard union with key collision and expired-entry pruning.
+    writeFacts(shard1, 'server', {
+      version: 'v1',
+      entries: {
+        only1: entry('s1', -30_000),
+        shared: entry('s1-older', -60_000),
+        expired: entry('stale', -(MAX_ENTRY_AGE_MS + 1)),
+        malformed: { facts: null, lookups: 'bad', usedAt: at(0) },
+      },
+    });
+    writeFacts(shard2, 'server', {
+      version: 'v1',
+      entries: {
+        only2: entry('s2', -20_000),
+        shared: entry('s2-newest', -10_000),
+      },
+    });
+    writeFacts(shard3, 'server', {
+      version: 'v1',
+      entries: {
+        only3: entry('s3', -5_000),
+        shared: entry('s3-middle', -40_000),
+      },
+    });
+    writeFacts(shard4, 'server', '{ corrupt json');
+
+    for (const shard of [shard1, shard2, shard3, shard4]) mergeMemoStore(merged, shard, { now });
+    expect(readFacts(merged, 'server')).toEqual({
+      version: 'v1',
+      entries: {
+        only1: entry('s1', -30_000),
+        only2: entry('s2', -20_000),
+        only3: entry('s3', -5_000),
+        shared: entry('s2-newest', -10_000),
+      },
+    });
+
+    // Version precedence: stale-version shard 1 never discards current-version facts from shards 2..N.
+    const versionMerged = join(dir, 'version-merged');
+    const staleShard = join(dir, 'stale');
+    const currentShardA = join(dir, 'current-a');
+    const currentShardB = join(dir, 'current-b');
+    const tiedVersionShard = join(dir, 'tied');
+    writeFacts(staleShard, 'client', { version: 'v0', entries: { oldKey: entry('v0', -120_000) } });
+    writeFacts(currentShardA, 'client', { version: 'v1', entries: { aKey: entry('v1-a', -60_000) } });
+    writeFacts(currentShardB, 'client', { version: 'v1', entries: { bKey: entry('v1-b', -30_000) } });
+    writeFacts(tiedVersionShard, 'client', { version: 'v2', entries: { tieKey: entry('v2-tie', -30_000) } });
+
+    mergeMemoStore(versionMerged, staleShard, { now });
+    mergeMemoStore(versionMerged, currentShardA, { now });
+    mergeMemoStore(versionMerged, currentShardB, { now });
+    // An older-version shard arriving later never replaces a newer version.
+    mergeMemoStore(versionMerged, staleShard, { now });
+    // An equal newest usedAt across different versions keeps the existing target (strictly newer required).
+    mergeMemoStore(versionMerged, tiedVersionShard, { now });
+
+    expect(readFacts(versionMerged, 'client')).toEqual({
+      version: 'v1',
+      entries: {
+        aKey: entry('v1-a', -60_000),
+        bKey: entry('v1-b', -30_000),
+      },
+    });
   });
 });

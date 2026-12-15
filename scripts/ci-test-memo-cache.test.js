@@ -223,6 +223,42 @@ describe('trusted CI test-memo cache reuse', () => {
     }
   });
 
+  it('merges facts/<workspace>.json across all shards in mergeTestMemoDirs instead of dropping shards 2..N', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'portos-merge-facts-'));
+    try {
+      const now = Date.parse('2026-11-23T12:00:00.000Z');
+      const at = (offsetMs) => new Date(now + offsetMs).toISOString();
+      const [shard1, shard2, shard3, merged] = ['shard1', 'shard2', 'shard3', 'merged'].map((name) => join(fixture, name));
+      const writeFacts = (root, version, entries) => {
+        mkdirSync(join(root, 'facts'), { recursive: true });
+        writeFileSync(join(root, 'facts', 'server.json'), JSON.stringify({ version, entries }));
+      };
+      // Shard 1 carries a stale version; shards 2 and 3 carry the current version with overlapping and distinct keys.
+      writeFacts(shard1, 'v0', { stale: { facts: { from: 's1' }, lookups: [], usedAt: at(-120_000) } });
+      writeFacts(shard2, 'v1', {
+        a: { facts: { from: 's2' }, lookups: [], usedAt: at(-60_000) },
+        shared: { facts: { from: 's2-older' }, lookups: [], usedAt: at(-50_000) },
+      });
+      writeFacts(shard3, 'v1', {
+        b: { facts: { from: 's3' }, lookups: [], usedAt: at(-20_000) },
+        shared: { facts: { from: 's3-newer' }, lookups: [], usedAt: at(-10_000) },
+      });
+
+      const result = mergeTestMemoDirs(merged, [shard1, shard2, shard3], { now });
+      expect(result.sources).toBe(3);
+      expect(JSON.parse(readFileSync(join(merged, 'facts', 'server.json'), 'utf8'))).toEqual({
+        version: 'v1',
+        entries: {
+          a: { facts: { from: 's2' }, lookups: [], usedAt: at(-60_000) },
+          b: { facts: { from: 's3' }, lookups: [], usedAt: at(-20_000) },
+          shared: { facts: { from: 's3-newer' }, lookups: [], usedAt: at(-10_000) },
+        },
+      });
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
   it('disables only the browser memo for explicitly requested cold dispatches', () => {
     expect(ciYml).toMatch(/\n {6}browser_timing:\n[^\n]+\n {8}type: choice\n {8}default: ordinary\n {8}options:\n {10}- ordinary\n {10}- cold-smoke\n {10}- cold-full\n {2}workflow_call:/);
     const browser = jobs.browser;
