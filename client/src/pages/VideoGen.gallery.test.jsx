@@ -26,6 +26,21 @@ describe('VideoGen gallery deletion', () => {
     toast.error.mockClear();
   });
 
+  it('shows the empty favorites state and restores the render when the filter is cleared', async () => {
+    await renderVideoGenPage();
+    await screen.findByRole('button', { name: record.prompt });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
+
+    expect(screen.getByText('No favorited videos yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: record.prompt })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
+
+    expect(screen.getByRole('button', { name: record.prompt })).toBeInTheDocument();
+    expect(screen.queryByText('No favorited videos yet.')).not.toBeInTheDocument();
+  });
+
   it('keeps a failed deletion visible and removes it only after a successful retry', async () => {
     api.deleteVideoHistoryItem.mockRejectedValueOnce(new Error('Video could not be deleted'));
     await renderVideoGenPage();

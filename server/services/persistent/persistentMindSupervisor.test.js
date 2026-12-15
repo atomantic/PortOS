@@ -1829,12 +1829,12 @@ describe('persistent mind supervisor', () => {
       expect(run).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the interrupted + backoff path for transient rate limits', async () => {
-      const run = vi.fn(async () => {
-        throw Object.assign(new Error('API Error: 429 Too Many Requests'), {
-          category: 'rate-limit',
-        });
-      });
+    it('persists a transient failure and retries the original message only after backoff', async () => {
+      vi.useFakeTimers();
+      const error = Object.assign(new Error('API Error: 429 Too Many Requests'), { category: 'rate-limit' });
+      const run = vi.fn()
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce({ output: 'Recovered.' });
       await supervisor.registerPersistentMindTurnAdapter({
         prepare: vi.fn(async () => ({ ok: true, provider: { id: 'example-cloud' } })),
         run,
@@ -1843,11 +1843,29 @@ describe('persistent mind supervisor', () => {
       await supervisor.enqueuePersistentMindMessage({ id: 'message-429', text: 'Retry me.' });
       await supervisor.drainPersistentMind();
 
-      expect(mock.root.persistentMind.status).toBe('interrupted');
-      expect(mock.root.persistentMind.pauseReason).toBe('API Error: 429 Too Many Requests');
-      expect(mock.root.persistentMind.failureCount).toBeGreaterThan(0);
-      expect(mock.root.persistentMind.nextEligibleWakeAt).not.toBeNull();
-      expect(mock.root.persistentMind.queuedMessages.map((item) => item.id)).toEqual(['message-429']);
+      const backoff = PERSISTENT_MIND_LIMITS.BACKOFF_BASE_MS;
+      expect(mock.root.persistentMind).toMatchObject({
+        status: 'interrupted', pauseReason: error.message, lastError: error.message,
+        activeTurn: null, failureCount: 1, nextEligibleWakeAt: new Date(Date.now() + backoff).toISOString(),
+      });
+      expect(mock.root.persistentMind.queuedMessages.map(({ id }) => id)).toEqual(['message-429']);
+      expect(mock.appendMindEvent).toHaveBeenCalledWith(expect.objectContaining({
+        kind: 'mind.failed', data: expect.objectContaining({ error: error.message }),
+      }));
+
+      vi.setSystemTime(Date.now() + backoff - 1);
+      await supervisor.drainPersistentMind();
+      expect(run).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(Date.now() + 1);
+      await supervisor.drainPersistentMind();
+
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(run.mock.calls[1][0].wake.message.id).toBe('message-429');
+      expect(mock.root.persistentMind).toMatchObject({
+        status: 'idle', activeTurn: null, lastError: null, failureCount: 0,
+        nextEligibleWakeAt: null, queuedMessages: [], recentMessageIds: ['message-429'],
+      });
     });
 
     it('keeps the interrupted path for ordinary provider failures', async () => {
