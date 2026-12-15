@@ -149,7 +149,7 @@ export function fftInPlace(real, imaginary, plan) {
  *   result is `null`.
  * @returns {Promise<{ samples: Float32Array, sampleRate: number } | null>}
  */
-export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX_ANALYSIS_SEC, timeoutMs = AUDIO_DECODE_TIMEOUT_MS, channels = 1 } = {}) {
+export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX_ANALYSIS_SEC, timeoutMs = AUDIO_DECODE_TIMEOUT_MS, channels = 1, inputFormat } = {}) {
   if (typeof audioPath !== 'string' || !audioPath) return null;
   // A listener added to an already-aborted signal never fires, so without this
   // guard a pre-cancelled request (plausible off the request lifecycle, under a
@@ -168,6 +168,7 @@ export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX
   return new Promise((resolve) => {
     const args = [
       '-v', 'error',
+      ...(inputFormat === 'mp3' ? ['-protocol_whitelist', 'file', '-f', 'mp3'] : []),
       '-i', audioPath,
       '-t', String(boundedDurationSec),
       '-ac', String(channels === 2 ? 2 : 1),

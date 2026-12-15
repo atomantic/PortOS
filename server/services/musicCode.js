@@ -75,6 +75,8 @@ const LOCAL_SKETCH_STALL_MS = 15 * 60_000;
 const MAX_DESCRIPTION = 8000;
 const MAX_LYRICS = 20000;
 const MAX_GUIDANCE = 4000;
+const audioReferenceSection = (input) => trimTo(input.audioReference, 4000);
+const AUDIO_REFERENCE_LABEL = 'Reference audio measurements (rebuild with Synth instruments; do not load, sample or play the source audio)';
 
 const MAX_SCENE = 20000;
 
@@ -82,9 +84,9 @@ const section = (label, body) => (body ? `\n\n${label}:\n${body}` : '');
 
 // The piece's brief, shared by every language's contract. `scene` is the
 // script of an animation the piece scores; `durationSec` is its fixed length.
-function briefSections({ description, lyrics, scene, durationSec, guidance, current }, synth = false) {
+function briefSections({ description, lyrics, scene, durationSec, guidance, current, audioReference }, synth = false) {
   return [
-    section('MUSIC TO WRITE', trimTo(description, MAX_DESCRIPTION) || (scene ? '(score the animation below)' : '(none given)')),
+    section('MUSIC TO WRITE', trimTo(description, MAX_DESCRIPTION) || (scene ? '(score the animation below)' : audioReference ? '(rebuild the arrangement from the measurements below)' : '(none given)')),
     section('ANIMATION THIS SCORES (a soundtrack for the film, not a standalone song: unless the description says otherwise, write sound design synced to what happens on screen, such as whirrs, blips, sweeps, risers and impacts built from synths and noise at the moments they occur, over a musical bed that follows its mood and pacing; nothing is sung)', trimTo(scene, MAX_SCENE)),
     durationSec ? section('LENGTH', `The piece plays for exactly ${durationSec} seconds. Shape intro, build, peak and ending to fit that length, and land the ending at ${durationSec}s.`) : '',
     section(synth ? 'LYRICS / THEME (sing these with Chimera when requested, otherwise use them as mood guidance)' : 'LYRICS / THEME (mood only; nothing is sung, so instruments carry the melody)', trimTo(lyrics, MAX_LYRICS)),
@@ -144,7 +146,7 @@ Compose real music: a memorable melody, a bassline that moves, harmony, and perc
 /** The PortOS Synth writing contract: the whole language reference, since no model has seen this language. */
 function buildSynthPrompt(input) {
   const error = trimTo(input.compileError, 2000);
-  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. Use the supplied score and any measured mix report. Never claim to have listened. Only reuse local sample IDs already in the score.${briefSections(input, true)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
+  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. Use the supplied score and any measured mix report. Never claim to have listened. Only reuse local sample IDs already in the score.${briefSections(input, true)}${section(AUDIO_REFERENCE_LABEL, audioReferenceSection(input))}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
 
 Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only what this reference lists; it is the complete language, and anything else fails to compile.
 
@@ -196,6 +198,7 @@ export function previewMusicCodePrompt(input = {}) {
     ['length', 'Length', input.durationSec ? `${input.durationSec} seconds` : ''],
     ['lyrics', 'Lyrics / theme', trimTo(input.lyrics, MAX_LYRICS)],
     ['guidance', 'Code guidance', trimTo(input.guidance, MAX_GUIDANCE)],
+    ...(language === 'synth' ? [['audio-reference', AUDIO_REFERENCE_LABEL, audioReferenceSection(input)]] : []),
     ['current', 'Current code (revise)', trimTo(input.current, MUSIC_CODE_MAX)],
     ...(COMPILE_ERROR_LANGUAGES.has(language)
       ? [['compile-error', 'Compile error', trimTo(input.compileError, 2000)]]

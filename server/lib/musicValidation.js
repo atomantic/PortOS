@@ -42,9 +42,12 @@ export const lyricsSchema = musicLyricsInputSchema.extend({
   targetSeconds: z.number().min(30).max(600).optional(),
 });
 
+export const synthReferenceSchema = z.object({ trackId: z.string().trim().min(1).max(128) }).strict();
+
 export const codeShape = z.object({
   description: z.string().trim().max(8000).optional(),
   lyrics: z.string().trim().max(20000).optional(),
+  audioReference: z.string().trim().max(4000).optional(),
   // The script of an animation the piece scores, and that film's length.
   scene: z.string().max(20000).optional().transform(blankToUndefined),
   durationSec: z.number().int().min(1).optional(),
@@ -55,11 +58,13 @@ export const codeShape = z.object({
   compileError: z.string().max(2000).optional().transform(blankToUndefined),
   language: z.enum(MUSIC_CODE_LANGUAGES).optional().default('strudel'),
   ...designerPickerShape,
-}).omit({ template: true }).refine(body => body.language === 'synth' || body.durationSec === undefined || body.durationSec <= 600, {
+}).omit({ template: true }).refine(body => body.language === 'synth' || !body.audioReference, {
+  message: 'Audio references are available for PortOS Synth.', path: ['audioReference'],
+}).refine(body => body.language === 'synth' || body.durationSec === undefined || body.durationSec <= 600, {
   message: 'Choose at most 600 seconds for this language.', path: ['durationSec'],
 });
 
-export const codeSchema = codeShape.refine((body) => !!body.description || !!body.scene, {
+export const codeSchema = codeShape.refine((body) => !!body.description || !!body.scene || !!body.audioReference, {
   message: 'description is required', path: ['description'],
 });
 

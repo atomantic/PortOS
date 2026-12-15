@@ -423,6 +423,19 @@ describe('music routes', () => {
       expect((await request(app).post('/api/music/code').send({ providerId: 'fake-provider' })).status).toBe(400);
     });
 
+    it('uses imported-audio measurements alone and previews the exact Synth prompt', async () => {
+      promptRunner.runPromptThroughProvider.mockResolvedValue({ text: 'score' });
+      const body = { language: 'synth', audioReference: 'Estimated tempo: 110 BPM; prominent pitch classes A, C, E.' };
+      const preview = await request(app).post('/api/music/code/preview').send(body);
+      expect(preview.body.promptAdditions).toContainEqual(expect.objectContaining({ id: 'audio-reference', text: body.audioReference }));
+      expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
+      const r = await request(app).post('/api/music/code').send(body);
+      expect(r.status).toBe(200);
+      expect(promptRunner.runPromptThroughProvider.mock.calls[0][0].prompt).toBe(preview.body.sentPrompt);
+      expect(preview.body.sentPrompt).toContain('do not load, sample or play the source audio');
+      expect((await request(app).post('/api/music/code').send({ ...body, language: 'strudel' })).status).toBe(400);
+    });
+
     it('writes Tone.js code with its own prompt contract when language is tonejs', async () => {
       promptRunner.runPromptThroughProvider.mockResolvedValue({
         text: 'const synth = new Tone.Synth().toDestination();\nTone.getTransport().start();',

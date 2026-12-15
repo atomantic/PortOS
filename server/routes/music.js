@@ -29,7 +29,7 @@
  * lane, so a long render never holds the HTTP request open.
  */
 
-import { runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, generateSchema } from '../lib/musicValidation.js';
+import { runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, synthReferenceSchema, generateSchema } from '../lib/musicValidation.js';
 import { Router } from '../lib/http/index.js';
 import { existsSync } from 'fs';
 import { failValidation, asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -341,6 +341,13 @@ router.post('/lyrics', asyncHandler(async (req, res) => {
     effort: body.effort,
   });
   res.json({ lyrics, llm, sentPrompt, promptAdditions });
+}));
+
+// The existing host-control policy covers this POST. No URL or path is accepted.
+router.post('/code/reference-audio', asyncHandler(async (req, res) => {
+  const { trackId } = validateRequest(synthReferenceSchema, req.body ?? {});
+  const { analyzeSynthYoutubeTrack } = await import('../services/music/synthAudioReference.js');
+  res.json(await analyzeSynthYoutubeTrack(trackId));
 }));
 
 // POST /api/music/code — have the LLM write the piece in the selected language.

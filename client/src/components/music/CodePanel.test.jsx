@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import CodePanel from './CodePanel';
 import {
-  writeMusicCode, previewMusicCode, getSuperColliderStatus, renderSuperCollider,
+  writeMusicCode, previewMusicCode, analyzeSynthReference, getSuperColliderStatus, renderSuperCollider,
 } from '../../services/apiMusic.js';
 import { renderTrackCode, listCodeSongs, getTrack } from '../../services/apiTracks.js';
 import * as codePalette from './codePalette';
@@ -11,6 +11,7 @@ import toast, { Toaster } from '../ui/Toast';
 
 vi.mock('../../services/apiMusic.js', () => ({
   writeMusicCode: vi.fn(),
+  analyzeSynthReference: vi.fn(),
   previewMusicCode: vi.fn(async () => ({ sentPrompt: 'Example prompt', promptAdditions: [] })),
   getSuperColliderStatus: vi.fn(),
   setupSuperCollider: vi.fn(),
@@ -20,9 +21,17 @@ vi.mock('../../services/apiMusic.js', () => ({
 }));
 vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
+  trackAudioUrl: (filename) => `/data/music/${filename}`,
   saveSuperColliderTake: vi.fn(),
   listCodeSongs: vi.fn(async () => ({ items: [], total: 0 })),
   getTrack: vi.fn(),
+}));
+
+vi.mock('../../hooks/useYoutubeTrackImport.js', () => ({
+  default: ({ onComplete }) => ({
+    active: false,
+    start: () => onComplete({ id: 'imported-track', title: 'Reference sketch' }),
+  }),
 }));
 
 // The real frame documents load Strudel/Tone.js from a CDN; the tests stub
@@ -1220,4 +1229,25 @@ it('expands the Synth workspace without unmounting or clearing the editor', () =
   expect(screen.getByLabelText(/PortOS Synth code/i)).toBe(editor);
   expect(editor).toHaveValue(code);
   cleanup();
+});
+
+
+it('imports a Synth reference without calling the writer until explicitly requested', async () => {
+  const summary = 'Estimated tempo: 110 BPM; prominent pitch classes A, C, E.';
+  writeMusicCode.mockReset().mockResolvedValue(null);
+  analyzeSynthReference.mockResolvedValue({ summary, audioFilename: 'reference.mp3' });
+  renderPanel({ layout: 'studio', initialLanguage: 'synth', description: '' });
+  const link = screen.getByLabelText('YouTube video link');
+  expect(screen.getByRole('button', { name: 'Import & analyze' })).toBeDisabled();
+  fireEvent.change(link, { target: { value: 'https://youtu.be/testtrack11' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Import & analyze' }));
+  await waitFor(() => expect(screen.getByLabelText('Reference audio playback')).toHaveAttribute('src', '/data/music/reference.mp3'));
+  expect(analyzeSynthReference).toHaveBeenCalledWith('imported-track', { silent: true });
+  expect(writeMusicCode).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Write from reference' }));
+  await waitFor(() => expect(writeMusicCode).toHaveBeenCalledWith(expect.objectContaining({ language: 'synth', audioReference: summary }), { silent: true }));
+  expect(writeMusicCode.mock.calls[0][0]).not.toHaveProperty('description');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Remove reference' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Remove reference' }));
+  expect(screen.getByRole('button', { name: /Write (the code|from scratch)/ })).toBeDisabled();
 });
