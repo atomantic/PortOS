@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import engineSource from '../../../../server/lib/songSynth/songSynthEngine.js?raw';
 import { compileSongSynth } from '../../../../server/lib/songSynth/songSynthLanguage.js';
-import { moduleSourceAsScript } from './synthFrame';
 import { acquireAudioSession } from '../../lib/audioContext.js';
 import { createSynthSession, renderSynthPeaks, validateSynthScore } from './synthPlayer';
 
 const SOURCE = 'const kick = sound("kick*4").gain(0.9);\nconst lead = note("c4 e4");\nexport default song({ bpm: 120, bars: 1 }, { kick, 0.5: { lead } });';
 const compiled = () => ({ score: JSON.parse(JSON.stringify(compileSongSynth(SOURCE))) });
+
+afterEach(() => vi.unstubAllGlobals());
 
 const fakeAudio = () => {
   const ports = [];
@@ -28,6 +28,19 @@ const fakeAudio = () => {
   });
   return { context, ports, AudioContextCtor, WorkletNodeCtor };
 };
+
+async function createProcessor(port, sampleRate) {
+  vi.resetModules();
+  const register = vi.fn();
+  vi.stubGlobal('AudioWorkletProcessor', function Worklet() { this.port = port; });
+  vi.stubGlobal('registerProcessor', register);
+  vi.stubGlobal('sampleRate', sampleRate);
+  vi.stubGlobal('currentTime', 0);
+  await import('./synthWorklet.js');
+  expect(register).toHaveBeenCalledExactlyOnceWith('portos-song-synth', expect.any(Function));
+  const Processor = register.mock.calls[0][1];
+  return new Processor();
+}
 
 describe('validateSynthScore', () => {
   it('returns the lane picture and the engine score for a compiled song', () => {
@@ -195,14 +208,15 @@ describe('Synth output on iOS Safari', () => {
 });
 
 describe('synth worklet and lane peaks', () => {
-  it('the engine source runs as a classic script, as the worklet loads it', () => {
-    const script = moduleSourceAsScript(engineSource);
-    expect(script).not.toMatch(/^\s*(?:export|import)\s/m);
-    const createEngine = new Function(`${script}\nreturn createSongSynthEngine;`)();
-    const engine = createEngine(validateSynthScore(compiled()).engineScore, 22050);
+  it('registers a worklet that loads a validated score and renders stereo audio', async () => {
+    const port = { postMessage: vi.fn() };
+    const processor = await createProcessor(port, 22050);
+    port.onmessage({ data: { type: 'load', score: validateSynthScore(compiled()).engineScore } });
     const left = new Float32Array(2048);
-    engine.process(left, new Float32Array(2048), 2048);
+    const right = new Float32Array(2048);
+    processor.process([], [[left, right]]);
     expect(Math.max(...left)).toBeGreaterThan(0.05);
+    expect(Math.max(...right)).toBeGreaterThan(0.05);
   });
 
   it('pictures one waveform lane per track', async () => {
@@ -225,23 +239,10 @@ describe('Synth pause handoff', () => {
   it('fades both channels to zero, drains silence with the score frozen, and ramps back up', async () => {
     const audio = fakeAudio();
     const session = createSynthSession(audio);
-    let moduleText;
-    const blob = vi.spyOn(globalThis, 'Blob').mockImplementation(function capture(parts) {
-      moduleText = parts.join('');
-      return {};
-    });
-    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
-    try {
-      await session.play(validateSynthScore(compiled()));
-    } finally {
-      blob.mockRestore();
-      url.mockRestore();
-    }
+    await session.play(validateSynthScore(compiled()));
     const [host] = audio.ports;
     const processorPort = { postMessage: (data) => host.onmessage({ data }) };
-    let processor;
-    const install = new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', 'currentTime', moduleText);
-    install(function Worklet() { this.port = processorPort; }, (_, Processor) => { processor = new Processor(); }, 48000, 0);
+    const processor = await createProcessor(processorPort, 48000);
     host.postMessage.mockImplementation((data) => processorPort.onmessage({ data }));
     let frames = 0;
     processor.engine = {
