@@ -72,6 +72,11 @@ export const writeMusicCode = (body, requestOptions = {}) => request('/music/cod
   body: JSON.stringify(body),
   ...requestOptions,
 });
+// Analyze an imported reference locally without making a model call.
+export const analyzeSynthReference = (trackId, options = {}) => request('/music/code/reference-audio', {
+  method: 'POST', body: JSON.stringify({ trackId }), ...options,
+});
+
 // The prompt writeMusicCode would send; no provider call.
 export const previewMusicCode = (body, options = {}) => request('/music/code/preview', {
   method: 'POST', body: JSON.stringify(body), ...options,

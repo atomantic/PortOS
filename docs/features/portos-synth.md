@@ -4,6 +4,12 @@ Open **Music → Code → PortOS Synth** (`/music/code/synth`). Search for the *
 
 Three more built-in songs demonstrate the sound controls. Search for **Relay Choir** and turn up the tongue lane to hear the vocoder input. In **Glass Orchard**, change the fruit lane from glass to metal while keeping its five-beat pattern. Use **Fault Current** to try a live mid-drive pass over the bass and inspect the room automation on the arch lane. Each opens as editable source and has no sample dependencies.
 
+## Build from a YouTube reference
+
+Open **Reference audio**, paste a single YouTube video link for audio you have permission to use, then choose **Import & analyze**. PortOS saves the source in Tracks and measures up to five minutes locally. Play the original and expand **What the model receives** to check the estimated tempo, energy changes, rhythm and pitch clues. Add a brief if you want the new score to keep certain parts of the arrangement or change others.
+
+Choose **Write from reference** to send those measurements, not the recording, to the selected composer. The result is an editable Synth score, not an audio copy or exact transcription. Audition it and save a take when it sounds right. Removing a reference does not delete the imported track.
+
 ## Work by ear
 
 - Drag across the ruler in either direction to loop whole bars. **L** starts a four-bar loop at the playhead or clears the current loop. The first and last bar selectors also allow a one-bar loop. Space toggles playback, the arrow keys move by bar, and Home returns to the start. These shortcuts yield to text inputs.

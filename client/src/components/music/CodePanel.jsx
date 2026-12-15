@@ -54,6 +54,7 @@ import StudioDeck from './studio/StudioDeck';
 import StudioEditor from './studio/StudioEditor';
 import ScoreStage from './ScoreStage';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
+import SynthAudioReference from './studio/SynthAudioReference.jsx';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
 import { getRuns, getRunOutput } from '../../services/apiRuns.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
@@ -343,12 +344,12 @@ function LayerGains({ frame, disabled }) {
   );
 }
 
-function WriteButtons({ write, writing, hasCode, disabled, constrained, canRevise, codeOverLimit }) {
+function WriteButtons({ write, writing, hasCode, disabled, constrained, canRevise, codeOverLimit, hasAudioReference }) {
   return (
     <div className="flex flex-wrap gap-2">
       <button type="button" onClick={() => write('fresh')} disabled={disabled || constrained} className={hasCode ? GHOST_BTN : PRIMARY_BTN}>
         {writing === 'fresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Code2 className="h-4 w-4" />}
-        <span>{writing === 'fresh' ? 'Writing…' : hasCode ? 'Write from scratch' : 'Write the code'}</span>
+        <span>{writing === 'fresh' ? 'Writing…' : hasAudioReference ? 'Write from reference' : hasCode ? 'Write from scratch' : 'Write the code'}</span>
       </button>
       {hasCode && (
         <button type="button" onClick={() => write('revise')} disabled={disabled || codeOverLimit || !canRevise} className={PRIMARY_BTN}>
@@ -443,11 +444,12 @@ function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLi
   );
 }
 
-function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, score, synthStudio, code, enabled }) {
+function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, score, synthStudio, code, enabled, audioReference }) {
   const { instructions, originalError, constrained } = score;
   const freshBody = {
     description: description.trim(), lyrics: lyrics.trim(), scene, guidance: instructions, language,
     ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
+    ...(audioReference ? { audioReference } : {}),
   };
   const separateInputs = synthStudio && !!code.trim();
   const freshPreview = useModelInputPreview(previewMusicCode, freshBody, { enabled: separateInputs && enabled && !constrained });
@@ -495,6 +497,9 @@ export default function CodePanel({
   const visual = synthStudio && collapsed;
   const onFocusLane = (name, part = 0) => setFocus({ name, part });
   const [guidance, setGuidance] = useState('');
+  const [referenceSummary, setReferenceSummary] = useState('');
+  const [referenceKey, setReferenceKey] = useState(0);
+  const audioReference = synthStudio ? referenceSummary : '';
   // Raw field text, clamped only when used (same as the waveform panel).
   const [lengthInput, setLengthInput] = useState(String(TAKE_SEC.DEFAULT));
   // Until the length field is typed in, a score song's take is as long as the song.
@@ -514,7 +519,7 @@ export default function CodePanel({
   const createdTrackRef = useRef(null);
   saveContextRef.current = { trackId: trackId || createdTrackRef.current, description, title, onRendered };
   const codeOverLimit = isTextOverLimit(code, MUSIC_CODE_MAX);
-  const brief = description.trim() || scene.trim();
+  const brief = description.trim() || scene.trim() || audioReference;
   const filmTooLong = language !== 'synth' && !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
   const hasCode = !!code.trim();
   const lang = LANGUAGES[language];
@@ -590,7 +595,12 @@ export default function CodePanel({
     score.reset({ clearHistory: switching || clearHistory, typing });
     setCode(next);
     if (!typing) rememberCode(next, target);
-    if (switching || clearHistory) { setFocus(null); setGuidance(''); }
+    if (switching || clearHistory) {
+      setFocus(null);
+      setGuidance('');
+      setReferenceSummary('');
+      setReferenceKey(key => key + 1);
+    }
     if (switching) {
       lengthTypedRef.current = false;
       setLengthInput(String(TAKE_SEC.DEFAULT));
@@ -686,6 +696,7 @@ export default function CodePanel({
       ...(scene.trim() ? { scene } : {}),
       ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
       guidance: instructions || undefined,
+      ...(audioReference ? { audioReference } : {}),
       ...(mode === 'revise' && code.trim() ? { current: code } : {}),
       ...(mode === 'revise' && language === 'synth' && originalError ? { compileError: originalError } : {}),
       language,
@@ -795,7 +806,7 @@ export default function CodePanel({
   );
   const writeButtons = (
     <WriteButtons write={write} writing={writing} hasCode={hasCode} constrained={constrained} canRevise={canRevise}
-      codeOverLimit={codeOverLimit} disabled={locked || briefOverLimit || !brief || filmTooLong || instructions.length > 4000} />
+      hasAudioReference={!!audioReference} codeOverLimit={codeOverLimit} disabled={locked || briefOverLimit || !brief || filmTooLong || instructions.length > 4000} />
   );
   const recoverLastRun = async () => {
     setRecovering(true);
@@ -836,12 +847,13 @@ export default function CodePanel({
   );
   const sentInput = (
     <InputPreviews description={description} lyrics={lyrics} scene={scene} language={language} fixedLengthSec={fixedLengthSec}
-      score={score} synthStudio={synthStudio} code={code} enabled={!!brief && !filmTooLong} />
+      score={score} synthStudio={synthStudio} code={code} enabled={!!brief && !filmTooLong} audioReference={audioReference} />
   );
   // The studio keeps the AI in one compact block above the code; the panel spreads it over the top.
   const aiBlock = studio ? (
     <div className="space-y-2">
       {typeof briefField === 'function' ? briefField({ hasCode, locked, serverRendered }) : briefField}
+      {synthStudio && <SynthAudioReference key={referenceKey} summary={audioReference} onChange={setReferenceSummary} disabled={locked} />}
       {synthStudio && guidanceField}
       {synthStudio && <Composer score={score} busy={busy} disabled={disabled} code={code}
         writing={writing} brief={brief} filmTooLong={filmTooLong} write={write} />}

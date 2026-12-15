@@ -22,6 +22,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `memory/` | Memory backends, embedding and retrieval, classification and summarization, and federation and purge workflows. |
 | `usage/` | Usage accounting, reconciliation, backfill, retention, and fleet billing. |
 | `agent/`, `cos/` | CoS agent lifecycle, spawning state and the Chief-of-Staff task/tool services. |
+| `music/` | Reference audio analysis for the music studio. |
 | `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `film/`, `videoTimeline/` | Media generation and music-video render pipelines. |
 | `pipeline/`, `storyboards/`, `writersRoom/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |
 | `catalog/`, `catalogDB/`, `catalogIdentity/`, `universeBuilder/` | Creative catalog, ingredients and universe records. |
