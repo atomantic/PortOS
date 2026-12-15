@@ -34,10 +34,6 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Cache-only: sync builds the complete cache from the macOS Contacts databases; readContactCache serves lookups and never supplies the next write."
   },
   {
-    "key": "contactsSync.js :: statePath ( )",
-    "reason": "Rebuildable status: a lost last-run record only resets the displayed run status; the next sync rewrites it."
-  },
-  {
     "key": "cos/cosAgentCompletionIndex.js :: orderFilePath ( )",
     "reason": "Derived projection: an absent or corrupt file reads as empty and is backfilled from the archive metadata."
   },
@@ -158,9 +154,5 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
   {
     "key": "weeklyDigest.js :: path",
     "reason": "Authoritative rebuild: generation replaces the target week from agent records; reads display or compare a previous week, not a write-back base."
-  },
-  {
-    "key": "youtubeSync.js :: stateFilePath ( )",
-    "reason": "Rebuildable cursor: losing it re-reads recent history, and the yt:<videoId>:<localDay> dedupe key makes the replay idempotent."
   }
 ];
