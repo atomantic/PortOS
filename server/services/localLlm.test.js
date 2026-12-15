@@ -1866,9 +1866,10 @@ describe('syncLocalProviderModels', () => {
   const stored = { ollama: 'example-a:7b', lmstudio: 'example-a-7b' };
   const added = { ollama: 'example-b:3b', lmstudio: 'example-b-3b' };
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    const { setIo } = await import('./socketIo.js');
     emit.mockClear();
-    svc.bindLocalLlmIo(recordingOperatorIo(emit));
+    setIo(recordingOperatorIo(emit));
     mocks.providers.refreshProviderModelsBatch.mockImplementation(async (ids) => [
       { ids: [...ids], leadId: ids[0], status: 'updated' },
     ]);

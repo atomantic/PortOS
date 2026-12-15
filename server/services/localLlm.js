@@ -19,7 +19,7 @@
  * Cross-backend GGUF migration is implemented in localLlmMigration.js.
  */
 
-import { emitToOperatorsOn } from './socketIo.js';
+import { emitToOperators } from './socketIo.js';
 import { localBackendForProvider } from '../lib/modelPinMembership.js'
 import { isLocalInstanceHost } from '../lib/localEndpoint.js'
 import { localModelSafety } from '../lib/localModelSafety.js';
@@ -513,13 +513,6 @@ async function listVisionCliModels(visionIdsByBackend = {}, { splashVisionDisabl
 
 // ---- provider catalog sync ---------------------------------------------------
 
-// Bound at boot (bootstrap.js) rather than imported, so this module adds no
-// socket.js edge to the suites that reach it.
-let providersIo = null
-export function bindLocalLlmIo(io) {
-  providersIo = io
-}
-
 const BACKEND_LABEL = { ollama: 'Ollama', lmstudio: 'LM Studio' }
 
 // `host:port` of a daemon URL, with every spelling of this machine folded into
@@ -651,7 +644,7 @@ export async function syncLocalProviderModels({ backend, force = false, provider
         return false
       }))))
   const changed = results.some(Boolean)
-  if (changed) emitToOperatorsOn(providersIo, 'providers:changed')
+  if (changed) emitToOperators('providers:changed')
   return changed
 }
 

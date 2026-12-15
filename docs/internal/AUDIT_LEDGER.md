@@ -28,6 +28,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 
 | Proposal | Measured | Why left | Re-open when |
 |---|---|---|---|
+| Remove over 250 files from the bootstrap static closure by deferring six service imports (#23378) | 2026-12-15: bootstrap 537 → 451, services phase 381 → 250, server entry 1064 → 1050 | The six static closures overlap (278 distinct files), and other entry paths still load shared dependencies. The six edges were deferred. | Measurements identify more startup imports that can move without changing readiness or shutdown |
 | Tune server CPU or memory | 2026-12-04: 3.6% busy over a 60 s profile during normal agent activity; heap about 310 MB, no leak | Nothing to fix | A profile shows otherwise |
 | Add or drop Postgres indexes | 2026-12-11: 132 tables; no table is a hot spot at live rates; the never-used non-unique indexes total about 20 MB; the vector indexes are unused because a sequential scan is cheaper at a few thousand rows | Index use differs per install and every drop needs a migration | A table passes about 100,000 rows or a query shows up slow |
 | HTTP/2 or SSE connection limits | 2026-12-04 | Streams are open only while a job runs; no stall measured | A measured stall |
