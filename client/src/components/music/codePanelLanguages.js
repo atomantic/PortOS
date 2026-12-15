@@ -6,7 +6,7 @@ import { SONG_SYNTH_DEMOS } from '../../../../server/lib/songSynth/songSynthDemo
 import { currentCodeLanguage as currentLanguage } from './studio/savedCodeSong.js';
 
 // Real-time recording and SuperCollider keep their own two-minute budget.
-export const TAKE_SEC = { MIN: 4, MAX: 120, DEFAULT: 30 };
+export const TAKE_SEC = { MIN: 4, MAX: 120, SUPERCOLLIDER_MAX: 300, DEFAULT: 30 };
 
 // Extract a 1-based line number from parser/runtime errors such as
 // "Unexpected token (3:12)", "SyntaxError at line 3", or "<anonymous>:3:12".

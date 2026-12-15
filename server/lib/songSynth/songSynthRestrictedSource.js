@@ -1,5 +1,6 @@
 /** Interpret the declarative Synth subset without executing source as JavaScript. */
 import { parse } from '@babel/parser';
+import { SYNTH_SAMPLE_RATE } from './songSynthSample.js';
 import { SONG_SYNTH_API, SONG_SYNTH_LIMITS, SONG_SYNTH_MODULE_NAMES } from './songSynthLanguage.js';
 
 const modules = new Set(SONG_SYNTH_MODULE_NAMES);
@@ -11,7 +12,7 @@ const arithmetic = {
 
 export const LOCAL_SYNTH_MAX_SECONDS = 90;
 export const LOCAL_SYNTH_MAX_SOURCE_BYTES = 32 * 1024;
-export const LOCAL_SYNTH_SAMPLE_RATE = 48000;
+export const LOCAL_SYNTH_SAMPLE_RATE = SYNTH_SAMPLE_RATE;
 
 function reject(node, message) {
   throw new Error(`Line ${node?.loc?.start?.line ?? 1}: ${message}`);

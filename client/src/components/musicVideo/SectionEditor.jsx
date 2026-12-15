@@ -10,7 +10,7 @@ const round = (n) => Math.round(n * 1000) / 1000;
  * time; a row starts where the previous one ends, so the map stays gapless.
  * `onUpdated(project)` receives the persisted project.
  */
-export default function SectionEditor({ projectId, sections, durationSec, onUpdated }) {
+export default function SectionEditor({ projectId, sections, durationSec, onUpdated, saveSections }) {
   const [rows, setRows] = useState(() => sections.map((s) => ({ label: s.label, endSec: s.endSec })));
   const [busy, setBusy] = useState(false);
   useEffect(() => { setRows(sections.map((s) => ({ label: s.label, endSec: s.endSec }))); }, [sections]);
@@ -31,7 +31,10 @@ export default function SectionEditor({ projectId, sections, durationSec, onUpda
       .catch((err) => toast.error(err?.message || 'Could not update sections'))
       .finally(() => setBusy(false));
   };
-  const save = () => run(setMusicVideoSections(projectId, rows.map((row, i) => ({ label: row.label.trim(), startSec: starts[i], endSec: row.endSec })), { silent: true }), 'Sections saved');
+  const save = () => {
+    const payload = rows.map((row, i) => ({ label: row.label.trim(), startSec: starts[i], endSec: row.endSec }));
+    run(saveSections ? saveSections(payload) : setMusicVideoSections(projectId, payload, { silent: true }), 'Sections saved');
+  };
   const fromLyrics = () => run(setMusicVideoSectionsFromLyrics(projectId, { silent: true }), 'Sections set from the lyric sheet');
   const btn = 'bg-port-card border border-port-border rounded px-2 py-1 min-h-[32px] hover:bg-port-border/40 disabled:opacity-50';
 
@@ -56,7 +59,7 @@ export default function SectionEditor({ projectId, sections, durationSec, onUpda
         <button type="button" className="bg-port-accent text-white rounded px-2 py-1.5 min-h-[32px] disabled:opacity-50" onClick={save} disabled={busy || !valid}>
           {busy ? 'Saving…' : 'Save sections'}
         </button>
-        <button type="button" className={btn} onClick={fromLyrics} disabled={busy}>Use lyric sections</button>
+        {projectId && <button type="button" className={btn} onClick={fromLyrics} disabled={busy}>Use lyric sections</button>}
       </div>
     </details>
   );

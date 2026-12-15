@@ -45,16 +45,17 @@ A source checksum mismatch stops the build.
    before saving its first take. Code writing does not start a render or create
    a library entry. If the result exceeds the editor's source limit, download
    the complete generated source instead; the current draft is unchanged.
-2. Select 4–120 whole seconds and choose **Render preview**. Track
-   progress or cancel from the media queue. The wrapper seeds the
-   interpreter, scores at 120 BPM and renders 48 kHz stereo.
+2. Set **Tempo (BPM)** between 40 and 240 (default 120). Select 4–300
+   whole seconds and choose **Render preview**. The wrapper seeds the
+   interpreter, scores at the session tempo and renders 48 kHz stereo.
+   Track progress or cancel from the media queue.
 3. Choose **Save as take** while source and preview still match.
    Previews expire after 24 hours. A render alone leaves the track
    unchanged. Saving keeps the exact source, hash, seed, runtime,
-   policy and render settings as provenance. Compare deterministic
+   policy and render settings, including the session tempo, as provenance. Compare deterministic
    renders only on the same tested runtime and platform.
 
-## Listen to separate parts
+## Mix and export separate parts
 
 In **Music → Code**, open the saved take and choose **Open part mixer**.
 SuperCollider renders the top-level `Ppar` as synchronized stereo pairs. Each
@@ -63,14 +64,29 @@ part has a waveform, a level fader, mute and solo. A source comment like
 they are numbered. This supports 2–12 independent parts routed by the host;
 scores with custom output buses or no top-level `Ppar` can still play as
 ordinary stereo. The mixer has its own preview length (20 seconds by default,
-or the take length if shorter). It does not change the saved duration. Shorten
-the mixer preview if the combined part audio exceeds the preview size budget. Changing mixer levels does not change the code or the
-saved take. **Render preview** and **Save as take** still save the stereo mix.
+or the take length if shorter). The 112 MiB preview budget fits up to 152
+seconds for two parts or 25 seconds for twelve. Shorten the preview when the
+number of parts puts it over budget.
+
+- **Bounce Mix as Take** saves the current fader, mute and solo settings as a
+  stereo Track take. FFmpeg sums the parts and limits the output peak to
+  about −1.5 dBFS. The take keeps the mix settings with its render provenance.
+- **Export Part Stems to Library** writes each original stereo pair as a
+  48 kHz, 32-bit float WAV. Audition or download the stems from the mixer, or
+  select them from the music library. Every stem shares the mixer's time
+  origin and length. Stem export uses the original signal of every part,
+  regardless of fader, mute or solo settings.
 
 For API clients, the [HTTP inventory](API.md) describes
 `/api/music/supercollider` status, setup, render, SSE, cancel and audio routes.
 The take endpoint, `POST /api/tracks/:id/supercollider/take`, accepts the
-preview job ID. Audio and provenance come from the server's verified preview.
+preview job ID for ordinary stereo previews. Bounce a part preview with
+`POST /api/music/supercollider/renders/:jobId/bounce`. Send `{"mode":"stems"}`
+to receive an array of stems with `index`, `name`, `audioFilename` and
+`durationSec`. For `mode: "mix"`, send one `parts` entry per zero-based
+index with a linear `gain` between 0 and 2 and a boolean `muted`. The mix
+lands in the library and becomes an active take when `trackId` is supplied.
+Audio and provenance come from the server's verified preview.
 Render errors use `SUPERCOLLIDER_*` codes. Check the compiler line and
 character for syntax errors, the last returned value for pattern errors,
 and the output duration, levels and format for invalid output.

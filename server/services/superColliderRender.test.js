@@ -140,13 +140,13 @@ describe('contained SuperCollider renders', () => {
 
   it('renders frozen source through the contained wrapper into a validated preview and leaves no scratch', async () => {
     const docker = await ready(fakeDocker());
-    const preview = await render(docker, { jobId: 'job-ok', durationSec: 8 });
+    const preview = await render(docker, { jobId: 'job-ok', durationSec: 8, tempoBpm: 92.5 });
 
     const [run] = docker.calls.runs;
     expect(run.script).toBe('/in/render.scd');
     expect(run.source).toBe(STOCK_SOURCE);
     // The trusted runner supplies every path, the duration, the format, the seed and the tempo.
-    expect(run.argv).toEqual(['/in/source.scd', '/out/render.wav', '8', '48000', '42', '0.5']);
+    expect(run.argv).toEqual(['/in/source.scd', '/out/render.wav', '8', '48000', '42', '92.5']);
     expect(run.args).toContain(`type=bind,source=${run.inputDir},target=/in,readonly`);
     expect(run.args[run.args.indexOf('--network') + 1]).toBe('none');
     // The verified image is pinned by id, not resolved by a mutable tag.
@@ -155,13 +155,17 @@ describe('contained SuperCollider renders', () => {
 
     expect(preview).toMatchObject({
       jobId: 'job-ok', sourceHash: expect.stringMatching(/^[0-9a-f]{64}$/), seed: 42,
-      settings: { durationSec: 8, sampleRate: 48000, channels: 2, tempoBpm: 120 },
+      settings: { durationSec: 8, sampleRate: 48000, channels: 2, tempoBpm: 92.5 },
       measurement: { durationMs: 8000, channels: 2, sampleRate: 48000 },
     });
     const stored = await readSuperColliderPreview('job-ok', { dataDir });
     expect(stored.preview.source).toBe(STOCK_SOURCE);
     expect(readFileSync(stored.wavPath).length).toBeGreaterThan(8 * 48000 * 2 * 4);
     expect(leftoverScratch()).toEqual([]);
+    writeFileSync(join(dataDir, 'supercollider', 'previews', 'job-ok.json'), JSON.stringify({
+      ...stored.preview, createdAt: new Date(Date.now() - 25 * 3600_000).toISOString(),
+    }));
+    expect(await readSuperColliderPreview('job-ok', { dataDir })).toBeNull();
   });
 
   it('writes the shipped wrapper beside the source, never anything the source chose', async () => {
@@ -172,6 +176,8 @@ describe('contained SuperCollider renders', () => {
     } }));
     await render(docker, { source: '"/tmp/elsewhere.wav".postln; Pbind(\\dur, 1)' });
     expect(wrapper).toBe(SUPERCOLLIDER_RENDER_WRAPPER_SOURCE);
+    expect(wrapper).toContain('var tempoBpm = argv[5].asFloat;');
+    expect(wrapper).toContain('proto[\\stretch] = 60.0 / tempoBpm;');
   });
 
   it('retains a recovery blocker when render scratch cannot be removed', async () => {

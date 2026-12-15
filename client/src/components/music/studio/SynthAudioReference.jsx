@@ -1,25 +1,37 @@
 import { useId, useState } from 'react';
 import useYoutubeTrackImport from '../../../hooks/useYoutubeTrackImport.js';
 import useMounted from '../../../hooks/useMounted.js';
-import { trackAudioUrl } from '../../../services/apiTracks.js';
+import AlbumTrackPicker from '../AlbumTrackPicker.jsx';
+import useAsyncAction from '../../../hooks/useAsyncAction.js';
+import { listTracks, trackAudioUrl } from '../../../services/apiTracks.js';
 import { analyzeSynthReference } from '../../../services/apiMusic.js';
 import { isYoutubeVideoUrl } from '../../../lib/youtubeUrl.js';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 
 export default function SynthAudioReference({ summary, onChange, disabled }) {
   const id = useId();
+  const [library, setLibrary] = useState(null);
+  const [pick, loading] = useAsyncAction(async () => {
+    const tracks = await listTracks({ silent: true });
+    setLibrary(tracks.filter(row => row.audioFilename));
+  });
   const [url, setUrl] = useState('');
   const [track, setTrack] = useState(null);
+  const [renderId, setRenderId] = useState(null);
   const [filename, setFilename] = useState(null);
   const [error, setError] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const mounted = useMounted();
 
-  const analyze = async (imported) => {
+  const analyze = async (imported, takeId) => {
+    setRenderId(takeId);
+    setTrack(imported);
+    setFilename(null);
+    onChange('');
     setAnalyzing(true);
     setError('');
     try {
-      const result = await analyzeSynthReference(imported.id, { silent: true });
+      const result = await analyzeSynthReference(imported.id, { silent: true, ...(takeId && { renderId: takeId }) });
       if (!mounted.current) return;
       onChange(result.summary);
       setFilename(result.audioFilename);
@@ -31,10 +43,10 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
   };
 
   const job = useYoutubeTrackImport({ onComplete: (imported) => {
-    setTrack(imported);
-    void analyze(imported);
+    const take = imported.renders?.find(row => row.source === 'youtube' && row.audioFilename === imported.audioFilename);
+    void analyze(imported, take?.id);
   } });
-  const busy = job.active || analyzing;
+  const busy = job.active || analyzing || loading;
   const start = () => {
     if (busy || disabled || !isYoutubeVideoUrl(url)) return;
     setTrack(null);
@@ -55,6 +67,11 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
     <details className="rounded border border-port-border p-2">
       <summary className="cursor-pointer text-sm">Reference audio{summary ? ' · ready' : ''}</summary>
       <div className="mt-2 space-y-2">
+        <button type="button" className={GHOST_BTN} disabled={busy || disabled} onClick={pick}>
+          {loading ? 'Loading tracks…' : 'Choose library track'}
+        </button>
+        <AlbumTrackPicker open={library !== null} tracks={library ?? []} single title="Choose reference track"
+          onClose={() => setLibrary(null)} onAdd={([selected]) => analyze(selected)} />
         <label htmlFor={id} className="block text-sm">YouTube video link</label>
         <div className="flex flex-wrap items-center gap-2">
           <input id={id} type="url" value={url} placeholder="https://www.youtube.com/watch?v=…"
@@ -67,12 +84,12 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
           {job.active && <button type="button" className={GHOST_BTN} onClick={job.cancel}>Cancel import</button>}
           {track && <button type="button" className={GHOST_BTN} onClick={clear} disabled={busy || disabled}>Remove reference</button>}
         </div>
-        <p className="text-xs text-port-text-muted">Use audio you have permission to use. PortOS saves the import in Tracks and analyzes up to five minutes locally. Only the measurements go to the selected model. The new score does not sample the audio.</p>
+        <p className="text-xs text-port-text-muted">Use audio you have permission to use. PortOS saves YouTube imports in Tracks and analyzes up to ten minutes of audio locally. Only the measurements go to the selected model. The new score does not sample the audio.</p>
         {job.active && <p role="status">Importing audio{job.percent != null ? ` (${Math.round(job.percent)}%)` : '…'}</p>}
         {analyzing && <p role="status">Measuring tempo, energy and pitch clues…</p>}
         {error && <div role="alert" className="text-sm">
           {error}{' '}
-          <button type="button" className={GHOST_BTN} disabled={busy || disabled} onClick={() => analyze(track)}>Retry analysis</button>
+          <button type="button" className={GHOST_BTN} disabled={busy || disabled} onClick={() => analyze(track, renderId)}>Retry analysis</button>
         </div>}
         {summary && filename && <div className="space-y-2">
           <p className="break-words text-sm">{track?.title}</p>

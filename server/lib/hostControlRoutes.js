@@ -331,6 +331,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/contacts/setup-check',
   // Decodes the song master with ffmpeg; the client shows a refusal as unavailable.
   'GET /api/music-video/:id/dependency-impact',
+  'GET /api/music/code/samples/:filename',
   // Re-encodes the video with ffmpeg on every request (#13156).
   'GET /api/video-gen/history/:id/sharing-download',
   // The local recovery command checks private runner process and workspace identities.

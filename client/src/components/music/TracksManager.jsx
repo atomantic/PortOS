@@ -895,6 +895,7 @@ export default function TracksManager() {
 
       {modalRender ? (
         <TrackRenderModal
+          trackId={persisted?.id}
           render={modalRender}
           active={modalRender.audioFilename === activeFilename}
           onClose={() => setModalRender(null)}

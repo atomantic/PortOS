@@ -29,7 +29,8 @@
  * lane, so a long render never holds the HTTP request open.
  */
 
-import { runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, synthReferenceSchema, generateSchema } from '../lib/musicValidation.js';
+import { runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, synthReferenceSchema, synthSampleParamsSchema, synthSampleQuerySchema, generateSchema } from '../lib/musicValidation.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { Router } from '../lib/http/index.js';
 import { failValidation, asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -53,6 +54,32 @@ import sunoMcp from './sunoMcp.js';
 
 const router = Router();
 router.use('/suno', sunoMcp);
+
+// Only one library decode per process, including the time spent sending its
+// bounded PCM to the browser. PortOS's regular /api session gate applies.
+let sendingSample = false;
+router.get('/code/samples/:filename', asyncHandler(async (req, res) => {
+  const { filename } = validateRequest(synthSampleParamsSchema, req.params);
+  const { sha256 } = validateRequest(synthSampleQuerySchema, req.query);
+  if (sendingSample) throw new ServerError('A Synth sample is already loading. Try again after it finishes.', { status: 409 });
+  sendingSample = true;
+  const disconnect = new AbortController();
+  onClientDisconnect(req, res, () => disconnect.abort());
+  try {
+    const { loadSynthLibraryAudio, synthSampleWavHeader } = await import('../lib/songSynth/songSynthLibraryAudio.js');
+    const pcm = await loadSynthLibraryAudio({ filename, sha256 }, { signal: disconnect.signal });
+    const header = synthSampleWavHeader(pcm.byteLength);
+    res.type('audio/wav');
+    res.set({ 'Content-Length': String(header.length + pcm.byteLength), 'Cache-Control': 'private, no-store' });
+    await new Promise((resolve) => {
+      res.once('close', resolve);
+      res.write(header);
+      res.end(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength), resolve);
+    });
+  } finally {
+    sendingSample = false;
+  }
+}));
 
 // GET /api/music/engines — every selectable backend with its models (shipped +
 // user-installed, merged), duration window, lyric capability, auto-duration
@@ -264,9 +291,10 @@ router.post('/lyrics', asyncHandler(async (req, res) => {
 
 // The existing host-control policy covers this POST. No URL or path is accepted.
 router.post('/code/reference-audio', asyncHandler(async (req, res) => {
-  const { trackId } = validateRequest(synthReferenceSchema, req.body ?? {});
-  const { analyzeSynthYoutubeTrack } = await import('../services/music/synthAudioReference.js');
-  res.json(await analyzeSynthYoutubeTrack(trackId));
+  validateRequest(emptyQuerySchema, req.query);
+  const { trackId, renderId } = validateRequest(synthReferenceSchema, req.body ?? {});
+  const { analyzeSynthReferenceTrack } = await import('../services/music/synthAudioReference.js');
+  res.json(await analyzeSynthReferenceTrack(trackId, renderId));
 }));
 
 // POST /api/music/code — have the LLM write the piece in the selected language.

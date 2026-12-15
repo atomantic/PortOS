@@ -6,7 +6,7 @@ import { midiNoteName } from '../../../lib/pianoKeyboard';
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 import MotionEditor from './MotionEditor';
 import { MidiCapture, Sampler } from './StudioInputs';
-import { SoundRack, MixerRack, Parameters, grooveSpecs } from './SynthControls';
+import { SoundRack, MixerRack, Parameters, VocoderModulator, grooveSpecs } from './SynthControls';
 
 const CURVES = [
   [0, 2, 1],
@@ -121,6 +121,7 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
   if (draft.sample?.origin === 'chimera') {
     try { vocalNotes(draft.sample.phrase); } catch (error) { vocalError = error.message; }
   }
+  const invalidSlice = draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1);
   const dirty = Object.keys(global).length > 0 || JSON.stringify(draft) !== JSON.stringify(patch);
   const add = (offset) => {
     const d = edit.d ?? note.d;
@@ -200,7 +201,16 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
         </select>
         <SoundRack {...{ draft, update, note, layer, score }} />
       </details>
-      <Sampler bpm={score.bpm} sample={draft.sample} update={update} />
+      <Sampler bpm={score.bpm} sample={draft.sample} update={update} vocoder={
+        <VocoderModulator score={score} sourceLane={draft.track} disabled={invalidSlice} onRoute={(carrier) => {
+          const curves = { ...draft.curves };
+          const automation = { ...draft.automation };
+          delete curves.volume;
+          delete automation.volume;
+          const punches = draft.punches?.filter(({ key }) => key !== 'volume');
+          apply({ ...draft, curves, automation, punches, effects: { ...draft.effects, volume: 0 } }, global, carrier);
+        }} />
+      } />
       <details><summary className="cursor-pointer py-2">Groove · grid per beat · human timing in seconds</summary>
         <div className="flex flex-wrap gap-1">{Object.entries({ Straight: { grid: 4, quantize: 1 }, Shuffle: { grid: 2, swing: 0.33, accent: 0.12 }, Loose: { grid: 4, swing: 0.1, human: 0.012, accent: 0.2 } }).map(([label, groove]) =>
           <button type="button" key={label} className={GHOST_BTN} onClick={() => update({ groove })}>{label}</button>)}</div>
@@ -218,9 +228,9 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
           onChange={(automation) => changeGlobal({ ...global, master: { ...(global.master ?? settings.master), automation } })} />
       </MixerRack>
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 bg-port-bg py-2">
-        {draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1) && <p role="alert">Move the sample end after its start.</p>}
+        {invalidSlice && <p role="alert">Move the sample end after its start.</p>}
         {vocalError && <p role="alert">{vocalError}</p>}
-        <button type="button" className={PRIMARY_BTN} disabled={!dirty || !!vocalError || (draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1))} onClick={() => apply(draft, global)}>Apply to song</button>
+        <button type="button" className={PRIMARY_BTN} disabled={!dirty || !!vocalError || invalidSlice} onClick={() => apply(draft, global)}>Apply to song</button>
         {dirty && <><span>Apply before switching layers or revising.</span>
           <button type="button" className={GHOST_BTN} onClick={() => { setDraft(patch); changeGlobal({}); setSelected(0); }}>Discard draft</button></>}
         <button type="button" className={GHOST_BTN} onClick={() => { setDraft(patch); changeGlobal({}); setSelected(0); apply(null); }}>Reset layer edits</button>
@@ -250,7 +260,7 @@ export default function StudioRoll({ score, source, onChange, disabled, controls
     setPart(layer);
     setName('');
   };
-  const apply = (next, global = {}) => {
+  const apply = (next, global = {}, carrier) => {
     Object.assign(settings, global);
     const remaining = patches.filter((item) => !match(item));
     if (next?.intensity !== undefined) {
@@ -261,6 +271,12 @@ export default function StudioRoll({ score, source, onChange, disabled, controls
       if (next.group === null) delete next.group;
     }
     if (next) remaining.push(next);
+    if (carrier) {
+      const patchIndex = remaining.findIndex((item) => item.track === carrier.track && item.layer === carrier.layer);
+      const routed = { ...remaining[patchIndex], ...carrier, vocodeBy: track.name };
+      if (patchIndex === -1) remaining.push(routed);
+      else remaining[patchIndex] = routed;
+    }
     if (remaining.length) settings.patches = remaining;
     else delete settings.patches;
     onChange(writeStudio(source, settings), track.name, number);

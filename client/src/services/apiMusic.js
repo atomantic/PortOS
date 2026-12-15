@@ -72,8 +72,8 @@ export const writeMusicCode = (body, requestOptions = {}) => request('/music/cod
   ...requestOptions,
 });
 // Analyze an imported reference locally without making a model call.
-export const analyzeSynthReference = (trackId, options = {}) => request('/music/code/reference-audio', {
-  method: 'POST', body: JSON.stringify({ trackId }), ...options,
+export const analyzeSynthReference = (trackId, { renderId, ...options } = {}) => request('/music/code/reference-audio', {
+  method: 'POST', body: JSON.stringify({ trackId, renderId }), ...options,
 });
 
 // The prompt writeMusicCode would send; no provider call.
@@ -127,7 +127,7 @@ export const getSuperColliderStatus = (requestOptions = {}) => request('/music/s
 export const setupSuperCollider = ({ rebuild = false } = {}, onEvent) => postForSseFrames('/music/supercollider/setup', { rebuild }, onEvent);
 
 // Queue a render of the editor's source → { jobId, position, status, seed, sourceHash }.
-// body: { code, durationSec, seed? }. 409 SUPERCOLLIDER_UNAVAILABLE when not ready.
+// body: { code, durationSec, tempoBpm?, seed?, mixParts? }. 409 SUPERCOLLIDER_UNAVAILABLE when not ready.
 export const renderSuperCollider = (body, requestOptions = {}) => request('/music/supercollider/render', {
   method: 'POST',
   body: JSON.stringify(body),
@@ -141,6 +141,13 @@ export const cancelSuperColliderRender = (jobId, requestOptions = {}) => request
   ...requestOptions,
 });
 
+// Publish the current part mix or split the unprocessed stereo pairs into library files.
+export const bounceSuperCollider = (jobId, body, requestOptions = {}) => request(`/music/supercollider/renders/${encodeURIComponent(jobId)}/bounce`, {
+  method: 'POST',
+  body: JSON.stringify(body),
+  ...requestOptions,
+});
+
 // Music Designer connection, song generation and read-only library access.
 export const getSunoStatus = (options) => request('/music/suno/status', options);
 export const connectSuno = (data, options) => request('/music/suno/connect', { method: 'POST', ...options, body: JSON.stringify(data) });
@@ -150,3 +157,9 @@ export const getSunoCapabilities = (options) => request('/music/suno/capabilitie
 export const listSunoLibrary = (data, options) => request('/music/suno/library', { method: 'POST', ...options, body: JSON.stringify(data) });
 export const lookupSunoSong = (id, options) => request('/music/suno/song', { method: 'POST', ...options, body: JSON.stringify({ id }) });
 export const generateSunoSong = (data, options) => request('/music/suno/generate', { method: 'POST', ...options, body: JSON.stringify(data) });
+
+/** Bounded 48 kHz mono WAV for a Synth library sample. */
+export const fetchSynthLibrarySample = ({ filename, sha256 }, options = {}) => request(
+  `/music/code/samples/${encodeURIComponent(filename)}${sha256 ? '?' + new URLSearchParams({ sha256 }) : ''}`,
+  { responseType: 'arraybuffer', silent: true, ...options },
+);

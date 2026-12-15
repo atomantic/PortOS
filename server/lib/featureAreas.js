@@ -405,7 +405,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/music!(Video*)',
       'server/services/music/**',
       'server/services/{albums,artists,tracks,audioGen,chiptune,sunoShareLink,superCollider,track}*',
-      'server/services/{albums,artists,audioGen,tracks,sunoMcp,dawSessions}/**',
+      'server/services/{albums,artists,audioGen,trackAudioIntel,tracks,sunoMcp,dawSessions}/**',
       'client/src/services/apiDaw*',
       'client/src/pages/Music!(Video*)',
       'client/src/pages/SongBook*',
