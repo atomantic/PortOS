@@ -25,8 +25,8 @@ import { chatActivityCandidate, chatTouchpointsByDay } from './messageBridges/ch
 import { DatabaseSync } from 'node:sqlite';
 import { statSync } from 'node:fs';
 
-import { expandHome, dataPath, atomicWrite } from '../lib/fileUtils.js';
-import { readSyncCursorState, readSyncCursorStateForStatus } from '../lib/syncCursorState.js';
+import { expandHome, dataPath } from '../lib/fileUtils.js';
+import { createPeriodicSyncRunner } from '../lib/periodicSyncRunner.js';
 import { getUserTimezone } from './userTimezone.js';
 import { identityFromHandle } from '../lib/tribeMatch.js';
 import { shortSummary, recordEvents } from './humanActivity.js';
@@ -217,20 +217,6 @@ export async function getImessageConfig() {
   };
 }
 
-function stateFilePath() {
-  return dataPath(STATE_FILE);
-}
-
-// Machine-local incremental cursor. NOT federated — chat.db and its ROWIDs are
-// per-machine, so this state must never sync to a peer.
-export async function readSyncState() {
-  return readSyncCursorState(stateFilePath(), 'cursorRowid');
-}
-
-async function writeSyncState(state) {
-  await atomicWrite(stateFilePath(), JSON.stringify(state, null, 2), { mode: 0o600, dirMode: 0o700 });
-}
-
 // ---------------------------------------------------------------------------
 // chat.db access (side-effecting — try/catch is sanctioned here: this runs
 // outside the Express request lifecycle and a native open error must not crash
@@ -374,29 +360,16 @@ export function readRecentImessageInbox(limit) {
   }
 }
 
-/**
- * Run one incremental sync pass: read new messages after the stored ROWID cursor,
- * record activity events + Tribe touchpoints, and advance the cursor. Returns a
- * summary. Safe to call repeatedly — dedupe keys make re-ingestion a no-op. This
- * runs outside the request lifecycle (scheduler / explicit endpoint), so the
- * chat.db open is try/catch-guarded and returns an error report instead of throwing.
- *
- * Re-entrancy guarded: a manual "Sync now" overlapping a scheduler tick would
- * double-read the same cursor (deduped, but doubled work, and the slower writer
- * could stamp a stale cursor over the fresher one) — so concurrent callers share
- * the in-flight pass instead. The pass also runs under the privacy lock shared
- * with blocklist/purge mutations, so an in-flight batch cannot re-insert rows a
- * completed purge or block just removed.
- */
-let syncInFlight = null;
-export async function runSync() {
-  if (syncInFlight) return syncInFlight;
-  syncInFlight = withImessagePrivacyLock(doRunSync).finally(() => { syncInFlight = null; });
-  return syncInFlight;
-}
+// Share the privacy lock with blocklist changes and purges, including the cursor write.
+export const { getStatus, readSyncState, runSync } = createPeriodicSyncRunner({
+  statePath: () => dataPath(STATE_FILE),
+  cursorKey: 'cursorRowid',
+  sync: doRunSync,
+  withLock: withImessagePrivacyLock,
+  loadStatus: async () => ({ config: await getImessageConfig() }),
+});
 
-async function doRunSync() {
-  const state = await readSyncState();
+async function doRunSync({ state, saveResult }) {
   const path = chatDbPath();
   let db;
   let batch;
@@ -466,13 +439,7 @@ async function doRunSync() {
     // (UI toast / next scheduler tick) should run again to keep draining.
     hasMore: batch.scanned === SCAN_LIMIT,
   };
-  await writeSyncState({ cursorRowid: nextCursor, lastRunAt: new Date().toISOString(), lastResult: result });
+  await saveResult(result);
   console.log(`💬 iMessage sync: scanned ${result.scanned}, recorded ${result.recorded} event(s), blocked ${result.blockedSkipped}, ${result.touchpointsCreated} touchpoint(s), ${result.decodeFailures} decode-skip(s), cursor→${result.cursorRowid}${result.hasMore ? ' (more remaining)' : ''}${persistFailed ? ' — PERSIST FAILED, cursor held' : ''}`);
   return result;
-}
-
-// Status for the settings UI: config + cursor state (no chat.db open).
-export async function getStatus() {
-  const [config, { state, stateError }] = await Promise.all([getImessageConfig(), readSyncCursorStateForStatus(stateFilePath(), 'cursorRowid')]);
-  return { config, state, ...(stateError ? { stateError } : {}) };
 }

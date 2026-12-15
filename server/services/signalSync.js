@@ -36,8 +36,8 @@ import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { join } from 'node:path';
 
-import { expandHome, dataPath, atomicWrite, tryReadFile, safeJSONParse } from '../lib/fileUtils.js';
-import { readSyncCursorState, readSyncCursorStateForStatus } from '../lib/syncCursorState.js';
+import { expandHome, dataPath, tryReadFile, safeJSONParse } from '../lib/fileUtils.js';
+import { createPeriodicSyncRunner } from '../lib/periodicSyncRunner.js';
 import { getUserTimezone } from './userTimezone.js';
 import { identityFromHandle } from '../lib/tribeMatch.js';
 import { decryptSafeStorageValue, isRawHexKey } from '../lib/signalCrypto.js';
@@ -193,20 +193,6 @@ export async function getSignalConfig() {
       ? Math.floor(c.intervalMinutes)
       : DEFAULT_CONFIG.intervalMinutes,
   };
-}
-
-function stateFilePath() {
-  return dataPath(STATE_FILE);
-}
-
-// Machine-local incremental cursor. NOT federated — the Signal DB and its rowids
-// are per-machine, so this state must never sync to a peer.
-export async function readSyncState() {
-  return readSyncCursorState(stateFilePath(), 'cursorRowid');
-}
-
-async function writeSyncState(state) {
-  await atomicWrite(stateFilePath(), JSON.stringify(state, null, 2), { mode: 0o600, dirMode: 0o700 });
 }
 
 // ---------------------------------------------------------------------------
@@ -441,25 +427,28 @@ export async function checkSetup() {
  * (scheduler / explicit endpoint), so every failure is try/catch-guarded and
  * returns an error report instead of throwing. Disabled sync rejects with
  * SIGNAL_DISABLED before reading Signal files or the keychain.
- *
- * Re-entrancy guarded: a manual "Sync now" overlapping a scheduler tick would
- * double-read the same cursor — so concurrent callers share the in-flight pass.
  */
-let syncInFlight = null;
 export async function runSync() {
   const config = await getSignalConfig();
   if (config.enabled !== true) {
     throw new ServerError('Enable Signal sync in Settings before syncing.', { status: 409, code: 'SIGNAL_DISABLED' });
   }
-
-  if (syncInFlight) return syncInFlight;
-  syncInFlight = withSignalPrivacyLock(doRunSync).finally(() => { syncInFlight = null; });
-  return syncInFlight;
+  return runner.runSync();
 }
 
-async function doRunSync() {
-  const state = await readSyncState();
+const runner = createPeriodicSyncRunner({
+  statePath: () => dataPath(STATE_FILE),
+  cursorKey: 'cursorRowid',
+  sync: doRunSync,
+  withLock: withSignalPrivacyLock,
+  loadStatus: async () => {
+    const [config, liveSince] = await Promise.all([getSignalConfig(), getSignalLiveSince()]);
+    return { config, liveSince };
+  },
+});
+export const { getStatus, readSyncState } = runner;
 
+async function doRunSync({ state, saveResult }) {
   const keyResult = await resolveDbKey();
   if (!keyResult.ok) {
     const error = scrubHomePath(keyResult.error);
@@ -510,7 +499,7 @@ async function doRunSync() {
     keySource: keyResult.source,
     hasMore: batch.scanned === SCAN_LIMIT,
   };
-  await writeSyncState({ cursorRowid: nextCursor, lastRunAt: new Date().toISOString(), lastResult: result });
+  await saveResult(result);
   console.log(`🔒 Signal sync: scanned ${result.scanned}, recorded ${result.recorded} event(s), ${result.touchpointsCreated} touchpoint(s), cursor→${result.cursorRowid}${result.hasMore ? ' (more remaining)' : ''}${persistFailed ? ' — PERSIST FAILED, cursor held' : ''}`);
   return result;
 }
@@ -523,10 +512,4 @@ export async function getSignalLiveSince() {
     .map(account => Date.parse(account.bridge.pairedAt))
     .filter(Number.isFinite);
   return pairedTimes.length ? new Date(Math.min(...pairedTimes)).toISOString() : null;
-}
-
-// Status for the settings UI: config + cursor state (no DB open / key read).
-export async function getStatus() {
-  const [config, { state, stateError }, liveSince] = await Promise.all([getSignalConfig(), readSyncCursorStateForStatus(stateFilePath(), 'cursorRowid'), getSignalLiveSince()]);
-  return { config, state, liveSince, ...(stateError ? { stateError } : {}) };
 }

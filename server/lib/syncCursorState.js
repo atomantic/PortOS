@@ -1,17 +1,9 @@
-/**
- * `readSyncCursorState(path, cursorKey)`: strict reader for iMessage/Signal/Spotify incremental cursor
- * files; missing starts at 0, corrupt throws `UNREADABLE_STORE`.
- *
- * `readSyncCursorState(path, cursorKey)` strict reader for iMessage/Signal/Spotify incremental cursor
- * files: missing file starts at 0, unreadable/corrupt/non-integer cursor throws `UNREADABLE_STORE`
- * instead of rewinding; `readSyncCursorStateForStatus` returns a null-cursor state plus `stateError`
- * for status endpoints.
- */
+/** Read machine-local sync state and fail closed on invalid incremental cursors. */
 
 import { readJSONFileStrict, unreadableStoreError } from './jsonIo.js';
 
 /**
- * Read a machine-local incremental sync-state file without ever rewinding its
+ * Read machine-local sync state with an optional cursor key. Never rewind its
  * high-water cursor. Only a genuinely absent file (or one lacking the cursor
  * key, a legacy shape) starts at 0; an unreadable file, non-object root, or a
  * cursor that is not a non-negative integer throws UNREADABLE_STORE. Resetting
@@ -25,12 +17,12 @@ export async function readSyncCursorState(filePath, cursorKey) {
   if (value !== absent && (value === null || typeof value !== 'object' || Array.isArray(value))) {
     throw unreadableStoreError(filePath);
   }
-  const cursor = value?.[cursorKey];
+  const cursor = cursorKey ? value?.[cursorKey] : undefined;
   if (cursor !== undefined && !(Number.isInteger(cursor) && cursor >= 0)) {
     throw unreadableStoreError(filePath);
   }
   return {
-    [cursorKey]: cursor ?? 0,
+    ...(cursorKey ? { [cursorKey]: cursor ?? 0 } : {}),
     lastRunAt: value?.lastRunAt || null,
     lastResult: value?.lastResult || null,
   };
@@ -47,7 +39,7 @@ export async function readSyncCursorStateForStatus(filePath, cursorKey) {
   });
   if (state) return { state };
   return {
-    state: { [cursorKey]: null, lastRunAt: null, lastResult: null },
+    state: { ...(cursorKey ? { [cursorKey]: null } : {}), lastRunAt: null, lastResult: null },
     stateError: 'UNREADABLE_STORE',
   };
 }
