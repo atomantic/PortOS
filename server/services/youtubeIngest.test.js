@@ -258,6 +258,25 @@ describe('YouTube ingest audio handoff', () => {
     for (const path of downloadedPaths) await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('reports oversized metadata before starting the download', async () => {
+    testDoubles.spawn.mockImplementationOnce(() => {
+      const proc = new EventEmitter();
+      proc.stdout = new PassThrough();
+      proc.stderr = new PassThrough();
+      queueMicrotask(() => {
+        proc.stdout.write(JSON.stringify({ id: 'oCnxnaVg0bY', title: 'Ingested talk' }));
+        proc.stdout.end(Buffer.alloc(8 * 1024 * 1024, ' '));
+        proc.stderr.end();
+        proc.emit('close', 0, null);
+      });
+      return proc;
+    });
+    const { terminal } = await runAudioIngest();
+    const { payload } = await terminal;
+    expect(payload).toEqual({ type: 'error', error: 'yt-dlp stdout exceeded the CLI output limit' });
+    expect(testDoubles.downloadAudioToTempMp3).not.toHaveBeenCalled();
+  });
+
   it('tells the user when the review task they asked for was not queued', async () => {
     const { getAppById } = await import('./apps.js');
     getAppById.mockResolvedValue({ id: 'example', name: 'Example', repoPath: '/example' });

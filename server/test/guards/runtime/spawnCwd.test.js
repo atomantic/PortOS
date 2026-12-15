@@ -47,7 +47,6 @@ describe('every cwd-passing spawn pins PWD', () => {
   // glab, pm2, psql, npm, xcodegen, python.
   const EXEMPT = new Map([
     ['lib/windowsGitProcess.js', 'Git supervisor and its system compiler resolve paths from the actual cwd'],
-    ['lib/planIds.js', 'git only'],
     ['services/gitlab.js', 'glab only'],
     ['services/pm2.js', 'pm2 only'],
     ['services/xcodeScripts.js', 'xcodebuild/ls, not an AI CLI'],
