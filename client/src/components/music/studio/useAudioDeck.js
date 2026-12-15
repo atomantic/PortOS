@@ -40,6 +40,7 @@ export default function useAudioDeck(url, { laneName = 'mix', AudioContextCtor =
     const audio = new Audio(url);
     audio.preload = 'auto';
     audioRef.current = audio;
+    const controller = new AbortController();
     let live = true;
     const sync = () => {
       if (!live) return;
@@ -51,21 +52,26 @@ export default function useAudioDeck(url, { laneName = 'mix', AudioContextCtor =
     audio.addEventListener('error', failed);
 
     // The picture is decoded separately from playback, so a file too odd to decode still plays.
-    fetch(url)
+    fetch(url, { signal: controller.signal })
       .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`HTTP ${response.status}`))))
       .then((bytes) => {
+        if (!live) return;
         if (!AudioContextCtor) throw new Error('no AudioContext');
         const context = graphRef.current?.context ?? new AudioContextCtor();
+        // Register ownership before decoding so cleanup can close an in-flight context.
         if (!graphRef.current) graphRef.current = { context, analyser: null };
         return context.decodeAudioData(bytes);
       })
       .then((buffer) => {
         if (live) setWave({ url, seconds: buffer.duration, peaks: audioBufferPeaks(buffer) });
       })
-      .catch((err) => console.log(`🎛️ Preview waveform unavailable: ${err?.message || err}`));
+      .catch((err) => {
+        if (live) console.log(`🎛️ Preview waveform unavailable: ${err?.message || err}`);
+      });
 
     return () => {
       live = false;
+      controller.abort();
       audio.pause();
       audio.removeAttribute('src');
       audioRef.current = null;

@@ -58,7 +58,7 @@ describe('<AudioDeck>', () => {
     const { made, source, analyser } = stubAudio();
     await act(async () => { render(<AudioDeck url="/api/example/audio" label="Example preview" />); });
     expect(screen.getByRole('group', { name: 'Example preview' })).toBeTruthy();
-    expect(globalThis.fetch).toHaveBeenCalledWith('/api/example/audio');
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/example/audio', { signal: expect.any(AbortSignal) });
     expect(screen.getByLabelText('Song length')).toHaveTextContent('0:08');
     expect(screen.getByLabelText('Bar count')).toHaveTextContent('—');
     const lane = screen.getByRole('slider', { name: 'mix lane' });

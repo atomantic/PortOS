@@ -1232,32 +1232,38 @@ describe('pool deletion and selection admission', () => {
     },
   );
 
-  it('allows another project to save while deleting and preserves a later batch item selected meanwhile', async () => {
+  it('reserves all batch items in one admission scan and allows unrelated writes during deletion', async () => {
     const fixture = await seedRace('image', true);
     seedImage('first.png');
     await addTake(sceneA.sceneId, { kind: 'image', assetId: 'first.png' });
     const gate = barrier();
     race.beforeDelete = vi.fn(id => id === 'first.png' ? gate.wait() : undefined);
     const items = ['first.png', fixture.assetId].map(assetId => ({ kind: 'image', assetId }));
+    const listProjects = vi.spyOn(projects, 'listProjects');
     const deletion = request(app).post(`${base()}/media-pool/delete`).send({ items }).then(response => response);
     let saved;
     let selected;
     try {
       await gate.reached;
+      expect(listProjects.mock.calls).toEqual([[{ stored: true }]]);
       const revision = projects.updateProject(fixture.owner.id, { name: 'Saved during deletion' }).then(value => { saved = value; });
       await vi.waitFor(() => expect(saved?.name).toBe('Saved during deletion'));
       await revision;
       const selection = fixture.select().then(value => { selected = value; });
-      await vi.waitFor(() => expect(selected?.status).toBe(200));
+      await vi.waitFor(() => expect(selected?.status).toBe(409));
       await selection;
     } finally {
       gate.release();
       await deletion;
+      const scans = [...listProjects.mock.calls];
+      listProjects.mockRestore();
+      // One admission scan and one fresh cleanup scan, regardless of batch size.
+      expect(scans).toEqual([[{ stored: true }], [{ stored: true }]]);
     }
-    expect(await deletion).toMatchObject({ status: 409, body: { code: 'POOL_ASSET_IN_USE' } });
-    expect(race.beforeDelete).toHaveBeenCalledTimes(1);
-    expect(await fixture.selected()).toBe(fixture.assetId);
-    expect(fixture.bytes()).toBe(true);
+    expect(await deletion).toMatchObject({ status: 200, body: { deleted: 2 } });
+    expect(race.beforeDelete).toHaveBeenCalledTimes(2);
+    expect(await fixture.selected()).toBe(fixture.keep);
+    expect(fixture.bytes()).toBe(false);
     expect(existsSync(join(ROOT(), 'images', 'first.png'))).toBe(false);
   });
 
@@ -1285,6 +1291,9 @@ describe('pool deletion and selection admission', () => {
     const stored = await reload();
     expect(stored.scenes[0].takes.map(take => take.assetId)).toEqual(['keep.png', 'failed.png']);
     expect(stored.assetMarks).toEqual({ 'image:failed.png': 'bad' });
+    race.beforeDelete = null;
+    expect(await request(app).post(`${base()}/media-pool/delete`).send({ items: [items[1]] }))
+      .toMatchObject({ status: 200, body: { deleted: 1 } });
     await projects.updateProject(project.id, { name: 'Queue recovered' });
     expect((await reload()).name).toBe('Queue recovered');
   });

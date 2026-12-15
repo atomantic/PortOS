@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 const OVERSCAN_ROWS = 2;
 const GAP = 12;
@@ -12,6 +12,9 @@ export default function MediaHistoryGrid({
   estimateExtra = 270,
 }) {
   const rootRef = useRef(null);
+  const observerRef = useRef(null);
+  const measureRef = useRef(null);
+  const cards = useRef(new Map());
   const heights = useRef(new Map());
   const previousGeometry = useRef(null);
   const restoreFocus = useRef(null);
@@ -27,21 +30,46 @@ export default function MediaHistoryGrid({
     return values;
   }, [rows, rowKeys, estimate, gap, layout.revision]);
 
+  const observeCard = useCallback(element => {
+    if (!element) return;
+    const key = element.dataset.mediaKey;
+    const mountedCards = cards.current;
+    mountedCards.set(key, element);
+    observerRef.current?.observe(element, { box: 'border-box' });
+    return () => {
+      observerRef.current?.unobserve(element);
+      mountedCards.delete(key);
+    };
+  }, []);
+
   useLayoutEffect(() => {
     const root = rootRef.current;
     let scroller = root.parentElement;
     while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     scrollerRef.current = scroller;
     const scrollTarget = scroller || window;
+    const mountedCards = cards.current;
+    const measuredHeights = heights.current;
     let frame;
-    const measure = () => {
+    let previousWidth;
+    let previousColumns;
+    const measure = (reset = false) => {
       const rect = root.getBoundingClientRect();
       const view = scroller?.getBoundingClientRect();
       const columns = getComputedStyle(root).gridTemplateColumns.split(' ').filter(Boolean).length || 2;
       const width = rect.width;
+      const resized = reset || previousWidth !== width || previousColumns !== columns;
+      previousWidth = width;
+      previousColumns = columns;
+      if (resized && measuredHeights.size) {
+        measuredHeights.clear();
+        // A new layout needs fresh measurements even for cards that keep their size.
+        for (const card of mountedCards.values()) {
+          observer.unobserve(card);
+          observer.observe(card, { box: 'border-box' });
+        }
+      }
       setLayout(previous => {
-        const resized = previous.width !== width || previous.columns !== columns;
-        if (resized) heights.current.clear();
         const next = { columns, width, top: (view?.top || 0) - rect.top, height: scroller?.clientHeight || window.innerHeight,
           revision: previous.revision + (resized ? 1 : 0) };
         return Object.keys(next).every(key => next[key] === previous[key]) ? previous : next;
@@ -49,40 +77,50 @@ export default function MediaHistoryGrid({
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      frame = requestAnimationFrame(() => measure());
     };
-    const observer = new ResizeObserver(schedule);
-    observer.observe(root);
-    if (scroller) observer.observe(scroller);
-    scrollTarget.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
-    heights.current.clear();
-    measure();
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-      scrollTarget.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-    };
-  }, [gridClassName, gap, estimateExtra]);
-
-  useLayoutEffect(() => {
-    const keys = new Set(items.map(item => item.key));
-    for (const key of heights.current.keys()) if (!keys.has(key)) heights.current.delete(key);
     const observer = new ResizeObserver(entries => {
       let changed = false;
-      for (const { target } of entries) {
-        const height = target.getBoundingClientRect().height;
-        if (height > 0 && heights.current.get(target.dataset.mediaKey) !== height) {
-          heights.current.set(target.dataset.mediaKey, height);
+      for (const { target, borderBoxSize, contentRect } of entries) {
+        if (target === root || target === scroller) {
+          schedule();
+          continue;
+        }
+        const key = target.dataset.mediaKey;
+        if (mountedCards.get(key) !== target) continue;
+        const height = borderBoxSize?.[0]?.blockSize ?? contentRect.height;
+        if (height > 0 && measuredHeights.get(key) !== height) {
+          measuredHeights.set(key, height);
           changed = true;
         }
       }
       if (changed) setLayout(previous => ({ ...previous, revision: previous.revision + 1 }));
     });
-    for (const row of rootRef.current.querySelectorAll('[data-media-key]')) observer.observe(row);
-    return () => observer.disconnect();
-  });
+    observerRef.current = observer;
+    measureRef.current = measure;
+    observer.observe(root);
+    if (scroller) observer.observe(scroller);
+    for (const card of mountedCards.values()) observer.observe(card, { box: 'border-box' });
+    scrollTarget.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      observerRef.current = null;
+      measureRef.current = null;
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      scrollTarget.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    measureRef.current(true);
+  }, [gridClassName, gap, estimateExtra]);
+
+  useLayoutEffect(() => {
+    const keys = new Set(items.map(item => item.key));
+    for (const key of heights.current.keys()) if (!keys.has(key)) heights.current.delete(key);
+  }, [items]);
 
   useLayoutEffect(() => {
     const previous = previousGeometry.current;
@@ -130,7 +168,7 @@ export default function MediaHistoryGrid({
     {items.flatMap((item, index) => {
       const row = Math.floor(index / layout.columns);
       if (!mounted.has(row)) return [];
-      return <div key={item.key} data-media-key={item.key} data-media-row={row} className="absolute min-w-0"
+      return <div key={item.key} ref={observeCard} data-media-key={item.key} data-media-row={row} className="absolute min-w-0"
         style={{ top: offsets[row], left: (index % layout.columns) * (cardWidth + gap), width: cardWidth || '100%' }}
         onFocusCapture={event => {
           setFocusedKey(item.key);
