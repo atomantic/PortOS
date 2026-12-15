@@ -459,9 +459,10 @@ export const mediaCollectionPrimarySchema = z.object({
 }).strict();
 
 // Validation schemas
+const numericDeviceIdSchema = z.string().regex(/^\d+$/, 'Device ID must be numeric').optional();
 export const startMediaSchema = z.object({
-  videoDeviceId: z.string().optional(),
-  audioDeviceId: z.string().optional(),
+  videoDeviceId: numericDeviceIdSchema,
+  audioDeviceId: numericDeviceIdSchema,
   video: z.boolean().default(true),
   audio: z.boolean().default(true)
 });

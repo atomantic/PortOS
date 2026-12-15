@@ -19,7 +19,18 @@ vi.mock('../services/instances.js', async (importOriginal) => ({
   getPeers: vi.fn(async () => []),
 }));
 
+const createCollectionOverride = vi.hoisted(() => ({ fn: null }));
+vi.mock('../services/mediaCollections.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    createCollection: (...args) => (createCollectionOverride.fn ?? actual.createCollection)(...args),
+  };
+});
+
 const { default: router } = await import('./mediaCollections.js');
+const { codedError } = await import('../lib/codedError.js');
+const { ERR_DUPLICATE, ERR_VALIDATION } = await import('../services/mediaCollections.js');
 const { getPeers } = await import('../services/instances.js');
 const { markHosted } = await import('../services/peer/peerHostedMedia.js');
 const { pullMissingAssetsFromPeer } = await import('../services/sharing/peerSyncAssets.js');
@@ -73,6 +84,28 @@ describe('mediaCollections routes — create / read / patch / delete', () => {
     expect((await api('get', '/mc-ghost')).status).toBe(404);
     const { id } = await create('Patchable');
     expect((await api('patch', `/${id}`, {})).status).toBe(400);
+  });
+
+  it('maps service ERR_VALIDATION and ERR_DUPLICATE to 400 and 409 on POST /', async () => {
+    expect((await api('post', '', { name: '   ' })).status).toBe(400);
+
+    try {
+      createCollectionOverride.fn = async () => {
+        throw codedError('Invalid collection', ERR_VALIDATION);
+      };
+      const validationRes = await api('post', '', { name: 'Valid Name' });
+      expect(validationRes.status).toBe(400);
+      expect(validationRes.body.code).toBe(ERR_VALIDATION);
+
+      createCollectionOverride.fn = async () => {
+        throw codedError('Collection already exists', ERR_DUPLICATE);
+      };
+      const duplicateRes = await api('post', '', { name: 'Valid Name' });
+      expect(duplicateRes.status).toBe(409);
+      expect(duplicateRes.body.code).toBe(ERR_DUPLICATE);
+    } finally {
+      createCollectionOverride.fn = null;
+    }
   });
 });
 

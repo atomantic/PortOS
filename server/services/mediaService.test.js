@@ -76,6 +76,12 @@ describe('mediaService stream ownership', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
+  it('throws 400 VALIDATION_ERROR ServerError for non-numeric device IDs', () => {
+    expect(() => mediaService.startVideoStream('bad')).toThrow(expect.objectContaining({ status: 400, code: 'VALIDATION_ERROR' }));
+    expect(() => mediaService.startAudioStream('1:2')).toThrow(expect.objectContaining({ status: 400, code: 'VALIDATION_ERROR' }));
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('ignores a replaced video process close event', () => {
     const oldProcess = fakeProcess();
     const replacementProcess = fakeProcess();

@@ -79,7 +79,8 @@ router.get('/', asyncHandler(async (req, res) => {
 
 router.post('/', asyncHandler(async (req, res) => {
   const body = validateRequest(createSchema, req.body ?? {});
-  res.status(201).json(await svc.createCollection(body));
+  const collection = await svc.createCollection(body).catch((err) => { throw mapServiceError(err); });
+  res.status(201).json(collection);
 }));
 
 router.post('/join', asyncHandler(async (req, res) => {
