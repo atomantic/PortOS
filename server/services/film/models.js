@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { atomicWrite, sha256File, sha256Text } from '../../lib/fileCore.js';
+import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { pathWithin } from '../../../lib/pathWithin.js';
 import { assertInsideWithoutSymlinks, blenderRefusal, blenderWorkspaceDir, resolveBlenderSourceFile } from './workspace.js';
 import { walkBlenderSources } from './sources.js';
@@ -86,6 +87,7 @@ async function resolveBlenderModel(id) {
   return { name: record.name, sourceAt: record.updatedAt ?? null, variant: 'published', ext: 'glb', file: absolute, bytes: info.size };
 }
 
+const queueModelWrite = createRecordWriteQueue();
 const sidecarPath = (slug) => `models/${slug}.json`;
 
 async function exists(owner, path) {
@@ -134,20 +136,22 @@ async function writeCopy(owner, slug, kind, id, source) {
  * `replace` is true. Returns the copy's record and a `load` snippet.
  */
 export async function addFilmModel(owner, { kind, id, variant, slug, replace = false }) {
-  const source = await resolveSource(kind, id, variant);
-  let chosen = slug;
-  if (!chosen) {
-    const base = slugForName(source.name);
-    chosen = base;
-    for (let n = 2; await exists(owner, sidecarPath(chosen)) || await exists(owner, `models/${chosen}.${source.ext}`); n += 1) {
-      chosen = `${base.slice(0, 36)}-${n}`;
+  return queueModelWrite(blenderWorkspaceDir(owner), async () => {
+    const source = await resolveSource(kind, id, variant);
+    let chosen = slug;
+    if (!chosen) {
+      const base = slugForName(source.name);
+      chosen = base;
+      for (let n = 2; await exists(owner, sidecarPath(chosen)) || await exists(owner, `models/${chosen}.${source.ext}`); n += 1) {
+        chosen = `${base.slice(0, 36)}-${n}`;
+      }
+    } else if (!replace && (await exists(owner, sidecarPath(chosen)) || await exists(owner, `models/${chosen}.${source.ext}`))) {
+      throw conflict(`A model named "${chosen}" is already in this film. Choose another name or replace it.`, 'MUSIC_VIDEO_BLENDER_MODEL_EXISTS');
     }
-  } else if (!replace && (await exists(owner, sidecarPath(chosen)) || await exists(owner, `models/${chosen}.${source.ext}`))) {
-    throw conflict(`A model named "${chosen}" is already in this film. Choose another name or replace it.`, 'MUSIC_VIDEO_BLENDER_MODEL_EXISTS');
-  }
-  if (replace && slug) await removeStaleCopy(owner, chosen, source.ext);
-  const record = await writeCopy(owner, chosen, kind, id, source);
-  return { model: record, snippet: modelSnippet(record) };
+    const record = await writeCopy(owner, chosen, kind, id, source);
+    if (replace && slug) await removeStaleCopy(owner, chosen, source.ext);
+    return { model: record, snippet: modelSnippet(record) };
+  });
 }
 
 // A replace that changes format (glb <-> js) must not leave the old data file beside the new sidecar.
@@ -189,10 +193,12 @@ export async function listFilmModels(owner) {
 
 /** Re-copy `slug` from its recorded source. A source that is gone is a 409, never a silent no-op. */
 export async function updateFilmModel(owner, slug) {
-  const { absolute } = await resolveBlenderSourceFile(owner, sidecarPath(slug));
-  const record = await readSidecar(absolute);
-  if (!record) throw notFound('That model copy is not in this film');
-  const source = await resolveSource(record.kind, record.sourceId, record.variant === 'source' ? undefined : record.variant);
-  const next = await writeCopy(owner, slug, record.kind, record.sourceId, source);
-  return { model: next, snippet: modelSnippet(next) };
+  return queueModelWrite(blenderWorkspaceDir(owner), async () => {
+    const { absolute } = await resolveBlenderSourceFile(owner, sidecarPath(slug));
+    const record = await readSidecar(absolute);
+    if (!record) throw notFound('That model copy is not in this film');
+    const source = await resolveSource(record.kind, record.sourceId, record.variant === 'source' ? undefined : record.variant);
+    const next = await writeCopy(owner, slug, record.kind, record.sourceId, source);
+    return { model: next, snippet: modelSnippet(next) };
+  });
 }
