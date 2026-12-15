@@ -92,13 +92,25 @@ first. `catalog:primitive-changed` refreshes ownership and membership views.
 Migration 422 fills blank descriptions from existing image prompts. It
 preserves authored descriptions and locked entries and makes no AI calls.
 
+## Consolidate two local ingredients
+
+Open the detail page of the ingredient you want to keep. Under **Local
+consolidation**, select the second ingredient. Both records must be unlocked,
+of the same type, and owned by this install. Review the proposed result and
+choose which value to keep for each conflicting field, then confirm that preview.
+
+The survivor keeps both names discoverable and preserves attachments and
+history. Local searches show one result, and peers keep their original source
+record. See the [local consolidation contract](../internal/CATALOG_LOCAL_MERGE.md)
+for preview and apply semantics.
+
 ## Shared catalog identity
 
 A shared identity agreement consolidates same-type ingredients on two
 paired, compatible owners with catalog sharing enabled. The survivor
 keeps its ID and owner. The source ID, original records, histories,
 attachments, references and provenance remain available. Use
-[local consolidation](../CATALOG_LOCAL_MERGE.md) for two records on one owner.
+[local consolidation](#consolidate-two-local-ingredients) for two records on one owner.
 
 1. Unlock both records. On the survivor owner, preview the pair and
    resolve differing populated fields before creating the operation.

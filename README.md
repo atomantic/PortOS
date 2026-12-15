@@ -135,29 +135,12 @@ npm run pm2:startup && npm run pm2:save         # start on boot
 
 | Layer | Technologies |
 |-------|-------------|
-| **Frontend** | React 19, Vite 8, Tailwind CSS 4, Three.js, xterm.js, owned router & icons (`client/src/lib/router/`, `client/src/components/icons/`) |
-| **Backend** | Owned HTTP, realtime, and schema modules (`server/lib/http/`, `server/lib/realtime/`, `server/lib/schema/`), PM2 |
+| **Frontend** | React 19, Vite 8, Tailwind CSS 4, Three.js, xterm.js, in-tree routing and icons |
+| **Backend** | Node.js HTTP and realtime services, PM2 |
 | **Data** | PostgreSQL + pgvector, plus files for media and synced state ([storage contract](./docs/STORAGE.md)) |
-| **AI** | An in-tree toolkit (`server/lib/aiToolkit/`) that drives agent CLIs, cloud APIs, and local models with fallbacks |
+| **AI** | An in-tree toolkit that drives agent CLIs, cloud APIs, and local models with fallbacks |
 
-<details>
-<summary>Project structure</summary>
-
-```
-PortOS/
-├── client/              # React + Vite frontend
-├── server/              # HTTP & realtime API (serves the built client on :5555)
-├── browser/             # Managed Chrome (PortOS Browser)
-├── autofixer/           # Crash detection and repair worker
-├── data/                # Your runtime data (not committed)
-├── data.reference/      # Seed files for new installs and migrations
-├── docs/                # Guides, ADRs, screenshots
-├── lib/slashdo/         # Submodule providing /do:* agent commands
-├── scripts/             # Setup, migration, and maintenance scripts
-└── ecosystem.config.cjs # PM2 apps + the canonical PORTS map
-```
-
-</details>
+See the [architecture guide](./docs/ARCHITECTURE.md#directory-structure) for the source layout.
 
 ---
 

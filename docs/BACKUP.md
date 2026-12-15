@@ -270,12 +270,7 @@ If a backup is already running, wait for it to finish and retry the restore.
 For a persistent `backup_snapshot_busy` error, use the owner details from the
 error and the procedure below.
 
-The shared consistency boundary is implemented in
-[backupSnapshotBoundary.js](../server/lib/backupSnapshotBoundary.js) and the
-publisher inventory lives in
-[backupAssetOwners.js](../server/lib/backupAssetOwners.js), with coverage in
-[backupAssetOwners.test.js](../server/lib/backupAssetOwners.test.js).
-These sources describe which changes are coordinated with snapshot cuts.
+See the [backup implementation](ARCHITECTURE.md#backup-consistency) for the coordinated writers.
 
 ### Interrupted ownership recovery
 

@@ -72,7 +72,7 @@ export function trackDirections(trackId, directions = SPRITE_DIRECTIONS, tracks 
  * byte-identically. Every OTHER track namespaces with its id (`scanner-00`): positional
  * labels are per-track, so two four-frame tracks would emit duplicate names in the flat
  * `columns` list that consumers resolve BY NAME
- * (docs/features/sprite-export-contract.md).
+ * (docs/internal/sprite-export-contract.md).
  */
 export function trackColumnLabels(trackId, frameCount) {
   // Structural bound only (at least one column); authoring limits live in the registry

@@ -50,7 +50,7 @@ For endpoint overrides and readiness checks, see
 # or: .\setup.ps1         # Windows PowerShell
 ```
 
-`npm run setup` is the non-wrapper equivalent. `setup.sh` and `setup.ps1` only add their own prompts (Ghostty, and in `setup.sh` the Tailscale CLI fix and starting PortOS) around `node scripts/setup.js`, so all three paths run the same steps: they install dependencies, ffmpeg and the pinned slash-do commands (the last two are fail-soft), provision PostgreSQL, prepare runtime data and the managed browser, ask about a local LLM when an interactive terminal is available, safely attempt Tailscale certificate provisioning, and print the remaining setup walkthrough.
+`npm run setup` is the non-wrapper equivalent. `setup.sh` and `setup.ps1` only add their own prompts (Ghostty, and in `setup.sh` the Tailscale CLI fix and starting PortOS) around the same installer, so all three paths run the same steps: they install dependencies, ffmpeg and the pinned slash-do commands (the last two are fail-soft), provision PostgreSQL, prepare runtime data and the managed browser, ask about a local LLM when an interactive terminal is available, safely attempt Tailscale certificate provisioning, and print the remaining setup walkthrough.
 
 On macOS, setup also adds fixed-path Time Machine exclusions for regenerable caches, agent worktrees, cloned repos, training runs, model weights, runtimes, dependencies, and scratch directories. Creative media, deployed LoRAs, personal records, and checkout recovery archives stay eligible for backup. This uses `sudo tmutil addexclusion -p` (macOS also requires Full Disk Access for the invoking terminal); if sudo is declined or unavailable, setup warns and continues, retrying on the next setup (or `node scripts/setup-timemachine.js`). Set `PORTOS_SKIP_TIMEMACHINE_EXCLUDE=1` to opt out. Existing user exclusions are never removed; an already-excluded creative directory must be restored to backup by the operator.
 
@@ -180,17 +180,17 @@ Open **Settings → Setup** or search for **Getting started** in the command pal
 
 Each card reads an existing status path and never installs, downloads, loads a model or starts a runtime:
 
-| Recipe | Status source | Ready means |
-| --- | --- | --- |
-| Voice Call | `GET /api/voice/status` | Voice is on, the selected speech recognition and voice are usable and the voice LLM answers. **Enabled** alone is not ready. Browser speech recognition may need a network connection. |
-| Animated avatar | `GET /api/voice/avatar/status` | AvatarForcing is installed and current. Declining it leaves Voice Call alone. |
-| Realtime speech | `GET /api/voice/realtime/status` | Sophon is installed and realtime calls are on. |
-| Local image generation | The Image Gen runtime diagnosis plus the selected model's weight status | The selected runtime is healthy and its weights are downloaded and intact. An older runtime is **Repair** even when the weights exist. A configured hosted provider counts as set up without a probe. |
-| Local video generation | The selected model's hardware fit, its runtime status and its artifact status | The same rules as image, per the selected video model. |
-| Local embeddings | `resolveEmbeddingSource()` | A selected embedding provider. Capture and keyword search work without one. |
-| Persistent Mind | The local Persistent Mind checklist | The free local Mind profile is ready on a CPU-only host. |
-| Recovery plan | The backup state and settings, not snapshot history | PortOS snapshots verified by a successful run, or an external backup you recorded. Recorded coverage is shown as reported, not verified. |
-| Connect another PortOS | The trusted peer list | At least one peer. Pairing never enables sharing, client access or GPU hosting. |
+| Recipe | Ready means |
+| --- | --- |
+| Voice Call | Voice is on, the selected speech recognition and voice are usable and the voice LLM answers. **Enabled** alone is not ready. Browser speech recognition may need a network connection. |
+| Animated avatar | AvatarForcing is installed and current. Declining it leaves Voice Call alone. |
+| Realtime speech | Sophon is installed and realtime calls are on. |
+| Local image generation | The selected runtime is healthy and its weights are downloaded and intact. An older runtime is **Repair** even when the weights exist. A configured hosted provider counts as set up without a probe. |
+| Local video generation | The same rules as image, per the selected video model. |
+| Local embeddings | A selected embedding provider. Capture and keyword search work without one. |
+| Persistent Mind | The free local Mind profile is ready on a CPU-only host. |
+| Recovery plan | PortOS snapshots verified by a successful run, or an external backup you recorded. Recorded coverage is shown as reported, not verified. |
+| Connect another PortOS | At least one peer. Pairing never enables sharing, client access or GPU hosting. |
 
 Voice Call opens the same guided setup as **Settings → Voice**. Media cards, the avatar, realtime speech, federation and the Explore integrations link to their existing setup screens. Those screens own installs, progress and cancel.
 
@@ -204,4 +204,4 @@ Voice Call opens the same guided setup as **Settings → Voice**. Media cards, t
 
 Unknown hardware reads **Check unavailable** and is never offered setup.
 
-Add recipes in `server/lib/setupRecipes.js` with a stable ID, presentation revision, group, requirements, settings route, actions and a read-only detector. Return `check_unavailable` for missing observations, and `unavailable` for unsupported hardware. A detector may return `{ state, detail }` to explain the state. Put its read-only reader in `server/services/setupRecipeObservations.js`. Set `proactive` only for a recipe that belongs in dashboard prompts, and `explore` for an integration that waits for an interest or search. Keep cheap core diagnostics and optional observations separate. Use existing installers for actions. Raise the revision for an actionable change worth presenting again. Machine-local settings retain only decisions, presented revisions and the external backup you record. A verified updater hint is advisory and never starts a setup action.
+See [adding setup recipes](ARCHITECTURE.md#adding-setup-recipes) for contributor guidance.

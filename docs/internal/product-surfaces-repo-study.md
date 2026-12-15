@@ -1,9 +1,11 @@
 # Repo-study mapping guide
 
-Mapping from external repository domains to PortOS surfaces, used by repo-study tasks (`server/services/repoIntake.js`). Surface inventory: [product-surfaces.md](../features/product-surfaces.md).
+Use this matrix to map external repositories and proposed integrations to
+PortOS surfaces. [Repo intake](../../server/services/repoIntake.js) runs these
+studies. Use the [product surface map](../features/product-surfaces.md) for the
+user-facing inventory and the [navigation manifest](../../server/lib/navManifest.js)
+for current destination names and paths.
 
-
-When performing a **repo-study** task (`server/services/repoIntake.js`) or proposing new integrations, map the external repository or concept to PortOS surfaces using the following matrix:
 
 | External Repository Domain | Target PortOS Product Surface(s) | Primary Lens & Considerations |
 |---|---|---|

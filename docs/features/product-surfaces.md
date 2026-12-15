@@ -2,9 +2,7 @@
 
 PortOS manages applications, agent work, creative projects, and personal data
 on your private network. Open the **⌘K command palette** in PortOS to find
-current pages by name, or use [Voice Mode](./voice.md) to navigate. The
-[navigation manifest](../../server/lib/navManifest.js) defines the searchable
-destinations.
+current pages by name, or use [Voice Mode](./voice.md) to navigate.
 
 ## Operating Philosophy & Architecture Principles
 
@@ -42,23 +40,23 @@ settings let you configure harnesses, services, and tool permissions.
 catalogs, and production from storyboards through final renders. Use the
 catalog for reusable characters, locations, and objects. Media workspaces
 handle generation, editing, and animation. Music supports both generated
-tracks and code-based composition. Game tools cover sprites and tabletop
-design.
+tracks and code-based composition. Use **Sprites** to create and export
+animation atlases for your apps. Game tools also cover tabletop design.
 
 - [Writers Room](./writers-room.md) and [catalog primitives](./catalog-primitives.md)
 - [Video generation](./video-generation.md), [Prompt from Media](./prompt-from-media.md), and [Creative Director compositions](../HTML_COMPOSITIONS.md#creative-director-video-drafts)
-- [Code animation](../CODE_ANIMATION_PACKAGES.md) and [HTML Pages](./html-pages.md)
+- [Code Animation packages and films](./html-pages.md#code-animation-packages-and-films) and [HTML Pages](./html-pages.md)
 - [Music Video](./music-video.md), [PortOS Synth](./portos-synth.md), and [music renderer benchmarks](./music-renderer-benchmarks.md)
-- [Blender models](./blender-models.md) and [sprite export](./sprite-export-contract.md)
+- [Blender models](./blender-models.md)
 
 ### Procedural Three.js
 
 In **Create → Three.js Models**, choose a primary gallery image and an
 image-capable provider. Add up to five reference views, inspect the assembly,
 and refine or export the `THREE.Group` factory. Clear the reference list
-explicitly to remove it during refinement. Drive the exported animation
-player with `update(deltaSeconds)` in the host render loop. For neural meshes
-see [3D runtime profiles](../RUNTIME_LOCKS.md#native-3d-profiles).
+explicitly to remove it during refinement. Drive the exported animation player
+with `update(deltaSeconds)` in the host render loop. For neural meshes, check
+platform support in the [3D runtime profiles](../internal/RUNTIME_LOCKS.md#native-3d-profiles).
 
 ### Local image model setup
 
@@ -71,9 +69,7 @@ and follow the runtime panel's install or repair actions.
 | MOSS Image SFT Preview | Install the Swift runtime, then download or repair the 27.2 GB weights. Requires arm64 macOS 26+, Swift 6.3+, Apple's Metal compiler, and 48 GiB unified memory. Allow 10 GiB of build space in addition to the weights. | Text with optional negative prompts, up to 4,096 prompt tokens including the template. |
 | Qwen-Image 2.1 | Install or repair the shared FLUX.2 image runtime. Weights load on demand. Review the [model terms](https://huggingface.co/Qwen/Qwen-Image-2.1). | Text, an optional Init Image, and up to ten image inputs total. Prompt for an alpha channel when you want transparent PNG output. |
 
-See [runtime readiness](../RUNTIME_LOCKS.md) or [Runway Creative
-workspace credits](../RUNWAY_MODELS.md#runway-creative-workspace-credits) for
-the hosted workflow.
+For hosted video, see [Runway Creative workspace credits](../RUNWAY_MODELS.md#runway-creative-workspace-credits).
 
 ## 4. Personal Knowledge, Life Modeling, Identity, & Health
 
@@ -116,9 +112,3 @@ software, security, backups, and record maintenance.
 - [Federated media](../FEDERATED_MEDIA_PROVIDERS.md) and [federated usage metrics](../decisions/2026-09-01-federated-usage-metrics.md)
 - [Setup](../SETUP.md), [containment](../CONTAINMENT.md), and [API security](../API.md#security-model)
 - [Backup and restore](../BACKUP.md) and [data maintenance](../DATA_MAINTENANCE.md)
-
-## 8. Repo-Study Mapping Guide (for Agents & Contributors)
-
-Use the [repo-study mapping guide](../internal/product-surfaces-repo-study.md) to map
-external repositories to relevant PortOS surfaces. For current destination
-names and paths, consult the [navigation manifest](../../server/lib/navManifest.js).
