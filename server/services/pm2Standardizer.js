@@ -1,9 +1,9 @@
-import { readFile, writeFile, readdir, realpath } from 'fs/promises';
+import { readFile, readdir, realpath } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, basename, } from 'path';
 import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
-import { tryReadFile } from '../lib/fileUtils.js';
+import { atomicWrite, tryReadFile } from '../lib/fileUtils.js';
 import { extractJson } from '../lib/jsonExtract.js';
 import { runPromptThroughProvider } from './promptRunner.js';
 import { getReservedPorts, getAllApps } from './apps.js';
@@ -694,7 +694,7 @@ export async function applyStandardization(
       '⏭️  Preserved existing ecosystem.config.cjs (not PortOS-generated; pass overwriteEcosystem to regenerate)'
     );
   } else {
-    await writeFile(ecosystemPath, plan.proposedChanges.ecosystemContent, 'utf-8');
+    await atomicWrite(ecosystemPath, plan.proposedChanges.ecosystemContent);
     results.filesModified.push('ecosystem.config.cjs');
     console.log(`✅ Written ecosystem.config.cjs`);
   }
@@ -739,7 +739,7 @@ export async function applyStandardization(
       });
 
       if (filtered.length !== lines.length) {
-        await writeFile(filePath, filtered.join('\n'), 'utf-8');
+        await atomicWrite(filePath, filtered.join('\n'));
         results.filesModified.push(`${stray.file} (removed ${stray.variable})`);
         console.log(`✅ Removed ${stray.variable} from ${stray.file}`);
       }
@@ -753,7 +753,7 @@ export async function applyStandardization(
       );
 
       if (modified !== content) {
-        await writeFile(filePath, modified, 'utf-8');
+        await atomicWrite(filePath, modified);
         results.filesModified.push(`${stray.file} (commented out port)`);
         console.log(`✅ Commented out port in ${stray.file}`);
       }
