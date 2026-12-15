@@ -401,7 +401,7 @@ export function validateUnattendedCommand(command) {
 // `API_TOKEN` and `github.token` match while `author` does not.
 const SENSITIVE_KEY_WORDS = 'KEY|SECRET|TOKEN|PASSWORD|PASSPHRASE|MACAROON|CERT|CREDENTIAL|AUTH';
 // JSON key/value pairs, e.g. `"SECRET_KEY": "value"` in `pm2 jlist` env blocks.
-const SENSITIVE_ENV_PATTERN = new RegExp(`("(?:[a-z0-9]+_)*(?:${SENSITIVE_KEY_WORDS})(?:_[a-z0-9]+)*":\\s*)"[^"]+"`, 'gi');
+const SENSITIVE_ENV_PATTERN = new RegExp(`("(?:[a-z0-9]+_)*(?:${SENSITIVE_KEY_WORDS})(?:_[a-z0-9]+)*":\\s*)"[^"]+(?:"|$)`, 'gi');
 // Assignment lines, e.g. `API_TOKEN=value` from a dotenv read or
 // `github.token=value` from `git config --list` (#12019). Anchored to the
 // line (horizontal whitespace only) so a value is only ever the remainder of

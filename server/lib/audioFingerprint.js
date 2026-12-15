@@ -29,14 +29,14 @@
  * dynamic contour would pass, which no real re-master produces.
  */
 
-import { spawn } from './childProcess.js';
-import { findFfmpeg } from './ffmpeg.js';
-import { safeChildProcessOptions } from './processEnv.js';
+import { findFfmpeg } from './ffmpeg/discovery.js';
+import { FFMPEG_SCAN_TIMEOUT_MS, runFfmpegProcess } from './ffmpeg/process.js';
 
 export const AUDIO_FINGERPRINT_VERSION = 1;
 export const FINGERPRINT_RATE_HZ = 100;
 const DECODE_RATE_HZ = 8000;
 const SAMPLES_PER_FRAME = DECODE_RATE_HZ / FINGERPRINT_RATE_HZ;
+const MAX_ENVELOPE_FRAMES = 60 * 60 * FINGERPRINT_RATE_HZ;
 const FLOOR_DB = -90;
 // Below this level the envelope is codec noise and dither, which a re-encode
 // moves by tens of dB without anything audible changing — compare above it.
@@ -59,45 +59,48 @@ const LOCAL_CHANGE_FRAMES = 25;
 
 /**
  * Decode `path` to 8 kHz mono and return its whole 100 Hz RMS envelope as an
- * Int8Array of dBFS. The PCM is folded into frames as it streams, so memory is
- * one byte per 10 ms whatever the song length. Throws when ffmpeg is missing
- * or the decode fails.
+ * Int8Array of dBFS. PCM is folded into frames as it streams, with a
+ * one-hour ceiling. A cancelled or failed scan never returns a partial envelope.
  */
-export async function computeRmsEnvelope(path) {
+export async function computeRmsEnvelope(path, { signal } = {}) {
+  const limit = new AbortController();
+  const scanSignal = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
+  if (scanSignal.aborted) throw new Error('Audio fingerprint scan cancelled');
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new Error('ffmpeg is required to fingerprint audio');
-  return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpeg, [
-      '-v', 'error', '-i', path, '-vn', '-ac', '1', '-ar', String(DECODE_RATE_HZ), '-f', 's16le', '-acodec', 'pcm_s16le', 'pipe:1',
-    ], safeChildProcessOptions({ stdio: ['ignore', 'pipe', 'pipe'] }));
-    const frames = [];
-    let sumSq = 0;
-    let count = 0;
-    let carry = null;
-    let stderr = '';
-    const pushFrame = () => {
-      const rms = Math.sqrt(sumSq / count) / 32768;
-      frames.push(rms > 0 ? Math.max(FLOOR_DB, Math.min(0, Math.round(20 * Math.log10(rms)))) : FLOOR_DB);
-      sumSq = 0;
-      count = 0;
-    };
-    proc.stdout.on('data', (chunk) => {
+  const frames = [];
+  let sumSq = 0;
+  let count = 0;
+  let carry = null;
+  const result = await runFfmpegProcess({
+    bin: ffmpeg,
+    args: ['-v', 'error', '-i', path, '-vn', '-ac', '1', '-ar', String(DECODE_RATE_HZ), '-f', 's16le', '-acodec', 'pcm_s16le', 'pipe:1'],
+    signal: scanSignal,
+    timeoutMs: FFMPEG_SCAN_TIMEOUT_MS,
+    stderrTailBytes: 500,
+    onStdout: (chunk) => {
+      if (scanSignal.aborted) return;
       const buf = carry ? Buffer.concat([carry, chunk]) : chunk;
       const whole = buf.length - (buf.length % 2);
       carry = whole < buf.length ? buf.subarray(whole) : null;
       for (let at = 0; at < whole; at += 2) {
-        const s = buf.readInt16LE(at);
-        sumSq += s * s;
-        if (++count === SAMPLES_PER_FRAME) pushFrame();
+        const sample = buf.readInt16LE(at);
+        sumSq += sample * sample;
+        if (++count !== SAMPLES_PER_FRAME) continue;
+        if (frames.length === MAX_ENVELOPE_FRAMES) {
+          limit.abort();
+          return;
+        }
+        const rms = Math.sqrt(sumSq / count) / 32768;
+        frames.push(rms > 0 ? Math.max(FLOOR_DB, Math.min(0, Math.round(20 * Math.log10(rms)))) : FLOOR_DB);
+        sumSq = 0;
+        count = 0;
       }
-    });
-    proc.stderr.on('data', (chunk) => { stderr = (stderr + chunk.toString()).slice(-500); });
-    proc.on('error', reject);
-    proc.on('close', (code) => {
-      if (code !== 0) { reject(new Error(`ffmpeg could not decode the audio: ${stderr.trim() || `exit ${code}`}`)); return; }
-      resolve(Int8Array.from(frames));
-    });
+    },
   });
+  if (limit.signal.aborted) throw new Error('Audio fingerprint exceeds the one-hour frame limit');
+  if (!result.ok) throw new Error(`ffmpeg could not decode the audio: ${result.reason}`);
+  return Int8Array.from(frames);
 }
 
 // Whole frames inside [startSec, endSec).

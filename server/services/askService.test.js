@@ -639,8 +639,8 @@ describe('runAsk', () => {
     expect(spawn.mock.calls[0][2].detached).toBe(EXPECT_GROUP);
   });
 
-  describe('CLI stderr', () => {
-    const cliChild = (code) => {
+  describe('CLI output limits', () => {
+    const cliChild = (code, stdout = 'answer', stderr = 'warning: update available') => {
       providers.getActiveProvider.mockResolvedValue({
         id: 'claude-code', type: 'cli', enabled: true, command: 'claude', args: [], defaultModel: 'sonnet',
       });
@@ -650,8 +650,8 @@ describe('runAsk', () => {
           stdin: Object.assign(new EventEmitter(), { end: vi.fn() }), kill: vi.fn(),
         });
         setImmediate(() => {
-          child.stdout.emit('data', Buffer.from('answer'));
-          child.stderr.emit('data', Buffer.from('warning: update available'));
+          child.stdout.emit('data', Buffer.from(stdout));
+          child.stderr.emit('data', Buffer.from(stderr));
           child.emit('close', code);
         });
         return child;
@@ -672,6 +672,22 @@ describe('runAsk', () => {
       const events = [];
       for await (const evt of askService.runAsk({ question: 'hi' })) events.push(evt);
       expect(JSON.stringify(events)).toContain('CLI exited 1: warning: update available');
+    });
+
+    it('reports recent stderr after dropping older diagnostics', async () => {
+      cliChild(1, '', 'old diagnostic\n'.repeat(2000) + 'recent failure');
+      const events = [];
+      for await (const evt of askService.runAsk({ question: 'hi' })) events.push(evt);
+      expect(JSON.stringify(events)).toContain('recent failure');
+    });
+
+    it('rejects an oversized answer without emitting a partial answer', async () => {
+      cliChild(0, 'é'.repeat(512 * 1024 + 1));
+      const events = [];
+      for await (const evt of askService.runAsk({ question: 'hi' })) events.push(evt);
+      expect(JSON.stringify(events)).toContain('CLI answer exceeded the 1 MiB output limit');
+      expect(events.some((event) => event.type === 'delta')).toBe(false);
+      expect(spawn.mock.results.at(-1).value.kill).toHaveBeenCalledWith('SIGKILL');
     });
   });
 
