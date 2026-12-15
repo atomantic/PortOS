@@ -67,6 +67,18 @@ Preflight reports graph, outline, production, media and approval findings before
 build. The build repeats validation and checks source bytes; preflight is not a
 finished-package certification.
 
+Both `preflight` and `start` accept these options. Pass explicit values for boolean flags.
+
+| Flag | Effect |
+| --- | --- |
+| `--episodes EP1,EP2` | Select episodes in package order. |
+| `--player true\|false` | Include the static player. |
+| `--characters true\|false` | Include character assets. |
+| `--voice true\|false` | Include character voice assets. Requires `--characters true`. |
+| `--allow-draft true\|false` | Allow draft media. |
+| `--profile source\|web-720p\|web-1080p` | Select the video encoding profile. |
+| `--webm true\|false` | Include WebM video alongside MP4 with a web encoding profile. |
+
 ```sh
 node scripts/portos-api.js fableloom-export preflight LOOM --episodes EP1,EP2 --player true --profile web-720p
 node scripts/portos-api.js fableloom-export start LOOM --episodes EP1,EP2 --player true --profile web-720p

@@ -6,8 +6,8 @@ Customizable AI prompts for all backend AI operations with file-based storage an
 
 - **Prompt Service** (`server/services/promptService.js`): Template loading, variable substitution, stage configuration
 - **Prompt Routes** (`server/routes/prompts.js`): REST API endpoints
-- **Prompt Page** (`client/src/pages/PromptManager.jsx`): routed tabs at `/prompts/:tab` (`stages`, `variables`, `job-skills`); `/prompts` and legacy `?tab=` links redirect there, keeping `?stage=` / `?var=` / `?skill=`
-- **Editors** (`client/src/components/prompts/`): `StagesEditor`, `VariablesEditor` and `JobSkillsEditor`, each owning its catalogue and state; `useRecordEditor` holds the shared saved / dirty / pending-switch / detail-read state behind the unsaved-changes guard on record and tab switches
+- **Prompt Page** (`client/src/pages/PromptManager.jsx`): routed tabs at `/prompts/:tab` (`stages`, `variables`, `job-skills`, `agent-skills`); `/prompts` and legacy `?tab=` links redirect there, keeping `?stage=` / `?var=` / `?skill=` / `?agentSkill=`
+- **Editors** (`client/src/components/prompts/`): `StagesEditor`, `VariablesEditor`, `JobSkillsEditor` and `AgentSkillsEditor`, each owning its catalogue and state; `useRecordEditor` holds the shared saved / dirty / pending-switch / detail-read state behind the unsaved-changes guard on record and tab switches
 
 ## Features
 
@@ -19,11 +19,13 @@ Customizable AI prompts for all backend AI operations with file-based storage an
 
 ## Directory Structure
 
+PortOS seeds prompt files from [`data.reference/prompts/`](../../data.reference/prompts/).
+
 ```
 ./data/prompts/
 ├── stages/              # Individual prompt templates (.md files)
-│   ├── app-detection.md
-│   ├── code-analysis.md
+│   ├── brain-classifier.md
+│   ├── catalog-extract.md
 │   └── ...
 ├── variables.json       # Reusable prompt variables
 └── stage-config.json    # Stage metadata and provider config
@@ -54,7 +56,7 @@ Templates use Mustache-like syntax:
 
 ## UI
 
-- `/prompts` - Prompt Manager with tabs for Stages, Variables, Elements
+- `/prompts` opens Stages by default. Use the Variables, Job Skills and [Agent Skills](./agent-skills.md) tabs to open their editors.
 - Live preview with test variables
 - Insert variable references
 

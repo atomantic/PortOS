@@ -31,9 +31,9 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 
 | Script | When to run it |
 |--------|----------------|
-| `scripts/ops/backfill-antigravity-usage.js` | Dry run by default; `--apply` repairs Antigravity usage rows in `data/usage.json`. Stop PortOS first. While it runs, use Reconcile now on the Usage page instead. |
+| `scripts/ops/backfill-antigravity-usage.js` | Dry run by default; `--apply` repairs Antigravity rows in the active install’s PostgreSQL usage ledger. Stop PortOS first. While it runs, use Reconcile now on the Usage page instead. |
 | `scripts/ops/backfill-codex-image-usage.js --data-dir <dir> --report <file>` | Builds a Codex image usage recovery report. A separate run with `--apply <file> --journal <file>` applies a reviewed report. |
-| `scripts/ops/backfill-grok-usage.js` | Same contract as the Antigravity backfill, for Grok usage. Accepts `--home` and `--data` overrides. Cache rates are not rewritten. |
+| `scripts/ops/backfill-grok-usage.js` | Same contract as the Antigravity backfill, for Grok usage. Both scripts accept `--home` and `--data` overrides. Only dry runs can use a data directory outside the active install. Cache rates are not rewritten. |
 | `scripts/ops/repair-orphaned-issues.js --series=<seriesId> [--apply]` | Repairs pipeline issues stranded behind a defunct `seasonId` after an arc regeneration. Dry run by default. |
 | `scripts/ops/show-deletions.mjs [--table= --action= --since= --id= --limit=]` | Reads the `record_audit` deletion log to answer what was deleted, when and by what. Connects with the standard `PG*` variables through `psql`. |
 | `scripts/ops/gc-tombstones-now.js [--apply]` | Prunes deleted-record tombstones immediately (no 24h grace). Dry run by default, which reports peers still holding deletions. Stop PortOS first for `--apply`. |
@@ -53,8 +53,8 @@ a task type changes names during an upgrade.
 ## Repository discovery
 
 Run `node scripts/lib-catalog.js <term>` to search module paths, exports, and
-header comments. Use `--dir <directory>` to narrow the module search or
-`--services` to include service directories.
+header comments. Use `--dir <directory>` to narrow the module search and
+`--all` to show every match.
 
 | Command | Output |
 | --- | --- |

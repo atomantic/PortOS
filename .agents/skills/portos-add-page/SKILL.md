@@ -46,10 +46,10 @@ Fail-fast guards at module load catch missing fields, non-slash paths, and dupli
 
 ## Also required for a new page
 
-See `client/src/AGENTS.md` for the two client-side rules that go with this:
+See [the client conventions](../../../client/src/AGENTS.md#routing-and-deep-linking) for these rules:
 
 - **ID-based deep linking** — any selection lives in the URL via a route param, never in local `useState`.
-- **Layout scroll mode** — the shell is where the `<Route>` sits (step 2 above): a normal title/nav page goes under `FullWidthMain`; only an intentional document/form route goes under `PaddedMain`. `client/src/test/guards/ui/pageShellConventions.test.js` fails when a `PageHeader` workspace lands in the padded shell. Full rule: "Pick the right Layout scroll mode" in `client/src/AGENTS.md`.
+- **Layout scroll mode** — the shell is where the `<Route>` sits (step 2 above): a normal title/nav page goes under `FullWidthMain`; only an intentional document/form route goes under `PaddedMain`. `client/src/test/guards/ui/pageShellConventions.test.js` fails when a `PageHeader` workspace lands in the padded shell.
 
 ## Sub-nav on a phone
 
