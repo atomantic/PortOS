@@ -17,6 +17,7 @@ export const FEEDS_INTENT_RE = /\b(feeds?|news|unread|articles?|rss|digest|headl
 export const SYSTEM_TOOLS = [
   {
     name: 'pm2_status',
+    hostControl: true,
     description:
       'Report the status of PortOS PM2 processes. Use when the user asks "is anything crashed?", "is everything running?", "any errors?". Reports total, healthy, and any processes in errored/stopped states.',
     parameters: { type: 'object', properties: {} },

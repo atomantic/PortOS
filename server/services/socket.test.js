@@ -2116,6 +2116,9 @@ describe('voice socket host-control boundary (#19169)', () => {
     ['voice:dictation:set', 'voice'],
     ['voice:output:available', 'voice'],
     ['voice:output:claim', 'voice'],
+    ['voice:turn', 'turn'],
+    ['voice:text', 'text'],
+    ['voice:image:attach', 'voice'],
   ];
   let io;
   const connectedSocket = ({ local = false, headers = {} } = {}) => {
@@ -2155,6 +2158,18 @@ describe('voice socket host-control boundary (#19169)', () => {
     expect(socket.emitted).toContainEqual(['voice:error', expect.objectContaining({ stage, code: 'HOST_CONTROL_FORBIDDEN' })]);
   });
 
+  it.each([
+    ['voice:turn', { turnId: 'example-turn' }, 'voice:error', { stage: 'turn', turnId: 'example-turn' }],
+    ['voice:text', { turnId: 'example-turn' }, 'voice:error', { stage: 'text', turnId: 'example-turn' }],
+    ['voice:image:attach', { id: 'example-image' }, 'voice:image', { id: 'example-image', status: 'error' }],
+  ])('correlates a refused %s request with its client state', async (event, payload, channel, extras) => {
+    const socket = connectedSocket();
+    const next = vi.fn();
+    await socket.middleware([event, payload], next);
+    expect(next).not.toHaveBeenCalled();
+    expect(socket.emitted).toContainEqual([channel, expect.objectContaining({ ...extras, code: 'HOST_CONTROL_FORBIDDEN' })]);
+  });
+
   it.each(realtimeHostEvents)('stops %s before dispatch for a remote password-free socket with voice:realtime:state', async (event) => {
     const socket = connectedSocket();
     const next = vi.fn();
@@ -2176,9 +2191,9 @@ describe('voice socket host-control boundary (#19169)', () => {
     expect(socket.emitted.some(([event]) => event === 'voice:error' || event === 'voice:realtime:state')).toBe(false);
   });
 
-  it('allows owner-scoped cleanup and conversational input through for password-free sockets', async () => {
+  it('allows owner-scoped cleanup for password-free sockets', async () => {
     const socket = connectedSocket();
-    for (const event of ['voice:call:detach', 'voice:capture:stop', 'voice:realtime:stop', 'voice:text']) {
+    for (const event of ['voice:call:detach', 'voice:capture:stop', 'voice:realtime:stop', 'voice:image:remove']) {
       const next = vi.fn();
       await socket.middleware([event], next);
       expect(next).toHaveBeenCalledExactlyOnceWith();

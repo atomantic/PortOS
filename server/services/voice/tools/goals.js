@@ -36,6 +36,7 @@ const findGoalByQuery = (goals, query) => {
 export const GOALS_TOOLS = [
   {
     name: 'goal_list',
+    hostControl: true,
     description:
       'List the user\'s active goals with their current progress percent. Use when they ask "what are my goals?", "how am I doing on my goals?", "what am I working on?". Returns up to 10 goals ordered by urgency.',
     parameters: {

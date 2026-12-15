@@ -212,6 +212,17 @@ const feeds = await import('../feeds.js');
 
 const authorizedOperator = { hasHostControl: () => true };
 
+describe('private voice read authority', () => {
+  it.each([
+    'calendar_today', 'calendar_next', 'daily_log_read',
+    'brain_search', 'brain_list_recent', 'meatspace_summary_today',
+    'goal_list', 'pm2_status', 'code_agent_status',
+  ])('refuses %s without host authority', async (name) => {
+    await expect(dispatchTool(name, {}, { hasHostControl: async () => false }))
+      .rejects.toMatchObject({ status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
+  });
+});
+
 describe('mutating tool host authority', () => {
   const cases = [
     ['daily_log_start_dictation', {}, journal.resolveDate],
@@ -480,7 +491,7 @@ describe('code_agent_status', () => {
   });
 
   it('reports zero tasks when no agents are running', async () => {
-    const r = await dispatchTool('code_agent_status', {});
+    const r = await dispatchTool('code_agent_status', {}, authorizedOperator);
     expect(r.ok).toBe(true);
     expect(r.count).toBe(0);
     expect(r.summary).toMatch(/no coding tasks/i);
@@ -489,14 +500,14 @@ describe('code_agent_status', () => {
   it('ignores running agents whose task is NOT voice-dispatched', async () => {
     cosStateRef.value = { agents: { 'a1': { id: 'a1', taskId: 't1', status: 'running', startedAt: new Date().toISOString(), metadata: { phase: 'working' } } } };
     tasksRef.value = [{ id: 't1', description: 'manual task', metadata: {} }];
-    const r = await dispatchTool('code_agent_status', {});
+    const r = await dispatchTool('code_agent_status', {}, authorizedOperator);
     expect(r.count).toBe(0);
   });
 
   it('ignores agents that are not in running status', async () => {
     cosStateRef.value = { agents: { 'a1': { id: 'a1', taskId: 't1', status: 'completed', startedAt: new Date().toISOString() } } };
     tasksRef.value = [{ id: 't1', description: 'done', metadata: { voiceDispatch: true } }];
-    const r = await dispatchTool('code_agent_status', {});
+    const r = await dispatchTool('code_agent_status', {}, authorizedOperator);
     expect(r.count).toBe(0);
   });
 
@@ -504,7 +515,7 @@ describe('code_agent_status', () => {
     const startedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     cosStateRef.value = { agents: { 'a1': { id: 'a1', taskId: 't1', status: 'running', startedAt, metadata: { phase: 'working', taskAppName: 'BookLoom' } } } };
     tasksRef.value = [{ id: 't1', description: 'fix the failing backup test\nmore detail', metadata: { voiceDispatch: true } }];
-    const r = await dispatchTool('code_agent_status', {});
+    const r = await dispatchTool('code_agent_status', {}, authorizedOperator);
     expect(r.ok).toBe(true);
     expect(r.count).toBe(1);
     expect(r.agents[0]).toMatchObject({ taskId: 't1', phase: 'working', app: 'BookLoom' });
@@ -517,14 +528,14 @@ describe('code_agent_status', () => {
   it('accepts the string "true" voiceDispatch flag (TASKS.md round-trip)', async () => {
     cosStateRef.value = { agents: { 'a1': { id: 'a1', taskId: 't1', status: 'running', startedAt: new Date().toISOString() } } };
     tasksRef.value = [{ id: 't1', description: 'x', metadata: { voiceDispatch: 'true' } }];
-    const r = await dispatchTool('code_agent_status', {});
+    const r = await dispatchTool('code_agent_status', {}, authorizedOperator);
     expect(r.count).toBe(1);
   });
 
   it('reports "spinning up" while phase=initializing', async () => {
     cosStateRef.value = { agents: { 'a1': { id: 'a1', taskId: 't1', status: 'running', startedAt: new Date().toISOString(), metadata: { phase: 'initializing' } } } };
     tasksRef.value = [{ id: 't1', description: 'add a flag', metadata: { voiceDispatch: true } }];
-    const r = await dispatchTool('code_agent_status', {});
+    const r = await dispatchTool('code_agent_status', {}, authorizedOperator);
     expect(r.summary).toMatch(/spinning up/);
   });
 
@@ -538,7 +549,7 @@ describe('code_agent_status', () => {
       { id: 't1', description: 'fix the build', metadata: { voiceDispatch: true } },
       { id: 't2', description: 'add a flag', metadata: { voiceDispatch: true } },
     ];
-    const r = await dispatchTool('code_agent_status', {});
+    const r = await dispatchTool('code_agent_status', {}, authorizedOperator);
     expect(r.count).toBe(2);
     expect(r.summary).toMatch(/^2 coding tasks/);
     expect(r.summary).toMatch(/fix the build/);
@@ -548,7 +559,7 @@ describe('code_agent_status', () => {
   it('reports "less than a minute" for fresh starts', async () => {
     cosStateRef.value = { agents: { a1: { id: 'a1', taskId: 't1', status: 'running', startedAt: new Date(Date.now() - 5_000).toISOString(), metadata: { phase: 'working' } } } };
     tasksRef.value = [{ id: 't1', description: 'x', metadata: { voiceDispatch: true } }];
-    const r = await dispatchTool('code_agent_status', {});
+    const r = await dispatchTool('code_agent_status', {}, authorizedOperator);
     expect(r.summary).toMatch(/less than a minute/);
   });
 });
@@ -594,10 +605,10 @@ describe('brain_capture validation', () => {
 
 describe('brain_search validation', () => {
   it('rejects missing query', async () => {
-    await expect(dispatchTool('brain_search', {})).rejects.toThrow(/query is required/);
+    await expect(dispatchTool('brain_search', {}, authorizedOperator)).rejects.toThrow(/query is required/);
   });
   it('rejects whitespace-only query (would match everything)', async () => {
-    await expect(dispatchTool('brain_search', { query: '  ' })).rejects.toThrow(/query must not be empty/);
+    await expect(dispatchTool('brain_search', { query: '  ' }, authorizedOperator)).rejects.toThrow(/query must not be empty/);
   });
   it('searches past the 100-row route page through the unclamped read (#21333)', async () => {
     const { listInboxEntries } = await import('../brain/brainStorage.js');
@@ -607,7 +618,7 @@ describe('brain_search validation', () => {
       capturedText: i === 149 ? 'oldest example note' : `filler ${i}`,
     }));
     listInboxEntries.mockResolvedValueOnce(records);
-    const result = await dispatchTool('brain_search', { query: 'example note' });
+    const result = await dispatchTool('brain_search', { query: 'example note' }, authorizedOperator);
     expect(listInboxEntries).toHaveBeenLastCalledWith({ limit: 200, includeArchived: false });
     expect(result.hits.map((h) => h.id)).toEqual(['inbox-149']);
   });
@@ -693,7 +704,7 @@ describe('pm2_status — desktop (GUI) exit exemption', () => {
       { name: 'web', status: 'online', restarts: 0 },
     ]);
 
-    const res = await dispatchTool('pm2_status', {});
+    const res = await dispatchTool('pm2_status', {}, authorizedOperator);
 
     expect(res.unhealthy).toEqual([]);
     expect(res.desktopExited).toEqual([{ name: 'game', status: 'errored' }]);
@@ -705,7 +716,7 @@ describe('pm2_status — desktop (GUI) exit exemption', () => {
     desktopNamesRef.value = new Set();
     await setProcesses([{ name: 'web', status: 'errored', restarts: 3 }]);
 
-    const res = await dispatchTool('pm2_status', {});
+    const res = await dispatchTool('pm2_status', {}, authorizedOperator);
 
     expect(res.unhealthy).toEqual([{ name: 'web', status: 'errored', restarts: 3 }]);
     expect(res.summary).toMatch(/issues: web \(errored\)/);
@@ -715,7 +726,7 @@ describe('pm2_status — desktop (GUI) exit exemption', () => {
     desktopNamesRef.value = new Set(['game']);
     await setProcesses([{ name: 'game', status: 'online', restarts: 0 }]);
 
-    const res = await dispatchTool('pm2_status', {});
+    const res = await dispatchTool('pm2_status', {}, authorizedOperator);
 
     expect(res.online).toBe(1);
     expect(res.total).toBe(1);
@@ -1432,7 +1443,7 @@ describe('calendar_today', () => {
     calendarEventsRef.value = [];
     calendarEventsRef.googleAccountsExcluded = true;
     try {
-      const result = await dispatchTool('calendar_today', {});
+      const result = await dispatchTool('calendar_today', {}, authorizedOperator);
       expect(result).toMatchObject({ incomplete: true, events: [] });
       expect(result.summary).toContain('Google Workspace AI access');
     } finally {
@@ -1445,7 +1456,7 @@ describe('calendar_today', () => {
       { title: 'Standup', startTime: '2026-04-17T17:00:00Z', location: 'Zoom', isAllDay: false },
       { title: 'All-hands', startTime: '2026-04-17T20:00:00Z', isAllDay: false },
     ];
-    const r = await dispatchTool('calendar_today', {});
+    const r = await dispatchTool('calendar_today', {}, authorizedOperator);
     expect(r.ok).toBe(true);
     expect(r.count).toBe(2);
     expect(r.date).toBe('2026-04-17');
@@ -1455,7 +1466,7 @@ describe('calendar_today', () => {
 
   it('reports an empty day cleanly', async () => {
     calendarEventsRef.value = [];
-    const r = await dispatchTool('calendar_today', {});
+    const r = await dispatchTool('calendar_today', {}, authorizedOperator);
     expect(r.ok).toBe(true);
     expect(r.count).toBe(0);
     expect(r.summary).toMatch(/Nothing on your calendar today/);
@@ -1466,7 +1477,7 @@ describe('calendar_next', () => {
   it('returns the soonest future event', async () => {
     const soon = new Date(Date.now() + 3600_000).toISOString();
     calendarEventsRef.value = [{ title: 'Dentist', startTime: soon, isAllDay: false }];
-    const r = await dispatchTool('calendar_next', {});
+    const r = await dispatchTool('calendar_next', {}, authorizedOperator);
     expect(r.ok).toBe(true);
     expect(r.found).toBe(true);
     expect(r.title).toBe('Dentist');
@@ -1475,7 +1486,7 @@ describe('calendar_next', () => {
 
   it('reports nothing upcoming when the list is empty', async () => {
     calendarEventsRef.value = [];
-    const r = await dispatchTool('calendar_next', {});
+    const r = await dispatchTool('calendar_next', {}, authorizedOperator);
     expect(r.ok).toBe(true);
     expect(r.found).toBe(false);
     expect(r.summary).toMatch(/Nothing coming up/);
@@ -1487,7 +1498,7 @@ describe('calendar_next', () => {
     const startedAgo = new Date(Date.now() - 1800_000).toISOString();
     const endsSoon = new Date(Date.now() + 1800_000).toISOString();
     calendarEventsRef.value = [{ title: 'Standup (in progress)', startTime: startedAgo, endTime: endsSoon, isAllDay: false }];
-    const r = await dispatchTool('calendar_next', {});
+    const r = await dispatchTool('calendar_next', {}, authorizedOperator);
     expect(r.found).toBe(true);
     expect(r.title).toBe('Standup (in progress)');
   });
@@ -1503,7 +1514,7 @@ describe('calendar_next', () => {
       endTime: '2026-12-02T00:00:00.000Z',
       isAllDay: true,
     }];
-    const r = await dispatchTool('calendar_next', {});
+    const r = await dispatchTool('calendar_next', {}, authorizedOperator);
     expect(r.found).toBe(true);
     expect(r.summary).toMatch(/December 1/);
     expect(r.summary).not.toMatch(/November 30/);
@@ -1515,7 +1526,7 @@ describe('calendar_next', () => {
     const pastMidnight = new Date(Date.now() - 8 * 3600_000).toISOString();
     const endOfDay = new Date(Date.now() + 8 * 3600_000).toISOString();
     calendarEventsRef.value = [{ title: 'Conference Day', startTime: pastMidnight, endTime: endOfDay, isAllDay: true }];
-    const r = await dispatchTool('calendar_next', {});
+    const r = await dispatchTool('calendar_next', {}, authorizedOperator);
     expect(r.found).toBe(true);
     expect(r.title).toBe('Conference Day');
     expect(r.allDay).toBe(true);

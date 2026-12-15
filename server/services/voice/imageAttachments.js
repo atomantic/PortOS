@@ -10,12 +10,12 @@
 // Storage: per-socket memory only. Attachments are regenerable and end with
 // the tab.
 
+import { isVoiceRequestId } from '../../lib/socketAccessPolicy.js';
 import { DEFAULT_VOICE_BACKEND } from './config.js';
 
 export const MAX_PENDING_IMAGES = 4;
 export const MAX_IMAGE_DESCRIPTION_CHARS = 4000;
 export const IMAGE_SOURCES = new Set(['upload', 'tab']);
-const IMAGE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_IMAGE_NAME_CHARS = 120;
 // Shared-tab frames are 16x16 grayscale thumbnails (256 values, 0-255). A mean
 // absolute difference below this is the same screen (a blinking caret or a
@@ -55,7 +55,7 @@ const cleanName = (name, source) => {
 export const parseImageAttachment = (payload, { maxBytes }) => {
   if (!payload || typeof payload !== 'object') return { error: 'attachment is required' };
   const { id, dataUrl, source, name } = payload;
-  if (typeof id !== 'string' || !IMAGE_ID_RE.test(id)) return { error: 'attachment id is invalid' };
+  if (!isVoiceRequestId(id)) return { error: 'attachment id is invalid' };
   if (!IMAGE_SOURCES.has(source)) return { id, error: 'attachment source is invalid' };
   if (typeof dataUrl !== 'string' || !/^data:image\/[a-z0-9.+-]+;base64,/i.test(dataUrl)) {
     return { id, error: 'attachment must be a base64 image' };

@@ -33,14 +33,16 @@ vi.mock('../memory/memoryRetriever.js', () => ({ getRelevantMemories: (...a) => 
 
 const { runTurn, warmPromptPrefix } = await import('./pipeline.js');
 
-const sentRequest = async (text, { systemContext, history = [{ role: 'assistant', content: 'earlier' }], state = {} } = {}) => {
+const sentRequest = async (text, {
+  systemContext, history = [{ role: 'assistant', content: 'earlier' }], state = {}, hasHostControl,
+} = {}) => {
   streamChatMock.mockReset();
   streamChatMock.mockResolvedValueOnce({ text: 'ok', toolCalls: [], model: 'test-model', ttfbMs: 1, totalMs: 2 });
-  await runTurn({ text, history, emit: () => {}, state, systemContext });
+  await runTurn({ text, history, emit: () => {}, state, systemContext, hasHostControl });
   const [messages, opts] = streamChatMock.mock.calls[0];
   return { messages, tools: opts.tools };
 };
-const sentMessages = async (text, systemContext) => (await sentRequest(text, { systemContext })).messages;
+const sentMessages = async (text, options) => (await sentRequest(text, options)).messages;
 
 describe('runTurn — turn message assembly', () => {
   it.each([
@@ -62,15 +64,28 @@ describe('runTurn — turn message assembly', () => {
     }
   });
 
-  it('adds no memory block when a retrieval-shaped turn finds nothing', async () => {
+  it.each([
+    ['absent authority', undefined],
+    ['refused authority', async () => false],
+  ])('skips retrieval for a recall turn with %s', async (_kind, hasHostControl) => {
+    getRelevantMemories.mockClear();
+    const messages = await sentMessages('What did I say about coffee last week?', { hasHostControl });
+    expect(messages.map((m) => m.role)).toEqual(['system', 'assistant', 'user']);
+    expect(getRelevantMemories).not.toHaveBeenCalled();
+  });
+
+  it('adds no memory block when an authorized lookup finds nothing', async () => {
     getRelevantMemories.mockResolvedValueOnce([]);
-    const messages = await sentMessages('What did I say about the budget last week?');
+    const messages = await sentMessages('What did I say about the budget last week?', { hasHostControl: async () => true });
     expect(messages.map((m) => m.role)).toEqual(['system', 'assistant', 'user']);
   });
 
   it('injects found memories after the history, keeping the persona and caller context first', async () => {
     getRelevantMemories.mockResolvedValueOnce([{ content: 'Prefers dark roast', type: 'fact' }]);
-    const messages = await sentMessages('What did I say about coffee last week?', ' extra context ');
+    const messages = await sentMessages('What did I say about coffee last week?', {
+      systemContext: ' extra context ',
+      hasHostControl: async () => true,
+    });
     expect(messages.map((m) => m.role)).toEqual(['system', 'system', 'assistant', 'system', 'user']);
     expect(messages[1].content).toBe('extra context');
     expect(messages[3].content).toContain('Prefers dark roast');
@@ -78,7 +93,7 @@ describe('runTurn — turn message assembly', () => {
 
   it('skips the memory lookup entirely for non-retrieval turns', async () => {
     getRelevantMemories.mockClear();
-    await sentMessages('turn on the lights');
+    await sentMessages('turn on the lights', { hasHostControl: async () => true });
     expect(getRelevantMemories).not.toHaveBeenCalled();
   });
 

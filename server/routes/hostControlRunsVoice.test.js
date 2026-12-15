@@ -98,7 +98,7 @@ import paletteRoutes from './palette.js';
 import { registerVoiceHandlers } from '../sockets/voice.js';
 import { dispatchTool } from '../services/voice/tools.js';
 import { streamChat } from '../services/voice/llm.js';
-import { restartApp } from '../services/pm2.js';
+import { listProcesses, restartApp } from '../services/pm2.js';
 import { addTask } from '../services/cos/cosTaskStore.js';
 import { captureThought } from '../services/brain/brain.js';
 import { snapshotOnRepoSwitch } from '../services/workspaceContext.js';
@@ -119,6 +119,7 @@ const runBody = { providerId: 'example-provider', prompt: 'Fix the example test'
 // [tool, args, the host effect it must not reach without authority]
 const hostTools = [
   ['pm2_restart', { name: 'example-api' }, restartApp],
+  ['pm2_status', {}, listProcesses],
   ['dispatch_code_agent', { task: 'Fix the example test' }, addTask],
   // HTTP twins are gated whole-operation: POST /api/brain/capture (#11036),
   // POST /api/image-gen/generate (#9667), and POST /api/workspace-contexts/:appId/*.
@@ -197,9 +198,9 @@ describe('Runs and palette host authority (#8834)', () => {
         await expect(dispatchTool(name, { ...args, hasHostControl: true }, ctx)).rejects.toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
       }
     }
-    // A read tool still runs for a local caller; the remote refusal is the default-deny write gate.
-    expect((await send('127.0.0.1', '/api/palette/action/pm2_status', {})).status).toBe(200);
     expectNoHostEffects();
+    expect((await send('127.0.0.1', '/api/palette/action/pm2_status', {})).status).toBe(200);
+    expect(listProcesses).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -231,13 +232,21 @@ describe.each(['voice:text', 'voice:turn', 'voice:call:audio'])('%s tool authori
     expect(operator.emit).toHaveBeenCalledWith('voice:error', expect.objectContaining({ code: 'HOST_CONTROL_FORBIDDEN' }));
   });
 
-  it('keeps non-host tools usable for remote password-free callers', async () => {
-    streamChat.mockResolvedValue(responseFor('pm2_status', {}));
+  it('keeps non-host tools usable when operator authority expires during an admitted turn', async () => {
+    auth.enabled = true;
+    auth.session = true;
     const socket = await socketFor('192.0.2.10');
+    streamChat.mockImplementationOnce(async () => {
+      auth.session = false;
+      return responseFor('time_now', {});
+    });
     await fireTurn(socket, event);
     expect(streamChat).toHaveBeenCalled();
     expect(socket.emit).not.toHaveBeenCalledWith('voice:error', expect.objectContaining({ code: 'HOST_CONTROL_FORBIDDEN' }));
-    expect(socket.emit).toHaveBeenCalledWith('voice:tool', expect.objectContaining({ name: 'pm2_status' }));
+    expect(socket.emit).toHaveBeenCalledWith('voice:tool', expect.objectContaining({
+      name: 'time_now',
+      result: expect.objectContaining({ ok: true }),
+    }));
   });
 });
 

@@ -19,6 +19,9 @@ export function logProcessNameForError(processName) {
   return typeof processName === 'string' && processName.length <= MAX_LOG_PROCESS_NAME_LENGTH ? processName : '';
 }
 
+// Voice turn and image IDs are echoed in responses. Accept only bounded tokens.
+export const isVoiceRequestId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+
 const optionalString = (value) => (typeof value === 'string' ? value : undefined);
 
 // Events that execute on the host — an interactive PTY, keystrokes into the
@@ -30,8 +33,8 @@ const optionalString = (value) => (typeof value === 'string' ? value : undefined
 // voice-readiness, and fleet-host subscriptions stream host output or arm host
 // probes, and the operator CoS subscription streams private activity. `error:recover` queues a recovery agent that runs shell commands
 // (#8716). Detection can bootstrap a PM2 daemon while inspecting an
-// app-specific home. Voice host slots, realtime calls, dictation, and proactive
-// output require operator authority.
+// app-specific home. Voice turns, image attachments, host slots, realtime
+// calls, dictation, and proactive output require operator authority.
 export const HOST_CONTROL_SOCKET_EVENTS = new Set([
   'app:update',
   'app:standardize',
@@ -53,6 +56,9 @@ export const HOST_CONTROL_SOCKET_EVENTS = new Set([
   'voice:call:hangup',
   'voice:capture:start',
   'voice:dictation:set',
+  'voice:turn',
+  'voice:text',
+  'voice:image:attach',
   'voice:output:available',
   'voice:output:claim',
   'voice:realtime:start',
@@ -100,6 +106,13 @@ export function resolveSocketErrorChannel(event, payload) {
     }];
   }
   if (name.startsWith('voice:realtime:')) return ['voice:realtime:state', { active: false }];
+  if (name === 'voice:turn' || name === 'voice:text') {
+    const stage = name === 'voice:turn' ? 'turn' : 'text';
+    return ['voice:error', isVoiceRequestId(payload?.turnId) ? { stage, turnId: payload.turnId } : { stage }];
+  }
+  if (name === 'voice:image:attach' && isVoiceRequestId(payload?.id)) {
+    return ['voice:image', { id: payload.id, status: 'error' }];
+  }
   if (name.startsWith('voice:')) return ['voice:error', { stage: VOICE_STAGE_FOR_EVENT(name) }];
   if (name === 'standardize:start') return ['standardize:complete', { success: false }];
   if (name === 'detect:start') return ['detect:complete', { success: false }];

@@ -76,6 +76,7 @@ export const AMBIENT_TOOLS = [
 
   {
     name: 'calendar_today',
+    hostControl: true,
     description:
       "Report today's calendar events. Use when the user asks \"what's on my calendar today?\", \"what do I have today?\", \"any meetings today?\". Reads from the user's synced calendar accounts (Google etc.). Returns up to 10 events with title, time, and location.",
     parameters: {
@@ -113,6 +114,7 @@ export const AMBIENT_TOOLS = [
 
   {
     name: 'calendar_next',
+    hostControl: true,
     description:
       'Report the next upcoming calendar event. Use when the user asks "what\'s next?", "what\'s my next meeting?", "when\'s my next appointment?". Reads from the user\'s synced calendar accounts and returns the soonest event starting from now.',
     parameters: { type: 'object', properties: {} },
