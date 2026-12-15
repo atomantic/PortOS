@@ -685,6 +685,14 @@ describe('tracks routes', () => {
       }, { title: 'Night Drive' });
     });
 
+    it('does not publish a multichannel part preview as an ordinary take', async () => {
+      readSuperColliderPreview.mockResolvedValue({ wavPath: 'not-read', preview: { ...preview, partCount: 2 } });
+      const r = await take({ jobId: 'job-12345678' });
+      expect(r.status).toBe(409);
+      expect(r.body.code).toBe('SUPERCOLLIDER_MIX_PREVIEW');
+      expect(tracks.appendActiveTake).not.toHaveBeenCalled();
+    });
+
     it('404s for an expired preview and never touches the track', async () => {
       readSuperColliderPreview.mockResolvedValue(null);
       const r = await take({ jobId: 'job-12345678' });

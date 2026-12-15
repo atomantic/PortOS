@@ -41,7 +41,10 @@ A source checksum mismatch stops the build.
 
 1. Pick **SuperCollider** in the Music Designer Code engine and enter
    or generate the source. Its last expression must be a pattern such
-   as `Pbind` or `Ppar`.
+   as `Pbind` or `Ppar`. In Music → Code, give a new track an optional title
+   before saving its first take. Code writing does not start a render or create
+   a library entry. If the result exceeds the editor's source limit, download
+   the complete generated source instead; the current draft is unchanged.
 2. Select 4–120 whole seconds and choose **Render preview**. Track
    progress or cancel from the media queue. The wrapper seeds the
    interpreter, scores at 120 BPM and renders 48 kHz stereo.
@@ -50,6 +53,19 @@ A source checksum mismatch stops the build.
    unchanged. Saving keeps the exact source, hash, seed, runtime,
    policy and render settings as provenance. Compare deterministic
    renders only on the same tested runtime and platform.
+
+## Listen to separate parts
+
+In **Music → Code**, open the saved take and choose **Open part mixer**.
+SuperCollider renders the top-level `Ppar` as synchronized stereo pairs. Each
+part has a waveform, a level fader, mute and solo. A source comment like
+`// PortOS parts: Pad, Bass, Drums` names the parts in order; otherwise
+they are numbered. This supports 2–12 independent parts routed by the host;
+scores with custom output buses or no top-level `Ppar` can still play as
+ordinary stereo. The mixer has its own preview length (20 seconds by default,
+or the take length if shorter). It does not change the saved duration. Shorten
+the mixer preview if the combined part audio exceeds the preview size budget. Changing mixer levels does not change the code or the
+saved take. **Render preview** and **Save as take** still save the stereo mix.
 
 For API clients, the [HTTP inventory](API.md) describes
 `/api/music/supercollider` status, setup, render, SSE, cancel and audio routes.

@@ -80,6 +80,18 @@ describe.skipIf(!LIVE)('SuperCollider renders under real containment', () => {
     expect(scratchLeft()).toEqual([]);
   }, 120_000);
 
+  it('renders the parallel parts as synchronized stereo pairs and keeps the stereo path unchanged', async () => {
+    const parts = await render({ source: STOCK_SOURCE, durationSec: 6, mixParts: true });
+    expect(parts.partCount).toBe(2);
+    expect(parts.measurement).toMatchObject({ channels: 4, sampleRate: 48000 });
+    expect(parts.measurement.peak).toBeGreaterThan(0.01);
+    const stereo = await render({ source: STOCK_SOURCE, durationSec: 6 });
+    expect(stereo.partCount).toBeUndefined();
+    expect(stereo.measurement.channels).toBe(2);
+    expect(stereo.measurement.durationMs).toBe(parts.measurement.durationMs);
+    expect(scratchLeft()).toEqual([]);
+  }, 120_000);
+
   it('cannot read an unmounted host file or the server environment, write outside its output, reach the network, or load an operator startup file', async () => {
     const hostFixture = join(dataDir, 'host-credential.txt');
     writeFileSync(hostFixture, 'example-secret');

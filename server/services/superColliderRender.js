@@ -155,7 +155,7 @@ async function sweepLocalArtifacts(dirs, now = Date.now()) {
  * @param {number} [params.timeoutMs]
  */
 export async function renderSuperColliderSource({
-  jobId, source, durationSec, seed, signal, autonomous = false, onPhase = () => {}, onActivity = () => {},
+  jobId, source, durationSec, seed, signal, autonomous = false, mixParts = false, onPhase = () => {}, onActivity = () => {},
   docker: injectedDocker, dataDir = PATHS.data, timeoutMs = SUPERCOLLIDER_CONTAINER_LIMITS.wallTimeoutMs,
 }) {
   assertJobId(jobId);
@@ -182,8 +182,9 @@ export async function renderSuperColliderSource({
   const inputDir = join(jobDir, 'in');
   const outputDir = join(jobDir, 'out');
   const sourceHash = superColliderSourceHash(source);
+  const wavMaxBytes = mixParts ? SUPERCOLLIDER_RENDER.maxPartPreviewBytes : expectedWavBytes(durationSec);
   const quota = {
-    maxBytes: expectedWavBytes(durationSec) * 2 + 8 * 1024 * 1024,
+    maxBytes: wavMaxBytes * 2 + 8 * 1024 * 1024,
     exceeded: null,
   };
   // One abort for both reasons the host stops a running container early: the
@@ -235,6 +236,7 @@ export async function renderSuperColliderSource({
         SUPERCOLLIDER_RENDER_FORMAT.sampleRate,
         seed,
         60 / SUPERCOLLIDER_RENDER.tempoBpm,
+        ...(mixParts ? ['parts'] : []),
       ],
       timeoutMs,
       signal: stop.signal,
@@ -270,9 +272,12 @@ export async function renderSuperColliderSource({
     if (tree.bytes > quota.maxBytes || tree.entries > MAX_OUTPUT_ENTRIES) {
       throw renderError('The render wrote more output than its limit allows', 'SUPERCOLLIDER_OUTPUT_QUOTA');
     }
-    const wav = await readContainedOutput(outputDir, SUPERCOLLIDER_RENDER.output, { maxBytes: expectedWavBytes(durationSec) });
+    const wav = await readContainedOutput(outputDir, SUPERCOLLIDER_RENDER.output, { maxBytes: wavMaxBytes });
     const measurement = wav ? measureWavAudio(wav) : null;
-    const invalid = superColliderSmokeFailure(measurement, { durationSec });
+    const mixChannels = measurement?.channels;
+    const invalid = mixParts && (!mixChannels || mixChannels < 4 || mixChannels > SUPERCOLLIDER_RENDER.maxMixParts * 2 || mixChannels % 2)
+      ? 'expected stereo channel pairs for the rendered parts'
+      : superColliderSmokeFailure(mixParts ? { ...measurement, channels: 2 } : measurement, { durationSec });
     if (invalid) throw renderError(`The rendered audio was rejected: ${invalid}`, 'SUPERCOLLIDER_OUTPUT_INVALID');
 
     if (stop.signal.aborted) throw renderError('Render canceled', 'SUPERCOLLIDER_CANCELED', 409);
@@ -282,13 +287,14 @@ export async function renderSuperColliderSource({
       jobId,
       createdAt: new Date().toISOString(),
       language: 'supercollider',
+      ...(mixParts ? { partCount: mixChannels / 2 } : {}),
       source,
       sourceHash,
       seed,
       settings: {
         durationSec,
         sampleRate: SUPERCOLLIDER_RENDER_FORMAT.sampleRate,
-        channels: SUPERCOLLIDER_RENDER_FORMAT.channels,
+        channels: measurement.channels,
         tempoBpm: SUPERCOLLIDER_RENDER.tempoBpm,
       },
       runtime: { version: SUPERCOLLIDER_RUNTIME_VERSION, policyVersion: SUPERCOLLIDER_POLICY_VERSION, imageId: status.image.id },
@@ -339,7 +345,7 @@ function presentSuperColliderPreview(preview) {
  * announces the outcome on the audio event bus after teardown. Also rejects
  * on failure; the terminal event releases the queue's watchdog settlement wait.
  */
-export async function renderSuperCollider({ jobId, source, durationSec, seed }) {
+export async function renderSuperCollider({ jobId, source, durationSec, seed, mixParts }) {
   const job = { controller: new AbortController(), committing: false };
   active.set(jobId, job);
   const preview = await renderSuperColliderSource({
@@ -348,6 +354,7 @@ export async function renderSuperCollider({ jobId, source, durationSec, seed }) 
     durationSec,
     seed,
     signal: job.controller.signal,
+    mixParts,
     onActivity: () => audioGenEvents.emit('activity', { generationId: jobId }),
     onPhase: ({ phase, message, progress }) => {
       if (typeof progress === 'number') audioGenEvents.emit('progress', { generationId: jobId, progress, message, phase });

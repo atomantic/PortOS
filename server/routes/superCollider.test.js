@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
 import { MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
 import { cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../services/superColliderRuntime.js';
@@ -27,7 +28,7 @@ vi.mock('../services/superColliderRender.js', async (importOriginal) => ({
 }));
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: JSON_BODY_LIMIT }));
 app.use('/api/music/supercollider', router);
 app.use(errorMiddleware);
 
@@ -50,6 +51,15 @@ describe('POST /api/music/supercollider/render', () => {
       source: SOURCE, sourceHash: res.body.sourceHash, durationSec: 30, seed: 7,
     } });
     expect(res.body.sourceHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('requests a part preview through the same contained queue with the caller’s saved seed', async () => {
+    const res = await request(app).post('/api/music/supercollider/render')
+      .send({ code: SOURCE, durationSec: 30, seed: 7, mixParts: true });
+    expect(res.status).toBe(202);
+    expect(enqueueJob).toHaveBeenCalledWith({ kind: 'supercollider', params: {
+      source: SOURCE, sourceHash: res.body.sourceHash, durationSec: 30, seed: 7, mixParts: true,
+    } });
   });
 
   it('picks a seed when none is given so the render stays reproducible', async () => {

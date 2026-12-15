@@ -17,7 +17,7 @@ vi.mock('./CodePanel', () => ({
         <span data-testid="language">{props.initialLanguage || 'none'}</span>
         <span data-testid="demo">{String(props.loadDemo)}</span>
         <span data-testid="description">{props.description}</span>
-        {props.briefField}
+        {props.briefField({ hasCode: true })}
         {props.songLink}
       </div>
     );
@@ -125,7 +125,7 @@ describe('<MusicCodeStudio>', () => {
     createTrack.mockResolvedValue({ id: 'track-1' });
     renderAt('/music/code');
     expect(createTrack).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Ask for a change to this track'), { target: { value: 'Night drive\nwith filtered chords' } });
+    fireEvent.change(screen.getByLabelText('Describe the track you want to create'), { target: { value: 'Night drive\nwith filtered chords' } });
     expect(screen.getByTestId('description')).toHaveTextContent('Night drive');
     let first;
     let second;
@@ -136,6 +136,17 @@ describe('<MusicCodeStudio>', () => {
     expect([first, second]).toEqual(['track-1', 'track-1']);
     expect(createTrack).toHaveBeenCalledTimes(1);
     expect(createTrack).toHaveBeenCalledWith({ title: 'Night drive' }, { silent: true });
+  });
+
+  it('saves a new SuperCollider track with the supplied title instead of the brief', async () => {
+    createTrack.mockResolvedValue({ id: 'track-3' });
+    renderAt('/music/code/supercollider');
+    fireEvent.change(screen.getByLabelText('Describe the track you want to create'), { target: { value: 'Detuned bass and tape hiss' } });
+    fireEvent.change(screen.getByLabelText('Track title (optional)'), { target: { value: '  Cold Circuit  ' } });
+    expect(panel.props.title).toBe('Cold Circuit');
+    expect(createTrack).not.toHaveBeenCalled();
+    await act(async () => { await panel.props.resolveTrackId(); });
+    expect(createTrack).toHaveBeenCalledWith({ title: 'Cold Circuit' }, { silent: true });
   });
 
   it('saves a library song to the track it came from, and a demo to a new track under its name', async () => {

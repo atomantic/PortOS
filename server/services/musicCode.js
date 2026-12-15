@@ -88,7 +88,9 @@ function briefSections({ description, lyrics, scene, durationSec, guidance, curr
   return [
     section('MUSIC TO WRITE', trimTo(description, MAX_DESCRIPTION) || (scene ? '(score the animation below)' : audioReference ? '(rebuild the arrangement from the measurements below)' : '(none given)')),
     section('ANIMATION THIS SCORES (a soundtrack for the film, not a standalone song: unless the description says otherwise, write sound design synced to what happens on screen, such as whirrs, blips, sweeps, risers and impacts built from synths and noise at the moments they occur, over a musical bed that follows its mood and pacing; nothing is sung)', trimTo(scene, MAX_SCENE)),
-    durationSec ? section('LENGTH', `The piece plays for exactly ${durationSec} seconds. Shape intro, build, peak and ending to fit that length, and land the ending at ${durationSec}s.`) : '',
+    durationSec ? section('LENGTH', synth
+      ? `The piece plays for exactly ${durationSec} seconds. Land the ending at ${durationSec}s.`
+      : `The piece plays for exactly ${durationSec} seconds. Shape intro, build, peak and ending to fit that length, and land the ending at ${durationSec}s.`) : '',
     section(synth ? 'LYRICS / THEME (sing these with Chimera when requested, otherwise use them as mood guidance)' : 'LYRICS / THEME (mood only; nothing is sung, so instruments carry the melody)', trimTo(lyrics, MAX_LYRICS)),
     section('ADDITIONAL GUIDANCE FROM THE USER', trimTo(guidance, MAX_GUIDANCE)),
     current ? section('CURRENT CODE (revise it per the request above; keep what works, change what is asked)', current) : '',
@@ -139,20 +141,23 @@ Return ONLY the sclang code: no prose and no markdown fence. Rules for the code:
 - The runner turns your patterns into a bounded offline score (it supplies the length, 48 kHz stereo, and the output file). The LAST expression of the code must be ONE pattern (usually Ppar([...]) layering the parts); the runner renders that value. Do NOT call s.boot, s.record, Server.default, Score.recordNRT, play, or write any file path.
 - NEVER use unixCmd, unixCmdGetStdOut, systemCmd, String.runInTerminal, File, Pipe, Document, thisProcess.interpreter.executeFile, load, loadRelative, include, Quarks, SoundFile, Buffer.read or any sample/URL/path loading: there is no filesystem or network access and no sample files, so they always fail.
 - Keep levels sensible (per-voice amp around 0.05-0.3) so a full mix does not clip.
+- For parts the user can mix individually, end with a top-level Ppar with one independent pattern per part and leave output routing to the host. Give the parts short labels, in order, in a single comment such as // PortOS parts: Pad, Bass, Drums.
 
 Compose real music: a memorable melody, a bassline that moves, harmony, and percussion from synths that grooves unless the description asks otherwise. Stay in key and vary the patterns over several bars so the piece develops instead of looping one bar.`;
 }
 
-/** The PortOS Synth writing contract: the whole language reference, since no model has seen this language. */
+/** The PortOS Synth writing contract and portable language guide. */
 function buildSynthPrompt(input) {
   const error = trimTo(input.compileError, 2000);
   return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. Use the supplied score and any measured mix report. Never claim to have listened. Only reuse local sample IDs already in the score.${briefSections(input, true)}${section(AUDIO_REFERENCE_LABEL, audioReferenceSection(input))}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
 
-Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only what this reference lists; it is the complete language, and anything else fails to compile.
+Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only imports supported by the existing Synth sandbox.
+
+Use the inline reference as a portable guide. If you already have workspace tools, you may inspect the installed public Synth language, Studio validator, engine and examples under server/lib/songSynth/. Use the existing compiler and Studio validator to verify additional syntax or behavior with a small self-contained fixture. If you lack workspace tools, stick to the inline guide and avoid guessing.
 
 ${SONG_SYNTH_REFERENCE}
 
-Compose real music: a melody, a bassline that moves, harmony, and percussion that grooves unless the description asks otherwise. Stay in key, give every part a name and a short comment, use .during() so parts enter and leave across the bars instead of repeating one bar, and keep gains low enough that the parts fit in one mix.`;
+When matching supplied music, prioritize the source's timing, tuning, dynamics, timbres and rests. Preserve unmetered phrasing and add percussion or quantization only when the source or request calls for it. When reference audio and render tools are available, compare measured onsets, pitch and levels to guide revisions. For original pieces, choose parts and development that fit the brief. Name parts clearly and leave enough headroom for the mix.`;
 }
 
 const PROMPT_BUILDERS = {
@@ -220,7 +225,7 @@ function extractCode(text) {
  * Ask the chosen provider to write the piece as code. `current` (the code in
  * the editor) turns the call into a revision of it.
  */
-export async function writeMusicCode({ language = 'strudel', providerId, model, effort, localOnly = false, ...brief } = {}) {
+export async function writeMusicCode({ language = 'strudel', providerId, model, effort, localOnly = false, allowSourceDownload = false, ...brief } = {}) {
   assertWritableLanguage(language);
   if (localOnly && (!providerId || !model)) {
     throw new ServerError('A pinned local model is required.', { status: 409, code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
@@ -250,14 +255,15 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
   if (!code) {
     throw new ServerError('The AI returned no code. Try rerunning or picking a stronger model.', { status: 502, code: 'MUSIC_CODE_EMPTY' });
   }
-  if (code.length > MUSIC_CODE_MAX) {
+  const exceedsEditorLimit = code.length > MUSIC_CODE_MAX;
+  if (exceedsEditorLimit && !allowSourceDownload) {
     throw new ServerError(`The AI returned more than ${MUSIC_CODE_MAX} characters of code. Try rerunning or asking for a shorter piece.`, {
       status: 502, code: 'MUSIC_CODE_TOO_LONG',
     });
   }
   const ranModel = run.model ?? selectedModel ?? null;
   console.log(`🎹 Wrote ${language} music code via ${provider.id}/${ranModel || 'default'} (${code.length} chars)`);
-  return { language, code, llm: { provider: run.provider?.id || provider.id, model: ranModel } };
+  return { language, code, ...(exceedsEditorLimit ? { exceedsEditorLimit } : {}), llm: { provider: run.provider?.id || provider.id, model: ranModel } };
 }
 
 // Large uploads stay on disk. Only the Synth worker's exact PCM layout
@@ -324,6 +330,9 @@ export async function saveCodeTakeToTrack({
 export async function saveSuperColliderTakeToTrack({ trackId, jobId, prompt, title }) {
   const found = await readSuperColliderPreview(jobId);
   if (!found) throw new ServerError('Preview not found or expired. Render it again.', { status: 404, code: 'SUPERCOLLIDER_PREVIEW_NOT_FOUND' });
+  if (found.preview.partCount) {
+    throw new ServerError('Render a stereo preview before saving a take.', { status: 409, code: 'SUPERCOLLIDER_MIX_PREVIEW' });
+  }
   const track = await tracks.getTrack(trackId);
   if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
   const wav = await readFile(found.wavPath);

@@ -71,11 +71,11 @@ function LocationDisplay() {
   return <div data-testid="location">{location.pathname}{location.search}</div>;
 }
 
-const renderAt = (id) => render(
+const renderAt = (id, { observeSelection = false } = {}) => render(
   <MemoryRouter initialEntries={[`/music/tracks/${id}`]}>
     <Routes>
       <Route path="/music/tracks" element={<LocationDisplay />} />
-      <Route path="/music/tracks/:id" element={<TracksManager />} />
+      <Route path="/music/tracks/:id" element={<>{observeSelection && <LocationDisplay />}<TracksManager /></>} />
       <Route path="/music/code/:language?" element={<LocationDisplay />} />
       <Route path="/music/code/:language/:trackId/:renderId" element={<LocationDisplay />} />
       <Route path="/music/generate/:step" element={<LocationDisplay />} />
@@ -83,6 +83,55 @@ const renderAt = (id) => render(
     </Routes>
   </MemoryRouter>,
 );
+
+describe('<TracksManager> track engine groups', () => {
+  afterEach(cleanup);
+
+  it('groups saved code and plain tracks, combines search and engine filter, and preserves the open editor', async () => {
+    const take = (language, audioFilename, createdAt = '2026-01-01') => ({
+      id: audioFilename, engine: 'code', audioFilename, createdAt, codeProvenance: { language, source: 'score' },
+    });
+    const fixture = (id, title, renders, options = {}) => ({ id, title, renders, ...options });
+    listAlbums.mockResolvedValue([]);
+    listMusicVideoMidiSources.mockResolvedValue([]);
+    listTracks.mockResolvedValue([
+      fixture('sc', 'Harbor Lights', [take('supercollider', 'sc.wav'), take('tonejs', 'tone.wav', '2026-01-02')], { audioFilename: 'sc.wav', artist: 'Night Owl' }),
+      fixture('tone', 'Keys at Dawn', [take('tonejs', 'keys.wav')], { audioFilename: 'import.mp3' }),
+      fixture('synth', 'Old Waltz', [take('walzer', 'waltz.wav')]),
+      fixture('strudel', 'Pattern Study', [take('strudel', 'beat.wav')]),
+      fixture('legacy', 'Unknown Score', [{ id: 'legacy-take', engine: 'code' }]),
+      TRACK,
+    ]);
+
+    renderAt('sc', { observeSelection: true });
+    const group = (name) => within(screen.getByRole('region', { name }));
+    const filter = await screen.findByLabelText('Track engine');
+    expect(group('SuperCollider').getByRole('button', { name: 'Harbor Lights' })).toHaveAttribute('aria-current', 'page');
+    expect(group('Tone.js').getByRole('button', { name: 'Keys at Dawn' })).toBeVisible();
+    expect(group('PortOS Synth').getByRole('button', { name: 'Old Waltz' })).toBeVisible();
+    expect(group('Strudel').getByRole('button', { name: 'Pattern Study' })).toBeVisible();
+    expect(group('Other code').getByRole('button', { name: 'Unknown Score' })).toBeVisible();
+    expect(group('Other audio').getByRole('button', { name: 'Example Song' })).toBeVisible();
+
+    const title = await screen.findByDisplayValue('Harbor Lights');
+    fireEvent.change(title, { target: { value: 'Unsaved Harbor' } });
+    fireEvent.change(filter, { target: { value: 'tonejs' } });
+    expect(screen.queryByRole('button', { name: 'Harbor Lights' })).not.toBeInTheDocument();
+    expect(title).toHaveValue('Unsaved Harbor');
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/tracks/sc');
+
+    const search = screen.getByRole('searchbox', { name: 'Search tracks' });
+    fireEvent.change(search, { target: { value: 'night owl' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No tracks match');
+    fireEvent.change(filter, { target: { value: '' } });
+    expect(group('SuperCollider').getByRole('button', { name: 'Harbor Lights' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Keys at Dawn' })).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'keys' } });
+    fireEvent.click(group('Tone.js').getByRole('button', { name: 'Keys at Dawn' }));
+    expect(await screen.findByDisplayValue('Keys at Dawn')).toBeVisible();
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/tracks/tone');
+  });
+});
 
 describe('<TracksManager> MIDI transcription read-through', () => {
   beforeEach(() => {
