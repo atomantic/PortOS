@@ -4,6 +4,12 @@ description: >-
   trusted native rebuild is stamped. Shared by every ci.yml job that runs
   the server workspace (Linux, Windows and macOS).
 
+inputs:
+  save-cache:
+    description: "'true' on the single designated writer per OS/arch to save node_modules on non-PR runs."
+    required: false
+    default: 'false'
+
 runs:
   using: composite
   steps:
@@ -26,9 +32,9 @@ runs:
     # can read: every push seeds the Linux entry, and both daily schedule runs
     # seed every OS (a push runs the Windows and macOS jobs only when its diff
     # reaches them). See docs/internal/GITHUB_ACTIONS.md.
-    - name: Cache server node_modules
+    - name: Restore server node_modules
       id: server-modules
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: server/node_modules
         key: server-modules-${{ runner.os }}-${{ runner.arch }}-node26-${{ hashFiles('server/package-lock.json', 'server/package.json', 'server/.npmrc', 'scripts/trusted-rebuilds.js') }}
@@ -101,11 +107,20 @@ runs:
     # the last command's code becomes the step result — so a failed rebuild
     # would run the mark anyway, reset the exit code to 0, and publish a
     # green, marked, un-rebuilt tree. Under `bash -e` the block stops at the
-    # rebuild, the job fails, and actions/cache (`post-if: success()`) never
-    # saves it.
+    # rebuild, the job fails, and the save step below never runs.
     - name: Rebuild trusted native dependencies
       if: steps.server-modules-usable.outcome != 'success'
       shell: bash
       run: |
         node scripts/trusted-rebuilds.js server
         node scripts/trusted-rebuild-stamp.js write server
+
+    # Only the single designated writer per OS/arch saves on non-PR runs, after
+    # install, trusted rebuild and stamp succeed. Pull requests only restore so
+    # they never upload throwaway PR-scoped entries or race cache writers.
+    - name: Save server node_modules
+      if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.server-modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: server/node_modules
+        key: ${{ steps.server-modules.outputs.cache-primary-key }}

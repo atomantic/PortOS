@@ -199,9 +199,9 @@ describe('ci.yml server node_modules cache', () => {
   const installers = Object.entries(jobs)
     .filter(([, body]) => body.includes('npm ci --prefix server'));
 
-  /** The `Cache server node_modules` step of one job, up to the next step. */
+  /** The `Restore server node_modules` step of one job, up to the next step. */
   function cacheEntry(body) {
-    const rest = body.slice(body.indexOf('- name: Cache server node_modules'));
+    const rest = body.slice(body.indexOf('- name: Restore server node_modules'));
     const end = rest.indexOf('      - name:', 1);
     return end > 0 ? rest.slice(0, end) : rest;
   }
@@ -309,12 +309,75 @@ describe('ci.yml server node_modules cache', () => {
   });
 });
 
+describe('ci.yml node_modules restore/save separation', () => {
+  const expanded = readCiJobs();
+  const raw = workflowJobs(WORKFLOW);
+
+  it.each([
+    ['server', 'Rebuild trusted native dependencies'],
+    ['client', 'Install client dependencies'],
+  ])('separates restore and save for %s node_modules and never uploads on pull requests', (workspace, lastBuildStep) => {
+    const installers = Object.entries(expanded).filter(([, body]) => body.includes(`npm ci --prefix ${workspace}`));
+    expect(installers.length).toBeGreaterThan(0);
+
+    for (const [id, body] of installers) {
+      const steps = body.split(/^ {6}- /m);
+      const restoreIndex = steps.findIndex((step) => step.startsWith(`name: Restore ${workspace} node_modules\n`));
+      const buildIndex = steps.findIndex((step) => step.startsWith(`name: ${lastBuildStep}\n`));
+      const saveIndex = steps.findIndex((step) => step.startsWith(`name: Save ${workspace} node_modules\n`));
+
+      expect(restoreIndex, id).toBeGreaterThanOrEqual(0);
+      expect(buildIndex, id).toBeGreaterThan(restoreIndex);
+      expect(saveIndex, id).toBeGreaterThan(buildIndex);
+
+      const restoreStep = steps[restoreIndex];
+      expect(restoreStep, id).toContain('\n        uses: actions/cache/restore@');
+      expect(restoreStep, id).not.toContain('\n        uses: actions/cache@');
+      expect(restoreStep, id).toContain(`\n          path: ${workspace}/node_modules\n`);
+
+      const saveStep = steps[saveIndex];
+      expect(saveStep, id).toContain(
+        `\n        if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.${workspace}-modules.outputs.cache-hit != 'true'\n`,
+      );
+      expect(saveStep, id).toContain('\n        uses: actions/cache/save@');
+      expect(saveStep, id).toContain(`\n          path: ${workspace}/node_modules\n`);
+      expect(saveStep, id).toContain(`\n          key: \${{ steps.${workspace}-modules.outputs.cache-primary-key }}\n`);
+    }
+  });
+
+  it('designates exactly one writer per (workspace, OS, arch) cache key', () => {
+    const saveCacheSetting = (jobBody, action) => {
+      const step = jobBody
+        .split(/(?=^ {6}- )/m)
+        .find((s) => s.includes(`uses: ./.github/actions/${action}`));
+      expect(step, action).toBeDefined();
+      return step.match(/^ {10}save-cache:\s*(.+)$/m)?.[1] ?? null;
+    };
+
+    // Linux server: only server shard 1 writes; database and browser only restore.
+    expect(saveCacheSetting(raw.server, 'setup-server')).toBe('${{ matrix.shard == 1 }}');
+    expect(saveCacheSetting(raw.database, 'setup-server')).toBeNull();
+    expect(saveCacheSetting(raw.browser, 'setup-server')).toBeNull();
+
+    // Linux client: only client shard 1 writes; client-build, lint and browser only restore.
+    expect(saveCacheSetting(raw.client, 'setup-client')).toBe('${{ matrix.shard == 1 }}');
+    expect(saveCacheSetting(raw['client-build'], 'setup-client')).toBeNull();
+    expect(saveCacheSetting(raw.lint, 'setup-client')).toBeNull();
+    expect(saveCacheSetting(raw.browser, 'setup-client')).toBeNull();
+
+    // Windows and macOS each have a single job per workspace.
+    expect(saveCacheSetting(raw['windows-server'], 'setup-server')).toBe("'true'");
+    expect(saveCacheSetting(raw['windows-server'], 'setup-client')).toBe("'true'");
+    expect(saveCacheSetting(raw['macos-native'], 'setup-server')).toBe("'true'");
+  });
+});
+
 describe('ci.yml npm download caches', () => {
   const jobs = readCiJobs();
 
   it.each([
     ['server', 'Check the restored node_modules was rebuilt', "steps.server-modules-usable.outcome != 'success'"],
-    ['client', 'Cache client node_modules', "steps.client-modules.outputs.cache-hit != 'true'"],
+    ['client', 'Restore client node_modules', "steps.client-modules.outputs.cache-hit != 'true'"],
   ])('caches %s downloads only when the job installs dependencies', (workspace, treeCheck, installCondition) => {
     const installers = Object.entries(jobs).filter(([, body]) => body.includes(`npm ci --prefix ${workspace}`));
     expect(installers.length).toBeGreaterThan(0);

@@ -9,6 +9,10 @@ inputs:
     description: "'false' when an earlier step (setup-server) already selected Node 26."
     required: false
     default: 'true'
+  save-cache:
+    description: "'true' on the single designated writer per OS/arch to save node_modules on non-PR runs."
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -30,9 +34,9 @@ runs:
     # dependency does need a rebuild the key moves and no job can keep
     # restoring a never-rebuilt tree on an exact hit — which no job here has a
     # stamp check to notice.
-    - name: Cache client node_modules
+    - name: Restore client node_modules
       id: client-modules
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: client/node_modules
         key: client-modules-${{ runner.os }}-${{ runner.arch }}-node26-${{ hashFiles('client/package-lock.json', 'client/package.json', 'client/.npmrc', 'scripts/trusted-rebuilds.js') }}
@@ -69,3 +73,13 @@ runs:
       if: steps.client-modules.outputs.cache-hit != 'true'
       shell: bash
       run: npm ci --prefix client
+
+    # Only the single designated writer per OS/arch saves on non-PR runs, after
+    # install succeeds. Pull requests only restore so they never upload
+    # throwaway PR-scoped entries or race cache writers.
+    - name: Save client node_modules
+      if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.client-modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: client/node_modules
+        key: ${{ steps.client-modules.outputs.cache-primary-key }}
