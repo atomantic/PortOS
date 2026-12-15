@@ -28,4 +28,12 @@ export function toAgentListItem(agent) {
   return { ...rest, metadata };
 }
 
+// Match full stored fields before clipping the transport preview.
+export function agentMatchesHistorySearch(agent, query) {
+  const { metadata, result } = agent;
+  return [agent.id, agent.status, metadata?.taskDescription, metadata?.provider,
+    metadata?.providerId, metadata?.providerName, metadata?.model, result?.error]
+    .some(value => typeof value === 'string' && value.toLowerCase().includes(query));
+}
+
 export const toAgentListItems = (agents) => agents.map(toAgentListItem);

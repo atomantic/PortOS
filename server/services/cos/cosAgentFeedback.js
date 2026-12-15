@@ -20,6 +20,7 @@ import {
   projectArchivedAgent,
   recordArchivedCompletions,
 } from './cosAgentCompletionIndex.js';
+import { agentMatchesHistorySearch } from '../../lib/cos/cosAgentListProjection.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { bucketFor } from '../../lib/objects.js';
 import { recordUserAction } from '../userActions.js';
@@ -220,11 +221,20 @@ export async function getPendingAgentFeedbackCount() {
 
 /**
  * One bounded page of pending feedback, newest agent id first — the same order
- * and cursor the route used when it sliced the fully-hydrated list. Only the
- * returned rows are read off disk.
+ * and cursor the route used when it sliced the fully-hydrated list. An
+ * unfiltered page only reads the rows it returns.
  */
-export async function getPendingAgentFeedbackPage({ limit = 25, cursor } = {}) {
-  const eligible = await resolveEligiblePendingFeedback();
+export async function getPendingAgentFeedbackPage({ limit = 25, cursor, q } = {}) {
+  let eligible = await resolveEligiblePendingFeedback();
+  const query = q?.trim().toLowerCase();
+  if (query) {
+    const matches = [];
+    for (const entry of eligible) {
+      const agent = entry.agent ?? (await readArchivedAgent(entry.agentId, entry.archiveDate)).agent;
+      if (agent && agentMatchesHistorySearch(agent, query)) matches.push({ ...entry, agent });
+    }
+    eligible = matches;
+  }
   const remaining = eligible
     .filter((entry) => !cursor || entry.agentId < cursor)
     .sort((a, b) => (a.agentId < b.agentId ? 1 : a.agentId > b.agentId ? -1 : 0));

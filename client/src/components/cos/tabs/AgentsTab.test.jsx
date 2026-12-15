@@ -150,7 +150,7 @@ beforeEach(() => {
   hydrateCosAgentDescription.mockImplementation(async (agent) => agent);
 });
 
-it('reuses completed history sorting, search and feedback counts on live output updates', async () => {
+it('reuses completed history sorting and feedback counts on live output updates', async () => {
   const recent = completedAgent('recent', 'Recent completed job');
   const archived = completedAgent('archived', 'Earlier completed job', { completedAt: '2026-07-12T10:00:00.000Z' });
   Object.defineProperties(recent, {
@@ -162,7 +162,6 @@ it('reuses completed history sorting, search and feedback counts on live output 
   });
   const reads = [
     vi.spyOn(recent, 'completedAt', 'get'),
-    vi.spyOn(recent.metadata, 'model', 'get'),
     vi.spyOn(recent.metadata, 'taskType', 'get'),
   ];
   const running = { id: 'running', status: 'running' };
@@ -172,10 +171,8 @@ it('reuses completed history sorting, search and feedback counts on live output 
     <MemoryRouter><AgentsTab agents={agents} liveOutputs={liveOutputs} onRefresh={onRefresh} providers={[]} apps={[]} /></MemoryRouter>
   );
   const { rerender } = render(view({}));
-  const search = await screen.findByRole('textbox', { name: 'Search completed agents' });
-  await userEvent.type(search, 'recent');
-  expect(screen.getByTestId('agent-recent')).toBeInTheDocument();
-  expect(screen.queryByTestId('agent-archived')).not.toBeInTheDocument();
+  expect(await screen.findByTestId('agent-recent')).toBeInTheDocument();
+  expect(screen.getByTestId('agent-archived')).toBeInTheDocument();
   for (const read of reads) {
     expect(read).toHaveBeenCalled();
     read.mockClear();
@@ -186,6 +183,38 @@ it('reuses completed history sorting, search and feedback counts on live output 
   expect(screen.getByText('New terminal output')).toBeInTheDocument();
   expect(screen.getByTestId('agent-recent')).toBeInTheDocument();
   for (const read of reads) expect(read).not.toHaveBeenCalled();
+});
+
+it('debounces server search, discards superseded responses and pages matching older agents', async () => {
+  const slow = deferred();
+  const match = completedAgent('old-match', 'An old matching task');
+  const older = completedAgent('older-match', 'Another matching task');
+  getCosCompletedAgents.mockImplementation(({ q, cursor }) => {
+    if (q === 'slow') return slow.promise;
+    if (q === 'match') return Promise.resolve(cursor
+      ? { items: [older], total: 2, nextCursor: null }
+      : { items: [match], total: 2, nextCursor: 'older-match-cursor' });
+    return Promise.resolve({ items: [completedAgent('recent', 'Recent task')], total: 100, nextCursor: 'next' });
+  });
+  const user = userEvent.setup();
+  renderTab([]);
+  await screen.findByTestId('agent-recent');
+  const search = screen.getByRole('textbox', { name: 'Search completed agents' });
+  await user.type(search, 'slow');
+  await waitFor(() => expect(getCosCompletedAgents).toHaveBeenCalledWith(expect.objectContaining({ q: 'slow' })));
+  const { signal } = getCosCompletedAgents.mock.lastCall[0];
+
+  await user.clear(search);
+  await user.type(search, 'Match');
+  expect(await screen.findByTestId('agent-old-match')).toBeInTheDocument();
+  expect(signal.aborted).toBe(true);
+  await act(async () => slow.resolve({ items: [completedAgent('wrong', 'Superseded search')], total: 1 }));
+  expect(screen.queryByTestId('agent-wrong')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Load older agents' }));
+  expect(await screen.findByTestId('agent-older-match')).toBeInTheDocument();
+  expect(getCosCompletedAgents).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'match', cursor: 'older-match-cursor' }));
+  expect(screen.getByText('(2 total)')).toBeInTheDocument();
 });
 
 describe('AgentsTab durations', () => {
@@ -490,7 +519,7 @@ describe('AgentsTab feedback review queue', () => {
 
     await waitFor(() => {
       expect(screen.queryByText('Archived task')).not.toBeInTheDocument();
-      expect(screen.getByText('All loaded agent runs have feedback.')).toBeInTheDocument();
+      expect(screen.getByText('No agents need feedback.')).toBeInTheDocument();
     });
     expect(onRefresh).not.toHaveBeenCalled();
   });
@@ -645,7 +674,7 @@ it('explains retained active cleanup owners when clearing completed agents', asy
 
 
 describe('AgentsTab confirmed deletion', () => {
-  it('retains other card instances, search, filter and loaded pages without a list reload', async () => {
+  it('retains other card instances, filter and loaded pages without a list reload', async () => {
     const user = userEvent.setup();
     const first = completedAgent('first', 'Shared first');
     const second = completedAgent('second', 'Shared second');
@@ -666,7 +695,6 @@ describe('AgentsTab confirmed deletion', () => {
     const grid = olderCard.parentElement;
     grid.scrollTop = 240;
     await user.type(screen.getByRole('textbox', { name: 'Card draft second' }), 'Keep local state');
-    await user.type(screen.getByRole('textbox', { name: 'Search completed agents' }), 'Shared');
     await user.click(screen.getByRole('button', { name: 'Delete first' }));
     expect(screen.getByTestId('agent-first')).toBeInTheDocument();
     await act(async () => deletion.resolve({ success: true, agentId: 'first' }));
@@ -674,7 +702,6 @@ describe('AgentsTab confirmed deletion', () => {
     expect(screen.getByTestId('agent-second')).toBe(secondCard);
     expect(screen.getByTestId('agent-older')).toBe(olderCard);
     expect(screen.getByRole('textbox', { name: 'Card draft second' })).toHaveValue('Keep local state');
-    expect(screen.getByRole('textbox', { name: 'Search completed agents' })).toHaveValue('Shared');
     expect(screen.getByRole('button', { name: /Needs feedback:/ })).toHaveAttribute('aria-pressed', 'true');
     expect(grid.scrollTop).toBe(240);
     expect(screen.getByText('(3 total)')).toBeInTheDocument();

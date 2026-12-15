@@ -1835,12 +1835,14 @@ describe('CoS scoped collections', () => {
     expect((await request(app).get('/api/cos/agents?active=1')).body.map(agent => agent.id)).toEqual(['running']);
     expect((await request(app).get('/api/cos/agents')).body).toHaveLength(2);
     getCompletedAgentPage.mockResolvedValue({ items: [{ id: 'done', output: ['private transcript'], metadata: { taskSummary: 'x'.repeat(100000), simplifySummary: 'y'.repeat(100000) } }], total: 1, nextCursor: null });
-    const page = await request(app).get('/api/cos/agents/completed?limit=25');
+    const page = await request(app).get('/api/cos/agents/completed?limit=25&q=%20Example%20');
+    expect(getCompletedAgentPage).toHaveBeenCalledWith(expect.objectContaining({ q: 'Example' }));
     expect(page.body).toMatchObject({ items: [{ id: 'done', metadata: { taskSummaryTruncated: true, simplifySummaryTruncated: true } }], total: 1, nextCursor: null });
     expect(page.body.items[0]).not.toHaveProperty('output');
     expect(JSON.stringify(page.body).length).toBeLessThan(5000);
     expect((await request(app).get('/api/cos/agents/completed?limit=1000')).status).toBe(400);
     expect((await request(app).get('/api/cos/agents/completed?cursor=invalid')).status).toBe(400);
+    expect((await request(app).get('/api/cos/agents/completed?q=' + 'x'.repeat(201))).status).toBe(400);
   });
 });
 

@@ -240,7 +240,8 @@ describe('RunsTab ?run= deep link', () => {
   });
 
   it('lowers the total after a confirmed delete', async () => {
-    api.getRuns.mockResolvedValue({ runs: RUNS, total: 3 });
+    api.getRuns.mockResolvedValueOnce({ runs: RUNS, total: 3 });
+    api.getRuns.mockResolvedValue({ runs: [RUNS[1]], total: 2 });
     api.deleteRun.mockResolvedValue({ success: true });
     renderTab('/cos/runs');
     expect(await screen.findByText('Showing the newest 2 of 3 runs')).toBeInTheDocument();

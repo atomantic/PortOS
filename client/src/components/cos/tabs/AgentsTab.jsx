@@ -18,6 +18,7 @@ import ResumeAgentModal from './ResumeAgentModal';
 import RelaunchAgentModal from './RelaunchAgentModal';
 import useAgentRunControls from '../useAgentRunControls';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
+import useCancelableDebounce from '../../../hooks/useCancelableDebounce';
 import useMounted from '../../../hooks/useMounted';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import { useSocketResource } from '../../../hooks/useSocketResource';
@@ -75,6 +76,18 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   const resumeRequest = useRef(0);
   const [relaunchingAgent, setRelaunchingAgent] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [query, setQuery] = useState('');
+  const [scheduleSearch, cancelSearch] = useCancelableDebounce();
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const searchPending = normalizedSearch !== query;
+  const updateSearch = value => {
+    const next = value.trim().toLowerCase();
+    setSearchQuery(value);
+    cancelSearch();
+    if (next === query) return;
+    if (next) scheduleSearch(() => setQuery(next), 250);
+    else setQuery('');
+  };
   const [feedbackUpdates, setFeedbackUpdates] = useState({});
 
   // The durable reference index is the bounded source of truth for feedback
@@ -101,10 +114,15 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   }, [searchParams, setSearchParams]);
 
   const fetchCompletedPage = useCallback(({ cursor, signal }) => getCosCompletedAgents({
-    cursor, signal, limit: 25, feedback: feedbackFilter === 'needs-feedback', silent: true,
-  }), [feedbackFilter]);
-  const history = usePagedCollection(fetchCompletedPage);
-  useEffect(() => { if (completedRevision) history.refreshFirst(); }, [completedRevision, history.refreshFirst]);
+    cursor, signal, q: query || undefined, limit: 25, feedback: feedbackFilter === 'needs-feedback', silent: true,
+  }), [feedbackFilter, query]);
+  const history = usePagedCollection(fetchCompletedPage, { enabled: !searchPending });
+  const previousRevision = useRef(completedRevision);
+  useEffect(() => {
+    if (completedRevision === previousRevision.current) return;
+    previousRevision.current = completedRevision;
+    if (completedRevision) history.refreshFirst();
+  }, [completedRevision, history.refreshFirst]);
   const loadedAgents = history.items;
   const refresh = useCallback(() => { history.reload(); onRefresh(); }, [history.reload, onRefresh]);
 
@@ -234,31 +252,17 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
       merged.push(feedback ? { ...agent, feedback } : agent);
     };
     // Recent state-based agents first (freshest data)
-    for (const agent of recentCompleted) addAgent(agent);
+    if (!query && !searchPending) for (const agent of recentCompleted) addAgent(agent);
     // Then disk-loaded agents
     for (const agent of loadedAgents) addAgent(agent);
 
     return merged.sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0));
-  }, [recentCompleted, loadedAgents, feedbackUpdates, deletedIds]);
+  }, [recentCompleted, loadedAgents, feedbackUpdates, deletedIds, query, searchPending]);
 
   const totalCount = history.total ?? allCompleted.length;
 
-  // Search runs over what the listing carries. `metadata.taskDescription` is
-  // bounded at AGENT_LIST_DESCRIPTION_CHARS server-side, which leaves over 90% of
-  // real records whole — only a pasted-prompt description is clipped, and its
-  // opening 2000 characters are what a reader searches for anyway.
-  const filteredCompleted = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return allCompleted.filter(a => {
-      if (feedbackFilter === 'needs-feedback' && !needsAgentFeedback(a)) return false;
-      if (!q) return true;
-      const description = (a.metadata?.taskDescription || '').toLowerCase();
-      const model = (a.metadata?.model || '').toLowerCase();
-      const id = (a.id || '').toLowerCase();
-      const error = (a.result?.error || '').toLowerCase();
-      return description.includes(q) || model.includes(q) || id.includes(q) || error.includes(q);
-    });
-  }, [allCompleted, feedbackFilter, searchQuery]);
+  const filteredCompleted = useMemo(() => allCompleted.filter(agent =>
+    feedbackFilter !== 'needs-feedback' || needsAgentFeedback(agent)), [allCompleted, feedbackFilter]);
 
   const locallyVisibleNeedsFeedback = useMemo(() => allCompleted.filter(needsAgentFeedback).length, [allCompleted]);
   // A completion can arrive through the live agent stream just after the
@@ -351,14 +355,16 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
       )}
 
       {/* Completed Agents */}
-      {(totalCount > 0 || !history.loaded || history.error || history.hasMore || allCompleted.length > 0 || feedbackFilter !== 'all' || pendingFeedbackCount > 0) && (
+      {(totalCount > 0 || !history.loaded || history.error || history.hasMore || allCompleted.length > 0 || feedbackFilter !== 'all' || pendingFeedbackCount > 0 || searchQuery) && (
         <div>
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-lg font-semibold text-white">
               Completed Agents
-              <span className="text-sm text-gray-500 font-normal ml-2">
-                ({formatCount(totalCount)} {history.total == null ? 'loaded' : 'total'})
-              </span>
+              {!searchPending && (history.loaded || allCompleted.length > 0) && (
+                <span className="text-sm text-gray-500 font-normal ml-2">
+                  ({formatCount(totalCount)} {history.total == null ? 'loaded' : 'total'})
+                </span>
+              )}
             </h3>
             <button
               onClick={() => setConfirmingClear(true)}
@@ -395,7 +401,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
                   : 'bg-port-card border border-port-border text-gray-400 hover:text-white'
               }`}
             >
-              All loaded
+              All
             </button>
             <button
               type="button"
@@ -425,14 +431,15 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
                 type="text"
                 aria-label="Search completed agents"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search loaded agents..."
+                onChange={(e) => updateSearch(e.target.value)}
+                maxLength={200}
+                placeholder="Search completed agents…"
                 className="w-full bg-port-card border border-port-border rounded-lg pl-9 pr-4 py-2 min-h-[40px] text-white text-sm placeholder-gray-500 focus:border-port-accent outline-hidden"
               />
             </div>
             {searchQuery && (
               <button
-                onClick={() => setSearchQuery('')}
+                onClick={() => updateSearch('')}
                 className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-2 min-h-[40px] min-w-[40px] flex items-center justify-center bg-port-border text-gray-400 hover:text-white rounded-lg transition-colors"
                 aria-label="Clear search"
               >
@@ -440,27 +447,19 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
               </button>
             )}
           </div>
-          {(searchQuery || feedbackFilter !== 'all') && (
-            <div className="text-xs text-gray-500 mb-2">
-              {filteredCompleted.length} of {allCompleted.length} loaded agents shown
-            </div>
-          )}
           <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[repeat(auto-fit,minmax(32rem,1fr))]">
-            {filteredCompleted.map(agent => (
+            {!searchPending && filteredCompleted.map(agent => (
               <AgentCard key={agent.id} agent={agent} providers={providers} completed durations={durations}
                 onDelete={agent.deliveryPending ? undefined : handleDelete}
                 onResume={agent.deliveryPending ? undefined : handleResumeClick} onFeedbackChange={handleFeedbackChange} />
             ))}
-            {filteredCompleted.length === 0 && (feedbackFilter !== 'all' || searchQuery) && (
+            {history.loaded && !history.error && !searchPending && filteredCompleted.length === 0 && (feedbackFilter !== 'all' || query) && (
               <div className="col-span-full bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
-                {feedbackFilter === 'needs-feedback' && !searchQuery
-                  ? 'All loaded agent runs have feedback.'
-                  : `No loaded agents match "${searchQuery}"`}
-
+                {query ? `No agents match "${searchQuery.trim()}"` : 'No agents need feedback.'}
               </div>
             )}
-            <InfiniteScrollFooter hasMore={history.hasMore} loading={history.loading} error={history.error}
-              onLoadMore={history.loadMore} autoLoad={!searchQuery} label="Load older agents" />
+            <InfiniteScrollFooter hasMore={history.hasMore} loading={searchPending || history.loading} error={searchPending ? null : history.error}
+              onLoadMore={history.loadMore} label="Load older agents" />
           </div>
         </div>
       )}

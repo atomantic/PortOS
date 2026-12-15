@@ -114,7 +114,7 @@ export function usePagedCollection(fetchPage, { enabled = true, replaceOnRefresh
 
   // Confirmed local changes supersede reads already in flight. Replay the
   // interrupted cursor/refresh without dropping loaded pages or queued events.
-  const setItems = useCallback(update => {
+  const setItems = useCallback((update, { updateTotal } = {}) => {
     const interrupted = pending.current;
     const restart = restartPending.current;
     generation.current += 1;
@@ -122,7 +122,8 @@ export function usePagedCollection(fetchPage, { enabled = true, replaceOnRefresh
     pending.current = null;
     const previous = state.current;
     const items = typeof update === 'function' ? update(previous.items) : update;
-    commit({ ...previous, items, loading: false });
+    const total = updateTotal ? updateTotal(previous.total, previous.items) : previous.total;
+    commit({ ...previous, items, total, loading: false });
     return interrupted ? restart() : undefined;
   }, [commit]);
 

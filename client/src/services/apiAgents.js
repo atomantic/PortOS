@@ -245,8 +245,8 @@ export const getCosAgents = ({ active = false, ...options } = {}) => request(`/c
 export const recheckCosAgentCleanup = (agentId, taskId, options = {}) => request(`/cos/agents/${encodeURIComponent(agentId)}/recheck-cleanup`, {
   method: 'POST', body: JSON.stringify({ taskId }), ...options,
 });
-export const getCosCompletedAgents = ({ cursor, limit = 25, feedback = false, ...options } = {}) =>
-  request(`/cos/agents/${feedback ? 'feedback/pending' : 'completed'}${runEventQuery({ limit, cursor })}`, options);
+export const getCosCompletedAgents = ({ cursor, limit = 25, feedback = false, q, ...options } = {}) =>
+  request(`/cos/agents/${feedback ? 'feedback/pending' : 'completed'}${runEventQuery({ limit, cursor, q })}`, options);
 export const getCosPendingAgentFeedback = ({ countOnly, ...options } = {}) => request(`/cos/agents/feedback/pending${countOnly ? '?countOnly=1' : ''}`, options);
 
 // Agent LIST responses bound `metadata.taskDescription` (see

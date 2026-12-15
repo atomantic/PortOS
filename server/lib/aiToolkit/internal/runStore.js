@@ -157,18 +157,14 @@ export function createRunStore({ runsPath, withAssetPublication }) {
       return readFile(join(runDir, 'prompt.txt'), 'utf-8');
     },
 
-    async listRuns(limit = 50, offset = 0, source = 'all') {
-      const runs = (await scanRunRecords()).map(({ metadata }) => metadata);
+    async listRuns(limit = 50, offset = 0, source = 'all', status = 'all') {
+      const filteredRuns = (await scanRunRecords()).map(({ metadata }) => metadata).filter(run => {
+        const runSource = run.source || 'devtools';
+        const runStatus = run.success === true ? 'success' : run.success === false ? 'failed' : 'running';
+        return (source === 'all' || runSource === source) && (status === 'all' || runStatus === status);
+      });
 
-      let filteredRuns = runs;
-      if (source !== 'all') {
-        filteredRuns = runs.filter(run => {
-          const runSource = run.source || 'devtools';
-          return runSource === source;
-        });
-      }
-
-      filteredRuns.sort((a, b) => new Date(b.startTime) - new Date(a.startTime));
+      filteredRuns.sort((a, b) => new Date(b.startTime) - new Date(a.startTime) || String(a.id).localeCompare(String(b.id)));
 
       // Copies, so a caller that decorates a page cannot edit the cached records.
       return {

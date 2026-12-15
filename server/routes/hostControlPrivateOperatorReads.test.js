@@ -210,6 +210,21 @@ describe('host control for private operator read routes (#23349)', () => {
     }
   });
 
+  it('validates run status and forwards the filters for a delegated agent session', async () => {
+    const { createSession } = await import('../services/auth.js');
+    auth.enabled = true;
+    const { token } = await createSession({ label: 'agent' });
+    const headers = { Authorization: `Bearer ${token}` };
+    const app = await hostControlApp(REMOTE_ADDRESS, mounts);
+    const response = await callRoute(app, ['get', '/api/runs?limit=25&offset=100&source=cos-agent&status=failed'], headers);
+    expect(response.status).toBe(200);
+    expect(reads.listRuns).toHaveBeenCalledExactlyOnceWith(25, 100, 'cos-agent', 'failed');
+
+    const invalid = await callRoute(app, ['get', '/api/runs?status=unknown'], headers);
+    expect(invalid.status).toBe(400);
+    expect(reads.listRuns).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps GET /api/memory/sync on PEER_API_SURFACE so peer pull authorization runs instead of host-control refusal', async () => {
     auth.enabled = true;
     const app = await hostControlApp(REMOTE_ADDRESS, mounts);
