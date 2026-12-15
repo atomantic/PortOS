@@ -1,6 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mkdir, symlink, truncate, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../mockPathsDataRoot.js';
+import { pcmToWavBuffer } from '../chiptuneRender.js';
+import { findFfmpeg } from '../ffmpeg.js';
+import { loadSynthLibraryAudio } from './songSynthLibraryAudio.js';
+import { writeStudio } from './songSynthStudio.js';
 import { renderLocalSongSynth } from './songSynthLocalRenderer.js';
 import { SONG_SYNTH_EXAMPLE } from './songSynthReference.js';
+
+const dataRoot = () => lazyTempDataRoot('portos-synth-library-');
+vi.mock('../paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-synth-library-') }));
+afterAll(cleanupTempDataRoots);
 
 const sketch = `import { note as melody, song } from "portos-synth";
 const lead = melody("c4 e4 d4 g4").sound("sine").gain(0.35).delaysync(3 / 16);
@@ -48,5 +59,58 @@ describe('local PortOS Synth rendering', () => {
     controller.abort(new Error('Test cancellation'));
     await expect(first).rejects.toThrow('Test cancellation');
     await expect(renderLocalSongSynth(sketch)).resolves.toMatchObject({ durationSeconds: 2 });
+  });
+});
+
+const ffmpegAvailable = Boolean(await findFfmpeg());
+
+describe('local PortOS Synth library samples', () => {
+  const fixture = () => join(dataRoot(), 'music');
+  const sampleSource = (filename) => writeStudio(
+    'export default song({ bpm: 120, bars: 1 }, { lead: note("c4") });',
+    { patches: [{ track: 'lead', layer: 0, sample: { filename, origin: 'library' } }] },
+  );
+  beforeAll(async () => {
+    await mkdir(fixture(), { recursive: true });
+    const input = Float32Array.from({ length: 12000 }, (_, i) => 0.4 * Math.sin(2 * Math.PI * 880 * i / 24000));
+    await writeFile(join(fixture(), 'vocal stem.wav'), pcmToWavBuffer(input, { sampleRate: 24000 }));
+  });
+
+  it.skipIf(!ffmpegAvailable)('renders a library sample at its source pitch and rejects a missing file', async () => {
+    const result = await renderLocalSongSynth(sampleSource('vocal stem.wav'));
+    // Count positive crossings in a steady 100 ms excerpt. The result must
+    // contain the 880 Hz fixture, rather than the default C4 oscillator.
+    let crossings = 0;
+    let previous = 0;
+    for (let i = 4800; i < 9600; i += 1) {
+      const value = result.wav.readInt16LE(44 + 4 * i);
+      if (value > 0 && previous <= 0) crossings += 1;
+      previous = value;
+    }
+    expect(result.sampleRate).toBe(48000);
+    expect(crossings).toBeGreaterThanOrEqual(87);
+    expect(crossings).toBeLessThanOrEqual(89);
+    await expect(renderLocalSongSynth(sampleSource('missing.wav'))).rejects.toThrow('is missing');
+  });
+
+  it.skipIf(!ffmpegAvailable)('caps long stems and detects when a stem exceeds the remaining score budget', async () => {
+    const filename = 'long stem.wav';
+    const bytes = 301 * 24000 * 2;
+    const header = pcmToWavBuffer(Float32Array.of(0), { sampleRate: 24000 }).subarray(0, 44);
+    header.writeUInt32LE(36 + bytes, 4);
+    header.writeUInt32LE(bytes, 40);
+    const path = join(fixture(), filename);
+    await writeFile(path, header);
+    await truncate(path, header.length + bytes);
+    const pcm = await loadSynthLibraryAudio({ filename });
+    expect(pcm.length).toBe(300 * 48000);
+    await expect(loadSynthLibraryAudio({ filename }, { maxFrames: 4800 })).rejects.toThrow('total size of loaded samples');
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses symlinks that point outside the library', async () => {
+    const outside = join(dataRoot(), 'unrelated.wav');
+    await writeFile(outside, 'unrelated');
+    await symlink(outside, join(fixture(), 'linked.wav'));
+    await expect(renderLocalSongSynth(sampleSource('linked.wav'))).rejects.toThrow('is missing');
   });
 });

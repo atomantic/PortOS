@@ -141,8 +141,8 @@ export const getAlwaysRunTests = (trackedFiles) => trackedFiles
   ? alwaysRunFrom(trackedFiles.filter(isGuardTest))
   : (alwaysRun ??= alwaysRunFrom(getGuardTests()));
 
-// The gate-tooling suites: tests of the CI/pregate machinery itself. Each spawns git
-// or carries `test-memo: never`, so none can earn a narrowing record, and `related`
+// The gate-tooling suites exercise CI/pregate machinery. Suites that spawn git
+// or carry `test-memo: never` cannot earn a narrowing record, and `related`
 // selection used to fail closed into every plan whatever the diff touched (#16798).
 // The planner now selects them when a diff touches a TOOLING_OWNER_RE path, and
 // `planTestMemo` keeps one from the related walk only when a changed source reaches
@@ -154,6 +154,10 @@ export const getAlwaysRunTests = (trackedFiles) => trackedFiles
 export const TOOLING_TESTS = [
   'scripts/ci-test-plan.test.js',
   'scripts/lib/testMemo.test.js',
+  'scripts/lib/testMemo.dynamicPaths.test.js',
+  'scripts/lib/testMemo.fileFacts.test.js',
+  'scripts/lib/testMemo.gitAndTools.test.js',
+  'scripts/lib/testMemo.recorded.test.js',
   'scripts/lib/testMemoRunner.test.js',
   'scripts/pregate.test.js',
   'scripts/lib/pregateStages.test.js',
@@ -164,6 +168,10 @@ export const TOOLING_TESTS = [
   'scripts/lib/pregateProcessGroup.test.js',
   'scripts/lib/pregateProcessGroup.darwin.test.js',
   'scripts/run-ci-tests.test.js',
+  'scripts/run-ci-tests.launcherIntegration.test.js',
+  'scripts/run-ci-tests.selection.test.js',
+  'scripts/run-ci-tests.shardIntegration.test.js',
+  'scripts/run-ci-tests.workflow.test.js',
   'scripts/vitestCiPool.test.js',
   'scripts/vitestSiblingSweep.test.js',
   'scripts/vitestTempRoot.test.js',

@@ -7,12 +7,13 @@
  *   GET  /api/music/supercollider/renders/:jobId/events  → SSE progress (shared media-queue stream)
  *   POST /api/music/supercollider/renders/:jobId/cancel  → cancel; the container is force-removed
  *   GET  /api/music/supercollider/renders/:jobId/audio   → the validated preview WAV
+ *   POST /api/music/supercollider/renders/:jobId/bounce  → publish a stereo mix or stems
  *
  * Source runs only inside the contained runtime (services/superColliderRender.js);
  * nothing here calls an AI provider, and setup/render each need the user's request.
  */
 
-import { setupSchema, renderSchema } from '../lib/superColliderValidation.js';
+import { bounceSchema, setupSchema, renderSchema } from '../lib/superColliderValidation.js';
 import { Router } from '../lib/http/index.js';
 import { randomInt } from 'crypto';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -49,7 +50,7 @@ router.post('/setup', asyncHandler(async (req, res) => {
 // set up instead of queuing a job that can only fail. The job still re-checks
 // at dispatch: readiness can change while it waits.
 router.post('/render', asyncHandler(async (req, res) => {
-  const { code, durationSec, seed, mixParts } = validateRequest(renderSchema, req.body ?? {});
+  const { code, durationSec, seed, mixParts, tempoBpm } = validateRequest(renderSchema, req.body ?? {});
   const status = await getSuperColliderStatus();
   if (!status.ready) {
     throw new ServerError(`SuperCollider is not available: ${status.message}`, {
@@ -58,7 +59,7 @@ router.post('/render', asyncHandler(async (req, res) => {
   }
   // The job carries its own frozen copy of the source; an explicit seed (or
   // a fresh one) makes the render's randomness part of its provenance.
-  const params = { source: code, sourceHash: superColliderSourceHash(code), durationSec, ...(mixParts ? { mixParts } : {}), seed: seed ?? randomInt(SUPERCOLLIDER_RENDER.maxSeed) };
+  const params = { source: code, sourceHash: superColliderSourceHash(code), durationSec, tempoBpm, ...(mixParts ? { mixParts } : {}), seed: seed ?? randomInt(SUPERCOLLIDER_RENDER.maxSeed) };
   res.status(202).json({ ...await enqueueJob({ kind: 'supercollider', params }), seed: params.seed, sourceHash: params.sourceHash });
 }));
 
@@ -87,6 +88,14 @@ router.get('/renders/:jobId/audio', asyncHandler(async (req, res) => {
   if (!found) throw new ServerError('Preview not found or expired', { status: 404, code: 'NOT_FOUND' });
   res.type('audio/wav');
   res.sendFile(found.wavPath, { dotfiles: 'deny', headers: { 'Cache-Control': 'private, max-age=3600' } });
+}));
+
+router.post('/renders/:jobId/bounce', asyncHandler(async (req, res) => {
+  const options = validateRequest(bounceSchema, req.body ?? {});
+  const found = await readSuperColliderPreview(req.params.jobId);
+  if (!found) throw new ServerError('Preview not found or expired. Render it again.', { status: 404, code: 'SUPERCOLLIDER_PREVIEW_NOT_FOUND' });
+  const { bounceSuperColliderPreview } = await import('../services/audioGen/superColliderBounce.js');
+  res.json(await bounceSuperColliderPreview(found, options));
 }));
 
 export default router;

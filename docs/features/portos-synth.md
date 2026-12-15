@@ -88,6 +88,14 @@ Choose **Collapse code editor** to give the lanes the whole width. Click a lane 
 
 Room and hall preserve stereo input and each have a predelay in seconds before reflections arrive. Set fade to override the decay time derived from size, raise **mod** for subtle pitch-diffused tails, set **lowcut** in Hz to keep sub-bass out of long spaces, and raise **shimmer** for octave-up harmonic feedback. Parts and mix groups also offer two independent bell EQ bands (`eq` and `eq2`). Enable **True peak limiting** for a 4× estimate of peaks between samples. It costs more CPU and leaves extra headroom for reconstruction.
 
+### Tracks and stems as samples
+
+Open **Piano roll → Sampler → Pick from Library**. Search by title, artist, or filename, preview a track or stem, then choose **Use library sample** and **Apply to song**. Put a C4 note on the sampler layer to play at the source pitch and hold it for the part you want to hear. Start and end select a slice of the clip. Reverse, stretch, and grain shape how it plays.
+
+To vocode a stem, choose a carrier layer from another lane, such as a sustained sawtooth, then click **Use as Vocoder Modulator**. This applies the sampler edits, sets the sampler layer's volume to zero, and routes its audio into the carrier's 16-band vocoder. Hold notes on both lanes over the same passage. The carrier's **Instrument → Vocoder** controls the mix, attack, release, and air.
+
+Synth plays up to the first five minutes of each library file and loads up to ten minutes of distinct samples per score. The score stores the library filename, so the host's browser or an authenticated browser on the tailnet can play it. Keep the named file in the library, or reselect it if the file moves. Headless renders resolve the same library file with FFmpeg on the host and obey the local renderer's existing arrangement limit. Browser-only imports and recordings still need their original browser.
+
 ### Optional Chimera vocals
 
 Use **Piano roll → Sampler → Use Chimera voice** to replace a layer's waveform with a sung phrase. Type lyrics and one MIDI pitch for each syllable. For example, try “Sea glass” with `60@.5 57@2`. Omit the length for one beat or enter `0@.5` for a half-beat rest. The phrase keeps its own tempo. Set vibrato in cents. Choose **Apply to song** and play. A mismatch reports how many syllables and notes the renderer counted.

@@ -70,6 +70,7 @@ vi.mock('../services/superColliderRuntime.js', () => ({
 }));
 vi.mock('../services/superColliderRender.js', () => ({
   superColliderSourceHash: () => 'example-source-hash',
+  readSuperColliderPreview: vi.fn(async () => null),
 }));
 vi.mock('../services/musicCode.js', () => ({
   MUSIC_CODE_LANGUAGES: ['strudel', 'tonejs', 'supercollider'], MUSIC_CODE_MAX: 20000,
@@ -102,6 +103,7 @@ import { spawnSetupScript } from '../lib/setupScript/setupScriptRunner.js';
 import { isEngineHealthy, isEnginePlatformSupported } from '../services/pipeline/musicGen.js';
 import { checkByovRuntimeReadiness, isByovRuntimeInstalled } from '../services/videoGen/runtimes.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../services/superColliderRuntime.js';
+import { readSuperColliderPreview } from '../services/superColliderRender.js';
 import { enqueueJob } from '../services/mediaJobQueue/index.js';
 
 const installers = [
@@ -182,6 +184,14 @@ describe('media installer operator authority (#9513)', () => {
     expect(setupSuperColliderRuntime).not.toHaveBeenCalled();
   });
 
+  it('checks operator authority before looking up a preview to bounce', async () => {
+    const workflow = [
+      'post', '/api/music/supercollider/renders/example-render/bounce', { mode: 'stems' }, readSuperColliderPreview, 404,
+    ];
+    await expectRemoteRefusal(mounts, workflow);
+    await expectAuthorizedWorkflows({ auth: state, mounts, workflows: [workflow] });
+  });
+
   it('allows contained rendering without installation', async () => {
     // Render runs caller SuperCollider source in a container, so it needs host
     // control (#13055); a local caller still renders without setup.
@@ -189,7 +199,7 @@ describe('media installer operator authority (#9513)', () => {
       ['post', '/api/music/supercollider/render', { code: 'Pbind()', durationSec: 4, seed: 1 }]);
     expect(render.status).toBe(202);
     expect(enqueueJob).toHaveBeenCalledWith({ kind: 'supercollider', params: {
-      source: 'Pbind()', sourceHash: 'example-source-hash', durationSec: 4, seed: 1,
+      source: 'Pbind()', sourceHash: 'example-source-hash', durationSec: 4, seed: 1, tempoBpm: 120,
     } });
     expect(setupSuperColliderRuntime).not.toHaveBeenCalled();
   });

@@ -1,4 +1,5 @@
 import { it, expect } from 'vitest';
+import { validateSongSynthScore } from './songSynthScore.js';
 import { compileSongSynth } from './songSynthLanguage.js';
 import { renderSongSynth } from './songSynthEngine.js';
 import { validateStudioScore, writeStudio, readStudio } from './songSynthStudio.js';
@@ -33,4 +34,23 @@ it('keeps editable vocals portable and rejects unsafe phrase lengths before rend
   }
   expect(load({ body: 'unknown' }).ok).toBe(false);
   expect(load({ lyrics: ' ' }).ok).toBe(false);
+});
+
+it('validates library filenames at both score boundaries and keeps browser sample origins', () => {
+  const direct = (sample) => {
+    const raw = compileSongSynth(source);
+    raw.tracks[0].layers[0].sample = sample;
+    return validateSongSynthScore(raw);
+  };
+  const sample = { origin: 'library', filename: 'Take .. 3.WAV', label: 'Lead vocal', sha256: 'a'.repeat(64) };
+  for (const validate of [direct, (value) => check({ sample: value })]) {
+    expect(validate(sample).score.tracks[0].layers[0].sample).toMatchObject({ ...sample, root: 60 });
+    for (const filename of ['../take.wav', 'stems/take.wav', 'stems\\take.wav', 'C:take.wav', 'take.m3u8', 'take\0.wav']) {
+      expect(validate({ ...sample, filename })).toMatchObject({ ok: false, error: expect.stringContaining('filename') });
+    }
+    expect(validate({ ...sample, sha256: 'invalid' }).ok).toBe(false);
+    for (const origin of ['import', 'recording', 'file', 'mic']) {
+      expect(validate({ origin, id: 'b'.repeat(64) }).score.tracks[0].layers[0].sample).toMatchObject({ origin, id: 'b'.repeat(64) });
+    }
+  }
 });

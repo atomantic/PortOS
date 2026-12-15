@@ -22,10 +22,10 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { sleep as defaultSleep } from '../../lib/fileCore.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
-import { SUPERCOLLIDER_RENDER } from '../../lib/superColliderRuntime.js';
 
 // A full song, not the engines' short default clip. Clamped to each engine's own window.
 const LOCAL_SONG_TARGET_SEC = 180;
+const DEFAULT_SUPERCOLLIDER_SONG_SEC = 120;
 // A render waits behind the GPU lane, so the cap is generous; the run's stop
 // button cancels the job, which settles the wait.
 const LOCAL_SONG_TIMEOUT_MS = 90 * 60 * 1000;
@@ -155,7 +155,7 @@ export async function generateLocalSong({
       const preview = await deps.renderSuperColliderSource({
         jobId: codeJobId,
         source: codeResult.code,
-        durationSec: targetDurationSec ?? SUPERCOLLIDER_RENDER.maxDurationSec,
+        durationSec: targetDurationSec ?? DEFAULT_SUPERCOLLIDER_SONG_SEC,
         ...(targetDurationSec !== undefined ? { autonomous: true } : {}),
         seed: Math.floor(Math.random() * 100000),
       });

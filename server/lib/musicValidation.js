@@ -2,6 +2,7 @@
 
 import { z } from './schema/index.js';
 import { RENDER_ID_MAX } from './trackLimits.js';
+import { isSampleSha256, isSynthLibraryFilename } from './songSynth/songSynthSample.js';
 import { MUSIC_CODE_LANGUAGES, MUSIC_CODE_MAX } from './musicCodeLimits.js';
 import { federatedMediaAudioProfileSchema } from './federatedMediaWire.js';
 import { musicDescribeInputSchema, musicLyricsInputSchema, musicDesignerFields } from './musicDesignerValidation.js';
@@ -42,6 +43,9 @@ export const lyricsSchema = musicLyricsInputSchema.extend({
   ...designerPickerShape,
   targetSeconds: z.number().min(30).max(600).optional(),
 });
+
+export const synthSampleParamsSchema = z.object({ filename: z.string().refine(isSynthLibraryFilename, 'Choose a valid music library filename.') }).strict();
+export const synthSampleQuerySchema = z.object({ sha256: z.string().refine(isSampleSha256, 'Invalid SHA-256.').optional() }).strict();
 
 export const synthReferenceSchema = z.object({ trackId: z.string().trim().min(1).max(128), renderId: z.string().trim().min(1).max(RENDER_ID_MAX).optional() }).strict();
 

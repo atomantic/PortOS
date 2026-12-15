@@ -130,7 +130,7 @@ export function fftInPlace(real, imaginary, plan) {
 }
 
 /**
- * Decode an audio file to a mono Float32Array at ANALYSIS_SAMPLE_RATE via
+ * Decode an audio file to a mono Float32Array via
  * ffmpeg. Returns `{ samples, sampleRate }` on success, or `null` when ffmpeg
  * is unavailable or the decode fails — callers treat `null` as "couldn't
  * analyze" rather than throwing (this runs outside the request lifecycle when
@@ -140,10 +140,12 @@ export function fftInPlace(real, imaginary, plan) {
  * Stereo probes return interleaved L/R samples.
  *
  * @param {string} audioPath absolute path to the source audio
- * @param {{ signal?: AbortSignal, maxDurationSec?: number, channels?: 1|2, timeoutMs?: number, inputFormat?: string }} [opts]
+ * @param {{ signal?: AbortSignal, maxDurationSec?: number, channels?: 1|2, timeoutMs?: number, sampleRate?: number, inputFormat?: string }} [opts]
+ *   Set `sampleRate: 48000` for Synth playback. A known `inputFormat` fixes
+ *   the demuxer and restricts FFmpeg to the file protocol.
  * @returns {Promise<{ samples: Float32Array, sampleRate: number } | null>}
  */
-export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX_ANALYSIS_SEC, timeoutMs = AUDIO_DECODE_TIMEOUT_MS, channels = 1, inputFormat } = {}) {
+export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX_ANALYSIS_SEC, timeoutMs = AUDIO_DECODE_TIMEOUT_MS, channels = 1, inputFormat, sampleRate = ANALYSIS_SAMPLE_RATE } = {}) {
   if (typeof audioPath !== 'string' || !audioPath) return null;
   // A listener added to an already-aborted signal never fires, so without this
   // guard a pre-cancelled request (plausible off the request lifecycle, under a
@@ -157,14 +159,19 @@ export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX
 
   const boundedDurationSec = boundedAnalysisDuration(maxDurationSec);
 
+  const rate = sampleRate === 48000 ? 48000 : ANALYSIS_SAMPLE_RATE;
+  const channelCount = channels === 2 ? 2 : 1;
+  const maxBytes = Math.ceil(boundedDurationSec * rate) * channelCount * 4;
   return new Promise((resolve) => {
     const args = [
       '-v', 'error',
-      ...(['mp3', 'wav', 'mov', 'ogg', 'flac'].includes(inputFormat) ? ['-protocol_whitelist', 'file', '-f', inputFormat] : []),
+      ...(inputFormat ? ['-protocol_whitelist', 'file', '-f', inputFormat] : []),
+      ...(inputFormat === 'mov' ? ['-enable_drefs', '0'] : []),
       '-i', audioPath,
       '-t', String(boundedDurationSec),
-      '-ac', String(channels === 2 ? 2 : 1),
-      '-ar', String(ANALYSIS_SAMPLE_RATE),
+      ...(inputFormat ? ['-map', '0:a:0'] : []),
+      '-ac', String(channelCount),
+      '-ar', String(rate),
       '-f', 'f32le',
       '-acodec', 'pcm_f32le',
       'pipe:1',
@@ -182,25 +189,22 @@ export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX
       if (signal && onAbort) signal.removeEventListener('abort', onAbort);
     };
 
-    proc.stdout.on('data', (c) => chunks.push(c));
+    let byteLength = 0;
+    proc.stdout.on('data', (chunk) => {
+      byteLength += chunk.length;
+      if (byteLength > maxBytes) proc.kill('SIGKILL');
+      else chunks.push(chunk);
+    });
     proc.on('error', () => { cleanup(); resolve(null); });
     proc.on('close', (code, sig) => {
       cleanup();
-      if (sig || code !== 0 || chunks.length === 0) { resolve(null); return; }
-      const buf = Buffer.concat(chunks);
-      // Float32Array view over the decoded bytes. Guard the byte length down to
-      // a multiple of 4 so a truncated final chunk can't throw on construction.
+      if (sig || code !== 0 || chunks.length === 0 || byteLength > maxBytes) { resolve(null); return; }
+      // Own the backing store so a caller can transfer even a tiny PCM clip.
+      const buf = Buffer.allocUnsafeSlow(byteLength);
+      let offset = 0;
+      for (const chunk of chunks) offset += chunk.copy(buf, offset);
       const floats = Math.floor(buf.length / 4);
-      if (floats === 0) { resolve(null); return; }
-      // A view is O(1) (no per-sample copy), but Float32Array requires the byte
-      // offset to be 4-aligned. Buffer.concat returns an unpooled buffer
-      // (offset 0) for the multi-KB PCM we get here, so the view path is the
-      // normal case; fall back to a copied slice if a pooled buffer ever lands
-      // on a non-aligned offset.
-      const samples = buf.byteOffset % 4 === 0
-        ? new Float32Array(buf.buffer, buf.byteOffset, floats)
-        : new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + floats * 4));
-      resolve({ samples, sampleRate: ANALYSIS_SAMPLE_RATE });
+      resolve(floats > 0 ? { samples: new Float32Array(buf.buffer, 0, floats), sampleRate: rate } : null);
     });
   });
 }

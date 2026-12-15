@@ -104,8 +104,10 @@ export const EXCLUSIVE_TESTS = [
   'test/guards/runtime.guard.test.js',
   // The real dependency walk and nested launcher lifecycle keep their deadlines
   // after parallel work has drained (#22730).
-  '../scripts/lib/testMemo.test.js',
-  '../scripts/run-ci-tests.test.js',
+  '../scripts/lib/testMemo.disk.test.js',
+  '../scripts/run-ci-tests.selection.test.js',
+  '../scripts/run-ci-tests.shardIntegration.test.js',
+  '../scripts/run-ci-tests.launcherIntegration.test.js',
   // The 24-hour OpenCode fixture drains async work between provider polls.
   'services/agent/agentTuiSpawning.test.js',
   // Three real nested runners need quiet startup, with owned cancellation.

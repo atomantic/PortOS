@@ -47,6 +47,10 @@ vi.mock('../services/musicWaveform.js', () => ({
 vi.mock('../services/trackAudioIntel/index.js', () => ({
   analyzeTrack: vi.fn(async () => ({ audioAnalysis: {} })),
 }));
+vi.mock('../lib/songSynth/songSynthLibraryAudio.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  loadSynthLibraryAudio: vi.fn(async () => Float32Array.of(0.1, 0.2)),
+}));
 vi.mock('../services/music/synthAudioReference.js', () => ({
   analyzeSynthReferenceTrack: vi.fn(async () => ({ summary: 'Estimated tempo: 100 BPM', audioFilename: 'example.mp3' })),
 }));
@@ -145,6 +149,7 @@ import musicVideoRoutes from './musicVideo/index.js';
 import { buildCodeAnimationRequest, generateCodeAnimationBrief, } from '../services/codeAnimation/index.js';
 import { analyzeTrack } from '../services/trackAudioIntel/index.js';
 import { analyzeSynthReferenceTrack } from '../services/music/synthAudioReference.js';
+import { loadSynthLibraryAudio } from '../lib/songSynth/songSynthLibraryAudio.js';
 import { writeLyrics } from '../services/musicDesigner.js';
 import { drawWaveSketchForTrack } from '../services/musicWaveform.js';
 
@@ -187,6 +192,26 @@ describe('media authoring behind the default-deny gate (#9512, #9869, #16114)', 
     const entry = ['post', `/api/tracks/${id}/analyze?renderId=take`, {}, analyzeTrack, 200];
     await expectRemoteRefusal(mounts, entry);
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [entry] });
+  });
+
+  it('serves decoded Synth library samples only under operator authority', async () => {
+    const endpoint = '/api/music/code/samples/Vocal%20stem.wav';
+    const entry = ['get', endpoint, undefined, loadSynthLibraryAudio, 200];
+    await expectRemoteRefusal(mounts, entry);
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: [entry] });
+    expect(loadSynthLibraryAudio).toHaveBeenLastCalledWith({ filename: 'Vocal stem.wav', sha256: undefined }, expect.any(Object));
+
+    const secured = await hostControlApp('192.0.2.10', mounts);
+    const denied = await callRoute(secured, ['get', endpoint]);
+    expect([denied.status, denied.body.code]).toEqual([401, 'AUTH_REQUIRED']);
+    expect(loadSynthLibraryAudio).toHaveBeenCalledTimes(2);
+
+    auth.enabled = false;
+    const local = await hostControlApp('127.0.0.1', mounts);
+    const invalid = await callRoute(local, ['get', '/api/music/code/samples/%2e%2e%2fsecret.wav']);
+    expect(invalid.status).toBe(400);
+    const allowed = await callRoute(local, ['get', endpoint]);
+    expect(allowed.headers).toMatchObject({ 'content-type': 'audio/wav', 'content-length': '52' });
   });
 
   it('still runs one authoring entry point per router for a local operator and a delegated agent session', async () => {

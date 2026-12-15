@@ -13,6 +13,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { LIBRARY_SAMPLE_FORMATS } from '../../lib/songSynth/songSynthSample.js';
 import { ANALYSIS_VERSION, analyzeAudioFileWithPcm, buildManualAnalysisFromCached } from '../../lib/audioAnalysis.js';
 import { applyEditedSections } from '../../lib/musicVideo/musicVideoSections.js';
 import { emitRecordInvalidated } from '../sharing/recordEvents.js';
@@ -66,12 +67,12 @@ export async function cachedMasterAnalysis(trackId, path) {
   return cached ? { ...cached.audioAnalysis, waveformPeaks: cached.waveformPeaks } : null;
 }
 
-const formats = { '.mp3': 'mp3', '.wav': 'wav', '.flac': 'flac', '.m4a': 'mov', '.ogg': 'ogg' };
-
 async function measure(audio, state) {
   const { trackId, audioFilename, path } = audio;
   const { audioSha256, cached } = state;
-  const result = await analyzeAudioFileWithPcm(path, { inputFormat: formats[extname(audioFilename).toLowerCase()], maxDurationSec: 600 });
+  const inputFormat = LIBRARY_SAMPLE_FORMATS[extname(audioFilename).slice(1).toLowerCase()];
+  if (!inputFormat) throw missing();
+  const result = await analyzeAudioFileWithPcm(path, { inputFormat, maxDurationSec: 600 });
   if (!result) throw new ServerError('Could not decode track audio with FFmpeg.', { status: 422, code: 'TRACK_DECODE_FAILED' });
   if (await sha256File(path) !== audioSha256) {
     throw new ServerError('Track audio changed during analysis. Analyze the new file.', { status: 409, code: 'TRACK_AUDIO_CHANGED' });

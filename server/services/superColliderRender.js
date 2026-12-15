@@ -32,6 +32,7 @@ import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promi
 import { join } from 'path';
 import { ServerError } from '../lib/errorHandler.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { safeUnder } from '../lib/pathContainment.js';
 import { PATHS } from '../lib/paths.js';
 import { measureWavAudio } from '../lib/wavAudioFile.js';
 import {
@@ -47,6 +48,8 @@ import {
   isSuperColliderDiagnosticLine,
   parseDockerContainerList,
   superColliderSmokeFailure,
+  superColliderPartNames,
+  superColliderPartsFit,
 } from '../lib/superColliderRuntime.js';
 import { getSuperColliderStatus, readContainedOutput, resolveDockerCli, runSuperColliderContainer } from './superColliderRuntime.js';
 import { audioGenEvents } from './audioGen/events.js';
@@ -73,7 +76,7 @@ const renderError = (message, code, status = 422) => new ServerError(clip(messag
 
 /** Bytes a valid float32 stereo render of `durationSec` occupies, plus header slack. */
 const expectedWavBytes = (durationSec) => Math.ceil(durationSec * SUPERCOLLIDER_RENDER_FORMAT.sampleRate)
-  * SUPERCOLLIDER_RENDER_FORMAT.channels * 4 + 64 * 1024;
+  * SUPERCOLLIDER_RENDER_FORMAT.channels * 4 + SUPERCOLLIDER_RENDER.wavHeaderBudgetBytes;
 
 export const superColliderSourceHash = (source) => sha256(String(source));
 
@@ -147,6 +150,7 @@ async function sweepLocalArtifacts(dirs, now = Date.now()) {
  * @param {string} params.source - the frozen SuperCollider source
  * @param {number} params.durationSec - SUPERCOLLIDER_RENDER bounds
  * @param {boolean} [params.autonomous] - allow the internal autonomous take window
+ * @param {number} [params.tempoBpm] - session tempo; defaults to 120 BPM
  * @param {number} params.seed
  * @param {AbortSignal} [params.signal]
  * @param {(event: {phase: string, message: string, progress?: number}) => void} [params.onPhase]
@@ -155,7 +159,7 @@ async function sweepLocalArtifacts(dirs, now = Date.now()) {
  * @param {number} [params.timeoutMs]
  */
 export async function renderSuperColliderSource({
-  jobId, source, durationSec, seed, signal, autonomous = false, mixParts = false, onPhase = () => {}, onActivity = () => {},
+  jobId, source, durationSec, seed, tempoBpm = SUPERCOLLIDER_RENDER.tempoBpm, signal, autonomous = false, mixParts = false, onPhase = () => {}, onActivity = () => {},
   docker: injectedDocker, dataDir = PATHS.data, timeoutMs = SUPERCOLLIDER_CONTAINER_LIMITS.wallTimeoutMs,
 }) {
   assertJobId(jobId);
@@ -164,7 +168,14 @@ export async function renderSuperColliderSource({
   if (!Number.isFinite(durationSec) || durationSec < SUPERCOLLIDER_RENDER.minDurationSec || durationSec > maxDurationSec) {
     throw renderError(`Duration must be ${SUPERCOLLIDER_RENDER.minDurationSec}–${maxDurationSec} seconds`, 'VALIDATION_ERROR', 400);
   }
+  if (mixParts && !superColliderPartsFit(durationSec, 2)) {
+    throw renderError('This part preview is too large. Try a shorter render length.', 'VALIDATION_ERROR', 400);
+  }
   if (!Number.isInteger(seed) || seed < 0 || seed > SUPERCOLLIDER_RENDER.maxSeed) throw renderError('Seed must be a non-negative 32-bit integer', 'VALIDATION_ERROR', 400);
+
+  if (!Number.isFinite(tempoBpm) || tempoBpm < SUPERCOLLIDER_RENDER.minTempoBpm || tempoBpm > SUPERCOLLIDER_RENDER.maxTempoBpm) {
+    throw renderError('Tempo must be 40–240 BPM', 'VALIDATION_ERROR', 400);
+  }
 
   const docker = injectedDocker === undefined ? await resolveDockerCli() : injectedDocker;
   const status = await getSuperColliderStatus({ docker, dataDir });
@@ -235,7 +246,7 @@ export async function renderSuperColliderSource({
         durationSec,
         SUPERCOLLIDER_RENDER_FORMAT.sampleRate,
         seed,
-        60 / SUPERCOLLIDER_RENDER.tempoBpm,
+        tempoBpm,
         ...(mixParts ? ['parts'] : []),
       ],
       timeoutMs,
@@ -283,11 +294,12 @@ export async function renderSuperColliderSource({
     if (stop.signal.aborted) throw renderError('Render canceled', 'SUPERCOLLIDER_CANCELED', 409);
     const job = active.get(jobId);
     if (job) job.committing = true;
+    const partCount = mixChannels / 2;
     const preview = {
       jobId,
       createdAt: new Date().toISOString(),
       language: 'supercollider',
-      ...(mixParts ? { partCount: mixChannels / 2 } : {}),
+      ...(mixParts ? { partCount, partNames: superColliderPartNames(source, partCount) } : {}),
       source,
       sourceHash,
       seed,
@@ -295,7 +307,7 @@ export async function renderSuperColliderSource({
         durationSec,
         sampleRate: SUPERCOLLIDER_RENDER_FORMAT.sampleRate,
         channels: measurement.channels,
-        tempoBpm: SUPERCOLLIDER_RENDER.tempoBpm,
+        tempoBpm,
       },
       runtime: { version: SUPERCOLLIDER_RUNTIME_VERSION, policyVersion: SUPERCOLLIDER_POLICY_VERSION, imageId: status.image.id },
       measurement: {
@@ -345,7 +357,7 @@ function presentSuperColliderPreview(preview) {
  * announces the outcome on the audio event bus after teardown. Also rejects
  * on failure; the terminal event releases the queue's watchdog settlement wait.
  */
-export async function renderSuperCollider({ jobId, source, durationSec, seed, mixParts }) {
+export async function renderSuperCollider({ jobId, source, durationSec, seed, mixParts, tempoBpm }) {
   const job = { controller: new AbortController(), committing: false };
   active.set(jobId, job);
   const preview = await renderSuperColliderSource({
@@ -353,6 +365,7 @@ export async function renderSuperCollider({ jobId, source, durationSec, seed, mi
     source,
     durationSec,
     seed,
+    tempoBpm,
     signal: job.controller.signal,
     mixParts,
     onActivity: () => audioGenEvents.emit('activity', { generationId: jobId }),
@@ -387,7 +400,7 @@ export function cancel(jobId) {
 export async function readSuperColliderPreview(jobId, { dataDir = PATHS.data } = {}) {
   if (!JOB_ID_RE.test(String(jobId ?? ''))) return null;
   const { previews } = resolveDirs(dataDir);
-  const wavPath = join(previews, `${jobId}.wav`);
+  const wavPath = safeUnder(previews, `${jobId}.wav`);
   const [wavInfo, metaText] = await Promise.all([
     lstat(wavPath).catch(() => null),
     readFile(join(previews, `${jobId}.json`), 'utf8').catch(() => null),
@@ -395,5 +408,5 @@ export async function readSuperColliderPreview(jobId, { dataDir = PATHS.data } =
   if (!wavInfo?.isFile() || !metaText) return null;
   let preview;
   try { preview = JSON.parse(metaText); } catch { return null; }
-  return preview?.jobId === jobId ? { wavPath, preview } : null;
+  return preview?.jobId === jobId && Date.parse(preview.createdAt) > Date.now() - PREVIEW_TTL_MS ? { wavPath, preview } : null;
 }

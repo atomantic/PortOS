@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import SuperColliderStage from './SuperColliderStage';
 import {
+  bounceSuperCollider,
   getSuperColliderStatus,
   renderSuperCollider,
   setupSuperCollider as apiSetupSuperCollider,
@@ -12,6 +13,7 @@ vi.mock('../ui/Toast');
 import { useSseProgress } from '../../hooks/useSseProgress';
 
 vi.mock('../../services/apiMusic.js', () => ({
+  bounceSuperCollider: vi.fn(),
   getSuperColliderStatus: vi.fn(),
   setupSuperCollider: vi.fn(),
   renderSuperCollider: vi.fn(),
@@ -20,6 +22,7 @@ vi.mock('../../services/apiMusic.js', () => ({
 }));
 vi.mock('../../services/apiTracks.js', () => ({
   saveSuperColliderTake: vi.fn(),
+  trackAudioUrl: (filename) => `/data/music/${filename}`,
 }));
 vi.mock('../../hooks/useSseProgress', () => ({
   useSseProgress: vi.fn(),
@@ -30,9 +33,26 @@ vi.mock('./studio/AudioDeck', () => ({
   default: ({ url, label }) => <div role="group" aria-label={label} data-url={url} />,
 }));
 
-vi.mock('./studio/SuperColliderPartDeck', () => ({
-  default: ({ partCount }) => <div role="group" aria-label="SuperCollider part mixer">{partCount} parts</div>,
-}));
+vi.mock('../../lib/audioContext.js', () => {
+  const createNode = () => ({
+    connect: (target) => target,
+    disconnect: vi.fn(),
+    gain: { setTargetAtTime: vi.fn() },
+  });
+  return {
+    getAudioContext: () => ({
+      createChannelSplitter: createNode,
+      createChannelMerger: createNode,
+      createAnalyser: createNode,
+      createGain: createNode,
+      decodeAudioData: async () => ({
+        duration: 8, numberOfChannels: 4, length: 128, getChannelData: () => new Float32Array(128),
+      }),
+    }),
+    acquireAudioSession: vi.fn(),
+    resumeAudioContext: vi.fn(),
+  };
+});
 
 const CODE = 'Pbind(\\degree, Pseq([0, 2, 4], inf))';
 const READY = { state: 'ready', ready: true, message: 'ready', action: '' };
@@ -48,6 +68,7 @@ const mount = (props = {}) => render(
 describe('<SuperColliderStage>', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) })));
     useSseProgress.mockReturnValue({ latest: null, closed: false });
     getSuperColliderStatus.mockResolvedValue(READY);
     renderSuperCollider.mockResolvedValue({ jobId: 'job-12345678', position: 1, seed: 7 });
@@ -71,7 +92,7 @@ describe('<SuperColliderStage>', () => {
     const ui = (code) => <SuperColliderStage code={code} durationSec={8} trackId="track-1" description="a drone" title="Drone" onRendered={onRendered} />;
     const { rerender } = render(ui(CODE));
     fireEvent.click(await screen.findByText('Render preview'));
-    await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledWith({ code: CODE, durationSec: 8 }, { silent: true }));
+    await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledWith({ code: CODE, durationSec: 8, tempoBpm: 120 }, { silent: true }));
     expect(saveSuperColliderTake).not.toHaveBeenCalled();
 
     useSseProgress.mockReturnValue({ latest: { type: 'complete', result: PREVIEW } });
@@ -84,18 +105,32 @@ describe('<SuperColliderStage>', () => {
     await waitFor(() => expect(onRendered).toHaveBeenCalledWith({ id: 'track-1' }));
   });
 
-  it('opens an explicit part preview at the saved seed and never offers to save it as stereo', async () => {
-    const ui = () => <SuperColliderStage code={CODE} durationSec={8} trackId="track-1" seed={7} allowParts />;
+  it('bounces the current mixer controls as a take and exports independent stems', async () => {
+    const onRendered = vi.fn();
+    const ui = () => <SuperColliderStage code={CODE} durationSec={8} trackId="track-1" seed={7} allowParts onRendered={onRendered} />;
     const { rerender } = render(ui());
     fireEvent.click(await screen.findByRole('button', { name: 'Open part mixer' }));
     await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledWith(
-      { code: CODE, durationSec: 8, seed: 7, mixParts: true }, { silent: true },
+      { code: CODE, durationSec: 8, seed: 7, mixParts: true, tempoBpm: 120 }, { silent: true },
     ));
-    useSseProgress.mockReturnValue({ latest: { type: 'complete', result: { ...PREVIEW, partCount: 2 } } });
+    useSseProgress.mockReturnValue({ latest: { type: 'complete', result: { ...PREVIEW, partCount: 2, partNames: ['Pad', 'Bass'] } } });
     rerender(ui());
-    expect(await screen.findByLabelText('SuperCollider part mixer')).toHaveTextContent('2 parts');
+    fireEvent.change(await screen.findByLabelText('Pad level'), { target: { value: '0.4' } });
+    fireEvent.click(screen.getByLabelText('Solo Pad'));
     expect(screen.queryByRole('button', { name: 'Save as take' })).toBeNull();
     expect(saveSuperColliderTake).not.toHaveBeenCalled();
+    bounceSuperCollider.mockResolvedValueOnce({ track: { id: 'track-1' }, durationSec: 8 });
+    fireEvent.click(screen.getByRole('button', { name: 'Bounce Mix as Take' }));
+    await waitFor(() => expect(onRendered).toHaveBeenCalledWith({ id: 'track-1' }));
+    expect(bounceSuperCollider).toHaveBeenLastCalledWith(PREVIEW.jobId, expect.objectContaining({
+      mode: 'mix', trackId: 'track-1', parts: [{ index: 0, gain: 0.4, muted: false }, { index: 1, gain: 1, muted: true }],
+    }), { silent: true });
+
+    bounceSuperCollider.mockResolvedValueOnce([{ index: 0, name: 'Pad', audioFilename: 'pad.wav' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Export Part Stems to Library' }));
+    expect(await screen.findByRole('link', { name: 'Pad WAV' })).toHaveAttribute('href', '/data/music/pad.wav');
+    expect(screen.getByRole('link', { name: 'Audition Pad' })).toHaveAttribute('href', '/data/music/pad.wav');
+    expect(bounceSuperCollider).toHaveBeenLastCalledWith(PREVIEW.jobId, { mode: 'stems' }, { silent: true });
   });
 
   it('uses a separate short listening length without changing the stereo take length', async () => {
@@ -104,7 +139,20 @@ describe('<SuperColliderStage>', () => {
     fireEvent.change(screen.getByLabelText('Mixer preview length (sec)'), { target: { value: '15' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open part mixer' }));
     await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledWith(
-      { code: CODE, durationSec: 15, mixParts: true }, { silent: true },
+      { code: CODE, durationSec: 15, mixParts: true, tempoBpm: 120 }, { silent: true },
+    ));
+  });
+
+  it('renders at the entered BPM and disables rendering outside the tempo range', async () => {
+    mount({ initialTempoBpm: 92 });
+    const input = await screen.findByLabelText('Tempo (BPM)');
+    expect(input).toHaveValue(92);
+    fireEvent.change(input, { target: { value: '241' } });
+    expect(screen.getByRole('button', { name: 'Render preview' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: '138.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Render preview' }));
+    await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledWith(
+      { code: CODE, durationSec: 8, tempoBpm: 138.5 }, { silent: true },
     ));
   });
 
