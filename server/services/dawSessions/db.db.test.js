@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { libraryDdl } from '../../lib/db/schema/library.js';
-import { checkHealth, close, query } from '../../lib/db.js';
+import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { create, get, list, remove, update } from './db.js';
 
@@ -11,12 +10,18 @@ let id;
 describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
   beforeAll(async () => {
     expect((await query('SELECT current_database() AS name')).rows[0].name).toBe('portos_test');
-    for (const sql of libraryDdl.filter((ddl) => ddl.includes('daw_sessions'))) await query(sql);
+    await ensureSchema();
   });
 
   afterAll(async () => {
-    if (id) await query('DELETE FROM daw_sessions WHERE id = $1', [id]);
-    await close();
+    try {
+      if (id) {
+        await query('DELETE FROM daw_sessions WHERE id = $1', [id]);
+        await query("DELETE FROM record_audit WHERE table_name = 'daw_sessions' AND record_id = $1", [id]);
+      }
+    } finally {
+      await close();
+    }
   });
 
   it('preserves concurrent changes and hides its durable tombstone', async () => {
@@ -29,5 +34,7 @@ describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
     await remove(id);
     expect(await get(id)).toBeNull();
     expect(await get(id, { includeDeleted: true })).toMatchObject({ deleted: true, deletedAt: expect.any(String) });
+    const { rows } = await query("SELECT action FROM record_audit WHERE table_name = 'daw_sessions' AND record_id = $1", [id]);
+    expect(rows).toEqual([{ action: 'tombstone' }]);
   });
 });
