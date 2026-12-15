@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { expectAuthorizedWorkflows, expectRemoteRefusal } from '../test/helpers/hostControlTestHarness.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // Real gates, mounted routers and schemas. Stub the first service boundaries:
@@ -17,6 +17,12 @@ const effects = vi.hoisted(() => Object.fromEntries([
   'saveEnrichmentListDocument', 'createDocument', 'updateTraits',
   'saveImportAsDocument', 'analyzeIdentityImage', 'getTestHistory',
 ].map(name => [name, vi.fn(async () => ({ id: 'example-record' }))])));
+const privateReads = vi.hoisted(() => ({
+  status: vi.fn(async () => ({})),
+  listSnapshots: vi.fn(async () => []),
+  getSnapshot: vi.fn(async () => ({ data: {} })),
+  previewLegacyExport: vi.fn(async () => ({})),
+}));
 const evidence = vi.hoisted(() => ({
   interpretConsumption: vi.fn(async () => ({ text: 'Example interpretation' })),
   aggregateTwinEvidence: vi.fn(async () => ({})),
@@ -43,7 +49,17 @@ vi.mock('../services/instanceIdentity.js', () => ({
     id: 'example-peer', instanceId: 'example-instance', enabled: true, syncSecret: 'a'.repeat(32),
   }] })),
 }));
-vi.mock('../services/digitalTwin/digital-twin.js', () => effects);
+vi.mock('../services/digitalTwin/digital-twin.js', () => ({
+  ...effects,
+  getDigitalTwinStatus: privateReads.status,
+}));
+vi.mock('../services/timeCapsule.js', () => ({
+  listSnapshots: privateReads.listSnapshots,
+  getSnapshot: privateReads.getSnapshot,
+}));
+vi.mock('../services/legacyExport.js', () => ({
+  previewLegacyExport: privateReads.previewLegacyExport,
+}));
 vi.mock('../services/twinEnrichment.js', () => evidence);
 vi.mock('../services/spotifyBrowserImport.js', () => spotify);
 
@@ -55,6 +71,9 @@ import avatarBioRoutes from './digital-twin/avatar-bio.js';
 import importRoutes from './digital-twin/import.js';
 import evidenceRoutes from './digital-twin/evidence.js';
 import documentRoutes from './digital-twin/documents.js';
+import snapshotRoutes from './digital-twin/snapshots.js';
+import statusRoutes from './digital-twin/status.js';
+import legacyExportRoutes from './legacyExport.js';
 
 const picker = { providerId: 'example-cli', model: 'example-model' };
 const personaId = '00000000-0000-4000-8000-000000000001';
@@ -85,8 +104,8 @@ const operations = [
 
 const mounts = [[
   '/api/digital-twin',
-  express.Router().use(enrichmentRoutes, analysisRoutes, testRoutes, avatarBioRoutes, importRoutes, evidenceRoutes, documentRoutes),
-]];
+  express.Router().use(enrichmentRoutes, analysisRoutes, testRoutes, avatarBioRoutes, importRoutes, evidenceRoutes, documentRoutes, snapshotRoutes, statusRoutes),
+], ['/api/legacy-export', legacyExportRoutes]];
 const writes = [
   ['enrich/save-list', { category: 'favorite_books', content: 'Example content', items }, effects.saveEnrichmentListDocument, 200, 'post'],
   ['documents', { filename: 'EXAMPLE.md', title: 'Example document', category: 'core', content: 'Example reference' }, effects.createDocument, 201, 'post'],
@@ -115,5 +134,31 @@ describe('Digital Twin writes and process-capable AI behind the default-deny gat
   it('still runs every AI operation and document write for a local operator and an agent session', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows });
     expect(effects.analyzeWritingSamples).toHaveBeenLastCalledWith(['Example writing sample'], picker.providerId, picker.model);
+  });
+});
+
+const readWorkflows = [
+  ['get', '/api/digital-twin', undefined, privateReads.status, 200],
+  ['get', '/api/digital-twin/snapshots', undefined, privateReads.listSnapshots, 200],
+  ['get', `/api/digital-twin/snapshots/${personaId}`, undefined, privateReads.getSnapshot, 200],
+  ['get', '/api/digital-twin/tests/history', undefined, effects.getTestHistory, 200],
+  ['get', '/api/legacy-export/preview', undefined, privateReads.previewLegacyExport, 200],
+];
+
+describe('Digital Twin and legacy export private reads', () => {
+  it('requires operator authority before reading private records', async () => {
+    for (const workflow of readWorkflows) await expectRemoteRefusal(mounts, workflow);
+  });
+
+  it('allows loopback access and authenticated owner and agent sessions', async () => {
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: readWorkflows });
+
+    const { createSession } = await import('../services/auth.js');
+    const owner = await createSession();
+    const app = await hostControlApp(REMOTE_ADDRESS, mounts);
+    for (const workflow of readWorkflows) {
+      const response = await callRoute(app, workflow, { Cookie: `portos_auth=${owner.token}` });
+      expect(response.status, workflow[1]).toBe(200);
+    }
   });
 });
