@@ -5,7 +5,7 @@ import { hashUnit, SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_BUS_CONTROLS as bus, S
 export const EXPRESSION = { bend: { min: -24, max: 24 }, pressure: { min: 0, max: 2 }, brightness: { min: -6, max: 6 } };
 export const MOD_SOURCES = ['envelope', 'velocity', 'lfo', 'key', 'pressure'];
 export const MOD_TARGETS = ['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', 'fm', 'pw', 'resonance', 'drive'];
-export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'duck', 'duckrelease', 'vocoder', 'vocattack', 'vocrelease', 'vocair'].includes(key)));
+export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'vocoder', 'vocattack', 'vocrelease', 'vocair'].includes(key)));
 export const AUTOMATION = Object.fromEntries(Object.entries({ ...voice, ...bus }).filter(([key, spec]) => !spec.values && !['cut', 'delaysync'].includes(key)));
 
 export const LIVE_EFFECTS = Object.fromEntries(Object.entries(bus).filter(([key]) => Object.hasOwn(AUTOMATION, key)));
@@ -26,20 +26,23 @@ function controls(data, specs) {
   return result;
 }
 
-function curves(data, specs, length) {
+function curves(data, specs, length, context = '') {
   const result = {};
   for (const [key, lane] of Object.entries(data ?? {})) {
-    if (!Object.hasOwn(specs, key)) throw new Error('Invalid automation destination.');
-    if (!lane || typeof lane !== 'object' || Array.isArray(lane)) throw new Error('Expected a point lane.');
+    const label = context ? `${context}.${key}` : key;
+    if (!Object.hasOwn(specs, key)) throw new Error(`Invalid automation destination "${label}".`);
+    if (!lane || typeof lane !== 'object' || Array.isArray(lane)) throw new Error(`Expected a point lane ({ points: [...] }) for ${label}.`);
     const { points, shape = 'linear', repeat = 0, from = 0, to = length } = lane;
-    if (!Array.isArray(points) || !points.length || points.length > 1024 || !['linear', 'bezier', 'exp', 'step'].includes(shape)) throw new Error('Check automation points and shape.');
+    if (!Array.isArray(points) || !points.length || points.length > 1024 || !['linear', 'bezier', 'exp', 'step'].includes(shape)) {
+      throw new Error(`Check automation points and shape for ${label}.`);
+    }
     const { min, max } = specs[key];
     let previous = -1;
     number(from, 0, length);
     number(to, from, length);
     number(repeat, 0, length);
     result[key] = { shape, from, to, repeat, points: points.map(([x, y, tension = 0.5]) => {
-      if (x <= previous || (shape === 'exp' && y <= 0)) throw new Error('Use increasing times and positive exponential values.');
+      if (x <= previous || (shape === 'exp' && y <= 0)) throw new Error(`Use increasing times and positive exponential values for ${label}.`);
       previous = number(x, 0, length);
       return [x, number(y, min, max), number(tension, 0, 1)];
     }) };
@@ -81,20 +84,24 @@ export function applyPerformance(score, settings) {
   const motion = settings.master?.automation;
   if (motion !== undefined) {
     if (!motion || typeof motion !== 'object' || Array.isArray(motion)) throw new Error('Expected master automation lanes.');
-    score.master.automation = curves(motion, SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_LIMITS.bars);
+    score.master.automation = curves(motion, SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_LIMITS.bars, 'master.automation');
   }
   if (!Array.isArray(groups) || groups.length > 8) throw new Error('Choose up to eight groups.');
-  if (groups.length) score.groups = groups.map((group) => {
+  if (groups.length) score.groups = groups.map((group, groupIndex) => {
     if (!group || typeof group !== 'object' || Array.isArray(group)) throw new Error('Invalid mix group.');
-    const { name, automation, ...parameters } = group;
+    const { name, automation, duckBy, ...parameters } = group;
     const mix = controls(parameters, GROUP_CONTROLS);
     if (name !== undefined) {
       if (typeof name !== 'string' || name.length > 40) throw new Error('Use a short group name.');
       mix.name = name.trim();
     }
+    if (duckBy) {
+      if (!score.tracks.some(({ name: trackName }) => trackName === duckBy)) throw new Error('Unknown sidechain source.');
+      mix.duckBy = duckBy;
+    }
     if (automation !== undefined) {
       if (!automation || typeof automation !== 'object' || Array.isArray(automation)) throw new Error('Expected group automation lanes.');
-      for (const [key, lane] of Object.entries(curves(automation, GROUP_CONTROLS, SONG_SYNTH_LIMITS.bars))) {
+      for (const [key, lane] of Object.entries(curves(automation, GROUP_CONTROLS, SONG_SYNTH_LIMITS.bars, `groups[${groupIndex}].automation`))) {
         mix[key] = { ...lane, base: mix[key] };
       }
     }
@@ -138,7 +145,8 @@ export function applyPerformance(score, settings) {
       });
     }
     if (patch.sample && patch.table) throw new Error('Choose either a sample or an oscillator table.');
-    const automation = curves(patch.automation, AUTOMATION, SONG_SYNTH_LIMITS.bars);
+    const patchCtx = `${patch.track}[${patch.layer}]`;
+    const automation = curves(patch.automation, AUTOMATION, SONG_SYNTH_LIMITS.bars, `${patchCtx}.automation`);
     for (const [key, lane] of Object.entries(automation)) {
       if (Object.hasOwn(bus, key)) layer.bus[key] = { ...lane, base: layer.bus[key] };
       else (layer.motion ??= {})[key] = lane;
@@ -168,7 +176,7 @@ export function applyPerformance(score, settings) {
     layer.notes = layer.notes.filter((note) => {
       const edit = patch.notes?.[note.studioIndex];
       if (edit?.remove === true) return false;
-      if (edit?.expression) note.expression = curves(edit.expression, EXPRESSION, 1);
+      if (edit?.expression) note.expression = curves(edit.expression, EXPRESSION, 1, `${patchCtx}.notes[${note.studioIndex}].expression`);
       if (patch.groove) {
         note.anchor = { at: edit?.at ?? note.t, pitch: edit?.pitch ?? note.n };
         const i = Math.round(note.t / step);

@@ -685,9 +685,15 @@ function renderSynthVoice(voice, left, right, frames) {
         let b = (voice.second[u] + step) % 1;
         if (wrapped && p.sync) b *= 1 - p.sync;
         voice.second[u] = b;
-        const osc = p.osc2 === 'sawtooth' ? 2 * b - 1 - polyBlep(b, step) :
-          p.osc2 === 'triangle' ? 1 - 4 * Math.abs(b - 0.5) : p.osc2 === 'square' ?
-            (b < 0.5 ? 1 : -1) + polyBlep(b, step) - polyBlep((b + 0.5) % 1, step) : Math.sin(TWO_PI * b);
+        let osc;
+        if (p.osc2 === 'sawtooth') osc = 2 * b - 1 - polyBlep(b, step);
+        else if (p.osc2 === 'triangle') osc = 1 - 4 * Math.abs(b - 0.5);
+        else if (p.osc2 === 'square' || p.osc2 === 'pulse') {
+          const width = p.osc2 === 'pulse' ? clamp(voice.pw + voice.modPw, 0.05, 0.95) : 0.5;
+          let shifted = b + 1 - width;
+          if (shifted >= 1) shifted -= 1;
+          osc = (b < width ? 1 : -1) + polyBlep(b, step) - polyBlep(shifted, step);
+        } else osc = Math.sin(TWO_PI * b);
         sample += (osc - sample) * voice.blend + sample * (osc - 1) * (p.ring ?? 0);
       }
       l += sample * gainL[u];
@@ -915,6 +921,7 @@ function makeBands(bus) {
   if (!usesBands(bus)) return null;
   return {
     lowL: 0, lowR: 0, bodyL: 0, bodyR: 0, follower: 0, phase: 0,
+    dcInL: 0, dcInR: 0, dcOutL: 0, dcOutR: 0,
     bands: BAND_KEYS.map((key) => ({ widthKey: key + 'width', driveKey: key + 'drive', trimKey: key + 'trim', prevL: 0, prevR: 0 })),
   };
 }
@@ -962,6 +969,8 @@ function processBands(layer, frames, bars, rate) {
   color.phase += TWO_PI * 0.37 * frames / rate;
   const bias = busValue(bus.bias, bars, 0) * 0.78 + motion * 0.26;
   const zero = 2 * Math.tanh(bias);
+  const blockDc = Math.abs(bias) > 1e-6 || wander > 0;
+  const dcR = blockDc ? Math.exp(-TWO_PI * 7 / rate) : 0;
   const attack = 1 - Math.exp(-1 / (rate * 0.008));
   const release = 1 - Math.exp(-1 / (rate * 0.21));
   for (let i = 0; i < frames; i += 1) {
@@ -978,8 +987,19 @@ function processBands(layer, frames, bars, rate) {
     colorBand(low, color.lowL, color.lowR, voltage, bias, zero);
     colorBand(mid, color.bodyL - color.lowL, color.bodyR - color.lowR, voltage, bias, zero);
     colorBand(high, l - color.bodyL, r - color.bodyR, voltage, bias, zero);
-    left[i] = low.l + mid.l + high.l;
-    right[i] = low.r + mid.r + high.r;
+    const outL = low.l + mid.l + high.l;
+    const outR = low.r + mid.r + high.r;
+    if (blockDc) {
+      color.dcOutL = outL - color.dcInL + dcR * color.dcOutL;
+      color.dcInL = outL;
+      color.dcOutR = outR - color.dcInR + dcR * color.dcOutR;
+      color.dcInR = outR;
+      left[i] = color.dcOutL;
+      right[i] = color.dcOutR;
+    } else {
+      left[i] = outL;
+      right[i] = outR;
+    }
   }
 }
 
@@ -1269,7 +1289,7 @@ function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars, score)
 }
 
 const REVERB_LINES = [1087, 1283, 1447, 1663, 1871, 2053, 2311, 2539];
-const SHIMMER_SIZE = 2048;
+const SHIMMER_SIZE = 4096;
 
 function makeReverb(room, sampleRate) {
   const scale = (sampleRate / 44100) * (0.7 + room.size * 0.7);
@@ -1295,7 +1315,7 @@ function makeReverb(room, sampleRate) {
     hpL: 0, hpR: 0,
     shimmer,
     shBuf: shimmer > 0 ? new Float32Array(SHIMMER_SIZE) : null,
-    shWrite: 0, shPhase: 0, shLp: 0,
+    shWrite: 0, shPhase: 0, shLpL: 0, shLpR: 0,
     preL: new Float32Array(preLen), preR: new Float32Array(preLen), preAt: 0,
     inL: new Float32Array(BLOCK), inR: new Float32Array(BLOCK), reads: new Float32Array(REVERB_LINES.length),
   };
@@ -1324,6 +1344,7 @@ function runReverb(reverb, outL, outR, frames) {
       if (reverb.preAt >= preL.length) reverb.preAt = 0;
     }
     let sum = 0;
+    let sumAlt = 0;
     for (let k = 0; k < count; k += 1) {
       const line = lines[k];
       let sample;
@@ -1343,35 +1364,42 @@ function runReverb(reverb, outL, outR, frames) {
       line.damp += (sample - line.damp) * (1 - damping);
       reads[k] = line.damp;
       sum += line.damp;
+      if (shBuf) sumAlt += (k & 2) ? -line.damp : line.damp;
     }
-    let shim = 0;
+    let shimL = 0;
+    let shimR = 0;
     if (shBuf) {
-      // Dual-window Hann octave-up pitch shift (+1 relative to write = 2x playback speed).
-      shBuf[reverb.shWrite] = sum * (0.25 / count);
+      // Tap the symmetric (+1 eigenvalue) mode into two constant-power half-sine
+      // octave-up grains routed L/R so every pitch stays centered at 2x with no comb nulls.
+      shBuf[reverb.shWrite] = sumAlt / count;
       const half = SHIMMER_SIZE >> 1;
       const p1 = reverb.shPhase;
       const p2 = (p1 + half) & (SHIMMER_SIZE - 1);
-      const w1 = 0.5 - 0.5 * Math.cos(TWO_PI * p1 / SHIMMER_SIZE);
+      const w1 = Math.sin(Math.PI * p1 / SHIMMER_SIZE);
+      const w2 = Math.sin(Math.PI * p2 / SHIMMER_SIZE);
       const readOct = (p) => shBuf[(reverb.shWrite - SHIMMER_SIZE + p) & (SHIMMER_SIZE - 1)];
-      const raw = w1 * readOct(p1) + (1 - w1) * readOct(p2);
-      reverb.shLp += (raw - reverb.shLp) * 0.35;
-      shim = reverb.shLp * shimmer;
+      reverb.shLpL += (w1 * readOct(p1) - reverb.shLpL) * 0.45;
+      reverb.shLpR += (w2 * readOct(p2) - reverb.shLpR) * 0.45;
+      shimL = reverb.shLpL * shimmer * 0.42;
+      shimR = reverb.shLpR * shimmer * 0.42;
       reverb.shWrite = (reverb.shWrite + 1) & (SHIMMER_SIZE - 1);
       reverb.shPhase = (reverb.shPhase + 1) & (SHIMMER_SIZE - 1);
     }
     const mixed = sum * (2 / count);
+    const fbScale = shBuf ? 1 - shimmer * 0.14 : 1;
     let wetL = 0;
     let wetR = 0;
     for (let k = 0; k < count; k += 1) {
       const line = lines[k];
-      const feed = (k & 1 ? inR : inL) + shim;
-      line.buffer[line.at] = feed + (reads[k] - mixed) * line.gain;
+      const shimIn = (k & 1 ? shimR : shimL) * ((k & 2) ? -1 : 1);
+      const feed = (k & 1 ? inR : inL) + shimIn;
+      line.buffer[line.at] = feed + (reads[k] - mixed) * line.gain * fbScale;
       line.at += 1;
       if (line.at >= line.buffer.length) line.at = 0;
       if (k & 1) wetR += reads[k]; else wetL += reads[k];
     }
-    outL[i] += wetL * 0.32;
-    outR[i] += wetR * 0.32;
+    outL[i] += (wetL + shimL * 1.6) * 0.32;
+    outR[i] += (wetR + shimR * 1.6) * 0.32;
   }
 }
 
@@ -1424,7 +1452,7 @@ const lowerBound = (times, value) => {
  * - `setScore(score)`: swaps the song and keeps the place in the bar.
  * - `trackPeaks`: per-track peak since the caller last zeroed it, after the fader.
  */
-export function createSongSynthEngine(initialScore, sampleRate, { intensity: initialIntensity = 1, levels: initialLevels = null } = {}) {
+export function createSongSynthEngine(initialScore, sampleRate, { intensity: initialIntensity = 1, levels: initialLevels = null, offline = false } = {}) {
   let score;
   let loopFrames;
   let range = null;
@@ -1495,7 +1523,11 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     score = next;
     loopFrames = Math.max(BLOCK, Math.round(score.seconds * sampleRate));
     const names = score.tracks.map((track) => track.name);
-    groups = (score.groups ?? []).map((bus) => makeLayer({ bus, notes: [] }, sampleRate));
+    groups = (score.groups ?? []).map((bus) => {
+      const made = makeLayer({ bus, notes: [] }, sampleRate);
+      made.duckTrack = names.indexOf(bus.duckBy || 'kick');
+      return made;
+    });
     tracks = score.tracks.map((track, trackIndex) => ({
       name: track.name, group: groups[track.group],
       intensity: typeof track.intensity === 'number' ? track.intensity : null,
@@ -1561,14 +1593,16 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     const startSeconds = position / sampleRate;
     const endSeconds = (position + frames) / sampleRate;
     const bars = musicalPosition(startSeconds);
+    const skipTrack = (track) => offline && !taps && !track.modulator && track.gain === 0 && targetGain(track) === 0;
     // Pass 1: start the notes that begin in this block.
     for (const track of tracks) {
       track.onset = -1;
+      const muted = skipTrack(track);
       for (const layer of track.layers) {
         while (layer.next < layer.times.length && layer.times[layer.next] < endSeconds - 1e-9) {
           const note = layer.notes[layer.next];
           const delay = clamp(Math.round((note.t - startSeconds) * sampleRate), 0, frames - 1);
-          spawn(layer, note, delay, 0);
+          if (!muted) spawn(layer, note, delay, 0);
           if (track.onset < 0) track.onset = delay;
           layer.next += 1;
         }
@@ -1581,6 +1615,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     // Collect dry modulation before processing any buses. A source can
     // appear after its carrier, be muted or feed multiple carriers.
     for (const track of tracks) {
+      if (skipTrack(track)) continue;
       const input = track.modulator;
       if (input) input.fill(0, 0, frames);
       for (const layer of track.layers) {
@@ -1602,6 +1637,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     // Pass 3: part bus → track → mix.
     for (let t = 0; t < tracks.length; t += 1) {
       const track = tracks[t];
+      if (skipTrack(track)) continue;
       trackL.fill(0, 0, frames); trackR.fill(0, 0, frames);
       const target = targetGain(track);
       const from = track.gain;
@@ -1636,7 +1672,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       engine.trackPeaks[t] = peak;
     }
     for (const group of groups) {
-      runBus(group, frames, bars, sampleRate, -1, elapsedBars);
+      runBus(group, frames, bars, sampleRate, group.duckTrack >= 0 ? tracks[group.duckTrack].onset : -1, elapsedBars, score);
       const roomSend = busValue(group.bus.room, bars, 0);
       const hallSend = busValue(group.bus.hall, bars, 0);
       for (let i = 0; i < frames; i += 1) {
@@ -1770,7 +1806,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
 export function renderSongSynth(score, {
   output = 'channels', sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null, fadeOut = 0,
 } = {}) {
-  const engine = createSongSynthEngine(score, sampleRate, { intensity, levels });
+  const engine = createSongSynthEngine(score, sampleRate, { intensity, levels, offline: true });
   const frames = Math.max(1, Math.round(seconds * sampleRate));
   const wav = output === 'wav' ? wavView(frames, sampleRate) : null;
   const left = output === 'channels' ? new Float32Array(frames) : null;
