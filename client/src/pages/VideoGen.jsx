@@ -407,8 +407,8 @@ export default function VideoGen() {
       />
 
       <MediaJobsQueue kind="video" />
-      <MediaJobsQueue kind="video-upscale" allowClearFailed />
-      <MediaJobsQueue kind="video-erase" allowClearFailed />
+      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
+      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
 
       <VideoGenGallery
         {...history.gallery}
