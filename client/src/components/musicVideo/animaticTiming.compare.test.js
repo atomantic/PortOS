@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { sequenceTakeSelectionPatch } from '../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
 import { clipTimeAt } from './animaticTiming.js';

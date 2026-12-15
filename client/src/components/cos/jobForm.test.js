@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { blankJobForm, jobFormPayload, validateJobForm } from './jobForm';
 

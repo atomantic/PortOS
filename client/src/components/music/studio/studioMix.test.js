@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from 'vitest';
 import { analyzeSong, mixSource, readMix } from './studioMix';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';

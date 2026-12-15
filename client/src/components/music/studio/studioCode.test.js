@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { findStudioSections, studioColor, studioLineSections, studioSectionColors, tokenizeStudioCode } from './studioCode';
 

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 import { RUNTIME_BADGE_META, runtimeBadgeMeta } from './providerRuntimeBadges.js';

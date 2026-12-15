@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { finishQuotaRead, initialQuotaState, invalidatePeers, startQuotaRead } from './quotaSectionState.js';
 
