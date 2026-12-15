@@ -6,6 +6,7 @@ import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import { RECENT_KEY } from '../lib/navWorkingSet.js';
 import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
 import { FocusTrapParent } from '../hooks/useFocusTrap.js';
+import { NAV_COMMANDS_WITH_SEARCH } from '../../../server/lib/navSearchMetadata.js';
 
 const copyToClipboard = vi.hoisted(() => vi.fn());
 vi.mock('../lib/clipboard.js', () => ({ copyToClipboard }));
@@ -1000,8 +1001,8 @@ describe('CmdKSearch knowledge search failure', () => {
 describe('CmdKSearch multi-word page matching', () => {
   const IDEAS = { id: 'nav.brain.ideas', path: '/brain/ideas', label: 'Ideas', section: 'Brain', aliases: ['brain-ideas', 'ideas'], keywords: [] };
   const BACKUP = { id: 'nav.settings.backup', path: '/settings/backup', label: 'Backup', section: 'Settings', aliases: ['backup', 'settings-backup'], keywords: [] };
-  const openAndSearch = async (query) => {
-    getPaletteManifest.mockResolvedValue({ nav: [...NAV, IDEAS, BACKUP], actions: [] });
+  const openAndSearch = async (query, nav = [...NAV, IDEAS, BACKUP]) => {
+    getPaletteManifest.mockResolvedValue({ nav, actions: [] });
     render(
       <MemoryRouter initialEntries={['/current']}>
         <CmdKSearch />
@@ -1020,6 +1021,14 @@ describe('CmdKSearch multi-word page matching', () => {
     expect(screen.getByRole('option', { name: /Ideas/ })).toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/brain/ideas'));
+  });
+
+  it.each(['feature priorities', 'audit priority'])('opens Settings > Features for "%s"', async (query) => {
+    const input = await openAndSearch(query, NAV_COMMANDS_WITH_SEARCH);
+    const option = screen.getByRole('option', { name: /Features/ });
+    expect(option).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/settings/features'));
   });
 
   it('matches query words only at word starts, not inside another word', async () => {

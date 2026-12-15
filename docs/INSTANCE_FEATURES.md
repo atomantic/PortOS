@@ -14,6 +14,26 @@ toggles in **Settings > Features**. `server/services/instanceFeatures.js`
 resolves each one as **stored override → auto-detection of the integration it
 fronts → `defaultEnabled`**.
 
+## Audit priority
+
+**Settings → Features → Audit priority** shows each PortOS area's effective
+tier, source, and recent activity. Find the page in ⌘K with **audit priority**
+or **feature priorities**. Search by area name or ID and filter by effective
+tier. Areas are ordered from P0 to P3, then by pinned status and days active in
+the last 30 days within each tier.
+
+P0 is audited first, P1 receives normal coverage, P2 is checked for real
+defects, and P3 is skipped in routine quality audits. Select **P0**, **P1**,
+**P2**, or **P3** to pin the area at that tier. Choose **Auto** to clear the
+pin and use the automatic tier, which reflects feature state and learned usage.
+Security, privacy and data-integrity audits cover every tier.
+
+For managed apps, use **Edit App → Workflow → Audit priorities**. Each
+`app.featurePriorities` entry assigns a tier to named repository paths.
+Unlisted paths are P1, and managed-app usage does not change these entries.
+See [Audit priorities](features/self-improvement-audits.md#audit-priorities)
+for the learning rules and managed-app entry format.
+
 ## Navigation gating (client-side, on purpose)
 
 A nav entry tagged `feature: '<id>'` (or living in a section listed in
