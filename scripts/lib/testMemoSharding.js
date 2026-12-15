@@ -97,12 +97,21 @@ export const SERVER_HEAVY_SHARD_OWNERS = {
   'server/services/peer/peerUsage.test.js': 4,
 };
 
+// One heavy browser suite per full-width client shard. Owners balance the
+// remaining alphabetical round-robin using cold main run 49537147811 (#23422).
+export const CLIENT_HEAVY_BROWSER_OWNERS = {
+  'client/src/pages/VoiceCall.browser.test.js': 1,
+  'client/src/components/musicVideo/scene/SceneCard.browser.test.js': 2,
+  'client/src/components/media/MediaLightbox.browser.test.js': 3,
+  'client/src/pages/PageLayout.browser.test.js': 4,
+  'client/src/components/musicVideo/scene/SceneClipCoverageLayout.browser.test.js': 5,
+  'client/src/pages/MoodBoardDetail.browser.test.js': 6,
+};
+
 /**
- * Shard `index` of `count`. Full-width server matrices pin costly suites onto
- * their configured owners; multi-shard client matrices spread real-Chromium
- * browser suites deterministically round-robin in sorted order so new suites
- * balance automatically without maintaining a hardcoded map. Remaining files
- * keep their `vitestShardSlice` owner.
+ * Full-width matrices pin costly suites to their configured owners. Unpinned
+ * real-Chromium client suites spread round-robin in sorted order on multi-shard
+ * matrices. Other files keep their `vitestShardSlice` owner.
  */
 export function serverShardSlice(files, options) {
   const { index, count, scope } = options;
@@ -111,8 +120,11 @@ export function serverShardSlice(files, options) {
     if (browser.length === 0) return vitestShardSlice(files, options);
     const browserSet = new Set(browser);
     const hashed = vitestShardSlice(files, options).filter((file) => !browserSet.has(file));
-    const owned = browser.filter((_, pos) => (pos % count) + 1 === index);
-    return [...hashed, ...owned];
+    const owners = count === FULL_SUITE_SHARDS.client ? CLIENT_HEAVY_BROWSER_OWNERS : {};
+    const pinned = browser.filter((file) => owners[file] === index);
+    const unpinned = browser.filter((file) => !owners[file]);
+    const roundRobin = unpinned.filter((_, pos) => (pos % count) + 1 === index);
+    return [...hashed, ...pinned, ...roundRobin];
   }
   const owners = scope === 'server' && count === FULL_SUITE_SHARDS.server ? SERVER_HEAVY_SHARD_OWNERS : null;
   if (!owners) return vitestShardSlice(files, options);
