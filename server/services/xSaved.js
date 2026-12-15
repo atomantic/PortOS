@@ -14,7 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
-import { query } from '../lib/db.js';
+import { query, withTransaction } from '../lib/db.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { fetchPublicText } from '../lib/safeUrlFetch.js';
 import { buildSyndicationUrl, parseXPostUrl } from '../lib/xPostMedia.js';
@@ -360,15 +360,19 @@ export async function refreshSavedPost(accountId, remoteId) {
 
 const canonicalUrl = (handle, remoteId) => `https://x.com/${handle || 'i'}/status/${remoteId}`;
 
-async function upsertSaved(accountId, post, source, state) {
-  const { rows } = await query(
+async function upsertSaved(accountId, post, source, state, dbQuery = query) {
+  const { rows } = await dbQuery(
     `INSERT INTO x_saved_posts (account_id, remote_id, sources, source_url, author_handle, body, remote_created_at, state)
      VALUES ($1, $2, ARRAY[$3::text], $4, $5, $6, $7, $8)
      ON CONFLICT (account_id, remote_id) DO UPDATE SET
-       sources = array_append(x_saved_posts.sources, $3::text),
-       state = CASE WHEN $3 <> 'manual' AND x_saved_posts.state = 'baseline' AND $8 = 'new' THEN 'new' ELSE x_saved_posts.state END,
+       sources = CASE WHEN $3::text = ANY(x_saved_posts.sources) THEN x_saved_posts.sources
+         ELSE array_append(x_saved_posts.sources, $3::text) END,
+       state = CASE WHEN x_saved_posts.state = 'baseline' AND $8 = 'new' THEN 'new' ELSE x_saved_posts.state END,
+       triage_task_id = CASE WHEN $3 = 'manual' AND x_saved_posts.state = 'baseline' AND $8 = 'new'
+         THEN NULL ELSE x_saved_posts.triage_task_id END,
        updated_at = NOW()
      WHERE NOT ($3::text = ANY(x_saved_posts.sources))
+       OR ($3 = 'manual' AND x_saved_posts.state = 'baseline' AND $8 = 'new')
      RETURNING (xmax = 0) AS inserted, state`,
     [accountId, post.remoteId, source, canonicalUrl(post.authorHandle, post.remoteId), post.authorHandle || '',
       (post.body || '').slice(0, 10_000), post.remoteCreatedAt && Number.isFinite(Date.parse(post.remoteCreatedAt)) ? post.remoteCreatedAt : null, state],
@@ -401,17 +405,14 @@ export function checkSavedPosts(accountId, { trigger = 'manual' } = {}) {
 async function checkSavedPostsUnlocked(accountId, trigger) {
   const account = await requireAccountRow(accountId);
   const watch = normalizeXSavedWatch(account.saved_watch);
-  const baselines = { ...(account.saved_baselines || {}) };
-  // Store the machine-local frontier alongside the baseline, but never expose it as a baseline date.
-  const checkpoints = { ...baselines.scanFrontiers };
-  baselines.scanFrontiers = checkpoints;
+  const baselines = account.saved_baselines || {};
   const filtersReplyLikes = watch.ignoreReplyLikes || watch.ignoreOwnReplyLikes;
   const added = [];
   const recorded = [];
   const promoted = [];
   const errors = [];
   for (const source of watch.sources) {
-    const checkpoint = checkpoints[source];
+    const checkpoint = baselines.scanFrontiers?.[source];
     // Manual checks and every eighth scheduled check use the full bounded read.
     // A timestamp or post snowflake describes when a post was authored, not when it was saved.
     const frontier = trigger === 'schedule' && baselines[source]
@@ -427,46 +428,50 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     // failed earlier or was enabled later never floods triage with old saves.
     const baseline = !baselines[source];
     const postIds = result.posts.map(post => post.remoteId);
-    const { rows: knownRows } = !baseline && postIds.length ? await query(
-      'SELECT remote_id, sources, state FROM x_saved_posts WHERE account_id = $1 AND remote_id = ANY($2::text[])',
-      [accountId, postIds],
-    ) : { rows: [] };
-    const known = new Map(knownRows.map(row => [row.remote_id, row]));
-    if (source === 'bookmark' && !baseline && filtersReplyLikes && result.posts.length) {
-      const { rows } = await query(
-        `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS} WHERE p.account_id = $1 AND p.state = 'new'
-           AND p.remote_id = ANY($2::text[]) AND NOT (${SAVED_POST_READY})`,
+    await withTransaction(async (client) => {
+      const dbQuery = client.query;
+      const { rows: knownRows } = !baseline && postIds.length ? await dbQuery(
+        'SELECT remote_id, sources, state FROM x_saved_posts WHERE account_id = $1 AND remote_id = ANY($2::text[])',
         [accountId, postIds],
-      );
-      promoted.push(...rows.map(post => post.remote_id));
-    }
-    // The feed is ordered by save time. Only an overlap in this source marks
-    // the point after which deeper reads can uncover older saves.
-    let recordingBaseline = baseline;
-    for (const post of result.posts) {
-      const previous = known.get(post.remoteId);
-      if (previous?.sources.includes(source)) {
-        recordingBaseline = true;
-        continue;
+      ) : { rows: [] };
+      const known = new Map(knownRows.map(row => [row.remote_id, row]));
+      if (source === 'bookmark' && !baseline && filtersReplyLikes && result.posts.length) {
+        const { rows } = await dbQuery(
+          `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS} WHERE p.account_id = $1 AND p.state = 'new'
+             AND p.remote_id = ANY($2::text[]) AND NOT (${SAVED_POST_READY})`,
+          [accountId, postIds],
+        );
+        promoted.push(...rows.map(post => post.remote_id));
       }
-      const saved = await upsertSaved(accountId, post, source, recordingBaseline ? 'baseline' : 'new');
-      if (recordingBaseline && saved?.inserted) recorded.push(post.remoteId);
-      if (!recordingBaseline && saved?.state === 'new' && (saved.inserted || previous?.state === 'baseline')) added.push(post.remoteId);
-    }
-    if (baseline) baselines[source] = new Date().toISOString();
-    // Commit only after the browser identity check and this source's successful writes.
-    // An empty or partial top view does not suppress the next full scan.
-    const ids = normalizeXSavedFrontier(postIds);
-    checkpoints[source] = {
-      ids,
-      shortReads: ids.length === X_SAVED_FRONTIER_SIZE
-        && frontier.length === X_SAVED_FRONTIER_SIZE && result.matchedFrontier === true ? checkpoint.shortReads + 1 : 0,
-    };
+      // The feed is ordered by save time. Only an overlap in this source marks
+      // the point after which deeper reads can uncover older saves.
+      let recordingBaseline = baseline;
+      for (const post of result.posts) {
+        const previous = known.get(post.remoteId);
+        if (previous?.sources.includes(source)) {
+          recordingBaseline = true;
+          continue;
+        }
+        const saved = await upsertSaved(accountId, post, source, recordingBaseline ? 'baseline' : 'new', dbQuery);
+        if (recordingBaseline && saved?.inserted) recorded.push(post.remoteId);
+        if (!recordingBaseline && saved?.state === 'new' && (saved.inserted || previous?.state === 'baseline')) added.push(post.remoteId);
+      }
+      // Commit this source's posts and scan metadata together. An empty or
+      // partial top view does not suppress the next full scan.
+      const ids = normalizeXSavedFrontier(postIds);
+      const shortReads = ids.length === X_SAVED_FRONTIER_SIZE && frontier.length === X_SAVED_FRONTIER_SIZE
+        && result.matchedFrontier === true ? checkpoint.shortReads + 1 : 0;
+      await dbQuery(
+        `UPDATE x_accounts SET saved_baselines = jsonb_set(saved_baselines || $2::jsonb, '{scanFrontiers}',
+          COALESCE(saved_baselines->'scanFrontiers', '{}'::jsonb) || $3::jsonb) WHERE id = $1`,
+        [accountId, toPgJson(baseline ? { [source]: new Date().toISOString() } : {}), toPgJson({ [source]: { ids, shortReads } })],
+      );
+    });
   }
   const succeeded = errors.length < watch.sources.length;
   await query(
-    'UPDATE x_accounts SET saved_checked_at = NOW(), saved_check_error = $2, saved_baselines = $3 WHERE id = $1',
-    [accountId, errors.join(' · ').slice(0, 500), toPgJson(baselines)],
+    'UPDATE x_accounts SET saved_checked_at = NOW(), saved_check_error = $2 WHERE id = $1',
+    [accountId, errors.join(' · ').slice(0, 500)],
   );
   // Inspect first-time and stale previews within the same oldest-first budget.
   const { rows: inspections } = await query(
@@ -504,13 +509,7 @@ export async function addSavedPost(accountId, url) {
   const { statusId } = parseXPostUrl(url);
   const handle = new URL(url).pathname.split('/').filter(Boolean)[0];
   const post = { remoteId: statusId, authorHandle: /^[A-Za-z0-9_]{1,15}$/.test(handle || '') && handle !== 'i' ? handle.toLowerCase() : '' };
-  const saved = await upsertSaved(accountId, post, 'manual', 'new');
-  if (!saved?.inserted) {
-    await query(
-      `UPDATE x_saved_posts SET state = 'new', triage_task_id = NULL, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2 AND state = 'baseline'`,
-      [accountId, statusId],
-    );
-  }
+  await upsertSaved(accountId, post, 'manual', 'new');
   await enrichPost(accountId, statusId);
   notify(accountId);
   return postView(await getPostRow(accountId, statusId));

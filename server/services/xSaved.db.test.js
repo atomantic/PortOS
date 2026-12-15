@@ -488,6 +488,31 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     }
   });
 
+  it('keeps a committed likes baseline and rolls back bookmark writes when a bookmark insert fails', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example transaction', 'example_tx')", [other]);
+    try {
+      await xSaved.updateSavedWatch(other, { sources: ['like', 'bookmark'], triage: 'manual' });
+      browser.executeXBrowserRead.mockResolvedValueOnce({ posts: [post('201')] }).mockResolvedValueOnce({
+        posts: [post('302'), post(null)],
+      });
+      await expect(xSaved.checkSavedPosts(other)).rejects.toMatchObject({ code: '23502' });
+
+      const { rows: [account] } = await query('SELECT saved_baselines FROM x_accounts WHERE id = $1', [other]);
+      expect(account.saved_baselines).toEqual({
+        like: expect.any(String), scanFrontiers: { like: { ids: ['201'], shortReads: 0 } },
+      });
+      expect(await xSaved.listSavedPosts(other)).toMatchObject([{ remoteId: '201', sources: ['like'], state: 'baseline' }]);
+
+      browser.executeXBrowserRead.mockResolvedValueOnce({ posts: [post('202'), post('201')] })
+        .mockResolvedValueOnce({ posts: [post('302')] });
+      await expect(xSaved.checkSavedPosts(other)).resolves.toMatchObject({ added: 1, baseline: 1 });
+      expect(await xSaved.listSavedPosts(other, { state: 'new' })).toMatchObject([{ remoteId: '202', sources: ['like'] }]);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
   it('drains a batch larger than the cap over later checks with no new saves', async () => {
     const other = randomUUID();
     await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example three', $2)`, [other, `${handle}c`.slice(0, 15)]);
@@ -836,6 +861,26 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const added = await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/101?s=46');
     expect(added).toMatchObject({ remoteId: '101', state: 'new', triageTaskId: null });
     expect(added.sources).toEqual(['like', 'manual']);
+  });
+
+  it('recovers a baseline already marked manual without duplicating its source', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example manual', 'example_manual')", [other]);
+    try {
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, state, triage_task_id)
+         VALUES ($1, '105', ARRAY['bookmark', 'manual'], 'baseline', 'example-old-task')`,
+        [other],
+      );
+      const url = 'https://x.com/example_author/status/105';
+      expect(await xSaved.addSavedPost(other, url)).toMatchObject({
+        state: 'new', triageTaskId: null, sources: ['bookmark', 'manual'],
+      });
+      await xSaved.updateSavedPost(other, '105', { state: 'done' });
+      expect(await xSaved.addSavedPost(other, url)).toMatchObject({ state: 'done', sources: ['bookmark', 'manual'] });
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('stores immediate reply-parent context while keeping video eligibility scoped to the saved reply', async () => {
