@@ -113,8 +113,10 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared checkout conflict delivery', () 
     await expectUnfinished(null);
     await git('commit', '-am', 'Keep unpublished work');
     await expectUnfinished();
-    await git('push', origin, 'HEAD:refs/heads/main');
+    await git('push', 'origin', 'main');
     await git('reset', '--hard', published);
+    // Pin an older tracking tip regardless of whether this Git updated it on push.
+    await git('update-ref', 'refs/remotes/origin/main', published);
     expect(await git('rev-parse', 'origin/main')).toBe(published);
     await expectUnfinished('no-action-needed');
     await rename(repo, join(scratch, 'moved-primary'));
