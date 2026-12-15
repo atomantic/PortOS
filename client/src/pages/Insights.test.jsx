@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../lib/router/index.js';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock('../lib/router/index.js', async (importOriginal) => {
@@ -8,6 +8,9 @@ vi.mock('../lib/router/index.js', async (importOriginal) => {
   return { ...actual, useNavigate: () => navigateMock };
 });
 
+vi.mock('../services/apiAppShell.js', () => ({
+  getInstanceFeatures: vi.fn().mockResolvedValue({ features: [{ id: 'health', enabled: true }] }),
+}));
 vi.mock('../services/apiHealth.js', () => ({
   getGenomeHealthCorrelations: vi.fn(),
 }));
@@ -28,6 +31,8 @@ vi.mock('../services/apiProviders.js', () => ({
 }));
 
 import toast from '../components/ui/Toast';
+import { getInstanceFeatures } from '../services/apiAppShell.js';
+import { __resetInstanceFeatureCache, publishInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { getProviders } from '../services/apiProviders.js';
 import TasteIdentityTab from '../components/insights/TasteIdentityTab';
 import CrossDomainTab from '../components/insights/CrossDomainTab';
@@ -60,13 +65,51 @@ const renderOverview = () => render(
 );
 
 describe('Insights section navigation', () => {
-  it('renders all five sections as named, compact mobile icon tabs', async () => {
-    getGenomeHealthCorrelations.mockResolvedValue({ available: false });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetInstanceFeatureCache();
+    getGenomeHealthCorrelations.mockResolvedValue({ available: false, reason: 'no_genome' });
     getInsightThemes.mockResolvedValue({ available: false, reason: 'no_taste_data' });
     getInsightNarrative.mockResolvedValue({ available: false });
+  });
+
+  it('hides the genome tab and overview launcher while health is disabled', async () => {
+    const disabled = [{ id: 'health', enabled: false }];
+    getInstanceFeatures.mockResolvedValueOnce({ features: disabled });
 
     render(<MemoryRouter><Insights /></MemoryRouter>);
-    await screen.findByText('Analyze now');
+    expect(await screen.findByText('Analyze now')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Genome-Health' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Upload genome' })).not.toBeInTheDocument();
+    expect(getGenomeHealthCorrelations).not.toHaveBeenCalled();
+
+    act(() => publishInstanceFeatures([{ id: 'health', enabled: true }]));
+    expect(await screen.findByRole('tab', { name: 'Genome-Health' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Upload genome' })).toBeInTheDocument();
+    expect(getGenomeHealthCorrelations).toHaveBeenCalledTimes(1);
+
+    act(() => publishInstanceFeatures(disabled));
+    expect(await screen.findByText('Analyze now')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Genome-Health' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Upload genome' })).not.toBeInTheDocument();
+    expect(getGenomeHealthCorrelations).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a saved Genome-Health link while health is disabled', async () => {
+    getInstanceFeatures.mockResolvedValueOnce({ features: [{ id: 'health', enabled: false }] });
+    render(
+      <MemoryRouter initialEntries={['/insights/genome-health']}>
+        <Routes><Route path="/insights/:tab" element={<Insights />} /></Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/upload a raw genome file/i)).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Genome-Health' })).not.toBeInTheDocument();
+  });
+
+  it('renders all five sections as named, compact mobile icon tabs', async () => {
+    render(<MemoryRouter><Insights /></MemoryRouter>);
+    await screen.findByRole('tab', { name: 'Genome-Health' });
 
     const tabList = screen.getByRole('tablist', { name: 'Insights sections' });
     const tabs = within(tabList).getAllByRole('tab');

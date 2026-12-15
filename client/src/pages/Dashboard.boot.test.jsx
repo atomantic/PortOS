@@ -31,11 +31,14 @@ vi.mock('../services/apiTribe.js', () => ({
 vi.mock('../services/apiMessages.js', () => ({ getFeedStats: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../services/apiMeatspace.js', () => ({
   getMeatspaceLoggingStats: vi.fn(() => Promise.resolve(null)),
+  getDeathClock: vi.fn(),
 }));
 vi.mock('../services/apiCalendar.js', () => ({ getCalendarAgenda: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../services/apiBrain.js', () => ({ getBrainOnThisDay: vi.fn(() => Promise.resolve(null)) }));
 
-vi.mock('../hooks/useInstanceFeatures.js', () => ({ useInstanceFeatures: () => ({ features: [] }) }));
+vi.mock('../services/apiAppShell.js', () => ({
+  getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
+}));
 vi.mock('../components/onboarding/FirstRunCard.jsx', () => ({ default: () => null }));
 vi.mock('../components/dashboard/widgets/QuickBrainCapture', () => ({ default: () => <div>Quick capture body</div> }));
 vi.mock('../components/dashboard/widgets/TribeCareWidget', () => ({
@@ -54,6 +57,8 @@ import * as apiBrain from '../services/apiBrain.js';
 // The page's own calls, merged so the assertions below read as they did against the barrel.
 const api = { ...apiApps, ...apiDashboard, ...apiSystem, ...apiTribe, ...apiMessages, ...apiMeatspace, ...apiCalendar, ...apiBrain };
 import Dashboard from './Dashboard';
+import { getInstanceFeatures } from '../services/apiAppShell.js';
+import { __resetInstanceFeatureCache, publishInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { LAYOUT_CACHE_KEY } from '../components/dashboard/dashboardBoot.js';
 
 const LAYOUT = { id: 'mine', name: 'Mine', widgets: ['quick-brain', 'tribe-care', 'system-health'], grid: [] };
@@ -63,6 +68,7 @@ describe('Dashboard first paint', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    __resetInstanceFeatureCache();
   });
 
   it('paints a cached layout and fetches only its streams before the layouts read returns', async () => {
@@ -78,6 +84,40 @@ describe('Dashboard first paint', () => {
     expect(api.getFeedStats).not.toHaveBeenCalled();
     // Layout edits wait for the server's copy.
     expect(screen.queryByTitle('Reorder, move and resize widgets')).not.toBeInTheDocument();
+  });
+
+  it('mounts and reads personal health widgets only while the health feature is enabled', async () => {
+    const { default: socket } = await import('../services/socket');
+    const layout = { ...LAYOUT, widgets: ['quick-brain', 'death-clock', 'meatspace-streak'] };
+    const result = { layouts: [layout], activeLayoutId: 'mine' };
+    localStorage.setItem(LAYOUT_CACHE_KEY, JSON.stringify(result));
+    api.getDashboardLayouts.mockResolvedValue(result);
+    const disabled = [{ id: 'health', enabled: false }];
+    getInstanceFeatures.mockResolvedValueOnce({ features: disabled });
+    api.getDeathClock.mockResolvedValue({ deathDate: '2100-01-01T00:00:00.000Z' });
+    api.getMeatspaceLoggingStats.mockResolvedValueOnce({ totalLogged: 4, currentStreak: 2 });
+
+    renderPage();
+    expect(await screen.findByText('Quick capture body')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Dashboard layout: Mine' })).toBeInTheDocument();
+    expect(api.getDeathClock).not.toHaveBeenCalled();
+    expect(api.getMeatspaceLoggingStats).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Meatspace Time Remaining' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Health Logging' })).not.toBeInTheDocument();
+
+    act(() => publishInstanceFeatures([{ id: 'health', enabled: true }]));
+    expect(await screen.findByRole('heading', { name: 'Meatspace Time Remaining' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Health Logging' })).toBeInTheDocument();
+    expect(api.getDeathClock).toHaveBeenCalledTimes(1);
+    expect(api.getMeatspaceLoggingStats).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTitle('Reorder, move and resize widgets'));
+    act(() => publishInstanceFeatures(disabled));
+    expect(screen.queryByRole('heading', { name: 'Meatspace Time Remaining' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Health Logging' })).not.toBeInTheDocument();
+    await act(async () => { socket.emit('meatspace:death-clock:changed'); });
+    expect(api.getDeathClock).toHaveBeenCalledTimes(1);
+    expect(api.getMeatspaceLoggingStats).toHaveBeenCalledTimes(1);
   });
 
   it('holds data reads until the first layouts read lands, then caches it', async () => {

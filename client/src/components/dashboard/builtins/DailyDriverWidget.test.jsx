@@ -19,6 +19,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostRecommendations: mocks.getPostRecommendations,
 }));
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: mocks.getGoals }));
+vi.mock('../../../services/apiDigitalTwin.js', () => ({ getAutobiographyConfig: vi.fn().mockResolvedValue(null) }));
 vi.mock('../../../services/apiDashboard.js', () => ({ markDailyDriverHandled: mocks.markDailyDriverHandled }));
 // useInstanceFeatures reads apiAppShell.js directly, not the api barrel (#16562).
 vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
@@ -163,6 +164,34 @@ describe('DailyDriverWidget', () => {
     expect(writersLink.getAttribute('href')).toBe('/writers-room');
 
     expect(screen.getByText(/Review & check in on goals/).closest('a').getAttribute('href')).toBe('/goals/list');
+  });
+
+  it('hides saved goal action links when health and autobiography are turned off', async () => {
+    const enabled = [
+      { id: 'health', enabled: true },
+      { id: 'autobiography', enabled: true },
+    ];
+    mocks.getInstanceFeatures.mockResolvedValue({ features: enabled });
+    mocks.getGoals.mockResolvedValue({
+      goals: [
+        { title: 'Build endurance', id: 'g1', category: 'health', status: 'active' },
+        { title: 'Record family history', id: 'g2', category: 'legacy', status: 'active', featureAreas: ['autobiography'] },
+      ],
+    });
+
+    renderWidget();
+    expect(await screen.findByRole('link', { name: 'Body Health' })).toHaveAttribute('href', '/meatspace/health');
+    expect(screen.getByRole('link', { name: 'Autobiography', exact: true }))
+      .toHaveAttribute('href', '/digital-twin/autobiography');
+
+    act(() => window.dispatchEvent(new CustomEvent(INSTANCE_FEATURES_CHANGED, {
+      detail: { features: enabled.map(({ id }) => ({ id, enabled: false })) },
+    })));
+
+    expect(await screen.findByRole('link', { name: 'Legacy Bundle' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Body Health' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Autobiography', exact: true })).not.toBeInTheDocument();
+    expect(screen.getByText('Build endurance')).toBeInTheDocument();
   });
 
   it('surfaces the latest check-in recommendation on a goal row', async () => {

@@ -21,12 +21,12 @@
 // Feature areas, keyed by a stable area id. Each `to` is a live NAV_COMMANDS path.
 export const GOAL_FEATURE_AREAS = {
   post:          { label: 'Daily POST',      to: '/post/launcher',              icon: 'Brain', feature: 'post' },
-  bodyHealth:    { label: 'Body Health',     to: '/meatspace/health',           icon: 'HeartPulse' },
+  bodyHealth:    { label: 'Body Health',     to: '/meatspace/health',           icon: 'HeartPulse', feature: 'health' },
   writersRoom:   { label: 'Writers Room',    to: '/writers-room',               icon: 'PenLine' },
   universes:     { label: 'Universes',       to: '/universes',                  icon: 'Globe' },
   pipeline:      { label: 'Series Pipeline', to: '/pipeline',                   icon: 'Clapperboard' },
   tribe:         { label: 'Tribe',           to: '/tribe',                      icon: 'Users' },
-  autobiography: { label: 'Autobiography',   to: '/digital-twin/autobiography', icon: 'BookOpen' },
+  autobiography: { label: 'Autobiography',   to: '/digital-twin/autobiography', icon: 'BookOpen', feature: 'autobiography' },
   legacyBundle:  { label: 'Legacy Bundle',   to: '/digital-twin/legacy',        icon: 'Package' },
   sharing:       { label: 'Sharing',         to: '/sharing',                    icon: 'Share2' },
   planMilestones:{ label: 'Plan Milestones', to: '/goals/tree',                 icon: 'ListTree' },
