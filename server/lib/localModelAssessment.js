@@ -1,7 +1,7 @@
 /**
  * Local-model assessment scoring — pure, dependency-free.
  *
- * PortOS's catalog fit guess (weight bytes × overhead, `huggingFaceCatalog.js`) never
+ * PortOS's catalog fit guess (weight bytes × overhead, `huggingFaceScoring.js`) never
  * touches the machine. This module turns *measured* evidence (one bounded generation
  * per context length) into an explainable verdict and intent-specific ranking.
  *
@@ -871,7 +871,7 @@ export function describeStaleness(staleness) {
 // ---- folding measured evidence into the estimated fit badge ------------------
 
 // The catalog's estimate calls a model "tight" once its projected resident size
-// passes 60% of the usable budget (`huggingFaceCatalog.js#classifyFit`). The
+// passes 60% of the usable budget (`huggingFaceScoring.js#classifyFit`). The
 // measured verdict uses the SAME threshold against the measured footprint so the
 // two vocabularies stay comparable — a badge that flips from `comfortable` to
 // `tight` must mean the same thing whichever source produced it.

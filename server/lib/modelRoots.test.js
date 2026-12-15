@@ -66,7 +66,7 @@ describe('model root registry', () => {
     expect(() => modelRootPath('nope')).toThrow(/Unknown model root/);
   });
 
-  // runtimes.js declares this path itself (importing the registry there would add a
+  // runtimeRegistry.js declares this path itself (importing the registry there would add a
   // module to every boot); this is what keeps the two from drifting apart.
   it('pins the FastVideo checkpoint root to the runtime that writes it', () => {
     expect(modelRootPath('fastvideo-mlx')).toBe(FASTVIDEO_MLX_CHECKPOINT_DIR);

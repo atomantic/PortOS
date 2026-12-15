@@ -2076,7 +2076,7 @@ print(json.dumps(fixture['exercise'](runner, ${JSON.stringify(scenario)})))
   });
 
   it('requires reassessing the lifecycle whenever the runtime is re-pinned', () => {
-    const runtimes = readFileSync(new URL('../../server/services/videoGen/runtimes.js', import.meta.url), 'utf8');
+    const runtimes = readFileSync(new URL('../../server/services/videoGen/runtimeRegistry.js', import.meta.url), 'utf8');
     const expected = runtimes.match(/export const LTX25_EXPECTED_REVISION = '([a-f0-9]+)'/)[1];
     expect(runPython(`${importRunner}\nprint(runner._SPLIT_PROMPT_REVISION)`).trim()).toBe(expected);
   });

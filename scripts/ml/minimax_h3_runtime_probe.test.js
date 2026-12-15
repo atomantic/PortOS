@@ -126,7 +126,7 @@ describe.skipIf(!pyBin)('minimax_h3_runtime_probe.py', () => {
     expect(seamCase({}).trim()).toBe('exit 0');
   });
 
-  // The readiness path in server/services/videoGen/runtimes.js runs this probe
+  // The readiness path in server/services/videoGen/runtimeProbes.js runs this probe
   // BARE, and a false negative there sets byovGateBlocked and disables Generate
   // for text-only renders too. So a moved seam — which breaks only the keyframe
   // and substituted-conditioner paths — must not fail the flagless probe.
