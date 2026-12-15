@@ -15,11 +15,13 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 });
 vi.mock('./requireTrack.js', () => ({ requireTrack: vi.fn() }));
 vi.mock('../trackAudioIntel/index.js', () => ({ getTrackIntel: vi.fn() }));
+vi.mock('../stemSeparation/index.js', () => ({ listSeparatedStems: vi.fn() }));
 vi.mock('./lyricCuesStore.js', () => ({ saveLyricCues: vi.fn() }));
 
 const { rm } = await import('fs/promises');
 const { requireTrack } = await import('./requireTrack.js');
 const { getTrackIntel } = await import('../trackAudioIntel/index.js');
+const { listSeparatedStems } = await import('../stemSeparation/index.js');
 const { saveLyricCues } = await import('./lyricCuesStore.js');
 const { listActiveRenders } = await import('../renderActivity.js');
 const { startTrackLyricAlign, cancelTrackLyricAlign } = await import('./trackLyricAlignJob.js');
@@ -29,7 +31,8 @@ afterAll(() => rm(musicDir, { recursive: true, force: true }));
 const track = { id: 'track-1', title: 'Example', lyrics: '[Verse]\nhello morning', audioFilename: 'take.wav', renders: [] };
 const aligned = { cues: [{ id: 'lc-1', text: 'hello morning', startSec: 1, endSec: 2 }], alignmentSource: 'whisper', usedVocalStem: false, sectionLabels: [] };
 
-function setup(intel = null) {
+function setup(intel = null, stems = {}) {
+  listSeparatedStems.mockResolvedValue(stems);
   requireTrack.mockResolvedValue(track);
   getTrackIntel.mockResolvedValue(intel);
   saveLyricCues.mockImplementation(async (_id, _render, { cues, alignmentSource }) => ({ cues, alignmentSource }));
@@ -52,13 +55,13 @@ describe('startTrackLyricAlign', () => {
   });
 
   it('hands a cached vocal stem to the aligner and refuses a missing one when separation is demanded', async () => {
-    setup({ stems: { vocals: 'vocals.wav' } });
+    setup(null, { '4-stem': { vocals: 'vocals.wav', drums: 'x.wav' } });
     const align = vi.fn(async () => ({ ...aligned, alignmentSource: 'mms-fa', usedVocalStem: true }));
     await startTrackLyricAlign('track-1', { align, separateVocals: true });
     await vi.waitFor(() => expect(saveLyricCues).toHaveBeenCalled());
     expect(align.mock.calls[0][0].vocalStemPath).toMatch(/vocals\.wav$/);
 
-    setup({ stems: null });
+    setup();
     await expect(startTrackLyricAlign('track-1', { align, separateVocals: true })).rejects.toMatchObject({ code: 'TRACK_VOCAL_STEM_MISSING' });
   });
 

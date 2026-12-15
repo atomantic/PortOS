@@ -12,7 +12,7 @@ export const SILENT_LUFS = -50;
 // loudnorm aims half a dB under the ceiling: the AAC encode that follows can
 // overshoot its input's true peak by a tenth of a dB or so.
 const AAC_HEADROOM_DB = 0.5;
-const loudnormTarget = `I=${MASTER_LOUDNESS.targetLufs}:TP=${MASTER_LOUDNESS.truePeakDb - AAC_HEADROOM_DB}:LRA=${MASTER_LOUDNESS.lra}`;
+const loudnormTarget = (targetLufs) => `I=${targetLufs}:TP=${MASTER_LOUDNESS.truePeakDb - AAC_HEADROOM_DB}:LRA=${MASTER_LOUDNESS.lra}`;
 const roundDb = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : n);
 // loudnorm prints numbers as strings and "-inf" for silence.
 const parseDb = (v) => (/-\s*inf/i.test(String(v)) ? -Infinity : /inf/i.test(String(v)) ? Infinity : Number(v));
@@ -38,8 +38,8 @@ function parseLoudnormJson(stderr) {
  * Resolves `{ ok: true, measured }` (values rounded to 0.1 for reporting;
  * `raw` keeps full precision for the apply pass) or `{ ok: false, reason }`.
  */
-async function measureLoudness({ bin, inputArgs, prefilter = '', durationSec, signal, run = runFfmpegProcess }) {
-  const filter = [prefilter, `loudnorm=${loudnormTarget}:print_format=json`].filter(Boolean).join(',');
+async function measureLoudness({ bin, inputArgs, prefilter = '', durationSec, signal, targetLufs = MASTER_LOUDNESS.targetLufs, run = runFfmpegProcess }) {
+  const filter = [prefilter, `loudnorm=${loudnormTarget(targetLufs)}:print_format=json`].filter(Boolean).join(',');
   const result = await run({
     bin, signal, returnStderr: true, stderrTailBytes: 8000,
     args: ['-hide_banner', '-nostats', ...inputArgs, '-vn', '-af', filter, ...(durationSec ? ['-t', String(durationSec)] : []), '-f', 'null', '-'],
@@ -51,9 +51,9 @@ async function measureLoudness({ bin, inputArgs, prefilter = '', durationSec, si
 }
 
 /** Apply pass: loudnorm in linear mode fed the numbers the measurement pass found. */
-function loudnormApplyFilter(raw) {
+function loudnormApplyFilter(raw, targetLufs) {
   const n = (v) => Math.round(v * 100) / 100;
-  return `loudnorm=${loudnormTarget}:measured_I=${n(raw.integratedLufs)}:measured_TP=${n(raw.truePeakDb)}:measured_LRA=${n(raw.loudnessRange)}:measured_thresh=${n(raw.thresholdDb)}:offset=${n(raw.offsetDb)}:linear=true,aresample=48000`;
+  return `loudnorm=${loudnormTarget(targetLufs)}:measured_I=${n(raw.integratedLufs)}:measured_TP=${n(raw.truePeakDb)}:measured_LRA=${n(raw.loudnessRange)}:measured_thresh=${n(raw.thresholdDb)}:offset=${n(raw.offsetDb)}:linear=true,aresample=48000`;
 }
 
 /**
@@ -62,15 +62,15 @@ function loudnormApplyFilter(raw) {
  * numbers. Preserve dynamics when mastering an already approved mix: achieve
  * as much gain as the peak budget allows without changing its envelope.
  */
-export async function planLoudnessMaster({ preserveDynamics = false, ...options }) {
-  const result = await measureLoudness(options);
+export async function planLoudnessMaster({ preserveDynamics = false, targetLufs = MASTER_LOUDNESS.targetLufs, ...options }) {
+  const result = await measureLoudness({ ...options, targetLufs });
   if (!result.ok) throw new Error(`Audio mastering could not measure the soundtrack: ${result.reason}`);
   if (!(result.raw.integratedLufs > SILENT_LUFS)) {
     throw new Error(`Soundtrack is silent: measured ${Number.isFinite(result.raw.integratedLufs) ? `${result.measured.integratedLufs} LUFS` : 'no signal'} (below ${SILENT_LUFS} LUFS)`);
   }
-  if (!preserveDynamics) return { filter: loudnormApplyFilter(result.raw), before: result.measured };
+  if (!preserveDynamics) return { filter: loudnormApplyFilter(result.raw, targetLufs), before: result.measured };
   const { integratedLufs, truePeakDb } = result.raw;
-  const gain = Math.min(MASTER_LOUDNESS.targetLufs - integratedLufs, MASTER_LOUDNESS.truePeakDb - AAC_HEADROOM_DB - truePeakDb);
+  const gain = Math.min(targetLufs - integratedLufs, MASTER_LOUDNESS.truePeakDb - AAC_HEADROOM_DB - truePeakDb);
   return { filter: `volume=${gain.toFixed(2)}dB`, before: result.measured };
 }
 
@@ -78,11 +78,11 @@ export async function planLoudnessMaster({ preserveDynamics = false, ...options 
  * Measure a finished render's audio and report it beside the pre-master
  * numbers. Throws when the file has no measurable (or only silent) audio.
  */
-export async function reportMasteredLoudness({ bin, outputPath, before, signal, run }) {
-  const result = await measureLoudness({ bin, inputArgs: ['-i', outputPath], signal, run });
-  if (!result.ok) throw new Error(`Rendered video has no measurable audio: ${result.reason}`);
+export async function reportMasteredLoudness({ bin, outputPath, before, signal, run, targetLufs = MASTER_LOUDNESS.targetLufs }) {
+  const result = await measureLoudness({ bin, inputArgs: ['-i', outputPath], signal, run, targetLufs });
+  if (!result.ok) throw new Error(`Render has no measurable audio: ${result.reason}`);
   if (!(result.raw.integratedLufs > SILENT_LUFS)) throw new Error(`Rendered soundtrack is silent: measured ${result.measured.integratedLufs} LUFS`);
-  return { ...result.measured, masteredFrom: { integratedLufs: before.integratedLufs, truePeakDb: before.truePeakDb }, targetLufs: MASTER_LOUDNESS.targetLufs };
+  return { ...result.measured, masteredFrom: { integratedLufs: before.integratedLufs, truePeakDb: before.truePeakDb }, targetLufs };
 }
 
 // A clip cut from mid-song (a social cut) starts and stops on a hard edge; a

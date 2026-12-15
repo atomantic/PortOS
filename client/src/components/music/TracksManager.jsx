@@ -30,6 +30,7 @@ import ArtistPicker from './ArtistPicker';
 import MusicGenPanel from './MusicGenPanel';
 import ChiptunePanel from './ChiptunePanel';
 import TrackWaveformHost from './TrackWaveformHost';
+import TrackStems from './TrackStems';
 import TrackRenderCard from './TrackRenderCard';
 import TrackRenderModal from './TrackRenderModal';
 import TrackSyncedLyricsPanel from './TrackSyncedLyricsPanel';
@@ -450,6 +451,11 @@ export default function TracksManager() {
     navigate(`/media/video?mode=a2v&audioFilename=${encodeURIComponent(render.audioFilename)}`);
   };
 
+  const openRenderInDaw = (render) => {
+    if (!persisted?.id || !render?.id) return;
+    navigate(`/music/daw/new?trackId=${encodeURIComponent(persisted.id)}&renderId=${encodeURIComponent(render.id)}`);
+  };
+
   const deleteRender = async (render) => {
     const targetId = persisted?.id;
     if (!targetId) return;
@@ -801,10 +807,19 @@ export default function TracksManager() {
                           onRemix={remixRender}
                           onDelete={deleteRender}
                           onSendToVideo={sendRenderToVideo}
+                          onOpenInDaw={persisted ? openRenderInDaw : undefined}
                         />
                       ))}
                     </div>
                   )}
+
+                  {persisted && activeFilename ? (
+                    <TrackStems
+                      key={JSON.stringify([persisted.id, activeFilename])}
+                      track={persisted}
+                      onSaved={upsertLocal}
+                    />
+                  ) : null}
 
                   {libraryOpen ? (
                     <div className="mt-1 border border-port-border rounded-lg bg-port-bg max-h-48 overflow-y-auto">

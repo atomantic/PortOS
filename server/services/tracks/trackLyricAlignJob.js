@@ -49,10 +49,12 @@ async function existingFile(filename) {
   return stat?.isFile() ? path : null;
 }
 
-/** The cached isolated-vocal file of a take's intel row (`stems.vocals`, a filename or `{ filename }`), or null. */
-async function cachedVocalStemPath(intel) {
-  const vocals = intel?.stems?.vocals;
-  return existingFile(typeof vocals === 'string' ? vocals : vocals?.filename);
+/** The isolated vocal of a take that stem separation already cached (any mode; the two-stem split is cheapest), or null. */
+async function cachedVocalStemPath(audioPath) {
+  const { listSeparatedStems } = await import('../stemSeparation/index.js');
+  const modes = await listSeparatedStems(audioPath);
+  const filename = (modes['vocals-2'] ?? Object.values(modes)[0])?.vocals;
+  return existingFile(filename);
 }
 
 /**
@@ -70,9 +72,9 @@ export async function startTrackLyricAlign(trackId, { renderId, separateVocals =
   const { cues, markers } = cuesFromLyricsText(typeof track.lyrics === 'string' ? track.lyrics : '');
   if (cues.length === 0) throw new ServerError('Add lyrics to the track before aligning them.', { status: 400, code: 'NO_LYRICS' });
   const intel = await getTrackIntel(trackId, renderId);
-  const vocalStemPath = await cachedVocalStemPath(intel);
+  const vocalStemPath = await cachedVocalStemPath(audioPath);
   if (separateVocals && !vocalStemPath) {
-    throw new ServerError('This take has no separated vocal stem. Separate its stems first, or align the full mix.', { status: 409, code: 'TRACK_VOCAL_STEM_MISSING' });
+    throw new ServerError('This take has no separated vocal stem. Separate its vocals first, or align the full mix.', { status: 409, code: 'TRACK_VOCAL_STEM_MISSING' });
   }
   const audioSha256 = await sha256File(audioPath);
   return runner.start(trackId, async ({ jobId, signal, broadcast }) => {

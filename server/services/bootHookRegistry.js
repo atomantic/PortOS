@@ -57,7 +57,7 @@ export const MEDIA_RUNTIME_MODULES = Object.freeze([
   ...QUEUE_IMPORTING_RUNTIMES,
   'mindMediaDrafts', 'videoLocal', 'videoGrok', 'videoFal', 'videoReactor', 'videoRunway', 'videoGemini', 'videoHiggsfield', 'videoGoogle',
   'imageUpscale', 'imageExternal', 'imageLocal', 'imageCodex', 'imageGrok', 'imageAgy', 'imageFal', 'imageRunway', 'imageHiggsfield', 'imageGoogle', 'imageGemini',
-  'audioLocal', 'sharingCopy', 'htmlComposition', 'superCollider',
+  'audioLocal', 'sharingCopy', 'htmlComposition', 'superCollider', 'dawBounce',
   'audioRemote', 'imageRemote', 'videoRemote',
   'reviewedReference', 'finishVisualProfile', 'imageVerifier', 'topazStaging', 'videoModelSelection',
   'creativeDirectorVideoExecution', 'musicVideoProjects', 'musicVideoClipCastReferences',

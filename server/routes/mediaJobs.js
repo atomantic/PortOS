@@ -5,7 +5,7 @@
  * cancel something without going through provider-specific endpoints.
  */
 
-import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
+import { requestHasHostControl, requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { Router } from '../lib/http/index.js';
 import { buildRetryJob } from '../services/mediaJobRetry/retryJob.js';
 import {
@@ -34,6 +34,12 @@ const { listQuerySchema, refinePromptSchema, queueQuerySchema, cancelQueuedSchem
 
 const router = Router();
 
+function presentJob(req, job) {
+  if (job.kind !== 'daw-bounce' || requestHasHostControl(req)) return sanitizeJob(job);
+  // Keep queue position visible while protecting private render details.
+  return sanitizeJob({ ...job, result: null, error: null, statusMsg: null });
+}
+
 router.get('/', asyncHandler(async (req, res) => {
   const filters = validateRequest(listQuerySchema, req.query);
   // Live jobs preserve `listJobs` order — [running, codexRunning, ...queue] —
@@ -50,12 +56,12 @@ router.get('/', asyncHandler(async (req, res) => {
     const tb = new Date(b.completedAt || b.startedAt || b.queuedAt || 0).getTime();
     return tb - ta;
   });
-  res.json([...live, ...terminal].map(sanitizeJob));
+  res.json([...live, ...terminal].map((job) => presentJob(req, job)));
 }));
 
 router.get('/queue', asyncHandler(async (req, res) => {
   const filters = validateRequest(queueQuerySchema, req.query);
-  res.json(listQueueJobs(filters).map(sanitizeJob));
+  res.json(listQueueJobs(filters).map((job) => presentJob(req, job)));
 }));
 
 router.post('/refine-prompt', asyncHandler(async (req, res) => {
@@ -126,7 +132,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
     // unchanged, callers still get a 404 + NOT_FOUND code.
     throw new ServerError('Not found', { status: 404, code: 'NOT_FOUND', severity: 'warning' });
   }
-  res.json(sanitizeJob(job));
+  res.json(presentJob(req, job));
 }));
 
 router.post('/:id/cancel', asyncHandler(async (req, res) => {

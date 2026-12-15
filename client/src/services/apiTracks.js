@@ -194,3 +194,21 @@ export const listCodeSongs = (query = {}, options = {}) => {
 export const renderChimeraVoice = (phrase, options = {}) => request('/tracks/code/chimera', {
   method: 'POST', body: JSON.stringify(phrase), responseType: 'blob', ...options,
 });
+
+// Demucs stem separation targets the active audio unless a render id is supplied.
+export const listTrackStems = (id, renderId, options = {}) => request(
+  `/tracks/${encodeURIComponent(id)}/stems${renderId ? `?renderId=${encodeURIComponent(renderId)}` : ''}`,
+  options,
+);
+
+export const separateTrackStems = (id, body, options = {}) => request(
+  `/tracks/${encodeURIComponent(id)}/stems/separate`,
+  { method: 'POST', body: JSON.stringify(body), ...options },
+);
+
+export const trackStemEventsUrl = (jobId) => `/api/tracks/stems/separate/${encodeURIComponent(jobId)}/events`;
+
+export const cancelTrackStems = (jobId, options = {}) => request(
+  `/tracks/stems/separate/${encodeURIComponent(jobId)}/cancel`,
+  { method: 'POST', ...options },
+);

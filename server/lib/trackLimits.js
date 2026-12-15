@@ -3,6 +3,7 @@
 // see storyArcLimits.js for the same pattern.
 //
 // Track record length/count caps shared by the tracks sanitizer and client editors.
+export const TRACK_ID_RE = /^track-[A-Za-z0-9-]{1,64}$/;
 export const TITLE_MAX = 200;
 export const ALBUM_ID_MAX = 80;
 export const ARTIST_ID_MAX = 80;

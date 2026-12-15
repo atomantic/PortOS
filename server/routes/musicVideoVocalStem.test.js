@@ -7,7 +7,7 @@
  *
  * "Separate vocals" runs the same attach path from a demucs job. Only the
  * child processes are stubbed (venv creation, pip, the import probe and
- * demucs itself, which writes a vocals.wav the way demucs lays it out).
+ * demucs itself, which writes both WAVs the way demucs lays them out).
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
@@ -158,6 +158,7 @@ describe.skipIf(!ffmpeg)('music-video vocal separation', () => {
         onLine?.(' 50%|█████     | 5.0/10.0 [00:01<00:01]');
         mkdirSync(join(outDir, 'htdemucs_ft', 'song'), { recursive: true });
         writeFileSync(join(outDir, 'htdemucs_ft', 'song', 'vocals.wav'), wav(stemSeconds));
+        writeFileSync(join(outDir, 'htdemucs_ft', 'song', 'no_vocals.wav'), wav(stemSeconds));
         return { success: true };
       }
       return { success: false, error: 'unexpected command' };
@@ -183,6 +184,7 @@ describe.skipIf(!ffmpeg)('music-video vocal separation', () => {
     }, { timeout: 10000 });
     const stem = (await projects.getProject(project.id)).vocalStemFilename;
     expect(existsSync(join(MUSIC(), stem))).toBe(true);
+    expect(libraryFiles()).toContainEqual(expect.stringMatching(/-instrumental\.wav$/));
 
     const kinds = calls.map((argv) => argv.slice(1, 3).join(' '));
     expect(kinds).toContain('-m venv');

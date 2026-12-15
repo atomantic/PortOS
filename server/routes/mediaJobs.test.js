@@ -44,7 +44,7 @@ const stubs = {
   sanitizeJob: vi.fn(),
 };
 vi.mock('../services/mediaJobQueue/index.js', () => ({
-  JOB_KINDS: ['video', 'image'],
+  JOB_KINDS: ['video', 'image', 'daw-bounce'],
   JOB_STATUSES: ['queued', 'running', 'completed', 'failed', 'canceled'],
   MEDIA_QUEUE_SHUTTING_DOWN: 'MEDIA_QUEUE_SHUTTING_DOWN',
   listJobs: () => Array.from(jobStore.values()),
@@ -72,8 +72,12 @@ vi.mock('../services/videoGen/prepareParams.js', () => ({
 
 const mediaJobsRouter = (await import('./mediaJobs.js')).default;
 
-function makeApp() {
+function makeApp(authContext) {
   const app = express();
+  if (authContext) app.use((req, _res, next) => {
+    req.portosAuthContext = authContext;
+    next();
+  });
   app.use(express.json());
   app.use('/api/media-jobs', mediaJobsRouter);
   app.use(errorMiddleware);
@@ -84,6 +88,17 @@ describe('mediaJobs routes', () => {
   beforeEach(() => {
     jobStore.clear();
     vi.clearAllMocks();
+  });
+
+  it('keeps DAW bounce output and source errors private while allowing delegated sessions', async () => {
+    const job = { id: 'daw-example', kind: 'daw-bounce', status: 'completed', result: { audioFilename: 'private.wav' },
+      error: 'private source', params: { arrangement: { title: 'Private' } } };
+    jobStore.set(job.id, job);
+    const path = `/api/media-jobs/${job.id}`;
+    const ordinary = await request(makeApp()).get(path);
+    expect(ordinary.body).toMatchObject({ id: job.id, result: null, error: null, params: {} });
+    const delegated = makeApp({ enabled: true, authenticated: true, method: 'session', sessionLabel: 'agent-example' });
+    expect((await request(delegated).get(path)).body).toMatchObject({ result: job.result, params: {} });
   });
 
   it('GET /queue sanitizes only the selected rows and preserves the full-list API', async () => {
