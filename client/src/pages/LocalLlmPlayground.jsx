@@ -61,8 +61,7 @@ function numOr(value, fallback) {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function parseTargetsParam(searchParams) {
-  const rawTargets = searchParams.get('targets');
+function parseTargetsParam(rawTargets, backend, modelId) {
   if (rawTargets) {
     try {
       const parsed = JSON.parse(rawTargets);
@@ -76,14 +75,27 @@ function parseTargetsParam(searchParams) {
     }
   }
 
-  const backend = searchParams.get('backend');
-  const modelId = searchParams.get('model');
   if (isBackendId(backend) && modelId) return [{ backend, modelId }];
   return [];
 }
 
 export default function LocalLlmPlayground() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeMode = searchParams.get('mode') === 'compare' ? 'compare' : 'chat';
+  const setActiveMode = (mode) => {
+    if (mode === activeMode) return;
+    setSearchParams((params) => {
+      params.set('mode', mode);
+      return params;
+    });
+  };
+  const targetsParam = searchParams.get('targets');
+  const backendParam = searchParams.get('backend');
+  const modelParam = searchParams.get('model');
+  const linkedTargets = useMemo(
+    () => parseTargetsParam(targetsParam, backendParam, modelParam),
+    [targetsParam, backendParam, modelParam],
+  );
   const [status, setStatus] = useState(null);
   const [catalogByBackend, setCatalogByBackend] = useState({});
   // `null` until /runtime-models answers, so the stale-selection prune below waits for it.
@@ -97,15 +109,15 @@ export default function LocalLlmPlayground() {
   // observed so the sidebar can flag which models are warm — and which one is
   // actively serving the in-flight run.
 
-  const [selectedTargets, setSelectedTargets] = useState(() => parseTargetsParam(searchParams));
-  const [activeMode, setActiveMode] = useState(() => searchParams.get('mode') === 'compare' ? 'compare' : 'chat');
+  const [selectedTargets, setSelectedTargets] = useState(linkedTargets);
   const [runMode, setRunMode] = useState('round-robin');
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState(0.3);
   const [maxTokens, setMaxTokens] = useState(1000);
   const [timeoutMs, setTimeoutMs] = useState(300000);
-  const [busy, setBusy] = useState(false);
+  const [runningTargets, setRunningTargets] = useState(null);
+  const busy = runningTargets !== null;
   const [chatResults, setChatResults] = useState([]);
   const [streamingChat, setStreamingChat] = useState(null);
   const [compareResult, setCompareResult] = useState(null);
@@ -116,6 +128,7 @@ export default function LocalLlmPlayground() {
   // it whenever there is no selection, so the prerequisite is never hidden.
 
   const mountedRef = useMounted();
+  const statusRequestRef = useRef(0);
   // Holds the AbortController for the in-flight run so the Cancel button can
   // abort the client fetch (which closes the server-side stream early). Cleared
   // in each run's .finally(). Abort the live request on unmount too.
@@ -147,40 +160,42 @@ export default function LocalLlmPlayground() {
   // The managed pair (/status) and the endpoint runtimes (/runtime-models) load independently: a stopped runtime can
   // make its listing slow, and either request failing must not hide what the other already returned.
   const loadStatus = useCallback(() => {
+    const requestId = ++statusRequestRef.current;
+    const ownsStatus = () => mountedRef.current && statusRequestRef.current === requestId;
     setLoadingManaged(true);
     setLoadingRuntimes(true);
     setModelLoadError('');
     setRuntimeError('');
     getLocalRuntimeModels({ silent: true })
       .then((r) => {
-        if (!mountedRef.current) return;
+        if (!ownsStatus()) return;
         setRuntimeRows(r?.runtimes ?? NO_RUNTIMES);
       })
       .catch((err) => {
-        if (!mountedRef.current) return;
+        if (!ownsStatus()) return;
         // A failed listing keeps the last good rows (or none yet); it is never an empty inventory.
         setRuntimeRows((previous) => previous ?? NO_RUNTIMES);
         setRuntimeError(err?.message || 'Failed to list runtime models');
       })
-      .finally(() => { if (mountedRef.current) setLoadingRuntimes(false); });
+      .finally(() => { if (ownsStatus()) setLoadingRuntimes(false); });
     return getLocalLlmStatus({ silent: true })
       .then(async (nextStatus) => {
-        if (!mountedRef.current) return;
+        if (!ownsStatus()) return;
         setStatus(nextStatus);
         const backendsWithModels = MANAGED_BACKENDS.filter((backend) => (nextStatus?.[backend]?.models || []).length > 0);
         const catalogs = await Promise.all(backendsWithModels.map((backend) =>
           getLocalLlmCatalog(backend, undefined, { silent: true }).then((result) => [backend, result?.models || []]).catch(() => [backend, []])
         ));
-        if (!mountedRef.current) return;
+        if (!ownsStatus()) return;
         setCatalogByBackend(Object.fromEntries(catalogs));
       })
       .catch((err) => {
-        if (!mountedRef.current) return;
+        if (!ownsStatus()) return;
         setCatalogByBackend({});
         setModelLoadError(err?.message || 'Failed to load local models');
       })
-      .finally(() => { if (mountedRef.current) setLoadingManaged(false); });
-  }, []);
+      .finally(() => { if (ownsStatus()) setLoadingManaged(false); });
+  }, [mountedRef]);
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
 
@@ -245,6 +260,9 @@ export default function LocalLlmPlayground() {
   const inventoryIncomplete = Boolean(modelLoadError || runtimeError || managedListingErrors.length
     || offlineRuntimes.some((runtime) => runtime.error));
 
+  // Mode changes preserve edits made in the picker. Only target parameters reset the selection.
+  useEffect(() => { setSelectedTargets(linkedTargets); }, [linkedTargets]);
+
   useEffect(() => {
     if (loadingStatus || status == null || runtimeRows == null) return;
     const installedKeys = new Set(installedTargets.map(localLlmTargetKey));
@@ -256,23 +274,16 @@ export default function LocalLlmPlayground() {
       const next = previous.filter((target) => installedKeys.has(localLlmTargetKey(target)) || inventoryUnknown(target.backend));
       return next.length === previous.length ? previous : next;
     });
-  }, [installedTargets, loadingStatus, modelLoadError, runtimeError, runtimeRows, status]);
+  }, [installedTargets, linkedTargets, loadingStatus, modelLoadError, runtimeError, runtimeRows, status]);
 
   useEffect(() => {
     if (selectedTargets.length > 0 || installedTargets.length === 0) return;
-    setSelectedTargets([{ backend: installedTargets[0].backend, modelId: installedTargets[0].modelId }]);
+    const { backend, modelId } = installedTargets[0];
+    setSelectedTargets((previous) => previous.length ? previous : [{ backend, modelId }]);
   }, [installedTargets, selectedTargets.length]);
 
-  // `/api/ps` reports what's resident but not which model is mid-generation, so
-  // derive the "processing" flag from our own in-flight run: the streaming chat
-  // target, or every target in a busy comparison. Intentionally backend-agnostic
-  // — an LM Studio model driven by a comparison shows "Processing" too (the
-  // memory-residency badges above it stay Ollama-only since `/api/ps` is).
-  const runningKeys = useMemo(() => {
-    if (!busy) return new Set();
-    if (activeMode === 'chat') return streamingChat ? new Set([localLlmTargetKey(streamingChat)]) : new Set();
-    return new Set(selectedTargets.map(localLlmTargetKey));
-  }, [busy, activeMode, streamingChat, selectedTargets]);
+  // `/api/ps` reports residency. Use the submitted targets for "Processing" badges across navigation and picker edits.
+  const runningKeys = useMemo(() => new Set(runningTargets?.map(localLlmTargetKey)), [runningTargets]);
   const primaryTarget = selectedTargets[0] || null;
   const canRunChat = Boolean(primaryTarget && prompt.trim());
   const canCompare = selectedTargets.length > 0 && prompt.trim();
@@ -311,11 +322,11 @@ export default function LocalLlmPlayground() {
   });
 
   const runChat = () => {
-    if (!canRunChat) return;
+    if (runControllerRef.current || !canRunChat) return;
     const controller = new AbortController();
     runControllerRef.current = controller;
-    setBusy(true);
     const target = primaryTarget;
+    setRunningTargets([target]);
     streamBufRef.current = '';
     reasoningBufRef.current = '';
     setStreamingChat({ backend: target.backend, modelId: target.modelId, text: '', reasoning: '' });
@@ -344,17 +355,17 @@ export default function LocalLlmPlayground() {
         // Drop any pending flush — the final result replaces the live panel.
         if (flushTimerRef.current) { clearTimeout(flushTimerRef.current); flushTimerRef.current = null; }
         if (mountedRef.current) {
-          setBusy(false);
+          setRunningTargets(null);
           setStreamingChat(null);
         }
       });
   };
 
   const runCompare = () => {
-    if (!canCompare) return;
+    if (runControllerRef.current || !canCompare) return;
     const controller = new AbortController();
     runControllerRef.current = controller;
-    setBusy(true);
+    setRunningTargets(selectedTargets);
     setCompareResult(null);
     compareLocalLlmModels({
       mode: runMode,
@@ -370,7 +381,7 @@ export default function LocalLlmPlayground() {
       .catch((err) => { if (mountedRef.current && !controller.signal.aborted) toast.error(err?.message || 'Comparison failed'); })
       .finally(() => {
         if (runControllerRef.current === controller) runControllerRef.current = null;
-        if (mountedRef.current) setBusy(false);
+        if (mountedRef.current) setRunningTargets(null);
       });
   };
 

@@ -3,7 +3,8 @@ vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emi
 const socketEvent = event => { for (const [name, handler] of socket.on.mock.calls) if (name === event) handler({}); };
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter } from '../lib/router/index.js';
+import { StrictMode } from 'react';
+import { Link, MemoryRouter, useLocation } from '../lib/router/index.js';
 
 vi.mock('../services/apiLocalLlm.js', () => ({
   getLocalLlmStatus: vi.fn(),
@@ -201,6 +202,94 @@ describe('LocalLlmPlayground task order', () => {
 });
 
 describe('LocalLlmPlayground', () => {
+  it('ignores superseded inventory probes and keeps loading until the current probes settle', async () => {
+    const oldStatus = Promise.withResolvers();
+    const currentStatus = Promise.withResolvers();
+    const oldRuntimes = Promise.withResolvers();
+    getLocalLlmStatus.mockReturnValueOnce(oldStatus.promise).mockReturnValueOnce(currentStatus.promise);
+    getLocalRuntimeModels.mockReturnValueOnce(oldRuntimes.promise).mockResolvedValueOnce({
+      runtimes: [{ id: 'llama', label: 'llama.cpp', models: [{ id: 'current-runtime' }] }],
+    });
+
+    // StrictMode replays the mount effect, leaving two requests for each inventory.
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/local-llm/playground']}>
+          <LocalLlmPlayground />
+        </MemoryRouter>
+      </StrictMode>,
+    );
+    const refresh = screen.getByRole('button', { name: 'Refresh models' });
+    const runtimeRowName = 'current-runtime current-runtime';
+    expect(await screen.findByRole('button', { name: runtimeRowName })).toBeInTheDocument();
+    await act(async () => { oldStatus.resolve({ ollama: { models: [{ id: 'stale-managed' }] } }); });
+    expect(screen.queryByRole('button', { name: /stale-managed/ })).not.toBeInTheDocument();
+    expect(refresh).toBeDisabled();
+
+    await act(async () => { currentStatus.resolve({ ollama: { models: [{ id: 'current-managed' }] } }); });
+    expect(screen.getByRole('button', { name: /current-managed/ })).toBeInTheDocument();
+    expect(refresh).toBeEnabled();
+    await act(async () => { oldRuntimes.reject(new Error('superseded runtime failure')); });
+    expect(screen.queryByText(/superseded runtime failure/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: runtimeRowName })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['chat', 'Run chat', streamLocalLlmTest],
+    ['compare', 'Run comparison', compareLocalLlmModels],
+  ])('starts only one %s request before the in-flight UI renders and cancels it', async (mode, label, request) => {
+    const run = Promise.withResolvers();
+    request.mockReturnValueOnce(run.promise);
+    renderPlayground(`/local-llm/playground?mode=${mode}`);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh models' })).toBeEnabled());
+    const start = screen.getByRole('button', { name: label });
+    act(() => {
+      fireEvent.click(start);
+      fireEvent.click(start);
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    const [, { signal }] = request.mock.calls[0];
+    expect(signal.aborted).toBe(false);
+    fireEvent.click(screen.getByRole('tab', { name: mode === 'chat' ? 'Compare' : 'Chat' }));
+    expect(screen.getByText('Processing')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(signal.aborted).toBe(true);
+    await act(async () => { run.reject(new DOMException('Cancelled', 'AbortError')); });
+    expect(screen.getByRole('button', { name: mode === 'chat' ? 'Run comparison' : 'Run chat' })).toBeEnabled();
+  });
+
+  it('writes tab changes to the URL and applies new target links while mounted', async () => {
+    function Navigation() {
+      const { search } = useLocation();
+      return (
+        <>
+          <output aria-label="Playground query">{search}</output>
+          <Link to="?mode=compare&backend=llama&model=linked-model">Open linked model</Link>
+        </>
+      );
+    }
+    getLocalRuntimeModels.mockResolvedValue({ runtimes: [
+      { id: 'llama', label: 'llama.cpp', models: [{ id: 'linked-model' }] },
+    ] });
+    render(
+      <MemoryRouter initialEntries={['/local-llm/playground?backend=ollama&model=command-r-plus%3A104b']}>
+        <Navigation />
+        <LocalLlmPlayground />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /linked-model/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Compare' }));
+    expect(screen.getByLabelText('Playground query')).toHaveTextContent('?backend=ollama&model=command-r-plus%3A104b&mode=compare');
+    expect(screen.getByText('Runs against 2 models')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+    expect(screen.getByLabelText('Playground query')).toHaveTextContent('mode=chat');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open linked model' }));
+    expect(screen.getByRole('tab', { name: 'Compare', selected: true })).toBeInTheDocument();
+    expect(screen.getByText('Runs against 1 model')).toBeInTheDocument();
+    expect(modelsToggle()).toHaveTextContent('linked-model');
+  });
+
   it.each([
     ['ollama', 'Ollama'],
     ['lmstudio', 'LM Studio'],
