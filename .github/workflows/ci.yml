@@ -175,6 +175,8 @@ jobs:
       - uses: ./.github/actions/diff-base
 
       - uses: ./.github/actions/setup-server
+        with:
+          save-cache: ${{ matrix.shard == 1 }}
       - uses: ./.github/actions/vitest-cache
         with:
           workspace: server
@@ -307,6 +309,8 @@ jobs:
       - uses: ./.github/actions/diff-base
 
       - uses: ./.github/actions/setup-client
+        with:
+          save-cache: ${{ matrix.shard == 1 }}
       - uses: ./.github/actions/vitest-cache
         with:
           workspace: client
@@ -733,6 +737,8 @@ jobs:
       - uses: ./.github/actions/diff-base
 
       - uses: ./.github/actions/setup-server
+        with:
+          save-cache: 'true'
       - uses: ./.github/actions/vitest-cache
         with:
           workspace: server
@@ -744,6 +750,7 @@ jobs:
         if: fromJSON(needs.impact.outputs.plan).build
         with:
           setup-node: 'false'
+          save-cache: 'true'
 
       - name: Check client config loading on Windows
         if: fromJSON(needs.impact.outputs.plan).build
@@ -911,6 +918,8 @@ jobs:
       # The PTY cases need node-pty's native addon, which only setup-server's
       # trusted rebuild builds.
       - uses: ./.github/actions/setup-server
+        with:
+          save-cache: 'true'
       - uses: ./.github/actions/vitest-cache
         with:
           workspace: server
