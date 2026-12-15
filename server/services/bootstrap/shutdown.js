@@ -67,7 +67,7 @@ const GRACEFUL_SHUTDOWN_TIMEOUT_MS = 10000;
 // signal (#8323). Measured from the signal, so it overlaps the teardown steps
 // before the HTTP close rather than adding to them. Afterward, peer sync and
 // ledger flushes overlap to leave time for closing the DB pool.
-const HTTP_DRAIN_WINDOW_MS = 5000;
+export const HTTP_DRAIN_WINDOW_MS = 5000;
 
 // Bound on stopping peer sync and settling its in-flight pushes before the DB
 // pool closes.

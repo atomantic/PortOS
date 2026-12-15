@@ -3,7 +3,7 @@ import { createInstanceAppIconRoutes } from './services/instances/instanceAppIco
 import './services/databaseBootFence.js';
 import express from './lib/http/index.js';
 import { Server } from './lib/realtime/server.js';
-import { SOCKET_MAX_PAYLOAD_BYTES } from './lib/socketPayloadLimits.js';
+import { createSocketServerOptions } from './services/bootstrap/socketOptions.js';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { PATHS } from './lib/fileUtils.js';
@@ -238,22 +238,7 @@ const { server: httpServer, mirror: localHttpServer, httpsEnabled } =
 setHttpsEnabledAtBoot(httpsEnabled);
 
 // Socket.IO with relative path support for Tailscale
-const io = new Server(httpServer, {
-  destroyUpgrade: false,
-  maxHttpBufferSize: SOCKET_MAX_PAYLOAD_BYTES,
-  maxWriteBufferBytes: Math.max(64 * 1024 * 1024, 4 * SOCKET_MAX_PAYLOAD_BYTES),
-  // CORS headers are reflected only for handshakes allowRequest admits: the
-  // same browser-relay guard as the HTTP gate refuses a foreign Origin or a
-  // rebindable Host on both the polling and websocket transports, in both
-  // auth modes (a password-free install would otherwise take shell:start from
-  // any web page). Origin-less native/peer clients pass through.
-  cors: {
-    origin: true,
-    credentials: true
-  },
-  allowRequest: allowSocketRequest,
-  path: '/socket.io'
-});
+const io = new Server(httpServer, createSocketServerOptions(allowSocketRequest));
 
 // noVNC uses a standards-based WebSocket rather than Socket.IO. The broker
 // accepts only short-lived session tokens issued by the authenticated API and
