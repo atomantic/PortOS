@@ -380,6 +380,33 @@ describe('Reactor SDK adapter', () => {
     expect(mocks.finalize).not.toHaveBeenCalled();
   });
 
+  it('settles immediately and cleans up timers and staged uploads on pre-spawn error without close', async () => {
+    vi.useFakeTimers();
+    const uploadsDir = join(root, 'uploads');
+    await mkdir(uploadsDir, { recursive: true });
+    const stagedUpload = join(uploadsDir, 'staged-prespawn.png');
+    await writeFile(stagedUpload, 'staged');
+
+    const job = await started({ uploadedTempPath: stagedUpload });
+    expect(child.pid).toBeUndefined();
+    const failed = once(videoGenEvents, 'failed');
+    child.emit('error', Object.assign(new Error('spawn python ENOENT'), { code: 'ENOENT' }));
+
+    const [event] = await failed;
+    expect(event.generationId).toBe(job.jobId);
+    expect(event.error).toContain('Could not start Reactor renderer');
+    expect(reactor.getActiveJob()).toBeNull();
+    expect(reactor.cancel(job.jobId)).toBe(false);
+    expect(mocks.finalize).not.toHaveBeenCalled();
+    await vi.waitFor(async () => {
+      await expect(stat(stagedUpload)).rejects.toBeTruthy();
+    });
+
+    await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   // Acceptance criteria for #7799: a cleanup rm that rejects must be logged with
   // the path and error code; the job's success verdict must be unchanged.
   it('logs a cleanup rm failure and still finalizes the job successfully', async () => {
