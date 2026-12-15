@@ -14,7 +14,7 @@
  *   GET  /api/brain/import/chatgpt/archive/:name  Fetch one archived conversation transcript
  */
 
-import { previewSchema, importSchema } from '../lib/brainImportValidation.js';
+import { previewSchema, importSchema, zipImportBodySchema } from '../lib/brainImportValidation.js';
 import { markdownImages } from '../lib/markdownImages.js';
 import { Router } from '../lib/http/index.js';
 import { unlink } from 'fs/promises';
@@ -67,17 +67,10 @@ router.post('/chatgpt/zip', uploadZip, asyncHandler(async (req, res) => {
   const filePath = req.file?.path;
   if (!filePath) throw new ServerError('No file uploaded', { status: 400, code: 'BAD_REQUEST' });
 
-  // `tags` arrives as a multipart text field — a comma-separated string.
-  const tags = String(req.body?.tags || '')
-    .split(',')
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 10);
-  const skipEmpty = req.body?.skipEmpty !== 'false';
-
-  console.log(`📥 ChatGPT ZIP import start: upload (${req.file.size} bytes)`);
   try {
-    const result = await importChatgptZip(filePath, { tags: tags.length ? tags : undefined, skipEmpty });
+    const options = validateRequest(zipImportBodySchema, req.body ?? {});
+    console.log(`📥 ChatGPT ZIP import start: upload (${req.file.size} bytes)`);
+    const result = await importChatgptZip(filePath, options);
     if (!result.ok) {
       throw new ServerError(result.error, { status: 400, code: 'INVALID_CHATGPT_EXPORT' });
     }

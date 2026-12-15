@@ -27,7 +27,6 @@ afterAll(() => {
 // Key: `<file> <VERB> <path>` — the declaring file plus the handler's semantic
 // identity, never a line number, so unrelated edits above it do not churn the list.
 const ALLOWED_UNVALIDATED = new Map([
-  ['routes/brainImport.js POST /chatgpt/zip', 'multipart upload: req.body only carries optional text fields beside the ZIP'],
   ['routes/federatedMedia.js POST /assets', 'raw binary body (express.raw); authenticated and byte-validated by storeFederatedMediaAsset'],
   ['routes/imageClean.js POST /', 'raw image bytes (express.raw Buffer); the JSON-shaped options are validated from req.query'],
   ['routes/imageTo3d.js POST /models/:id/usdz', 'raw binary body (express.raw); validated by byte checks (non-empty, size cap, zip magic)'],

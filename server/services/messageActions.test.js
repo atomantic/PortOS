@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runInNewContext } from 'node:vm';
 const mocks = vi.hoisted(() => ({
   account: vi.fn(),
+  googleAuth: vi.fn(),
   message: vi.fn(),
   evaluate: vi.fn(),
   write: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('./messagePlaywrightSync.js', () => ({
   evaluateOnPage: mocks.evaluate,
 }));
 vi.mock('./messageTriageRules.js', () => ({ recordCorrection: mocks.correction }));
-vi.mock('./googleAuth.js', () => ({ getAuthenticatedClient: async () => ({}), GOOGLE_API_TIMEOUT_MS: 30_000 }));
+vi.mock('./googleAuth.js', () => ({ getAuthenticatedClient: mocks.googleAuth, GOOGLE_API_TIMEOUT_MS: 30_000 }));
 vi.mock('./gmailApi.js', () => ({ createGmailApi: () => ({ trashMessage: mocks.trash, modifyMessage: mocks.modify }) }));
 import { executeAction } from './messageActions.js';
 const accountId = '11111111-1111-1111-1111-111111111111';
@@ -63,6 +64,7 @@ function mailbox(records, { remove = true, scroll = false, missingControl = fals
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.message.mockResolvedValue({ ...message });
+  mocks.googleAuth.mockResolvedValue({});
   mocks.correction.mockResolvedValue(undefined);
   mocks.findOrOpenPage.mockResolvedValue({ url: 'https://outlook.office.com/mail/' });
   mocks.getPages.mockResolvedValue([]);
@@ -134,6 +136,15 @@ describe('executeAction caller-error statuses', () => {
     mocks.account.mockResolvedValueOnce(null);
     await expect(executeAction(accountId, 'gone', 'archive')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND', message: 'Account not found' });
   });
+  it('answers an unknown provider with 400 before opening a browser tab', async () => {
+    mocks.account.mockResolvedValue({ type: 'unknown' });
+    mocks.message.mockResolvedValue(message);
+    await expect(executeAction(accountId, message.id, 'archive')).rejects.toMatchObject({
+      status: 400, code: 'UNSUPPORTED_PROVIDER',
+    });
+    expect(mocks.findOrOpenPage).not.toHaveBeenCalled();
+  });
+
   it('answers a bad action with 400', async () => {
     await expect(executeAction(accountId, 'm', 'explode')).rejects.toMatchObject({ status: 400 });
   });
@@ -182,4 +193,44 @@ it('ensureProviderPage ignores spoofed tabs while polling after an auth redirect
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('message action availability errors', () => {
+  it('returns 503 when the browser cannot open the provider tab', async () => {
+    mocks.account.mockResolvedValue({ type: 'outlook' });
+    mocks.findOrOpenPage.mockRejectedValueOnce(new Error('Browser offline'));
+    await expect(executeAction(accountId, message.id, 'archive')).rejects.toMatchObject({
+      status: 503, code: 'BROWSER_TAB_UNAVAILABLE',
+    });
+    expect(mocks.evaluate).not.toHaveBeenCalled();
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it('returns 504 when browser login does not finish', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.account.mockResolvedValue({ type: 'outlook' });
+      mocks.isAuthPage.mockReturnValue(true);
+      const result = expect(executeAction(accountId, message.id, 'archive')).rejects.toMatchObject({
+        status: 504, code: 'PROVIDER_LOGIN_TIMEOUT',
+      });
+      await vi.advanceTimersByTimeAsync(120_000);
+      await result;
+      expect(mocks.evaluate).not.toHaveBeenCalled();
+      expect(mocks.write).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('returns 503 when Google OAuth is unavailable', async () => {
+    mocks.account.mockResolvedValue({ type: 'gmail' });
+    mocks.message.mockResolvedValue({ ...message, apiId: 'api-target' });
+    mocks.googleAuth.mockResolvedValueOnce(null);
+    await expect(executeAction(accountId, message.id, 'archive')).rejects.toMatchObject({
+      status: 503, code: 'GOOGLE_OAUTH_NOT_CONFIGURED',
+    });
+    expect(mocks.modify).not.toHaveBeenCalled();
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
 });

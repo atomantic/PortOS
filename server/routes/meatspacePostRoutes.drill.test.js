@@ -15,6 +15,11 @@ vi.mock('../services/meatspace/meatspacePostDrillCache.js', () => ({
   triggerReplenish: vi.fn(),
 }));
 
+vi.mock('../services/provider/providers.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  getActiveProvider: vi.fn(async () => null),
+}));
+
 vi.mock('../services/meatspace/meatspacePostLlm.js', () => ({
   generateLlmDrill: vi.fn(),
   scoreLlmDrill: vi.fn(),
@@ -47,7 +52,7 @@ vi.mock('../services/meatspace/meatspacePostStats.js', () => ({ getPostStats: vi
 vi.mock('../services/meatspace/meatspacePostRecommendations.js', () => ({ getPostRecommendations: vi.fn() }));
 
 import { getCachedDrill, triggerReplenish } from '../services/meatspace/meatspacePostDrillCache.js';
-import { generateLlmDrill } from '../services/meatspace/meatspacePostLlm.js';
+import { generateLlmDrill, scoreLlmDrill } from '../services/meatspace/meatspacePostLlm.js';
 import { generateMemoryDrill } from '../services/meatspace/meatspacePostMemory.js';
 import { evaluateRhetoricAttempt } from '../services/meatspace/meatspacePostRhetoric.js';
 import { generateDrill, getPostReviewReps, getPostConfig } from '../services/meatspace/meatspacePost.js';
@@ -319,5 +324,50 @@ describe('POST /api/meatspace/post/rhetoric/evaluate', () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual(result);
     expect(evaluateRhetoricAttempt).toHaveBeenCalledWith(payload);
+  });
+});
+
+describe('POST LLM drill request errors', () => {
+  it.each([
+    ['bridge-word', null, 0],
+    ['bridge-word', { puzzles: [{ answer: 'key' }] }, 1],
+    ['story-recall', { exercises: [{ questions: [null] }] }, 0],
+    ['compound-chain', { challenges: [{ rootWord: 'fire', position: 'prefix', minExpected: 2, examples: {} }] }, 0],
+    ['verbal-fluency', { categories: [{ category: 'Animals', examples: [] }] }, 0],
+    ['story-prompt', { prompts: [{ words: 'bird' }] }, 0],
+  ])('refuses malformed %s drill data before scoring', async (type, drillData, questionIndex) => {
+    scoreLlmDrill.mockClear();
+    const response = await request(makeApp()).post('/api/meatspace/post/score-llm').send({
+      type, drillData, responses: [{ response: 'example', questionIndex }], timeLimitMs: 1000,
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(scoreLlmDrill).not.toHaveBeenCalled();
+  });
+
+  it('scores a cached bridge-word drill using its indexed answer key', async () => {
+    const actual = await vi.importActual('../services/meatspace/meatspacePostLlm.js');
+    scoreLlmDrill.mockImplementationOnce(actual.scoreLlmDrill);
+
+    const response = await request(makeApp()).post('/api/meatspace/post/score-llm').send({
+      type: 'bridge-word',
+      drillData: { puzzles: [{ answer: 'day' }, { answer: 'night' }] },
+      responses: [{ response: 'night', questionIndex: 1 }],
+      timeLimitMs: 1000,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.evaluation.overallScore).toBe(100);
+  });
+
+  it('reports a missing provider on the cold drill path', async () => {
+    const actual = await vi.importActual('../services/meatspace/meatspacePostLlm.js');
+    getCachedDrill.mockReturnValueOnce(null);
+    generateLlmDrill.mockImplementationOnce(actual.generateLlmDrill);
+
+    const response = await request(makeApp()).post('/api/meatspace/post/drill').send({ type: 'word-association' });
+
+    expect(response.status).toBe(503);
+    expect(response.body.code).toBe('NO_PROVIDER_AVAILABLE');
   });
 });

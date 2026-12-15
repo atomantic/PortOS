@@ -598,7 +598,7 @@ describe('postLlmScoreRequestSchema', () => {
   it('accepts responses without questionIndex (back-compat)', () => {
     const parsed = postLlmScoreRequestSchema.parse({
       type: 'idiom-twist',
-      drillData: { challenges: [{ idiom: 'x' }] },
+      drillData: { challenges: [{ idiom: 'Break the ice', domain: 'Programming' }] },
       responses: [{ response: 'twist', responseMs: 1000 }],
       timeLimitMs: 60000
     });
@@ -618,7 +618,7 @@ describe('postLlmScoreRequestSchema', () => {
     const hundredItems = Array.from({ length: 100 }, (_, index) => `item-${index}`);
     const request = {
       type: 'verbal-fluency',
-      drillData: {},
+      drillData: { categories: [{ category: 'Animals', minExpected: 5 }, { category: 'Plants', minExpected: 5 }] },
       responses: [
         { items: hundredItems, responseMs: 1000 },
         { items: hundredItems, responseMs: 1000 },
@@ -629,7 +629,7 @@ describe('postLlmScoreRequestSchema', () => {
     expect(postLlmScoreRequestSchema.parse(request).responses).toHaveLength(2);
     expect(() => postLlmScoreRequestSchema.parse({
       ...request,
-      responses: [...request.responses, { items: ['overflow'], responseMs: 1000 }],
+      responses: [...request.responses, { questionIndex: 0, items: ['overflow'], responseMs: 1000 }],
     })).toThrow(/at most 200 items/i);
   });
 });

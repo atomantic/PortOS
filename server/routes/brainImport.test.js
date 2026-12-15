@@ -128,6 +128,22 @@ describe('brainImport routes', () => {
     );
   });
 
+  it.each([
+    { tags: 'x'.repeat(51) },
+    { tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`).join(',') },
+    { skipEmpty: 'unknown' },
+  ])('POST /chatgpt/zip rejects invalid import options (%j)', async (fields) => {
+    const boundary = '----portostest-invalid-options';
+    const response = await request(buildApp())
+      .post('/api/brain/import/chatgpt/zip')
+      .set('content-type', `multipart/form-data; boundary=${boundary}`)
+      .send(buildMultipart(boundary, { fields }));
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(chatgptZipImport.importChatgptZip).not.toHaveBeenCalled();
+  });
+
   it('POST /chatgpt/zip rejects a non-zip upload', async () => {
     const boundary = '----portostest2';
     const parts = [
