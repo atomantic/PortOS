@@ -209,15 +209,26 @@ async function handleTargetInstall(targetId, target, adapter, repair, req, res) 
   if (aborted) return safeEnd();
 
   installStarting = true;
-  const { promise, kill } = await adapter.install({ onEvent: emit, env: installEnv });
+  let installHandle;
+  try {
+    installHandle = await adapter.install({ onEvent: emit, env: installEnv });
+  } catch (err) {
+    const message = err?.message || String(err);
+    console.error(`❌ ${target.label} install failed to start: ${message}`);
+    emit({ type: 'error', message: `Could not start the ${target.label} install: ${message}` });
+    releaseSlot();
+    return safeEnd();
+  }
+  const { promise, kill } = installHandle;
   // The client may have hung up while the adapter ran its own async preflight
   // (e.g. a toolchain probe) — terminate whatever it just spawned rather than
   // let an orphaned install run unattended, and release the slot now that we
   // finally have something to kill (the close handler deliberately did not).
   if (aborted) {
+    promise?.catch?.(() => {});
     kill();
     releaseSlot();
-    return;
+    return safeEnd();
   }
   currentKill = kill;
   promise

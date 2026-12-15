@@ -1,3 +1,4 @@
+import { createServer, request as httpRequest } from 'node:http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { EventEmitter } from 'node:events';
@@ -21,10 +22,14 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => ({
   spawn: vi.fn(() => { throw new Error('Unexpected installer subprocess'); }),
 }));
 
-vi.mock('../services/imageTo3d/trellis2Cuda.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  isTrellis2CudaInstalled: vi.fn(() => false),
-}));
+vi.mock('../services/imageTo3d/trellis2Cuda.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    isTrellis2CudaInstalled: vi.fn(() => false),
+    installTrellis2Cuda: vi.fn((...args) => actual.installTrellis2Cuda(...args)),
+  };
+});
 
 vi.mock('../services/imageTo3d/pixal3dCuda.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -68,7 +73,7 @@ import * as targets from '../services/imageTo3d/targets.js';
 import * as trellis2 from '../services/imageTo3d/trellis2.js';
 import * as models from '../services/imageTo3d/models.js';
 import { spawn } from '../lib/childProcess.js';
-import { isTrellis2CudaInstalled } from '../services/imageTo3d/trellis2Cuda.js';
+import { installTrellis2Cuda, isTrellis2CudaInstalled } from '../services/imageTo3d/trellis2Cuda.js';
 import { isPixal3dCudaInstalled } from '../services/imageTo3d/pixal3dCuda.js';
 import routes from './imageTo3d.js';
 
@@ -298,6 +303,92 @@ describe('image-to-3D install profile preflight', () => {
     });
     expect(frames.at(-1)).toMatchObject({ type: 'complete', message: expect.stringMatching(/already/i) });
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('emits an SSE error and releases installsInFlight when adapter.install() rejects (#23369)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    installTrellis2Cuda.mockRejectedValueOnce(new Error('preflight boom'));
+
+    const app = makeApp();
+    const failed = await request(app).post('/api/image-to-3d/targets/trellis2Cuda/install');
+    expect(failed.status).toBe(200);
+    expect(sseFrames(failed.text)).toEqual([
+      expect.objectContaining({ type: 'error', message: expect.stringContaining('preflight boom') }),
+    ]);
+    errorSpy.mockRestore();
+
+    // Confirm the in-flight slot was released so a retry can proceed normally.
+    spawn.mockImplementationOnce(() => {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = vi.fn();
+      process.nextTick(() => child.emit('close', 0));
+      return child;
+    });
+    const retry = await request(app).post('/api/image-to-3d/targets/trellis2Cuda/install');
+    expect(sseFrames(retry.text).at(-1)).toMatchObject({ type: 'complete' });
+  });
+
+  it('kills, catches promise rejection, and releases installsInFlight when aborted during adapter.install() (#23369)', async () => {
+    const kill = vi.fn();
+    let signalInstallEntered;
+    const installEntered = new Promise((resolve) => { signalInstallEntered = resolve; });
+    let releaseInstall;
+    const installGate = new Promise((resolve) => { releaseInstall = resolve; });
+
+    installTrellis2Cuda.mockImplementationOnce(async () => {
+      signalInstallEntered();
+      await installGate;
+      const promise = Promise.reject(new Error('killed after abort'));
+      return { promise, kill };
+    });
+
+    const app = makeApp();
+    let disconnectObserved;
+    const disconnected = new Promise((resolve) => { disconnectObserved = resolve; });
+    const server = createServer((req, res) => {
+      res.on('close', () => disconnectObserved());
+      app(req, res);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const { port } = server.address();
+      const clientReq = httpRequest({
+        hostname: '127.0.0.1',
+        port,
+        path: '/api/image-to-3d/targets/trellis2Cuda/install',
+        method: 'POST',
+      });
+      // Ignore the expected socket reset error when destroying the request early.
+      clientReq.on('error', () => {});
+      clientReq.end();
+
+      await installEntered;
+      clientReq.destroy();
+      await disconnected;
+
+      releaseInstall();
+      // Allow the route handler's post-await continuation and microtasks to settle.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(kill).toHaveBeenCalledTimes(1);
+
+      // Confirm the in-flight slot was released after early abort.
+      spawn.mockImplementationOnce(() => {
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.kill = vi.fn();
+        process.nextTick(() => child.emit('close', 0));
+        return child;
+      });
+      const retry = await request(app).post('/api/image-to-3d/targets/trellis2Cuda/install');
+      expect(sseFrames(retry.text).at(-1)).toMatchObject({ type: 'complete' });
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
 
