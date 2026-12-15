@@ -1,6 +1,7 @@
 // Zod request schemas for the music routes.
 
 import { z } from './schema/index.js';
+import { RENDER_ID_MAX } from './trackLimits.js';
 import { MUSIC_CODE_LANGUAGES, MUSIC_CODE_MAX } from './musicCodeLimits.js';
 import { federatedMediaAudioProfileSchema } from './federatedMediaWire.js';
 import { musicDescribeInputSchema, musicLyricsInputSchema, musicDesignerFields } from './musicDesignerValidation.js';
@@ -42,7 +43,7 @@ export const lyricsSchema = musicLyricsInputSchema.extend({
   targetSeconds: z.number().min(30).max(600).optional(),
 });
 
-export const synthReferenceSchema = z.object({ trackId: z.string().trim().min(1).max(128) }).strict();
+export const synthReferenceSchema = z.object({ trackId: z.string().trim().min(1).max(128), renderId: z.string().trim().min(1).max(RENDER_ID_MAX).optional() }).strict();
 
 export const codeShape = z.object({
   description: z.string().trim().max(8000).optional(),

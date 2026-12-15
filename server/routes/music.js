@@ -30,6 +30,7 @@
  */
 
 import { runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, synthReferenceSchema, generateSchema } from '../lib/musicValidation.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { Router } from '../lib/http/index.js';
 import { failValidation, asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -264,9 +265,10 @@ router.post('/lyrics', asyncHandler(async (req, res) => {
 
 // The existing host-control policy covers this POST. No URL or path is accepted.
 router.post('/code/reference-audio', asyncHandler(async (req, res) => {
-  const { trackId } = validateRequest(synthReferenceSchema, req.body ?? {});
-  const { analyzeSynthYoutubeTrack } = await import('../services/music/synthAudioReference.js');
-  res.json(await analyzeSynthYoutubeTrack(trackId));
+  validateRequest(emptyQuerySchema, req.query);
+  const { trackId, renderId } = validateRequest(synthReferenceSchema, req.body ?? {});
+  const { analyzeSynthReferenceTrack } = await import('../services/music/synthAudioReference.js');
+  res.json(await analyzeSynthReferenceTrack(trackId, renderId));
 }));
 
 // POST /api/music/code — have the LLM write the piece in the selected language.

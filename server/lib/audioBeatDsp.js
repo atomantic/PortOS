@@ -160,7 +160,7 @@ export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX
   return new Promise((resolve) => {
     const args = [
       '-v', 'error',
-      ...(inputFormat === 'mp3' ? ['-protocol_whitelist', 'file', '-f', 'mp3'] : []),
+      ...(['mp3', 'wav', 'mov', 'ogg', 'flac'].includes(inputFormat) ? ['-protocol_whitelist', 'file', '-f', inputFormat] : []),
       '-i', audioPath,
       '-t', String(boundedDurationSec),
       '-ac', String(channels === 2 ? 2 : 1),

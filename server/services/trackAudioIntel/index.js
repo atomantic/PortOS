@@ -1,0 +1,110 @@
+/**
+ * Cache local audio measurements by track, filename and file content hash.
+ *
+ * Storage: `db-primary` derived artifacts in track_audio_intel, file-backed for dev/test.
+ * Records stay local and regenerate from the library audio on each install.
+ */
+import { lstat } from 'node:fs/promises';
+import { basename, extname } from 'node:path';
+import { PATHS, sha256File } from '../../lib/fileUtils.js';
+import { safeUnder } from '../../lib/pathContainment.js';
+import { isSafeMusicFilename } from '../../lib/musicFilename.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
+import { createSingleFlight } from '../../lib/singleFlight.js';
+import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { ANALYSIS_VERSION, analyzeAudioFileWithPcm, buildManualAnalysisFromCached } from '../../lib/audioAnalysis.js';
+import { applyEditedSections } from '../../lib/musicVideo/musicVideoSections.js';
+import { emitRecordInvalidated } from '../sharing/recordEvents.js';
+import { getTrack } from '../tracks/index.js';
+import { pitchClues } from './referenceBrief.js';
+
+const { selectBackend } = createRecordStoreBackendSelector({
+  label: 'Track audio intelligence', loadFileBackend: () => import('./file.js'), loadDbBackend: () => import('./db.js'),
+});
+const refreshes = createSingleFlight();
+const queue = createRecordWriteQueue();
+const missing = () => new ServerError('Track audio could not be found in the music library.', { status: 404, code: 'TRACK_AUDIO_MISSING' });
+
+async function audioStat(path) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function resolveAudio(trackId, renderId) {
+  const track = await getTrack(trackId);
+  if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
+  const filename = renderId ? track.renders?.find(r => r.id === renderId)?.audioFilename : track.audioFilename;
+  if (!isSafeMusicFilename(filename)) throw missing();
+  const path = safeUnder(PATHS.music, filename);
+  if (!path || !(await audioStat(path))?.isFile()) throw missing();
+  return { trackId, audioFilename: filename, path };
+}
+
+async function load({ trackId, audioFilename, path }) {
+  const backend = await selectBackend();
+  const [audioSha256, row] = await Promise.all([sha256File(path), backend.read(trackId, audioFilename)]);
+  return { backend, audioSha256, cached: row?.audioSha256 === audioSha256 ? row : null };
+}
+
+export async function getTrackIntel(trackId, renderId) {
+  return (await load(await resolveAudio(trackId, renderId))).cached;
+}
+
+/** Reuse only measurements for the exact master already resolved by Music Video. */
+export async function cachedMasterAnalysis(trackId, path) {
+  const filename = basename(path);
+  if (!isSafeMusicFilename(filename) || safeUnder(PATHS.music, filename) !== path) return null;
+  const stats = await audioStat(path);
+  if (!stats) return null;
+  if (!stats.isFile()) throw missing();
+  const { cached } = await load({ trackId, audioFilename: filename, path });
+  return cached ? { ...cached.audioAnalysis, waveformPeaks: cached.waveformPeaks } : null;
+}
+
+const formats = { '.mp3': 'mp3', '.wav': 'wav', '.flac': 'flac', '.m4a': 'mov', '.ogg': 'ogg' };
+
+async function measure(audio, state) {
+  const { trackId, audioFilename, path } = audio;
+  const { audioSha256, cached } = state;
+  const result = await analyzeAudioFileWithPcm(path, { inputFormat: formats[extname(audioFilename).toLowerCase()], maxDurationSec: 600 });
+  if (!result) throw new ServerError('Could not decode track audio with FFmpeg.', { status: 422, code: 'TRACK_DECODE_FAILED' });
+  if (await sha256File(path) !== audioSha256) {
+    throw new ServerError('Track audio changed during analysis. Analyze the new file.', { status: 409, code: 'TRACK_AUDIO_CHANGED' });
+  }
+  const { waveformPeaks, ...audioAnalysis } = result.analysis;
+  return {
+    stems: null, midiTranscription: null, lyricCues: null, ...cached,
+    trackId, audioFilename, audioSha256, audioAnalysis, waveformPeaks,
+    pitchClues: pitchClues(result.samples, result.sampleRate),
+    audible: result.samples.some(value => Math.abs(value) > 0.001),
+  };
+}
+
+async function changeTrackIntel(trackId, { renderId, edit, refresh } = {}) {
+  const audio = await resolveAudio(trackId, renderId);
+  const key = JSON.stringify([trackId, audio.audioFilename]);
+  const change = () => queue(key, async () => {
+    const state = await load(audio);
+    const current = state.cached;
+    const fresh = current?.audioAnalysis?.version === ANALYSIS_VERSION && !refresh;
+    if (fresh && !edit) return current;
+    const record = fresh ? current : await measure(audio, state);
+    const saved = await state.backend.save(edit ? { ...record, audioAnalysis: edit(record.audioAnalysis) } : record);
+    emitRecordInvalidated('track', trackId);
+    return saved;
+  });
+  return refresh ? refreshes.run(key, change) : change();
+}
+
+export const analyzeTrack = (trackId, { renderId, refresh } = {}) => changeTrackIntel(trackId, { renderId, refresh });
+export const setManualTempo = (trackId, renderId, tempo) => changeTrackIntel(trackId, {
+  renderId, edit: analysis => buildManualAnalysisFromCached(analysis, tempo),
+});
+export const setSections = (trackId, renderId, sections) => changeTrackIntel(trackId, {
+  renderId, edit: analysis => ({ ...analysis, sections: applyEditedSections(sections, analysis.sections, analysis.durationSec) }),
+});

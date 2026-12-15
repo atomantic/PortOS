@@ -27,6 +27,7 @@ vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
   trackAudioUrl: (filename) => `/data/music/${filename}`,
   saveSuperColliderTake: vi.fn(),
+  listTracks: vi.fn(async () => [{ id: 'library-track', title: 'Library harmony', audioFilename: 'harmony.wav' }]),
   listCodeSongs: vi.fn(async () => ({ items: [], total: 0 })),
   getTrack: vi.fn(),
 }));
@@ -1281,6 +1282,16 @@ it('expands the Synth workspace without unmounting or clearing the editor', () =
   cleanup();
 });
 
+
+it('uses an existing library track as a Synth reference', async () => {
+  analyzeSynthReference.mockResolvedValue({ summary: 'Estimated key: C major.', audioFilename: 'harmony.wav' });
+  renderPanel({ layout: 'studio', initialLanguage: 'synth', description: '' });
+  fireEvent.click(screen.getByRole('button', { name: 'Choose library track' }));
+  fireEvent.click(await screen.findByRole('radio', { name: /Library harmony/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Select track' }));
+  await waitFor(() => expect(screen.getByLabelText('Reference audio playback')).toHaveAttribute('src', '/data/music/harmony.wav'));
+  expect(analyzeSynthReference).toHaveBeenCalledWith('library-track', { silent: true });
+});
 
 it('imports a Synth reference without calling the writer until explicitly requested', async () => {
   const summary = 'Estimated tempo: 110 BPM; prominent pitch classes A, C, E.';
