@@ -122,6 +122,42 @@ it('ignores a drop whose source or target was removed from the current queue', a
   expect(onRefresh).toHaveBeenCalledTimes(1);
 });
 
+it('serializes reorder requests and rolls back against the updated task queue', async () => {
+  const pendingTask = id => ({ id, description: `Queue task ${id}`, status: 'pending', metadata: {} });
+  const first = pendingTask('first');
+  const second = pendingTask('second');
+  const removed = pendingTask('removed');
+  const added = pendingTask('added');
+  const reorder = Promise.withResolvers();
+  api.reorderCosTasks.mockReturnValueOnce(reorder.promise).mockResolvedValueOnce({ success: true });
+  const onRefresh = vi.fn();
+  const view = tasks => (
+    <MemoryRouter><TasksTab tasks={{ user: { tasks }, cos: { tasks: [] } }} onRefresh={onRefresh} providers={[]} apps={[]} /></MemoryRouter>
+  );
+  const { rerender } = render(view([first, second, removed]));
+  const drop = (active, over) => drag.onDragEnd({ active: { id: active.id }, over: { id: over.id } });
+  let pendingDrop;
+  await act(async () => {
+    pendingDrop = drop(first, second);
+    await drop(second, removed);
+  });
+  expect(api.reorderCosTasks).toHaveBeenCalledExactlyOnceWith([second.id, first.id, removed.id], { silent: true });
+
+  rerender(view([first, second, added]));
+  await act(async () => {
+    reorder.reject(new Error('Reorder failed'));
+    await pendingDrop;
+  });
+  expect(toast.error).toHaveBeenCalledWith('Reorder failed');
+  expect(screen.queryByText('Queue task removed')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /Drag to reorder task/ }).map(button => button.getAttribute('aria-label')))
+    .toEqual(['Drag to reorder task first', 'Drag to reorder task second', 'Drag to reorder task added']);
+
+  await act(async () => drop(added, first));
+  expect(api.reorderCosTasks).toHaveBeenLastCalledWith([added.id, first.id, second.id], { silent: true });
+  expect(onRefresh).toHaveBeenCalledTimes(1);
+});
+
 it('opens and focuses the task identified by the queue deep link', async () => {
   const task = { id: 'task-example', description: 'Review an example task', status: 'completed', metadata: {} };
   renderTab({ tasks: { user: { tasks: [task] }, cos: { tasks: [] } } }, '/cos/tasks?task=task-example&source=user');
