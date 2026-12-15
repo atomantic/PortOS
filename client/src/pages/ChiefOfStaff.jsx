@@ -10,7 +10,7 @@ import { filterNavByFeatures } from '../lib/navFeatures.js';
 import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
 import { Brain, PanelLeftOpen } from '../components/icons';
 import BrailleSpinner from '../components/BrailleSpinner';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { TABS } from '../components/cos/constants';
 import StateLabel from '../components/cos/StateLabel';
@@ -202,7 +202,7 @@ export default function ChiefOfStaff() {
         <div
           role="tabpanel"
           id={`tabpanel-${activeTab}`}
-          aria-labelledby={visibleActiveTab ? `tab-${activeTab}` : undefined}
+          aria-labelledby={visibleActiveTab ? tabButtonId('tabpanel', activeTab) : undefined}
           aria-label={visibleActiveTab ? undefined : TABS.find(({ id }) => id === activeTab)?.label}
           className={activeTab === 'mind' ? 'flex min-h-0 flex-col cos-wide:flex-1' : undefined}
         >

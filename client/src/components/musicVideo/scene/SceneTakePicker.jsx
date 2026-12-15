@@ -1,8 +1,8 @@
 import TakeMediaImage from '../TakeMediaImage.jsx';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { X, Search, Film, Activity, Star, Ban, Trash2 } from '../../icons';
 import Modal from '../../ui/Modal.jsx';
-import TabPills from '../../ui/TabPills.jsx';
+import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import { deleteMusicVideoPoolAssets, getMusicVideoMediaPool, markMusicVideoPoolAssets, searchMusicVideoMediaPool } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
@@ -97,6 +97,7 @@ export function filterPool(items, { kind, query, shotNumbers, matches = null }) 
  * media library (the server refuses anything a shot uses).
  */
 export default function SceneTakePicker({ open, onClose, projectId, scene, kind, shotNumbers = new Map(), onPlace, onMarked = null, busy = false }) {
+  const tabPrefix = useId();
   const [pool, setPool] = useState(null);
   const [error, setError] = useState(null);
   const [group, setGroup] = useState('shot');
@@ -196,7 +197,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
           <X size={16} />
         </button>
       </div>
-      <TabPills activeTab={activeGroup} onChange={(id) => { setGroup(id); setShown(PAGE); setPicked(null); setConfirmDelete(null); }}
+      <TabPills ariaLabel="Take groups" controlsIdPrefix={tabPrefix} activeTab={activeGroup} onChange={(id) => { setGroup(id); setShown(PAGE); setPicked(null); setConfirmDelete(null); }}
         tabs={[{ id: 'shot', label: 'This shot', count: counts.shot }, { id: 'others', label: 'Other shots', count: counts.others }, { id: 'floor', label: 'Floor', count: counts.floor }]} />
       <label htmlFor={`mv-pool-search-${scene.sceneId}`} className="flex items-center gap-2 rounded border border-port-border bg-port-bg px-2">
         <Search size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />
@@ -213,91 +214,93 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
           </button>
         ))}
       </div>
-      {picked && (
-        <div className="space-y-2 rounded border border-port-border p-2">
-          {kind === 'video'
-            ? <video key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="w-full aspect-video rounded bg-black object-contain" />
-            : <img src={takeImageUrl(picked)} alt="" className="w-full aspect-video rounded bg-black object-contain" />}
-          {!picked.ownFrame && usedLabel(picked, shotNumbers) && <p className="text-[11px] text-port-text-muted">{usedLabel(picked, shotNumbers)}</p>}
-          {picked.prompt && <p className="line-clamp-2 text-[11px] text-port-text-muted">{picked.prompt}</p>}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => place(null)}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 text-xs font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
-              {busy && <Activity size={14} className="animate-spin" />}Use {noun}
-            </button>
-            {partner && (
-              <button type="button" disabled={busy} onClick={() => place(partner)} className={ACTION}>
-                Use {noun} + its {kind === 'image' ? 'clip' : 'still'}
+      <div role="tabpanel" id={tabPanelId(tabPrefix, activeGroup)} aria-labelledby={tabButtonId(tabPrefix, activeGroup)} className="space-y-2">
+        {picked && (
+          <div className="space-y-2 rounded border border-port-border p-2">
+            {kind === 'video'
+              ? <video key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="w-full aspect-video rounded bg-black object-contain" />
+              : <img src={takeImageUrl(picked)} alt="" className="w-full aspect-video rounded bg-black object-contain" />}
+            {!picked.ownFrame && usedLabel(picked, shotNumbers) && <p className="text-[11px] text-port-text-muted">{usedLabel(picked, shotNumbers)}</p>}
+            {picked.prompt && <p className="line-clamp-2 text-[11px] text-port-text-muted">{picked.prompt}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => place(null)}
+                className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 text-xs font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+                {busy && <Activity size={14} className="animate-spin" />}Use {noun}
               </button>
+              {partner && (
+                <button type="button" disabled={busy} onClick={() => place(partner)} className={ACTION}>
+                  Use {noun} + its {kind === 'image' ? 'clip' : 'still'}
+                </button>
+              )}
+              {!picked.ownFrame && (<>
+              <button type="button" disabled={working} onClick={() => toggleMark('ingredient')} aria-pressed={picked.mark === 'ingredient'}
+                title="Good, not placed yet: keep it as an ingredient" className={`${ACTION} ${picked.mark === 'ingredient' ? 'border-port-warning text-port-warning' : ''}`}>
+                <Star size={14} aria-hidden="true" />Ingredient
+              </button>
+              <button type="button" disabled={working} onClick={() => toggleMark('bad')} aria-pressed={picked.mark === 'bad'}
+                title="Failed or unusable: clean it up later" className={`${ACTION} ${picked.mark === 'bad' ? 'border-port-error text-port-error' : ''}`}>
+                <Ban size={14} aria-hidden="true" />Bad
+              </button>
+              {!picked.inUseBy?.length && (
+              <button type="button" disabled={working} onClick={() => setConfirmDelete('picked')} className={ACTION}>
+                <Trash2 size={14} aria-hidden="true" />Delete
+              </button>
+              )}
+              </>)}
+            </div>
+            {confirmDelete === 'picked' && (
+              <DeleteConfirm count={1} noun={itemNoun} working={working} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
             )}
-            {!picked.ownFrame && (<>
-            <button type="button" disabled={working} onClick={() => toggleMark('ingredient')} aria-pressed={picked.mark === 'ingredient'}
-              title="Good, not placed yet: keep it as an ingredient" className={`${ACTION} ${picked.mark === 'ingredient' ? 'border-port-warning text-port-warning' : ''}`}>
-              <Star size={14} aria-hidden="true" />Ingredient
-            </button>
-            <button type="button" disabled={working} onClick={() => toggleMark('bad')} aria-pressed={picked.mark === 'bad'}
-              title="Failed or unusable: clean it up later" className={`${ACTION} ${picked.mark === 'bad' ? 'border-port-error text-port-error' : ''}`}>
-              <Ban size={14} aria-hidden="true" />Bad
-            </button>
-            {!picked.inUseBy?.length && (
-            <button type="button" disabled={working} onClick={() => setConfirmDelete('picked')} className={ACTION}>
-              <Trash2 size={14} aria-hidden="true" />Delete
-            </button>
-            )}
-            </>)}
           </div>
-          {confirmDelete === 'picked' && (
-            <DeleteConfirm count={1} noun={itemNoun} working={working} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
-          )}
-        </div>
-      )}
-      {badHere.length > 0 && (confirmDelete === 'bad'
-        ? <DeleteConfirm count={badHere.length} noun={itemNoun} working={working} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
-        : (
-          <button type="button" disabled={working} onClick={() => setConfirmDelete('bad')}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded border border-port-error text-xs text-port-error disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
-            <Trash2 size={14} aria-hidden="true" />Delete {formatCount(badHere.length)} bad
-          </button>
-        ))}
-      {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
-      {!pool && !error && <p className="flex items-center gap-2 text-xs text-port-text-muted"><Activity size={14} className="animate-spin" />Gathering every {itemNoun} made for this video…</p>}
-      {pool && items.length === 0 && (
-        <p className="text-xs text-port-text-muted">{query ? (matches ? `No ${itemNoun}s match.` : 'Searching prompts…') : `No ${itemNoun}s here.`}</p>
-      )}
-      <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" aria-label={`${itemNoun[0].toUpperCase()}${itemNoun.slice(1)}s`}>
-        {items.slice(0, shown).map((item) => {
-          const number = item.sceneId ? shotNumbers.get(item.sceneId) : null;
-          const selected = picked?.assetId === item.assetId;
-          return (
-            <li key={item.assetId}>
-              <button type="button" onClick={() => setPicked(item)} aria-pressed={selected}
-                aria-label={`${item.ownFrame ? `This shot's ${item.ownFrame.toLowerCase()}` : `${itemNoun}${number ? ` from shot ${number}` : ''}${usedLabel(item, shotNumbers) ? `, ${usedLabel(item, shotNumbers).toLowerCase()}` : ''}`}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
-                className={`relative block w-full overflow-hidden rounded border ${selected ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'} ${item.mark === 'bad' ? 'opacity-50' : ''}`}>
-                <TakeMediaImage take={item} alt="" loading="lazy" className="block aspect-video w-full bg-black object-cover" />
-                {(item.ownFrame || number) && <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{item.ownFrame || `#${number}`}</span>}
-                {item.mark && (
-                  <span className={`port-media-overlay-strong absolute right-1 top-1 rounded px-0.5 ${item.mark === 'bad' ? 'text-port-error' : 'text-port-warning'}`}>
-                    {item.mark === 'bad' ? <Ban size={11} aria-label="bad" /> : <Star size={11} aria-label="ingredient" />}
-                  </span>
-                )}
-                {item.pendingDelete && <span className="port-media-overlay-strong absolute bottom-6 left-1 rounded px-1 text-[10px] leading-tight text-port-warning">Delete pending</span>}
-                {!item.ownFrame && item.inUseBy?.length > 0 && (
-                  <span className="port-media-overlay-strong absolute bottom-1 left-1 rounded px-1 text-[10px] leading-tight">In use</span>
-                )}
-                {(kind === 'video' || item.clipIds?.length > 0) && (
-                  <span className="port-media-overlay-strong absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded px-1 text-[10px] leading-tight">
-                    <Film size={10} aria-hidden="true" />{kind === 'video' ? 'clip' : 'has clip'}
-                  </span>
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {items.length > shown && (
-        <InfiniteScrollFooter hasMore loading={false} error={null} onLoadMore={showMore}
-          label={`Show more (${formatCount(items.length - shown)} left)`} />
-      )}
+        )}
+        {badHere.length > 0 && (confirmDelete === 'bad'
+          ? <DeleteConfirm count={badHere.length} noun={itemNoun} working={working} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
+          : (
+            <button type="button" disabled={working} onClick={() => setConfirmDelete('bad')}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded border border-port-error text-xs text-port-error disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+              <Trash2 size={14} aria-hidden="true" />Delete {formatCount(badHere.length)} bad
+            </button>
+          ))}
+        {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
+        {!pool && !error && <p className="flex items-center gap-2 text-xs text-port-text-muted"><Activity size={14} className="animate-spin" />Gathering every {itemNoun} made for this video…</p>}
+        {pool && items.length === 0 && (
+          <p className="text-xs text-port-text-muted">{query ? (matches ? `No ${itemNoun}s match.` : 'Searching prompts…') : `No ${itemNoun}s here.`}</p>
+        )}
+        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" aria-label={`${itemNoun[0].toUpperCase()}${itemNoun.slice(1)}s`}>
+          {items.slice(0, shown).map((item) => {
+            const number = item.sceneId ? shotNumbers.get(item.sceneId) : null;
+            const selected = picked?.assetId === item.assetId;
+            return (
+              <li key={item.assetId}>
+                <button type="button" onClick={() => setPicked(item)} aria-pressed={selected}
+                  aria-label={`${item.ownFrame ? `This shot's ${item.ownFrame.toLowerCase()}` : `${itemNoun}${number ? ` from shot ${number}` : ''}${usedLabel(item, shotNumbers) ? `, ${usedLabel(item, shotNumbers).toLowerCase()}` : ''}`}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
+                  className={`relative block w-full overflow-hidden rounded border ${selected ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'} ${item.mark === 'bad' ? 'opacity-50' : ''}`}>
+                  <TakeMediaImage take={item} alt="" loading="lazy" className="block aspect-video w-full bg-black object-cover" />
+                  {(item.ownFrame || number) && <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{item.ownFrame || `#${number}`}</span>}
+                  {item.mark && (
+                    <span className={`port-media-overlay-strong absolute right-1 top-1 rounded px-0.5 ${item.mark === 'bad' ? 'text-port-error' : 'text-port-warning'}`}>
+                      {item.mark === 'bad' ? <Ban size={11} aria-label="bad" /> : <Star size={11} aria-label="ingredient" />}
+                    </span>
+                  )}
+                  {item.pendingDelete && <span className="port-media-overlay-strong absolute bottom-6 left-1 rounded px-1 text-[10px] leading-tight text-port-warning">Delete pending</span>}
+                  {!item.ownFrame && item.inUseBy?.length > 0 && (
+                    <span className="port-media-overlay-strong absolute bottom-1 left-1 rounded px-1 text-[10px] leading-tight">In use</span>
+                  )}
+                  {(kind === 'video' || item.clipIds?.length > 0) && (
+                    <span className="port-media-overlay-strong absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded px-1 text-[10px] leading-tight">
+                      <Film size={10} aria-hidden="true" />{kind === 'video' ? 'clip' : 'has clip'}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {items.length > shown && (
+          <InfiniteScrollFooter hasMore loading={false} error={null} onLoadMore={showMore}
+            label={`Show more (${formatCount(items.length - shown)} left)`} />
+        )}
+      </div>
     </Modal>
   );
 }

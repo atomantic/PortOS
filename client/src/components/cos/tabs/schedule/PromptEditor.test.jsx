@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import PromptEditor from './PromptEditor';
 
 afterEach(cleanup);
@@ -58,6 +58,12 @@ describe('PromptEditor — pipeline stages past the icon table', () => {
     for (const tab of tabs) {
       expect(tab.querySelector('svg')).not.toBeNull();
     }
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage 17' }));
+    const tab = screen.getByRole('tab', { name: 'Stage 17', selected: true });
+    const panel = screen.getByRole('tabpanel', { name: 'Stage 17' });
+    expect(tab).toHaveAttribute('aria-controls', panel.id);
+    expect(panel).toHaveAttribute('aria-labelledby', tab.id);
+    expect(panel).toHaveTextContent('Prompt for Stage 17');
   });
 });
 

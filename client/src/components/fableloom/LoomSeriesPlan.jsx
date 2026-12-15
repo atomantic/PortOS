@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId } from '../ui/TabPills';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { BrainCircuit, CheckCircle2, ChevronDown, ChevronUp, Compass, Film, Loader2, Map as MapIcon, Plus, Save, Send, Sparkles, Swords, Trash2, Users } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
@@ -215,7 +215,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
       </div>
       <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
         <div className="max-w-5xl mx-auto">
-          <div hidden={requestedSection !== 'arc'} role="tabpanel" aria-labelledby="tab-arc" id="series-section-arc" tabIndex={-1} className="rounded-lg border border-port-border bg-port-card p-4 focus:outline-none">
+          <div hidden={requestedSection !== 'arc'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'arc')} id="series-section-arc" tabIndex={-1} className="rounded-lg border border-port-border bg-port-card p-4 focus:outline-none">
             <SeriesDesignEditor
               value={plan.seriesDesign}
               onChange={(seriesDesign) => changePlan((current) => ({ ...current, seriesDesign }))}
@@ -236,7 +236,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
             </FormField>
           </div>
 
-          <div hidden={requestedSection !== 'challenges'} role="tabpanel" aria-labelledby="tab-challenges" id="series-section-challenges" tabIndex={-1} className="focus:outline-none">
+          <div hidden={requestedSection !== 'challenges'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'challenges')} id="series-section-challenges" tabIndex={-1} className="focus:outline-none">
             <PlanCollection
               title="Plot points"
               description="Order tentpoles and playable challenges, then assign each one to the episode where it must appear."
@@ -254,7 +254,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
             />
           </div>
 
-          <div hidden={requestedSection !== 'quests'} role="tabpanel" aria-labelledby="tab-quests" id="series-section-quests">
+          <div hidden={requestedSection !== 'quests'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'quests')} id="series-section-quests">
           <PlanCollection
             title="Side quests"
             description="Track supporting threads without letting them disappear inside a single episode."
@@ -270,7 +270,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
           />
 
           </div>
-          <div hidden={requestedSection !== 'cast'} role="tabpanel" aria-labelledby="tab-cast" id="series-section-cast" tabIndex={-1} className="focus:outline-none">
+          <div hidden={requestedSection !== 'cast'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'cast')} id="series-section-cast" tabIndex={-1} className="focus:outline-none">
             <CastEvolutionPlan
               loom={loom}
               universe={universe}
@@ -279,18 +279,18 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
             />
           </div>
 
-          <div hidden={requestedSection !== 'episodes'} role="tabpanel" aria-labelledby="tab-episodes" id="series-section-episodes">
+          <div hidden={requestedSection !== 'episodes'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'episodes')} id="series-section-episodes">
             <EpisodeBeatReadiness loom={loom} />
           </div>
 
-          <div hidden={requestedSection !== 'editorial'} role="tabpanel" aria-labelledby="tab-editorial" id="series-section-editorial" tabIndex={-1} className="focus:outline-none">
+          <div hidden={requestedSection !== 'editorial'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'editorial')} id="series-section-editorial" tabIndex={-1} className="focus:outline-none">
             <LoomEditorialAutomation loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} />
             <details className="mt-4 rounded border border-port-border p-3"><summary className="min-h-11 cursor-pointer">Manual AI plan tools</summary>
               <SeriesAiEditor loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} />
             </details>
           </div>
 
-          <div hidden={requestedSection !== 'handoffs'} role="tabpanel" aria-labelledby="tab-handoffs" id="series-section-handoffs" tabIndex={-1} className="focus:outline-none">
+          <div hidden={requestedSection !== 'handoffs'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'handoffs')} id="series-section-handoffs" tabIndex={-1} className="focus:outline-none">
             <SeriesDeliveryPlan
               plan={plan}
               episodes={loom.episodes}

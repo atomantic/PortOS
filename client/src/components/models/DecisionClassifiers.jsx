@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
 import { BadgeCheck, Gauge, Scale, Sigma } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import Pill from '../ui/Pill';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId } from '../ui/TabPills';
 import DecideTryForm from './DecideTryForm';
 import DecisionClassifierGuide from './DecisionClassifierGuide';
 import DecisionEngineControls from './DecisionEngineControls';
@@ -205,7 +205,7 @@ export default function DecisionClassifiers({ view }) {
       {view && <TabPills tabs={CLASSIFIERS} activeTab={view} onChange={id => navigate(`${DECISION_CLASSIFIERS_PATH}/${id}`)}
         ariaLabel="Decision classifiers" controlsIdPrefix="decision-classifier" mobileCompact />}
       {selectedEngine && (
-        <div role="tabpanel" id={`decision-classifier-${view}`} aria-labelledby={`tab-${view}`}>
+        <div role="tabpanel" id={`decision-classifier-${view}`} aria-labelledby={tabButtonId('decision-classifier', view)}>
           <div id={CLASSIFIER_CONTROLS_ID} ref={panel} tabIndex={-1} role="group"
             aria-label={`${selectedEngine.label} controls`} className="min-w-0 scroll-mt-4 rounded-lg">
             {view === 'jev' ? <JevPanel />
