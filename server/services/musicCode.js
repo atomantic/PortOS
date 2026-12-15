@@ -333,16 +333,20 @@ export async function saveSuperColliderTakeToTrack({ trackId, jobId, prompt, tit
   if (found.preview.partCount) {
     throw new ServerError('Render a stereo preview before saving a take.', { status: 409, code: 'SUPERCOLLIDER_MIX_PREVIEW' });
   }
-  const track = await tracks.getTrack(trackId);
-  if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
   const wav = await readFile(found.wavPath);
   const durationMs = wavDurationMs(wav);
   if (!durationMs) throw new ServerError('The preview is not a PCM WAV file', { status: 400, code: 'MUSIC_CODE_TAKE_NOT_WAV' });
 
-  const { preview } = found;
+  return publishSuperColliderTake({ trackId, prompt, title, preview: found.preview, durationMs, wav });
+}
+
+/** Publish a verified render or a staged stereo bounce through the shared take writer. */
+export async function publishSuperColliderTake({ trackId, prompt, title, preview, durationMs, wav, wavPath, partMix }) {
+  const track = await tracks.getTrack(trackId);
+  if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
   const durationSec = Math.max(1, Math.round(durationMs / 1000));
   const { track: updated, filename } = await publishMusicTake({
-    trackId, wav,
+    trackId, wav, ...(wavPath ? { wavPath } : {}),
     take: {
       prompt: prompt || track.prompt,
       engine: CODE_ENGINE,
@@ -354,7 +358,7 @@ export async function saveSuperColliderTakeToTrack({ trackId, jobId, prompt, tit
         seed: preview.seed,
         runtimeVersion: preview.runtime?.version,
         policyVersion: preview.runtime?.policyVersion,
-        settings: preview.settings,
+        settings: partMix ? { ...preview.settings, partMix } : preview.settings,
       },
     },
     patch: title ? { title } : {},

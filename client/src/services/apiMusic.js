@@ -127,7 +127,7 @@ export const getSuperColliderStatus = (requestOptions = {}) => request('/music/s
 export const setupSuperCollider = ({ rebuild = false } = {}, onEvent) => postForSseFrames('/music/supercollider/setup', { rebuild }, onEvent);
 
 // Queue a render of the editor's source → { jobId, position, status, seed, sourceHash }.
-// body: { code, durationSec, seed? }. 409 SUPERCOLLIDER_UNAVAILABLE when not ready.
+// body: { code, durationSec, tempoBpm?, seed?, mixParts? }. 409 SUPERCOLLIDER_UNAVAILABLE when not ready.
 export const renderSuperCollider = (body, requestOptions = {}) => request('/music/supercollider/render', {
   method: 'POST',
   body: JSON.stringify(body),
@@ -138,6 +138,13 @@ export const renderSuperCollider = (body, requestOptions = {}) => request('/musi
 export const superColliderRenderEventsUrl = (jobId) => `/api/music/supercollider/renders/${encodeURIComponent(jobId)}/events`;
 export const cancelSuperColliderRender = (jobId, requestOptions = {}) => request(`/music/supercollider/renders/${encodeURIComponent(jobId)}/cancel`, {
   method: 'POST',
+  ...requestOptions,
+});
+
+// Publish the current part mix or split the unprocessed stereo pairs into library files.
+export const bounceSuperCollider = (jobId, body, requestOptions = {}) => request(`/music/supercollider/renders/${encodeURIComponent(jobId)}/bounce`, {
+  method: 'POST',
+  body: JSON.stringify(body),
   ...requestOptions,
 });
 

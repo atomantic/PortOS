@@ -292,33 +292,50 @@ export function superColliderSmokeFailure(measurement, { durationSec = SUPERCOLL
 
 /**
  * The bounded render the Music Designer asks for (#9413). Duration is the Code
- * panel's 4–120 s take window; format, tempo and every path come from the
+ * panel's 4–300 s take window. Format, validated tempo and every path come from the
  * trusted runner, never from the source.
  */
 export const SUPERCOLLIDER_RENDER = Object.freeze({
   minDurationSec: 4,
-  maxDurationSec: 120,
+  maxDurationSec: 300,
   maxAutonomousDurationSec: 300,
   tempoBpm: 120,
+  minTempoBpm: 40,
+  maxTempoBpm: 240,
   maxSeed: 2_147_483_647,
   wrapper: 'render.scd',
   source: 'source.scd',
   output: 'render.wav',
   maxMixParts: 12,
   maxPartPreviewBytes: 112 * 1024 * 1024,
+  wavHeaderBudgetBytes: 65536,
 });
+
+/** Every part is a 48 kHz stereo float32 pair. Reserve room for the WAV header. */
+export function superColliderPartsFit(durationSec, partCount) {
+  const bytes = durationSec * SUPERCOLLIDER_RENDER_FORMAT.sampleRate * partCount * 2 * 4;
+  return bytes <= SUPERCOLLIDER_RENDER.maxPartPreviewBytes - SUPERCOLLIDER_RENDER.wavHeaderBudgetBytes;
+}
+
+export function superColliderPartNames(source, count) {
+  const names = source?.match(/^[\t ]*\/\/[\t ]*PortOS parts:[\t ]*([^\r\n]*)/im)?.[1].split(',')
+    .map((name) => name.trim().slice(0, 48));
+  return names?.length === count && names.every(Boolean) && new Set(names).size === count
+    ? names
+    : Array.from({ length: count }, (_, index) => `Part ${index + 1}`);
+}
 
 /**
  * The trusted render wrapper. It compiles the untrusted source file without
  * executing anything on a parse error, seeds the interpreter, evaluates the
  * source (its last expression must be a Pattern), scores that pattern for
- * exactly the requested duration at the fixed tempo, sends every SynthDef the
+ * the requested duration at the session tempo, sends every SynthDef the
  * source `.add`ed (plus the stock `\\default`), and renders 48 kHz stereo
  * float through non-realtime scsynth. It runs INSIDE the same container as the
  * source — it is a convenience contract, not a security boundary.
  *
  * `thisProcess.argv`: source path, output path, duration (s), sample rate,
- * seed, beat length (s). Each failure prints ONE
+ * seed, tempo (BPM), optional part mixer mode. Each failure prints ONE
  * `PORTOS_RENDER_ERROR <kind>: <message>` line and exits non-zero, so the
  * host can tell a syntax error from a runtime error from a failed synthesis.
  */
@@ -328,7 +345,7 @@ var outPath = argv[1];
 var duration = argv[2].asFloat;
 var sampleRate = argv[3].asInteger;
 var seed = argv[4].asInteger;
-var stretch = argv[5].asFloat;
+var tempoBpm = argv[5].asFloat;
 var mixParts = argv[6] == "parts";
 var channelCount = 2;
 var fail = { |kind, code, message|
@@ -363,7 +380,7 @@ if(compiled.isNil) {
 					if(parts.size < 2 or: { parts.size > ${SUPERCOLLIDER_RENDER.maxMixParts} }) {
 						fail.("pattern", 66, "the part mixer needs 2–${SUPERCOLLIDER_RENDER.maxMixParts} parallel parts");
 					};
-					if((duration * sampleRate * channelCount * 4) > (${SUPERCOLLIDER_RENDER.maxPartPreviewBytes} - 65536)) {
+					if((duration * sampleRate * channelCount * 4) > (${SUPERCOLLIDER_RENDER.maxPartPreviewBytes} - ${SUPERCOLLIDER_RENDER.wavHeaderBudgetBytes})) {
 						fail.("pattern", 66, "this part preview is too large; try a shorter render length");
 					};
 					pattern = Ppar(parts.collect { |part, index|
@@ -381,7 +398,7 @@ if(compiled.isNil) {
 					desc.def !? { |def| defs.add([0.0, [\\d_recv, def.asBytes]]) };
 				};
 				proto = Event.default;
-				proto[\\stretch] = stretch;
+				proto[\\stretch] = 60.0 / tempoBpm;
 				score = pattern.asScore(duration, 0, proto);
 				score = Score(defs.asArray ++ score.score);
 				options = ServerOptions.new.numOutputBusChannels_(channelCount).numInputBusChannels_(0).sampleRate_(sampleRate);

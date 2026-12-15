@@ -147,6 +147,16 @@ describe('tracks logic', () => {
       expect(t.renders[t.renders.length - 1].id).toBe(`render-${RENDERS_MAX + 4}`);
     });
 
+    it('keeps SuperCollider fractional BPM and part-mix settings in take provenance', () => {
+      const partMix = [{ index: 0, gain: 1.5, muted: false }, { index: 1, gain: 1, muted: true }];
+      const take = sanitizeRender({
+        audioFilename: 'music-mix.wav',
+        codeProvenance: { language: 'supercollider', source: 'Ppar([])', settings: { tempoBpm: 92.5, partMix } },
+      });
+      expect(take.codeProvenance.settings).toMatchObject({ tempoBpm: 92.5, partMix });
+      expect(sanitizeRender(take)).toEqual(take);
+    });
+
     it('sanitizeRender drops entries without usable audio bytes', () => {
       expect(sanitizeRender({ id: 'r1' })).toBeNull();
       expect(sanitizeRender({ id: 'r1', audioFilename: '../x.wav' })).toBeNull();

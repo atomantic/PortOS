@@ -152,7 +152,7 @@ function SaveTake({ isScoreEngine, score, frame, code, take, disabled, recordedS
   );
 }
 
-export function TakeLengthField({ fixedLengthSec, serverRendered, isScoreEngine, lengthInput, lengthTypedRef, setLengthInput, locked }) {
+export function TakeLengthField({ fixedLengthSec, serverRendered, isScoreEngine, maxTakeSec, lengthInput, lengthTypedRef, setLengthInput, locked }) {
   return (
     <>
       {fixedLengthSec ? (
@@ -164,7 +164,7 @@ export function TakeLengthField({ fixedLengthSec, serverRendered, isScoreEngine,
             id="music-code-length"
             type="number"
             min={isScoreEngine ? 1 : TAKE_SEC.MIN}
-            max={isScoreEngine ? undefined : TAKE_SEC.MAX}
+            max={isScoreEngine ? undefined : maxTakeSec}
             value={lengthInput}
             onChange={(event) => {
               lengthTypedRef.current = true;
@@ -193,7 +193,9 @@ export function CodePanelTransport({ studio, lengthField, trackId, resolveTrackI
       <div className="min-w-0 space-y-3">
         {studio && <div className="max-w-40">{lengthField}</div>}
         <SuperColliderStage
+          key={loadedSong?.renderId}
           code={code}
+          initialTempoBpm={loadedSong?.tempoBpm ?? undefined}
           durationSec={takeLength}
           seed={loadedSong?.code === code ? loadedSong.seed : undefined}
           allowParts={studio}
