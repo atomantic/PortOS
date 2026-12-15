@@ -37,14 +37,9 @@ Use prefix: `refactor(scope): description`
 
 ## Example: Successful Refactor
 
-**Task**: "Refactor the provider selection logic out of subAgentSpawner.js into its own module"
+**Task**: "Separate provider and model resolution from agent spawn dispatch"
 
-**What the agent did**:
-1. Read `subAgentSpawner.js` and identified the provider selection functions (3 functions, ~120 lines)
-2. Created `server/services/providerSelector.js` with the extracted functions
-3. Updated imports in `subAgentSpawner.js` to use the new module
-4. Searched for any other files importing these functions — found 1, updated it
-5. Ran `npm test` — all 47 tests passing, same as before
-6. Committed: `refactor(agent): extract provider selection into dedicated module`
-
-**Why it succeeded**: Understood the full dependency graph, moved code without changing behavior, updated all references, verified with tests.
+1. Traced provider and model selection from `server/services/agent/agentSpawnDispatch.js`.
+2. Moved resolution into `server/services/agent/agentProviderResolution.js` and kept dispatch calling `resolveAgentProviderAndModel`.
+3. Ran the resolution and dispatch tests before and after the move to verify that selection and fallback behavior stayed the same.
+4. Committed as `refactor(agent): separate provider resolution from spawn dispatch`.
