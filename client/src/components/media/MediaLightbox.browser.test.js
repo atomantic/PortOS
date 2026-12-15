@@ -386,6 +386,33 @@ describe.skipIf(!chrome)('MediaLightbox native video keyboard controls', () => {
     }
   }, 60000);
 
+  it('keeps the collection picker interactive over the lightbox and dismisses it first', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: [] }));
+      await page.goto(`${origin}lightbox-test`);
+      const opener = page.getByRole('button', { name: 'Open image gallery' });
+      await opener.click();
+      const viewer = page.getByRole('dialog', { name: /^Media viewer/ });
+      const trigger = viewer.getByRole('button', { name: 'Add to collection' });
+      await trigger.click();
+      const picker = page.getByRole('dialog', { name: 'Collections' });
+      const field = picker.getByRole('textbox', { name: 'New collection name' });
+      await field.click();
+      await page.keyboard.type('Sample collection');
+      expect(await field.inputValue()).toBe('Sample collection');
+      expect(await picker.evaluate(el => el.closest('[inert]'))).toBeNull();
+      await page.keyboard.press('Escape');
+      await picker.waitFor({ state: 'detached' });
+      expect(await trigger.evaluate(el => document.activeElement === el)).toBe(true);
+      await page.keyboard.press('Escape');
+      await viewer.waitFor({ state: 'detached' });
+      expect(await opener.evaluate(el => document.activeElement === el)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
   it.each([[360, 568], [360, 640], [390, 667], [360, 800]])('keeps phone navigation inside media and settings Close clickable at %dx%d', async (width, height) => {
     const page = await browser.newPage({ viewport: { width, height } });
     try {

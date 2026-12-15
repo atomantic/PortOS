@@ -81,7 +81,7 @@ describe('AddToThreadButton', () => {
     fireEvent.change(input, { target: { value: 'Sprint' } });
     expect(input).toHaveAttribute('aria-expanded', 'true');
     fireEvent.keyDown(input, { key: 'Escape' });
-    expect(screen.getByRole('dialog', { name: 'Add to Brain thread' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Add to Brain thread' })).toHaveAttribute('aria-modal', 'true');
     expect(input).toHaveAttribute('aria-expanded', 'false');
     expect(input).toHaveValue('Sprint');
     expect(input).toHaveFocus();

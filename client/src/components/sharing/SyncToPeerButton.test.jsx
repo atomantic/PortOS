@@ -52,6 +52,7 @@ describe('SyncToPeerButton', () => {
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
     await user.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: 'Subscribe to peer' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
     const rowA = await screen.findByRole('button', { name: /Peer A/i });
     const rowB = screen.getByRole('button', { name: /Peer B/i });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
