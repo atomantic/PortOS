@@ -54,6 +54,7 @@ import { prHeldForOperator, resolvePrCompletion } from '../../lib/prDisposition.
 import { claimBranchAdmission, claimContinuationAdmission, claimContinuationWorkspace } from '../../lib/claimContinuation.js';
 import { provisionClaimCheckout, serverClaimCheckoutBranch } from '../claimCheckoutProvision.js';
 import { matchesNotificationIssueRepository } from '../../lib/githubNotificationIssue.js';
+import { captureGitConflictTarget } from './gitConflictCompletion.js';
 
 const ROOT_DIR = PATHS.root;
 
@@ -682,37 +683,46 @@ async function admitClaimWorkspace({ task, agentId, workspacePath }) {
  * task on a cooldown until it lands.
  */
 async function deferForGitConflict({ task, workspacePath, resolvedAppName, pullResult }) {
-  emitLog('warn', `🔀 Git conflict in ${workspacePath} (branch: ${pullResult.branch}): ${pullResult.error}`, {
-    taskId: task.id, workspace: workspacePath, branch: pullResult.branch
+  const target = await captureGitConflictTarget(workspacePath, pullResult.branch).catch(() => null);
+  const branch = target?.branch ?? pullResult.branch;
+  emitLog('warn', `🔀 Git conflict in ${workspacePath} (branch: ${branch}): ${pullResult.error}`, {
+    taskId: task.id, workspace: workspacePath, branch
   });
   const checkoutName = resolvedAppName || workspacePath;
+  const conflict = `Git conflict in ${checkoutName} (branch ${branch})`;
+  let reason = `${conflict}; PortOS could not verify the resolver target`;
   // The description's first line is the duplicate key, so it stays stable
   // across retries; the (varying) git error goes in the context.
-  await addTask({
-    description: `Resolve git conflict in ${checkoutName} on branch ${pullResult.branch}. `
-      + `The branch has diverged from origin and automatic rebase failed.`,
-    priority: 'HIGH',
-    app: task.metadata?.app || null,
-    metadata: { gitConflictResolution: true },
-    context: `Error: ${pullResult.error}\n`
-      + `This conflict is blocking task ${task.id}: "${task.description}". `
-      + `Resolve the conflict, commit, and push so the blocked task can proceed.`,
-    position: 'top'
-  }, 'internal').catch(err => {
-    emitLog('warn', `Failed to create conflict resolution task: ${err.message}`, { taskId: task.id });
-  });
+  if (target) {
+    const resolver = await addTask({
+      description: `Resolve git conflict in ${checkoutName} on branch ${branch}. `
+        + `The branch has diverged from origin and automatic rebase failed.`,
+      priority: 'HIGH',
+      app: task.metadata?.app || null,
+      targetInstanceId: target.instanceId,
+      metadata: { gitConflictResolution: true },
+      context: `Error: ${pullResult.error}\n`
+        + `This conflict is blocking task ${task.id}: "${task.description}". `
+        + `Inspect the shared checkout at ${JSON.stringify(target.repoPath)} and restore ${branch} to a clean state aligned with origin/${branch}. `
+        + `If the checkout is already aligned, report no action needed. Skip a conflicting patch only after verifying its work already shipped. `
+        + `Preserve local edits and use the normal delivery workflow for unpublished work.`,
+      position: 'top'
+    }, 'internal', { gitConflictTarget: target }).catch(() => null);
+    reason = resolver && !resolver.error ? `${conflict}; waiting for the resolver task`
+      : `${conflict}; PortOS could not queue the resolver task`;
+  }
 
   // A timed pause, not `pending`: a pending task is re-dequeued within
   // seconds and re-runs the same failing rebase in a hot loop until the
   // resolver lands. The cooldown sweeper revives it.
-  await blockTask(task, `Git conflict in ${checkoutName} (branch ${pullResult.branch}); waiting for the resolver task`, 'git-conflict-wait', {
+  await blockTask(task, reason, 'git-conflict-wait', {
     cooldownUntil: new Date(Date.now() + GIT_CONFLICT_COOLDOWN_MS).toISOString(),
   });
   return {
     outcome: 'deferred',
-    reason: 'Git conflict blocks task — conflict resolution task created',
+    reason,
     deferReason: 'git-conflict',
-    branch: pullResult.branch
+    branch
   };
 }
 
