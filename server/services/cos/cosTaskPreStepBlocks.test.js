@@ -124,20 +124,20 @@ describe('resolveIssueMinAgeRuleBlock', () => {
 describe('resolveIssueExcludeLabelsBlock', () => {
   it('renders the fixed base list with no configured extras (default, matches the prior static prompt text)', () => {
     const block = resolveIssueExcludeLabelsBlock();
-    expect(block).toBe('`in-progress`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`');
+    expect(block).toBe('`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`');
   });
 
   it('appends configured extras after the fixed base list', () => {
     const block = resolveIssueExcludeLabelsBlock(['good first issue', 'help wanted']);
-    expect(block).toBe('`in-progress`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `good first issue`, `help wanted`');
+    expect(block).toBe('`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `good first issue`, `help wanted`');
   });
 
   it('ignores non-string/empty entries and a non-array input', () => {
     expect(resolveIssueExcludeLabelsBlock(['ok', 42, '', null])).toBe(
-      '`in-progress`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `ok`'
+      '`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `ok`'
     );
     expect(resolveIssueExcludeLabelsBlock('not-an-array')).toBe(
-      '`in-progress`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`'
+      '`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`'
     );
   });
 });

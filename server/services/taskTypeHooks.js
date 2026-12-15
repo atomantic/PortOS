@@ -94,6 +94,7 @@ export const RECURRING_IMPROVEMENT_COORDINATOR_TYPES = new Set([
 export function isNonCommittingCoordinatorTask(task) {
   if (isTruthyMeta(task?.metadata?.reviewLoopFollowUp)) return true;
   if (isTruthyMeta(task?.metadata?.prRemediationFollowUp)) return true;
+  if (isTruthyMeta(task?.metadata?.externalIssueTriageFollowUp)) return true;
   const type = task?.metadata?.analysisType || task?.metadata?.taskAnalysisType || task?.taskType || null;
   return NON_COMMITTING_COORDINATOR_TASK_TYPES.has(type);
 }

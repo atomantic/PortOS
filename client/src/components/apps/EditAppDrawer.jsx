@@ -107,6 +107,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     autoApprovePR: resolveAutoApprovePR(app),
     adminMerge: resolveAdminMerge(app),
     prReviewerAuthors: Array.isArray(app.prReviewerAuthorPolicy?.logins) ? app.prReviewerAuthorPolicy.logins.join(', ') : '',
+    trustedIssueAuthors: Array.isArray(app.trustedIssueAuthorPolicy?.logins) ? app.trustedIssueAuthorPolicy.logins.join(', ') : '',
     defaultUseWorktree: useWorktree,
     // Unset means ON server-side, so an app that has never been saved shows checked.
     verifyRepoStateOnCompletion: app.verifyRepoStateOnCompletion !== false,
@@ -861,6 +862,21 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                 />
                 <p id="edit-app-pr-reviewer-authors-help" className="mt-1 text-xs text-gray-500">
                   The external PR reviewer can review these authors without an assigned issue, for this GitHub repository only. Security screening, code review and required CI still apply. Leave blank to clear the list.
+                </p>
+              </div>
+              <div>
+                <label htmlFor="edit-app-trusted-issue-authors" className="mb-1 block text-sm text-white">Trusted issue contributors</label>
+                <input
+                  id="edit-app-trusted-issue-authors"
+                  type="text"
+                  value={formData.trustedIssueAuthors}
+                  onChange={e => setFormData(prev => ({ ...prev, trustedIssueAuthors: e.target.value }))}
+                  placeholder="octocat, another-user"
+                  aria-describedby="edit-app-trusted-issue-authors-help"
+                  className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden"
+                />
+                <p id="edit-app-trusted-issue-authors-help" className="mt-1 text-xs text-gray-500">
+                  Non-maintainer GitHub users whose issues skip external triage and are accepted automatically under the collaborators claim filter, for this GitHub repository only. Never grants forge write trust or bypasses PR screening. Leave blank to clear.
                 </p>
               </div>
               <label htmlFor="edit-app-verify-repo-state" className="flex items-center gap-2 cursor-pointer">

@@ -43,6 +43,7 @@
 import { execGit } from '../lib/execGit.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
+import { isListedTrustedIssueAuthor } from '../lib/prReviewerAuthors.js';
 import { formatUntrustedContent } from '../lib/untrustedContent.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { fetchMyCurrentSprintTickets } from './jira.js';
@@ -366,7 +367,7 @@ async function listGithubMergedWindow(ghList, fullName, apiHost) {
  * @param {string} fullName - plain `OWNER/REPO`, returned for display/logging
  * @returns {Promise<{forge:'github', fullName:string, repoSpec:string, ownerLogin:string|null, inProgress:object[], mergedPrs:object[], openPrs:object[]}|null>}
  */
-async function getGithubState(repoSpec, fullName, apiHost = null) {
+async function getGithubState(repoSpec, fullName, apiHost = null, app = null) {
   // Probe first (#3358): an unreachable gh otherwise returns three empty pages read as "nothing to reconcile".
   const forge = await ensureForgeReachable('issue-reconcile', { hostname: apiHost });
   if (!forge.ok) return null;
@@ -406,7 +407,10 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
   const trust = await createGithubActorTrust({ runGh: execGh, host: apiHost, repoFullName: fullName });
   const trustedIssues = [];
   for (const issue of inProgressRaw) {
-    if (await trust.isTrusted(issue.author?.login)) trustedIssues.push(issue);
+    const author = issue.author?.login;
+    if (await trust.isTrusted(author) || isListedTrustedIssueAuthor(app, apiHost || 'github.com', fullName, author)) {
+      trustedIssues.push(issue);
+    }
   }
   const mergedHistory = await resolveMergedHistory(
     trustedIssues.map(normalizeGithubIssue), mergedPrs, GH_LIST_LIMIT,
@@ -562,7 +566,7 @@ async function getForgeState(repoPath, app = null) {
     ? (await resolveAppForgeTarget(app, { repoPath })).target
     : await resolveRepoForgeTarget(repoPath);
   if (!target) return null;
-  if (target.forge === 'github') return getGithubState(target.repoSpec, target.fullName, target.apiHost);
+  if (target.forge === 'github') return getGithubState(target.repoSpec, target.fullName, target.apiHost, app);
   // `glab` is cwd-based; `fullName` is display only.
   return getGitlabState(repoPath, target.fullName);
 }

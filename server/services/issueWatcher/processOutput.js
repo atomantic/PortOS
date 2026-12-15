@@ -11,6 +11,7 @@ import { MAX_PENDING_ISSUE_COMMENTS, issueCommentKey, issueAbuseInput, abuseFing
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
 import { runGh, resolveContext, readPullRequest, postIssueReply, readCurrentIssueComment, submitReview, postReviewFallback } from './forgeClient.js';
 import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } from './handbackAndVolunteers.js';
+import { EXTERNAL_ISSUE_TRIAGE_SPAWN, stampExternalIssueTriage, rejectExternalIssue, spawnExternalIssueTriageFollowUp } from './externalIssueTriage.js';
 
 export const MAX_PENDING_ISSUE_COMMENT_TICKS = 12;
 
@@ -234,23 +235,50 @@ function coversExpectedPullRequests(payload, expectedPullRequests) {
     });
 }
 
-/** Post the decided replies to comments whose content still matches what was screened. */
-async function answerIssueComments(ctx, expectedComments, commentDecisions) {
+/** Post the decided replies or apply screened external-issue triage actions whose content still matches what was screened. */
+async function answerIssueComments({ app, ctx, ownerLogin, expectedComments, commentDecisions }) {
   const handledCommentKeys = new Set();
   let replies = 0;
+  let rejected = 0;
+  let triaged = 0;
   for (const [key, item] of expectedComments) {
     const decision = commentDecisions.get(key);
-    if (!decision || !['reply', 'none'].includes(decision.action)) continue;
+    if (!decision || !['reply', 'none', 'reject', 'triage-evaluate'].includes(decision.action)) continue;
+    // Comments (commentId > 0) may only reply or no-op; never close or queue issue triage from a comment.
+    if (item.commentId !== 0 && !['reply', 'none'].includes(decision.action)) continue;
     const current = await readCurrentIssueComment(ctx, item);
     if (!current || !item.contentFingerprint || abuseFingerprint(current, issueAbuseInput(current)) !== item.contentFingerprint) continue;
     if (decision.action === 'reply') {
       const posted = trimTo(decision.body, 5_000) && await postIssueReply(ctx, { ...current, body: decision.body });
       if (!posted) continue;
       replies += 1;
+    } else if (decision.action === 'reject') {
+      const closed = await rejectExternalIssue(ctx, { issueNumber: current.issueNumber, body: decision.body });
+      if (!closed) continue;
+      replies += 1;
+      rejected += 1;
+    } else if (decision.action === 'triage-evaluate') {
+      const stamped = await stampExternalIssueTriage(ctx, current.issueNumber, ownerLogin);
+      const spawned = await spawnExternalIssueTriageFollowUp({
+        app,
+        repoFullName: ctx.repoFullName,
+        issueNumber: current.issueNumber,
+        issueUrl: current.commentUrl,
+        issueTitle: current.issueTitle,
+        issueBody: current.issueBody,
+        authorLogin: current.commentAuthor,
+        ownerLogin,
+      });
+      if (!stamped && spawned.status === EXTERNAL_ISSUE_TRIAGE_SPAWN.FAILED) continue;
+      if (trimTo(decision.body, 5_000)) {
+        const posted = await postIssueReply(ctx, { ...current, body: decision.body });
+        if (posted) replies += 1;
+      }
+      triaged += 1;
     }
     handledCommentKeys.add(key);
   }
-  return { replies, handledCommentKeys };
+  return { replies, rejected, triaged, handledCommentKeys };
 }
 
 /**
@@ -378,7 +406,9 @@ export async function processTaskOutput({ appId, success, payload, task, require
 
   const expectedComments = new Map(expected.issueComments.map((item) => [issueCommentKey(item), item]));
   const commentDecisions = new Map(payload.issueComments.map((item) => [issueCommentKey(item), item]));
-  const { replies, handledCommentKeys } = await answerIssueComments(ctx, expectedComments, commentDecisions);
+  const { replies, rejected, triaged, handledCommentKeys } = await answerIssueComments({
+    app, ctx, ownerLogin: expected.ownerLogin || null, expectedComments, commentDecisions,
+  });
   const commentsHandled = handledCommentKeys.size === expectedComments.size
     && commentDecisions.size === expectedComments.size;
 
@@ -423,6 +453,8 @@ export async function processTaskOutput({ appId, success, payload, task, require
   return {
     action: 'processed',
     replies,
+    rejected,
+    triaged,
     reviewed,
     rebased: landed('rebased'),
     merged: landed('merged'),

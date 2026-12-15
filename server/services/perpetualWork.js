@@ -29,16 +29,17 @@ import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { emitLog } from './cos/cosEvents.js';
 import { parsePlanItems, extractAllIds, findInProgressIds, pickFirstAvailable } from '../lib/planIds.js';
-import { readOriginRemoteUrl } from '../lib/gitRemote.js';
+import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { githubApiHost, hostFromOriginUrl } from '../lib/workTracker.js';
+import { listedTrustedIssueLogins } from '../lib/prReviewerAuthors.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 // The workflow markers live with the forge label vocabulary (name + color + the
 // `label create` idiom the prompt bodies interpolate), so the detector and the
 // live claim agent cannot drift on how "already decomposed" or "claimed and
 // being worked" is spelled.
-import { EPIC_DECOMPOSED_LABEL, EPIC_LABEL, IN_PROGRESS_LABEL, titleMarksEpic } from '../lib/dispatchLabels.js';
+import { EPIC_DECOMPOSED_LABEL, EPIC_LABEL, IN_PROGRESS_LABEL, TRIAGE_LABEL, titleMarksEpic } from '../lib/dispatchLabels.js';
 
 export { EPIC_DECOMPOSED_LABEL };
 
@@ -55,7 +56,7 @@ export { EPIC_DECOMPOSED_LABEL };
 // `isActionableIssue`'s `excludeLabels` param, so the base skip-list stays the
 // same across every install.
 export const NON_ACTIONABLE_ISSUE_LABELS = new Set([
-  IN_PROGRESS_LABEL, 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion'
+  IN_PROGRESS_LABEL, TRIAGE_LABEL, 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion'
 ]);
 
 // Structural skip causes that are NOT label names. A configured exclude label
@@ -606,7 +607,7 @@ const forgeTransient = (cfg, reason, remedy = null, detail = null) => ({
  * `resolvedEnv` is the env the CLI calls ran under, so a caller's follow-up
  * probes authenticate as the same account.
  */
-async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'self' } = {}, env) {
+async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'self', app = null } = {}, env) {
   const resolvedEnv = cfg.cli === 'gh' ? await resolveGithubDetectorEnv(repoPath, env) : env;
   const transient = (reason, remedy, detail) => ({ transient: forgeTransient(cfg, reason, remedy, detail) });
 
@@ -630,6 +631,11 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
   } else if (issueAuthorFilter === 'collaborators') {
     const { logins, error, remedy, detail } = await resolveTrustedLogins(cfg, repoPath, resolvedEnv);
     if (error) return transient(error, remedy, detail);
+    if (cfg.cli === 'gh' && app?.trustedIssueAuthorPolicy) {
+      const origin = await getOriginInfo(repoPath).catch(() => null);
+      const host = githubApiHost(origin?.host);
+      for (const login of listedTrustedIssueLogins(app, host, origin?.fullName)) logins.add(login);
+    }
     trustedLogins = logins;
     authorApplied = true;
   } else if (issueAuthorFilter === 'owner') {
@@ -741,7 +747,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
         authorApplied: false,
         resolvedEnv: cfg.cli === 'gh' ? await resolveGithubDetectorEnv(repoPath, env) : env,
       }
-    : await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter }, env);
+    : await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app }, env);
   if (listing.transient) return listing.transient;
   const { resolvedEnv } = listing;
   if (listing.parkedOrgOwner) {
@@ -860,7 +866,7 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
   const repoPath = app?.repoPath;
   if (!repoPath) return { ok: false, issues: [], truncated: false, error: 'no-repo-path' };
 
-  const listing = await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter }, env);
+  const listing = await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app }, env);
   if (listing.transient) {
     return { ok: false, issues: [], truncated: false, error: listing.transient.detail || listing.transient.reason || '' };
   }

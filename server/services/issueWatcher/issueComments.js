@@ -27,7 +27,7 @@ export const issueAnalysisSchema = z.object({
   issueComments: z.array(z.object({
     issueNumber: z.number().int().positive(),
     commentId: z.number().int().nonnegative(),
-    action: z.enum(['reply', 'none']),
+    action: z.enum(['reply', 'none', 'reject', 'triage-evaluate']),
     body: z.string().max(5_000),
   }).strict()).max(MAX_ISSUE_COMMENTS_PER_RUN),
   pullRequests: z.array(z.never()).max(0),

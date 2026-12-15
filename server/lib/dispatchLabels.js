@@ -191,16 +191,26 @@ export function titleMarksEpic(title) {
  */
 export const IN_PROGRESS_LABEL = 'in-progress';
 
+/**
+ * External-issue intake marker: 'untrusted external issue awaiting maintainer
+ * scope/alignment/usefulness triage'. Stamped by issue-watcher when an external
+ * issue clears Abuse Guard and enters triage, and read as a hard skip by the
+ * claim queue (`perpetualWork.js#NON_ACTIONABLE_ISSUE_LABELS`).
+ */
+export const TRIAGE_LABEL = 'triage';
+
 export const WORKFLOW_LABEL_COLORS = Object.freeze({
   [EPIC_DECOMPOSED_LABEL]: 'BFD4F2',
   [EPIC_LABEL]: 'B60205',
   [IN_PROGRESS_LABEL]: 'FFA500',
+  [TRIAGE_LABEL]: 'FBCA04',
 });
 
 export const WORKFLOW_LABEL_DESCRIPTIONS = Object.freeze({
   [EPIC_DECOMPOSED_LABEL]: 'Epic already split into per-slice child issues',
   [EPIC_LABEL]: 'Umbrella/tracking issue — shipped as per-slice children, never as one PR',
   [IN_PROGRESS_LABEL]: 'Claimed and being worked',
+  [TRIAGE_LABEL]: 'External issue under maintainer triage — evaluate scope, alignment, and usefulness before accepting',
 });
 
 /**

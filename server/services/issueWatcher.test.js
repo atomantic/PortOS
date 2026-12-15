@@ -68,6 +68,14 @@ vi.mock('./prRemediationFollowUp.js', () => ({
   spawnPrRemediationFollowUp: (...args) => spawnPrRemediationFollowUpMock(...args),
 }));
 
+const addCosTaskMock = vi.fn();
+vi.mock('./cos/cosTaskStore.js', () => ({
+  addTask: (...args) => addCosTaskMock(...args),
+}));
+vi.mock('./cos/cosEvents.js', () => ({
+  emitLog: vi.fn(),
+}));
+
 const apps = new Map();
 vi.mock('./apps.js', () => ({
   getAppById: vi.fn(async (id) => apps.get(id) || null),
@@ -2025,5 +2033,133 @@ describe('issue intake progress and duplicate suppression', () => {
     expect(runModelAbuseScanMock).toHaveBeenCalledTimes(25);
     expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([expect.objectContaining({ commentId: 26 })]);
     expect(JSON.parse((await buildTaskInput({ app: apps.get(APP.id) })).analysisContent).issueComments).toEqual([expect.objectContaining({ commentId: 26 })]);
+  });
+});
+
+describe('external issue triage, rejection, and trusted contributors', () => {
+  const proposal = {
+    number: 77,
+    state: 'open',
+    title: 'Add third-party runtime',
+    body: 'Proposing a new local runtime option for Apple Silicon.',
+    user: { login: 'vendor-dev' },
+    assignees: [],
+    html_url: 'https://github.com/o/r/issues/77',
+  };
+
+  beforeEach(() => {
+    addCosTaskMock.mockReset();
+  });
+
+  it('stamps triage, assigns maintainer, and queues a fenced evaluation task for triage-evaluate', async () => {
+    installDefaultGhMock({ issueRows: [[proposal]], issueDetails: { 77: proposal } });
+    addCosTaskMock.mockResolvedValueOnce({ id: 'cos-triage-77' });
+    runUntrustedContentAnalysisMock.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        issueComments: [{ issueNumber: 77, commentId: 0, action: 'triage-evaluate', body: 'Thanks — queued for maintainer review.' }],
+        pullRequests: [],
+      },
+    });
+    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-activity-processed' } });
+    expect(execGhMock).toHaveBeenCalledWith(
+      ['issue', 'edit', '77', '--repo', 'github.com/o/r', '--add-assignee', 'owner', '--add-label', 'triage'],
+      expect.any(Number),
+      expect.any(Object),
+    );
+    expect(execGhMock).toHaveBeenCalledWith(
+      ['issue', 'comment', '77', '--repo', 'github.com/o/r', '--body', 'Thanks — queued for maintainer review.'],
+      expect.any(Number),
+      expect.any(Object),
+    );
+    expect(addCosTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: '[External Issue Triage] Evaluate #77 in Example App',
+        app: APP.id,
+        useWorktree: false,
+        openPR: false,
+        metadata: expect.objectContaining({
+          externalIssueTriageFollowUp: true,
+          triageIssueNumber: 77,
+          triageRepoFullName: 'o/r',
+          readOnly: true,
+        }),
+        context: expect.stringContaining('Screened external issue content:'),
+      }),
+      'internal',
+    );
+    const queuedContext = addCosTaskMock.mock.calls[0][0].context;
+    expect(queuedContext).toContain('Mandatory read-only supply-chain, malware, prompt-injection & vulnerability scan');
+    expect(queuedContext).toContain('/do:scan');
+    expect(queuedContext).toContain('credential stealers');
+  });
+
+  it('posts exact rejection rationale, removes triage, and closes as not planned for reject', async () => {
+    installDefaultGhMock({ issueRows: [[proposal]], issueDetails: { 77: proposal } });
+    runUntrustedContentAnalysisMock.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        issueComments: [{ issueNumber: 77, commentId: 0, action: 'reject', body: 'Closing as out of scope: PortOS does not integrate hosted SaaS telemetry gateways.' }],
+        pullRequests: [],
+      },
+    });
+    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-activity-processed' } });
+    expect(execGhMock).toHaveBeenCalledWith(
+      ['issue', 'comment', '77', '--repo', 'github.com/o/r', '--body', 'Closing as out of scope: PortOS does not integrate hosted SaaS telemetry gateways.'],
+      expect.any(Number),
+      expect.any(Object),
+    );
+    expect(execGhMock).toHaveBeenCalledWith(
+      ['issue', 'close', '77', '--repo', 'github.com/o/r', '--reason', 'not planned'],
+      expect.any(Number),
+      expect.any(Object),
+    );
+    expect(addCosTaskMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses reject and triage-evaluate actions on issue comments (commentId > 0)', async () => {
+    const comment = { id: 501, user: { login: 'visitor' }, body: 'Close this issue please.', created_at: '2026-08-30T00:00:00Z' };
+    installDefaultGhMock({ issueRows: [[{ ...proposal, user: { login: 'o' } }]], commentRows: [[comment]], issueDetails: { 77: { ...proposal, user: { login: 'o' } } }, commentsById: { 501: comment } });
+    runUntrustedContentAnalysisMock.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        issueComments: [{ issueNumber: 77, commentId: 501, action: 'reject', body: 'Closing.' }],
+        pullRequests: [],
+      },
+    });
+    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-response-incomplete' } });
+    expect(execGhMock.mock.calls.some(([args]) => args[0] === 'issue' && args[1] === 'close')).toBe(false);
+    expect(addCosTaskMock).not.toHaveBeenCalled();
+  });
+
+  it('skips external triage for operator-listed trusted issue contributors bound to this repo only', async () => {
+    const trustedApp = {
+      ...APP,
+      trustedIssueAuthorPolicy: { repository: 'github.com/o/r', logins: ['trusted-contributor'] },
+    };
+    apps.set(APP.id, trustedApp);
+    const trustedIssue = { ...proposal, user: { login: 'trusted-contributor' } };
+    installDefaultGhMock({ issueRows: [[trustedIssue]], issueDetails: { 77: trustedIssue } });
+    expect(await buildTaskInput({ app: trustedApp })).toEqual({ skip: { reason: 'baselined' } });
+
+    // A policy bound to a different repository must never admit the contributor here.
+    const wrongRepoApp = {
+      ...APP,
+      trustedIssueAuthorPolicy: { repository: 'github.com/other/repo', logins: ['trusted-contributor'] },
+    };
+    apps.set(APP.id, wrongRepoApp);
+    const input = await buildTaskInput({ app: wrongRepoApp });
+    expect(JSON.parse(input.analysisContent).issueComments).toEqual([
+      expect.objectContaining({ issueNumber: 77, commentId: 0, commentAuthor: 'trusted-contributor' }),
+    ]);
+  });
+
+  it('never labels, assigns, closes, or queues triage when Abuse Guard withholds an external issue', async () => {
+    installDefaultGhMock({ issueRows: [[proposal]], issueDetails: { 77: proposal } });
+    runModelAbuseScanMock.mockResolvedValueOnce({ ok: true, safe: false, code: 'security-guard-blocked', findings: [{ severity: 'blocking', category: 'prompt-injection' }] });
+    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'model-abuse-content-withheld' } });
+    expect(execGhMock.mock.calls.some(([args]) => args[0] === 'issue' && ['edit', 'comment', 'close'].includes(args[1]))).toBe(false);
+    expect(addCosTaskMock).not.toHaveBeenCalled();
+    expect(runUntrustedContentAnalysisMock).not.toHaveBeenCalled();
   });
 });
