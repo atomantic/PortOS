@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Music2, Plus, Search, X } from '../icons';
 import Modal from '../ui/Modal';
 import ListLoadError from '../ui/ListLoadError';
@@ -10,12 +10,17 @@ import { formatTimecode } from '../../lib/formatters';
 export default function AlbumTrackPicker({ open, tracks = [], loadState = 'ready', loadError, onRetry, onClose, onAdd, title = 'Add tracks', single = false }) {
   const [query, setQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [wasOpen, setWasOpen] = useState(open);
 
-  useEffect(() => {
-    if (!open) return;
-    setQuery('');
-    setSelectedIds(new Set());
-  }, [open]);
+  // Reset while rendering the open transition, not in an effect: a passive
+  // effect can run after the dialog is already clickable and wipe a selection.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setQuery('');
+      setSelectedIds(new Set());
+    }
+  }
 
   const filteredTracks = useMemo(() => {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
