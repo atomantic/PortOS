@@ -68,7 +68,7 @@ function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow
   if (!failure) return null;
   const isVideo = failure.lane === 'video';
   return (
-    <div className="mt-1 flex items-start gap-2 rounded border border-port-error/40 bg-port-error/10 px-2 py-1 text-xs text-port-error">
+    <div role="alert" className="mt-1 flex items-start gap-2 rounded border border-port-error/40 bg-port-error/10 px-2 py-1 text-xs text-port-error">
       <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1 break-words">
         {isVideo ? 'Video' : 'Frame'} failed: {failure.error}
@@ -82,7 +82,7 @@ function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow
         }}
         disabled={(isVideo && renderBlocked) || (!isVideo && !!sourceWindow)}
         title={isVideo ? videoRefusal || undefined : undefined}
-        className="inline-flex min-h-[44px] shrink-0 items-center px-1 font-medium underline disabled:opacity-50 pointer-fine:sm:min-h-0">
+        className="inline-flex min-h-[44px] shrink-0 items-center rounded border border-port-error/40 px-2 py-1 font-medium enabled:hover:bg-port-error/10 disabled:opacity-50 pointer-fine:sm:min-h-0">
         Retry
       </button>
     </div>

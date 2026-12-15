@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useId, useCallback, useMemo } from 'react';
 import { Link } from '../../lib/router/index.js';
 import MediaCard from '../media/MediaCard';
 import FavoritesFilterChip from '../media/FavoritesFilterChip';
@@ -14,6 +14,7 @@ export default function VideoGenGallery({
   onPreview, onRemix, onContinue, onUpscale, onDelete, onCancelPendingDelete, pendingPeerNames, onToggleHidden, getCardProps,
   finishTargetFor, onFinish,
 }) {
+  const hiddenId = useId();
   const visibleItems = useMemo(
     () => galleryVisible.map((item) => item?.key ? item : normalizeVideo(item)),
     [galleryVisible],
@@ -83,30 +84,34 @@ export default function VideoGenGallery({
           <button
             type="button"
             onClick={onToggleShowHidden}
-            className="flex items-center justify-between w-full text-xs font-medium text-gray-400 uppercase tracking-wide hover:text-white"
+            aria-expanded={showHidden}
+            aria-controls={hiddenId}
+            className="min-h-[44px] pointer-fine:sm:min-h-0 rounded border border-port-border px-2 py-1 hover:bg-port-border/50 flex items-center justify-between w-full text-xs font-medium text-gray-400 uppercase tracking-wide hover:text-white"
           >
             <span>{showHidden ? 'Hide' : 'Show'} hidden ({galleryHidden.length})</span>
-            <span className="text-xs text-gray-500">{showHidden ? '▾' : '▸'}</span>
+            <span aria-hidden="true" className="text-xs text-gray-500">{showHidden ? '▾' : '▸'}</span>
           </button>
-          {showHidden && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-              {hiddenItems.map((item) => (
-                  <MediaCard
-                    key={item.key}
-                    item={item}
-                    onPreview={onPreview}
-                    onRemix={onRemix}
-                    onContinue={onContinue}
-                    {...finishProps(item)}
-                    onDelete={onDelete}
-                    onCancelPendingDelete={onCancelPendingDelete}
-                    pendingPeerName={item.pendingDelete?.peerId ? pendingPeerNames?.[item.pendingDelete.peerId] : null}
-                    onToggleHidden={onToggleHidden}
-                    {...getCardProps(item.key)}
-                  />
-              ))}
-            </div>
-          )}
+          <div id={hiddenId} hidden={!showHidden}>
+            {showHidden && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                {hiddenItems.map((item) => (
+                    <MediaCard
+                      key={item.key}
+                      item={item}
+                      onPreview={onPreview}
+                      onRemix={onRemix}
+                      onContinue={onContinue}
+                      {...finishProps(item)}
+                      onDelete={onDelete}
+                      onCancelPendingDelete={onCancelPendingDelete}
+                      pendingPeerName={item.pendingDelete?.peerId ? pendingPeerNames?.[item.pendingDelete.peerId] : null}
+                      onToggleHidden={onToggleHidden}
+                      {...getCardProps(item.key)}
+                    />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </>

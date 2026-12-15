@@ -62,9 +62,9 @@ export default function LearningTaskTypesSection({ performance, expanded, onTogg
           {/* Needs Attention */}
           {performance?.needsAttention?.length > 0 && (
             <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">
-              <div className="px-4 py-2 bg-port-error/10 border-b border-port-border">
+              <div role="alert" className="px-4 py-2 bg-port-error/10 border-b border-port-border">
                 <span className="text-sm font-medium text-port-error flex items-center gap-2">
-                  <TrendingDown size={14} />
+                  <TrendingDown size={14} aria-hidden="true" />
                   Needs Attention (&lt;50% success)
                 </span>
               </div>

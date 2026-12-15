@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ShieldCheck } from '../icons';
 import MediaCard from '../media/MediaCard';
@@ -18,6 +18,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
     handleDelete, handleCancelPendingDelete, pendingPeerNames, handleToggleHidden, getCardProps, toggleGalleryStar,
   } = cards;
 
+  const hiddenId = useId();
   const [verifyMode, setVerifyMode] = useState(false);
   const [verifyProfile, setVerifyProfile] = useState(DEFAULT_VERIFICATION_PROFILE);
   const verification = useBatchImageVerification({
@@ -120,23 +121,25 @@ export default function ImageGenGallerySections({ gallery, cards }) {
       )}
       {hiddenTotal > 0 && (
         <div className="bg-port-card border border-port-border rounded-xl p-4 space-y-2">
-          <button type="button" onClick={() => setShowHidden((s) => !s)} className="flex items-center justify-between w-full text-xs font-medium text-gray-400 uppercase tracking-wide hover:text-white">
+          <button type="button" onClick={() => setShowHidden((s) => !s)} aria-expanded={showHidden} aria-controls={hiddenId} className="min-h-[44px] pointer-fine:sm:min-h-0 rounded border border-port-border px-2 py-1 hover:bg-port-border/50 flex items-center justify-between w-full text-xs font-medium text-gray-400 uppercase tracking-wide hover:text-white">
             <span>{showHidden ? 'Hide' : 'Show'} hidden ({hiddenTotal})</span>
-            <span className="text-xs text-gray-500">{showHidden ? '▾' : '▸'}</span>
+            <span aria-hidden="true" className="text-xs text-gray-500">{showHidden ? '▾' : '▸'}</span>
           </button>
-          {showHidden && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-              {hiddenGalleryItems.map((item) => (
-                <MediaCard key={item.key} item={item} onPreview={setPreview} onRemix={handleRemix} onSendToImage={handleSendToImage} onSendToVideo={sendToVideo} onSendTo3d={handleSendTo3d} onDelete={handleDelete} onCancelPendingDelete={handleCancelPendingDelete} pendingPeerName={item.pendingDelete?.peerId ? pendingPeerNames?.[item.pendingDelete.peerId] : null} onToggleHidden={handleToggleHidden} {...getCardProps(item.key)} onToggleStar={toggleGalleryStar} />
-              ))}
-            </div>
-          )}
-          {showHidden && hiddenError && <button type="button" onClick={refreshGallery} className="min-h-[44px] text-port-accent">Retry hidden images</button>}
-          {showHidden && !hiddenError && (hasMoreHidden || hiddenLoading) && (
-            <button type="button" disabled={hiddenLoading} onClick={loadMoreHidden} className="min-h-[44px] text-port-accent disabled:opacity-50">
-              {hiddenLoading ? 'Loading…' : 'Show more hidden'}
-            </button>
-          )}
+          <div id={hiddenId} hidden={!showHidden}>
+            {showHidden && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                {hiddenGalleryItems.map((item) => (
+                  <MediaCard key={item.key} item={item} onPreview={setPreview} onRemix={handleRemix} onSendToImage={handleSendToImage} onSendToVideo={sendToVideo} onSendTo3d={handleSendTo3d} onDelete={handleDelete} onCancelPendingDelete={handleCancelPendingDelete} pendingPeerName={item.pendingDelete?.peerId ? pendingPeerNames?.[item.pendingDelete.peerId] : null} onToggleHidden={handleToggleHidden} {...getCardProps(item.key)} onToggleStar={toggleGalleryStar} />
+                ))}
+              </div>
+            )}
+            {showHidden && hiddenError && <button type="button" onClick={refreshGallery} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0 mt-2 text-port-accent">Retry hidden images</button>}
+            {showHidden && !hiddenError && (hasMoreHidden || hiddenLoading) && (
+              <button type="button" disabled={hiddenLoading} onClick={loadMoreHidden} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0 mt-2 text-port-accent disabled:opacity-50">
+                {hiddenLoading ? 'Loading…' : 'Show more hidden'}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </>

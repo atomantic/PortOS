@@ -29,9 +29,9 @@ export default function LearningRoutingSection({ routing, expanded, onToggle }) 
         <div className="space-y-4">
           {/* Misroutes Alert */}
           {routing.misroutes?.length > 0 && (
-            <div className="bg-port-error/10 border border-port-error/30 rounded-lg p-4">
+            <div role="alert" className="bg-port-error/10 border border-port-error/30 rounded-lg p-4">
               <h4 className="text-sm font-medium text-port-error mb-2 flex items-center gap-2">
-                <XCircle size={14} />
+                <XCircle size={14} aria-hidden="true" />
                 Misroutes Detected
               </h4>
               <p className="text-xs text-gray-400 mb-3">

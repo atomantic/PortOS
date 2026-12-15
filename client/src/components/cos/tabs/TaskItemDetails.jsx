@@ -111,7 +111,7 @@ function TaskItemBlocker({ task, idScope, retryWaiting }) {
           <CollapsibleText id={`task-blocker-${idScope}-${task.id}`} text={task.metadata.blockedReason} className="text-port-error/90" />
         </details>}
       </div> : task.status === 'blocked' && (task.metadata?.blocker || task.metadata?.blockedReason) && (
-        <div className="flex items-start gap-2 mt-2 px-2 py-1.5 bg-port-error/10 border border-port-error/20 rounded text-sm">
+        <div role="alert" className="flex items-start gap-2 mt-2 px-2 py-1.5 bg-port-error/10 border border-port-error/20 rounded text-sm">
           <AlertCircle size={14} className="text-port-error shrink-0 mt-0.5" aria-hidden="true" />
           {/* Clamped: server-side auto-blocks write `blockedReason` from
               LLM error analysis / raw stderr, which can run very long. */}

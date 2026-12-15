@@ -113,7 +113,9 @@ describe('ImageGen image LoRA Test handoff', () => {
   ])('blocks a %s rather than submitting through the cloud', async (_name, setup, message) => {
     setup();
     await renderImageGenPage(LINK + '&prompt=example');
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    const error = await screen.findByText(message);
+    const alert = error.closest('[role=alert]');
+    expect(alert).toBeVisible();
     expect(generate()).toBeDisabled();
     // The submit boundary must also refuse an implicit/programmatic submit.
     fireEvent.submit(generate().closest('form'));
@@ -121,14 +123,16 @@ describe('ImageGen image LoRA Test handoff', () => {
     expect(state.locationSearch).toContain('lora=');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel LoRA test' }));
     await waitFor(() => expect(state.locationSearch).not.toContain('lora='));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(alert).not.toBeInTheDocument();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 
   it('blocks cloud fallback after a resolved Test when the backend is changed', async () => {
     await renderImageGenPage(LINK);
     await waitFor(() => expect(generate()).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/compatible local model/);
+    const error = await screen.findByText(/compatible local model/);
+    expect(error.closest('[role=alert]')).toBeVisible();
     expect(generate()).toBeDisabled();
     fireEvent.submit(generate().closest('form'));
     expect(state.generateImage).not.toHaveBeenCalled();

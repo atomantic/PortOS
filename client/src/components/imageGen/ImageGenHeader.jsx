@@ -30,7 +30,7 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
               <RefreshCw className="w-3 h-3 animate-spin shrink-0" /> Checking {status.mode}…
             </span>
           ) : status.value ? (
-            <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 px-2 py-1 rounded-full border ${
+            <span role={status.ready ? undefined : 'alert'} className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5 px-2 py-1 rounded-full border ${
               status.ready
                 ? 'border-port-success/40 bg-port-success/10 text-port-success'
                 : status.unknown
@@ -41,14 +41,14 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
                 <><span className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || CONNECTED_MODE_LABELS[status.value.mode] || 'external SD API'}</>
               ) : (
                 <>
-                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <AlertTriangle aria-hidden="true" className="w-3 h-3 shrink-0" />
                   {status.unknown ? 'Could not verify' : 'Unavailable'}: {status.value.reason || 'Not connected'} —
                   {isSelfServeRuntimeRemedy(status.value.remedy?.kind) ? (
-                    <button type="button" onClick={() => actions.onInstallRuntime(status.value.remedy.kind)} className="underline">
+                    <button type="button" onClick={() => actions.onInstallRuntime(status.value.remedy.kind)} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0">
                       {status.value.remedy.label}
                     </button>
                   ) : (
-                    <button type="button" onClick={actions.onOpenSettings} className="underline">Settings</button>
+                    <button type="button" onClick={actions.onOpenSettings} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0">Settings</button>
                   )}
                 </>
               )}
@@ -94,7 +94,7 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
       )}
       {remix.state && (remix.state.status === 'error' || remix.state.status === 'missing') && (
         <div
-          role="status"
+          role="alert"
           className="rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-3 text-xs text-port-warning flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
         >
           <div>
@@ -109,15 +109,15 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
             <button
               type="button"
               onClick={remix.retry}
-              className="whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80"
+              className="min-h-[44px] pointer-fine:sm:min-h-0 border border-port-accent whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />
               Retry
             </button>
             <button
               type="button"
               onClick={remix.dismiss}
-              className="text-gray-400 hover:text-gray-200 text-xs"
+              className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0 text-xs text-gray-300 hover:text-white"
             >
               Dismiss
             </button>
