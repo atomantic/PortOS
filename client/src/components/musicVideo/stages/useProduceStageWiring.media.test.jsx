@@ -107,7 +107,7 @@ describe('MusicVideo project video renderer', () => {
       mode: 'extend',
       extendFromVideoId: 'h1',
       sourceImageFile: 'img1',
-    })));
+    }), { silent: true }));
   });
 
   it('uses project audio as no-vocals conditioning at the scene song offset', async () => {
