@@ -23,7 +23,7 @@ import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
-import TabPills from '../components/ui/TabPills.jsx';
+import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
 import toast from '../components/ui/Toast';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import TabletopOverview from '../components/tabletop/TabletopOverview.jsx';
@@ -367,7 +367,7 @@ function TabletopEditor({ id }) {
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        <div id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={tabButtonId('tabletop-panel', tab)}>
           {tab === 'overview' && <TabletopOverview game={game} mutate={mutate} />}
           {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} />}
           {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} />}

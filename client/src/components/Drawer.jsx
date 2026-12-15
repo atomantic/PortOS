@@ -1,11 +1,11 @@
 // Reusable settings drawer with open, onClose, title, and children.
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from './icons';
 import { useScrollLock } from '../hooks/useScrollLock';
 import useFocusTrap, { FocusTrapParent, useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
-import TabPills from './ui/TabPills';
+import TabPills, { tabButtonId, tabPanelId } from './ui/TabPills';
 import { useEscLayer } from './ui/Modal';
 
 // Overlay panel for the "settings over a feature page" pattern.
@@ -71,6 +71,7 @@ export default function Drawer({
   showHeader = true,     // false: the child draws its own header, Close included (the shot editor)
 }) {
   useScrollLock(open);
+  const tabPrefix = useId();
 
   // Trap keyboard focus inside the panel while open and restore it to the
   // trigger on close (WCAG 2.4.3 / 2.1.2).
@@ -135,20 +136,15 @@ export default function Drawer({
         </header>
         )}
         {hasTabs && (
-          // Element ids below assume one drawer is open at a time — true by the
-          // modal contract (backdrop + scroll-lock), and a closed drawer renders
-          // nothing (`if (!open) return null`). Two drawers on one page use
-          // distinct URL params (useDrawerTab) for their persisted tab state, but
-          // never share the DOM open simultaneously, so the ids can't collide.
           <div className="px-4 pt-3 shrink-0 border-b border-port-border">
             <TabPills
               tabs={tabList}
               activeTab={currentTab}
               onChange={changeTab}
               mobileCompact
-              mobileSelectId="drawer-tab-select"
+              mobileSelectId={`${tabPrefix}-select`}
               ariaLabel={title ? `${title} sections` : 'Sections'}
-              controlsIdPrefix="drawer-tabpanel"
+              controlsIdPrefix={tabPrefix}
             />
           </div>
         )}
@@ -159,9 +155,9 @@ export default function Drawer({
         <div
           key={hasTabs ? currentTab : undefined}
           {...(hasTabs && {
-            id: `drawer-tabpanel-${currentTab}`,
+            id: tabPanelId(tabPrefix, currentTab),
             role: 'tabpanel',
-            'aria-labelledby': `tab-${currentTab}`,
+            'aria-labelledby': tabButtonId(tabPrefix, currentTab),
           })}
           className={bodyClasses}
         >

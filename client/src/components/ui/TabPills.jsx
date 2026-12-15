@@ -31,17 +31,12 @@
 //
 // Other knobs cover the call-site quirks: `runningKind` swaps a per-tab icon
 // for a spinner; `stretch` makes each tab `flex-1` (StoryboardPanel);
-// `controlsIdPrefix` wires `aria-controls` (and `id="tab-<id>"`) to matching
-// tabpanels — pass `'tabpanel'` to mirror ChiefOfStaff's wiring. `aria-controls`
-// is set only on the ACTIVE tab: a caller that mounts one panel at a time (the
-// common case) leaves every inactive tab's `aria-controls` pointing at an IDREF
-// that is not in the document otherwise (#7420). `id` stays on every tab
-// regardless of active state, because a caller that keeps every panel mounted
-// and toggles `hidden` (LoomSeriesPlan, PipelineSeries) gives each panel a
-// static `aria-labelledby="tab-<id>"` — dropping the id would dangle THAT
-// reference instead. `t.trailing` is an optional ReactNode rendered after the
+// `controlsIdPrefix` scopes tab IDs and gives the selected tab an
+// `aria-controls` target. Most callers mount only the active panel (#7420).
+// Every tab retains an ID so that mounted hidden panels can reference their
+// labels. `t.trailing` is an optional ReactNode rendered after the
 // count (e.g. PipelineIssue's per-stage status dot).
-import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
+import { useRef, useEffect, useLayoutEffect, useState, useCallback, useId } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from '../icons';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 
@@ -54,6 +49,9 @@ const SIZE = {
 // Trailing slots keep the strip left-aligned and its width stable as the
 // available scroll directions change. 44px is the phone touch target.
 const ARROW_CLASS = 'shrink-0 flex min-w-[44px] min-h-[44px] items-center justify-center self-stretch px-1 text-gray-400 hover:text-white';
+
+export const tabButtonId = (prefix, id) => `${prefix}-tab-${id}`;
+export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
 
 export default function TabPills({
   tabs,
@@ -70,6 +68,8 @@ export default function TabPills({
   controlsIdPrefix,
   className = '',
 }) {
+  const instanceId = useId();
+  const tabIdPrefix = controlsIdPrefix ?? instanceId;
   const sz = SIZE[size] || SIZE.md;
   const reducedMotion = usePrefersReducedMotion();
   const scrollBehavior = reducedMotion ? 'instant' : 'smooth';
@@ -268,8 +268,8 @@ export default function TabPills({
                   aria-selected={isFilter ? undefined : active}
                   aria-current={!isFilter && active && t.to ? 'page' : undefined}
                   aria-pressed={isFilter ? active : undefined}
-                  aria-controls={!isFilter && active && controlsIdPrefix ? `${controlsIdPrefix}-${t.id}` : undefined}
-                  id={!isFilter && controlsIdPrefix ? `tab-${t.id}` : undefined}
+                  aria-controls={!isFilter && active && controlsIdPrefix ? tabPanelId(controlsIdPrefix, t.id) : undefined}
+                  id={!isFilter ? tabButtonId(tabIdPrefix, t.id) : undefined}
                   ref={!isFilter ? (node) => { tabRefs.current[index] = node; } : undefined}
                   tabIndex={!isFilter ? (index === rovingIndex ? 0 : -1) : undefined}
                   disabled={t.disabled}
@@ -323,8 +323,8 @@ export default function TabPills({
                 role="tab"
                 aria-selected={active}
                 aria-current={active && t.to ? 'page' : undefined}
-                aria-controls={active && controlsIdPrefix ? `${controlsIdPrefix}-${t.id}` : undefined}
-                id={controlsIdPrefix ? `tab-${t.id}` : undefined}
+                aria-controls={active && controlsIdPrefix ? tabPanelId(controlsIdPrefix, t.id) : undefined}
+                id={tabButtonId(tabIdPrefix, t.id)}
                 ref={(node) => { tabRefs.current[index] = node; }}
                 tabIndex={index === rovingIndex ? 0 : -1}
                 disabled={t.disabled}

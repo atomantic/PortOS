@@ -3,7 +3,7 @@ import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, GraduationCap, RefreshCw, Scale, Plug, BarChart3, Wrench } from '../icons';
 import { Link, useLocation, useNavigate, useParams } from '../../lib/router/index.js';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId } from '../ui/TabPills';
 import toast from '../ui/Toast';
 import JevIntegrations from './JevIntegrations';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
@@ -214,10 +214,10 @@ export default function JevPanel() {
           {scoring && <button type="button" onClick={() => openView('try')} className="underline">Scoring in progress</button>}
         </div>
       )}
-      <div hidden={activeView !== 'integrations'} id="jev-task-integrations" role="tabpanel" aria-labelledby="tab-integrations">
+      <div hidden={activeView !== 'integrations'} id="jev-task-integrations" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'integrations')}>
         <JevIntegrations registry={decisionStats?.registry} decisions={decisionStats?.decisions} status={statusError ? null : status} />
       </div>
-      <div hidden={activeView !== 'setup'} id="jev-task-setup" role="tabpanel" aria-labelledby="tab-setup">
+      <div hidden={activeView !== 'setup'} id="jev-task-setup" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'setup')}>
         <div className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-semibold text-white">Installation</h3>
@@ -292,7 +292,7 @@ export default function JevPanel() {
         </div>
 
       </div>
-      <div hidden={activeView !== 'results'} id="jev-task-results" role="tabpanel" aria-labelledby="tab-results">
+      <div hidden={activeView !== 'results'} id="jev-task-results" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'results')}>
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Agreement with the chat model</h3>
           <p className="text-xs text-gray-400 max-w-2xl">
@@ -336,7 +336,7 @@ export default function JevPanel() {
         </div>
 
       </div>
-      <div hidden={activeView !== 'training'} id="jev-task-training" role="tabpanel" aria-labelledby="tab-training">
+      <div hidden={activeView !== 'training'} id="jev-task-training" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'training')}>
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Project-specific head</h3>
           <p className="text-xs text-gray-400 max-w-2xl">
@@ -473,7 +473,7 @@ export default function JevPanel() {
         </div>
 
       </div>
-      <div hidden={activeView !== 'try'} id="jev-task-try" role="tabpanel" aria-labelledby="tab-try">
+      <div hidden={activeView !== 'try'} id="jev-task-try" role="tabpanel" aria-labelledby={tabButtonId('jev-task', 'try')}>
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Try a decision</h3>
           <p className="text-xs text-gray-400">Give Jev a text and at least two possible answers.</p>

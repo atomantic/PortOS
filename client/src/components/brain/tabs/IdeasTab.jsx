@@ -2,7 +2,7 @@
 // separate views, addressed by the view and selected-record query parameters.
 import { Lightbulb, ListOrdered } from '../../icons';
 import useUrlParams from '../../../hooks/useUrlParams';
-import TabPills from '../../ui/TabPills';
+import TabPills, { tabButtonId } from '../../ui/TabPills';
 import MemoryTab from './MemoryTab';
 import IdeaLoomLists from '../IdeaLoomLists';
 import IdeaWorkbench from '../IdeaWorkbench';
@@ -39,7 +39,7 @@ export default function IdeasTab({ onRefresh }) {
         ariaLabel="Ideas views"
         controlsIdPrefix="brain-ideas"
       />
-      <div id={`brain-ideas-${view}`} role="tabpanel" aria-labelledby={`tab-${view}`}>
+      <div id={`brain-ideas-${view}`} role="tabpanel" aria-labelledby={tabButtonId('brain-ideas', view)}>
         {view === LISTS_VIEW
           ? <IdeaLoomLists />
           : view === 'workbench' ? <IdeaWorkbench /> : <MemoryTab onRefresh={onRefresh} fixedType="ideas" />}

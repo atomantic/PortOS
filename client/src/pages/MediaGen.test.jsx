@@ -29,7 +29,10 @@ describe('<MediaGen>', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('tab', { name: 'Video' })).toHaveAttribute('aria-selected', 'true');
+    const tab = screen.getByRole('tab', { name: 'Video', selected: true });
+    const panel = screen.getByRole('tabpanel', { name: 'Video' });
+    expect(tab).toHaveAttribute('aria-controls', panel.id);
+    expect(panel).toHaveAttribute('aria-labelledby', tab.id);
     expect(container.querySelector('.flex-1.overflow-auto')).toBeTruthy();
   });
 });

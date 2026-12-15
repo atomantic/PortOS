@@ -72,6 +72,7 @@ describe('FeatureAgentDetail load race', () => {
     expect(getApps).toHaveBeenLastCalledWith({ silent: true });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('tabpanel')).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to feature agents' })).toHaveAttribute('href', '/feature-agents');
   });
 
@@ -105,6 +106,13 @@ describe('FeatureAgentDetail load race', () => {
     });
     await waitFor(() => expect(screen.getByText('Agent Beta')).toBeInTheDocument());
     expect(screen.queryByText('Agent Alpha')).not.toBeInTheDocument();
+    const overviewTab = screen.getByRole('tab', { name: 'Overview', selected: true });
+    expect(screen.getByRole('tabpanel', { name: 'Overview' })).toHaveAttribute('id', overviewTab.getAttribute('aria-controls'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Config' }));
+    const configTab = screen.getByRole('tab', { name: 'Config', selected: true });
+    const configPanel = screen.getByRole('tabpanel', { name: 'Config' });
+    expect(configTab).toHaveAttribute('aria-controls', configPanel.id);
+    expect(configPanel).toHaveAttribute('aria-labelledby', configTab.id);
   });
 
   it('shows the spinner (not the stale agent) immediately on A→B switch', async () => {

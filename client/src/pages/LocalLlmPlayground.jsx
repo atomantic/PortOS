@@ -9,7 +9,7 @@ import ModelsTabsHeader from '../components/models/ModelsTabsHeader';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import CollapsibleSection from '../components/ui/CollapsibleSection';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import toast from '../components/ui/Toast';
 import { localLlmTargetKey } from '../lib/localLlmTargetKey';
 import { filterHardwareCompatibleModels } from '../lib/systemCapabilities';
@@ -452,7 +452,7 @@ export default function LocalLlmPlayground() {
               ariaLabel="Playground mode"
               controlsIdPrefix="playground-mode-panel"
             />
-            <div role="tabpanel" id={`playground-mode-panel-${activeMode}`} aria-labelledby={`tab-${activeMode}`} className="space-y-4">
+            <div role="tabpanel" id={`playground-mode-panel-${activeMode}`} aria-labelledby={tabButtonId('playground-mode-panel', activeMode)} className="space-y-4">
               <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
                 {/* Prompt then Run, with nothing optional between them: the tuning
                     fields used to sit above the action, which put Run below the

@@ -348,6 +348,10 @@ describe('BlenderFilmPanel: settings', () => {
   // The saved mode is the operator's choice: readiness states it with no acknowledgement step or trust warning.
   it('reports a ready Blender in Trusted local mode in plain words', async () => {
     await renderPanel('?btab=settings');
+    const settingsTab = screen.getByRole('tab', { name: 'Settings', selected: true });
+    const settingsPanel = screen.getByRole('tabpanel', { name: 'Settings' });
+    expect(settingsTab).toHaveAttribute('aria-controls', settingsPanel.id);
+    expect(settingsPanel).toHaveAttribute('aria-labelledby', settingsTab.id);
     const readiness = screen.getByRole('region', { name: 'Blender readiness' });
     expect(readiness).toHaveTextContent('Blender 5.2.3 is ready in Trusted local mode.');
     expect(readiness).not.toHaveTextContent(/acknowledge|you trust|host access/i);

@@ -29,6 +29,10 @@ describe('Swap from unused', () => {
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
 
     fireEvent.click(screen.getByRole('tab', { name: /Other shots/ }));
+    const tab = screen.getByRole('tab', { name: /Other shots/, selected: true });
+    const panel = screen.getByRole('tabpanel', { name: /Other shots/ });
+    expect(tab).toHaveAttribute('aria-controls', panel.id);
+    expect(panel).toHaveAttribute('aria-labelledby', tab.id);
     fireEvent.change(screen.getByLabelText('Search prompts or shot number'), { target: { value: '#12' } });
     fireEvent.click(screen.getByRole('button', { name: /still from shot 12/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Use still + its clip' }));

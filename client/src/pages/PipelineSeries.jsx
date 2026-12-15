@@ -31,7 +31,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import useListResource from '../hooks/useListResource';
 import ArcCanvas from '../components/pipeline/ArcCanvas';
 import BibleSidebar, { STYLE_OVERRIDE_MODE_DEFAULT, STYLE_OVERRIDE_LIMIT } from '../components/pipeline/series/BibleSidebar';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import { getPipelineSeries, listPipelineIssues } from '../services/apiPipeline.js';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { buildImporterLink } from '../lib/importerDeepLink';
@@ -343,28 +343,28 @@ export default function PipelineSeries() {
           <TabPills tabs={EDITOR_TABS} activeTab={editorTab} onChange={setEditorTab}
             ariaLabel="Series editor" controlsIdPrefix="series-editor" size="sm" />
           {/* Once visited, keep editor tabs mounted to preserve their drafts. */}
-          <div role="tabpanel" id="series-editor-editorial" aria-labelledby="tab-editorial" hidden={editorTab !== 'editorial'}>
+          <div role="tabpanel" id="series-editor-editorial" aria-labelledby={tabButtonId('series-editor', 'editorial')} hidden={editorTab !== 'editorial'}>
             {(editorTab === 'editorial' || visitedEditorTabs.has('editorial')) && (
               <Suspense fallback={<PageLoader />}>
                 <SeriesReviewPanel series={series} />
               </Suspense>
             )}
           </div>
-          <div role="tabpanel" id="series-editor-autopilot" aria-labelledby="tab-autopilot" hidden={editorTab !== 'autopilot'}>
+          <div role="tabpanel" id="series-editor-autopilot" aria-labelledby={tabButtonId('series-editor', 'autopilot')} hidden={editorTab !== 'autopilot'}>
             {(editorTab === 'autopilot' || visitedEditorTabs.has('autopilot')) && (
               <Suspense fallback={<PageLoader />}>
                 <AutopilotPanel series={series} session={autopilotSession} />
               </Suspense>
             )}
           </div>
-          <div role="tabpanel" id="series-editor-branching" aria-labelledby="tab-branching" hidden={editorTab !== 'branching'}>
+          <div role="tabpanel" id="series-editor-branching" aria-labelledby={tabButtonId('series-editor', 'branching')} hidden={editorTab !== 'branching'}>
             {(editorTab === 'branching' || visitedEditorTabs.has('branching')) && (
               <Suspense fallback={<PageLoader />}>
                 <SeriesLoomsPanel series={series} />
               </Suspense>
             )}
           </div>
-          <div role="tabpanel" id="series-editor-issues" aria-labelledby="tab-issues" hidden={editorTab !== 'issues'}>
+          <div role="tabpanel" id="series-editor-issues" aria-labelledby={tabButtonId('series-editor', 'issues')} hidden={editorTab !== 'issues'}>
             <ArcCanvas
               series={series}
               issues={issues}

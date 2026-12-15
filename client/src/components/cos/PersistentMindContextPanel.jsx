@@ -11,7 +11,7 @@ import {
 import BrailleSpinner from '../BrailleSpinner';
 import GuidedSteps from '../setup/GuidedSteps.jsx';
 import Banner from '../ui/Banner';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId } from '../ui/TabPills';
 import ToggleSwitch from '../ToggleSwitch';
 import PersistentMindMaintainerControls from './PersistentMindMaintainerControls';
 import PersistentMindContextBreakdown from './PersistentMindContextBreakdown';
@@ -200,7 +200,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
         controlsIdPrefix={panelPrefix}
       />
 
-      <div id={`${panelPrefix}-${view}`} role="tabpanel" aria-labelledby={`tab-${view}`} className="space-y-4">
+      <div id={`${panelPrefix}-${view}`} role="tabpanel" aria-labelledby={tabButtonId(panelPrefix, view)} className="space-y-4">
       {roleView && <div className="space-y-4">
       <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-playbook-heading">
         <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">What do you want Mind to do?</h3>

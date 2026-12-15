@@ -7,7 +7,7 @@ import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import Drawer from '../Drawer';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId } from '../ui/TabPills';
 import { getCodeReviewDefaults, getReviewerIdentities } from '../../services/apiCodeReview.js';
 import ReviewerGroupsEditor from '../cos/ReviewerGroupsEditor';
 import GoalFidelityControls from './GoalFidelityControls';
@@ -287,7 +287,7 @@ export default function CodeReviewersTab({ view } = {}) {
             </Banner>
           ))}
           {activeView === 'chain' ? (
-            <div role="tabpanel" id="code-review-task-chain" aria-labelledby="tab-chain">
+            <div role="tabpanel" id="code-review-task-chain" aria-labelledby={tabButtonId('code-review-task', 'chain')}>
               <ReviewerGroupsEditor
                 headingLevel={2}
                 groups={reviewerFallbackGroups}
@@ -317,7 +317,7 @@ export default function CodeReviewersTab({ view } = {}) {
               />
             </div>
           ) : (
-            <div role="tabpanel" id="code-review-task-follow-up" aria-labelledby="tab-follow-up">
+            <div role="tabpanel" id="code-review-task-follow-up" aria-labelledby={tabButtonId('code-review-task', 'follow-up')}>
               <GoalFidelityControls
                 value={goalFidelity}
                 modelOptions={modelOptions}

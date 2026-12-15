@@ -1,7 +1,8 @@
+import { useId } from 'react';
 import { musicVideoFilmApi } from '../../services/apiMusicVideo.js';
 import { FilmApiContext } from './blender/FilmApiContext.jsx';
 import { Activity, Clapperboard, FileCode, RefreshCw, Scissors, SlidersHorizontal } from '../icons';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
 import Pill from '../ui/Pill';
 import useDrawerTab from '../../hooks/useDrawerTab.js';
 import BlenderShotsTab from './blender/BlenderShotsTab.jsx';
@@ -36,6 +37,7 @@ const TABS = [
  * (`useMusicVideoBlender`), read once and pushed over the socket.
  */
 export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabChange, shotId, onShotChange, standalone = false }) {
+  const tabPrefix = useId();
   const { project, blender, audioUrl } = board;
   const [queryTab, setQueryTab] = useDrawerTab(BLENDER_TAB_PARAM, 'shots', BLENDER_TAB_IDS);
   const tab = selectedTab ?? queryTab;
@@ -54,7 +56,7 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
         {/* The tabs share the title row: on a laptop every row above the shot player counts. */}
         {state && (
           <TabPills tabs={tabs} activeTab={tab} onChange={setTab} variant="pills" size="sm" mobileCompact ariaLabel="Blender film"
-            runningKind={activeJobs > 0 ? 'jobs' : null} className="min-w-0 max-w-full" />
+            controlsIdPrefix={tabPrefix} runningKind={activeJobs > 0 ? 'jobs' : null} className="min-w-0 max-w-full" />
         )}
         {state?.manifest?.title && <span className="min-w-0 truncate text-xs text-port-text-muted">{state.manifest.title}</span>}
         {state && progress.total > 0 && (
@@ -87,7 +89,7 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
 
       {state && (
         <>
-          <div role="tabpanel" aria-label={`Blender film: ${TABS.find((entry) => entry.id === tab)?.label}`} className="min-w-0">
+          <div role="tabpanel" id={tabPanelId(tabPrefix, tab)} aria-labelledby={tabButtonId(tabPrefix, tab)} className="min-w-0">
             {tab === 'shots' && (
               <BlenderShotsTab blender={blender} project={project} audioUrl={audioUrl} onOpenPreview={board.openPreview} onOpenTab={setTab} selectedShotId={shotId} onShotChange={onShotChange} />
             )}

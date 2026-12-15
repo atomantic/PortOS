@@ -7,7 +7,7 @@ import Drawer from '../components/Drawer';
 import MediaImage from '../components/MediaImage';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import { PromptFromMediaModal } from '../components/media/PromptFromMedia';
 import MediaLightbox from '../components/media/MediaLightbox';
@@ -410,7 +410,7 @@ function MoodBoardEditor({ id }) {
               controlsIdPrefix="board-tool"
             />
             {BOARD_TOOLS.map(({ id: toolId }) => (
-              <div key={toolId} id={`board-tool-${toolId}`} role="tabpanel" aria-labelledby={`tab-${toolId}`} hidden={activeTool !== toolId}>
+              <div key={toolId} id={`board-tool-${toolId}`} role="tabpanel" aria-labelledby={tabButtonId('board-tool', toolId)} hidden={activeTool !== toolId}>
                 {toolPanels[toolId]}
               </div>
             ))}

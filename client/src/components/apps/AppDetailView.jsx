@@ -28,7 +28,7 @@ import { useProcessSnapshot } from '../../hooks/useProcessSnapshot.js';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import DesktopLaunchProgress from './DesktopLaunchProgress';
 import OverviewTab from './tabs/OverviewTab';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId } from '../ui/TabPills';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const EditAppDrawer = lazyWithReload(() => import('./EditAppDrawer'));
@@ -535,7 +535,7 @@ function AppDetail() {
       <div
         role="tabpanel"
         id={`app-detail-tabpanel-${effectiveTab}`}
-        aria-labelledby={visibleTabs.some((t) => t.id === effectiveTab) ? `tab-${effectiveTab}` : undefined}
+        aria-labelledby={visibleTabs.some((t) => t.id === effectiveTab) ? tabButtonId('app-detail-tabpanel', effectiveTab) : undefined}
         aria-label={visibleTabs.some((t) => t.id === effectiveTab) ? undefined : availableTabs.find((t) => t.id === effectiveTab)?.label}
         className="flex-1 overflow-auto p-4 sm:p-6 space-y-4"
       >
