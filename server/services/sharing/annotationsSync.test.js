@@ -516,4 +516,159 @@ describe('sharing/annotationsSync event flush', () => {
       logSpy.mockRestore();
     }
   });
+
+  async function setupDeferredFlush({ existsSyncImpl = () => false } = {}) {
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
+    const { onLocalAnnotationChange, listLocalAuthorAnnotations } = await import('../mediaAnnotations.js');
+    const { listBuckets } = await import('./buckets.js');
+    const { listManifestFilenames, readManifest } = await import('./manifest.js');
+    const { existsSync } = await import('fs');
+
+    fileStore.clear();
+    writeCalls.length = 0;
+    writeManifestMock.mockClear();
+    svc.__resetBucketAssetKeysCache();
+    listBuckets.mockResolvedValue([bucket()]);
+    listManifestFilenames.mockResolvedValue(['asset.json']);
+    readManifest.mockResolvedValue({ assetRefs: [{ kind: 'image', ref: 'kept.png' }] });
+    existsSync.mockImplementation(existsSyncImpl);
+
+    let currentAnnotations = {
+      'image:kept.png': { starred: true, note: 'v1', updatedAt: '2026-01-01T00:00:01.000Z' },
+    };
+    listLocalAuthorAnnotations.mockImplementation(async () => currentAnnotations);
+
+    let activeWrites = 0;
+    let maxConcurrentWrites = 0;
+    let releaseFirstWrite = null;
+    let firstWriteStarted = null;
+    const firstWriteReady = new Promise((resolve) => { firstWriteStarted = resolve; });
+
+    const defaultAtomicWrite = async (path, data) => {
+      fileStore.set(toPosix(path), data);
+      writeCalls.push({ path, data });
+    };
+    atomicWrite.mockImplementation(async (path, data) => {
+      activeWrites += 1;
+      maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
+      try {
+        if (writeCalls.length === 0) {
+          firstWriteStarted();
+          await new Promise((resolve) => { releaseFirstWrite = resolve; });
+        }
+        await defaultAtomicWrite(path, data);
+      } finally {
+        activeWrites -= 1;
+      }
+    });
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.useFakeTimers();
+    svc.__resetAnnotationsSyncForTests();
+    svc.initAnnotationsSync();
+    const changed = onLocalAnnotationChange.mock.calls.at(-1)[0];
+
+    return {
+      changed,
+      firstWriteReady,
+      setAnnotations: (next) => { currentAnnotations = next; },
+      releaseFirstWrite: () => releaseFirstWrite?.(),
+      getStats: () => ({ activeWrites, maxConcurrentWrites }),
+      cleanup: () => {
+        releaseFirstWrite?.();
+        atomicWrite.mockImplementation(defaultAtomicWrite);
+        existsSync.mockReturnValue(false);
+        svc.__resetAnnotationsSyncForTests();
+        vi.useRealTimers();
+        logSpy.mockRestore();
+      },
+    };
+  }
+
+  it('serializes overlapping flushes with deferred bucket I/O, coalesces edits, and preserves monotonic final state', async () => {
+    const recordPath = '/mock/bucket/records/media-annotations/local-instance.json';
+    const ctx = await setupDeferredFlush();
+    try {
+      // Trigger boot flush (v1); it blocks inside atomicWrite simulating slow cloud/SMB I/O.
+      await vi.advanceTimersByTimeAsync(2000);
+      await ctx.firstWriteReady;
+      expect(ctx.getStats()).toEqual({ activeWrites: 1, maxConcurrentWrites: 1 });
+      expect(writeCalls).toHaveLength(0);
+
+      // While flush #1 is still in flight, two edits arrive and both exceed the 2s debounce.
+      ctx.setAnnotations({
+        'image:kept.png': { starred: true, note: 'v2', updatedAt: '2026-01-01T00:00:02.000Z' },
+      });
+      ctx.changed();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(ctx.getStats()).toEqual({ activeWrites: 1, maxConcurrentWrites: 1 });
+
+      ctx.setAnnotations({
+        'image:kept.png': { starred: true, note: 'v3', updatedAt: '2026-01-01T00:00:03.000Z' },
+      });
+      ctx.changed();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(ctx.getStats()).toEqual({ activeWrites: 1, maxConcurrentWrites: 1 });
+
+      // Release flush #1; exactly one follow-up flush should run and persist v3.
+      ctx.releaseFirstWrite();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(ctx.getStats().maxConcurrentWrites).toBe(1);
+      expect(writeCalls).toHaveLength(2);
+      expect(writeManifestMock).toHaveBeenCalledTimes(2);
+      expect(writeCalls[0].data.annotations['image:kept.png'].note).toBe('v1');
+      expect(writeCalls[1].data.annotations['image:kept.png'].note).toBe('v3');
+      expect(fileStore.get(recordPath).annotations['image:kept.png'].note).toBe('v3');
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('tombstones an annotation deleted while an earlier flush is still in flight instead of resurrecting it', async () => {
+    const recordPath = '/mock/bucket/records/media-annotations/local-instance.json';
+    const ctx = await setupDeferredFlush({ existsSyncImpl: (p) => fileStore.has(toPosix(String(p))) });
+    try {
+      await vi.advanceTimersByTimeAsync(2000);
+      await ctx.firstWriteReady;
+
+      // User deletes the annotation while flush #1 is still writing v1.
+      ctx.setAnnotations({});
+      ctx.changed();
+      await vi.advanceTimersByTimeAsync(2000);
+
+      ctx.releaseFirstWrite();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(ctx.getStats().maxConcurrentWrites).toBe(1);
+      expect(writeCalls).toHaveLength(2);
+      expect(fileStore.get(recordPath).annotations['image:kept.png']).toMatchObject({ starred: false, note: '' });
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('suppresses queued follow-up flushes after shutdownAnnotationsSync', async () => {
+    const ctx = await setupDeferredFlush();
+    try {
+      await vi.advanceTimersByTimeAsync(2000);
+      await ctx.firstWriteReady;
+
+      // Queue a follow-up rerun, then shut down before the active flush resolves.
+      ctx.setAnnotations({
+        'image:kept.png': { starred: true, note: 'v2', updatedAt: '2026-01-01T00:00:02.000Z' },
+      });
+      ctx.changed();
+      await vi.advanceTimersByTimeAsync(2000);
+      svc.shutdownAnnotationsSync();
+
+      ctx.releaseFirstWrite();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(writeCalls).toHaveLength(1);
+      expect(writeCalls[0].data.annotations['image:kept.png'].note).toBe('v1');
+    } finally {
+      ctx.cleanup();
+    }
+  });
 });
