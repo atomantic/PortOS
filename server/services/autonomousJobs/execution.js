@@ -134,6 +134,7 @@ async function executeShellJobAdmitted(job) {
       killProcessTree(child, 'SIGKILL')
       console.error(`⏰ Shell job timed out after ${timeoutMs}ms: ${job.name}`)
     }, timeoutMs)
+    timer.unref?.()
 
     const MAX_OUTPUT_BYTES = 512 * 1024 // 512KB buffer limit
     const outChunks = []
@@ -149,12 +150,11 @@ async function executeShellJobAdmitted(job) {
     })
 
     let spawnError = null
-    child.on('error', err => {
-      spawnError = err
-      console.error(`❌ Shell job ${job.name} error: ${err.message}`)
-    })
+    let settled = false
     const origin = currentWriteOrigin()
-    child.once('close', (rawCode, signal) => {
+    const settle = (rawCode, signal) => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
       const code = killed || spawnError ? -1 : rawCode ?? (signal ? 128 : 1)
       const output = outChunks.join('')
@@ -192,7 +192,14 @@ async function executeShellJobAdmitted(job) {
         console.error(`❌ Shell job ${job.name} failed to persist state: ${persistErr.message}`)
         reject(persistErr)
       })
+    }
+
+    child.on('error', err => {
+      spawnError = err
+      console.error(`❌ Shell job ${job.name} error: ${err.message}`)
+      if (!child.pid) settle(-1, null)
     })
+    child.once('close', settle)
   })
 }
 
