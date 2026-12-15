@@ -246,7 +246,7 @@ const isEarlyExitDiff = (changed, { forceFull, appRouteOnly, dependencyChanges }
  * against it. A diff that git cannot produce leaves `gatedChangedFiles` null,
  * which runs every gated job.
  */
-export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, gatedBaseSha, cwd = process.cwd() }) {
+export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, gatedBaseSha, cwd = process.cwd(), onModuleGraph = null }) {
   const hasChangedFilesOverride = changedFiles !== undefined;
   const collectedChangedFiles = forceFull
     ? []
@@ -433,6 +433,8 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   const linuxContainmentInputs = !walkGates ? null : gateInputsEmpty ? [] : collectLinuxContainmentInputs(cwd, getGraph());
   const supercolliderLiveInputs = !walkGates ? null : gateInputsEmpty ? [] : collectSuperColliderLiveInputs(cwd, getGraph());
   const dockerContainmentLiveInputs = !walkGates ? null : gateInputsEmpty ? [] : collectDockerContainmentLiveInputs(cwd, getGraph());
+
+  if (onModuleGraph && moduleGraph) onModuleGraph(moduleGraph);
 
   return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, appDiff, pathContractTests,
     clientDependencies, clientTestDependencies, dbDependencies, dbLiveRestoreInputs, browserDependencies, dependencyChanges,

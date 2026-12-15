@@ -1384,6 +1384,31 @@ it('emits stepped 2-shard client matrices for 4–7 browser suites and 6 shards 
   }
 });
 
+it('keeps real leaf server edits on one shard and fans out wide server hubs (#23360)', () => {
+  const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));
+  const plan = (changedFiles) => JSON.parse(execFileSync(process.execPath, [planner], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    stdio: PLANNER_STDIO,
+    env: {
+      ...process.env,
+      CI_BASE_SHA: 'HEAD',
+      CI_FORCE_FULL: 'false',
+      CI_CHANGED_FILES: JSON.stringify(changedFiles),
+      GITHUB_OUTPUT: '',
+      GITHUB_STEP_SUMMARY: '',
+    },
+  }));
+
+  const leaf = plan(['server/routes/agentActivity.js']);
+  expect(leaf).toMatchObject({ full: false, server_mode: 'related', server_shards: [1] });
+  expect(leaf.suite_reasons.server).not.toMatch(/sharded/);
+
+  const hub = plan(['server/lib/jsonIo.js']);
+  expect(hub).toMatchObject({ full: false, server_mode: 'related', server_shards: [1, 2, 3, 4] });
+  expect(hub.suite_reasons.server).toMatch(/sharded 4 ways/);
+}, 60_000);
+
 it('keeps real native launch, prompt, ownership and filesystem proof in the registry', () => {
   expect(WINDOWS_CONTRACT_TESTS).toEqual(expect.arrayContaining([
     'server/lib/cliProviderRun.test.js', 'server/lib/detachedSpawn.test.js',

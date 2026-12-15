@@ -55,9 +55,10 @@ once in separate jobs.
 Scoped plans start with one job per selected workspace. Over-budget explicit
 or related selections fan out that workspace only (125 server or 400 client
 tests). The impact job measures import reach. If server related selectors and
-reach fit on one shard, it also counts cold launcher candidates, including
-suites with unresolved edges or open reads. It uses the server lockfile before
-dependency setup and stops counting once the selection exceeds the cap. Full
+reach fit on one shard, it counts diff-dependent related candidates — tests
+whose static or dynamic import graph, bounded loaders, or path/non-JS inputs
+actually reach the changed sources, excluding diff-independent cold open-read
+or unresolved-edge baselines — stopping once the count exceeds the cap. Full
 local pregate runs the same server and client slices sequentially.
 A matrix uses `fail-fast: false`, so sibling shards finish and their results
 remain visible when one fails.

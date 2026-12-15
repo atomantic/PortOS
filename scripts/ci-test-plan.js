@@ -143,8 +143,9 @@ export function buildCiTestPlan(changedFiles, options = {}) {
 
 function buildSuitePlan(changedFiles, {
   trackedFiles = [],
-  // Import reach reports explain fan-out. The impact job supplies a cold
-  // selection measurement for server sizing when it has the checkout.
+  // Import reach reports explain fan-out. When a scoped server plan stays on
+  // one shard, the planner measures diff-dependent reach (including non-JS /
+  // bounded-dynamic / path inputs) to confirm whether it stays under the cap.
   serverReach = null,
   clientReach = null,
   serverRelatedCount,
@@ -537,6 +538,7 @@ async function main() {
   const browserProfile = process.env.PORTOS_BROWSER_TEST_PROFILE || undefined;
   const gatedBaseSha = process.env.CI_GATED_BASE_SHA || undefined;
   const predecessorGreenSha = process.env.CI_PREDECESSOR_GREEN_SHA || undefined;
+  let moduleGraph = null;
   const {
     changedFiles, trackedFiles, appDiff, pathContractTests, clientDependencies, clientTestDependencies,
     dbDependencies, dbLiveRestoreInputs, browserDependencies,
@@ -547,6 +549,7 @@ async function main() {
     forceFull,
     changedFiles: changedFilesOverride,
     gatedBaseSha,
+    onModuleGraph: (graph) => { moduleGraph = graph; },
   });
   const options = {
     trackedFiles,
@@ -576,7 +579,9 @@ async function main() {
   let plan = buildCiTestPlan(changedFiles, options);
   if (plan.server.mode === 'related' && plan.shards.server.length === 1) {
     const { countServerRelatedTests } = await import('./lib/testMemoRunner.js');
-    const serverRelatedCount = countServerRelatedTests(plan.server, process.cwd(), MAX_TARGETED_TEST_FILES + 1);
+    const serverRelatedCount = countServerRelatedTests(plan.server, process.cwd(), MAX_TARGETED_TEST_FILES + 1, {
+      graph: moduleGraph,
+    });
     if (serverRelatedCount > MAX_TARGETED_TEST_FILES) {
       plan = buildCiTestPlan(changedFiles, { ...options, serverRelatedCount });
     }

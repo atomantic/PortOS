@@ -36,12 +36,15 @@
 
 import { spawnSync } from 'node:child_process';
 import * as nodeFs from 'node:fs';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
+import { escapeRegExp } from '../../server/lib/textUtils.js';
 import { collectionFixtureSources } from '../perf/collectionFixtureSources.js';
-import { uniqueSorted, getAlwaysRunTests, isGateToolingTest } from './ciPlanRules.js';
+import { uniqueSorted, getAlwaysRunTests, isGateToolingTest, sourceReferencePattern } from './ciPlanRules.js';
 import { isGuardTest } from './guardScanners.js';
+import { BOUNDED_DYNAMIC_IMPORTS, MODULE_SOURCE_RE, createModuleGraph } from './moduleGraph.js';
+import { dynamicReachTests, importEdges } from './importReach.js';
 import { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createDiskFs, createTestMemoAnalyzer } from './testMemo.js';
 import { createRelatedTestMatcher } from './testMemo/analyzer.js';
 import { createReadCoverageCheck } from './testMemo/readCoverage.js';
@@ -149,30 +152,179 @@ function createLauncherRelatedMatcher(sources) {
   return (test, info) => matches(test, info) && (!isGateToolingTest(test) || reachesClosure(info, sources));
 }
 
+const isServerReachFile = (path) => !path.startsWith('client/');
+
+/** Modules in `edges` that might reference `target` outside static/dynamic `import` edges. */
+function textReferenceCandidates({ edges, readText, target, visited, selected, candidateSet }) {
+  const base = posix.basename(target);
+  const stem = base.replace(/\.[^.]+$/, '');
+  const dir = posix.dirname(target);
+  const parent = posix.basename(dir);
+  const baseRe = new RegExp(sourceReferencePattern(target));
+  const stemRe = stem ? new RegExp(`(^|[^A-Za-z0-9_])${escapeRegExp(stem)}([^A-Za-z0-9_]|$)`) : null;
+  const parentRe = parent && parent !== '.' ? new RegExp(`(^|[^A-Za-z0-9_])${escapeRegExp(parent)}([^A-Za-z0-9_]|$)`) : null;
+  const isIndex = /^index\.[^.]+$/i.test(base);
+  const isJs = MODULE_SOURCE_RE.test(target);
+  const hits = [];
+
+  for (const [file, edge] of edges) {
+    if (visited.has(file)) continue;
+    if (candidateSet.has(file) && selected.has(file)) continue;
+    if (edge.static.has(target) || edge.dynamic.has(target)) continue;
+    const text = readText(file);
+    if (!text) continue;
+    if (isIndex) {
+      const hasParent = file.startsWith(`${dir}/`) || (parentRe ? parentRe.test(text) : false);
+      if (!hasParent) continue;
+      if ((text.includes(base) && baseRe.test(text)) || text.includes('require') || text.includes('createRequire') || text.includes('vi.')) {
+        hits.push(file);
+      }
+      continue;
+    }
+    if (text.includes(base) && baseRe.test(text)) {
+      hits.push(file);
+      continue;
+    }
+    if (isJs && stemRe && text.includes(stem) && (text.includes('require') || text.includes('createRequire') || text.includes('vi.')) && stemRe.test(text)) {
+      hits.push(file);
+    }
+  }
+  return hits;
+}
+
+const factsReachTarget = (facts, target) => facts.edgeTargets.has(target)
+  || facts.sideModules.has(target)
+  || facts.inputs.has(target)
+  || facts.mocked.has(target)
+  || facts.dataTrees.some((dataDir) => target.startsWith(dataDir ? `${dataDir}/` : ''));
+
+function countWithAnalyzer({ candidates, existingSources, selected, limit, repoRoot, repoFilesList }) {
+  const analyzer = createTestMemoAnalyzer({
+    fs: createDiskFs(repoRoot, nodeFs, nodePath),
+    workspaceRel: 'server',
+    planBeforeServerSetup: true,
+    listFiles: () => repoFilesList,
+  });
+  for (const test of candidates) {
+    if (selected.has(test)) continue;
+    // Size from diff-dependent closure/inputs rather than cold unresolvedEdges / hasOpenReads (#23360).
+    const info = analyzer.relatedSelectionInfo(test, { stopOnUncertainty: false });
+    if (reachesClosure(info, existingSources)) selected.add(test);
+    if (selected.size >= limit) break;
+  }
+  return selected.size;
+}
+
+function countWithModuleGraph({
+  candidates, candidateSet, existingSources, selected, limit, repoRoot, repoFilesList, graph,
+}) {
+  const moduleGraph = graph ?? createModuleGraph(repoFilesList, (rel) => {
+    try { return readFileSync(join(repoRoot, ...rel.split('/')), 'utf8'); } catch { return null; }
+  });
+  const { edges, uninspected } = importEdges(moduleGraph, isServerReachFile);
+  if (uninspected.length > 0) return Math.min(limit, candidates.length);
+
+  const isCandidate = (path) => candidateSet.has(path);
+  const visited = new Set();
+  const queue = [];
+  const enqueue = (target) => {
+    if (visited.has(target)) return false;
+    visited.add(target);
+    queue.push(target);
+    return true;
+  };
+  const addImportReach = (targets) => {
+    if (targets.length === 0) return false;
+    const { reached } = dynamicReachTests({ graph: moduleGraph, sources: targets, isTest: isCandidate, filter: isServerReachFile });
+    for (const test of reached) {
+      selected.add(test);
+      if (selected.size >= limit) return true;
+    }
+    return false;
+  };
+
+  for (const source of existingSources) enqueue(source);
+  if (addImportReach(queue)) return selected.size;
+
+  const readText = moduleGraph.readText ?? ((rel) => {
+    try { return readFileSync(join(repoRoot, ...rel.split('/')), 'utf8'); } catch { return null; }
+  });
+
+  let analyzer = null;
+  const getAnalyzer = () => {
+    if (analyzer) return analyzer;
+    const disk = createDiskFs(repoRoot, nodeFs, nodePath);
+    const fs = {
+      ...disk,
+      read(rel) {
+        if (MODULE_SOURCE_RE.test(rel) && moduleGraph.known.has(rel)) {
+          const cached = readText(rel);
+          if (cached !== null) return Buffer.from(cached, 'utf8');
+        }
+        return disk.read(rel);
+      },
+    };
+    analyzer = createTestMemoAnalyzer({
+      fs,
+      workspaceRel: 'server',
+      planBeforeServerSetup: true,
+      listFiles: () => repoFilesList,
+    });
+    return analyzer;
+  };
+
+  for (let index = 0; index < queue.length; index += 1) {
+    const target = queue[index];
+    const newlyAdded = [];
+    for (const [loader, site] of Object.entries(BOUNDED_DYNAMIC_IMPORTS)) {
+      if (!edges.has(loader)) continue;
+      if (site.directory && target.startsWith(site.directory) && site.pattern.test(target) && enqueue(loader)) {
+        if (isCandidate(loader)) {
+          selected.add(loader);
+          if (selected.size >= limit) return selected.size;
+        }
+        newlyAdded.push(loader);
+      }
+    }
+    for (const candidate of textReferenceCandidates({ edges, readText, target, visited, selected, candidateSet })) {
+      const facts = getAnalyzer().factsFor(candidate);
+      if (!factsReachTarget(facts, target)) continue;
+      if (isCandidate(candidate)) {
+        selected.add(candidate);
+        if (selected.size >= limit) return selected.size;
+      }
+      if (enqueue(candidate)) newlyAdded.push(candidate);
+    }
+    if (addImportReach(newlyAdded)) return selected.size;
+  }
+
+  return selected.size;
+}
+
 /**
- * Count the cold selection before dependencies or memo records. Stop once
- * the matrix has enough evidence to fan out; omitted candidates can only add
- * to the count. An uncapped caller can measure the whole selection.
+ * Count server tests reached by `sources` and `files` using diff-dependent
+ * closure/input reach (ignoring diff-independent cold open-read / unresolved-edge
+ * inflation). Stop once the matrix has enough evidence to fan out; omitted
+ * candidates can only add to the count. An uncapped caller measures the whole selection.
  */
-export function countServerRelatedTests({ sources, files }, repoRoot, limit = Infinity) {
+export function countServerRelatedTests({ sources, files }, repoRoot, limit = Infinity, { graph = null, trackedFiles = null } = {}) {
   const env = { PORTOS_CI_BROWSER_OWNER: 'unit' };
   const repoFiles = serverTestSelectors(files, env);
-  const explicit = new Set(repoFiles);
-  let selected = explicit.size;
-  if (selected >= limit) return selected;
-  const { candidates } = sliceTestCandidates({ scope: 'server', mode: 'related', repoFiles, repoRoot, env });
-  const analyzer = createTestMemoAnalyzer({
-    fs: createDiskFs(repoRoot, nodeFs, nodePath), workspaceRel: 'server', planBeforeServerSetup: true,
-    listFiles: () => listRepositoryFiles(repoRoot),
+  const selected = new Set(repoFiles);
+  if (selected.size >= limit || sources.length === 0) return selected.size;
+  const existingSources = sources.filter((rel) => {
+    try { return statSync(join(repoRoot, ...rel.split('/'))).isFile(); } catch { return false; }
   });
-  const matches = createLauncherRelatedMatcher(sources);
-  for (const test of candidates) {
-    if (explicit.has(test)) continue;
-    const info = analyzer.relatedSelectionInfo(test, { stopOnUncertainty: !isGateToolingTest(test) });
-    if (matches(test, info)) selected += 1;
-    if (selected >= limit) break;
+  if (existingSources.length === 0) return selected.size;
+  const { candidates } = sliceTestCandidates({ scope: 'server', mode: 'related', repoFiles, repoRoot, env });
+  const candidateSet = new Set(candidates);
+  const repoFilesList = trackedFiles ?? (graph ? graph.files : listRepositoryFiles(repoRoot));
+  if (!repoFilesList) {
+    return countWithAnalyzer({ candidates, existingSources, selected, limit, repoRoot, repoFilesList });
   }
-  return selected;
+  return countWithModuleGraph({
+    candidates, candidateSet, existingSources, selected, limit, repoRoot, repoFilesList, graph,
+  });
 }
 
 /**

@@ -49,8 +49,8 @@ export const shardIndexes = (mode, count) => (
  * - `skip`: 1.
  * - Scoped (`files` or `related`) over the runner's cap of explicit selectors
  *   (MAX_TARGETED_TEST_FILES for server, CLIENT_FANOUT_TEST_FILES for client)
- *   or a `related` plan whose cold selection (server) or measured import
- *   reach (client) exceeds that cap (#22653 server, #17456 client):
+ *   or a `related` plan whose diff-dependent selection (server) or measured import
+ *   reach (client) exceeds that cap (#22653, #23360 server, #17456 client):
  *   FULL_SUITE_SHARDS[runner].
  * - A scoped client plan whose real-Chromium suites (`browserSuites`: explicit
  *   selectors plus, for `related`, the suites changed files reach) number at
@@ -96,7 +96,7 @@ const fanOutNote = (plan, runner) => {
   const count = plan.shards[runner].length;
   if (plan.full || count === 1) return '';
   const cap = runnerFanOutCap(runner);
-  if (runner === 'server' && plan.serverRelatedCount > cap) return `; cold related selection of at least ${plan.serverRelatedCount} suites exceeds the ${cap}-file cap, sharded ${count} ways`;
+  if (runner === 'server' && plan.serverRelatedCount > cap) return `; related selection of at least ${plan.serverRelatedCount} suites exceeds the ${cap}-file cap, sharded ${count} ways`;
   if (plan[runner].files.length > cap) return `; ${plan[runner].files.length} selected test files exceed the ${cap}-file cap, sharded ${count} ways`;
   if (plan[runner].mode === 'related' && plan.reachSelected[runner] > cap) return `; related import reach of ${plan.reachSelected[runner]} suites exceeds the ${cap}-file cap, sharded ${count} ways`;
   const suites = plan.browserSuites?.[runner] ?? 0;
