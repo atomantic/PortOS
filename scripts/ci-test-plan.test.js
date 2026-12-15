@@ -1411,7 +1411,7 @@ it('keeps real leaf server edits on one shard and fans out wide server hubs (#23
 
 it('keeps real native launch, prompt, ownership and filesystem proof in the registry', () => {
   expect(WINDOWS_CONTRACT_TESTS).toEqual(expect.arrayContaining([
-    'server/lib/cliProviderRun.test.js', 'server/lib/detachedSpawn.test.js',
+    'server/lib/cliProviderRun.test.js', 'server/lib/detachedSpawn.test.js', 'server/lib/detachedSpawn.win32.test.js',
     'server/services/shell.windows.test.js', 'server/services/tuiPromptRunner.test.js',
     'server/lib/execGit.test.js', 'server/lib/windowsGitProcess.test.js', 'server/lib/windowsGitProcess.protocol.test.js',
     'server/lib/windowsAgentProcess.test.js',

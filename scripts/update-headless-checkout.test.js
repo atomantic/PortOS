@@ -4,12 +4,40 @@ import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, rmSync, symlinkSync, renameSync } from 'fs';
 import { join } from 'path';
-import { destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
+import { SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import {
-  REPO_ROOT, WINDOWS, makeSandbox, pm2Calls, productionApps, runUpdate, registerUpdateFixtures, updateOutcome,
+  REPO_ROOT, WINDOWS, pm2Calls, productionApps, registerUpdateFixtures, updateOutcome,
 } from './lib/updateHeadlessFixtures.js';
 
+const repairCases = [
+  ['changed npm config', { originAhead: true, configOnly: true }, ['client']],
+  ['missing package', {}, ['server']],
+  ['stale package version', {}, ['server']],
+  ['missing workspace receipt', {}, ['server']],
+  ['unknown Git baseline', { unknownPrevious: true }, ['client', 'server']],
+  ['forced clean repair', { forceClean: true }, ['server']],
+];
+
+const markerCases = [
+  ['a leftover REBASE_HEAD marker', box => writeFileSync(join(box.repo, '.git', 'REBASE_HEAD'), box.headSha + '\n')],
+  ['an in-progress rebase', box => mkdirSync(join(box.repo, '.git', 'rebase-merge'))],
+  ['an in-progress patch', box => mkdirSync(join(box.repo, '.git', 'rebase-apply'))],
+];
+
+function damageDependencies(box, scenario) {
+  const pg = join(box.repo, 'server', 'node_modules', 'pg', 'package.json');
+  const receipt = join(box.repo, 'data', 'deps-hashes.json');
+  if (scenario === 'missing package') rmSync(pg);
+  if (scenario === 'stale package version') writeFileSync(pg, '{"version":"0.0.1"}');
+  if (scenario === 'missing workspace receipt') {
+    const hashes = JSON.parse(readFileSync(receipt, 'utf8'));
+    delete hashes.server;
+    writeFileSync(receipt, JSON.stringify(hashes));
+  }
+}
+
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependencies', () => {
+  let priorReceipts;
   const { sandboxes, results } = registerUpdateFixtures({
     // Same, with a pull pending: the refusal must come before HEAD moves, on
     // both the upstream and the peer-target (ff-only merge) paths.
@@ -20,6 +48,36 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     postPullRefusal: { automatic: true, origin: true, originAhead: true, aheadRefusesInCheckout: true },
     unknownPrevious: { automatic: true, originAhead: true, aheadRefusesInCheckout: true, unknownPrevious: true },
     cleanAhead: { failAfterDelete: false, originAhead: true, verified: true },
+    lockfileOnly: { failAfterDelete: false, origin: true, originAhead: true, lockfileOnly: true, verified: true },
+    pending: { failAfterDelete: false, verified: true, pendingLockfiles: ['server/package-lock.json'] },
+    ...Object.fromEntries(repairCases.map(([scenario, options]) => [scenario, {
+      failAfterDelete: false, verified: true, automatic: true, ...options,
+      prepare: box => damageDependencies(box, scenario),
+    }])),
+    pinned: {
+      failAfterDelete: false, verified: true, originAhead: true, automatic: true,
+      prepare: box => ({ localHead: box.headSha }),
+    },
+    ...Object.fromEntries(markerCases.map(([description, prepare]) => [description, {
+      verified: true, originAhead: true, prepare,
+    }])),
+    moved: {
+      verified: true, originAhead: true, automatic: true,
+      prepare: box => ({ localHead: box.aheadSha }),
+    },
+    failedRebuild: {
+      verified: true, pendingLockfiles: ['server/package-lock.json'], automatic: true,
+      prepare: box => { priorReceipts = readFileSync(join(box.repo, 'data', 'deps-hashes.json'), 'utf8'); },
+    },
+    linked: {
+      verified: true, automatic: true,
+      prepare: box => {
+        const modules = join(box.repo, 'server', 'node_modules');
+        const shared = join(box.scratch, 'shared-deps');
+        renameSync(modules, shared);
+        symlinkSync(shared, modules, WINDOWS ? 'junction' : 'dir');
+      },
+    },
   });
 
   it.each(['oldNodeAhead', 'oldNodePeer'])('refuses an unsupported runtime before the checkout moves (%s)', (name) => {
@@ -108,191 +166,131 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     `);
   }
 
-  it('wipes node_modules for a lockfile-only update and leaves a receipt ensure-deps trusts', async () => {
-    const box = await makeSandbox({
-      failAfterDelete: false, origin: true, originAhead: true, lockfileOnly: true, verified: true
+  it('wipes node_modules for a lockfile-only update and leaves a receipt ensure-deps trusts', () => {
+    const box = sandboxes.lockfileOnly;
+    const result = results.lockfileOnly;
+    // Each file contains only a fixture-owned exit code or settlement observation.
+    const observation = name => {
+      try { return JSON.parse(readFileSync(join(box.scratch, name), 'utf8')); }
+      catch (error) { return error.code === 'ENOENT' ? 'unobserved' : 'unreadable'; }
+    };
+    const handoff = {
+      completion: result.stdout.includes('Update Complete!'),
+      updater: observation('updater-exit'),
+      innerShell: observation('inner-shell'),
+      supervisor: observation('supervisor-exit'),
+      outerShell: { code: result.status, signal: result.signal },
+    };
+    expect(result.status, JSON.stringify(handoff)).toBe(0);
+    expect(handoff).toEqual({
+      completion: true, updater: 0, innerShell: { code: 0, signal: null, terminal: true },
+      supervisor: 0, outerShell: { code: 0, signal: null },
     });
-    try {
-      const result = await runUpdate(box);
-      // Each file contains only a fixture-owned exit code or settlement observation.
-      const observation = name => {
-        try { return JSON.parse(readFileSync(join(box.scratch, name), 'utf8')); }
-        catch (error) { return error.code === 'ENOENT' ? 'unobserved' : 'unreadable'; }
-      };
-      const handoff = {
-        completion: result.stdout.includes('Update Complete!'),
-        updater: observation('updater-exit'),
-        innerShell: observation('inner-shell'),
-        supervisor: observation('supervisor-exit'),
-        outerShell: { code: result.status, signal: result.signal },
-      };
-      expect(result.status, JSON.stringify(handoff)).toBe(0);
-      expect(handoff).toEqual({
-        completion: true, updater: 0, innerShell: { code: 0, signal: null, terminal: true },
-        supervisor: 0, outerShell: { code: 0, signal: null },
-      });
-      expect(installCalls(box)).toEqual(['client install --no-save']);
-      expect(result.stdout).toContain('🧹 client package-lock.json changed in this update — clean reinstall (wiping node_modules)');
-      expect(result.stdout).not.toContain('🧹 server ');
-      expect(result.stdout).not.toContain('🧹 root ');
-      expect(existsSync(join(box.repo, 'client', 'node_modules', 'stale-lockfile'))).toBe(false);
-      expect(existsSync(join(box.repo, 'server', 'node_modules', 'keep-server'))).toBe(true);
-      expect(existsSync(join(box.repo, 'node_modules', 'keep-root'))).toBe(true);
-      const hashes = JSON.parse(readFileSync(join(box.repo, 'data', 'deps-hashes.json'), 'utf8'));
-      expect(hashes.client).toBe(dependencyReceipt(join(box.repo, 'client')));
-      expect(hashes).not.toHaveProperty('root');
-      expect(hashes.server).toBe(dependencyReceipt(join(box.repo, 'server')));
-      attachEnsureDeps(box.repo);
-      const output = execFileSync(process.execPath, [join(box.repo, 'scripts', 'ensure-deps.js')], { cwd: box.repo, encoding: 'utf8' });
-      expect(output).not.toMatch(/reinstall|installing/i);
-      for (const rel of ['node_modules/npm-ran', 'client/node_modules/npm-ran', 'server/node_modules/npm-ran']) {
-        expect(existsSync(join(box.repo, rel))).toBe(false);
-      }
-    } finally {
-      await destroyGitSandbox(box.scratch);
+    expect(installCalls(box)).toEqual(['client install --no-save']);
+    expect(result.stdout).toContain('🧹 client package-lock.json changed in this update — clean reinstall (wiping node_modules)');
+    expect(result.stdout).not.toContain('🧹 server ');
+    expect(result.stdout).not.toContain('🧹 root ');
+    expect(existsSync(join(box.repo, 'client', 'node_modules', 'stale-lockfile'))).toBe(false);
+    expect(existsSync(join(box.repo, 'server', 'node_modules', 'keep-server'))).toBe(true);
+    expect(existsSync(join(box.repo, 'node_modules', 'keep-root'))).toBe(true);
+    const hashes = JSON.parse(readFileSync(join(box.repo, 'data', 'deps-hashes.json'), 'utf8'));
+    expect(hashes.client).toBe(dependencyReceipt(join(box.repo, 'client')));
+    expect(hashes).not.toHaveProperty('root');
+    expect(hashes.server).toBe(dependencyReceipt(join(box.repo, 'server')));
+    attachEnsureDeps(box.repo);
+    const output = execFileSync(process.execPath, [join(box.repo, 'scripts', 'ensure-deps.js')], { cwd: box.repo, encoding: 'utf8' });
+    expect(output).not.toMatch(/reinstall|installing/i);
+    for (const rel of ['node_modules/npm-ran', 'client/node_modules/npm-ran', 'server/node_modules/npm-ran']) {
+      expect(existsSync(join(box.repo, rel))).toBe(false);
     }
-  }, 120000);
+  });
 
-  it('wipes the workspace named by a pending reconcile marker when the pull diff is empty', async () => {
-    const box = await makeSandbox({
-      failAfterDelete: false, verified: true, pendingLockfiles: ['server/package-lock.json']
-    });
-    try {
-      const result = await runUpdate(box);
-      expect(result.status, updateOutcome(result)).toBe(0);
-      expect(installCalls(box)).toEqual(['server install --no-save']);
-      expect(result.stdout).toContain('🧹 server package-lock.json changed in this update — clean reinstall (wiping node_modules)');
-      expect(result.stdout).not.toContain('🧹 client ');
-      expect(result.stdout).not.toContain('🧹 root ');
-      expect(existsSync(join(box.repo, 'server', 'node_modules', 'stale-pending'))).toBe(false);
-      expect(existsSync(join(box.repo, 'client', 'node_modules', 'keep-client'))).toBe(true);
-      expect(existsSync(join(box.repo, 'node_modules', 'keep-root'))).toBe(true);
-      expect(existsSync(join(box.repo, 'data', 'dependency-reconcile-pending.json'))).toBe(false);
-      const hashes = JSON.parse(readFileSync(join(box.repo, 'data', 'deps-hashes.json'), 'utf8'));
-      expect(hashes.server).toBe(dependencyReceipt(join(box.repo, 'server')));
-      attachEnsureDeps(box.repo);
-      const output = execFileSync(process.execPath, [join(box.repo, 'scripts', 'ensure-deps.js')], { cwd: box.repo, encoding: 'utf8' });
-      expect(output).not.toMatch(/reinstall|installing/i);
-      expect(existsSync(join(box.repo, 'server', 'node_modules', 'npm-ran'))).toBe(false);
-    } finally {
-      await destroyGitSandbox(box.scratch);
+  it('wipes the workspace named by a pending reconcile marker when the pull diff is empty', () => {
+    const box = sandboxes.pending;
+    const result = results.pending;
+    expect(result.status, updateOutcome(result)).toBe(0);
+    expect(installCalls(box)).toEqual(['server install --no-save']);
+    expect(result.stdout).toContain('🧹 server package-lock.json changed in this update — clean reinstall (wiping node_modules)');
+    expect(result.stdout).not.toContain('🧹 client ');
+    expect(result.stdout).not.toContain('🧹 root ');
+    expect(existsSync(join(box.repo, 'server', 'node_modules', 'stale-pending'))).toBe(false);
+    expect(existsSync(join(box.repo, 'client', 'node_modules', 'keep-client'))).toBe(true);
+    expect(existsSync(join(box.repo, 'node_modules', 'keep-root'))).toBe(true);
+    expect(existsSync(join(box.repo, 'data', 'dependency-reconcile-pending.json'))).toBe(false);
+    const hashes = JSON.parse(readFileSync(join(box.repo, 'data', 'deps-hashes.json'), 'utf8'));
+    expect(hashes.server).toBe(dependencyReceipt(join(box.repo, 'server')));
+    attachEnsureDeps(box.repo);
+    const output = execFileSync(process.execPath, [join(box.repo, 'scripts', 'ensure-deps.js')], { cwd: box.repo, encoding: 'utf8' });
+    expect(output).not.toMatch(/reinstall|installing/i);
+    expect(existsSync(join(box.repo, 'server', 'node_modules', 'npm-ran'))).toBe(false);
+  });
+
+  it.each(repairCases)('repairs %s and reuses the other verified workspaces', (scenario, _options, expected) => {
+    const box = sandboxes[scenario];
+    const pg = join(box.repo, 'server', 'node_modules', 'pg', 'package.json');
+    const receipt = join(box.repo, 'data', 'deps-hashes.json');
+    const result = results[scenario];
+    expect(result.status, updateOutcome(result)).toBe(0);
+    expect(installCalls(box)).toEqual(expected.map(label => `${label} install --no-save`));
+    expect(JSON.parse(readFileSync(pg, 'utf8')).version).toBe('0.0.0');
+    const hashes = JSON.parse(readFileSync(receipt, 'utf8'));
+    expect(hashes.server).toBe(dependencyReceipt(join(box.repo, 'server')));
+    if (scenario === 'changed npm config') {
+      const config = readFileSync(join(box.repo, 'client', '.npmrc'));
+      expect(config.toString()).toContain('prefer-offline=true');
+      expect(hashes.npmrc.client).toBe(createHash('sha256').update(config).digest('hex'));
     }
-  }, 120000);
+  });
 
-  it.each([
-    ['changed npm config', { originAhead: true, configOnly: true }, ['client']],
-    ['missing package', {}, ['server']],
-    ['stale package version', {}, ['server']],
-    ['missing workspace receipt', {}, ['server']],
-    ['unknown Git baseline', { unknownPrevious: true }, ['client', 'server']],
-    ['forced clean repair', { forceClean: true }, ['server']],
-  ])('repairs %s and reuses the other verified workspaces', async (scenario, options, expected) => {
-    const box = await makeSandbox({ failAfterDelete: false, verified: true, ...options });
-    try {
-      const pg = join(box.repo, 'server', 'node_modules', 'pg', 'package.json');
-      const receipt = join(box.repo, 'data', 'deps-hashes.json');
-      if (scenario === 'missing package') rmSync(pg);
-      if (scenario === 'stale package version') writeFileSync(pg, '{"version":"0.0.1"}');
-      if (scenario === 'missing workspace receipt') {
-        const hashes = JSON.parse(readFileSync(receipt, 'utf8'));
-        delete hashes.server;
-        writeFileSync(receipt, JSON.stringify(hashes));
-      }
-
-      const result = await runUpdate(box, { automatic: true });
-      expect(result.status, updateOutcome(result)).toBe(0);
-      expect(installCalls(box)).toEqual(expected.map(label => `${label} install --no-save`));
-      expect(JSON.parse(readFileSync(pg, 'utf8')).version).toBe('0.0.0');
-      const hashes = JSON.parse(readFileSync(receipt, 'utf8'));
-      expect(hashes.server).toBe(dependencyReceipt(join(box.repo, 'server')));
-      if (scenario === 'changed npm config') {
-        const config = readFileSync(join(box.repo, 'client', '.npmrc'));
-        expect(config.toString()).toContain('prefer-offline=true');
-        expect(hashes.npmrc.client).toBe(createHash('sha256').update(config).digest('hex'));
-      }
-    } finally {
-      await destroyGitSandbox(box.scratch);
+  it('reconciles the pinned local revision without pulling a newer origin commit or touching the running browser', () => {
+    const box = sandboxes.pinned;
+    const result = results.pinned;
+    expect(result.status, updateOutcome(result)).toBe(0);
+    expect(result.stdout).toContain('Using the checked-out revision without pulling');
+    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
+    for (const step of ['npm-install', 'migrations', 'build', 'verify']) {
+      expect(result.stdout).toContain(`STEP:${step}:done:`);
     }
-  }, 120000);
+    expect(pm2Calls(box).filter(line => line.startsWith('start '))).toEqual([`start ecosystem.config.cjs --only ${productionApps}`]);
+    expect(pm2Calls(box)).not.toContain('delete portos-browser --silent');
+  });
 
-  it('reconciles the pinned local revision without pulling a newer origin commit or touching the running browser', async () => {
-    const box = await makeSandbox({ failAfterDelete: false, verified: true, originAhead: true });
-    try {
-      const result = await runUpdate(box, { automatic: true, localHead: box.headSha });
-      expect(result.status, updateOutcome(result)).toBe(0);
-      expect(result.stdout).toContain('Using the checked-out revision without pulling');
-      expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
-      for (const step of ['npm-install', 'migrations', 'build', 'verify']) {
-        expect(result.stdout).toContain(`STEP:${step}:done:`);
-      }
-      expect(pm2Calls(box).filter(line => line.startsWith('start '))).toEqual([`start ecosystem.config.cjs --only ${productionApps}`]);
-      expect(pm2Calls(box)).not.toContain('delete portos-browser --silent');
-    } finally {
-      await destroyGitSandbox(box.scratch);
-    }
-  }, 120000);
+  it.each(markerCases)('refuses %s before the stop-first update touches PM2', (description) => {
+    const box = sandboxes[description];
+    const result = results[description];
+    expect(result.status, updateOutcome(result)).not.toBe(0);
+    expect(result.stdout).toContain('An existing rebase or patch application must be resolved before updating');
+    expect(pm2Calls(box)).toEqual([]);
+    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
+  });
 
-  it.each([
-    ['a leftover REBASE_HEAD marker', (box) => writeFileSync(join(box.repo, '.git', 'REBASE_HEAD'), box.headSha + '\n')],
-    ['an in-progress rebase', (box) => mkdirSync(join(box.repo, '.git', 'rebase-merge'))],
-    ['an in-progress patch', (box) => mkdirSync(join(box.repo, '.git', 'rebase-apply'))],
-  ])('refuses %s before the stop-first update touches PM2', async (_description, installMarker) => {
-    const box = await makeSandbox({ verified: true, originAhead: true });
-    try {
-      installMarker(box);
-      const result = await runUpdate(box); // manual/deferred path intentionally stops first
-      expect(result.status, updateOutcome(result)).not.toBe(0);
-      expect(result.stdout).toContain('An existing rebase or patch application must be resolved before updating');
-      expect(pm2Calls(box)).toEqual([]);
-      expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
-    } finally {
-      await destroyGitSandbox(box.scratch);
-    }
-  }, 120000);
+  it('refuses a moved local revision before stopping any process', () => {
+    const box = sandboxes.moved;
+    const result = results.moved;
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain('The local revision changed before reconciliation');
+    expect(pm2Calls(box)).toEqual([]);
+  });
 
-  it('refuses a moved local revision before stopping any process', async () => {
-    const box = await makeSandbox({ verified: true, originAhead: true });
-    try {
-      const result = await runUpdate(box, { automatic: true, localHead: box.aheadSha });
-      expect(result.status).not.toBe(0);
-      expect(result.stdout).toContain('The local revision changed before reconciliation');
-      expect(pm2Calls(box)).toEqual([]);
-    } finally {
-      await destroyGitSandbox(box.scratch);
-    }
-  }, 120000);
+  it('preserves the pending reconciliation marker and prior receipts on failed native rebuild', () => {
+    const box = sandboxes.failedRebuild;
+    const receipt = join(box.repo, 'data', 'deps-hashes.json');
+    const result = results.failedRebuild;
+    expect(result.status).toBe(1);
+    expect(installCalls(box)).toEqual(['server install --no-save']);
+    expect(result.stdout).toContain('STEP:restart:warning:');
+    expect(existsSync(join(box.repo, 'data', 'dependency-reconcile-pending.json'))).toBe(true);
+    expect(readFileSync(receipt, 'utf8')).toBe(priorReceipts);
+  });
 
-  it('preserves the pending reconciliation marker and prior receipts on failed native rebuild', async () => {
-    const box = await makeSandbox({ verified: true, pendingLockfiles: ['server/package-lock.json'] });
-    try {
-      const receipt = join(box.repo, 'data', 'deps-hashes.json');
-      const before = readFileSync(receipt, 'utf8');
-      const result = await runUpdate(box, { automatic: true });
-      expect(result.status).toBe(1);
-      expect(installCalls(box)).toEqual(['server install --no-save']);
-      expect(result.stdout).toContain('STEP:restart:warning:');
-      expect(existsSync(join(box.repo, 'data', 'dependency-reconcile-pending.json'))).toBe(true);
-      expect(readFileSync(receipt, 'utf8')).toBe(before);
-    } finally {
-      await destroyGitSandbox(box.scratch);
-    }
-  }, 120000);
-
-  it('refuses a linked tree before dependency commands or stopping apps', async () => {
-    const box = await makeSandbox({ verified: true });
-    try {
-      const modules = join(box.repo, 'server', 'node_modules');
-      const shared = join(box.scratch, 'shared-deps');
-      renameSync(modules, shared);
-      symlinkSync(shared, modules, WINDOWS ? 'junction' : 'dir');
-      const result = await runUpdate(box, { automatic: true });
-      expect(result.status).toBe(1);
-      expect(result.stdout).toContain('Refusing update: node_modules is linked to another checkout.');
-      expect(pm2Calls(box)).toEqual([]);
-      expect(existsSync(box.dependencyCalls)).toBe(false);
-      expect(readFileSync(join(shared, 'pg', 'package.json'), 'utf8')).toContain('0.0.0');
-    } finally {
-      await destroyGitSandbox(box.scratch);
-    }
-  }, 120000);
+  it('refuses a linked tree before dependency commands or stopping apps', () => {
+    const box = sandboxes.linked;
+    const shared = join(box.scratch, 'shared-deps');
+    const result = results.linked;
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('Refusing update: node_modules is linked to another checkout.');
+    expect(pm2Calls(box)).toEqual([]);
+    expect(existsSync(box.dependencyCalls)).toBe(false);
+    expect(readFileSync(join(shared, 'pg', 'package.json'), 'utf8')).toContain('0.0.0');
+  });
 });

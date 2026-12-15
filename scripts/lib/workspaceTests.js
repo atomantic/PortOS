@@ -67,9 +67,17 @@ export function browserOwnerExcludes({ env = process.env } = {}) {
     ? BROWSER_SUITES.map(path => path.slice('server/'.length)) : [];
 }
 
+/** Native contracts are collected only on the hosts where their launcher runs. */
+export function nativeServerExcludes({ platform = process.platform } = {}) {
+  return platform === 'win32' ? ['lib/detachedSpawn.posix.test.js'] : ['lib/detachedSpawn.win32.test.js'];
+}
+
 /** Explicit server selectors must respect the same ownership as workspace discovery. */
 export function serverTestSelectors(files, env) {
-  const excluded = new Set([...browserOwnerExcludes({ env }).map((path) => `server/${path}`), ...resolveDbTestFiles(files)]);
+  const excluded = new Set([
+    ...[...browserOwnerExcludes({ env }), ...nativeServerExcludes()].map(path => `server/${path}`),
+    ...resolveDbTestFiles(files),
+  ]);
   return files.filter((path) => !excluded.has(path));
 }
 
@@ -89,7 +97,7 @@ export const workspaceOf = (scope) => TEST_SCOPES[scope]?.workspace ?? scope;
 
 export function workspaceTestGlobs(workspace, options = {}) {
   if (workspace === 'db') return { include: [...DB_TEST_INCLUDE], exclude: ['**/node_modules/**', '../lib/slashdo/**'] };
-  if (workspace === 'server') return { include: [...SERVER_TEST_INCLUDE], exclude: [...SERVER_TEST_EXCLUDE, ...browserOwnerExcludes(options)] };
+  if (workspace === 'server') return { include: [...SERVER_TEST_INCLUDE], exclude: [...SERVER_TEST_EXCLUDE, ...browserOwnerExcludes(options), ...nativeServerExcludes(options)] };
   if (workspace === 'client') return { include: [...CLIENT_TEST_INCLUDE], exclude: [...CLIENT_TEST_EXCLUDE] };
   throw new Error(`Unknown workspace: ${workspace}`);
 }

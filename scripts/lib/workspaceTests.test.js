@@ -52,6 +52,18 @@ describe('workspace test enumeration', () => {
     expect(found.filter((file) => /(?:^|[/.])db\.test\.js$/.test(file))).toEqual([]);
   }, 120_000);
 
+  it('collects shared detached launch tests and the suite for the target host', () => {
+    const common = 'lib/detachedSpawn.test.js';
+    const posix = 'lib/detachedSpawn.posix.test.js';
+    const win32 = 'lib/detachedSpawn.win32.test.js';
+    for (const platform of ['linux', 'darwin', 'win32']) {
+      const found = listWorkspaceTests('server', { repoRoot: REPO_ROOT, platform });
+      expect(found).toContain(common);
+      expect(found).toContain(platform === 'win32' ? win32 : posix);
+      expect(found).not.toContain(platform === 'win32' ? posix : win32);
+    }
+  });
+
   it('collects the same files as `vitest list --config vitest.config.db.js` for the db scope', () => {
     const listed = execFileSync(process.execPath, [join(REPO_ROOT, 'server', 'node_modules', 'vitest', 'vitest.mjs'),
       'list', '--filesOnly', '--config', 'vitest.config.db.js', '--configLoader', 'native'], {
