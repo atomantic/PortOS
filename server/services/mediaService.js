@@ -89,7 +89,7 @@ async function listDevices() {
 
 function startVideoStream(deviceId = '0') {
   if (isHostShuttingDown()) throw new ServerError('Media capture is shutting down', { status: 503 });
-  if (!/^\d+$/.test(deviceId)) throw new Error('Invalid device ID');
+  if (!/^\d+$/.test(deviceId)) throw new ServerError('Invalid device ID', { status: 400, code: 'VALIDATION_ERROR' });
   if (videoProcess) {
     stopVideoStream();
   }
@@ -136,7 +136,7 @@ function startVideoStream(deviceId = '0') {
 
 function startAudioStream(deviceId = '0') {
   if (isHostShuttingDown()) throw new ServerError('Media capture is shutting down', { status: 503 });
-  if (!/^\d+$/.test(deviceId)) throw new Error('Invalid device ID');
+  if (!/^\d+$/.test(deviceId)) throw new ServerError('Invalid device ID', { status: 400, code: 'VALIDATION_ERROR' });
   if (audioProcess) {
     stopAudioStream();
   }
