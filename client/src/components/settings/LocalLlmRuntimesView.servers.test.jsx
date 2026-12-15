@@ -1,0 +1,544 @@
+import { installTestHooks, renderRuntimes } from './LocalLlmRuntimesView.testFixtures.jsx';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { getLocalLlmStatus, getLocalLlmCatalog, getManagedInklingRuntimeStatus, } from '../../services/apiLocalLlm.js';
+import { getFleetLlmHost, stopFleetLlmHost } from '../../services/apiProviders';
+import socket from '../../services/socket';
+import toast from '../ui/Toast';
+import { clickStartDownload } from '../../test/downloadPreflightConfirm.js';
+
+installTestHooks();
+
+// The launcher presets (and their weights' on-disk state) come from the server
+// on the llama-server status response — the component holds no copy.
+const specPresets = ({ baseExists = true, draftExists = true, projectorExists = false } = {}) => ([
+  {
+    id: 'qwen3.8-27b-dspark',
+    label: 'Qwen 3.8 27B + DSpark Drafter (Recommended — stock llama.cpp)',
+    specType: 'draft-dspark',
+    model: {
+      role: 'model',
+      path: 'models/Qwen3.8-27B-Instruct-Q4_K_M.gguf',
+      exists: baseExists,
+      sizeBytes: baseExists ? 17_000_000_000 : null,
+      repo: 'unsloth/Qwen3.8-27B-GGUF',
+      repoUrl: 'https://huggingface.co/unsloth/Qwen3.8-27B-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+    draftModel: {
+      role: 'draftModel',
+      path: 'models/Qwen3.8-27B-DSpark-bf16.gguf',
+      exists: draftExists,
+      sizeBytes: draftExists ? 1_200_000_000 : null,
+      repo: 'magnitudedev/Qwen3.8-27B-DSpark-GGUF',
+      repoUrl: 'https://huggingface.co/magnitudedev/Qwen3.8-27B-DSpark-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+  },
+  {
+    id: 'qwen3-8b-dspark',
+    label: 'Qwen 3 8B + DSpark Drafter (small target)',
+    specType: 'draft-dspark',
+    model: {
+      role: 'model',
+      path: 'models/Qwen3-8B-Instruct-Q4_K_M.gguf',
+      exists: true,
+      sizeBytes: 5_000_000_000,
+      repo: 'Qwen/Qwen3-8B-Instruct-GGUF',
+      repoUrl: 'https://huggingface.co/Qwen/Qwen3-8B-Instruct-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+    // The 8B DSpark block ships as a tokenizer-less checkpoint that has to be
+    // converted against its target — no single-file GGUF to fetch, so this row
+    // has to link out instead of offering a button.
+    draftModel: {
+      role: 'draftModel',
+      path: 'models/dspark_qwen3_8b_block7-bf16.gguf',
+      exists: false,
+      sizeBytes: null,
+      repo: null,
+      repoUrl: 'https://huggingface.co/models?search=dspark_qwen3_8b_block7-bf16',
+      downloadable: false,
+      downloading: false,
+    },
+  },
+  // A multimodal preset: one language pack plus a `--mmproj` vision sidecar and
+  // no drafter at all. The mixed shape the other two fixtures cannot stand in
+  // for, and what the projector rows below are rendered from (#7611).
+  {
+    id: 'vision-preset',
+    label: 'Example Vision 27B — no drafter',
+    specType: 'none',
+    model: {
+      role: 'model',
+      path: 'models/Example-Vision-27B-Q4_K_M.gguf',
+      exists: true,
+      sizeBytes: 6_700_000_000,
+      repo: 'example-org/Example-Vision-27B-GGUF',
+      repoUrl: 'https://huggingface.co/example-org/Example-Vision-27B-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+    draftModel: null,
+    projector: {
+      role: 'projector',
+      path: 'models/Example-Vision-27B-mmproj-Q8_0.gguf',
+      exists: projectorExists,
+      sizeBytes: projectorExists ? 629_000_000 : null,
+      repo: 'example-org/Example-Vision-27B-GGUF',
+      repoUrl: 'https://huggingface.co/example-org/Example-Vision-27B-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+  },
+  { id: 'custom', label: 'Custom GGUF / Manual Paths', specType: 'draft-dspark', model: null, draftModel: null, projector: null },
+]);
+
+const llamaReady = (overrides = {}) => ({
+  installed: true,
+  running: false,
+  managed: false,
+  presets: specPresets(),
+  ...overrides,
+});
+
+describe('LocalLlmRuntimesView runtime servers', () => {
+  it('mounts one control surface covering every local runtime, not just the catalog backends', async () => {
+    await renderRuntimes();
+    const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
+    for (const label of ['Ollama', 'LM Studio', 'llama.cpp', 'MTPLX']) {
+      expect(within(card).getByText(label)).toBeInTheDocument();
+    }
+  });
+
+  // MTPLX starts on demand — the first request routed to it brings it up — and
+  // also offers an explicit start when its checkpoint is already cached.
+  it('offers MTPLX Start on the unified runtime surface', async () => {
+    const { getMtplxServerStatus, startMtplxServer } = await import('../../services/apiLocalLlm.js');
+    getMtplxServerStatus.mockResolvedValue({
+      installed: true, running: false, supported: true, cachedModels: ['Example/Qwen-MTP'], endpoint: 'http://127.0.0.1:8000/v1',
+    });
+    startMtplxServer.mockResolvedValue({ online: true });
+
+    await renderRuntimes();
+    const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
+    const mtplxRow = within(card).getByText('MTPLX').closest('div.flex.flex-col');
+
+    fireEvent.click(within(mtplxRow).getByRole('button', { name: /^Start/ }));
+    await waitFor(() => expect(startMtplxServer).toHaveBeenCalledWith({}));
+  });
+
+  it('saves an idle window through the settings slice for that runtime', async () => {
+    const { getLlamaServerStatus } = await import('../../services/apiLocalLlm.js');
+    const { patchSettingsSlice } = await import('../../services/apiSystem.js');
+    getLlamaServerStatus.mockResolvedValue({ installed: true, running: true, idleMinutes: 0, config: {} });
+
+    await renderRuntimes();
+    const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
+    const llamaRow = within(card).getByText('llama.cpp').closest('div.flex.flex-col');
+    const field = within(llamaRow).getByLabelText('Idle release');
+    fireEvent.change(field, { target: { value: '30' } });
+    fireEvent.blur(field);
+
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('localLlm.llama', { idleMinutes: 30 }));
+  });
+
+  it('shows an exported backend conflict without a success toast', async () => {
+    const { getLocalLlmStatus, switchLocalLlmBackend } = await import('../../services/apiLocalLlm.js');
+    const toast = (await import('../ui/Toast')).default;
+    const error = 'LLM_BACKEND is exported as ollama. Change or unset that environment override and restart PortOS before setting lmstudio as the default.';
+    getLocalLlmStatus.mockResolvedValue({
+      backend: 'ollama',
+      ollama: { installed: true, available: true, modelCount: 0, models: [] },
+      lmstudio: { installed: true, available: true, modelCount: 0, models: [] },
+    });
+    const realApi = await vi.importActual('../../services/apiLocalLlm');
+    switchLocalLlmBackend.mockImplementationOnce(realApi.switchLocalLlmBackend);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false, status: 409, json: async () => ({ error, code: 'CONFLICT' }),
+    });
+
+    await renderRuntimes('lmstudio');
+    fireEvent.click(screen.getByRole('button', { name: 'Set as Default' }));
+
+    try {
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(error));
+      expect(switchLocalLlmBackend).toHaveBeenCalledWith('lmstudio');
+      expect(toast.success).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('reports a failed checkpoint download as one error, not an empty success', async () => {
+    const { getMtplxServerStatus, pullMtplxModel } = await import('../../services/apiLocalLlm.js');
+    const toast = (await import('../ui/Toast')).default;
+    getMtplxServerStatus.mockResolvedValue({
+      installed: true, running: false, supported: true, cachedModels: [], cacheError: null,
+    });
+    pullMtplxModel.mockRejectedValue(new Error('no space left on device'));
+
+    await renderRuntimes('mtplx');
+    fireEvent.click(screen.getByRole('button', { name: /Download default checkpoint/ }));
+    await clickStartDownload();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/no space left on device/)));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('downloads MTPLX\'s own default checkpoint when the cache is empty', async () => {
+    const { getMtplxServerStatus, pullMtplxModel } = await import('../../services/apiLocalLlm.js');
+    getMtplxServerStatus.mockResolvedValue({
+      installed: true, running: false, supported: true, cachedModels: [], cacheError: null,
+    });
+    pullMtplxModel.mockResolvedValue({ success: true, model: null, cachedModels: ['Example/Qwen-MTP'] });
+
+    await renderRuntimes('mtplx');
+    fireEvent.click(screen.getByRole('button', { name: /Download default checkpoint/ }));
+    await clickStartDownload();
+
+    // `null` (not a repo id the card invented) = MTPLX's own verified default.
+    await waitFor(() => expect(pullMtplxModel).toHaveBeenCalledWith(null, { silent: true }));
+  });
+
+  it('confirms Slotstream uninstall and refreshes the runtime row without touching checkpoints', async () => {
+    const { getSlotstreamServerStatus, uninstallSlotstream } = await import('../../services/apiLocalLlm.js');
+    const idle = { supported: true, installed: true, running: false, cachedModels: ['checkpoint'], canUninstall: true };
+    getSlotstreamServerStatus.mockResolvedValue(idle);
+    uninstallSlotstream.mockImplementationOnce(async () => {
+      getSlotstreamServerStatus.mockResolvedValue({ ...idle, installed: false, canUninstall: false });
+      return { success: true, message: 'Slotstream uninstalled' };
+    });
+    await renderRuntimes();
+    const button = await screen.findByRole('button', { name: 'Uninstall' });
+    fireEvent.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Uninstall Slotstream' });
+    expect(within(dialog).getByText(/Downloaded checkpoints, provider presets, and launch settings are kept/)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(uninstallSlotstream).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Uninstall Slotstream' })).getByRole('button', { name: 'Uninstall' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument());
+    expect(uninstallSlotstream).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes an unused Slotstream link only after confirmation and a successful response', async () => {
+    const { getSlotstreamServerStatus, removeSlotstreamModel } = await import('../../services/apiLocalLlm.js');
+    const model = 'unused-checkpoint';
+    const active = 'active-checkpoint';
+    const activeRow = { id: active, sizeBytes: 2048, linked: false };
+    const current = {
+      installed: true, supported: true, running: true, managed: true, config: { model: active },
+      cachedModels: [active, model],
+      cachedModelRows: [activeRow, { id: model, sizeBytes: 1024, linked: true }],
+    };
+    getSlotstreamServerStatus.mockResolvedValue(current);
+    removeSlotstreamModel.mockRejectedValueOnce(new Error('Checkpoint is in use')).mockImplementationOnce(async () => {
+      getSlotstreamServerStatus.mockResolvedValue({ ...current, cachedModels: [active], cachedModelRows: [activeRow] });
+      return { success: true, model };
+    });
+
+    await renderRuntimes('slotstream');
+    expect(screen.getByRole('button', { name: `Remove ${active}` })).toBeDisabled();
+    expect(screen.getByText(/1 KB.*Linked checkpoint/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: `Remove ${model}` }));
+    expect(screen.getByText('Remove this link and keep the original files?')).toBeVisible();
+    expect(removeSlotstreamModel).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove checkpoint' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Checkpoint is in use'));
+    expect(screen.getByRole('button', { name: `Remove ${model}` })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove checkpoint' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: `Remove ${model}` })).toBeNull());
+    expect(removeSlotstreamModel).toHaveBeenLastCalledWith(model, { silent: true });
+    expect(screen.getByRole('button', { name: `Remove ${active}` })).toBeDisabled();
+  });
+
+  it.each([
+    ['canceled', { status: 'canceled', canceled: true }],
+    ['cancelled', { success: false, cancelled: true }],
+  ])('clears a Slotstream download on %s without a failure or completion toast', async (event, outcome) => {
+    const { getSlotstreamServerStatus, downloadSlotstreamModel, cancelSlotstreamModelDownload } = await import('../../services/apiLocalLlm.js');
+    const toast = (await import('../ui/Toast')).default;
+    const model = 'example-org/example-model';
+    getSlotstreamServerStatus.mockResolvedValue({
+      installed: true, running: false, supported: true, cachedModels: [],
+      catalog: [{ id: model, label: 'Example', params: '30B', approxBytes: 1000 }],
+    });
+    const transfer = Promise.withResolvers();
+    downloadSlotstreamModel.mockReturnValueOnce(transfer.promise);
+    const cancellation = Promise.withResolvers();
+    cancelSlotstreamModelDownload.mockReturnValueOnce(cancellation.promise);
+
+    await renderRuntimes('slotstream');
+    fireEvent.change(screen.getByLabelText('Add a checkpoint'), { target: { value: model } });
+    const download = screen.getByRole('button', { name: 'Download checkpoint' });
+    fireEvent.click(download);
+    await clickStartDownload();
+
+    expect(downloadSlotstreamModel).toHaveBeenCalledWith(model, { silent: true });
+    const receiveProgress = socket.on.mock.calls.find(([event]) => event === 'slotstream:download')?.[1];
+    act(() => receiveProgress({ event: 'start', model, message: 'Starting transfer' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    fireEvent.click(cancel);
+    expect(cancel).toBeDisabled();
+    await act(async () => cancellation.resolve({ success: true, cancelled: true }));
+    expect(toast.info).toHaveBeenCalledWith('Cancelling checkpoint download…');
+    act(() => receiveProgress({ event, model }));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(download).toBeDisabled();
+    expect(cancelSlotstreamModelDownload).toHaveBeenCalledWith(model, { silent: true });
+
+    await act(async () => transfer.resolve({ ...outcome, model }));
+
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(download).toBeEnabled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('saves the PM2 process list so the managed daemons survive a reboot', async () => {
+    const { saveRuntimeStartupList } = await import('../../services/apiLocalLlm.js');
+    saveRuntimeStartupList.mockResolvedValue({ success: true });
+
+    await renderRuntimes();
+    fireEvent.click(screen.getByRole('button', { name: /Save PM2 list for reboot/ }));
+
+    await waitFor(() => expect(saveRuntimeStartupList).toHaveBeenCalled());
+  });
+});
+
+describe('LocalLlmTab runtime context window', () => {
+  // Ollama picks the runtime window from VRAM; a harness that overruns it dies
+  // mid-task, so the card has to make the loaded window visible.
+  const withContext = (contextLength) => {
+    getLocalLlmStatus.mockResolvedValue({
+      backend: 'ollama',
+      ollama: { installed: true, available: true, modelCount: 0, models: [], contextLength },
+      lmstudio: { installed: false, available: false, modelCount: 0, models: [] },
+    });
+  };
+
+  it('flags a runtime window below the agent floor', async () => {
+    withContext({ runtime: 32768, applied: null, agentMinimum: 65536 });
+    await renderRuntimes('ollama');
+    const badge = screen.getByTitle(/below what an agent harness/);
+    expect(badge.textContent).toContain('32K ctx');
+    expect(badge.className).toMatch(/text-port-warning/);
+  });
+
+  it('shows a generous window without the warning styling', async () => {
+    withContext({ runtime: 131072, applied: 131072, agentMinimum: 65536 });
+    await renderRuntimes('ollama');
+    const badge = screen.getByTitle('Loaded models are running at 128K ctx');
+    expect(badge.className || '').not.toMatch(/text-port-warning/);
+  });
+
+  it('shows nothing while no model is resident — Ollama has not picked a window yet', async () => {
+    withContext({ runtime: null, applied: null, agentMinimum: 65536 });
+    await renderRuntimes('ollama');
+    expect(screen.queryByTitle(/Loaded models are running at/)).toBeNull();
+  });
+});
+
+describe('LocalLlmRuntimesView llama-server management', () => {
+  // `vi.clearAllMocks()` clears calls but NOT queued `mockResolvedValueOnce`
+  // values or implementations, so a test that queues one more than the
+  // component consumes leaks it into the next test's first status read. Reset
+  // the mock outright here and give it a sane standing default.
+  beforeEach(async () => {
+    const { getLlamaServerStatus, getLlamaServerUpdateStatus } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockReset();
+    getLlamaServerStatus.mockResolvedValue(llamaReady());
+    getLlamaServerUpdateStatus.mockReset();
+    getLlamaServerUpdateStatus.mockResolvedValue(null);
+  });
+
+  it('names the install command the SERVER reports, not a hardcoded Homebrew one', async () => {
+    // The browser cannot know what OS the install runs on, so this copy has to
+    // come off the status payload — a Windows user was previously told to run
+    // `brew install llama.cpp`, which does not exist there.
+    const { getLlamaServerStatus } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockResolvedValue({
+      installed: false,
+      running: false,
+      managed: false,
+      packageManager: 'winget',
+      packageManagerLabel: 'winget',
+      installCommand: 'winget install ggml.llamacpp',
+      presets: specPresets(),
+    });
+
+    await renderRuntimes();
+
+    await screen.findByRole('button', { name: /Install llama\.cpp/ });
+    expect(screen.getAllByText('winget install ggml.llamacpp').length).toBeGreaterThan(0);
+    expect(screen.queryByText('brew install llama.cpp')).not.toBeInTheDocument();
+  });
+
+  it('updates llama.cpp from the unified runtime row', async () => {
+    const { getLlamaServerStatus, getLlamaServerUpdateStatus, upgradeLlamaServer } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockResolvedValue(llamaReady());
+    getLlamaServerUpdateStatus.mockResolvedValueOnce({
+      version: '0.1.1-dev',
+      latestVersion: '0.3.0',
+      updateAvailable: true,
+      canUpgrade: true,
+      downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases',
+    });
+    upgradeLlamaServer.mockResolvedValueOnce({ success: true, note: 'updated and restarted' });
+
+    await renderRuntimes();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update to v0.3.0' }));
+
+    await waitFor(() => {
+      expect(upgradeLlamaServer).toHaveBeenCalledWith();
+    });
+  });
+
+  it('renders running badge and stops server when llama-server is managed', async () => {
+    const { getLlamaServerStatus, stopLlamaServer } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockResolvedValue({
+      installed: true,
+      running: true,
+      managed: true,
+      presets: specPresets(),
+      pid: 9999,
+      endpoint: 'http://127.0.0.1:5568/v1',
+      config: { model: 'models/base.gguf', draftModel: 'models/draft.gguf', specType: 'draft-dflash', alias: 'dflash' },
+    });
+    stopLlamaServer.mockResolvedValueOnce({ success: true });
+
+    await renderRuntimes();
+
+    expect(await screen.findByText(/Running \(PID 9999\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Providers must send/)).toBeInTheDocument();
+    expect(screen.getByText('dflash')).toBeInTheDocument();
+    const stopBtn = screen.getByRole('button', { name: /Stop Server/ });
+    fireEvent.click(stopBtn);
+
+    await waitFor(() => {
+      expect(stopLlamaServer).toHaveBeenCalledWith({ silent: true });
+    });
+  });
+
+  // `managed` has three states: `true` ours, `false` somebody else's, `null`
+  // PM2 could not be read. A truthiness test told a user whose own daemon
+  // PortOS had merely failed to read that they had started it in a terminal.
+  it('does not call a server external when PM2 could not be read', async () => {
+    const { getLlamaServerStatus } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockResolvedValue({
+      installed: true,
+      running: true,
+      managed: null,
+      presets: specPresets(),
+      pid: null,
+      endpoint: 'http://127.0.0.1:5568/v1',
+      config: { model: 'models/base.gguf', specType: 'draft-dflash', alias: 'dflash' },
+    });
+
+    await renderRuntimes();
+
+    expect(await screen.findByText(/PM2 status could not be read/)).toBeInTheDocument();
+    expect(screen.queryByText(/Running as external process/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Stop Server/ })).not.toBeInTheDocument();
+  });
+
+  // `localLlm:progress` is shared with the measurement paths, and an overnight
+  // sweep emits a `complete` frame PER MODEL. Answering those here would reload
+  // the status and re-query the Hugging Face catalog once per measured model,
+  // all night, and paint sweep text into the install banner.
+  describe('shared progress channel', () => {
+    const fireFrame = async (frame) => {
+      const handler = socket.on.mock.calls.find(([event]) => event === 'localLlm:progress')?.[1];
+      await act(async () => handler(frame));
+    };
+
+    it('ignores assessment and sweep frames on the shared progress event', async () => {
+      await renderRuntimes();
+      const catalogCalls = getLocalLlmCatalog.mock.calls.length;
+
+      await fireFrame({ scope: 'assessment', event: 'complete', message: 'example-model: fits' });
+      await fireFrame({ scope: 'assessment-sweep', event: 'complete', message: 'Sweep complete: 30/30 measured' });
+
+      expect(getLocalLlmCatalog.mock.calls.length).toBe(catalogCalls);
+      expect(screen.queryByText(/Sweep complete/)).not.toBeInTheDocument();
+    });
+
+    it('still answers the install frames this tab owns', async () => {
+      await renderRuntimes();
+      await fireFrame({ event: 'progress', message: 'pulling manifest' });
+      expect(await screen.findByText(/pulling manifest/)).toBeInTheDocument();
+    });
+  });
+
+  // The reported dead end: the dedicated Qwen host is enabled from AI Providers
+  // and runs as a docker container, so it appeared on no runtime list at all —
+  // an operator who came here to stop a local model server found every one they
+  // were NOT running and no sign of the one they were.
+  describe('dedicated Qwen host row', () => {
+    it('refreshes only the dedicated host row when fleet-host:changed arrives', async () => {
+      getFleetLlmHost.mockResolvedValue({ enabled: false, listening: false, stoppable: false, recommendation: { supported: true } });
+      await renderRuntimes();
+      const row = within(screen.getByText('Dedicated Qwen host').closest('div').parentElement);
+      expect(row.getByRole('link', { name: 'Set up host' })).toBeVisible();
+      expect(socket.emit).toHaveBeenCalledWith('fleet-host:subscribe');
+      const backendReads = getLocalLlmStatus.mock.calls.length;
+      const runtimeReads = getManagedInklingRuntimeStatus.mock.calls.length;
+
+      getFleetLlmHost.mockResolvedValue({
+        enabled: true, listening: true, serving: true, runtimeReachable: true, stoppable: true,
+        recommendation: { supported: true },
+      });
+      const listener = socket.on.mock.calls.findLast(([event]) => event === 'fleet-host:changed')[1];
+      await act(async () => { listener({}); });
+
+      expect(row.getByText('Running')).toBeVisible();
+      expect(row.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      expect(getLocalLlmStatus).toHaveBeenCalledTimes(backendReads);
+      expect(getManagedInklingRuntimeStatus).toHaveBeenCalledTimes(runtimeReads);
+    });
+
+    it.each([undefined, 'The container could not be stopped'])('reports the stop result (error: %s)', async (error) => {
+      const toast = (await import('../ui/Toast')).default;
+      stopFleetLlmHost.mockResolvedValueOnce({ success: true, containerStopped: !error, error });
+      getFleetLlmHost.mockResolvedValue({
+        enabled: true,
+        listening: true,
+        runtimeReachable: true,
+        serving: true,
+        stoppable: true,
+        endpoint: 'http://host-XXXX.example.ts.net:18022/v1',
+        queue: { active: 1, queued: 0 },
+        recommendation: { supported: true },
+      });
+      await renderRuntimes();
+
+      const row = screen.getByText('Dedicated Qwen host').closest('div').parentElement;
+      expect(within(row).getByText('Running')).toBeInTheDocument();
+      expect(within(row).getByText('1 generating · 0 queued')).toBeInTheDocument();
+
+      fireEvent.click(within(row).getByRole('button', { name: /Stop/ }));
+      await waitFor(() => {
+        if (error) {
+          expect(toast.error).toHaveBeenCalledWith(error);
+          expect(toast.success).not.toHaveBeenCalled();
+        } else expect(toast.success).toHaveBeenCalledWith('Dedicated Qwen host stopped and its container removed');
+      });
+    });
+
+    it('offers no Stop on a machine that is not hosting, and still links to the setup page', async () => {
+      getFleetLlmHost.mockResolvedValue({ enabled: false, listening: false, runtimeReachable: false, stoppable: false, recommendation: { supported: true } });
+      await renderRuntimes();
+      const row = screen.getByText('Dedicated Qwen host').closest('div').parentElement;
+      expect(within(row).queryByRole('button', { name: /Stop/ })).not.toBeInTheDocument();
+      expect(within(row).getByRole('link', { name: 'Set up host' })).toHaveAttribute('href', '/ai/fleet?fleetStep=host');
+    });
+  });
+});
