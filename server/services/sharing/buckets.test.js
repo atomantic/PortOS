@@ -201,4 +201,33 @@ describe('sharing/buckets', () => {
       expect(buckets.sanitizeAssetFilename(42)).toBeNull();
     });
   });
+
+  describe('withLiveRestore', () => {
+    it('holds concurrent bucket registry writes until restore completes', async () => {
+      const created = await buckets.createBucket({ name: 'Before', path: bucketTargetDir });
+      const entered = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const restoring = buckets.withLiveRestore(async () => {
+        entered.resolve();
+        await release.promise;
+        writeFileSync(join(tempRoot, 'sharing', 'buckets.json'), JSON.stringify({
+          buckets: [{ id: created.id, name: 'Restored', path: bucketTargetDir, mode: 'inbox', createdAt: created.createdAt, updatedAt: created.updatedAt }],
+        }));
+      });
+      await entered.promise;
+
+      const queuedUpdate = buckets.updateBucket(created.id, { mode: 'auto-merge' });
+      await new Promise(resolve => setImmediate(resolve));
+      expect((await buckets.getBucket(created.id)).name).toBe('Before');
+
+      release.resolve();
+      await restoring;
+      expect(await queuedUpdate).toMatchObject({ id: created.id, name: 'Restored', mode: 'auto-merge' });
+      expect(JSON.parse(readFileSync(join(tempRoot, 'sharing', 'buckets.json'), 'utf8')).buckets[0]).toMatchObject({
+        id: created.id,
+        name: 'Restored',
+        mode: 'auto-merge',
+      });
+    });
+  });
 });

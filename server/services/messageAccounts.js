@@ -13,6 +13,8 @@ const ACCOUNTS_FILE = join(PATHS.messages, 'accounts.json');
 // All account IDs share this file, including sync metadata writes.
 const queueAccountWrite = createFileWriteQueue();
 
+export const withLiveRestore = restore => queueAccountWrite(() => restore(noteReadinessChanged));
+
 async function loadAccounts() {
   await ensureDir(PATHS.messages);
   const parsed = await readJSONFile(ACCOUNTS_FILE, {}, { strict: true, allowArray: false });

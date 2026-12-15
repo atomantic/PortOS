@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
-import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -153,5 +153,75 @@ describe('getHistoryItem', () => {
     io.statError = null;
     await writeFile(file, '{invalid');
     await expect(getHistoryItem('clip')).rejects.toThrow();
+  });
+});
+
+describe('withLiveRestore', () => {
+  it('invalidates the warm historySnapshot even when restored bytes keep the same size and mtime', async () => {
+    const fixedTime = new Date('2026-01-01T00:00:00.000Z');
+    await writeFile(file, JSON.stringify([{ id: 'clip', prompt: 'before' }]));
+    await utimes(file, fixedTime, fixedTime);
+    expect((await history.getHistoryItem('clip')).prompt).toBe('before');
+    expect((await history.loadCompactHistory())[0]._promptPreviewSource).toBe('before');
+
+    // Direct caller ignores the passed invalidation callback: finally still drops the cache.
+    await history.withLiveRestore(async () => {
+      await writeFile(file, JSON.stringify([{ id: 'clip', prompt: 'after!' }]));
+      await utimes(file, fixedTime, fixedTime);
+    });
+
+    expect((await history.getHistoryItem('clip')).prompt).toBe('after!');
+    expect((await history.readHistorySnapshot())[0].prompt).toBe('after!');
+    expect((await history.loadCompactHistory())[0]._promptPreviewSource).toBe('after!');
+  });
+
+  it('drains in-flight mutations, holds concurrent mutations until restore finishes, and invalidates on partial failure', async () => {
+    await history.saveHistory([{ id: 'before', prompt: 'initial' }]);
+    expect((await history.getHistoryItem('before')).prompt).toBe('initial');
+
+    const mutating = Promise.withResolvers();
+    const releaseMutation = Promise.withResolvers();
+    const inFlight = mutateVideoHistory(async rows => {
+      mutating.resolve();
+      await releaseMutation.promise;
+      rows[0].prompt = 'stale-in-flight';
+      return rows;
+    });
+    await mutating.promise;
+
+    const restoring = Promise.withResolvers();
+    const releaseRestore = Promise.withResolvers();
+    let restoreStarted = false;
+    const restore = history.withLiveRestore(async () => {
+      restoreStarted = true;
+      restoring.resolve();
+      await releaseRestore.promise;
+      await writeFile(file, JSON.stringify([{ id: 'restored', prompt: 'from-backup' }]));
+      throw new Error('partial transfer failure');
+    });
+
+    await new Promise(resolve => setImmediate(resolve));
+    expect(restoreStarted).toBe(false);
+    releaseMutation.resolve();
+    await inFlight;
+    await restoring.promise;
+
+    let queuedRan = false;
+    const queued = mutateVideoHistory(rows => {
+      queuedRan = true;
+      return [{ id: 'queued', prompt: 'after-restore' }, ...rows];
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(queuedRan).toBe(false);
+
+    releaseRestore.resolve();
+    await expect(restore).rejects.toThrow('partial transfer failure');
+    // Pre-restore cached row was dropped in finally even though restore threw.
+    expect(await queued).toEqual([
+      { id: 'queued', prompt: 'after-restore' },
+      { id: 'restored', prompt: 'from-backup' },
+    ]);
+    expect(await history.getHistoryItem('before')).toBeNull();
+    expect((await history.getHistoryItem('restored')).prompt).toBe('from-backup');
   });
 });

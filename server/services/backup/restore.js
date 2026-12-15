@@ -66,24 +66,61 @@ const restoresMediaScope = scope => ['images', 'videos', 'video-thumbnails', 'vi
 
 const containsCosFiles = paths => [...paths.keys()].some(path => path.toLowerCase().startsWith('cos/'));
 
+const buildReconciliationError = (failures, cause, suffix = 'restored data') => new Error(
+  `Live restore cache reconciliation failed (${failures.join('; ')}). Restart PortOS before relying on ${suffix}.`,
+  { cause },
+);
+
 // A restored gallery image's `restoredAt` stamp is a sidecar write under the
 // backup asset-publication lease, which would wait out the snapshot cut the
-// restore holds while it reconciles, so this pass runs once the owners release.
+// restore holds while it reconciles, so this pass runs once the cut releases.
 async function clearRestoredImageTombstones(scope) {
   if (!restoresMediaScope(scope)) return;
   const { clearRestoredMediaTombstones } = await import('../mediaRestoreTombstones.js');
   await clearRestoredMediaTombstones().catch((error) => {
-    throw new Error(`Live restore cache reconciliation failed (restored image delete records: ${describeReconcileFailure(error)}). Restart PortOS before relying on restored media.`, { cause: error });
+    throw buildReconciliationError([`restored image delete records: ${describeReconcileFailure(error)}`], error, 'restored media');
   });
 }
 
-async function reconcileLiveFileRestore(scope, ownerRefreshes) {
+async function collectSettledFailures(tasks) {
+  if (tasks.length === 0) return { failures: [], cause: undefined };
+  const results = await Promise.allSettled(tasks.map(({ run }) => Promise.resolve().then(run)));
+  const failures = results.flatMap((result, index) => result.status === 'rejected'
+    ? [`${tasks[index].label}: ${describeReconcileFailure(result.reason)}`]
+    : []);
+  const cause = results.find(result => result.status === 'rejected')?.reason;
+  return { failures, cause };
+}
+
+// Post-owner reconciliation passes that write back through domain queues
+// (mutateVideoHistory / autonomousJobs.createJob), so they run once domain
+// owners release while the snapshot cut is still held.
+function collectPostOwnerReconcileFailures(scope) {
+  return collectSettledFailures([
+    ...(restoresMediaScope(scope)
+      ? [{ label: 'restored media delete records', run: async () => {
+        const { clearRestoredMediaTombstones } = await import('../mediaRestoreTombstones.js');
+        await clearRestoredMediaTombstones({ images: false });
+      } }] : []),
+    // Migration 359 converts this plan once, at boot, so a plan restored from a
+    // pre-359 snapshot would otherwise stay legacy and unrunnable: a folder
+    // restore keeps the live ledger (359 never re-runs), and a full restore's
+    // ledger only re-runs it on the next boot.
+    ...(restoresFile(scope, 'cos/quota-burn.json')
+      ? [{ label: 'quota-burn plan conversion', run: async () => {
+        const { reconcileRestoredQuotaBurnPlan } = await import('../quotaBurnConversion.js');
+        await reconcileRestoredQuotaBurnPlan();
+      } }] : []),
+  ]);
+}
+
+function collectLiveFileReconcileFailures(scope, ownerRefreshes) {
   const restoresMedia = restoresMediaScope(scope);
   // Restored cron registrations read the configured timezone from the settings cache.
   // Still refresh every owner if settings fail, and report each failure once.
   const settingsReload = Promise.resolve().then(reloadSettings);
   const settingsSettled = Promise.allSettled([settingsReload]);
-  const refreshes = [
+  return collectSettledFailures([
     ...ownerRefreshes.map(({ label, run }) => ({ label, run: () => settingsSettled.then(() => run()) })),
     ...(touchesDirectory(scope, 'brain')
       ? [{ label: 'Brain cache invalidation', run: invalidateBrainCaches }]
@@ -99,37 +136,7 @@ async function reconcileLiveFileRestore(scope, ownerRefreshes) {
         const { reconcileMediaAssets } = await import('../mediaAssetIndex/db.js');
         await reconcileMediaAssets({ rebuild: true });
       } }] : []),
-    // A restored item keeps the delete record left by its earlier delete;
-    // locally owned ones are un-deleted and re-announced to peers. Images wait
-    // for clearRestoredImageTombstones: their stamp needs the snapshot cut released.
-    ...(restoresMedia
-      ? [{ label: 'restored media delete records', run: async () => {
-        const { clearRestoredMediaTombstones } = await import('../mediaRestoreTombstones.js');
-        await clearRestoredMediaTombstones({ images: false });
-      } }] : []),
-    // Migration 359 converts this plan once, at boot, so a plan restored from a
-    // pre-359 snapshot would otherwise stay legacy and unrunnable: a folder
-    // restore keeps the live ledger (359 never re-runs), and a full restore's
-    // ledger only re-runs it on the next boot.
-    ...(restoresFile(scope, 'cos/quota-burn.json')
-      ? [{ label: 'quota-burn plan conversion', run: async () => {
-        const { reconcileRestoredQuotaBurnPlan } = await import('../quotaBurnConversion.js');
-        await reconcileRestoredQuotaBurnPlan();
-      } }] : []),
-  ];
-  const results = await Promise.allSettled(
-    refreshes.map(({ run }) => Promise.resolve().then(run)),
-  );
-  const failures = results.flatMap((result, index) => result.status === 'rejected'
-    ? [`${refreshes[index].label}: ${describeReconcileFailure(result.reason)}`]
-    : []);
-
-  if (failures.length > 0) {
-    throw new Error(
-      `Live restore cache reconciliation failed (${failures.join('; ')}). Restart PortOS before relying on restored data.`,
-      { cause: results.find(result => result.status === 'rejected').reason },
-    );
-  }
+  ]);
 }
 const IDENTITY_UNREADABLE = Symbol('identity-unreadable');
 
@@ -551,8 +558,8 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   // Conversion parks live stores, so it runs only after a successful transfer,
   // and before reconciliation so the Brain caches drop the parked records. It
   // follows ledger adoption so a replay reads the ledger the boot would read.
-  const changedFiles = await withLiveFileRestoreOwners(scope, srcDir, effectiveFilter, ownerRefreshes => transferAndReconcileLiveFiles({
-    scope, ownerRefreshes,
+  const changedFiles = await transferAndReconcileLiveFiles({
+    scope, srcDir, filter: effectiveFilter,
     transfer: async () => {
       const eventLog = restoresCosFiles ? await import('../agent/agentRunEventLog.js') : null;
       const changed = await transferWithIdentityFence({
@@ -576,7 +583,7 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
       restoredLegacy = await convertRestoredLegacySplitStores(legacyStores);
       return changed;
     },
-  }));
+  });
   await clearRestoredImageTombstones(scope);
   console.log(`💾 Restore complete: snapshot ${snapshotId}, ${changedFiles.length} files changed`);
   return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...conflictNotes(), ...restoreNotes(restoredLegacy, restoredLegacyLedger) };
@@ -707,9 +714,12 @@ function cachedStoreOwner(path, loadOwner) {
 }
 
 /**
- * Owners a live file restore holds, OUTERMOST FIRST — this array order IS the
- * acquisition order, and each owner is released in reverse after everything
- * inside it (transfer plus partial-failure reconciliation) has settled.
+ * Domain owners a live file restore holds inside the outer backup snapshot cut,
+ * OUTERMOST FIRST — this array order IS the acquisition order, and each owner
+ * is released in reverse after everything inside it (transfer plus cache/index
+ * reconciliation) has settled. The snapshot cut drains in-flight asset
+ * publications BEFORE any domain owner is acquired and stays closed through
+ * the post-owner video tombstone pass.
  * `appliesTo` receives the lowercased scope (undefined = full restore);
  * `hold(inner, { srcDir, scope, filter })` acquires the owner, runs `inner`, and
  * releases on every exit; `srcDir` is the verified snapshot's data directory. Domain
@@ -717,8 +727,6 @@ function cachedStoreOwner(path, loadOwner) {
  * a reload callback to `inner` to reconcile inside its write fence after a
  * successful or partial transfer. Its refreshLabel identifies reload errors.
  *
- * - The snapshot cut drains in-flight asset publications BEFORE any domain
- *   queue they may need to finish, and keeps admission closed throughout.
  * - App edits can await the task schedule queue, so apps precede that queue.
  * - Schedule mutations can await CoS state, so their queue precedes CoS.
  * - The settings queue stays held through CoS reconciliation.
@@ -730,6 +738,10 @@ function cachedStoreOwner(path, loadOwner) {
  * - Taste answer and summary writes acquire the backup lease, then the taste
  *   profile queue, then `metaMutex` while publishing `AESTHETICS.md`, so the
  *   taste profile owner precedes `digital twin` (`metaMutex`).
+ * - Autobiography prompt nudges (`sendStoryPrompt`) hold the config queue, may
+ *   reset the prompt bank under the stories queue, and then append a notification,
+ *   so autobiography config precedes autobiography stories and both precede
+ *   notifications.
  * - Journal edits acquire the Brain record queue, which can append to the
  *   sync log. Bridge commits only read Brain records and journal locations.
  * - Apple Health admission is acquired last, for the same reason: it closes
@@ -737,18 +749,6 @@ function cachedStoreOwner(path, loadOwner) {
  *   other owner) before the transfer, then reopens after cache invalidation.
  */
 const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
-  {
-    name: 'backup snapshot cut',
-    appliesTo: () => true,
-    hold: async (inner) => {
-      const releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'restore' });
-      try {
-        return await inner();
-      } finally {
-        releaseSnapshotCut();
-      }
-    },
-  },
   cachedStoreOwner('apps.json', () => import('../apps.js')),
   {
     name: 'task schedule',
@@ -825,6 +825,16 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   cachedStoreOwner('digital-twin/social-accounts.json', () => import('../socialAccounts.js')),
   cachedStoreOwner('digital-twin/feedback.json', () => import('../feedbackStore.js')),
   {
+    name: 'autobiography config',
+    appliesTo: scope => restoresFile(scope, 'digital-twin/autobiography/config.json'),
+    hold: async inner => (await import('../autobiographyFileQueues.js')).withLiveConfigRestore(inner),
+  },
+  {
+    name: 'autobiography stories',
+    appliesTo: scope => restoresFile(scope, 'digital-twin/autobiography/stories.json'),
+    hold: async inner => (await import('../autobiographyFileQueues.js')).withLiveStoriesRestore(inner),
+  },
+  {
     name: 'voice timers',
     refreshLabel: 'voice timers reload',
     appliesTo: scope => !scope || scope === 'voice-timers.json',
@@ -832,6 +842,11 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
       const { withLiveVoiceTimersRestore } = await import('../voice/timers.js');
       return withLiveVoiceTimersRestore(inner);
     },
+  },
+  {
+    name: 'autonomous jobs',
+    appliesTo: scope => restoresFile(scope, 'cos/autonomous-jobs.json'),
+    hold: async inner => (await import('../autonomousJobs/store.js')).withLiveRestore(inner),
   },
   cachedStoreOwner('cos/decisions.json', () => import('../decisionLog.js')),
   cachedStoreOwner('cos/learning.json', () => import('../taskLearning/store.js')),
@@ -863,6 +878,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   },
   cachedStoreOwner('brain/sync_log.jsonl', () => import('../brain/brainSyncLog.js')),
   cachedStoreOwner('history.jsonl', () => import('../history.js')),
+  cachedStoreOwner('video-history.json', () => import('../videoGen/history.js')),
   {
     name: 'jev heads',
     refreshLabel: 'jev adopted-head cache invalidation',
@@ -897,6 +913,17 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   cachedStoreOwner('notifications.json', () => import('../notifications.js')),
   cachedStoreOwner('feeds.json', () => import('../feeds.js')),
   cachedStoreOwner('github-repos.json', () => import('../github/github.js')),
+  {
+    name: 'message drafts',
+    appliesTo: scope => restoresFile(scope, 'messages/drafts.json'),
+    hold: async inner => (await import('../messageDrafts.js')).withLiveRestore(inner),
+  },
+  cachedStoreOwner('messages/accounts.json', () => import('../messageAccounts.js')),
+  {
+    name: 'sharing buckets',
+    appliesTo: scope => restoresFile(scope, 'sharing/buckets.json'),
+    hold: async inner => (await import('../sharing/buckets.js')).withLiveRestore(inner),
+  },
   {
     name: 'Apple Health day files',
     appliesTo: scope => touchesDirectory(scope, 'health'),
@@ -949,15 +976,7 @@ async function transferWithIdentityFence({ installsIdentity, assertIdentityUncha
   });
 }
 
-/**
- * Rsync may overwrite live files before reporting failure, so settle the
- * transfer and reconcile caches while the owners are still held. A transfer
- * failure stays the primary error (keeping its code); a reconciliation failure
- * is appended to it, or thrown on its own after a successful transfer.
- */
-async function transferAndReconcileLiveFiles({ scope, ownerRefreshes, transfer }) {
-  const [result] = await Promise.allSettled([transfer()]);
-  const reconciliationError = await reconcileLiveFileRestore(scope, ownerRefreshes).then(() => null, error => error);
+function settleLiveFileTransfer(result, reconciliationError) {
   if (result.status === 'rejected') {
     if (result.reason?.beforeTransfer) throw result.reason;
     const partialRestoreError = new Error(
@@ -969,4 +988,37 @@ async function transferAndReconcileLiveFiles({ scope, ownerRefreshes, transfer }
   }
   if (reconciliationError) throw reconciliationError;
   return result.value;
+}
+
+/**
+ * Acquire the snapshot cut before all domain owners, run the transfer and cache
+ * invalidation while domain owners are held, then retire restored video delete
+ * records once video-history.json's queue is free (while the cut is still held).
+ * Rsync may overwrite live files before reporting failure, so reconciliation runs
+ * on partial transfers too; a transfer failure stays the primary error.
+ */
+async function transferAndReconcileLiveFiles({ scope, srcDir, filter, transfer }) {
+  const releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'restore' });
+  try {
+    let transferSettled = false;
+    let transferResult;
+    let reconcile = { failures: [], cause: undefined };
+    await withLiveFileRestoreOwners(scope, srcDir, filter, async (ownerRefreshes) => {
+      const [result] = await Promise.allSettled([transfer()]);
+      if (result.status === 'rejected' && result.reason?.beforeTransfer) throw result.reason;
+      transferSettled = true;
+      transferResult = result;
+      reconcile = await collectLiveFileReconcileFailures(scope, ownerRefreshes);
+    });
+    if (!transferSettled) return undefined;
+    const postOwner = await collectPostOwnerReconcileFailures(scope);
+    reconcile.failures.push(...postOwner.failures);
+    reconcile.cause ??= postOwner.cause;
+    const reconciliationError = reconcile.failures.length > 0
+      ? buildReconciliationError(reconcile.failures, reconcile.cause)
+      : null;
+    return settleLiveFileTransfer(transferResult, reconciliationError);
+  } finally {
+    releaseSnapshotCut();
+  }
 }

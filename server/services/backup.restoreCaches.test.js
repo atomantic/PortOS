@@ -39,6 +39,14 @@ import { mutateDailyLog } from './meatspace/meatspaceDailyLog.js';
 import { updateLifestyle } from './meatspace/meatspace.js';
 import { updateEyeExam } from './meatspace/meatspaceHealth.js';
 import * as review from './review.js';
+import * as messageDrafts from './messageDrafts.js';
+import * as messageAccounts from './messageAccounts.js';
+import { readinessSubscribers, cancelPendingReadiness } from './readinessSignal.js';
+import * as autonomousJobs from './autonomousJobs.js';
+import { withLock as withAutonomousJobsLock } from './autonomousJobs/constants.js';
+import * as videoHistory from './videoGen/history.js';
+import * as autobiography from './autobiography.js';
+import * as sharingBuckets from './sharing/buckets.js';
 
 vi.mock('../lib/jevPaths.js', async importOriginal => ({
   ...(await importOriginal()),
@@ -615,5 +623,174 @@ describe('live file restore caches', () => {
     expect(stored.profileSummary).toBe('restored-summary');
     expect(stored.sections.food.responses.map(r => r.questionId)).toEqual(['food-core-2']);
     tasteQuestionnaire.invalidateCache();
+  });
+
+  it('fences messages drafts/accounts, autonomous jobs, video history, autobiography and sharing buckets across partial and full live restores', async () => {
+    const messagesDir = PATHS.messages;
+    const draftsPath = join(messagesDir, 'drafts.json');
+    const accountsPath = join(messagesDir, 'accounts.json');
+    const jobsPath = join(PATHS.cos, 'autonomous-jobs.json');
+    const videoPath = join(testDataRoot(), 'video-history.json');
+    const autobioDir = join(PATHS.digitalTwin, 'autobiography');
+    const storiesPath = join(autobioDir, 'stories.json');
+    const configPath = join(autobioDir, 'config.json');
+    const sharingDir = join(testDataRoot(), 'sharing');
+    const bucketsPath = join(sharingDir, 'buckets.json');
+    const bucketTarget = join(testDataRoot(), 'example-bucket-target');
+    const addedBucketTarget = join(testDataRoot(), 'added-bucket-target');
+    const fixedTime = new Date('2026-01-01T00:00:00Z');
+    const nowIso = '2026-01-01T00:00:00.000Z';
+
+    await Promise.all([
+      fs.mkdir(messagesDir, { recursive: true }),
+      fs.mkdir(PATHS.cos, { recursive: true }),
+      fs.mkdir(autobioDir, { recursive: true }),
+      fs.mkdir(sharingDir, { recursive: true }),
+      fs.mkdir(bucketTarget, { recursive: true }),
+      fs.mkdir(addedBucketTarget, { recursive: true }),
+    ]);
+
+    await Promise.all([
+      fs.writeFile(draftsPath, JSON.stringify([
+        { id: 'draft-before', accountId: 'acct-before', status: 'draft', body: 'before', createdAt: nowIso },
+      ])),
+      fs.writeFile(accountsPath, JSON.stringify({
+        'acct-before': { id: 'acct-before', name: 'Before', type: 'gmail', email: 'before@example.com', createdAt: nowIso },
+      })),
+      fs.writeFile(jobsPath, JSON.stringify({
+        version: 1,
+        jobs: [{ id: 'job-before', name: 'Before Job', type: 'agent', interval: 'daily', intervalMs: 86_400_000, enabled: false, runCount: 1, createdAt: nowIso }],
+      })),
+      fs.writeFile(videoPath, JSON.stringify([{ id: 'vid-before', prompt: 'before' }])),
+      fs.writeFile(storiesPath, JSON.stringify({
+        version: 1,
+        stories: [{ id: 'story-before', promptId: 'childhood-0', themeId: 'childhood', themeLabel: 'Childhood', content: 'Before', wordCount: 1, createdAt: nowIso }],
+        usedPrompts: ['childhood-0'],
+        deletedStories: [],
+      })),
+      fs.writeFile(configPath, JSON.stringify({ intervalHours: 24, enabled: false, lastPromptAt: null, lastPromptId: null })),
+      fs.writeFile(bucketsPath, JSON.stringify({
+        buckets: [{ id: 'bkt-before', name: 'Before Bucket', path: bucketTarget, mode: 'inbox', createdAt: nowIso, updatedAt: nowIso }],
+      })),
+    ]);
+    await fs.utimes(videoPath, fixedTime, fixedTime);
+
+    // Warm video-history snapshot cache and initialize autonomousJobs once before the test restore.
+    expect((await videoHistory.readHistorySnapshot()).map(v => v.id)).toEqual(['vid-before']);
+    expect((await videoHistory.loadCompactHistory()).map(v => v.id)).toEqual(['vid-before']);
+    expect(await videoHistory.getHistoryItem('vid-before')).toMatchObject({ id: 'vid-before', prompt: 'before' });
+    expect((await autonomousJobs.getAllJobs()).some(j => j.id === 'job-before')).toBe(true);
+
+    // Hold an in-flight autonomousJobs lock to verify restore drains it before spawning rsync.
+    const jobLockEntered = Promise.withResolvers();
+    const releaseJobLock = Promise.withResolvers();
+    const inFlightJobWrite = withAutonomousJobsLock(async () => {
+      jobLockEntered.resolve();
+      await releaseJobLock.promise;
+    });
+    await jobLockEntered.promise;
+
+    const readinessSocket = { connected: true, emit: vi.fn() };
+    readinessSubscribers.add(readinessSocket);
+
+    const proc = fakeProc();
+    spawn.mockReturnValueOnce(proc);
+    const pendingRestore = restoreSnapshot('/dest', 'snap-1', { dryRun: false });
+
+    let queuedWrites = [];
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      expect(spawn).not.toHaveBeenCalled();
+      releaseJobLock.resolve();
+      await inFlightJobWrite;
+      await flush();
+
+      // Queue live mutations on every one of the six stores while restore holds all fences.
+      queuedWrites = [
+        messageDrafts.updateDraft('draft-restored', { body: 'Edited after restore' }),
+        messageAccounts.updateSyncStatus('acct-restored', 'success'),
+        autonomousJobs.recordJobExecution('job-restored'),
+        videoHistory.mutateVideoHistory(rows => [...rows, { id: 'vid-queued', prompt: 'queued' }], { stampOrigin: false }),
+        autobiography.saveStory({ promptId: 'family-0', content: 'Queued story after restore' }),
+        autobiography.updateConfig({ intervalHours: 48 }),
+        sharingBuckets.updateBucket('bkt-restored', { name: 'Edited Restored Bucket' }),
+        sharingBuckets.createBucket({ name: 'Added Bucket', path: addedBucketTarget }),
+      ];
+      await new Promise(resolve => setImmediate(resolve));
+
+      // Simulate a partial transfer (exit 1) that overwrote all six stores on disk,
+      // keeping video-history.json's exact mtime and size to exercise explicit invalidation.
+      await Promise.all([
+        fs.writeFile(draftsPath, JSON.stringify([
+          { id: 'draft-restored', accountId: 'acct-restored', status: 'draft', body: 'From backup', createdAt: nowIso },
+        ])),
+        fs.writeFile(accountsPath, JSON.stringify({
+          'acct-restored': { id: 'acct-restored', name: 'Restored', type: 'gmail', email: 'restored@example.com', createdAt: nowIso },
+        })),
+        fs.writeFile(jobsPath, JSON.stringify({
+          version: 1,
+          jobs: [{ id: 'job-restored', name: 'Restored Job', type: 'agent', interval: 'weekly', intervalMs: 604_800_000, enabled: true, runCount: 4, createdAt: nowIso }],
+        })),
+        fs.writeFile(videoPath, JSON.stringify([{ id: 'vid-restor', prompt: 'backup' }])),
+        fs.writeFile(storiesPath, JSON.stringify({
+          version: 1,
+          stories: [{ id: 'story-restored', promptId: 'travel-0', themeId: 'travel', themeLabel: 'Travel & Places', content: 'Restored', wordCount: 1, createdAt: nowIso }],
+          usedPrompts: ['travel-0'],
+          deletedStories: [],
+        })),
+        fs.writeFile(configPath, JSON.stringify({ intervalHours: 12, enabled: true, lastPromptAt: null, lastPromptId: 'travel-0' })),
+        fs.writeFile(bucketsPath, JSON.stringify({
+          buckets: [{ id: 'bkt-restored', name: 'Restored Bucket', path: bucketTarget, mode: 'inbox', createdAt: nowIso, updatedAt: nowIso }],
+        })),
+      ]);
+      await fs.utimes(videoPath, fixedTime, fixedTime);
+
+      proc.emit('close', 1);
+      await expect(pendingRestore).rejects.toThrow(/Some files may already have been overwritten/);
+
+      const [updatedDraft, updatedAccount, updatedJob, , savedStory, updatedConfig, updatedBucket, createdBucket] = await Promise.all(queuedWrites);
+      expect(updatedDraft).toMatchObject({ id: 'draft-restored', body: 'Edited after restore' });
+      expect(updatedAccount).toMatchObject({ id: 'acct-restored', lastSyncStatus: 'success' });
+      expect(updatedJob).toMatchObject({ id: 'job-restored', runCount: 5 });
+      expect(savedStory).toMatchObject({ promptId: 'family-0', content: 'Queued story after restore' });
+      expect(updatedConfig).toMatchObject({ enabled: true, intervalHours: 48, lastPromptId: 'travel-0' });
+      expect(updatedBucket).toMatchObject({ id: 'bkt-restored', name: 'Edited Restored Bucket' });
+      expect(createdBucket).toMatchObject({ name: 'Added Bucket', path: addedBucketTarget });
+
+      // Disk contents for all six stores retain restored rows plus the queued updates.
+      const draftsOnDisk = JSON.parse(await fs.readFile(draftsPath, 'utf8'));
+      expect(draftsOnDisk.map(d => d.id)).toEqual(['draft-restored']);
+
+      const accountsOnDisk = JSON.parse(await fs.readFile(accountsPath, 'utf8'));
+      expect(Object.keys(accountsOnDisk)).toEqual(['acct-restored']);
+      expect(accountsOnDisk['acct-restored'].lastSyncStatus).toBe('success');
+
+      const jobsOnDisk = JSON.parse(await fs.readFile(jobsPath, 'utf8'));
+      const restoredJob = jobsOnDisk.jobs.find(j => j.id === 'job-restored');
+      expect(restoredJob).toMatchObject({ name: 'Restored Job', runCount: 5 });
+      expect(jobsOnDisk.jobs.some(j => j.id === 'job-before')).toBe(false);
+
+      expect(await videoHistory.getHistoryItem('vid-before')).toBeNull();
+      expect(await videoHistory.getHistoryItem('vid-restor')).toMatchObject({ id: 'vid-restor', prompt: 'backup' });
+      expect((await videoHistory.readHistorySnapshot()).map(v => v.id)).toEqual(['vid-restor', 'vid-queued']);
+      expect((await videoHistory.loadCompactHistory()).map(v => v.id)).toEqual(['vid-restor', 'vid-queued']);
+
+      const storiesOnDisk = JSON.parse(await fs.readFile(storiesPath, 'utf8'));
+      expect(storiesOnDisk.stories.map(s => s.id)).toEqual(['story-restored', savedStory.id]);
+      expect(storiesOnDisk.usedPrompts).toEqual(['travel-0', 'family-0']);
+
+      const configOnDisk = JSON.parse(await fs.readFile(configPath, 'utf8'));
+      expect(configOnDisk).toMatchObject({ enabled: true, intervalHours: 48, lastPromptId: 'travel-0' });
+
+      const bucketsOnDisk = JSON.parse(await fs.readFile(bucketsPath, 'utf8'));
+      expect(bucketsOnDisk.buckets.map(b => b.name)).toEqual(['Edited Restored Bucket', 'Added Bucket']);
+
+      await vi.waitFor(() => expect(readinessSocket.emit).toHaveBeenCalledWith('capabilities:changed', {}));
+    } finally {
+      releaseJobLock.resolve();
+      cancelPendingReadiness();
+      readinessSubscribers.delete(readinessSocket);
+      await Promise.allSettled([pendingRestore, inFlightJobWrite, ...queuedWrites]);
+    }
   });
 });

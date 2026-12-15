@@ -13,7 +13,7 @@ import { join } from 'path'
 import { existsSync } from 'fs'
 import { ensureDir, PATHS, readJSONFile, atomicWrite, tryReadFile } from '../../lib/fileUtils.js'
 import { validateCommand } from '../../lib/commandSecurity.js'
-import { DATA_DIR, JOBS_FILE, JOBS_SKILLS_DIR, JOB_INTERVAL_VALUES, resolveIntervalMs } from './constants.js'
+import { DATA_DIR, JOBS_FILE, JOBS_SKILLS_DIR, JOB_INTERVAL_VALUES, resolveIntervalMs, withLock } from './constants.js'
 import { getUserTimezone } from '../userTimezone.js'
 import { deriveScheduleAnchor, needsScheduleAnchor } from '../../lib/scheduleAnchor.js'
 import { createDefaultJobsData, mergeWithDefaults } from './defaults.js'
@@ -238,4 +238,15 @@ async function saveJobs(data) {
   await atomicWrite(JOBS_FILE, data)
 }
 
-export { initJobs, syncSkillTemplatesFromSample, loadJobs, migrateScriptsState, saveJobs }
+/**
+ * Serialize a live file restore against autonomous-jobs.json mutations and any
+ * in-flight startup initialization.
+ */
+function withLiveRestore(transfer) {
+  return withLock(async () => {
+    if (initPromise) await initPromise.catch(() => {})
+    return transfer()
+  })
+}
+
+export { initJobs, syncSkillTemplatesFromSample, loadJobs, migrateScriptsState, saveJobs, withLiveRestore }

@@ -231,6 +231,38 @@ describe('messageAccounts', () => {
         enabled: true, lastSyncStatus: 'success'
       });
     });
+
+    it('serializes withLiveRestore with queued account writes and forwards readiness refresh', async () => {
+      const account = await messageAccounts.createAccount({ name: 'Account A', type: 'gmail' });
+      const barrier = holdNextWrite();
+      const inFlight = messageAccounts.updateSyncStatus(account.id, 'in-flight');
+      await barrier.entered;
+
+      const entered = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      let refreshArg;
+      const restoring = messageAccounts.withLiveRestore(async (refresh) => {
+        refreshArg = refresh;
+        entered.resolve();
+        await release.promise;
+      });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(refreshArg).toBeUndefined();
+
+      barrier.release();
+      await inFlight;
+      await entered.promise;
+      expect(typeof refreshArg).toBe('function');
+
+      const queued = messageAccounts.updateSyncStatus(account.id, 'after-restore');
+      await new Promise(resolve => setImmediate(resolve));
+      expect((await messageAccounts.getAccount(account.id)).lastSyncStatus).toBe('in-flight');
+
+      release.resolve();
+      await restoring;
+      await queued;
+      expect((await messageAccounts.getAccount(account.id)).lastSyncStatus).toBe('after-restore');
+    });
   });
 
 });

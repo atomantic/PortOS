@@ -28,7 +28,7 @@
 import { validateCommand } from '../lib/commandSecurity.js'
 import { agentDataCleanup } from './autonomousJobs/scriptHandlers.js'
 import { LEGACY_JOB_SKILL_OVERRIDES, INTERVAL_OPTIONS } from './autonomousJobs/constants.js'
-import { initJobs, syncSkillTemplatesFromSample } from './autonomousJobs/store.js'
+import { initJobs, syncSkillTemplatesFromSample, withLiveRestore } from './autonomousJobs/store.js'
 import {
   getAllJobs,
   getJob,
@@ -94,5 +94,6 @@ export {
   getAllowedCommands,
   validateCommand,
   syncSkillTemplatesFromSample,
-  initJobs
+  initJobs,
+  withLiveRestore
 }
