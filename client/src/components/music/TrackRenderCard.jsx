@@ -4,13 +4,13 @@
  * Mirrors the image/video gen MediaCard: an inline player, the prompt + the
  * generation metadata (engine / model / duration) as badges, and opt-in actions
  * (open the detail modal, make this render active, remix from its settings,
- * download, delete). The ACTIVE render — the one the top-level track pointer
+ * open in the DAW, download, delete). The ACTIVE render — the one the top-level track pointer
  * plays — is highlighted and labelled. Action callbacks are opt-in: pass only
  * the ones the parent wants rendered.
  */
 
 import { useState } from 'react';
-import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film } from '../icons';
+import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film, AudioWaveform } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
 import { trackAudioUrl } from '../../services/apiTracks.js';
@@ -24,6 +24,7 @@ export default function TrackRenderCard({
   onRemix,
   onDelete,
   onSendToVideo,
+  onOpenInDaw,
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { prompt, engine, modelId, durationSec, audioFilename, createdAt } = render;
@@ -121,6 +122,16 @@ export default function TrackRenderCard({
               title="Send this render to Audio-to-Video"
             >
               <Film className="w-3 h-3" /> <span className="truncate">Audio → Video</span>
+            </button>
+          ) : null}
+          {onOpenInDaw ? (
+            <button
+              type="button"
+              onClick={() => onOpenInDaw(render)}
+              className="shrink-0 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
+              title="Arrange this take in the multi-track DAW"
+            >
+              <AudioWaveform className="w-3 h-3" /> <span className="truncate">Open in DAW</span>
             </button>
           ) : null}
           <a

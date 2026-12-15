@@ -450,6 +450,11 @@ export default function TracksManager() {
     navigate(`/media/video?mode=a2v&audioFilename=${encodeURIComponent(render.audioFilename)}`);
   };
 
+  const openRenderInDaw = (render) => {
+    if (!persisted?.id || !render?.id) return;
+    navigate(`/music/daw/new?trackId=${encodeURIComponent(persisted.id)}&renderId=${encodeURIComponent(render.id)}`);
+  };
+
   const deleteRender = async (render) => {
     const targetId = persisted?.id;
     if (!targetId) return;
@@ -801,6 +806,7 @@ export default function TracksManager() {
                           onRemix={remixRender}
                           onDelete={deleteRender}
                           onSendToVideo={sendRenderToVideo}
+                          onOpenInDaw={persisted ? openRenderInDaw : undefined}
                         />
                       ))}
                     </div>

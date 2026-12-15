@@ -11,6 +11,7 @@ vi.mock('../components/music/AlbumsManager', () => ({ default: () => <div data-t
 vi.mock('../components/music/TracksManager', () => ({ default: () => <div data-testid="tracks-manager" /> }));
 vi.mock('../components/music/MusicDesigner', () => ({ default: () => <div data-testid="music-designer" /> }));
 vi.mock('../components/music/MusicCodeStudio', () => ({ default: () => <div data-testid="music-code-studio" /> }));
+vi.mock('../components/music/daw/DawStudio', () => ({ default: () => <div data-testid="daw-studio" /> }));
 
 import Music, { TABS } from './Music.jsx';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
@@ -56,6 +57,13 @@ describe('<Music>', () => {
     expect(screen.getByRole('tab', { name: /Code/ })).toBeTruthy();
   });
 
+  it('opens a DAW session full-screen, with the session in the URL', async () => {
+    renderAt('/music/daw/daw-00000000-0000-4000-8000-000000000000');
+    expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Music' })).toBeNull();
+    expect(screen.getByRole('tab', { name: /DAW/ })).toBeTruthy();
+  });
+
   it('defaults bare /music to the stepped designer', async () => {
     renderAt('/music');
     expect(await screen.findByTestId('music-designer')).toBeInTheDocument();
@@ -90,7 +98,7 @@ describe('<Music>', () => {
 describe('Music TABS ↔ nav manifest', () => {
   it('renders the music tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'generate:Generate', 'code:Code', 'artists:Artists', 'albums:Albums', 'tracks:Tracks',
+      'generate:Generate', 'code:Code', 'daw:DAW', 'artists:Artists', 'albums:Albums', 'tracks:Tracks',
     ]);
   });
 });

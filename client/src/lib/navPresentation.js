@@ -3,6 +3,7 @@
  */
 
 import { AudioLines,
+  AudioWaveform,
   CircleDot,
   GitPullRequest,
   Wrench,
@@ -233,6 +234,7 @@ export const NAV_PRESENTATION = {
   '/music/code': { icon: Braces },
   '/music/artists': { icon: Users },
   '/music/albums': { icon: Music },
+  '/music/daw': { icon: AudioWaveform },
   '/music/tracks': { icon: ListMusic },
   '/music-video': { icon: Music, dynamic: 'musicVideos' },
   '/rounds': { icon: Music },

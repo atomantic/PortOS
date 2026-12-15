@@ -1,0 +1,395 @@
+/**
+ * The DAW's playback engine: every lane plays on one AudioContext clock.
+ *
+ * Graph: clip sources → clip gain (fades) → lane strip (gain → 3-band EQ →
+ * pan → mute/solo gate → meter) → group bus (same strip) or master → master
+ * (trim → 3-band EQ → limiter → gain → analyser) → speakers. Clips are
+ * `AudioBufferSourceNode`s started with sample-accurate `start(when, offset)`;
+ * a PortOS Synth lane plays its offline render the same way, so audio and
+ * synth lanes can never drift apart. The strip mirrors the server bounce
+ * (`server/lib/daw/dawMixGraph.js`): the same EQ bands, pan law, solo rules
+ * and one-pass synth placement. Sidechain ducking exists only in the bounce.
+ *
+ * The returned object is the `StudioDeck` controls contract (`start, stop,
+ * pause, resume, seek, position, loops, analyser, setTrackLevel, trackPeaks`)
+ * plus `setSession`, `setBuffer`, `decode`, `lanePeak` and `dispose`.
+ */
+
+import { acquireAudioSession, resumeAudioContext } from '../../../lib/audioContext.js';
+import { arrangementSeconds, audibleLaneIds, clipEnvelope, clipPlaySeconds, dbToGain } from './dawArrangement.js';
+
+const START_LEAD_SEC = 0.03;
+// The next loop pass is scheduled this long before it starts, on the audio clock.
+const LOOP_LOOKAHEAD_SEC = 0.25;
+const EQ_BANDS = [['lowshelf', 120], ['peaking', 1000], ['highshelf', 6000]];
+
+export const synthBufferKey = (laneId) => `synth:${laneId}`;
+
+/** A synth lane's rendered pass as a clip, placed from bar 1 as the bounce places it. */
+export const synthClip = (lane, seconds) => ({
+  id: `${lane.id}-synth`, label: 'Synth render', audioFilename: synthBufferKey(lane.id), startSec: 0, durationSec: seconds,
+  inSec: 0, outSec: seconds, fadeInSec: 0, fadeOutSec: 0, gainDb: 0, playbackRate: 1, loop: false,
+});
+
+/** The clips a lane plays: its own, or one pass of its rendered synth. */
+export function laneClips(lane, buffers) {
+  if (lane.clips.length) return lane.clips;
+  const buffer = buffers.get(synthBufferKey(lane.id));
+  return lane.kind === 'synth' && buffer ? [synthClip(lane, buffer.duration)] : [];
+}
+
+const bufferFor = (clip, buffers) => buffers.get(clip.audioFilename) ?? null;
+
+function createStrip(context) {
+  // Explicit stereo so a mono clip is up-mixed before the balance splits it.
+  const input = context.createGain();
+  input.channelCount = 2;
+  input.channelCountMode = 'explicit';
+  input.channelInterpretation = 'speakers';
+  const eq = EQ_BANDS.map(([type, frequency]) => {
+    const band = context.createBiquadFilter();
+    band.type = type;
+    band.frequency.value = frequency;
+    // The bounce's mid band is one octave wide.
+    if (type === 'peaking') band.Q.value = Math.SQRT2;
+    return band;
+  });
+  const splitter = context.createChannelSplitter(2);
+  const left = context.createGain();
+  const right = context.createGain();
+  const merger = context.createChannelMerger(2);
+  const gate = context.createGain();
+  const meter = context.createAnalyser();
+  meter.fftSize = 512;
+  input.connect(eq[0]);
+  eq[0].connect(eq[1]);
+  eq[1].connect(eq[2]);
+  eq[2].connect(splitter);
+  splitter.connect(left, 0);
+  splitter.connect(right, 1);
+  left.connect(merger, 0, 0);
+  right.connect(merger, 0, 1);
+  merger.connect(gate);
+  gate.connect(meter);
+  return { input, eq, left, right, gate, meter, output: meter, target: null, scratch: new Float32Array(meter.fftSize) };
+}
+
+function applyStrip(strip, { gainDb = 0, pan = 0, eq }, open) {
+  strip.input.gain.value = dbToGain(gainDb);
+  strip.eq[0].gain.value = eq.lowDb;
+  strip.eq[1].gain.value = eq.midDb;
+  strip.eq[2].gain.value = eq.highDb;
+  // The bounce's balance law: the far channel fades and the near one stays at unity.
+  strip.left.gain.value = 1 - Math.max(0, pan);
+  strip.right.gain.value = 1 + Math.min(0, pan);
+  strip.gate.gain.value = open ? 1 : 0;
+}
+
+function route(strip, target) {
+  if (strip.target === target) return;
+  if (strip.target) strip.output.disconnect();
+  strip.output.connect(target);
+  strip.target = target;
+}
+
+function peakOf(analyser, data) {
+  if (!analyser) return 0;
+  analyser.getFloatTimeDomainData(data);
+  let peak = 0;
+  for (const value of data) peak = Math.max(peak, Math.abs(value));
+  return peak;
+}
+
+/** The arrangement facts that decide what is scheduled; mix moves change none of them. */
+const scheduleKey = (session) => JSON.stringify([session.loopRange, session.bars, session.bpm, session.timeSignature,
+  session.lanes.map((lane) => [lane.id, lane.kind, lane.clips])]);
+
+export function createDawEngine({
+  AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext,
+  onStateChange = () => {},
+  setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
+  clearTimer = (id) => globalThis.clearTimeout(id),
+} = {}) {
+  let context = null;
+  let master = null;
+  let session = null;
+  let key = '';
+  const buffers = new Map();
+  const strips = new Map();
+  const groups = new Map();
+  let voices = [];
+  let state = 'stopped';
+  let held = 0;
+  // Anchors map the audio clock to timeline seconds: the latest one already reached is current.
+  let anchors = [];
+  let loopCount = 0;
+  let timer = null;
+  let releaseOutput = null;
+  let masterTrim = 1;
+
+  const setState = (next) => {
+    if (state === next) return;
+    state = next;
+    onStateChange({ playing: state === 'playing', paused: state === 'paused' });
+  };
+
+  let disposed = false;
+
+  const ensureContext = () => {
+    if (context) return context;
+    if (disposed) throw Object.assign(new Error('The DAW engine was closed'), { code: 'DAW_ENGINE_CLOSED' });
+    if (!AudioContextCtor) throw new Error('This browser has no Web Audio support');
+    context = new AudioContextCtor({ sampleRate: 48000 });
+    const trim = context.createGain();
+    const strip = createStrip(context);
+    const limiter = context.createDynamicsCompressor();
+    const gain = context.createGain();
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    trim.connect(strip.input);
+    strip.output.connect(limiter);
+    limiter.connect(gain);
+    gain.connect(analyser);
+    analyser.connect(context.destination);
+    master = { trim, strip, limiter, gain, analyser, scratch: new Float32Array(analyser.fftSize) };
+    if (session) syncMix();
+    return context;
+  };
+
+  const syncMix = () => {
+    if (!context || !session) return;
+    const { master: mix } = session;
+    applyStrip(master.strip, { eq: mix.eq }, true);
+    master.gain.gain.value = dbToGain(mix.gainDb);
+    master.trim.gain.value = masterTrim;
+    // A brick-wall stand-in for the bounce's true-peak limiter (-2 dBFS ceiling).
+    const { limiter } = master;
+    limiter.threshold.value = mix.limiterTruePeak ? -2 : 0;
+    limiter.ratio.value = mix.limiterTruePeak ? 20 : 1;
+    limiter.knee.value = 0;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.1;
+
+    for (const [id, strip] of groups) {
+      if (session.groups.some((group) => group.id === id)) continue;
+      strip.output.disconnect();
+      groups.delete(id);
+    }
+    for (const group of session.groups) {
+      if (!groups.has(group.id)) groups.set(group.id, createStrip(context));
+      const strip = groups.get(group.id);
+      applyStrip(strip, group, !group.muted);
+      route(strip, master.trim);
+    }
+    for (const [id, strip] of strips) {
+      if (session.lanes.some((lane) => lane.id === id)) continue;
+      strip.output.disconnect();
+      strips.delete(id);
+    }
+    const audible = audibleLaneIds(session);
+    for (const lane of session.lanes) {
+      if (!strips.has(lane.id)) strips.set(lane.id, createStrip(context));
+      const strip = strips.get(lane.id);
+      applyStrip(strip, lane, audible.has(lane.id));
+      route(strip, groups.get(lane.groupId)?.input ?? master.trim);
+    }
+  };
+
+  const stopVoices = () => {
+    for (const voice of voices) {
+      voice.source.onended = null;
+      try { voice.source.stop(); } catch { /* a source that never started or already stopped */ }
+      voice.source.disconnect();
+      voice.envelope.disconnect();
+    }
+    voices = [];
+  };
+
+  const clearTimers = () => {
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  };
+
+  const totalSeconds = () => arrangementSeconds(session, Object.fromEntries(session.lanes
+    .filter((lane) => !lane.clips.length && buffers.has(synthBufferKey(lane.id)))
+    .map((lane) => [lane.id, buffers.get(synthBufferKey(lane.id)).duration])));
+
+  /** Start every clip that sounds between timeline seconds `from` and `until`, with `from` landing at `at`. */
+  const schedule = (from, at, until) => {
+    for (const lane of session.lanes) {
+      const strip = strips.get(lane.id);
+      if (!strip) continue;
+      for (const clip of laneClips(lane, buffers)) {
+        const buffer = bufferFor(clip, buffers);
+        if (!buffer) continue;
+        const clipEnd = Math.min(clip.startSec + clipPlaySeconds(clip), until);
+        if (clipEnd <= from || clip.startSec >= until) continue;
+        const elapsed = Math.max(0, from - clip.startSec);
+        const passLength = clip.outSec - clip.inSec;
+        const offset = clip.inSec + (clip.loop ? (elapsed * clip.playbackRate) % passLength : elapsed * clip.playbackRate);
+        if (offset >= buffer.duration) continue;
+        const when = at + Math.max(0, clip.startSec - from);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.playbackRate.value = clip.playbackRate;
+        if (clip.loop) {
+          source.loop = true;
+          source.loopStart = clip.inSec;
+          source.loopEnd = clip.outSec;
+        }
+        const envelope = context.createGain();
+        const points = clipEnvelope(clip, elapsed);
+        envelope.gain.setValueAtTime(points[0][1], when);
+        for (const [time, value] of points.slice(1)) envelope.gain.linearRampToValueAtTime(value, when + time);
+        source.connect(envelope);
+        envelope.connect(strip.input);
+        source.start(when, offset);
+        source.stop(at + (clipEnd - from));
+        const voice = { source, envelope };
+        source.onended = () => {
+          voices = voices.filter((other) => other !== voice);
+          source.disconnect();
+          envelope.disconnect();
+        };
+        voices.push(voice);
+      }
+    }
+  };
+
+  const loopRange = () => {
+    const range = session?.loopRange;
+    return range && range.endSec > range.startSec ? range : null;
+  };
+
+  const finish = () => {
+    clearTimers();
+    stopVoices();
+    held = 0;
+    anchors = [];
+    releaseOutput?.();
+    releaseOutput = null;
+    setState('stopped');
+  };
+
+  /** Play one pass from `from`, landing at audio time `at`, and arrange what follows it. */
+  const playPass = (from, at) => {
+    const range = loopRange();
+    const looping = range && from >= range.startSec && from < range.endSec;
+    const until = looping ? range.endSec : totalSeconds();
+    if (from >= until) {
+      finish();
+      return;
+    }
+    schedule(from, at, until);
+    anchors = [...anchors.slice(-1), { position: from, time: at }];
+    const passEnd = at + (until - from);
+    const wake = Math.max(0, (passEnd - (looping ? LOOP_LOOKAHEAD_SEC : 0) - context.currentTime) * 1000);
+    timer = setTimer(() => {
+      timer = null;
+      if (state !== 'playing') return;
+      if (looping) {
+        loopCount += 1;
+        playPass(range.startSec, passEnd);
+      } else {
+        finish();
+      }
+    }, wake);
+  };
+
+  const position = () => {
+    if (state !== 'playing' || !context) return held;
+    const now = context.currentTime;
+    const anchor = anchors.findLast((candidate) => candidate.time <= now) ?? anchors[0];
+    // During the start lead the clock has not reached the anchor yet: hold at its position.
+    return anchor ? anchor.position + Math.max(0, now - anchor.time) : held;
+  };
+
+  const playFrom = async (from) => {
+    ensureContext();
+    syncMix();
+    releaseOutput ??= acquireAudioSession('playback');
+    await resumeAudioContext(context);
+    clearTimers();
+    stopVoices();
+    anchors = [];
+    setState('playing');
+    playPass(from, context.currentTime + START_LEAD_SEC);
+  };
+
+  const halt = (next) => {
+    held = position();
+    clearTimers();
+    stopVoices();
+    anchors = [];
+    releaseOutput?.();
+    releaseOutput = null;
+    setState(next);
+  };
+
+  return {
+    setSession(next) {
+      const previousKey = key;
+      session = next;
+      key = scheduleKey(next);
+      syncMix();
+      if (state === 'playing' && key !== previousKey) void playFrom(position());
+    },
+    setBuffer(bufferKey, buffer) {
+      if (buffer) buffers.set(bufferKey, buffer);
+      else buffers.delete(bufferKey);
+      if (state === 'playing') void playFrom(position());
+    },
+    hasBuffer: (bufferKey) => buffers.has(bufferKey),
+    bufferSeconds: (bufferKey) => buffers.get(bufferKey)?.duration ?? null,
+    decode: async (bytes) => {
+      const buffer = await ensureContext().decodeAudioData(bytes);
+      if (disposed) throw Object.assign(new Error('The DAW engine was closed'), { code: 'DAW_ENGINE_CLOSED' });
+      return buffer;
+    },
+    seconds: () => (session ? totalSeconds() : 0),
+    start: () => {
+      loopCount = 0;
+      return playFrom(0);
+    },
+    resume: () => playFrom(held),
+    pause: () => halt('paused'),
+    stop: () => {
+      halt('stopped');
+      held = 0;
+      loopCount = 0;
+    },
+    seek(seconds) {
+      const target = Math.max(0, seconds);
+      if (state === 'playing') void playFrom(target);
+      else held = target;
+    },
+    position,
+    loops: () => loopCount - (anchors.length > 1 && context && anchors.at(-1).time > context.currentTime ? 1 : 0),
+    analyser: () => master?.analyser ?? null,
+    setTrackLevel(_name, level) {
+      masterTrim = Math.min(1, Math.max(0, level));
+      if (master) master.trim.gain.value = masterTrim;
+    },
+    trackPeaks: () => [master ? peakOf(master.analyser, master.scratch) : 0],
+    lanePeak: (laneId) => {
+      const strip = strips.get(laneId);
+      return strip ? peakOf(strip.meter, strip.scratch) : 0;
+    },
+    isPlaying: () => state === 'playing',
+    dispose() {
+      disposed = true;
+      clearTimers();
+      stopVoices();
+      releaseOutput?.();
+      releaseOutput = null;
+      const closing = context;
+      context = null;
+      master = null;
+      strips.clear();
+      groups.clear();
+      buffers.clear();
+      state = 'stopped';
+      return closing?.close?.();
+    },
+  };
+}

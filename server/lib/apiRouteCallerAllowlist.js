@@ -132,10 +132,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/system/maintenance/runner-owner/:agentId',
   ]),
   'operator-workflow': Object.freeze([
-    // docs/API.md: arrange local music and bounce it through the DAW API before the workstation UI (#23608).
-    '/api/daw/sessions',
-    '/api/daw/sessions/:id',
-    'POST /api/daw/sessions/:id/import-track',
+    // docs/API.md: bounce DAW sessions through the API until the workstation's bounce dialog lands (#23608).
     'POST /api/daw/sessions/:id/bounce',
     'GET /api/daw/bounces/:jobId/events',
     'POST /api/daw/bounces/:jobId/cancel',

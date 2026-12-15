@@ -145,6 +145,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.music-code-strudel', path: '/music/code/strudel', label: 'Strudel Music Code', section: 'Create' },
   { id: 'nav.create.music-code-tonejs', path: '/music/code/tonejs', label: 'Tone.js Music Code', section: 'Create' },
   { id: 'nav.create.music-code-supercollider', path: '/music/code/supercollider', label: 'SuperCollider Music Code', section: 'Create' },
+  { id: 'nav.create.music-daw', path: '/music/daw', parentPath: '/music', label: 'Music DAW', section: 'Create', tabGroup: 'music', tabId: 'daw', tabLabel: 'DAW' },
   { id: 'nav.create.music-artists', path: '/music/artists', parentPath: '/music', label: 'Music Artists', section: 'Create', tabGroup: 'music', tabId: 'artists', tabLabel: 'Artists' },
   { id: 'nav.create.music-albums', path: '/music/albums', parentPath: '/music', label: 'Music Albums', section: 'Create', tabGroup: 'music', tabId: 'albums', tabLabel: 'Albums' },
   { id: 'nav.create.music-tracks', path: '/music/tracks', parentPath: '/music', label: 'Music Tracks', section: 'Create', tabGroup: 'music', tabId: 'tracks', tabLabel: 'Tracks' },
