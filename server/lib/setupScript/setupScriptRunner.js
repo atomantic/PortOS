@@ -1,19 +1,17 @@
 /**
- * `spawnSetupScript(envVars)` / `stopSetupScript(child)` / `SETUP_IMAGE_VIDEO_SCRIPT`.
- *
- * the one way to run `scripts/setup-image-video.sh`, the installer the Video Gen BYOV runtimes, the music engines and the MuScriptor MIDI venv shell out to (each with a different `INSTALL_*` env var).
+ * Launch or stop the shared image, video and audio runtime setup script with the platform-specific shell configuration.
  *
  * Three routes each spawned a bare `bash`, which on Windows resolves via PM2's PATH and is often WSL rather than the Git Bash the script's `is_windows()` targets (see `bashResolver.js`). So it runs under `resolveBashBinary()` with a `toBashPath` script path and, on Windows, presets `PYTHON_BIN` (the script defaults to `python3`, absent or the WindowsApps stub that opens the Microsoft Store). Cancel via `stopSetupScript`, which tree-kills so uv / pip / git die with bash.
  */
 
-import { spawn } from './childProcess.js';
+import { spawn } from '../childProcess.js';
 import { join } from 'path';
-import { PATHS } from './fileUtils.js';
-import { resolveBashBinary, toBashPath } from './bashResolver.js';
-import { withGrokUnifiedPath } from './grokUnifiedRuntime.js';
-import { safeChildProcessOptions, stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv } from './processEnv.js';
-import { detectVenvBasePythonSync } from './pythonSetup.js';
-import { killProcessTree } from './bufferedSpawn.js';
+import { PATHS } from '../fileUtils.js';
+import { resolveBashBinary, toBashPath } from '../bashResolver.js';
+import { withGrokUnifiedPath } from '../grokUnifiedRuntime.js';
+import { safeChildProcessOptions, stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv } from '../processEnv.js';
+import { detectVenvBasePythonSync } from '../pythonSetup.js';
+import { killProcessTree } from '../bufferedSpawn.js';
 
 const IS_WIN = process.platform === 'win32';
 

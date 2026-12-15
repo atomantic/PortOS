@@ -146,7 +146,7 @@ vi.mock('./fileUtils.js', () => ({ PATHS: { data: '/data' } }));
 
 // The real runner spawns bash against the repo script. Fake child: emits the
 // scripted stdout, then closes with scriptExit.
-vi.mock('./setupScriptRunner.js', async () => {
+vi.mock('./setupScript/setupScriptRunner.js', async () => {
   const { EventEmitter } = await vi.importActual('node:events');
   return {
     spawnSetupScript: (env) => {
