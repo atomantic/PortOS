@@ -99,4 +99,36 @@ describe('appendProposalToPlan', () => {
     await chmod(planPath, 0o600);
     expect(await readFile(planPath, 'utf-8')).toBe('# Real plan\n');
   });
+
+  it('serializes concurrent appendProposalToPlan calls targeting the same PLAN.md without losing either proposal', async () => {
+    const [r1, r2, r3] = await Promise.all([
+      appendProposalToPlan({ repoPath: dir, appName: 'App', slug: 'first-prop', title: 'First', body: 'one' }),
+      appendProposalToPlan({ repoPath: join(dir, '.'), appName: 'App', slug: 'second-prop', title: 'Second', body: 'two' }),
+      appendProposalToPlan({ repoPath: dir, appName: 'App', slug: 'first-prop', title: 'First dup', body: 'dup' }),
+    ]);
+
+    expect(r1).toEqual({ success: true, duplicate: false });
+    expect(r2).toEqual({ success: true, duplicate: false });
+    expect(r3).toEqual({ success: true, duplicate: true });
+
+    const content = await readFile(join(dir, 'PLAN.md'), 'utf-8');
+    expect(content).toContain('[lil-first-prop] **First** one');
+    expect(content).toContain('[lil-second-prop] **Second** two');
+    expect(content.match(/\[lil-first-prop\]/g)).toHaveLength(1);
+    expect(content.match(/## Next Up/g)).toHaveLength(1);
+  });
+
+  it('serializes concurrent appends when PLAN.md already exists without Next Up', async () => {
+    await writeFile(join(dir, 'PLAN.md'), '# Existing\n\nNotes.\n');
+    const [r1, r2] = await Promise.all([
+      appendProposalToPlan({ repoPath: dir, appName: 'App', slug: 'alpha', title: 'Alpha', body: 'a' }),
+      appendProposalToPlan({ repoPath: dir, appName: 'App', slug: 'beta', title: 'Beta', body: 'b' }),
+    ]);
+    expect(r1).toEqual({ success: true, duplicate: false });
+    expect(r2).toEqual({ success: true, duplicate: false });
+    const content = await readFile(join(dir, 'PLAN.md'), 'utf-8');
+    expect(content).toContain('[lil-alpha]');
+    expect(content).toContain('[lil-beta]');
+    expect(content.match(/## Next Up/g)).toHaveLength(1);
+  });
 });
