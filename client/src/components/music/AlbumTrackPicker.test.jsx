@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import AlbumTrackPicker from './AlbumTrackPicker';
 
 const tracks = [
@@ -67,44 +67,22 @@ describe('AlbumTrackPicker', () => {
     expect(screen.getByText('Midnight Signal')).toBeTruthy();
   });
 
-  // Callers open the picker from an async load (#23626). A default-priority
-  // render commits the dialog before its passive effects run, so a selection
-  // made in that gap must survive the open transition.
-  it('keeps a selection made before the open transition finishes settling', async () => {
+  // Callers open the picker from an async load (#23626), so the dialog can be
+  // clickable after its commit but before React flushes passive effects. A
+  // layout effect lands in that gap on every run; the selection must survive.
+  it('keeps a selection made before the open transition finishes settling', () => {
     const onAdd = vi.fn();
     let open;
     function Host() {
       const [isOpen, setOpen] = useState(false);
-      useEffect(() => { open = () => setOpen(true); }, []);
+      open = () => setOpen(true);
+      useLayoutEffect(() => {
+        if (isOpen) fireEvent.click(screen.getByLabelText('Select Daybreak'));
+      }, [isOpen]);
       return <AlbumTrackPicker open={isOpen} tracks={tracks} single onAdd={onAdd} onClose={() => {}} />;
     }
     render(<Host />);
-    const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
-    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
-    let observer;
-    let deadline;
-    try {
-      // Click inside the first DOM-mutation microtask: after commit, before the
-      // scheduler task that flushes passive effects (commit requests a paint,
-      // so the scheduler yields the host task before running them).
-      await new Promise((resolve, reject) => {
-        observer = new MutationObserver(() => {
-          const radio = document.querySelector('input[aria-label="Select Daybreak"]');
-          if (!radio) return;
-          observer.disconnect();
-          fireEvent.click(radio);
-          resolve();
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-        deadline = setTimeout(() => reject(new Error('picker never rendered its tracks')), 2000);
-        open();
-      });
-      await new Promise((resolve) => { setTimeout(resolve, 20); });
-    } finally {
-      clearTimeout(deadline);
-      observer?.disconnect();
-      globalThis.IS_REACT_ACT_ENVIRONMENT = previous;
-    }
+    act(() => open());
     fireEvent.click(screen.getByRole('button', { name: /select track/i }));
     expect(onAdd).toHaveBeenCalledWith([tracks[2]]);
   });
