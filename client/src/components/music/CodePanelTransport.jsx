@@ -1,6 +1,7 @@
 import { Loader2, Music, Save } from '../icons';
 import TakeComparison from './studio/TakeComparison';
 import StemAndAnalysis from './studio/StemAndAnalysis';
+import MidiTransfer from './studio/MidiTransfer';
 import toast from '../ui/Toast';
 import { formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
@@ -57,7 +58,7 @@ function FrameTransport({ frame, language, lang, hasCode, savePhase, studio, len
   );
 }
 
-function ScoreTransport({ score, trackId, onGuide, visual, onFocusLane, busy, disabled, studio, code, editorRef, lengthField, loadDemoSong, saveButton, takeLength }) {
+function ScoreTransport({ score, trackId, onGuide, visual, onFocusLane, busy, disabled, studio, code, editorRef, lengthField, loadDemoSong, saveButton, takeLength, midiTrack }) {
   const { songKey, setLoop, scorePlayback, shown, laneNames, editWindows, canEditWindows } = score;
   const lang = LANGUAGES.synth;
   return (
@@ -94,6 +95,7 @@ function ScoreTransport({ score, trackId, onGuide, visual, onFocusLane, busy, di
             <StemAndAnalysis score={scorePlayback.engineScore} controls={scorePlayback.controls} disabled={busy || disabled || scorePlayback.source !== code} />
           </>
         )}
+        {studio && <MidiTransfer score={scorePlayback?.source === code ? scorePlayback.engineScore : null} disabled={busy || disabled} midiTrack={midiTrack} onImport={score.replaceSong} />}
         <div className="flex flex-wrap items-end gap-2">
           {studio && <div className="w-28">{lengthField}</div>}
           {!studio && [lang.demo, ...(lang.moreDemos || [])].map((demo, index, demos) => (
@@ -181,7 +183,7 @@ export function TakeLengthField({ fixedLengthSec, serverRendered, isScoreEngine,
 
 export function CodePanelTransport({ studio, lengthField, trackId, resolveTrackId, code, description, title, disabled,
   onRendered, frame, language, lang, hasCode, score, visual, onFocusLane, editorRef, busy, loadDemoSong,
-  take, locked, writing, takeLength, loadedSong, serverRendered, isScoreEngine, guidance, setGuidance }) {
+  take, locked, writing, takeLength, loadedSong, serverRendered, isScoreEngine, guidance, setGuidance, midiTrack }) {
   const canSaveTo = !!trackId || !!resolveTrackId;
   const saveButton = (
     <SaveTake isScoreEngine={isScoreEngine} score={score} frame={frame} code={code}
@@ -219,7 +221,7 @@ export function CodePanelTransport({ studio, lengthField, trackId, resolveTrackI
     return (
       <ScoreTransport trackId={take.trackId} onGuide={addMeasurements} visual={visual} onFocusLane={onFocusLane}
         score={score} studio={studio} code={code} editorRef={editorRef} busy={busy} disabled={disabled}
-        lengthField={lengthField} loadDemoSong={loadDemoSong} saveButton={saveButton} takeLength={takeLength} />
+        lengthField={lengthField} loadDemoSong={loadDemoSong} saveButton={saveButton} takeLength={takeLength} midiTrack={midiTrack} />
     );
   }
   return (

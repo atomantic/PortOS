@@ -124,6 +124,7 @@ export default function MusicCodeStudio() {
           </button>
         )}
         starter={scoreStarter(state?.synthStarter)}
+        midiTrack={state?.midiTrack?.trackId ? state.midiTrack : null}
         briefField={({ hasCode, locked, serverRendered }) => (
           <>
             {!trackId && (

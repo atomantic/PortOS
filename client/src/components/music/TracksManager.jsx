@@ -35,6 +35,7 @@ import TrackRenderCard from './TrackRenderCard';
 import TrackRenderModal from './TrackRenderModal';
 import { currentCodeLanguage, savedCodeSongPath } from './studio/savedCodeSong.js';
 import MidiVisualization from '../songs/MidiVisualization.jsx';
+import TrackMidiPanel from './TrackMidiPanel';
 import { listMusicVideoMidiSources } from '../../services/apiMusicVideo.js';
 import {
   trackAudioUrl,
@@ -875,6 +876,8 @@ export default function TracksManager() {
                   />
                 </div>
               ) : null}
+
+              {persisted?.id && activeFilename ? <TrackMidiPanel key={`${persisted.id}:${activeFilename}`} trackId={persisted.id} title={persisted.title} /> : null}
 
               <div className="flex items-center gap-2 pt-1 flex-wrap">
                 <button
