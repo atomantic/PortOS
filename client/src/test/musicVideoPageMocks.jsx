@@ -1,6 +1,6 @@
 /**
  * Shared mock scaffold for the Music Video page suites: the routing and shell
- * suite (`pages/MusicVideo.test.jsx`) and the per-step container suites under
+ * suites (`pages/MusicVideo*.test.jsx`) and the per-step container suites under
  * `components/musicVideo/stages/use*StageWiring.test.jsx`, which all drive the
  * real page at its public boundary.
  *

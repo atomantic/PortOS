@@ -1,0 +1,649 @@
+import { FakeAudioContext, FakeAudioWorkletNode, FakeMediaRecorder, FakeSpeechRecognition, audio, audioRecorderStub, emitTtsAudio, listeners, recognition, recognizeFinal, socket, startServerTurn, trigger } from './voiceClient.testFixtures.js';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
+
+let voiceClient;
+
+describe('voice playback cancellation', () => {
+  beforeAll(async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    vi.stubGlobal('SpeechRecognition', FakeSpeechRecognition);
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode);
+    window.AudioContext = FakeAudioContext;
+    window.SpeechRecognition = FakeSpeechRecognition;
+    voiceClient = await import('./voiceClient.js');
+  });
+
+  beforeEach(() => {
+    // Leaves no turn current and nothing playing, as after a barge-in.
+    voiceClient.interrupt();
+    audio.decodeCalls = 0;
+    audio.decodeImpl = () => Promise.resolve({});
+    audio.sources.length = 0;
+    socket.emit.mockClear();
+    audioRecorderStub.blobToWav16k = null;
+    audioRecorderStub.float32ToWav16k = null;
+    voiceClient.disposeCaptureOwner();
+  });
+
+  afterEach(() => {
+    voiceClient.disposeCaptureOwner();
+    voiceClient.stopWebSpeechCapture();
+    trigger('voice:output:detached');
+    vi.restoreAllMocks();
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['auto', 'fr-CA', 'fr-CA'],
+    ['auto', '', 'en-US'],
+    ['es', 'fr-CA', 'es-ES'],
+    ['ru', 'fr-CA', 'ru'],
+    ['en-GB', 'fr-CA', 'en-GB'],
+  ])('resolves Web Speech language %s with browser locale "%s" to %s', (language, locale, expected) => {
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue(locale);
+    voiceClient.startWebSpeechCapture({ language });
+    expect(recognition.lang).toBe(expected);
+  });
+
+  it('suppresses Web Speech during playback and the 700ms tail, and clears the tail on cancellation', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const routeFinal = vi.fn();
+    voiceClient.startWebSpeechCapture({ routeFinal });
+    const turnId = startServerTurn();
+    emitTtsAudio('spoken response', turnId);
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
+    recognizeFinal('wait');
+    expect(routeFinal).not.toHaveBeenCalled();
+    audio.sources[0].onended();
+    await voiceClient.whenPlaybackDrained();
+    now = 1699;
+    recognizeFinal('wait');
+    expect(routeFinal).not.toHaveBeenCalled();
+    now = 1700;
+    recognizeFinal('wait');
+    expect(routeFinal).toHaveBeenCalledTimes(1);
+
+    emitTtsAudio('another response', turnId);
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(2));
+    audio.sources[1].onended();
+    trigger('voice:tts:cancel', { turnId, reason: 'error' });
+    recognizeFinal('stop');
+    expect(routeFinal).toHaveBeenLastCalledWith('stop');
+    expect(routeFinal).toHaveBeenCalledTimes(2);
+  });
+
+  it('arms the echo tail after proactive audio too, while no turn is current', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const routeFinal = vi.fn();
+    voiceClient.startWebSpeechCapture({ routeFinal });
+    trigger('voice:speak', { sentence: 'proactive alert', wav: new ArrayBuffer(8) });
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
+    recognizeFinal('wait');
+    expect(routeFinal).not.toHaveBeenCalled();
+    audio.sources[0].onended();
+    await voiceClient.whenPlaybackDrained();
+    now = 1699;
+    recognizeFinal('wait');
+    expect(routeFinal).not.toHaveBeenCalled();
+    now = 1700;
+    recognizeFinal('wait');
+    expect(routeFinal).toHaveBeenCalledWith('wait');
+  });
+
+  it('drops recorder callbacks and releases the mic when its owner is disposed', async () => {
+    const previousRecorder = window.MediaRecorder;
+    const previousGlobalRecorder = globalThis.MediaRecorder;
+    const previousMediaDevices = navigator.mediaDevices;
+    const track = { stop: vi.fn() };
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] });
+    window.MediaRecorder = FakeMediaRecorder;
+    globalThis.MediaRecorder = FakeMediaRecorder;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+
+    await voiceClient.startCapture();
+    const activeRecorder = FakeMediaRecorder.last;
+    voiceClient.disposeCaptureOwner();
+    activeRecorder.dispatch('dataavailable', { data: { size: 1_000 } });
+
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(voiceClient.isCapturing()).toBe(false);
+    expect(socket.emit).not.toHaveBeenCalledWith('voice:turn', expect.anything());
+
+    window.MediaRecorder = previousRecorder;
+    if (previousGlobalRecorder === undefined) delete globalThis.MediaRecorder;
+    else globalThis.MediaRecorder = previousGlobalRecorder;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: previousMediaDevices,
+    });
+  });
+
+  it('sends capped screenshots and resolves oversized captures as unavailable', async () => {
+    const { MAX_VOICE_AUDIO_BYTES } = await import('../lib/audioRecorder.js');
+    const prefix = 'data:image/jpeg;base64,';
+    const capped = prefix + 'A'.repeat(MAX_VOICE_AUDIO_BYTES - prefix.length);
+    voiceClient.sendScreenshotResult('example-capture', capped);
+    expect(socket.emit).toHaveBeenLastCalledWith('voice:screenshot:result', { requestId: 'example-capture', dataUrl: capped });
+    voiceClient.sendScreenshotResult('example-capture', capped + 'A');
+    expect(socket.emit).toHaveBeenLastCalledWith('voice:screenshot:result', { requestId: 'example-capture', dataUrl: null });
+  });
+
+  it('refuses an over-cap WAV locally through the voice error subscription and accepts the cap', async () => {
+    const previousMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    const track = { stop: vi.fn() };
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) },
+    });
+    const previousGlobalRecorder = globalThis.MediaRecorder;
+    globalThis.MediaRecorder = FakeMediaRecorder;
+    const previousRecorder = window.MediaRecorder;
+    window.MediaRecorder = FakeMediaRecorder;
+    const onError = vi.fn();
+    const unsubscribe = voiceClient.onVoiceEvent('voice:error', onError);
+    try {
+      const { MAX_VOICE_AUDIO_BYTES, RECORDING_TOO_LONG_MESSAGE } = await import('../lib/audioRecorder.js');
+      for (const size of [MAX_VOICE_AUDIO_BYTES + 1, MAX_VOICE_AUDIO_BYTES]) {
+        audioRecorderStub.blobToWav16k = vi.fn(async () => ({ wav: new ArrayBuffer(size), peak: 0.5 }));
+        await voiceClient.startCapture();
+        FakeMediaRecorder.last.dispatch('dataavailable', { data: new Blob(['x'.repeat(1000)]) });
+        const result = await voiceClient.stopCapture();
+        if (size > MAX_VOICE_AUDIO_BYTES) {
+          expect(result).toBeNull();
+          expect(socket.emit).not.toHaveBeenCalledWith('voice:turn', expect.anything());
+          expect(onError).toHaveBeenCalledWith({ stage: 'turn', message: RECORDING_TOO_LONG_MESSAGE });
+        } else {
+          expect(result.size).toBe(size);
+          expect(socket.emit).toHaveBeenCalledWith('voice:turn', expect.objectContaining({ audio: expect.any(ArrayBuffer) }));
+        }
+      }
+      expect(track.stop).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+      window.MediaRecorder = previousRecorder;
+      if (previousGlobalRecorder === undefined) delete globalThis.MediaRecorder;
+      else globalThis.MediaRecorder = previousGlobalRecorder;
+      if (previousMediaDevices) Object.defineProperty(navigator, 'mediaDevices', previousMediaDevices);
+      else delete navigator.mediaDevices;
+    }
+  });
+
+  it('does not emit captured audio when the owner is disposed during WAV conversion', async () => {
+    const previousMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    const track = { stop: vi.fn() };
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }), enumerateDevices: vi.fn().mockResolvedValue([]) },
+    });
+    let resolveConversion;
+    audioRecorderStub.blobToWav16k = vi.fn(() => new Promise((resolve) => { resolveConversion = resolve; }));
+    const previousRecorder = window.MediaRecorder;
+    const previousGlobalRecorder = globalThis.MediaRecorder;
+    window.MediaRecorder = FakeMediaRecorder;
+    globalThis.MediaRecorder = FakeMediaRecorder;
+
+    try {
+      await voiceClient.startCapture();
+      FakeMediaRecorder.last.dispatch('dataavailable', { data: new Blob(['x'.repeat(1_000)]) });
+      const pending = voiceClient.stopCapture();
+      await vi.waitFor(() => expect(audioRecorderStub.blobToWav16k).toHaveBeenCalledOnce());
+      voiceClient.disposeCaptureOwner();
+      resolveConversion({ wav: new ArrayBuffer(16), peak: 0.5 });
+
+      await expect(pending).resolves.toBeNull();
+      expect(socket.emit).not.toHaveBeenCalledWith('voice:turn', expect.anything());
+      expect(track.stop).toHaveBeenCalledOnce();
+    } finally {
+      window.MediaRecorder = previousRecorder;
+      if (previousGlobalRecorder === undefined) delete globalThis.MediaRecorder;
+      else globalThis.MediaRecorder = previousGlobalRecorder;
+      if (previousMediaDevices) Object.defineProperty(navigator, 'mediaDevices', previousMediaDevices);
+      else delete navigator.mediaDevices;
+    }
+  });
+
+  it.each(['push-to-talk', 'continuous'])('keeps a newer %s permission request guarded when an older request rejects', async (mode) => {
+    const previousMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    const oldRequest = (() => {
+      let resolve;
+      let reject;
+      const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+      return { promise, resolve, reject };
+    })();
+    const currentRequest = (() => {
+      let resolve;
+      const promise = new Promise((yes) => { resolve = yes; });
+      return { promise, resolve };
+    })();
+    const getUserMedia = vi.fn().mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(currentRequest.promise);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia, enumerateDevices: vi.fn().mockResolvedValue([]) },
+    });
+    const previousRecorder = window.MediaRecorder;
+    const previousGlobalRecorder = globalThis.MediaRecorder;
+    window.MediaRecorder = FakeMediaRecorder;
+    globalThis.MediaRecorder = FakeMediaRecorder;
+
+    const start = mode === 'continuous' ? voiceClient.startContinuous : voiceClient.startCapture;
+    try {
+      const staleStart = start();
+      const staleRejected = expect(staleStart).rejects.toMatchObject({ message: 'old permission denied' });
+      voiceClient.disposeCaptureOwner();
+      const currentStart = start();
+      oldRequest.reject(new Error('old permission denied'));
+      await staleRejected;
+
+      await start();
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+
+      const track = { stop: vi.fn() };
+      currentRequest.resolve({ getTracks: () => [track] });
+      await currentStart;
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      if (mode === 'continuous') expect(voiceClient.isContinuous()).toBe(true);
+      else expect(voiceClient.isCapturing()).toBe(true);
+    } finally {
+      voiceClient.disposeCaptureOwner();
+      await voiceClient.stopContinuous();
+      window.MediaRecorder = previousRecorder;
+      if (previousGlobalRecorder === undefined) delete globalThis.MediaRecorder;
+      else globalThis.MediaRecorder = previousGlobalRecorder;
+      if (previousMediaDevices) Object.defineProperty(navigator, 'mediaDevices', previousMediaDevices);
+      else delete navigator.mediaDevices;
+    }
+  });
+
+  it('settles a continuous turn locally when its converted WAV exceeds the cap', async () => {
+    const { MAX_VOICE_AUDIO_BYTES, RECORDING_TOO_LONG_MESSAGE } = await import('../lib/audioRecorder.js');
+    const previousMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) },
+    });
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    audioRecorderStub.float32ToWav16k = vi.fn(async () => ({ wav: new ArrayBuffer(MAX_VOICE_AUDIO_BYTES + 1), peak: 0.5 }));
+    const onError = vi.fn();
+    const onSubmit = vi.fn();
+    const unsubscribe = voiceClient.onVoiceEvent('voice:error', onError);
+    try {
+      await voiceClient.startContinuous({ onSubmit });
+      const frame = FakeAudioWorkletNode.last.port.onmessage;
+      now = 1700;
+      frame({ data: new Float32Array(128) });
+      for (let i = 0; i < 40; i++) frame({ data: new Float32Array(128).fill(0.5) });
+      now = 18000;
+      frame({ data: new Float32Array(128).fill(0.5) });
+      await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ submitted: false, peak: 0.5 }));
+      expect(onError).toHaveBeenCalledWith({ stage: 'turn', message: RECORDING_TOO_LONG_MESSAGE });
+      expect(socket.emit).not.toHaveBeenCalledWith('voice:turn', expect.anything());
+    } finally {
+      unsubscribe();
+      if (previousMediaDevices) Object.defineProperty(navigator, 'mediaDevices', previousMediaDevices);
+      else delete navigator.mediaDevices;
+    }
+  });
+
+  describe('persisted vad thresholds', () => {
+    // 800ms of trailing silence: past the built-in 600ms turn end, short of a custom 2000ms.
+    const speakThenPause = async (vad) => {
+      const onSpeechEnd = vi.fn();
+      await voiceClient.startContinuous({ onSpeechEnd, vad });
+      const frame = FakeAudioWorkletNode.last.port.onmessage;
+      let now = 1700;
+      performance.now.mockImplementation(() => now);
+      frame({ data: new Float32Array(128) });
+      for (let i = 0; i < 40; i++) {
+        now += 5;
+        frame({ data: new Float32Array(128).fill(0.5) });
+      }
+      now += 20;
+      frame({ data: new Float32Array(128) });
+      now += 800;
+      frame({ data: new Float32Array(128) });
+      await voiceClient.stopContinuous();
+      return onSpeechEnd;
+    };
+
+    beforeEach(() => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) },
+      });
+      vi.spyOn(performance, 'now').mockImplementation(() => 1000);
+    });
+
+    it('ends the turn after the built-in 600ms without overrides', async () => {
+      expect(await speakThenPause(undefined)).toHaveBeenCalled();
+    });
+
+    it('honors a longer vad.endOfSpeechMs', async () => {
+      expect(await speakThenPause({ endOfSpeechMs: 2000, minUtteranceMs: 250 })).not.toHaveBeenCalled();
+    });
+  });
+
+  it('ignores VAD worklet frames and async submissions after owner disposal', async () => {
+    const previousMediaDevices = navigator.mediaDevices;
+    const track = { stop: vi.fn() };
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) },
+    });
+    const onSpeechStart = vi.fn();
+    const onSubmit = vi.fn();
+
+    await voiceClient.startContinuous({ onSpeechStart, onSubmit });
+    const lateFrame = FakeAudioWorkletNode.last.port.onmessage;
+    voiceClient.disposeCaptureOwner();
+    lateFrame?.({ data: new Float32Array([1, 1, 1, 1]) });
+
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(voiceClient.isContinuous()).toBe(false);
+    expect(onSpeechStart).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(socket.emit).not.toHaveBeenCalledWith('voice:turn', expect.anything());
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: previousMediaDevices,
+    });
+  });
+
+  describe('continuous startup rollback', () => {
+    let previousMediaDevices;
+    let previousAudioSession;
+    let tracks;
+    let getUserMedia;
+
+    beforeEach(() => {
+      previousMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+      previousAudioSession = Object.getOwnPropertyDescriptor(navigator, 'audioSession');
+      tracks = [{ stop: vi.fn() }, { stop: vi.fn() }];
+      getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => tracks });
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia },
+      });
+      Object.defineProperty(navigator, 'audioSession', {
+        configurable: true,
+        value: { type: 'auto' },
+      });
+    });
+
+    afterEach(async () => {
+      await voiceClient.stopContinuous();
+      if (previousMediaDevices) Object.defineProperty(navigator, 'mediaDevices', previousMediaDevices);
+      else delete navigator.mediaDevices;
+      if (previousAudioSession) Object.defineProperty(navigator, 'audioSession', previousAudioSession);
+      else delete navigator.audioSession;
+    });
+
+    it('keeps a remounted capture active while the previous context is still closing', async () => {
+      const oldContext = new FakeAudioContext();
+      let finishClose;
+      vi.spyOn(oldContext, 'close').mockImplementation(() => new Promise((resolve) => { finishClose = resolve; }));
+      vi.spyOn(window, 'AudioContext').mockImplementationOnce(function () { return oldContext; });
+      await voiceClient.startContinuous();
+      const oldFrame = FakeAudioWorkletNode.last.port.onmessage;
+
+      const stopping = voiceClient.stopContinuous();
+      expect(voiceClient.isContinuous()).toBe(false);
+      await vi.waitFor(() => expect(finishClose).toBeTypeOf('function'));
+      const newTrack = { stop: vi.fn() };
+      getUserMedia.mockResolvedValueOnce({ getTracks: () => [newTrack] });
+      await voiceClient.startContinuous();
+      oldFrame?.({ data: new Float32Array([1, 1, 1, 1]) });
+
+      finishClose();
+      await stopping;
+      expect(tracks.every((track) => track.stop.mock.calls.length === 1)).toBe(true);
+      expect(newTrack.stop).not.toHaveBeenCalled();
+      expect(voiceClient.isContinuous()).toBe(true);
+      expect(navigator.audioSession.type).toBe('play-and-record');
+    });
+
+    it('starts synchronous owner disposal before releasing its audio session', async () => {
+      const context = new FakeAudioContext();
+      const close = vi.spyOn(context, 'close').mockImplementation(() => {
+        expect(navigator.audioSession.type).toBe('play-and-record');
+        return Promise.resolve();
+      });
+      vi.spyOn(window, 'AudioContext').mockImplementationOnce(function () { return context; });
+      await voiceClient.startContinuous();
+
+      voiceClient.disposeCaptureOwner();
+
+      expect(close).toHaveBeenCalledOnce();
+      expect(navigator.audioSession.type).toBe('auto');
+      tracks.forEach((track) => expect(track.stop).toHaveBeenCalledOnce());
+    });
+
+    // Each stage leaves a different set of acquired resources to unwind.
+    it.each(['constructor', 'source', 'worklet node', 'connection', 'resume', 'module'])(
+      'releases the microphone and permits retry after a %s failure', async (stage) => {
+        const error = new Error(`${stage} failed`);
+        const fail = () => { throw error; };
+        const context = new FakeAudioContext();
+        const close = vi.spyOn(context, 'close');
+        vi.spyOn(window, 'AudioContext').mockImplementationOnce(function () {
+          if (stage === 'constructor') throw error;
+          return context;
+        });
+        if (stage === 'source') vi.spyOn(context, 'createMediaStreamSource').mockImplementationOnce(fail);
+        if (stage === 'worklet node') {
+          vi.spyOn(globalThis, 'AudioWorkletNode').mockImplementationOnce(function () { throw error; });
+        }
+        if (stage === 'connection') vi.spyOn(FakeAudioWorkletNode.prototype, 'connect').mockImplementationOnce(fail);
+        if (stage === 'resume') {
+          context.state = 'suspended';
+          vi.spyOn(context, 'resume').mockRejectedValueOnce(error);
+        }
+        if (stage === 'module') context.audioWorklet.addModule.mockRejectedValueOnce(error);
+        const createUrl = vi.spyOn(URL, 'createObjectURL');
+        const revokeUrl = vi.spyOn(URL, 'revokeObjectURL');
+
+        await expect(voiceClient.startContinuous()).rejects.toBe(error);
+
+        tracks.forEach((track) => expect(track.stop).toHaveBeenCalledOnce());
+        expect(navigator.audioSession.type).toBe('auto');
+        expect(voiceClient.isContinuous()).toBe(false);
+        expect(close).toHaveBeenCalledTimes(stage === 'constructor' ? 0 : 1);
+        createUrl.mock.results.forEach(({ value }) => expect(revokeUrl).toHaveBeenCalledWith(value));
+        await voiceClient.stopContinuous();
+        tracks.forEach((track) => expect(track.stop).toHaveBeenCalledOnce());
+
+        const retryTrack = { stop: vi.fn() };
+        getUserMedia.mockResolvedValueOnce({ getTracks: () => [retryTrack] });
+        await voiceClient.startContinuous();
+        expect(getUserMedia).toHaveBeenCalledTimes(2);
+        expect(voiceClient.isContinuous()).toBe(true);
+        expect(navigator.audioSession.type).toBe('play-and-record');
+        expect(retryTrack.stop).not.toHaveBeenCalled();
+        await voiceClient.stopContinuous();
+        expect(retryTrack.stop).toHaveBeenCalledOnce();
+        expect(navigator.audioSession.type).toBe('auto');
+      },
+    );
+
+    it('starts a restarted capture calibrating and idle after the previous one stopped mid-speech', async () => {
+      let now = 1000;
+      vi.spyOn(performance, 'now').mockImplementation(() => now);
+      const loud = () => new Float32Array(128).fill(0.5);
+      const onFirstSpeech = vi.fn();
+      await voiceClient.startContinuous({ onSpeechStart: onFirstSpeech });
+      const firstFrame = FakeAudioWorkletNode.last.port.onmessage;
+      now = 1700;
+      firstFrame({ data: new Float32Array(128) });
+      for (let i = 0; i < 40; i++) firstFrame({ data: loud() });
+      expect(onFirstSpeech).toHaveBeenCalledOnce();
+      await voiceClient.stopContinuous();
+
+      const onSpeechStart = vi.fn();
+      await voiceClient.startContinuous({ onSpeechStart });
+      const frame = FakeAudioWorkletNode.last.port.onmessage;
+      // Still inside the new capture's calibration window: loud frames only
+      // feed the noise-floor estimate, never a speech onset.
+      for (let i = 0; i < 40; i++) frame({ data: loud() });
+      expect(onSpeechStart).not.toHaveBeenCalled();
+      // Past the window the detector is live again, starting from idle.
+      now = 1700 + 700;
+      frame({ data: new Float32Array(128) });
+      for (let i = 0; i < 40; i++) frame({ data: loud() });
+      expect(onSpeechStart).toHaveBeenCalledOnce();
+    });
+
+    it.each(['resolve', 'reject'])('does not stop a retry when a disposed startup later %ss', async (outcome) => {
+      let resolveModule;
+      let rejectModule;
+      const context = new FakeAudioContext();
+      context.audioWorklet.addModule.mockImplementationOnce(() => new Promise((resolve, reject) => {
+        resolveModule = resolve;
+        rejectModule = reject;
+      }));
+      vi.spyOn(window, 'AudioContext').mockImplementationOnce(function () { return context; });
+      const pending = voiceClient.startContinuous();
+      await vi.waitFor(() => expect(context.audioWorklet.addModule).toHaveBeenCalledOnce());
+      voiceClient.disposeCaptureOwner();
+      const retryTrack = { stop: vi.fn() };
+      getUserMedia.mockResolvedValueOnce({ getTracks: () => [retryTrack] });
+      await voiceClient.startContinuous();
+
+      if (outcome === 'reject') {
+        const error = new Error('old module failed');
+        const rejection = expect(pending).rejects.toBe(error);
+        rejectModule(error);
+        await rejection;
+      } else {
+        resolveModule();
+        await expect(pending).resolves.toBeNull();
+      }
+      expect(voiceClient.isContinuous()).toBe(true);
+      expect(navigator.audioSession.type).toBe('play-and-record');
+      expect(retryTrack.stop).not.toHaveBeenCalled();
+    });
+  });
+
+  it('ignores Web Speech results and restart errors after owner disposal', () => {
+    const routeFinal = vi.fn();
+    const onError = vi.fn();
+    voiceClient.startWebSpeechCapture({ routeFinal, onError });
+    const oldRecognition = recognition;
+    voiceClient.disposeCaptureOwner();
+
+    oldRecognition.onresult?.({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript: 'late result' }], { isFinal: true })],
+    });
+    oldRecognition.onerror?.({ error: 'not-allowed' });
+
+    expect(oldRecognition.stopCalls).toBe(1);
+    expect(routeFinal).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    expect(voiceClient.isWebSpeechCapturing()).toBe(false);
+  });
+});
+
+describe('screen-share capture teardown', () => {
+  let client;
+  const makeStream = () => {
+    const track = { stop: vi.fn(), addEventListener: vi.fn() };
+    return { track, active: true, getTracks: () => [track], getVideoTracks: () => [track] };
+  };
+
+  beforeAll(async () => {
+    client = await import('./voiceClient.js');
+  });
+
+  afterEach(() => {
+    client.disableVisionCapture();
+    delete navigator.mediaDevices;
+  });
+
+  const pendingPicker = () => {
+    let resolve;
+    const picker = new Promise((r) => { resolve = r; });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getDisplayMedia: vi.fn(() => picker) },
+    });
+    return resolve;
+  };
+
+  it.each([
+    ['disableVisionCapture', () => client.disableVisionCapture()],
+    ['disposeCaptureOwner', () => client.disposeCaptureOwner()],
+  ])('stops a stream that resolves after %s ran while the picker was open', async (_name, teardown) => {
+    const resolvePicker = pendingPicker();
+    const enabling = client.enableVisionCapture();
+    teardown();
+    const stream = makeStream();
+    resolvePicker(stream);
+    await expect(enabling).resolves.toBe(false);
+    expect(stream.track.stop).toHaveBeenCalledTimes(1);
+    expect(client.isVisionCaptureEnabled()).toBe(false);
+  });
+
+  it('keeps a stream that resolves with no teardown in between', async () => {
+    const resolvePicker = pendingPicker();
+    const enabling = client.enableVisionCapture();
+    const stream = makeStream();
+    resolvePicker(stream);
+    await expect(enabling).resolves.toBe(true);
+    expect(stream.track.stop).not.toHaveBeenCalled();
+    expect(client.isVisionCaptureEnabled()).toBe(true);
+  });
+});
+
+// The module now loads lazily, the first time voice is on, which is usually
+// after the socket connected: the `connect` handler that used to register the
+// tab has already been missed by then.
+describe('voice output candidacy at module load', () => {
+  let savedListeners;
+  let savedHasFocus;
+
+  beforeEach(() => {
+    savedListeners = new Map([...listeners].map(([event, handlers]) => [event, [...handlers]]));
+    savedHasFocus = document.hasFocus;
+    socket.connected = true;
+    socket.emit.mockClear();
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    socket.connected = false;
+    document.hasFocus = savedHasFocus;
+    listeners.clear();
+    for (const [event, handlers] of savedListeners) listeners.set(event, handlers);
+  });
+
+  const emittedEvents = () => socket.emit.mock.calls.map(([event]) => event);
+
+  it('announces and claims output when loaded into the focused tab of a connected socket', async () => {
+    document.hasFocus = () => true;
+    await import('./voiceClient.js');
+    expect(emittedEvents()).toEqual(['voice:output:available', 'voice:output:claim']);
+  });
+
+  it('only announces from an unfocused tab, so it cannot take output from the foreground one', async () => {
+    document.hasFocus = () => false;
+    await import('./voiceClient.js');
+    expect(emittedEvents()).toEqual(['voice:output:available']);
+  });
+
+  it('joins again on reconnect', async () => {
+    document.hasFocus = () => true;
+    await import('./voiceClient.js');
+    socket.emit.mockClear();
+    listeners.get('connect').at(-1)();
+    expect(emittedEvents()).toEqual(['voice:output:available', 'voice:output:claim']);
+  });
+});
