@@ -18,6 +18,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
+import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
 import { LAST_FRAME_ANCHORED_RUNTIMES } from '../../lib/runners.js';
 
 // Path to the dgrauet/ltx-2-mlx venv populated by `INSTALL_LTX2=1
@@ -494,8 +495,7 @@ async function gitStateKey({ repoDir, sourcePath }) {
   // Git metadata misses unstaged edits and new modules. Observe only the
   // package covered by the existing scoped git status check.
   const root = join(repoDir, sourcePath);
-  const files = await readdir(root, { recursive: true, withFileTypes: true });
-  const paths = files.map((entry) => join(entry.parentPath, entry.name)).sort();
+  const paths = (await walkTree(root)).map(treeEntryPath).sort();
   const tree = [];
   for (let start = 0; start < paths.length; start += 64) {
     tree.push(...await Promise.all(paths.slice(start, start + 64).map(async (path) => (
