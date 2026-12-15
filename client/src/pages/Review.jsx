@@ -16,6 +16,7 @@ import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
 import ActionQueueRow, { safeExternalHttpUrl } from '../components/review/ActionQueueRow';
 import ActionDetailDrawer from '../components/review/ActionDetailDrawer';
 import ReviewHistoryDisclosure from '../components/review/ReviewHistoryDisclosure';
+import Banner from '../components/ui/Banner';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../lib/formatters';
@@ -73,8 +74,6 @@ export default function Review() {
   // canonical action identity, occurrence, and revision.
   const { data: queue, error: queueError, loading: queueLoading, refetch: fetchQueue } = useActionQueue(actionView);
   const [dismissedQueueIds, setDismissedQueueIds] = useState(() => new Set());
-  // Rows with an inline accept/promote in flight — disables the button so a
-  // double-tap can't double-resolve while the request is pending.
   const [resolvingQueueIds, setResolvingQueueIds] = useState(() => new Set());
   const [pendingHarnessUpdate, setPendingHarnessUpdate] = useState(null);
   const [updatingNode, setUpdatingNode] = useState(false);
@@ -176,55 +175,32 @@ export default function Review() {
     }
   };
 
-  const handleQueueResolve = async (item, operation, input = {}) => {
-    if (resolvingQueueIds.has(item.id)) return;
+  const runQueueOperation = useSingleFlight(async (item, perform) => {
     setResolvingQueueIds(prev => new Set(prev).add(item.id));
-    // The helper toasts on failure (default), so don't add a custom catch toast.
-    const ok = await resolveReviewQueueItem(
-      item.id,
-      operation ? { operation, ...input } : {},
-    ).then(() => true).catch(() => false);
-    setResolvingQueueIds(prev => {
-      const next = new Set(prev);
-      next.delete(item.id);
-      return next;
-    });
-    if (ok) await reconcileQueueOperation(item);
-    return ok;
-  };
-
-  const handleQueueTriage = async (item, operation, input = {}) => {
-    if (resolvingQueueIds.has(item.id)) return false;
-    setResolvingQueueIds(prev => new Set(prev).add(item.id));
-    const ok = await triageReviewQueueItem(item.id, { operation, ...input })
-      .then(() => true)
-      .catch(() => false);
-    setResolvingQueueIds(prev => {
-      const next = new Set(prev);
-      next.delete(item.id);
-      return next;
-    });
-    if (ok) await reconcileQueueOperation(item);
-    return ok;
-  };
-
-  const handleQueuePromoteAsk = async (item, target, goalId) => {
-    if (resolvingQueueIds.has(item.id)) return;
-    setResolvingQueueIds(prev => new Set(prev).add(item.id));
-    // The helper toasts on failure (default), so don't add a custom catch toast.
-    const ok = await promoteAskReviewQueueItem(item.id, target, goalId ? { goalId } : {}).then(() => true).catch(() => false);
-    setResolvingQueueIds(prev => {
-      const next = new Set(prev);
-      next.delete(item.id);
-      return next;
-    });
-    // Reactive removal — drop the promoted row in place, then refresh the
-    // source-backed queue so counts and partial-source metadata stay truthful.
-    if (ok) {
-      handleQueueDismiss(item);
-      await fetchQueue();
+    try {
+      // The API helpers toast failures. Keep the lock through reconciliation.
+      const ok = await perform().then(() => true, () => false);
+      if (ok) await reconcileQueueOperation(item);
+      return ok;
+    } finally {
+      setResolvingQueueIds(prev => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
     }
-  };
+  }, item => item.id);
+
+  const handleQueueResolve = (item, operation, input = {}) => runQueueOperation(item, () =>
+    resolveReviewQueueItem(item.id, operation ? { operation, ...input } : {}));
+
+  const handleQueueTriage = (item, operation, input = {}) => runQueueOperation(item, () =>
+    triageReviewQueueItem(item.id, { operation, ...input }));
+
+  const handleQueuePromoteAsk = (item, target, goalId) => runQueueOperation(item, () =>
+    promoteAskReviewQueueItem(item.id, target, goalId ? { goalId } : {}));
+
+  const backToActions = () => navigate(`/review?view=${actionView}`, { replace: true });
 
   const setActionView = (view) => {
     setDismissedQueueIds(new Set());
@@ -257,6 +233,14 @@ export default function Review() {
           controlsIdPrefix="actions-view"
         />
         <div role="tabpanel" id={`actions-view-${actionView}`} aria-labelledby={tabButtonId('actions-view', actionView)} className="space-y-3">
+          {actionId && !selectedAction && queue && !queueLoading && !queueError && !resolvingQueueIds.has(actionId) && (
+            <Banner align="center" title="Action unavailable in this view" actions={
+              <button type="button" onClick={backToActions} className="rounded border border-port-warning/30 px-3 py-2 hover:bg-port-warning/10">
+                Back to Actions
+              </button>
+            } />
+          )}
+
           {/* Triage summary */}
           <section className="flex flex-wrap gap-2">
             {emptyToday && (
@@ -362,8 +346,9 @@ export default function Review() {
       <ActionDetailDrawer
         key={selectedAction?.id || 'closed'}
         item={selectedAction}
-        onClose={() => navigate(`/review?view=${actionView}`, { replace: true })}
+        onClose={backToActions}
         onResolve={handleQueueResolve}
+        onPromoteAsk={handleQueuePromoteAsk}
         onTriage={handleQueueTriage}
         triagePending={Boolean(actionId && resolvingQueueIds.has(actionId))}
         onSaved={fetchQueue}

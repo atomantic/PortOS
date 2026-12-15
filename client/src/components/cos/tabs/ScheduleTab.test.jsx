@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
+import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import { __resetToolUseModelIdsCache } from '../../../hooks/useToolUseModelIds.js';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -436,4 +436,25 @@ it.each(['cos:schedule:changed', 'apps:changed'])('refreshes the reconciliation 
   expect(await screen.findByText(/Example App · Incomplete/)).toBeTruthy();
   expect(screen.getByText('Lock: owner handoff')).toBeTruthy();
   expect(api.getCosSchedule).toHaveBeenCalledTimes(2);
+});
+
+it('clears a stale task link without removing the schedule filters', async () => {
+  const user = userEvent.setup();
+  const read = Promise.withResolvers();
+  api.getCodeReviewDefaults.mockResolvedValue({});
+  api.getCosSchedule.mockReturnValueOnce(read.promise);
+  const Query = () => <output aria-label="Schedule query">{useLocation().search}</output>;
+  render(<MemoryRouter initialEntries={['/cos/schedule?task=constructor&label=example']}>
+    <ScheduleTab apps={[]} providers={[]} providersLoaded />
+    <Query />
+  </MemoryRouter>);
+  expect(screen.queryByText('Scheduled task unavailable')).not.toBeInTheDocument();
+
+  await act(async () => read.resolve({ tasks: {} }));
+  expect(screen.getByText('Scheduled task unavailable')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Clear task link' }));
+  expect(screen.getByLabelText('Schedule query')).toHaveTextContent('?label=example');
+  expect(screen.queryByText('Scheduled task unavailable')).not.toBeInTheDocument();
 });

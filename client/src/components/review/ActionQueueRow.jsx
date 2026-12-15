@@ -24,6 +24,7 @@ import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import AgentCard from '../cos/tabs/AgentCard';
 import HarnessUpdateControl from './HarnessUpdateControl';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
+import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { timeAgo, formatCount } from '../../lib/formatters';
 import { getCosAgent } from '../../services/apiAgents.js';
 
@@ -236,6 +237,7 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
       {hasOperation('unsnooze') && (
         <button
           type="button"
+          onKeyDown={preventAccidentalEnter}
           onClick={() => onTriage(item, 'unsnooze')}
           disabled={disabled}
           className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-port-warning/30 bg-port-warning/10 px-2 py-1 text-xs font-medium text-port-warning transition-colors hover:bg-port-warning/20 disabled:cursor-not-allowed disabled:opacity-40"
@@ -248,6 +250,7 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
       {hasOperation('mark-done') && (
         <button
           type="button"
+          onKeyDown={preventAccidentalEnter}
           onClick={() => onTriage(item, 'mark-done', {
             observed: { occurrence: item.occurrence ?? null, revision: item.revision ?? null },
           })}
@@ -261,6 +264,7 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
       {hasOperation('dismiss') && (
         <button
           type="button"
+          onKeyDown={preventAccidentalEnter}
           onClick={() => onTriage(item, 'dismiss')}
           disabled={disabled}
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md border border-port-border px-2 py-1 text-gray-500 transition-colors hover:border-port-warning/40 hover:text-port-warning disabled:cursor-not-allowed disabled:opacity-40"
@@ -271,6 +275,56 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
         </button>
       )}
     </div>
+  );
+}
+
+export function QueueAskPromotion({ item, onPromoteAsk, disabled = false }) {
+  if (!onPromoteAsk || !Array.isArray(item.promoteTargets) || !item.promoteTargets.length) return null;
+  const promoteTargets = item.promoteTargets;
+  const goalOptions = Array.isArray(item.goalOptions) ? item.goalOptions : [];
+  // The goal target needs a goalId, so it's rendered as a picker rather than a
+  // one-click button — split it out from the simple brain/task targets.
+  const simpleTargets = promoteTargets.filter(t => t !== 'goal');
+  const showGoalPicker = promoteTargets.includes('goal') && goalOptions.length > 0;
+  return (
+    <>
+      {simpleTargets.map(target => (
+        <button
+          key={target}
+          type="button"
+          onKeyDown={preventAccidentalEnter}
+          onClick={() => onPromoteAsk(item, target)}
+          disabled={disabled}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-port-accent bg-port-accent/10 hover:bg-port-accent/20 border border-port-accent/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          title={`Promote the latest answer to ${PROMOTE_TARGET_LABEL[target] || target}`}
+        >
+          <ArrowRight size={12} />
+          {PROMOTE_TARGET_LABEL[target] || target}
+        </button>
+      ))}
+      {showGoalPicker && (
+        <label className="inline-flex items-center gap-1 text-xs">
+          <span className="sr-only">Promote the latest answer to a goal</span>
+          <select
+            defaultValue=""
+            disabled={disabled}
+            onChange={(e) => {
+              const goalId = e.target.value;
+              if (!goalId) return;
+              onPromoteAsk(item, 'goal', goalId);
+              e.target.value = '';
+            }}
+            className="px-2 py-1 rounded-md text-xs font-medium text-port-accent bg-port-accent/10 hover:bg-port-accent/20 border border-port-accent/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+            title="Promote the latest answer into a goal's progress"
+          >
+            <option value="">→ Goal…</option>
+            {goalOptions.map(g => (
+              <option key={g.id} value={g.id}>{g.title}</option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
   );
 }
 
@@ -329,13 +383,7 @@ export default function ActionQueueRow({
   const config = QUEUE_SOURCE_CONFIG[item.source] || { icon: Inbox, color: 'text-gray-400' };
   const Icon = config.icon;
   const pullRequestUrl = safeExternalHttpUrl(item.meta?.reviewLoopPRUrl);
-  const promoteTargets = Array.isArray(item.promoteTargets) ? item.promoteTargets : [];
-  const goalOptions = Array.isArray(item.goalOptions) ? item.goalOptions : [];
-  // The goal target needs a goalId, so it's rendered as a picker rather than a
-  // one-click button — split it out from the simple brain/task targets.
-  const simpleTargets = promoteTargets.filter(t => t !== 'goal');
-  const showGoalPicker = promoteTargets.includes('goal') && goalOptions.length > 0;
-  const sourceOperations = !promoteTargets.length && Array.isArray(item.operations)
+  const sourceOperations = !item.promoteTargets?.length && Array.isArray(item.operations)
     ? item.operations.filter(isInlineResolution)
     : [];
   const rateOperation = sourceOperations.find((operation) => operation.id === 'rate' && operation.input?.type === 'rating');
@@ -411,6 +459,7 @@ export default function ActionQueueRow({
         {onResolve && inlineActions.map(action => (
           <button
             key={action.id}
+            onKeyDown={preventAccidentalEnter}
             onClick={() => onResolve(item, action.id === 'resolve' ? undefined : action.id)}
             data-voice-guard={item.source === 'drafts' ? 'exclude' : undefined}
             disabled={resolving}
@@ -421,40 +470,7 @@ export default function ActionQueueRow({
             {action.label}
           </button>
         ))}
-        {onPromoteAsk && simpleTargets.map(target => (
-          <button
-            key={target}
-            onClick={() => onPromoteAsk(item, target)}
-            disabled={resolving}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-port-accent bg-port-accent/10 hover:bg-port-accent/20 border border-port-accent/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            title={`Promote the latest answer to ${PROMOTE_TARGET_LABEL[target] || target}`}
-          >
-            <ArrowRight size={12} />
-            {PROMOTE_TARGET_LABEL[target] || target}
-          </button>
-        ))}
-        {showGoalPicker && onPromoteAsk && (
-          <label className="inline-flex items-center gap-1 text-xs">
-            <span className="sr-only">Promote the latest answer to a goal</span>
-            <select
-              defaultValue=""
-              disabled={resolving}
-              onChange={(e) => {
-                const goalId = e.target.value;
-                if (!goalId) return;
-                onPromoteAsk(item, 'goal', goalId);
-                e.target.value = '';
-              }}
-              className="px-2 py-1 rounded-md text-xs font-medium text-port-accent bg-port-accent/10 hover:bg-port-accent/20 border border-port-accent/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
-              title="Promote the latest answer into a goal's progress"
-            >
-              <option value="">→ Goal…</option>
-              {goalOptions.map(g => (
-                <option key={g.id} value={g.id}>{g.title}</option>
-              ))}
-            </select>
-          </label>
-        )}
+        <QueueAskPromotion item={item} onPromoteAsk={onPromoteAsk} disabled={resolving} />
         <QueueTriageControls item={item} onTriage={onTriage} disabled={resolving} />
         <SourceWatchLink change={item.sourceWatchChange} />
         {item.drillTo && (
