@@ -1,69 +1,20 @@
 /** Incremental snapshot contracts exercised with native rsync, tar and temporary install/destination trees. */
-import { authorityBodies, machineHost, snapshotCutSeam, testDataRoot } from './backup.test.fixture.js';
-import { execFileSync, spawn as spawnChild, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { authorityBodies, snapshotCutSeam, testDataRoot } from './backup.test.fixture.js';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { once } from 'node:events';
-import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import * as fs from 'fs/promises';
 import { spawn } from '../lib/childProcess.js';
 import { deleteSnapshot, getState, listSnapshots, openSnapshotStream, restoreSnapshot, runBackup } from './backup.js';
 import { RESTORE_CREDENTIAL_FILES } from './backup/excludes.js';
 import * as identities from './backup/directoryIdentity.js';
 import { snapshotDeletionPath } from './backup/snapshots.js';
-import { copyBackupCredentials, linkBackupFiles, reconcileBackupFiles } from './backup/rsync.js';
-
-const fixture = 'incremental-fixture';
-const textHash = text => createHash('sha256').update(text).digest('hex');
-const old = new Date('2000-01-01T00:00:00.000Z');
-const source = () => join(testDataRoot(), fixture);
-const excludes = ['/backup/', '/workflow-maintenance/'];
-const snapshotDir = (root, id) => join(root, 'snapshots', machineHost, id);
-const stored = (root, id, name) => join(snapshotDir(root, id), 'data', fixture, name);
-const native = await vi.importActual('fs/promises');
-const nativeRsync = await vi.importActual('./backup/rsync.js');
-const nativeSpawn = (await vi.importActual('../lib/childProcess.js')).spawn;
-const rsyncAvailable = spawnSync('rsync', ['--version']).error?.code !== 'ENOENT';
-let dest;
-
-async function put(name, bytes, stamp = old) {
-  const path = join(source(), name);
-  await native.writeFile(path, bytes);
-  await native.utimes(path, stamp, stamp);
-}
-
-const nextRun = options => {
-  vi.setSystemTime(Date.now() + 60_000);
-  return runBackup(dest, null, { excludePaths: excludes, ...options });
-};
-const inode = async path => (await native.lstat(path, { bigint: true })).ino;
+import { linkBackupFiles, reconcileBackupFiles } from './backup/rsync.js';
+import { dest, excludes, fixture, inode, native, nativeRsync, nativeSpawn, nextRun, old, put, rsyncAvailable, snapshotDir, source, stored, textHash, useIncrementalSnapshotFixture } from './backup/incremental.test.fixture.js';
 
 describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
-  beforeEach(async () => {
-    // Keep real filesystem ctimes outside the synthetic bulk-copy window.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Date.now() + 3600_000);
-    vi.stubEnv('MEMORY_BACKEND', 'file');
-    vi.stubEnv('PORTOS_RSYNC', 'rsync');
-    spawn.mockImplementation(nativeSpawn);
-    copyBackupCredentials.mockImplementation(nativeRsync.copyBackupCredentials);
-    linkBackupFiles.mockImplementation(nativeRsync.linkBackupFiles);
-    reconcileBackupFiles.mockImplementation(nativeRsync.reconcileBackupFiles);
-    fs.stat.mockImplementation(native.stat);
-    dest = await native.mkdtemp(join(tmpdir(), 'portos-incremental-'));
-    await native.mkdir(source(), { recursive: true });
-  });
-  afterEach(async () => {
-    await authorityBodies.drain();
-    vi.useRealTimers();
-    snapshotCutSeam.wrap = null;
-    rmSync(source(), { recursive: true, force: true });
-    if (dest) rmSync(dest, { recursive: true, force: true });
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
-  });
+  useIncrementalSnapshotFixture();
 
   authorityBodies.it('links the unchanged tree and restores and downloads it after pruning its reference', async () => {
     await put('sample.bin', 'synthetic media');
@@ -166,94 +117,6 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
       .rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  authorityBodies.it('completes twenty native backups while source directories and links vanish', async context => {
-    if (process.platform !== 'darwin') context.skip('Exercises the macOS system openrsync.');
-    vi.stubEnv('PORTOS_RSYNC', '/usr/bin/rsync');
-    await put('stable.txt', 'always present');
-    // Briefly hold each state so openrsync can observe both sides of the
-    // churn without the fixture continuously flooding filesystem events.
-    const startChurn = program => spawnChild(process.execPath, ['-e', `
-      const pulse = new Int32Array(new SharedArrayBuffer(4));
-      const dwell = () => Atomics.wait(pulse, 0, 0, 5);
-      ${program}
-    `, source()], { stdio: ['ignore', 'pipe', 'ignore'] });
-    const churn = [
-      startChurn(`
-        const { mkdirSync, rmdirSync, unlinkSync, writeFileSync } = require('node:fs');
-        const { join } = require('node:path');
-        const paths = Array.from({ length: 48 }, (_, i) => join(process.argv[1], 'directory ' + i));
-        let started = false;
-        while (true) {
-          for (const path of paths) {
-            mkdirSync(path);
-            writeFileSync(join(path, 'record'), 'synthetic');
-          }
-          if (!started) { process.stdout.write('ready'); started = true; }
-          dwell();
-          for (const path of paths) {
-            unlinkSync(join(path, 'record'));
-            rmdirSync(path);
-          }
-          dwell();
-        }
-      `),
-      startChurn(`
-        const { symlinkSync, unlinkSync } = require('node:fs');
-        const { join } = require('node:path');
-        const paths = Array.from({ length: 48 }, (_, i) => join(process.argv[1], 'symbolic link ' + i));
-        let started = false;
-        while (true) {
-          for (const path of paths) symlinkSync('stable.txt', path);
-          if (!started) { process.stdout.write('ready'); started = true; }
-          dwell();
-          for (const path of paths) unlinkSync(path);
-          dwell();
-        }
-      `),
-    ];
-    const closed = churn.map(proc => once(proc, 'close'));
-    try {
-      await Promise.all(churn.map((proc, i) => Promise.race([
-        once(proc.stdout, 'data'),
-        closed[i].then(() => { throw new Error('Source churn fixture exited during startup'); }),
-      ])));
-      let sawDirectory = false;
-      let sawSymlink = false;
-      for (let i = 0; i < 20; i++) {
-        // Drain the current backup after a timeout without starting another.
-        if (context.signal.aborted) return;
-        const result = await nextRun({ retentionCount: 1 });
-        expect(result.status).toBe('ok');
-        await expect(native.readFile(stored(dest, result.snapshotId, 'stable.txt'), 'utf8')).resolves.toBe('always present');
-        sawDirectory ||= Object.keys(result.manifest.files).some(path => path.startsWith(`${fixture}/directory `));
-        sawSymlink ||= Object.keys(result.manifest.links ?? {}).some(path => path.startsWith(`${fixture}/symbolic link `));
-      }
-      expect(sawDirectory).toBe(true);
-      expect(sawSymlink).toBe(true);
-      expect(churn.every(proc => proc.exitCode === null)).toBe(true);
-    } finally {
-      for (const proc of churn) proc.kill();
-      await Promise.all(closed);
-    }
-  }, 30_000);
-
-  authorityBodies.it('counts three files rewritten at the publication cut', async () => {
-    // Keep the parent directory outside the recopy window so only changes to
-    // the three existing files are under test.
-    const names = ['one.txt', 'two words.txt', 'three.txt'];
-    for (const name of names) await put(name, 'before');
-    snapshotCutSeam.wrap = async (acquire, ...args) => {
-      for (const name of names) await put(name, 'final bytes', new Date());
-      return acquire(...args);
-    };
-
-    const result = await runBackup(dest, null, { excludePaths: excludes });
-    expect(result).toMatchObject({ deltaFiles: 3, manifest: { deltaFiles: 3 } });
-    for (const name of names) {
-      await expect(native.readFile(stored(dest, result.snapshotId, name), 'utf8')).resolves.toBe('final bytes');
-    }
-  });
-
   for (const subdirFilter of [null, fixture]) {
     authorityBodies.it(`previews and replaces directory/file conflicts in ${subdirFilter ? 'a scoped' : 'a full'} restore`, async context => {
       context.onTestFinished(async () => {
@@ -321,104 +184,6 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
         .rejects.toMatchObject({ code: 'BACKUP_RESTORE_TYPE_CONFLICT', message: expect.stringContaining('calendar/google-auth') });
     }
     await expect(native.readFile(protectedRecord, 'utf8')).resolves.toBe('protected local bytes');
-  });
-
-  authorityBodies.it('replaces a conflicting live directory containing a 0o500 subdirectory and sibling file inside a 0o500 parent', async context => {
-    if (process.platform === 'win32' || process.getuid?.() === 0) {
-      context.skip('The runner cannot enforce POSIX directory permissions for this process.');
-    }
-    const parentDir = join(source(), 'ro-parent');
-    await native.mkdir(parentDir);
-    await put('ro-parent/as-file', 'snapshot file');
-    const backup = await nextRun();
-
-    await native.unlink(join(parentDir, 'as-file'));
-    const liveDir = join(parentDir, 'as-file');
-    const roSub = join(liveDir, 'ro-sub');
-    await native.mkdir(roSub, { recursive: true });
-    await put('ro-parent/as-file/sibling.txt', 'live sibling');
-    await put('ro-parent/as-file/ro-sub/nested.txt', 'live nested');
-    await native.chmod(roSub, 0o500);
-    await native.chmod(parentDir, 0o500);
-    try {
-      await expect(restoreSnapshot(dest, backup.snapshotId, { dryRun: false, subdirFilter: fixture })).resolves.toMatchObject({
-        typeConflicts: [{ path: `${fixture}/ro-parent/as-file`, liveType: 'directory', snapshotType: 'file' }],
-      });
-      await expect(native.readFile(join(parentDir, 'as-file'), 'utf8')).resolves.toBe('snapshot file');
-    } finally {
-      await native.chmod(parentDir, 0o700).catch(() => {});
-      await native.chmod(liveDir, 0o700).catch(() => {});
-      await native.chmod(roSub, 0o700).catch(() => {});
-    }
-  });
-
-  authorityBodies.it('aborts with beforeTransfer: true, zero sibling deletion, and restored parent mode when conflict removal cannot be prepared', async context => {
-    if (process.platform === 'win32' || process.getuid?.() === 0) {
-      context.skip('The runner cannot enforce POSIX directory permissions for this process.');
-    }
-    const parentDir = join(source(), 'ro-parent');
-    await native.mkdir(parentDir);
-    await put('ro-parent/as-file', 'snapshot file');
-    const backup = await nextRun();
-
-    await native.unlink(join(parentDir, 'as-file'));
-    const liveDir = join(parentDir, 'as-file');
-    const roSub = join(liveDir, 'ro-sub');
-    await native.mkdir(roSub, { recursive: true });
-    await put('ro-parent/as-file/sibling.txt', 'must survive');
-    await put('ro-parent/as-file/ro-sub/nested.txt', 'live nested');
-    await native.chmod(roSub, 0o500);
-    await native.chmod(parentDir, 0o500);
-    try {
-      fs.access.mockImplementation((path, mode) => {
-        if (path === roSub) return Promise.reject(Object.assign(new Error('Permission denied'), { code: 'EACCES' }));
-        return native.access(path, mode);
-      });
-
-      await expect(restoreSnapshot(dest, backup.snapshotId, { dryRun: false, subdirFilter: fixture })).rejects.toMatchObject({
-        code: 'BACKUP_RESTORE_TYPE_CONFLICT',
-        beforeTransfer: true,
-      });
-      await expect(native.readFile(join(liveDir, 'sibling.txt'), 'utf8')).resolves.toBe('must survive');
-      await expect(native.readFile(join(roSub, 'nested.txt'), 'utf8')).resolves.toBe('live nested');
-      expect((await native.stat(parentDir)).mode & 0o777).toBe(0o500);
-    } finally {
-      await native.chmod(parentDir, 0o700).catch(() => {});
-      await native.chmod(liveDir, 0o700).catch(() => {});
-      await native.chmod(roSub, 0o700).catch(() => {});
-    }
-  });
-
-  authorityBodies.it('still fails on a real rsync source permission error', async context => {
-    if (process.platform === 'win32' || process.getuid?.() === 0) {
-      context.skip('The runner cannot enforce POSIX read permissions for this process.');
-    }
-    await native.mkdir(join(source(), 'unreadable'));
-    await put('unreadable/record', 'synthetic file');
-    const unreadable = join(source(), 'unreadable');
-    await native.chmod(unreadable, 0o000);
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    let snapshotId;
-    try {
-      await expect(nextRun()).rejects.toThrow(/rsync exited with code 23/);
-      const snapshots = await listSnapshots(dest);
-      expect(snapshots).toMatchObject([{ failed: true, fileCount: 0 }]);
-      snapshotId = snapshots[0].id;
-      const state = await getState();
-      expect(state).toMatchObject({ status: 'error' });
-      expect(state.error).toContain(join(fixture, 'unreadable'));
-      expect(state.error).not.toContain(testDataRoot());
-      expect(state.error).not.toContain(dest);
-      expect(log).toHaveBeenCalledWith(expect.stringContaining('Permission denied'));
-    } finally {
-      await native.chmod(unreadable, 0o700);
-      if (snapshotId) {
-        // openrsync can create the unreadable directory in the partial output.
-        await native.chmod(stored(dest, snapshotId, 'unreadable'), 0o700).catch(error => {
-          if (error.code !== 'ENOENT') throw error;
-        });
-      }
-    }
   });
 
   authorityBodies.it('handles files deleted after bulk copy and restores with destination-only AppleDouble files', async () => {
@@ -721,111 +486,6 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     expect(next.manifest.identity).toBe('unavailable');
     expect(next.manifest.files[join(fixture, 'tree', 'file')]).toBe(textHash('new'));
     await expect(native.readFile(stored(dest, first.snapshotId, 'tree/file'), 'utf8')).resolves.toBe('old');
-  });
-
-  authorityBodies.it('captures a native atomic directory exchange before the cut', async context => {
-    if (process.platform !== 'darwin') context.skip('Uses the macOS renamex_np exchange operation.');
-    for (const [dir, bytes] of [['left', 'one'], ['right', 'two']]) {
-      await native.mkdir(join(source(), dir));
-      await put(join(dir, 'same'), bytes);
-    }
-    const first = await nextRun();
-    snapshotCutSeam.wrap = async (acquire, ...args) => {
-      execFileSync('python3', ['-c',
-        'import ctypes, os, sys; lib = ctypes.CDLL(None, use_errno=True); '
-        + 'assert lib.renamex_np(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 2) == 0, ctypes.get_errno()',
-        join(source(), 'left'), join(source(), 'right')]);
-      return acquire(...args);
-    };
-    const next = await nextRun();
-    for (const [dir, before, after] of [['left', 'one', 'two'], ['right', 'two', 'one']]) {
-      const name = join(dir, 'same');
-      expect(next.manifest.files[join(fixture, name)]).toBe(textHash(after));
-      await expect(native.readFile(stored(dest, next.snapshotId, name), 'utf8')).resolves.toBe(after);
-      await expect(native.readFile(stored(dest, first.snapshotId, name), 'utf8')).resolves.toBe(before);
-    }
-  });
-
-  authorityBodies.it('reconciles stale entries in read-only staging directories across linking and the cut', async context => {
-    if (process.platform === 'win32' || process.getuid?.() === 0) context.skip('Requires enforced POSIX directory permissions.');
-    const paths = ['after-bulk', 'after-link', 'replace/nested', 'replace'];
-    const mode = async path => (await native.stat(path)).mode & 0o777;
-    for (const path of paths) await native.mkdir(join(source(), path), { recursive: true });
-    const originalFiles = {
-      'after-bulk/stable': 'linked bytes',
-      'after-link/obsolete': 'removed during the cut',
-      'replace/nested/stable': 'old subtree bytes',
-    };
-    for (const [path, bytes] of Object.entries(originalFiles)) {
-      await put(path, bytes);
-      await native.chmod(join(source(), path), 0o444);
-    }
-    for (const path of paths) await native.chmod(join(source(), path), 0o555);
-
-    const stages = new Set();
-    try {
-      const first = await nextRun();
-      const prior = path => stored(dest, first.snapshotId, path);
-      stages.add(prior(''));
-
-      // New since the reference, so the bulk pass has to materialize it.
-      const bulkDir = join(source(), 'after-bulk');
-      await native.chmod(bulkDir, 0o755);
-      await put('after-bulk/obsolete', 'removed before linking');
-      await native.chmod(bulkDir, 0o555);
-      const link = nativeRsync.linkBackupFiles;
-      linkBackupFiles.mockImplementationOnce(async (src, stage, ...args) => {
-        stages.add(join(stage, fixture));
-        const staged = join(stage, fixture, 'after-bulk', 'obsolete');
-        await expect(native.readFile(staged, 'utf8')).resolves.toBe('removed before linking');
-        await native.chmod(bulkDir, 0o755);
-        await native.unlink(join(bulkDir, 'obsolete'));
-        await native.chmod(bulkDir, 0o555);
-        return link(src, stage, ...args);
-      });
-      snapshotCutSeam.wrap = async (acquire, ...args) => {
-        const dir = join(source(), 'after-link');
-        await native.chmod(dir, 0o755);
-        await native.unlink(join(dir, 'obsolete'));
-        await put('after-link/added', 'copied during the cut');
-        await native.chmod(dir, 0o555);
-        const stamp = new Date();
-        await native.utimes(dir, stamp, stamp);
-        for (const path of ['replace', 'replace/nested']) await native.chmod(join(source(), path), 0o755);
-        await native.rm(join(source(), 'replace'), { recursive: true });
-        await put('replace', 'replacement file');
-        return acquire(...args);
-      };
-
-      const second = await nextRun();
-      const current = path => stored(dest, second.snapshotId, path);
-      expect(second).toMatchObject({ status: 'ok', incremental: true });
-      for (const path of ['after-bulk', 'after-link']) {
-        expect(await mode(current(path))).toBe(0o555);
-        await expect(native.access(current(`${path}/obsolete`))).rejects.toMatchObject({ code: 'ENOENT' });
-      }
-      await expect(native.readFile(current('after-link/added'), 'utf8')).resolves.toBe('copied during the cut');
-      expect((await native.stat(current('after-link'))).mtimeMs)
-        .toBe((await native.stat(join(source(), 'after-link'))).mtimeMs);
-      await expect(native.readFile(current('replace'), 'utf8')).resolves.toBe('replacement file');
-      expect(await inode(current('after-bulk/stable'))).toBe(await inode(prior('after-bulk/stable')));
-      for (const path of paths) expect(await mode(prior(path))).toBe(0o555);
-      for (const [path, bytes] of Object.entries(originalFiles)) {
-        await expect(native.readFile(prior(path), 'utf8')).resolves.toBe(bytes);
-        expect(await mode(prior(path))).toBe(0o444);
-      }
-    } finally {
-      for (const root of [source(), ...stages]) {
-        for (const path of paths) {
-          const target = join(root, path);
-          const info = await native.lstat(target).catch(error => {
-            if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
-            throw error;
-          });
-          if (info?.isDirectory()) await native.chmod(target, 0o755);
-        }
-      }
-    }
   });
 
   authorityBodies.it('serializes concurrent deletions of snapshots sharing the same inode', async () => {
