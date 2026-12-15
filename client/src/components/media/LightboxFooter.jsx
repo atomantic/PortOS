@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { useInRouterContext, useNavigate } from '../../lib/router/index.js';
+import { useEffect, useRef, useState } from 'react';
+import { useInRouterContext } from '../../lib/router/index.js';
 import { useExploreHref } from '../explorer/ExploreLink';
+import useEscapeKey from '../../hooks/useEscapeKey.js';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
-  Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck, Telescope,
+  Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck, Telescope, Maximize2, Scissors,
 } from '../icons';
 import VideoTrimControl from './VideoTrimControl';
 import QuickImageEdit from './QuickImageEdit';
@@ -11,8 +12,9 @@ import AddToCollectionMenu from './AddToCollectionMenu';
 import SharingDownloadButton from './SharingDownloadButton';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
+import OverflowMenu from '../ui/OverflowMenu.jsx';
 import FooterAction from './FooterAction.jsx';
-import LightboxImageUpscale from './LightboxImageUpscale.jsx';
+import ImageUpscalePlan from './LightboxImageUpscale.jsx';
 import LightboxRegenControls from './LightboxRegenControls.jsx';
 import { mediaRecordRef } from './mediaDetail';
 import { runBusyAction } from './lightboxBusy.js';
@@ -42,233 +44,198 @@ function PosterControls({ item, onPosterChange, getPlayhead }) {
   );
 }
 
-// Hide / Delete icon buttons plus the inline delete confirm.
-function DeleteControls({ item, usages, onDelete, onToggleHidden, onClose }) {
-  // Keyed to the item so the confirm never carries over to the next one on
-  // prev/next (the pane stays mounted across navigation).
-  const [confirmDeleteKey, setConfirmDeleteKey] = useState(null);
-  const hasRecord = Boolean(item.filename || item.id);
-  const canDelete = Boolean(onDelete) && !item.pendingDelete && hasRecord;
-  const confirmingDelete = canDelete && confirmDeleteKey === item.key;
-  return (
-    <>
-      {onToggleHidden && !confirmingDelete && hasRecord && (
-        <button
-          type="button"
-          onClick={() => onToggleHidden(item)}
-          aria-label={item.hidden ? 'Unhide' : 'Hide'}
-          title={item.hidden ? 'Unhide (move out of hidden section)' : 'Hide (move to hidden section)'}
-          className={`${ICON_BUTTON} bg-port-border hover:bg-port-border/70 text-white`}
-        >
-          {item.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-        </button>
-      )}
-      {canDelete && !confirmingDelete && (
-        <button
-          type="button"
-          onClick={() => setConfirmDeleteKey(item.key)}
-          aria-label="Delete"
-          title="Delete"
-          className={`${ICON_BUTTON} bg-port-error/20 hover:bg-port-error/40 text-port-error`}
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      )}
-      {confirmingDelete && (
-        <div className="w-full">
-          <MediaDeleteConfirm item={item} usages={usages} onDelete={onDelete}
-            onCancel={() => setConfirmDeleteKey(null)} onNavigate={onClose} />
-        </div>
-      )}
-    </>
-  );
-}
-
-// Clean / Remove-watermark: in-place async actions that close on success.
-function CleanActions({ item, onClose, onClean, onRemoveWatermark }) {
-  const [cleaning, setCleaning] = useState(false);
-  const [removingWatermark, setRemovingWatermark] = useState(false);
-  return (
-    <>
-      {onClean && (
-        <FooterAction
-          tone="warning"
-          disabled={cleaning}
-          onClick={runBusyAction({ item, onClose, busy: cleaning, setBusy: setCleaning, action: onClean })}
-          title={CLEAN_TOOLTIP}
-          aria-label="Clean image"
-        >
-          <Eraser className="w-3.5 h-3.5" /> {cleaning ? 'Cleaning…' : 'Clean'}
-        </FooterAction>
-      )}
-      {onRemoveWatermark && (
-        <FooterAction
-          tone="warning"
-          disabled={removingWatermark}
-          onClick={runBusyAction({ item, onClose, busy: removingWatermark, setBusy: setRemovingWatermark, action: onRemoveWatermark })}
-          title="Erase the visible Gemini / Nano-Banana ✦ sparkle from the bottom-right corner. Reconstructs just that corner from its surroundings — the rest of the image is untouched. Creates a new variant; the original is kept."
-          aria-label="Remove Gemini watermark sparkle"
-        >
-          <Sparkles className="w-3.5 h-3.5" /> {removingWatermark ? 'Removing…' : 'Remove ✦'}
-        </FooterAction>
-      )}
-    </>
-  );
-}
-
-// Edit button + its inline drawer.
-function QuickEditAction({ item, onClose, quickEditParams, onQuickEditQueued, quickEditReferenceChoices }) {
-  const [quickEditOpen, setQuickEditOpen] = useState(false);
-  return (
-    <>
-      <FooterAction
-        active={quickEditOpen}
-        onClick={() => setQuickEditOpen((o) => !o)}
-        aria-expanded={quickEditOpen}
-        title="Describe a change and re-render this image with it, keeping everything else"
-      >
-        <Pencil className="w-3.5 h-3.5" /> Edit
-      </FooterAction>
-      {quickEditOpen && (
-        <QuickImageEdit
-          item={item}
-          generateParams={quickEditParams}
-          referenceChoices={quickEditReferenceChoices || []}
-          onDone={(result, editInfo) => {
-            setQuickEditOpen(false);
-            onClose?.();
-            if (result) {
-              onQuickEditQueued?.(result, { item, instruction: editInfo?.instruction });
-            }
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-// The lightbox also mounts on surfaces with no router, where this action has nowhere to go.
-function ExploreAction({ filename, onClose }) {
-  const navigate = useNavigate();
-  const href = useExploreHref(filename);
-  return (
-    <FooterAction
-      onClick={() => { onClose?.(); navigate(href); }}
-      title="Open this image in the Explorer to generate varied options from it and keep diving deeper"
-    >
-      <Telescope className="w-3.5 h-3.5" /> Explore
-    </FooterAction>
-  );
-}
-
 export default function LightboxFooter({
   item, isVideo, usages, onClose, onScrollToVerification,
   onRefine, onPromptFrom, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onFilmLook,
   imageUpscale, onClean, onRemoveWatermark, onRegenerate, regenAvailable, regenBounds,
   onPosterChange, getPlayhead, onTrimClip, videoRef, onDelete, onToggleHidden,
-  quickEditParams, onQuickEditQueued, quickEditReferenceChoices,
+  quickEditParams, onQuickEditQueued, quickEditReferenceChoices, children,
 }) {
+  const inRouter = useInRouterContext();
+  const exploreHref = useExploreHref(item.filename);
+  const moreTrigger = useRef(null);
+  const editTrigger = useRef(null);
+  const deleteTrigger = useRef(null);
+  const panelRef = useRef(null);
+  const returnFocus = useRef(null);
+  const [panels, setPanels] = useState(null);
+  const current = panels?.key === item.key ? panels : null;
+  const active = current?.active;
+  const [cleaning, setCleaning] = useState(false);
+  const [removingWatermark, setRemovingWatermark] = useState(false);
+  const [lightRegenerating, setLightRegenerating] = useState(false);
+  const closePanel = () => {
+    setPanels(previous => ({ ...previous, active: null }));
+    returnFocus.current?.focus();
+  };
+  const togglePanel = (id, trigger = moreTrigger) => {
+    if (active === id) {
+      closePanel();
+      return;
+    }
+    returnFocus.current = trigger.current;
+    setPanels({ key: item.key, active: id, visited: { ...current?.visited, [id]: true } });
+  };
+  useEffect(() => { if (active) panelRef.current?.focus(); }, [active]);
+  useEscapeKey(Boolean(active), closePanel);
+
   const closeThenRun = (handler) => {
     onClose?.();
-    handler?.(item);
+    handler(item);
   };
   const isImage = !isVideo;
+  const hasImageFile = isImage && item.filename;
   const hasPrompt = Boolean(item.prompt) && item.prompt !== '(no prompt)';
-  const inRouter = useInRouterContext();
+  const canUpscale = hasImageFile && imageUpscale && item.fileSizeBytes > 0;
+  const canRegenerate = isImage && onRegenerate && regenAvailable;
+  const canLightRegenerate = isImage && onRegenerate && !regenAvailable && regenBounds?.lightAvailable;
+  const canTrim = isVideo && onTrimClip && item.id;
+  const canShare = isVideo && item.id && item.previewUrl;
+  const canSetPoster = isVideo && onPosterChange;
+  const hasRecord = Boolean(item.filename || item.id);
+  const canDelete = onDelete && !item.pendingDelete && hasRecord;
+  const moreItems = [
+    isImage && onSendToImage && { id: 'i2i', label: 'Send to i2i', icon: Wand2, onSelect: () => closeThenRun(onSendToImage) },
+    isImage && onSendTo3d && { id: '3d', label: 'Send to 3D', icon: Box, onSelect: () => closeThenRun(onSendTo3d) },
+    hasImageFile && inRouter && { id: 'explore', label: 'Explore', icon: Telescope, to: exploreHref, onNavigate: onClose },
+    onFilmLook && { id: 'film-look', label: 'Film look', icon: Aperture, onSelect: onFilmLook },
+    canUpscale && { id: 'upscale', label: 'Upscale 2×', icon: Maximize2, onSelect: () => togglePanel('upscale') },
+    isImage && onClean && {
+      id: 'clean', label: cleaning ? 'Cleaning…' : 'Clean image', icon: Eraser, title: CLEAN_TOOLTIP, disabled: cleaning,
+      onSelect: runBusyAction({ item, onClose, busy: cleaning, setBusy: setCleaning, action: onClean }),
+    },
+    isImage && onRemoveWatermark && {
+      id: 'watermark', label: removingWatermark ? 'Removing…' : 'Remove Gemini watermark sparkle',
+      icon: Sparkles, disabled: removingWatermark,
+      title: 'Reconstruct the corner containing the visible sparkle and save a new variant. The original is kept.',
+      onSelect: runBusyAction({ item, onClose, busy: removingWatermark, setBusy: setRemovingWatermark, action: onRemoveWatermark }),
+    },
+    canRegenerate && { id: 'regen', label: 'Regenerate image to defeat SynthID watermark', icon: Wand2, onSelect: () => togglePanel('regen') },
+    canLightRegenerate && {
+      id: 'regen-light', label: lightRegenerating ? 'Processing…' : 'Light CPU regen to disrupt SynthID watermark',
+      icon: Wand2, disabled: lightRegenerating,
+      title: 'Creates a new variant. Install a local FLUX runner for a more reliable pass.',
+      onSelect: runBusyAction({ item, onClose, busy: lightRegenerating, setBusy: setLightRegenerating,
+        action: (it) => onRegenerate(it, { method: 'light' }) }),
+    },
+    onRefine && hasPrompt && { id: 'refine', label: 'Refine Prompt', icon: Sparkles, onSelect: onRefine },
+    onPromptFrom && { id: 'prompt-from', label: hasPrompt ? 'Prompt from this' : 'Analyze prompt', icon: ScanEye, onSelect: onPromptFrom },
+    hasImageFile && { id: 'verify', label: 'Verify', icon: ShieldCheck, onSelect: onScrollToVerification },
+    canSetPoster && { id: 'poster', label: 'Set or reset poster', icon: ImageIcon, onSelect: () => togglePanel('poster') },
+    canTrim && { id: 'trim', label: 'Trim clip', icon: Scissors, onSelect: () => togglePanel('trim') },
+    canShare && { id: 'sharing', label: 'Download for sharing', icon: Download, onSelect: () => togglePanel('sharing') },
+  ].filter(Boolean);
+
+  const tools = [
+    active === 'edit' && {
+      id: 'edit', title: 'Edit image',
+      contents: <QuickImageEdit item={item}
+        generateParams={quickEditParams} referenceChoices={quickEditReferenceChoices || []}
+        onDone={(result, editInfo) => {
+          closePanel();
+          onClose?.();
+          if (result) onQuickEditQueued?.(result, { item, instruction: editInfo?.instruction });
+        }} />,
+    },
+    canUpscale && { id: 'upscale', title: 'Upscale 2×', contents: <ImageUpscalePlan filename={item.filename} /> },
+    canRegenerate && {
+      id: 'regen', title: 'Regenerate image',
+      contents: <LightboxRegenControls item={item} onClose={onClose} onRegenerate={onRegenerate}
+        open={active === 'regen'} regenBounds={regenBounds} />,
+    },
+    canSetPoster && {
+      id: 'poster', title: 'Video poster',
+      contents: <PosterControls item={item} onPosterChange={onPosterChange} getPlayhead={getPlayhead} />,
+    },
+    canTrim && {
+      id: 'trim', title: 'Trim clip',
+      contents: <VideoTrimControl videoRef={videoRef} fps={item.fps} sourceKey={item.key}
+        onTrim={(range) => onTrimClip(item, range)} />,
+    },
+    canShare && { id: 'sharing', title: 'Sharing copy', contents: <SharingDownloadButton itemId={item.id} /> },
+    active === 'delete' && canDelete && {
+      id: 'delete', title: 'Delete media',
+      contents: <MediaDeleteConfirm item={item} usages={usages} onDelete={onDelete} onCancel={closePanel} onNavigate={onClose} />,
+    },
+  ].filter(Boolean);
+
   return (
-    <footer className="shrink-0 flex flex-wrap gap-1.5 p-3 border-t border-port-border">
-      {isImage && item.filename && (
-        <FooterAction
-          onClick={onScrollToVerification}
-          title="Inspect or run verification checks (anatomy, digits, composition, text)"
-        >
-          <ShieldCheck className="w-3.5 h-3.5" /> Verify
-        </FooterAction>
-      )}
-      {onRefine && hasPrompt && (
-        <FooterAction onClick={onRefine}>
-          <Sparkles className="w-3.5 h-3.5" /> Refine Prompt
-        </FooterAction>
-      )}
-      {isImage && item.filename && (
-        <QuickEditAction item={item} onClose={onClose} quickEditParams={quickEditParams}
-          onQuickEditQueued={onQuickEditQueued} quickEditReferenceChoices={quickEditReferenceChoices} />
-      )}
-      {onPromptFrom && (
-        <FooterAction
-          onClick={onPromptFrom}
-          title="Ask a vision model to write the image and/or video prompt that would recreate this"
-        >
-          <ScanEye className="w-3.5 h-3.5" /> {hasPrompt ? 'Prompt from this' : 'Analyze prompt'}
-        </FooterAction>
-      )}
-      {onRemix && (
-        <FooterAction tone="accent" onClick={() => closeThenRun(onRemix)}>
-          <Sparkles className="w-3.5 h-3.5" /> Remix
-        </FooterAction>
-      )}
-      {isImage && onSendToImage && (
-        <FooterAction onClick={() => closeThenRun(onSendToImage)} title="Open this image in Image Gen as the image-to-image source">
-          <Wand2 className="w-3.5 h-3.5" /> Send to i2i
-        </FooterAction>
-      )}
-      {isImage && onSendToVideo && (
-        <FooterAction tone="success" onClick={() => closeThenRun(onSendToVideo)}>
-          <Film className="w-3.5 h-3.5" /> Send to Video
-        </FooterAction>
-      )}
-      {isImage && onSendTo3d && (
-        <FooterAction tone="accent2" onClick={() => closeThenRun(onSendTo3d)}>
-          <Box className="w-3.5 h-3.5" /> Send to 3D
-        </FooterAction>
-      )}
-      {isImage && item.filename && inRouter && <ExploreAction filename={item.filename} onClose={onClose} />}
-      {onFilmLook && (
-        <FooterAction
-          onClick={onFilmLook}
-          title="Tune an analog film look on this image — soft focus, halation, grain, fade, vignette, light leaks — and save the result as a new copy. The original is kept."
-          aria-label="Film look"
-        >
-          <Aperture className="w-3.5 h-3.5" /> Film look
-        </FooterAction>
-      )}
-      {isImage && imageUpscale && item.filename && item.fileSizeBytes > 0 && (
-        <LightboxImageUpscale key={item.filename} filename={item.filename} />
-      )}
-      {isImage && (onClean || onRemoveWatermark) && (
-        <CleanActions item={item} onClose={onClose} onClean={onClean} onRemoveWatermark={onRemoveWatermark} />
-      )}
-      {isImage && (
-        <LightboxRegenControls item={item} onClose={onClose} onRegenerate={onRegenerate}
-          regenAvailable={regenAvailable} regenBounds={regenBounds} />
-      )}
-      {isVideo && onContinue && (
-        <FooterAction tone="accent" onClick={() => closeThenRun(onContinue)}>
-          <ImageIcon className="w-3.5 h-3.5" /> Continue
-        </FooterAction>
-      )}
-      {isVideo && onPosterChange && (
-        <PosterControls item={item} onPosterChange={onPosterChange} getPlayhead={getPlayhead} />
-      )}
-      {isVideo && onTrimClip && item.id && (
-        <VideoTrimControl videoRef={videoRef} fps={item.fps} sourceKey={item.key}
-          onTrim={(range) => onTrimClip(item, range)} />
-      )}
-      {isVideo && item.id && item.previewUrl && (
-        <SharingDownloadButton itemId={item.id} />
-      )}
-      {/* A collection holds gallery records; an item with no record (a Blender film still) has nothing to add. */}
-      {mediaRecordRef(item) && <AddToCollectionMenu item={item} size="md" />}
-      <PinToMoodBoardMenu item={item} size="md" />
-      <a
-        href={assetDownloadUrl(item.downloadUrl)}
-        download
-        aria-label="Download"
-        className={`${ICON_BUTTON} gap-1.5 bg-port-border hover:bg-port-border/70 text-white`}
-      >
-        <Download className="w-3.5 h-3.5" />
-      </a>
-      <DeleteControls item={item} usages={usages} onDelete={onDelete} onToggleHidden={onToggleHidden} onClose={onClose} />
-    </footer>
+    // On compact viewports the fields and action rows share one scroller.
+    // Roomier viewports pin the two rows and scroll the fields and open tools.
+    <div className="min-h-0 flex-1 overflow-y-auto roomy-viewport:overflow-hidden roomy-viewport:flex roomy-viewport:flex-col">
+      <div className="p-3 space-y-3 text-xs roomy-viewport:min-h-0 roomy-viewport:flex-1 roomy-viewport:overflow-y-auto">
+        {children}
+        {/* Keep opened tool state mounted while hidden so changing tools doesn't
+            reset an in-flight request or restart it on re-open. */}
+        {tools.map(({ id, title, contents }) => current?.visited[id] && (
+          <section key={`${item.key}:${id}`} hidden={active !== id}
+            ref={active === id ? panelRef : undefined} tabIndex={-1} aria-label={title}
+            className="space-y-2 rounded border border-port-border bg-port-bg p-2">
+            {id !== 'delete' && (
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-medium">{title}</h3>
+                <button type="button" onClick={closePanel} aria-label={`Close ${title.toLowerCase()}`}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center px-2 rounded bg-port-border hover:bg-port-border/70">Close</button>
+              </div>
+            )}
+            {contents}
+          </section>
+        ))}
+      </div>
+      <footer className="shrink-0 grid gap-1 px-2 py-[3px] border-t border-port-border">
+        {(onRemix || hasImageFile || (isImage && onSendToVideo) || (isVideo && onContinue) || moreItems.length > 0) && (
+          <div className="flex gap-1">
+            {onRemix && (
+              <FooterAction tone="accent" onClick={() => closeThenRun(onRemix)}>
+                <Sparkles className="size-3.5 shrink-0" /> Remix
+              </FooterAction>
+            )}
+            {hasImageFile && (
+              <FooterAction ref={editTrigger} active={active === 'edit'} aria-expanded={active === 'edit'}
+                onClick={() => togglePanel('edit', editTrigger)}
+                title="Describe a change and re-render this image with it, keeping everything else">
+                <Pencil className="size-3.5 shrink-0" /> Edit
+              </FooterAction>
+            )}
+            {isImage && onSendToVideo && (
+              <FooterAction tone="success" onClick={() => closeThenRun(onSendToVideo)}>
+                <Film className="size-3.5 shrink-0" /> Send to Video
+              </FooterAction>
+            )}
+            {isVideo && onContinue && (
+              <FooterAction tone="accent" onClick={() => closeThenRun(onContinue)}>
+                <ImageIcon className="size-3.5 shrink-0" /> Continue
+              </FooterAction>
+            )}
+            <OverflowMenu key={item.key} triggerRef={moreTrigger} label="More tools..." items={moreItems} />
+          </div>
+        )}
+        <div className="flex items-center gap-1">
+          {/* An item with no gallery record (such as a Blender film still) has nothing to add. */}
+          {mediaRecordRef(item) && <AddToCollectionMenu item={item} size="md" />}
+          <PinToMoodBoardMenu item={item} size="md" />
+          <a href={assetDownloadUrl(item.downloadUrl)} download aria-label="Download"
+            className={`${ICON_BUTTON} bg-port-border hover:bg-port-border/70 text-white`}>
+            <Download className="w-3.5 h-3.5" />
+          </a>
+          {onToggleHidden && hasRecord && (
+            <button type="button" onClick={() => onToggleHidden(item)}
+              aria-label={item.hidden ? 'Unhide' : 'Hide'}
+              title={item.hidden ? 'Unhide (move out of hidden section)' : 'Hide (move to hidden section)'}
+              className={`${ICON_BUTTON} bg-port-border hover:bg-port-border/70 text-white`}>
+              {item.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
+          )}
+          {canDelete && (
+            <button type="button" ref={deleteTrigger} onClick={() => togglePanel('delete', deleteTrigger)}
+              aria-label={active === 'delete' ? 'Close delete confirmation' : 'Delete'}
+              title={active === 'delete' ? 'Close delete confirmation' : 'Delete'} aria-expanded={active === 'delete'}
+              className={`${ICON_BUTTON} bg-port-error/20 hover:bg-port-error/40 text-port-error`}>
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </footer>
+    </div>
   );
 }

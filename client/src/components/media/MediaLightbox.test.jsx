@@ -62,6 +62,18 @@ const imageItem = {
 // query the whole document for the media element.
 const videoEl = () => document.body.querySelector('video');
 
+const openTools = () => {
+  const trigger = screen.getByRole('button', { name: 'More tools...' });
+  fireEvent.click(trigger);
+  return trigger;
+};
+
+const selectTool = (name) => {
+  const trigger = openTools();
+  fireEvent.click(screen.getByRole('menuitem', { name }));
+  return trigger;
+};
+
 it('requests an attachment from the lightbox download link', () => {
   render(<MediaLightbox item={imageItem} onClose={() => {}} />);
   expect(screen.getByRole('link', { name: 'Download' }))
@@ -78,11 +90,12 @@ describe('MediaLightbox image upscale', () => {
 
   it('offers upscaling only for an eligible local still on the gallery surface', () => {
     const { rerender } = render(<MediaLightbox item={localImage} onClose={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Upscale 2×' })).not.toBeInTheDocument();
+    openTools();
+    expect(screen.queryByRole('menuitem', { name: 'Upscale 2×' })).not.toBeInTheDocument();
     rerender(<MediaLightbox item={imageItem} imageUpscale onClose={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Upscale 2×' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Upscale 2×' })).not.toBeInTheDocument();
     rerender(<MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Upscale 2×' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Upscale 2×' })).toBeInTheDocument();
     expect(upscaleApi.plan).not.toHaveBeenCalled();
   });
 
@@ -94,7 +107,7 @@ describe('MediaLightbox image upscale', () => {
     upscaleApi.queue.mockResolvedValue({ jobId: 'job-1', status: 'queued' });
     render(<MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Upscale 2×' }));
+    selectTool('Upscale 2×');
     expect(await screen.findByText('31 × 23 → 62 × 46')).toBeInTheDocument();
     expect(upscaleApi.plan).toHaveBeenCalledWith('frame.png', expect.objectContaining({ silent: true }));
     expect(upscaleApi.queue).not.toHaveBeenCalled();
@@ -109,7 +122,7 @@ describe('MediaLightbox image upscale', () => {
       runtime: { supported: true, installed: false, installTarget: {}, reason: 'Install the pinned runtime.' },
     } });
     render(<MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Upscale 2×' }));
+    selectTool('Upscale 2×');
     expect(await screen.findByText('Install the pinned runtime.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Install Real-ESRGAN' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Queue 2× upscale' })).not.toBeInTheDocument();
@@ -118,6 +131,34 @@ describe('MediaLightbox image upscale', () => {
     await screen.findByText('Install the pinned runtime.');
     expect(upscaleApi.queue).not.toHaveBeenCalled();
   });
+});
+
+it('exposes creative, advanced and file actions for an eligible image', async () => {
+  const onClose = vi.fn();
+  const onClean = vi.fn().mockResolvedValue({});
+  render(<MemoryRouter><MediaLightbox
+    item={{ ...imageItem, fileSizeBytes: 100 }} onClose={onClose}
+    imageUpscale regenAvailable onClean={onClean} onRegenerate={vi.fn()} onRemoveWatermark={vi.fn()}
+    onRemix={vi.fn()} onSendToImage={vi.fn()} onSendToVideo={vi.fn()} onSendTo3d={vi.fn()}
+    onToggleHidden={vi.fn()} onDelete={vi.fn()} /></MemoryRouter>);
+
+  for (const name of ['Remix', 'Edit', 'Send to Video', 'Pin to mood board', 'Hide', 'Delete']) {
+    expect(screen.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  expect(screen.getByRole('link', { name: 'Download' })).toBeVisible();
+  openTools();
+  for (const name of [
+    'Send to i2i', 'Send to 3D', 'Explore', 'Film look', 'Upscale 2×', 'Clean image',
+    'Remove Gemini watermark sparkle', 'Regenerate image to defeat SynthID watermark',
+    'Refine Prompt', 'Prompt from this', 'Verify',
+  ]) {
+    expect(screen.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  }
+  expect(screen.getByRole('menuitem', { name: 'Explore' })).toHaveAttribute('href', '/explorer/frame.png');
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Clean image' }));
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(onClean).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ filename: 'frame.png' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
 });
 
 describe('MediaLightbox used in', () => {
@@ -304,9 +345,7 @@ describe('MediaLightbox Escape cascade', () => {
       hasPrevious onPrevious={onPrevious} hasNext onNext={onNext}
       onAnnotationChange={onAnnotationChange} />);
 
-    const trigger = screen.getByRole('button', { name: triggerName });
-    trigger.focus();
-    fireEvent.click(trigger);
+    const trigger = selectTool(triggerName);
     expect(screen.getByRole('dialog', { name: dialogName })).toBeTruthy();
     const draft = screen.getByRole('textbox', { name: 'Draft prompt' });
     fireEvent.change(draft, { target: { value: 'unsaved draft' } });
@@ -361,7 +400,7 @@ describe('MediaLightbox Escape cascade', () => {
     const onClose = vi.fn();
     const { rerender } = render(<MediaLightbox item={imageItem} onClose={onClose} hasNext onNext={() => {}} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Film look' }));
+    selectTool('Film look');
     expect(screen.getByTestId('film-look-pane')).toBeTruthy();
     expect(screen.getByTestId('film-look-image')).toBeTruthy();
     expect(screen.queryByText(/Image settings/)).toBeNull();
@@ -381,7 +420,7 @@ describe('MediaLightbox Escape cascade', () => {
   it('hides the film look pane on a video so no filter runs over playback', () => {
     HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
     const { rerender } = render(<MediaLightbox item={imageItem} onClose={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Film look' }));
+    selectTool('Film look');
     rerender(<MediaLightbox item={videoItem} onClose={() => {}} />);
     expect(screen.queryByTestId('film-look-pane')).toBeNull();
     expect(screen.queryByTestId('film-look-image')).toBeNull();
@@ -543,13 +582,14 @@ describe('MediaLightbox compact preview item', () => {
     const compact = { ...imageItem, compact: true, prompt: 'a cat port…' };
     const { rerender } = render(<MediaLightbox item={compact} onClose={() => {}} onPromptChange={onPromptChange} />);
     expect(screen.queryByLabelText('Prompt')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Refine Prompt' })).toBeNull();
+    openTools();
+    expect(screen.queryByRole('menuitem', { name: 'Refine Prompt' })).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('Loading full details');
     rerender(<MediaLightbox item={{ ...compact, detailError: true }} onClose={() => {}} onPromptChange={onPromptChange} />);
     expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded');
     rerender(<MediaLightbox item={imageItem} onClose={() => {}} onPromptChange={onPromptChange} />);
     expect(screen.getByLabelText('Prompt')).toHaveValue('a cat portrait');
-    expect(screen.getByRole('button', { name: 'Refine Prompt' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Refine Prompt' })).toBeInTheDocument();
   });
 });
 
@@ -558,11 +598,15 @@ describe('MediaLightbox compact preview item', () => {
   const onPosterChange = vi.fn().mockResolvedValue({});
   render(<MediaLightbox item={videoItem} onClose={() => {}} onPosterChange={onPosterChange} />);
   videoEl().currentTime = 12.4;
+  const trigger = selectTool('Set or reset poster');
   fireEvent.click(screen.getByRole('button', { name: 'Use this frame as poster' }));
   await waitFor(() => expect(onPosterChange).toHaveBeenCalledWith(videoItem, 12.4));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Reset poster' })).not.toBeDisabled());
   fireEvent.click(screen.getByRole('button', { name: 'Reset poster' }));
   await waitFor(() => expect(onPosterChange).toHaveBeenCalledWith(videoItem, null));
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Reset poster' }), { key: 'Escape' });
+  expect(trigger).toHaveFocus();
+  selectTool('Download for sharing');
   expect(screen.getByRole('button', { name: 'Download for sharing' })).toBeInTheDocument();
 });
 

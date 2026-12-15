@@ -16,8 +16,7 @@ const serverRecord = {
 };
 
 const open = () => {
-  render(<LightboxRegenControls item={item} onClose={() => {}} onRegenerate={() => {}} regenAvailable regenBounds={{}} />);
-  fireEvent.click(screen.getByRole('button', { name: /Regenerate image/ }));
+  render(<LightboxRegenControls item={item} onClose={() => {}} onRegenerate={() => {}} open regenBounds={{}} />);
 };
 
 describe('LightboxRegenControls model input preview', () => {

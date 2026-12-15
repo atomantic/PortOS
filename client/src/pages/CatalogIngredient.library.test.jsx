@@ -941,7 +941,9 @@ it('files a film-look copy of a record image in its references with the source d
 
   await renderPage('/casting/cat-chr-1/references?preview=image%3Aone.png');
   const dialog = await screen.findByRole('dialog');
-  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Film look' })); });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'More tools...' }));
+  const tools = within(screen.getByRole('menu', { name: 'More tools...' }));
+  await act(async () => { fireEvent.click(tools.getByRole('menuitem', { name: 'Film look' })); });
   const presets = within(dialog).getByRole('group', { name: 'Film look presets' });
   await act(async () => { fireEvent.click(within(presets).getAllByRole('button').find((b) => b.getAttribute('aria-pressed') === 'false')); });
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /Save filtered copy/ })); });

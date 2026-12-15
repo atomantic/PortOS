@@ -260,7 +260,10 @@ it('opens the standard editor from the avatar gallery and files the edited image
   renderPanel();
   fireEvent.click(await screen.findByRole('button', { name: 'Open avatar 1 in media editor' }));
   const dialog = await screen.findByRole('dialog', { name: 'Media viewer — face.png' });
-  expect(await within(dialog).findByRole('button', { name: 'Refine Prompt' })).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'More tools...' }));
+  const menu = screen.getByRole('menu', { name: 'More tools...' });
+  expect(await within(menu).findByRole('menuitem', { name: 'Refine Prompt' })).toBeInTheDocument();
+  fireEvent.keyDown(menu, { key: 'Escape' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Edit', exact: true }));
   const instruction = within(dialog).getByLabelText('What should change?');
   const submit = within(instruction.closest('form')).getByRole('button', { name: 'Edit', exact: true });

@@ -386,6 +386,47 @@ describe.skipIf(!chrome)('MediaLightbox native video keyboard controls', () => {
     }
   }, 60000);
 
+  it.each([[360, 568], [1440, 900]])('keeps the lightbox footer compact and More tools keyboard reachable at %dx%d', async (width, height) => {
+    const page = await browser.newPage({ viewport: { width, height } });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: { providers: [], items: [] } }));
+      await page.goto(`${origin}lightbox-test`);
+      const opener = page.getByRole('button', { name: 'Open image gallery' });
+      await opener.click();
+      const viewer = page.getByRole('dialog', { name: /^Media viewer/ });
+      const footer = viewer.locator('footer');
+      const geometry = await footer.evaluate(el => ({
+        height: el.getBoundingClientRect().height,
+        overflowX: el.scrollWidth - el.clientWidth,
+        rows: [...el.children].map(row => [...row.querySelectorAll('button, a')].map(control => control.getBoundingClientRect().top)),
+      }));
+      expect(geometry.height).toBeLessThanOrEqual(100);
+      expect(geometry.overflowX).toBe(0);
+      expect(geometry.rows).toHaveLength(2);
+      for (const row of geometry.rows) expect(new Set(row).size).toBe(1);
+
+      const trigger = footer.getByRole('button', { name: 'More tools...' });
+      await trigger.focus();
+      await page.keyboard.press('ArrowDown');
+      const menu = page.getByRole('menu', { name: 'More tools...' });
+      await menu.waitFor();
+      expect(await menu.getByRole('menuitem', { name: 'Send to i2i' }).evaluate(el => el === document.activeElement)).toBe(true);
+      const bounds = await menu.boundingBox();
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(height);
+      await page.keyboard.press('End');
+      expect(await menu.getByRole('menuitem', { name: 'Verify' }).evaluate(el => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+      expect(await trigger.evaluate(el => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Escape');
+      await viewer.waitFor({ state: 'detached' });
+      expect(await opener.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
   it('keeps the collection picker interactive over the lightbox and dismisses it first', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     try {

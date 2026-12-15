@@ -300,7 +300,11 @@ describe('CatalogReferenceLibrary', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Media viewer — a.png' });
     await act(async () => {});
     // The page's own controls sit in the viewer beside the standard actions.
-    expect(within(dialog).getByRole('button', { name: 'Film look' })).toBeInTheDocument();
+    const tools = within(dialog).getByRole('button', { name: 'More tools...' });
+    fireEvent.click(tools);
+    const menu = screen.getByRole('menu', { name: 'More tools...' });
+    expect(within(menu).getByRole('menuitem', { name: 'Film look' })).toBeInTheDocument();
+    fireEvent.keyDown(menu, { key: 'Escape' });
     // Rating bad drops a.png from the default view and moves on to b.png.
     // The record's rating takes the viewer's standard good/bad slot.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Bad' }));

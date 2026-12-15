@@ -429,10 +429,16 @@ function SettingsPane({
       <LightboxPaneHeader item={item} isVideo={isVideo} rating={rating} starred={!!annotation?.starred}
         onAnnotationChange={onAnnotationChange} onClose={onClose} />
 
-      {/* Compact panes scroll actions with the fields so a wrapping footer cannot
-          consume the entire editing area. Roomy viewports keep actions fixed. */}
-      <div className="min-h-0 flex-1 overflow-y-auto roomy-viewport:overflow-hidden roomy-viewport:flex roomy-viewport:flex-col">
-      <div className="p-3 space-y-3 text-xs roomy-viewport:min-h-0 roomy-viewport:flex-1 roomy-viewport:overflow-y-auto">
+      <LightboxFooter
+        item={item} isVideo={isVideo} usages={usages} onClose={onClose} onScrollToVerification={scrollToVerification}
+        onRefine={onRefine} onPromptFrom={onPromptFrom} onRemix={onRemix} onSendToImage={onSendToImage}
+        onSendToVideo={onSendToVideo} onSendTo3d={onSendTo3d} onContinue={onContinue} onFilmLook={onFilmLook}
+        imageUpscale={imageUpscale} onClean={onClean} onRemoveWatermark={onRemoveWatermark} onRegenerate={onRegenerate}
+        regenAvailable={regenAvailable} regenBounds={regenBounds}
+        onPosterChange={onPosterChange} getPlayhead={getPlayhead} onTrimClip={onTrimClip} videoRef={videoRef}
+        onDelete={onDelete} onToggleHidden={onToggleHidden}
+        quickEditParams={quickEditParams} onQuickEditQueued={onQuickEditQueued} quickEditReferenceChoices={quickEditReferenceChoices}
+      >
         {pageActions && <div data-testid="page-actions">{pageActions}</div>}
         <UsedIn usages={usages} onClose={onClose} />
         <LightboxPromptSection item={item} onPromptChange={onPromptChange} copy={copy} />
@@ -468,19 +474,7 @@ function SettingsPane({
         )}
 
         <HostedCopyRow key={item.key} item={item} />
-      </div>
-
-      <LightboxFooter
-        item={item} isVideo={isVideo} usages={usages} onClose={onClose} onScrollToVerification={scrollToVerification}
-        onRefine={onRefine} onPromptFrom={onPromptFrom} onRemix={onRemix} onSendToImage={onSendToImage}
-        onSendToVideo={onSendToVideo} onSendTo3d={onSendTo3d} onContinue={onContinue} onFilmLook={onFilmLook}
-        imageUpscale={imageUpscale} onClean={onClean} onRemoveWatermark={onRemoveWatermark} onRegenerate={onRegenerate}
-        regenAvailable={regenAvailable} regenBounds={regenBounds}
-        onPosterChange={onPosterChange} getPlayhead={getPlayhead} onTrimClip={onTrimClip} videoRef={videoRef}
-        onDelete={onDelete} onToggleHidden={onToggleHidden}
-        quickEditParams={quickEditParams} onQuickEditQueued={onQuickEditQueued} quickEditReferenceChoices={quickEditReferenceChoices}
-      />
-      </div>
+      </LightboxFooter>
     </aside>
   );
 }
