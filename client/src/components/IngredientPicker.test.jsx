@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/apiCatalog', () => ({
@@ -91,6 +92,31 @@ describe('IngredientPicker', () => {
       ]),
     );
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('toggles once from the row and from Space with one checkbox tab stop per row', async () => {
+    const user = userEvent.setup();
+    renderPicker({ multi: true });
+
+    const ada = await screen.findByRole('checkbox', { name: 'Select Ada Lovelace' });
+    const babbage = screen.getByRole('checkbox', { name: 'Select Babbage Hall' });
+    const inspectAda = screen.getByRole('link', { name: 'Inspect Ada Lovelace ownership, usages and forks' });
+
+    screen.getByRole('searchbox', { name: 'Search ingredients' }).focus();
+    await user.tab();
+    expect(ada).toHaveFocus();
+    await user.keyboard('[Space]');
+    expect(ada).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeTruthy();
+
+    await user.tab();
+    expect(inspectAda).toHaveFocus();
+    await user.tab();
+    expect(babbage).toHaveFocus();
+
+    await user.click(screen.getByText('historical'));
+    expect(ada).not.toBeChecked();
+    expect(screen.getByText('0 selected')).toBeTruthy();
   });
 
   it('loads later pages and retains selected rows when a page fails and is retried', async () => {

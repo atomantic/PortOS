@@ -20,13 +20,12 @@
  */
 
 import { sortByLabel } from '../lib/sortByLabel.js';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from '../lib/router/index.js';
 import { Search, Plus, Loader2, X, Sparkles } from './icons';
 import Modal from './ui/Modal';
 import { listCatalogIngredients } from '../services/apiCatalog';
 import { CATALOG_BADGE_BY_ID, payloadSnippet } from '../lib/catalogTypes';
-import { clickableProps, onActivateKeyDown } from '../lib/a11yKeyboard';
 import { ingredientPath, usageSummary } from '../lib/creativeLibraries';
 import ListLoadError from './ui/ListLoadError';
 import InfiniteScrollFooter from './ui/InfiniteScrollFooter';
@@ -44,6 +43,7 @@ export default function IngredientPicker({
   multi = false,
   excludeIds = [],
 }) {
+  const checkboxIdPrefix = useId();
   const [searchInput, setSearchInput] = useState('');
   const [q, setQ] = useState('');
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -170,6 +170,7 @@ export default function IngredientPicker({
           <ul className="space-y-2">
             {sortByLabel(filtered, (it) => it.name || '(untitled)').map((it) => {
               const badge = CATALOG_BADGE_BY_ID[it.type] || 'bg-gray-500/20 text-gray-300 border-gray-500/40';
+              const checkboxId = `${checkboxIdPrefix}-${it.id}`;
               const checked = selectedIds.has(it.id);
               const rowBase = 'w-full text-left p-3 rounded border bg-port-bg/40 transition-colors';
               const rowClass = multi
@@ -177,14 +178,14 @@ export default function IngredientPicker({
                 : `${rowBase} border-port-border hover:border-port-accent`;
               const inner = (
                 <>
-                  <div className="flex items-start justify-between gap-2 mb-1">
-                    <div className="flex items-center gap-2 min-w-0">
+                  <span className="flex items-start justify-between gap-2 mb-1">
+                    <span className="flex items-center gap-2 min-w-0">
                       {multi && (
                         <input
+                          id={checkboxId}
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleSelected(it.id)}
-                          onClick={(e) => e.stopPropagation()}
                           className="accent-port-accent"
                           aria-label={`Select ${it.name || it.id}`}
                         />
@@ -192,35 +193,32 @@ export default function IngredientPicker({
                       <span className="text-sm font-medium text-white truncate">
                         {it.name || '(untitled)'}
                       </span>
-                    </div>
+                    </span>
                     <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border ${badge} flex-shrink-0`}>
                       {it.type}
                     </span>
-                  </div>
+                  </span>
                   {snippet(it.payload, it.type) && (
-                    <p className="text-xs text-gray-400 line-clamp-2">{snippet(it.payload, it.type)}</p>
+                    <span className="text-xs text-gray-400 line-clamp-2">{snippet(it.payload, it.type)}</span>
                   )}
-                  <p className="text-xs text-gray-500">{it.owningUniverse ? `Universe: ${it.owningUniverse.name}` : 'Ownership needs review'}{usageSummary(it.usage) ? ` · ${usageSummary(it.usage)}` : ''}</p>
+                  <span className="block text-xs text-gray-500">{it.owningUniverse ? `Universe: ${it.owningUniverse.name}` : 'Ownership needs review'}{usageSummary(it.usage) ? ` · ${usageSummary(it.usage)}` : ''}</span>
                   {Array.isArray(it.tags) && it.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1.5">
+                    <span className="flex flex-wrap gap-1 mt-1.5">
                       {it.tags.slice(0, 5).map((tag) => (
                         <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded bg-port-bg border border-port-border text-gray-500">
                           {tag}
                         </span>
                       ))}
-                    </div>
+                    </span>
                   )}
                 </>
               );
               return (
                 <li key={it.id}>
                   {multi ? (
-                    <div onClick={() => toggleSelected(it.id)}
-                      {...clickableProps(() => toggleSelected(it.id))}
-                      onKeyDown={onActivateKeyDown(() => toggleSelected(it.id))}
-                      className={`${rowClass} cursor-pointer`}>
+                    <label htmlFor={checkboxId} className={`${rowClass} block cursor-pointer`}>
                       {inner}
-                    </div>
+                    </label>
                   ) : (
                     <button type="button" onClick={() => handleSingleSelect(it)} className={rowClass}>
                       {inner}
