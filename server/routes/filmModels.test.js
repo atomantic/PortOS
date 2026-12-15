@@ -12,6 +12,18 @@ import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 
+const writes = vi.hoisted(() => ({ beforeWrite: null }));
+vi.mock('../lib/fileCore.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    atomicWrite: async (...args) => {
+      await writes.beforeWrite?.(args[0]);
+      return actual.atomicWrite(...args);
+    },
+  };
+});
+
 const library = vi.hoisted(() => ({ glb: null, records: {}, sources: {} }));
 vi.mock('../services/imageTo3d/db.js', () => ({ getModel: async (id) => library.records[id] ?? null }));
 vi.mock('../services/imageTo3d/models.js', () => ({
@@ -41,15 +53,18 @@ afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true 
 
 let owner;
 let app;
+let resolveOwner;
 const src = (...parts) => join(owner.workspaceDir, 'src', ...parts);
 const post = (path, body) => request(app).post(`/film/x/blender${path}`).send(body);
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 
 beforeEach(() => {
+  writes.beforeWrite = null;
   owner = makeOwner();
+  resolveOwner = async () => owner;
   app = express();
   app.use(express.json());
-  app.use('/film', createFilmRoutes({ resolveOwner: async () => owner, readState: async () => ({}) }));
+  app.use('/film', createFilmRoutes({ resolveOwner: (...args) => resolveOwner(...args), readState: async () => ({}) }));
   app.use(errorMiddleware);
   library.glb = join(owner.workspaceDir, 'library.glb');
   writeFileSync(library.glb, 'glb-v1');
@@ -84,6 +99,62 @@ describe('add a model', () => {
     writeFileSync(library.glb, 'glb-v2');
     expect((await post('/models', { kind: 'image-to-3d', id: 'a', slug: 'robot-dog', replace: true })).status).toBe(201);
     expect(readFileSync(src('models', 'robot-dog.glb'), 'utf8')).toBe('glb-v2');
+  });
+
+  it('serializes overlapping adds through slug selection and publication', async () => {
+    const firstWrite = Promise.withResolvers();
+    const releaseFirst = Promise.withResolvers();
+    let assetWrites = 0;
+    writes.beforeWrite = async (path) => {
+      if (!path.endsWith('.js')) return;
+      assetWrites += 1;
+      if (assetWrites === 1) {
+        firstWrite.resolve();
+        await releaseFirst.promise;
+      }
+    };
+    const first = post('/models', { kind: 'threejs', id: 't' }).then((res) => res);
+    await firstWrite.promise;
+    const secondAdmitted = Promise.withResolvers();
+    const otherOwner = makeOwner();
+    resolveOwner = async (id) => {
+      if (id === 'other') return otherOwner;
+      secondAdmitted.resolve();
+      return owner;
+    };
+    const second = post('/models', { kind: 'threejs', id: 't' }).then((res) => res);
+    let unrelatedStatus;
+    let heldWriteCount;
+    try {
+      await secondAdmitted.promise;
+      const unrelated = await request(app).post('/film/other/blender/models').send({ kind: 'image-to-3d', id: 'a' });
+      unrelatedStatus = unrelated.status;
+      heldWriteCount = assetWrites;
+    } finally {
+      releaseFirst.resolve();
+    }
+    const results = await Promise.all([first, second]);
+    expect(unrelatedStatus).toBe(201);
+    expect(heldWriteCount).toBe(1);
+    expect(results.map(({ status, body }) => [status, body.model?.slug])).toEqual([[201, 'lamp'], [201, 'lamp-2']]);
+    expect(readdirSync(src('models')).sort()).toEqual(['lamp-2.js', 'lamp-2.json', 'lamp.js', 'lamp.json']);
+  });
+
+  it('keeps the old asset and sidecar when a format switch cannot publish its sidecar', async () => {
+    expect((await post('/models', { kind: 'image-to-3d', id: 'a', slug: 'prop' })).status).toBe(201);
+    const originalSidecar = readFileSync(src('models', 'prop.json'), 'utf8');
+    writes.beforeWrite = (path) => {
+      if (path === src('models', 'prop.json')) throw new Error('Simulated sidecar write failure');
+    };
+    const replacement = { kind: 'threejs', id: 't', slug: 'prop', replace: true };
+    expect((await post('/models', replacement)).status).toBe(500);
+    expect(readFileSync(src('models', 'prop.glb'), 'utf8')).toBe('glb-v1');
+    expect(readFileSync(src('models', 'prop.json'), 'utf8')).toBe(originalSidecar);
+
+    writes.beforeWrite = null;
+    expect((await post('/models', replacement)).status).toBe(201);
+    expect(existsSync(src('models', 'prop.glb'))).toBe(false);
+    expect(JSON.parse(readFileSync(src('models', 'prop.json'), 'utf8')).file).toBe('models/prop.js');
   });
 
   it('answers 409 for a model with no mesh and 404 for an unknown one', async () => {
