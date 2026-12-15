@@ -169,6 +169,10 @@ beforeEach(() => {
 const reviewed = vi.hoisted(() => vi.fn());
 const synced = vi.hoisted(() => vi.fn());
 const mounts = [['/api/x', xRoutes]];
+const privateReads = [
+  ['/api/x/accounts', { accounts: [{ id: account.id }] }],
+  [`/api/x/accounts/${account.id}/drafts`, { drafts: [{ id: draftId }] }],
+];
 
 // Writes are plain writes under the default-deny gate (#16018); the principal
 // matrix lives in services/authGate.test.js. This suite keeps one remote refusal
@@ -218,10 +222,28 @@ describe('X (Twitter) review, browser handoff and sync authority', () => {
     expect(response.text).not.toContain('Example public post');
   });
 
-  it('keeps remote reads open', async () => {
-    const app = await hostControlApp('192.0.2.10', mounts);
-    for (const path of ['/api/x/accounts', `/api/x/accounts/${account.id}/drafts`]) {
-      expect((await callRoute(app, ['get', path])).status, path).toBe(200);
+  it('refuses remote private reads before querying storage', async () => {
+    for (const [path] of privateReads) {
+      await expectRemoteRefusal(mounts, ['get', path, undefined, storage.query]);
+    }
+  });
+
+  it('serves private reads to local operators and delegated sessions', async () => {
+    const local = await hostControlApp('127.0.0.1', mounts);
+    for (const [path, body] of privateReads) {
+      const response = await callRoute(local, ['get', path]);
+      expect(response.status, path).toBe(200);
+      expect(response.body).toMatchObject(body);
+    }
+
+    auth.enabled = true;
+    const { createSession } = await import('../services/auth.js');
+    const agent = await createSession({ label: 'agent' });
+    const remote = await hostControlApp('192.0.2.10', mounts);
+    for (const [path, body] of privateReads) {
+      const response = await callRoute(remote, ['get', path], { Authorization: `Bearer ${agent.token}` });
+      expect(response.status, path).toBe(200);
+      expect(response.body).toMatchObject(body);
     }
   });
 });
