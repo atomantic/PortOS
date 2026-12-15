@@ -34,6 +34,7 @@ import {
 } from '../services/apiQuotaBurn.js';
 import { getCosSchedule, getCosJobs } from '../services/apiAgents.js';
 import { useQuotaUpdates } from '../hooks/useQuotaUpdates';
+import useMounted from '../hooks/useMounted';
 import { mergeQuotaBurnPatch } from '../lib/quotaBurnPatch';
 import { buildQuotaBurnTaskCatalog, flattenTaskCatalog } from '../lib/quotaBurnTasks';
 import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../lib/safeStorage';
@@ -128,6 +129,8 @@ function QuotaBurnContent() {
   // persistence.
   const [saveStalled, setSaveStalled] = useState(false);
   const [running, setRunning] = useState(false);
+  const mounted = useMounted();
+  const actionRef = useRef(false);
   const pendingRef = useRef(null);
   // Monotonic counter over local edits. Every server response records the value
   // it was sent at; a response is only allowed to overwrite `config` when the
@@ -140,7 +143,7 @@ function QuotaBurnContent() {
   // re-arm the debounce it lives inside.
   const retriedRef = useRef(false);
   const persistRef = useRef(null);
-  const savingRef = useRef(false);
+  const savingRef = useRef(null);
   // `save` is re-created every render and the mount effect must not re-run when
   // it changes, so the restore path reaches it through a ref — same shape as
   // `persistRef` above.
@@ -160,13 +163,14 @@ function QuotaBurnContent() {
   // caller doesn't need the cause back.
   const load = useCallback(async (refresh = false) => {
     const seq = editSeqRef.current;
+    const canReadConfig = !pendingRef.current && !savingRef.current;
     const requestSeq = ++loadSeqRef.current;
     // `silent: true` because the failure is rendered by this page's own banner
     // rather than the request helper's toast — see client/src/AGENTS.md's
     // silent-vs-toasting rule.
     const data = await getQuotaBurn(refresh, { silent: true })
       .catch((err) => {
-        setLoadError(err?.message || 'The request failed.');
+        if (mounted.current && loadSeqRef.current === requestSeq) setLoadError(err?.message || 'The request failed.');
         return READ_FAILED;
       });
     // The sentinel — not a falsy check — is what separates the two: a read that
@@ -177,7 +181,7 @@ function QuotaBurnContent() {
     // A slower, earlier-started `load()` (e.g. a poll issued before a manual
     // Refresh) resolving after a fresher one must not overwrite what the fresher
     // response already wrote.
-    if (loadSeqRef.current !== requestSeq) return;
+    if (!mounted.current || loadSeqRef.current !== requestSeq) return;
     // Cleared on ANY successful read, including the polls: the last error no
     // longer describes the page once the server has answered.
     setLoadError(null);
@@ -196,8 +200,8 @@ function QuotaBurnContent() {
     // keystroke would rebuild the patch from that rewound value and persist
     // it. Anything unsaved or in flight means the server's copy is stale by
     // definition; don't adopt it.
-    if (editSeqRef.current === seq && !pendingRef.current && !savingRef.current) setConfig(data.config);
-  }, []);
+    if (canReadConfig && editSeqRef.current === seq && !pendingRef.current && !savingRef.current) setConfig(data.config);
+  }, [mounted]);
 
   // Everything the pickers offer, in one pass: the burn's own catalog (apps +
   // providers) plus the SHARED scheduled-task catalog the steps reference.
@@ -271,17 +275,19 @@ function QuotaBurnContent() {
   // persisted on a trailing edge. Successive edits fold into ONE patch body, so
   // the PUT carries every change rather than just the last field touched.
   const persist = useMemo(() => coalesce(async () => {
+    if (actionRef.current || savingRef.current) return;
     const patch = pendingRef.current;
     pendingRef.current = null;
     if (!patch) return;
     const seq = editSeqRef.current;
-    savingRef.current = true;
-    const result = await saveQuotaBurn(patch, { silent: true })
+    const request = saveQuotaBurn(patch, { silent: true })
       .catch((err) => { toast.error(`Could not save: ${err.message}`); return null; });
+    savingRef.current = request;
+    const result = await request;
     // Cleared before the `load()` below so that read can still adopt the
     // server's normalization — the flag exists to fence concurrent POLL reads,
     // not this function's own follow-up read.
-    savingRef.current = false;
+    savingRef.current = null;
 
     if (!result) {
       // Put the patch BACK rather than dropping it. One rejected field (a 400
@@ -297,7 +303,7 @@ function QuotaBurnContent() {
       // past that, tell the user plainly and let their next edit re-arm it.
       if (!retriedRef.current) {
         retriedRef.current = true;
-        persistRef.current?.();
+        if (mounted.current) persistRef.current?.();
       } else {
         retriedRef.current = false;
         setSaveStalled(true);
@@ -306,6 +312,8 @@ function QuotaBurnContent() {
       return;
     }
     retriedRef.current = false;
+    if (!mounted.current) return;
+    if (pendingRef.current && !persistRef.current?.pending()) persistRef.current?.();
     setSaveStalled(false);
     // The server's normalization is authoritative — adopt what it stored, but
     // only while no newer keystroke has landed. Then re-read status so pending
@@ -315,8 +323,8 @@ function QuotaBurnContent() {
     // A newer edit armed during the round-trip is still unsaved — clearing the
     // flag here would re-open "Burn now" against config the server doesn't have
     // yet, which is the exact failure the flag exists to prevent.
-    if (!pendingRef.current) setUnsaved(false);
-  }, SAVE_DEBOUNCE_MS), [load]);
+    if (mounted.current && editSeqRef.current === seq && !pendingRef.current && !savingRef.current) setUnsaved(false);
+  }, SAVE_DEBOUNCE_MS), [load, mounted]);
 
   persistRef.current = persist;
 
@@ -325,22 +333,21 @@ function QuotaBurnContent() {
     // Flush, don't drop. `cancel()` alone discards everything typed in the last
     // debounce window — navigating away 200ms after pasting a work prompt would
     // lose it silently, with nothing on screen having said it was unsaved.
-    const patch = pendingRef.current;
-    if (!patch) return;
-    pendingRef.current = null;
-    saveQuotaBurn(patch, { silent: true })
-      // The page is gone, so there is no header indicator left to tell the
-      // truth about persistence: swallowing this failure is what turned
-      // "Saving changes…" into permanently-lost edits. Say so, and keep the
-      // patch for the next visit — the toast is transient, the work isn't.
-      // If the user is already back on the page when this rejects, the stash
-      // waits for the visit AFTER this one rather than being applied live; the
-      // toast still names the failure, and holding the edits is strictly better
-      // than the drop this replaces.
-      .catch(() => {
+    const flush = async () => {
+      await savingRef.current;
+      const patch = pendingRef.current;
+      if (!patch) return;
+      pendingRef.current = null;
+      try {
+        await saveQuotaBurn(patch, { silent: true });
+      } catch {
+        // There is no save indicator after navigation. Keep the failed patch
+        // in this tab's session for the next visit and tell the user.
         safeWriteJsonSession(UNSAVED_PATCH_KEY, mergeQuotaBurnPatch(readStashedPatch(), patch));
         toast.error('Quota Burn changes could not be saved — they will be restored next time you open the page.');
-      });
+      }
+    };
+    if (pendingRef.current || savingRef.current) void flush();
   }, [persist]);
 
   const save = (patch) => {
@@ -358,43 +365,72 @@ function QuotaBurnContent() {
 
   const patchFamily = (familyId, patch) => save({ families: { [familyId]: patch } });
 
-  const startSequence = async (familyId, jobs) => {
+  const runAction = async (action, { savesConfig = false } = {}) => {
+    if (actionRef.current || savingRef.current || (!savesConfig && pendingRef.current)) return;
+    actionRef.current = true;
     setRunning(true);
-    const patch = { enabled: true, families: { [familyId]: { enabled: true, sequence: true, jobs } } };
+    try {
+      const work = action();
+      if (savesConfig) savingRef.current = work;
+      await work;
+    } finally {
+      if (savesConfig) savingRef.current = null;
+      actionRef.current = false;
+      if (mounted.current) {
+        setRunning(false);
+        if (pendingRef.current && !persist.pending()) persist();
+      }
+    }
+  };
+
+  const startSequence = (familyId, jobs) => runAction(async () => {
+    persist.cancel();
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    editSeqRef.current += 1;
+    const patch = mergeQuotaBurnPatch(pending, {
+      enabled: true,
+      families: { [familyId]: { enabled: true, sequence: true, jobs } },
+    });
     const saved = await saveQuotaBurn(patch, { silent: true })
       .catch(err => { toast.error(`Could not save sequence: ${err.message}`); return null; });
-    if (saved) {
-      setConfig(prev => mergeQuotaBurnPatch(prev, patch));
-      await run({ familyId }, 'Maintenance sequence');
+    if (!saved) {
+      if (pending) pendingRef.current = mergeQuotaBurnPatch(pending, pendingRef.current);
+      return;
     }
-    setRunning(false);
-  };
+    if (mounted.current) {
+      const newerEdits = pendingRef.current;
+      setConfig(prev => mergeQuotaBurnPatch(saved.config || mergeQuotaBurnPatch(prev, patch), newerEdits));
+      setUnsaved(Boolean(newerEdits));
+      setSaveStalled(false);
+    }
+    retriedRef.current = false;
+    await dispatchRun({ familyId }, 'Maintenance sequence');
+  }, { savesConfig: true });
 
   // Re-arm spends nothing — it only makes a spent `run once` step eligible again
   // — so it needs no confirm, and the response carries the fresh status so the
   // badges clear without a second round trip. `config` is deliberately NOT
   // touched: completions live in their own ledger, and adopting a config here
   // would fight the debounced save.
-  const rearm = async (familyId, jobId = null) => {
-    setRunning(true);
+  const rearm = (familyId, jobId = null) => runAction(async () => {
     const next = await rearmQuotaBurn(familyId, jobId, { silent: true })
       .catch((err) => { toast.error(`Could not re-arm: ${err.message}`); return null; });
-    if (next?.status) setStatus(next.status);
-    setRunning(false);
-  };
+    if (mounted.current && next?.status) setStatus(next.status);
+  });
 
-  const run = async (body, label) => {
-    setRunning(true);
+  const dispatchRun = async (body, label) => {
     const response = await runQuotaBurn(body, { silent: true })
       .catch((err) => { toast.error(`${label} failed: ${err.message}`); return null; });
     if (response) {
       const result = response.result || {};
       if (result.dispatched) toast.success(result.summary || 'Dispatched');
       else toast(result.reason || result.skipped || 'Nothing to burn right now');
-      await load();
+      if (mounted.current) await load();
     }
-    setRunning(false);
   };
+
+  const run = (body, label) => runAction(() => dispatchRun(body, label));
 
   // A re-read must NOT go back through `loading`: that unmounts every family
   // card, control, and status number behind a full-page spinner for the length

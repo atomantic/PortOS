@@ -339,41 +339,55 @@ export default function AIProviders() {
     setTestResults(prev => ({ ...prev, [id]: result }));
   };
 
+  const mutateProvider = useSingleFlight((_id, mutate) => mutate(), id => id);
+
   // Removed in place. A mode of a grouped card is the exception: the server owns
   // the grouping (`executionModes`), so removing one re-reads to regroup.
-  const handleDelete = async (id) => {
-    await deleteProvider(id);
+  const handleDelete = (id) => mutateProvider(id, async () => {
+    try {
+      await deleteProvider(id);
+    } catch {
+      return; // apiCore already reported the failure.
+    }
+    if (!observationMounted.current) return;
     const groupedMode = providers.some(p => p.id !== id && (p.executionModes || []).some(mode => mode.id === id));
     if (groupedMode || providers.find(p => p.id === id)?.executionModes?.length > 1) {
-      loadData();
+      await loadData();
       return;
     }
     providerListRevision.current.mutation += 1;
     setProviders(prev => prev.filter(p => p.id !== id));
-  };
+  });
 
   // Complete a lone CLI provider into a CLI / TUI pair. A full `loadData()`
   // rather than an in-place patch: the two records become ONE card, and the
   // grouping (`executionModes`) is computed server-side — there is no correct
   // way to splice a new mode into the list from here.
-  const handleAddTuiMode = async (provider) => {
+  const handleAddTuiMode = (provider) => mutateProvider(provider.id, async () => {
     setAddingTuiMode(prev => ({ ...prev, [provider.id]: true }));
-    const created = await addProviderTuiMode(provider.id).catch(() => null);
-    setAddingTuiMode(prev => ({ ...prev, [provider.id]: false }));
-    if (!created) return;
-    toast.success(`${created.name} added — edit it to change its arguments`);
-    loadData();
-  };
+    try {
+      const created = await addProviderTuiMode(provider.id).catch(() => null);
+      if (!created || !observationMounted.current) return;
+      toast.success(`${created.name} added — edit it to change its arguments`);
+      await loadData();
+    } finally {
+      if (observationMounted.current) setAddingTuiMode(prev => ({ ...prev, [provider.id]: false }));
+    }
+  });
 
-  const handleToggleEnabled = async (provider) => {
-    const updated = await updateProvider(provider.id, {
-      enabled: !provider.enabled,
-    });
+  const handleToggleEnabled = (provider) => mutateProvider(provider.id, async () => {
+    let updated;
+    try {
+      updated = await updateProvider(provider.id, { enabled: !provider.enabled });
+    } catch {
+      return; // apiCore already reported the failure.
+    }
+    if (!observationMounted.current) return;
     // Only `enabled` is patched: the response is a bare record without the
     // list-only fields (`executionModes`, `prerequisitesMet`, codex account).
     providerListRevision.current.mutation += 1;
     setProviders(prev => prev.map(p => (p.id === provider.id ? { ...p, enabled: typeof updated?.enabled === 'boolean' ? updated.enabled : !provider.enabled } : p)));
-  };
+  });
 
   // llama.cpp (and similar local daemons) answer as a single model id — the
   // server's `--alias`, not the preset name on this card. Matching the
@@ -485,23 +499,24 @@ export default function AIProviders() {
     else setShowSamples(true);
   };
 
-  const handleAddSample = async (provider) => {
+  const handleAddSample = useSingleFlight(async (provider) => {
     setAddingSample(prev => ({ ...prev, [provider.id]: true }));
     try {
       await createProvider(provider, { silent: true });
+      if (!observationMounted.current) return;
       setSampleProviders(prev => prev.filter(p => p.id !== provider.id));
       await loadData();
-      toast.success(`Added ${provider.name}`);
+      if (observationMounted.current) toast.success(`Added ${provider.name}`);
     } catch (err) {
-      if (err?.toasted) return;
+      if (!observationMounted.current || err?.toasted) return;
       const message = (typeof err?.message === 'string' && err.message) ||
                       (typeof err?.error === 'string' && err.error) ||
                       (typeof err === 'string' ? err : 'An unknown error occurred');
       toast.error(`Failed to add provider: ${message}`);
     } finally {
-      setAddingSample(prev => ({ ...prev, [provider.id]: false }));
+      if (observationMounted.current) setAddingSample(prev => ({ ...prev, [provider.id]: false }));
     }
-  };
+  }, provider => provider.id);
 
   const handleCreateFleetProvider = async (provider) => {
     const created = await createProvider(provider);

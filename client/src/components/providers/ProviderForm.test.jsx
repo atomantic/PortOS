@@ -78,11 +78,13 @@ describe('ProviderForm', () => {
     const onClose = vi.fn();
     renderForm({ onSave, onClose, provider: { id: 'example', name: 'Example', type: 'cli', command: 'example' } });
     const save = screen.getByRole('button', { name: 'Save' });
-    fireEvent.click(save);
+    act(() => {
+      fireEvent.submit(save.form);
+      fireEvent.submit(save.form);
+    });
     expect(save).toBeDisabled();
     fireEvent.keyDown(screen.getByLabelText('Name *'), { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(save);
     await act(async () => { fail(new Error('offline')); });
     expect(api.updateProvider).toHaveBeenCalledTimes(1);
     expect(onSave).not.toHaveBeenCalled();
@@ -666,11 +668,20 @@ describe('ProviderForm model access', () => {
 
     it('converts a derivable legacy preset through the API and hands back to the page', async () => {
       const onSave = vi.fn();
-      api.deriveProviderPreset.mockResolvedValue({ ...legacy, presetKind: 'derived', serviceId: 'ollama' });
+      const conversion = Promise.withResolvers();
+      api.deriveProviderPreset.mockReturnValueOnce(conversion.promise);
       renderForm({ provider: legacy, onSave });
-      fireEvent.click(screen.getByRole('button', { name: /Convert to derived preset/ }));
+      const convert = screen.getByRole('button', { name: /Convert to derived preset/ });
+      const form = screen.getByRole('button', { name: 'Save' }).form;
+      act(() => {
+        fireEvent.click(convert);
+        fireEvent.click(convert);
+        fireEvent.submit(form);
+      });
+      expect(api.deriveProviderPreset).toHaveBeenCalledExactlyOnceWith('claude-local');
+      expect(api.updateProvider).not.toHaveBeenCalled();
+      await act(async () => conversion.resolve({ ...legacy, presetKind: 'derived', serviceId: 'ollama' }));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
-      expect(api.deriveProviderPreset).toHaveBeenCalledWith('claude-local');
       expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('ollama'));
     });
 
