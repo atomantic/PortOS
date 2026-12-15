@@ -249,7 +249,7 @@ async function resolveExplicitFallback(provider) {
  * the same options mean.
  */
 async function callCodexSubscription(provider, model, prompt, {
-  statusOp, doneLabel, elapsedSec, throughput, timeout, responseSchema, signal, source, workspacePath,
+  statusOp, doneLabel, elapsedSec, throughput, timeout, responseSchema, signal, source, workspacePath, persistContent = true,
 }) {
   if (Object.keys(provider.executionOptions || {}).length && ['CODEX_HOME', 'CODEX_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'].some((key) => provider.envVars?.[key])) {
     throw executionOptionsError('This provider has a separate authentication environment; use its native Codex route for speed options.');
@@ -281,7 +281,7 @@ async function callCodexSubscription(provider, model, prompt, {
       signal,
     };
     const turn = await (getAIToolkitInstance()
-      ? runTrackedCodexTurn({ provider, source, workspacePath, turnOptions, runCodexTextTurn })
+      ? runTrackedCodexTurn({ provider, source, workspacePath, persistContent, turnOptions, runCodexTextTurn })
       : asDirectProviderCall(() => runCodexTextTurn(turnOptions)))
       .catch((err) => ({ error: err }));
 
@@ -409,10 +409,11 @@ async function asDirectProviderCall(work) {
  * Send a bounded completion as a tracked run and fold the runner's
  * resolve/reject back into the exchange's own `{ text | error }` reply.
  */
-async function runTrackedCompletion({ provider, model, prompt, source, temperature, maxTokens, timeout, signal, recover }) {
+async function runTrackedCompletion({ provider, model, prompt, source, temperature, maxTokens, timeout, signal, recover, persistContent = true }) {
   const { runPromptThroughProvider } = await import('./promptRunner.js');
   return runPromptThroughProvider({
     provider, prompt, source, model, timeout, signal,
+    ...(persistContent === false ? { persistContent: false } : {}),
     completion: { temperature, maxTokens, recover },
   }).catch(async (err) => {
     // The provider answered with a failure: the runner already recorded it.
@@ -427,7 +428,7 @@ async function runTrackedCompletion({ provider, model, prompt, source, temperatu
 }
 
 /** Record a bounded subscription turn without changing its transport/fallback contract. */
-async function runTrackedCodexTurn({ provider, source, workspacePath, turnOptions, runCodexTextTurn }) {
+async function runTrackedCodexTurn({ provider, source, workspacePath, persistContent = true, turnOptions, runCodexTextTurn }) {
   const { createRun, patchRunMetadata, unregisterActiveRun, emitRunStarted, finalizeRunRecord } = await import('./runner.js');
   const { runOwnership } = await import('../lib/aiToolkit/internal/runOwnership.js');
   const startTime = Date.now();
@@ -437,6 +438,7 @@ async function runTrackedCodexTurn({ provider, source, workspacePath, turnOption
     providerId: provider.id, provider, model: turnOptions.model, effort: turnOptions.effort,
     prompt: turnOptions.prompt, source, allowFallback: false, externalRun: controller,
     ...(workspacePath ? { workspacePath } : {}),
+    ...(persistContent === false ? { persistContent: false } : {}),
   });
   let turn;
   let failure;
@@ -486,6 +488,7 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
   const {
     temperature = 0.3, max_tokens = 1000, op, opLabel, appId, workspacePath, background,
     source = DEFAULT_RUN_SOURCE,
+    persistContent = true,
     // A JSON Schema the answer must match. Only the Codex subscription transport
     // can enforce it (the app-server constrains the final message); the HTTP path
     // ignores it, exactly as it has always ignored unknown options.
@@ -555,7 +558,7 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
   // `/chat/completions` concerns.
   if (isSubscriptionText(provider)) {
     const attempt = await callCodexSubscription(provider, model, stamped(), {
-      statusOp, doneLabel, elapsedSec, throughput, timeout, responseSchema, signal, source, workspacePath,
+      statusOp, doneLabel, elapsedSec, throughput, timeout, responseSchema, signal, source, workspacePath, persistContent,
     });
     if (attempt.result) return attempt.result;
     // The subscription could not serve this call and the user named an explicit
@@ -622,7 +625,7 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
 
   const request = { provider, model, temperature, maxTokens: max_tokens, timeout, signal, recover };
   const final = getAIToolkitInstance()
-    ? await runTrackedCompletion({ ...request, prompt, source })
+    ? await runTrackedCompletion({ ...request, prompt, source, persistContent })
     : await asDirectProviderCall(() => runUntrackedCompletion({ ...request, prompt: stamped() }));
 
   // A recovered call reports under the model that answered.

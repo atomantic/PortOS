@@ -52,7 +52,7 @@ const canceledError = (message, runId = null) => Object.assign(new Error(message
  *   two, `code: 'RUN_CANCELED'`.
  */
 export async function executeApiCompletionRun({
-  provider, prompt, source, model, timeout, signal = null, cwd, completion, onRunCreated, onRunSettled, reportFailure = false,
+  provider, prompt, source, model, timeout, signal = null, cwd, completion, onRunCreated, onRunSettled, reportFailure = false, persistContent = true,
 }) {
   if (signal?.aborted) throw canceledError('Run canceled before dispatch');
   const startTime = Date.now();
@@ -67,6 +67,7 @@ export async function executeApiCompletionRun({
     prompt,
     source,
     ...(typeof cwd === 'string' && cwd ? { workspacePath: cwd } : {}),
+    ...(persistContent === false ? { persistContent: false } : {}),
     allowFallback: false, externalRun: controller,
   });
 

@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { rmSync } from 'fs';
+import { existsSync, rmSync } from 'fs';
 import { join } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -178,5 +178,26 @@ describe('mergeAutobiographyStories tombstones (#3531)', () => {
     expect(changed).toBe(false);
     expect(merged.stories.map((s) => s.id)).toEqual(['s1']);
     expect(merged.deletedStories).toEqual([]);
+  });
+
+  it('purges pre-existing autobiography-* run directories on deleteStory while keeping unrelated runs', async () => {
+    const { atomicWrite, PATHS } = await import('../lib/fileUtils.js');
+    const story = await newStory('Private childhood memory to erase.');
+    const followUpsDir = join(PATHS.runs, 'legacy-autobio-followups');
+    const weaveDir = join(PATHS.runs, 'legacy-autobio-weave');
+    const evalDir = join(PATHS.runs, 'legacy-autobio-eval');
+    const otherDir = join(PATHS.runs, 'unrelated-devtools-run');
+    await atomicWrite(join(followUpsDir, 'metadata.json'), { id: 'legacy-autobio-followups', source: 'autobiography-follow-ups' });
+    await atomicWrite(join(followUpsDir, 'prompt.txt'), 'Private childhood memory to erase.');
+    await atomicWrite(join(weaveDir, 'metadata.json'), { id: 'legacy-autobio-weave', source: 'autobiography-weave' });
+    await atomicWrite(join(evalDir, 'metadata.json'), { id: 'legacy-autobio-eval', source: 'autobiography-evaluate' });
+    await atomicWrite(join(otherDir, 'metadata.json'), { id: 'unrelated-devtools-run', source: 'devtools' });
+
+    await deleteStory(story.id);
+
+    expect(existsSync(followUpsDir)).toBe(false);
+    expect(existsSync(weaveDir)).toBe(false);
+    expect(existsSync(evalDir)).toBe(false);
+    expect(existsSync(otherDir)).toBe(true);
   });
 });

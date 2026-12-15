@@ -1,9 +1,13 @@
 import { readFile } from 'fs/promises';
 import { atomicWrite } from '../../fileCore.js';
 import { analyzeError, analyzeHttpError, ERROR_CATEGORIES } from '../errorDetection.js';
+import { PRIVATE_RUN_DIR_MODE, PRIVATE_RUN_FILE_MODE, REDACTED_RUN_CONTENT } from './createRun.js';
 import { describeTransportError } from './preHeaderRetry.js';
 
 const metadataObject = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+const writeRunFile = (path, data, metadata) => metadata?.persistContent === false
+  ? atomicWrite(path, data, { mode: PRIVATE_RUN_FILE_MODE, dirMode: PRIVATE_RUN_DIR_MODE })
+  : atomicWrite(path, data);
 
 export function createRunFinalizer({
   runId,
@@ -68,8 +72,9 @@ export function createRunFinalizer({
 
   const openTerminalMetadata = async () => {
     const state = terminalState();
-    await atomicWrite(outputPath, state.partialOutput);
     const metadata = await readMetadata();
+    const redactContent = metadata.persistContent === false;
+    await writeRunFile(outputPath, redactContent ? REDACTED_RUN_CONTENT : state.partialOutput, metadata);
     metadata.endTime = new Date().toISOString();
     metadata.duration = Date.now() - startTime;
     metadata.success = false;
@@ -83,8 +88,9 @@ export function createRunFinalizer({
     consumeActiveStop(runId);
     try {
       const output = getOutput();
-      await atomicWrite(outputPath, output);
       const metadata = await readMetadata();
+      const redactContent = metadata.persistContent === false;
+      await writeRunFile(outputPath, redactContent ? REDACTED_RUN_CONTENT : output, metadata);
       metadata.endTime = new Date().toISOString();
       metadata.duration = Date.now() - startTime;
       metadata.exitCode = 0;
@@ -100,7 +106,7 @@ export function createRunFinalizer({
       // The provider's own counts replace the chars estimate; absent, the
       // reconciler keeps estimating rather than recording a measured zero.
       if (reportedUsage) metadata.reportedUsage = reportedUsage;
-      await atomicWrite(metadataPath, metadata);
+      await writeRunFile(metadataPath, metadata, metadata);
 
       if (typeof providerStatusService?.markApiSuccess === 'function') {
         settleTerminal(() => providerStatusService.markApiSuccess(provider.id).catch(err => {
@@ -120,7 +126,7 @@ export function createRunFinalizer({
       failMetadata.error = `Run finalization failed: ${writeErr.message}`;
       failMetadata.errorCategory = ERROR_CATEGORIES.UNKNOWN;
       failMetadata.outputSize = (await readFile(outputPath).catch(() => '')).length;
-      await atomicWrite(metadataPath, failMetadata).catch(failed);
+      await writeRunFile(metadataPath, failMetadata, failMetadata).catch(failed);
       settleRunFailure(failMetadata);
       settleTerminal(() => onComplete?.(failMetadata), `Run ${runId} onComplete`);
     }
@@ -146,7 +152,7 @@ export function createRunFinalizer({
     try {
       const { metadata, partialOutput } = await openTerminalMetadata();
       Object.assign(metadata, terminal);
-      await atomicWrite(metadataPath, metadata);
+      await writeRunFile(metadataPath, metadata, metadata);
       settleRunFailure(metadata, partialOutput);
       settleTerminal(() => onComplete?.(metadata), `Run ${runId} onComplete`);
     } catch (finalErr) {
@@ -169,7 +175,7 @@ export function createRunFinalizer({
     metadata.completionReason = 'canceled';
     metadata.error = 'API run canceled';
     metadata.errorCategory = ERROR_CATEGORIES.CANCELED;
-    await atomicWrite(metadataPath, metadata).catch(err => {
+    await writeRunFile(metadataPath, metadata, metadata).catch(err => {
       failed();
       console.error(`❌ API run ${runId} cancel finalize error: ${err.message}`);
     });
@@ -193,7 +199,7 @@ export function createRunFinalizer({
       settleTerminal(() => handleProviderError(provider.id, errorAnalysis, body), `Run ${runId} provider error hook`);
     }
 
-    await atomicWrite(metadataPath, metadata);
+    await writeRunFile(metadataPath, metadata, metadata);
     settleRunFailure(metadata, '');
     settleTerminal(() => onComplete?.(metadata), `Run ${runId} onComplete`);
   };
@@ -212,7 +218,7 @@ export function createRunFinalizer({
       settleTerminal(() => handleProviderError(provider.id, errorAnalysis, partialOutput), `Run ${runId} provider error hook`);
     }
 
-    await atomicWrite(metadataPath, metadata);
+    await writeRunFile(metadataPath, metadata, metadata);
     settleRunFailure(metadata, partialOutput);
     settleTerminal(() => onComplete?.(metadata), `Run ${runId} onComplete`);
   };
@@ -226,7 +232,7 @@ export function createRunFinalizer({
       error: `Run finalization failed: ${handlerErr.message}`,
       outputSize: (await readFile(outputPath).catch(() => '')).length,
     };
-    await atomicWrite(metadataPath, failMetadata).catch(failed);
+    await writeRunFile(metadataPath, failMetadata, failMetadata).catch(failed);
     settleRunFailure(failMetadata);
     settleTerminal(() => onComplete?.(failMetadata), `Run ${runId} onComplete`);
   };

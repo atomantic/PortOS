@@ -151,6 +151,15 @@ export function createRunnerService(config = {}) {
     getRunPrompt: store.getRunPrompt,
     listRuns: store.listRuns,
     deleteFailedRuns: store.deleteFailedRuns,
+    async deleteRunsBySource(sourceMatcher) {
+      return store.deleteRunsBySource(sourceMatcher, {
+        onBeforeRemove: async (runId) => {
+          if (externalRuns.has(runId) || activeRuns.has(runId)) {
+            await service.stopRun(runId);
+          }
+        },
+      });
+    },
     async deleteRun(runId) {
       // Kill an in-flight host-spawned run before removing its dir so deleting a
       // live run doesn't leave a zombie child process behind.

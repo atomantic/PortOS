@@ -448,6 +448,7 @@ export async function deleteGenome() {
   const { mutateGoals } = await import('./identity/store.js');
   const { clearCrossDomainNarrative } = await import('./insightsService.js');
   const { stripGenomeFromSnapshots } = await import('./timeCapsule.js');
+  const { purgeStoredRunsBySource } = await import('./privacy/runPurge.js');
 
   // Raw data and every derived identity snapshot share one backup lease, so a
   // backup cannot capture a deleted genome alongside its cached genetic markers.
@@ -467,6 +468,7 @@ export async function deleteGenome() {
       return goals;
     }, { localOnly: true });
     await queueMetaWrite(() => clearCrossDomainNarrative(() => stripGenomeFromSnapshots(async () => {
+      await purgeStoredRunsBySource('insights-narrative', { runsPath: PATHS.runs });
       await unlinkGuarded(RAW_FILE).catch(error => { if (error.code !== 'ENOENT') throw error; });
       invalidateSnpIndex();
       await unlinkGuarded(META_FILE).catch(error => { if (error.code !== 'ENOENT') throw error; });

@@ -3,6 +3,43 @@ import { mkdir, readFile, readdir, rm, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { atomicWrite } from '../../fileCore.js';
+import { PRIVATE_RUN_DIR_MODE, PRIVATE_RUN_FILE_MODE } from './createRun.js';
+
+// A run id arrives from an HTTP route param (`DELETE /api/runs/:id`), and
+// Express decodes `%2F`, so `..%2Fbrain` would otherwise `join` out of
+// runsPath and `rm -r` a sibling data directory. Minted ids are UUIDs; accept
+// only a single plain segment and treat anything else as "no such run".
+const SAFE_RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+function matchesRunSource(source, matcher) {
+  if (typeof source !== 'string') return false;
+  if (typeof matcher === 'function') return Boolean(matcher(source));
+  if (matcher instanceof RegExp) return matcher.test(source);
+  return source === matcher;
+}
+
+/**
+ * Remove persisted run directories under `runsPath` whose `metadata.json`
+ * `source` matches `sourceMatcher` (string, RegExp, or predicate). Used both
+ * directly when the toolkit is not initialized and through `createRunStore`.
+ */
+export async function purgeRunsDirectoryBySource(runsPath, sourceMatcher, { withAssetPublication = work => work() } = {}) {
+  if (typeof runsPath !== 'string' || !runsPath) return 0;
+  const entries = await readdir(runsPath, { withFileTypes: true }).catch(err => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  let deletedCount = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !SAFE_RUN_ID.test(entry.name)) continue;
+    const runDir = join(runsPath, entry.name);
+    const metadata = safeJsonParse(await readFile(join(runDir, 'metadata.json'), 'utf-8').catch(() => '{}'));
+    if (!matchesRunSource(metadata.source, sourceMatcher)) continue;
+    await withAssetPublication(() => rm(runDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }));
+    deletedCount++;
+  }
+  return deletedCount;
+}
 
 export function safeJsonParse(str, fallback = {}) {
   if (typeof str !== 'string' || !str.trim()) {
@@ -18,11 +55,6 @@ export function safeJsonParse(str, fallback = {}) {
 }
 
 export function createRunStore({ runsPath, withAssetPublication }) {
-  // A run id arrives from an HTTP route param (`DELETE /api/runs/:id`), and
-  // Express decodes `%2F`, so `..%2Fbrain` would otherwise `join` out of
-  // runsPath and `rm -r` a sibling data directory. Minted ids are UUIDs; accept
-  // only a single plain segment and treat anything else as "no such run".
-  const SAFE_RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
   const existingRunDir = (runId) => {
     if (typeof runId !== 'string' || !SAFE_RUN_ID.test(runId)) return null;
     const runDir = join(runsPath, runId);
@@ -92,7 +124,11 @@ export function createRunStore({ runsPath, withAssetPublication }) {
       const metadataPath = join(runsPath, runId, 'metadata.json');
       const metadata = safeJsonParse(await readFile(metadataPath, 'utf8').catch(() => null), null);
       if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return;
-      await atomicWrite(metadataPath, { ...metadata, ...patch }).catch(() => {});
+      const merged = { ...metadata, ...patch };
+      const write = merged.persistContent === false
+        ? atomicWrite(metadataPath, merged, { mode: PRIVATE_RUN_FILE_MODE, dirMode: PRIVATE_RUN_DIR_MODE })
+        : atomicWrite(metadataPath, merged);
+      await write.catch(() => {});
     });
   }
 
@@ -158,6 +194,19 @@ export function createRunStore({ runsPath, withAssetPublication }) {
       for (const { runId, metadata } of await scanRunRecords()) {
         if (metadata.success !== false) continue;
         await withAssetPublication(() => rm(join(runsPath, runId), { recursive: true }));
+        runRecordCache.delete(runId);
+        deletedCount++;
+      }
+
+      return deletedCount;
+    },
+
+    async deleteRunsBySource(sourceMatcher, { onBeforeRemove } = {}) {
+      let deletedCount = 0;
+      for (const { runId, metadata } of await scanRunRecords()) {
+        if (!matchesRunSource(metadata.source, sourceMatcher)) continue;
+        await onBeforeRemove?.(runId);
+        await withAssetPublication(() => rm(join(runsPath, runId), { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }));
         runRecordCache.delete(runId);
         deletedCount++;
       }

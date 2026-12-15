@@ -124,7 +124,7 @@ export function assertVisionRunUsedImages(result, requestedProvider) {
 // Every other argument is refused there, so an option added to the streamed
 // path later cannot silently do nothing on a completion.
 const COMPLETION_ARGS = new Set([
-  'provider', 'prompt', 'source', 'model', 'timeout', 'signal', 'cwd', 'completion', 'onRunCreated', 'onRunSettled', 'reportFailure',
+  'provider', 'prompt', 'source', 'model', 'timeout', 'signal', 'cwd', 'completion', 'onRunCreated', 'onRunSettled', 'reportFailure', 'persistContent',
 ]);
 
 /**
