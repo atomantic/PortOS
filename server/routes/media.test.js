@@ -30,6 +30,11 @@ const servers = [];
 // connect and disconnect.
 async function openStream(path) {
   const app = express();
+  let serverRes;
+  app.use((_req, res, next) => {
+    serverRes = res;
+    next();
+  });
   app.use('/api/media', router);
   const server = await startLoopbackServer(app);
   servers.push(server);
@@ -44,7 +49,7 @@ async function openStream(path) {
     client.on('error', (err) => (err.code === 'ECONNRESET' ? resolve() : reject(err)));
     client.end();
   });
-  return { client, ended, body: () => Buffer.concat(chunks) };
+  return { client, ended, body: () => Buffer.concat(chunks), getRes: () => serverRes };
 }
 
 beforeEach(() => {
@@ -107,5 +112,67 @@ describe('MJPEG framing recovery', () => {
     expect(payload.includes(Buffer.from([0xFF, 0xD8, 1, 0xFF, 0xD9]))).toBe(true);
     expect(payload.includes(Buffer.from([0xFF, 0xD8, 3, 0xFF, 0xD9]))).toBe(true);
     expect(payload.length).toBeLessThan(200);
+  });
+
+  it('detaches video listeners without throwing when res.write fails', async () => {
+    const source = new PassThrough();
+    mocks.getVideoStream.mockReturnValue(source);
+    const stream = await openStream('/video');
+    await vi.waitFor(() => expect(source.listenerCount('data')).toBe(1));
+
+    const res = stream.getRes();
+    vi.spyOn(res, 'write').mockImplementationOnce(() => {
+      throw new Error('broken pipe');
+    });
+
+    expect(() => source.write(Buffer.from([0xFF, 0xD8, 1, 0xFF, 0xD9]))).not.toThrow();
+    expect(source.listenerCount('data')).toBe(0);
+    expect(source.listenerCount('end')).toBe(0);
+
+    stream.client.destroy();
+    await stream.ended;
+  });
+
+  it('detaches video listeners and skips writes when response is already ended or destroyed', async () => {
+    const source = new PassThrough();
+    mocks.getVideoStream.mockReturnValue(source);
+    const stream = await openStream('/video');
+    await vi.waitFor(() => expect(source.listenerCount('data')).toBe(1));
+
+    const res = stream.getRes();
+    Object.defineProperty(res, 'writableEnded', { value: true, configurable: true });
+    const writeSpy = vi.spyOn(res, 'write');
+
+    source.write(Buffer.from([0xFF, 0xD8, 2, 0xFF, 0xD9]));
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(source.listenerCount('data')).toBe(0);
+    expect(source.listenerCount('end')).toBe(0);
+
+    stream.client.destroy();
+    await stream.ended;
+  });
+
+  it('drops intermediate MJPEG frames while res.writableNeedDrain is true', async () => {
+    const source = new PassThrough();
+    mocks.getVideoStream.mockReturnValue(source);
+    const stream = await openStream('/video');
+    await vi.waitFor(() => expect(source.listenerCount('data')).toBe(1));
+
+    const res = stream.getRes();
+    let needDrain = false;
+    Object.defineProperty(res, 'writableNeedDrain', { get: () => needDrain, configurable: true });
+
+    source.write(Buffer.from([0xFF, 0xD8, 1, 0xFF, 0xD9]));
+    needDrain = true;
+    source.write(Buffer.from([0xFF, 0xD8, 2, 0xFF, 0xD9]));
+    needDrain = false;
+    source.write(Buffer.from([0xFF, 0xD8, 3, 0xFF, 0xD9]));
+    source.end();
+    await stream.ended;
+
+    const payload = stream.body();
+    expect(payload.includes(Buffer.from([0xFF, 0xD8, 1, 0xFF, 0xD9]))).toBe(true);
+    expect(payload.includes(Buffer.from([0xFF, 0xD8, 2, 0xFF, 0xD9]))).toBe(false);
+    expect(payload.includes(Buffer.from([0xFF, 0xD8, 3, 0xFF, 0xD9]))).toBe(true);
   });
 });

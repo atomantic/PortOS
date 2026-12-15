@@ -63,6 +63,7 @@ router.get('/video', (req, res) => {
   };
 
   const onData = (chunk) => {
+    if (res.writableEnded || res.destroyed) return cleanup();
     frameBuffer = Buffer.concat([frameBuffer, chunk]);
 
     while (frameBuffer.length) {
@@ -85,11 +86,16 @@ router.get('/video', (req, res) => {
         }
         break;
       }
-      if (end + 2 <= MAX_JPEG_FRAME_BYTES) {
+      if (end + 2 <= MAX_JPEG_FRAME_BYTES && !res.writableNeedDrain) {
         const frame = frameBuffer.subarray(0, end + 2);
-        res.write(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`);
-        res.write(frame);
-        res.write('\r\n');
+        try {
+          res.write(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`);
+          res.write(frame);
+          res.write('\r\n');
+        } catch (error) {
+          console.log(`⏭️ Video stream write failed: ${error?.message || error}`);
+          return cleanup();
+        }
       }
       frameBuffer = frameBuffer.subarray(end + 2);
     }
@@ -97,7 +103,7 @@ router.get('/video', (req, res) => {
 
   const onEnd = () => {
     cleanup();
-    res.end();
+    if (!res.writableEnded && !res.destroyed) res.end();
   };
 
   const onClose = () => {
