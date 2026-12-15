@@ -381,22 +381,9 @@ if (mode === 'native') {
   exitNativeSetupFailed();
 }
 
-// Docker mode
-if (!hasDocker()) {
-  handleDockerUnavailable('Docker not found — database setup failed', 'not_installed');
-}
-
-if (!isDockerRunning()) {
-  handleDockerUnavailable('Docker daemon not running — database setup failed', 'not_running');
-}
-
-if (!hasCompose()) {
-  handleDockerUnavailable('docker compose not available — database setup failed', 'not_installed');
-}
-
-// Compose reconciles changed bindings/ports for existing containers while
-// preserving the named data volume, and reuses unchanged running containers.
-// Readiness inside a container cannot prove its host publication is current.
+// Docker mode: run `docker compose up -d db` directly so healthy warm starts
+// avoid three sequential prerequisite CLI spawns; diagnose missing/stopped
+// Docker only if reconciliation fails.
 console.log('🐳 Reconciling PostgreSQL container configuration...');
 try {
   execFileSync('docker', ['compose', 'up', '-d', 'db'], {
@@ -405,12 +392,28 @@ try {
     env: COMPOSE_ENV
   });
 } catch (err) {
+  if (!hasDocker()) {
+    handleDockerUnavailable('Docker not found — database setup failed', 'not_installed');
+  }
+  if (!isDockerRunning()) {
+    handleDockerUnavailable('Docker daemon not running — database setup failed', 'not_running');
+  }
+  if (!hasCompose()) {
+    handleDockerUnavailable('docker compose not available — database setup failed', 'not_installed');
+  }
   console.error(`❌ Failed to reconcile PostgreSQL container: ${err.message}`);
   console.error('   Keep the selected backend; check Docker and run: docker compose logs db');
   process.exit(1);
 }
 
-// Wait for health
+// Fast path: if the host endpoint already authenticates and has the base
+// schema, exit immediately without running container-local pg_isready/psql.
+if ((await verifyDockerHostConnection()) === null) {
+  console.log(`✅ PostgreSQL ready on port ${PG_PORT_DOCKER}`);
+  process.exit(0);
+}
+
+// Cold start or mid-init: wait for TCP readiness + schema, then re-verify.
 console.log('⏳ Waiting for PostgreSQL to be ready...');
 if (waitForHealth()) {
   const hostFailure = await verifyDockerHostConnection();

@@ -23,7 +23,7 @@
  * 2. **Loads from a bare checkout.** Its static imports are Node builtins and
  *    builtin-only repo modules, so it runs *before* `npm install` — the very
  *    state it most needs to describe. Anything with a third-party dependency
- *    (`pg`) is loaded with a dynamic `import()` inside its own probe, so a
+ *    (`pg`) is loaded lazily inside its own probe via `createRequire`, so a
  *    missing dependency becomes an `unavailable` fact instead of a stack
  *    trace. `scripts/pre-install-entrypoints.test.js` enforces this.
  * 3. **Pasteable.** Details name no hostnames, usernames, IPs, home-directory
@@ -266,71 +266,68 @@ async function probeDataSeeded(root) {
 /**
  * The Postgres connection, reported by HOST CLASS only.
  *
- * `db.js` opens a pool on import and pulls in `pg`, so it is loaded lazily:
- * that keeps doctor runnable before `npm install`, and it means an install
- * with no dependencies reports "unavailable" here rather than failing to
- * start. The pool is memoized across the two DB probes and closed once, in
- * `runDoctor`, so a single connection serves both and the process still exits.
+ * `pg` is loaded lazily via `createRequire(join(root, 'server', 'package.json'))`
+ * so doctor stays runnable before `npm install`, and an install with no
+ * dependencies reports "unavailable" here rather than failing to start.
+ * A direct `pg.Client` with explicit config and 5s connect/query timeouts
+ * avoids mutating `process.env` or monkey-patching `console`, is memoized per
+ * `defaultProbes({ root })` instance across the two DB probes, and is closed
+ * in `finally`.
  */
-/**
- * Run `fn` with `console.warn`/`console.error` muted.
- *
- * `db.js` logs raw driver output — a `PGPASSWORD not set` warning on import,
- * and the verbatim driver message on a failed health check. Those can carry a
- * host, an IP, or `role "<user>" does not exist`, which would land in the
- * terminal output a user pastes into a bug report, right beside the host-class
- * line that promised not to say it. The facts built below never quote the
- * driver message, so the incidental logging is dropped rather than scrubbed.
- */
-async function withQuietConsole(fn) {
-  const { warn, error } = console;
-  console.warn = () => {};
-  console.error = () => {};
-  try {
-    return await fn();
-  } finally {
-    console.warn = warn;
-    console.error = error;
-  }
+function defaultLoadPg(root) {
+  const require = createRequire(join(root, 'server', 'package.json'));
+  return require('pg');
 }
 
-let dbStatePromise = null;
-function loadDbState(root = ROOT) {
-  dbStatePromise ??= withQuietConsole(async () => {
-    // db.js builds its pool at module load. Pin the resolved settings and
-    // drop inherited libpq routing and session overrides before importing it.
-    const settings = resolveDbSettings(root);
-    const port = resolvePgPort(root);
-    for (const key of ['PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS']) {
-      delete process.env[key];
+async function loadDbState(root = ROOT, loadPg = defaultLoadPg) {
+  // A checkout with no `server/node_modules` cannot resolve `pg`. That is a
+  // dependency fact the deps: probes already report, so translate it here
+  // rather than surfacing a module-resolution stack trace as if the database
+  // itself were broken.
+  let Client;
+  try {
+    ({ Client } = loadPg(root));
+  } catch (err) {
+    if (err?.code === 'MODULE_NOT_FOUND' || err?.code === 'ERR_MODULE_NOT_FOUND') {
+      return { health: { connected: false, hasSchema: false }, vector: false, depsMissing: true };
     }
-    Object.assign(process.env, {
-      PGHOST: settings.host,
-      PGPORT: String(port),
-      PGUSER: settings.user,
-      PGDATABASE: settings.database,
-      PGPASSWORD: settings.password,
-    });
-    // A checkout with no `server/node_modules` cannot resolve `pg`. That is a
-    // dependency fact the deps: probes already report, so translate it here
-    // rather than surfacing a module-resolution stack trace as if the database
-    // itself were broken.
-    const db = await import('../server/lib/db.js').catch((err) => {
-      if (err?.code === 'ERR_MODULE_NOT_FOUND') return null;
-      throw err;
-    });
-    if (!db) return { db: null, health: { connected: false, hasSchema: false }, vector: false, depsMissing: true };
-    const health = await db.checkHealth();
-    // Only ask about pgvector once we know the connection works — otherwise the
-    // extension probe would just re-report the same connection failure.
-    const vector = health.connected
-      // The cast makes the server load the library, so an installed extension
-      // whose library a Homebrew upgrade removed reports missing too.
-      ? await db.query("SELECT '[1]'::vector").then(() => true).catch(() => false)
-      : false;
-    return { db, health, vector, depsMissing: false };
+    throw err;
+  }
+
+  const settings = resolveDbSettings(root);
+  const port = resolvePgPort(root);
+  const client = new Client({
+    host: settings.host,
+    port,
+    user: settings.user,
+    database: settings.database,
+    password: settings.password,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 5_000,
   });
-  return dbStatePromise;
+
+  try {
+    await client.connect();
+    const { rows } = await client.query(`
+      SELECT
+        EXISTS(SELECT 1 FROM information_schema.tables WHERE table_name = 'memories') AS has_memories,
+        EXISTS(SELECT 1 FROM information_schema.tables WHERE table_name = 'memory_links') AS has_links,
+        EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name = 'memories' AND column_name = 'sync_sequence') AS has_sync
+    `);
+    const { has_memories, has_links, has_sync } = rows?.[0] ?? {};
+    const health = {
+      connected: true,
+      hasSchema: Boolean(has_memories && has_links && has_sync),
+    };
+    // The cast makes the server load the library, so an installed extension
+    // whose library a Homebrew upgrade removed reports missing too.
+    const vector = await client.query("SELECT '[1]'::vector").then(() => true).catch(() => false);
+    return { health, vector, depsMissing: false };
+  } catch {
+    return { health: { connected: false, hasSchema: false }, vector: false, depsMissing: false };
+  } finally {
+    await client.end().catch(() => {});
+  }
 }
 
 /**
@@ -364,16 +361,16 @@ export function pgHostClass(root = ROOT) {
   return `${mode === 'native' ? 'system' : 'docker'} :${resolvePgPort(root)}`;
 }
 
-async function probePostgres(root) {
-  const { health, depsMissing } = await loadDbState(root);
+async function probePostgres(root, getDbState) {
+  const { health, depsMissing } = await getDbState();
   if (depsMissing) return { available: false, detail: 'not checked — server dependencies missing; run: npm run install:all' };
   if (!health.connected) return { available: false, detail: `unreachable on ${pgHostClass(root)} — run: npm run setup:db` };
   if (!health.hasSchema) return { available: false, detail: `connected on ${pgHostClass(root)} but schema is missing — run: npm run setup:db` };
   return { available: true, detail: `connected on ${pgHostClass(root)}, schema present` };
 }
 
-async function probePgvector(root) {
-  const { health, vector, depsMissing } = await loadDbState(root);
+async function probePgvector(getDbState) {
+  const { health, vector, depsMissing } = await getDbState();
   if (depsMissing) return { available: false, detail: 'not checked — server dependencies missing; run: npm run install:all' };
   if (!health.connected) return { available: false, detail: 'not checked — database unreachable' };
   return vector
@@ -485,7 +482,12 @@ async function probePorts(root) {
  * data, then services, then the optional extras.
  * @returns {Array<{name: string, required: boolean, run: function}>}
  */
-export function defaultProbes({ root = ROOT } = {}) {
+export function defaultProbes({ root = ROOT, loadPg = defaultLoadPg } = {}) {
+  let dbStatePromise = null;
+  const getDbState = () => {
+    dbStatePromise ??= loadDbState(root, loadPg);
+    return dbStatePromise;
+  };
   return [
     { name: 'node', required: true, run: probeNode },
     { name: 'npm', required: false, run: probeNpm },
@@ -500,8 +502,8 @@ export function defaultProbes({ root = ROOT } = {}) {
       run: () => probeWorkspaceDeps(root, label),
     })),
     { name: 'data:seeded', required: true, run: () => probeDataSeeded(root) },
-    { name: 'postgres', required: true, run: () => probePostgres(root) },
-    { name: 'postgres:pgvector', required: true, run: () => probePgvector(root) },
+    { name: 'postgres', required: true, run: () => probePostgres(root, getDbState) },
+    { name: 'postgres:pgvector', required: true, run: () => probePgvector(getDbState) },
     { name: 'migrations', required: true, run: () => probeMigrations(root) },
     {
       name: 'pm2',
@@ -562,40 +564,17 @@ export async function runDoctor({ probes = defaultProbes(), json = false, log = 
 }
 
 /**
- * Close anything a probe opened (today: the `pg` pool the database probes
- * share), so the process exits on its own.
- *
- * BOUNDED, because `runProbe`'s timeout bounds the FACT but not the work
- * behind it: `db.js` sets `connectionTimeoutMillis` but no statement timeout,
- * so a server that accepts the connection and then never answers leaves the
- * query — and `pool.end()` waiting on it — pending forever. That would hang
- * the CLI in cleanup after the report had already printed, which is a worse
- * failure than the one being diagnosed. Give up on the graceful close and let
- * the caller exit instead.
- *
- * Exported because a programmatic caller running `defaultProbes()` inherits
- * the same open pool.
+ * Kept for backwards compatibility with callers that clean up probe resources.
+ * The direct `pg.Client` probe closes its connection in `finally`, so nothing
+ * stays open once `collectFacts` settles.
  */
-export async function closeProbeResources({ timeoutMs = 5_000 } = {}) {
-  if (!dbStatePromise) return true;
-  const pending = dbStatePromise.then(({ db }) => db?.close()).catch(() => {});
-  dbStatePromise = null;
-  let timer;
-  const bail = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(false), timeoutMs);
-    timer.unref?.();
-  });
-  const closed = await Promise.race([pending.then(() => true), bail]);
-  clearTimeout(timer);
-  return closed;
+export async function closeProbeResources() {
+  return true;
 }
 
 // Runnable directly: `node scripts/doctor.js [--json]` — see
 // lib/directInvocation.js for why this is not a plain string equality.
 if (isDirectlyInvoked(import.meta.url)) {
   const { exitCode } = await runDoctor({ json: process.argv.includes('--json') });
-  await closeProbeResources();
-  // Explicit: the report is already printed, and `process.exit` guarantees we
-  // leave even when a wedged Postgres kept the pool from settling gracefully.
   process.exit(exitCode);
 }

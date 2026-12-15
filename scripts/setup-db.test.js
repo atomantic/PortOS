@@ -68,7 +68,7 @@ describe('native setup inherited endpoint', () => {
 // imports execute, no install .env is read, and no database can be contacted.
 const KEG_PSQL = '/opt/homebrew/opt/postgresql@17/bin/psql';
 
-async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady = true, running = true, hostBinding = '127.0.0.1', hostPort = 5561, dotEnv = {}, exportedMode, exportedEnv = {}, hostAuth = 'ok', pgMissing = false, platform = 'linux', runningVersionNum = '170012', psqlOnPath = true, kegPsql = false, cellarVersion } = {}) {
+async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady = true, running = true, coldStart = false, hostBinding = '127.0.0.1', hostPort = 5561, dotEnv = {}, exportedMode, exportedEnv = {}, hostAuth = 'ok', pgMissing = false, platform = 'linux', runningVersionNum = '170012', psqlOnPath = true, kegPsql = false, cellarVersion } = {}) {
   const clients = [];
   const savedEnv = { PGMODE: mode, EXAMPLE_SETTING: 'preserved', ...dotEnv };
   const initialEnv = { ...savedEnv };
@@ -81,6 +81,7 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
   const volumeRecords = ['example persisted record'];
   const container = { running, hostBinding, hostPort, volumeRecords };
   let recreations = 0;
+  let healthWaited = false;
   const configuredHostBinding = dockerPortBindings[0].match(/"([^:]+):/)[1];
   let exitCode = 0;
   let provisioned = false;
@@ -94,7 +95,11 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
         if (name !== 'pg' || pgMissing) throw new Error("Cannot find module 'pg'");
         return { Client: class {
           constructor(config) { this.config = config; this.ended = false; clients.push(this); }
-          async connect() { if (hostAuth === 'unreachable') throw new Error('connect ECONNREFUSED'); if (hostAuth === 'badpass') throw new Error('password authentication failed for user "portos"'); }
+          async connect() {
+            if (coldStart && !healthWaited) throw new Error('connect ECONNREFUSED');
+            if (hostAuth === 'unreachable') throw new Error('connect ECONNREFUSED');
+            if (hostAuth === 'badpass') throw new Error('password authentication failed for user "portos"');
+          }
           async query() { return { rows: hostAuth === 'noschema' ? [] : [{ ok: 1 }] }; }
           async end() { this.ended = true; }
         } };
@@ -118,6 +123,9 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
         childOptions.push(options);
         const invocation = [command, ...args].join(' ');
         if (invocation === unavailable) throw new Error('Synthetic unavailable dependency');
+        if (invocation === 'docker compose up -d db' && ['docker --version', 'docker info', 'docker compose version'].includes(unavailable)) {
+          throw new Error('Synthetic docker compose failure');
+        }
         const isPsql = command === 'psql' || command === KEG_PSQL;
         if (command === 'psql' && !psqlOnPath) throw Object.assign(new Error('spawnSync psql ENOENT'), { code: 'ENOENT' });
         if (command === KEG_PSQL && !kegPsql) throw Object.assign(new Error('spawnSync keg psql ENOENT'), { code: 'ENOENT' });
@@ -137,7 +145,10 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
           Object.assign(container, { running: true, hostBinding: configuredHostBinding, hostPort: configuredHostPort });
           return '';
         }
-        if (invocation.startsWith('docker compose exec -T db psql')) return '1\n';
+        if (invocation.startsWith('docker compose exec -T db psql')) {
+          healthWaited = true;
+          return '1\n';
+        }
         if (['docker --version', 'docker info', 'docker compose version'].includes(invocation)
           || invocation.startsWith('docker compose exec -T db pg_isready -h 127.0.0.1 -U ')) return '';
         throw new Error(`Unexpected synthetic subprocess: ${invocation}`);
@@ -183,7 +194,8 @@ describe('setup preserves the selected database', () => {
         const result = await runSetup({ unavailable, tty });
         expect(result.exitCode).toBe(1);
         expect(result.calls.every(([command]) => command === 'docker')).toBe(true);
-        expect(result.calls.some((call) => call.includes('up'))).toBe(false);
+        expect(result.calls[0]).toEqual(['docker', 'compose', 'up', '-d', 'db']);
+        expect(result.calls.some((call) => call.join(' ') === unavailable)).toBe(true);
         expect(result.errors.join('\n')).toContain('Restore Docker');
         expect(result.errors.join('\n')).toContain('coordinated maintenance cutover');
       }
@@ -192,6 +204,7 @@ describe('setup preserves the selected database', () => {
 
   it('hands Compose the resolved settings on every compose subprocess, not its own .env parse', async () => {
     const result = await runSetup({
+      coldStart: true,
       dotEnv: {
         PGUSER: 'example-user',
         PGDATABASE: 'example_db',
@@ -216,16 +229,27 @@ describe('setup preserves the selected database', () => {
     expect(result.logs.concat(result.errors).join('\n')).not.toContain('example-pass');
   });
 
-  it.each([true, false])('succeeds with selected Docker (container running: %s)', async (running) => {
-    const result = await runSetup({ running });
+  it('fast-paths warm Docker start in 1 compose up and 1 pg.Client probe', async () => {
+    const result = await runSetup({ running: true, coldStart: false });
+    expect(result.exitCode).toBe(0);
+    expect(result.calls).toEqual([['docker', 'compose', 'up', '-d', 'db']]);
+    expect(result.clients).toHaveLength(1);
+    expect(result.clients[0].ended).toBe(true);
+    expect(result.recreations).toBe(0);
+    expect(result.logs.join('\n')).toContain('PostgreSQL ready on port 5561');
+  });
+
+  it('falls back to waitForHealth and re-verifies host connection on cold start', async () => {
+    const result = await runSetup({ running: false, coldStart: true });
     expect(result.exitCode).toBe(0);
     expect(result.calls.every(([command]) => command === 'docker')).toBe(true);
     const upIndex = result.calls.findIndex((call) => call.includes('up'));
     expect(result.calls[upIndex]).toEqual(['docker', 'compose', 'up', '-d', 'db']);
     expect(upIndex).toBeLessThan(result.calls.findIndex((call) => call.includes('pg_isready')));
-    expect(result.recreations).toBe(0);
     expect(result.calls.some((call) => call.includes('pg_isready'))).toBe(true);
     expect(result.calls.some((call) => call.includes('psql'))).toBe(true);
+    expect(result.clients).toHaveLength(2);
+    expect(result.clients.every((c) => c.ended)).toBe(true);
   });
 
   it('verifies the exact configured host endpoint and closes the connection', async () => {
