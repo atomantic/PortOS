@@ -153,7 +153,7 @@ import { deleteAgent, getAgent, getAgentRecord, getAgents, sendBtwToAgent } from
 import { registerCosOrphanRecoveryHandlers } from '../services/bootHookRegistry.js';
 
 // GET /agents starts the dead-agent sweep through the boot hook registry; the
-// sweep itself is pinned in services/agent/agentManagement.test.js.
+// sweep itself is pinned in services/agent/agentManagement.sweep.test.js.
 const cleanupOrphanedAgents = vi.fn();
 import { clearCompletedAgents } from '../services/cos/cosAgentArchive.js';
 import { evaluateTasks } from '../services/cos/cosTaskGenerator.js';
