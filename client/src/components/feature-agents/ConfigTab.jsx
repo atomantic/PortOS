@@ -5,6 +5,9 @@ import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 import { createFeatureAgent, updateFeatureAgent } from '../../services/apiAgents.js';
 import useProviderModels from '../../hooks/useProviderModels';
+import useSettingsForm from '../../hooks/useSettingsForm';
+import useSingleFlight from '../../hooks/useSingleFlight';
+import { sameJsonShape } from '../../lib/sameJsonShape';
 import AgentJobProviderFields from '../cos/AgentJobProviderFields';
 import CronSchedulePicker from '../CronSchedulePicker';
 import { DEFAULT_CRON, findCronExpressionError } from '../../lib/cronHelpers';
@@ -13,24 +16,33 @@ import ReviewerPolicySection from '../cos/tabs/schedule/ReviewerPolicySection';
 const DEFAULT_SCHEDULE = { mode: 'cron', cronExpression: DEFAULT_CRON };
 const LEGACY_SCHEDULE = { mode: 'continuous', intervalMs: 3600000, pauseBetweenRunsMs: 60000 };
 
-function ArrayInput({ label, value, onChange, placeholder }) {
-  const [text, setText] = useState((value || []).join('\n'));
-
-  useEffect(() => {
-    setText((value || []).join('\n'));
-  }, [value]);
-
-  const handleBlur = () => {
-    const items = text.split('\n').map(s => s.trim()).filter(Boolean);
-    onChange(items);
+function configValues(agent) {
+  return {
+    name: agent?.name || '',
+    description: agent?.description || '',
+    persona: agent?.persona || '',
+    appId: agent?.appId || '',
+    schedule: agent ? agent.schedule || LEGACY_SCHEDULE : DEFAULT_SCHEDULE,
+    goals: agent?.goals || [],
+    constraints: agent?.constraints || [],
+    providerId: agent?.providerId || '',
+    model: agent?.model || '',
+    effort: agent?.effort || '',
+    review: agent?.review || {},
+    autonomyLevel: agent?.autonomyLevel || 'assistant',
+    priority: agent?.priority || 'MEDIUM',
   };
+}
 
+// Preserve API-authored entries until the user edits the corresponding text.
+const toItems = value => Array.isArray(value) ? value : value.split('\n').map(item => item.trim()).filter(Boolean);
+
+function ArrayInput({ label, value, onChange, placeholder }) {
   return (
     <FormField label={label}>
       <textarea
-        value={text}
-        onChange={e => setText(e.target.value)}
-        onBlur={handleBlur}
+        value={Array.isArray(value) ? value.join('\n') : value}
+        onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         rows={3}
         className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent resize-y"
@@ -40,83 +52,49 @@ function ArrayInput({ label, value, onChange, placeholder }) {
   );
 }
 
-export default function ConfigTab({ agent, isCreate, apps, onSave }) {
+export default function ConfigTab(props) {
+  return <ConfigForm key={props.isCreate ? 'create' : props.agent?.id} {...props} />;
+}
+
+function ConfigForm({ agent, isCreate, apps, onSave }) {
   const { providers, activeProviderId } = useProviderModels({
     allowDefault: true,
     silent: true,
     withEffort: true
   });
-  const [form, setForm] = useState({
-    name: '',
-    description: '',
-    persona: '',
-    appId: '',
-    schedule: DEFAULT_SCHEDULE,
-    goals: [],
-    constraints: [],
-    providerId: '',
-    model: '',
-    effort: '',
-    review: {},
-    autonomyLevel: 'assistant',
-    priority: 'MEDIUM'
-  });
+  const remote = useMemo(() => configValues(isCreate ? null : agent), [agent, isCreate]);
+  const { values: form, saved, isDirty, set, load, markSaved } = useSettingsForm(remote);
   const [saving, setSaving] = useState(false);
   const [startOnCreate, setStartOnCreate] = useState(true);
   const scheduled = form.autonomyLevel !== 'standby';
   const willStart = startOnCreate && scheduled;
   const usingCron = form.schedule.mode === 'cron';
-  const canKeepLegacy = !isCreate && agent && agent.schedule?.mode !== 'cron';
+  const canKeepLegacy = !isCreate && saved.schedule.mode !== 'cron';
   const scheduleError = usingCron ? findCronExpressionError(form.schedule.cronExpression) : null;
+  const remoteChanged = !sameJsonShape(remote, saved);
 
   useEffect(() => {
-    if (agent && !isCreate) {
-      setForm({
-        name: agent.name || '',
-        description: agent.description || '',
-        persona: agent.persona || '',
-        appId: agent.appId || '',
-        schedule: agent.schedule || LEGACY_SCHEDULE,
-        goals: agent.goals || [],
-        constraints: agent.constraints || [],
-        providerId: agent.providerId || '',
-        model: agent.model || '',
-        effort: agent.effort || '',
-        review: agent.review || {},
-        autonomyLevel: agent.autonomyLevel || 'assistant',
-        priority: agent.priority || 'MEDIUM'
-      });
-    }
-  }, [agent, isCreate]);
+    if (!isDirty && !saving && remoteChanged) load(remote);
+  }, [isDirty, load, remote, remoteChanged, saving]);
 
-  const set = useCallback((path, value) => {
-    setForm(prev => {
-      const parts = path.split('.');
-      if (parts.length === 1) return { ...prev, [path]: value };
-      const [parent, child] = parts;
-      return { ...prev, [parent]: { ...prev[parent], [child]: value } };
-    });
-  }, []);
-
-  const setAiProvider = useCallback((patch) => {
-    setForm(prev => ({ ...prev, ...patch }));
-  }, []);
+  const setAiProvider = useCallback(patch => {
+    for (const [field, value] of Object.entries(patch)) set(field, value);
+  }, [set]);
 
   // The shared reviewer controls edit a task's `taskMetadata`. Feature Agent
   // runs always open a PR when their app does, so `openPR` is fixed here and
   // never stored; everything else is the agent's own `review` override.
   const reviewConfig = useMemo(() => ({ taskMetadata: { ...form.review, openPR: true } }), [form.review]);
   const setReview = useCallback(({ taskMetadata: { openPR: _openPR, ...review } }) => {
-    setForm(prev => ({ ...prev, review }));
-  }, []);
+    set('review', review);
+  }, [set]);
 
   const announceCreated = (created) => {
     if (created.startError) toast.error(`Saved as a draft. ${created.startError}`);
     else toast.success(created.status === 'active' ? 'Feature agent started' : 'Feature agent created');
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = useSingleFlight(async () => {
     if (scheduleError) return;
     setSaving(true);
 
@@ -125,39 +103,49 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
       ...form,
       autonomyLevel: form.autonomyLevel === 'standby'
         ? 'standby'
-        : (!isCreate && ['assistant', 'manager', 'yolo'].includes(agent?.autonomyLevel)
-          ? agent.autonomyLevel
+        : (!isCreate && ['assistant', 'manager', 'yolo'].includes(saved.autonomyLevel)
+          ? saved.autonomyLevel
           : 'assistant'),
       schedule: usingCron
         ? { mode, cronExpression: cronExpression.trim() }
         : { mode, ...legacyTiming },
+      goals: toItems(form.goals),
+      constraints: toItems(form.constraints),
       providerId: form.providerId || null,
       model: form.model || null,
       effort: form.effort || null
     };
 
-    if (isCreate) {
-      const created = await createFeatureAgent({ ...payload, startOnCreate: willStart }).catch(() => null);
-      setSaving(false);
-      if (created) {
-        announceCreated(created);
-        onSave?.(created);
+    try {
+      if (isCreate) {
+        const created = await createFeatureAgent({ ...payload, startOnCreate: willStart }).catch(() => null);
+        if (created) {
+          announceCreated(created);
+          onSave?.(created);
+        }
+      } else {
+        const updated = await updateFeatureAgent(agent.id, payload).catch(() => null);
+        if (updated) {
+          markSaved(configValues({ ...agent, ...payload, ...updated }), form);
+          toast.success('Config saved');
+          onSave?.(updated);
+        }
       }
-    } else {
-      const updated = await updateFeatureAgent(agent.id, payload).catch(() => null);
+    } finally {
       setSaving(false);
-      if (updated) {
-        toast.success('Config saved');
-        onSave?.(updated);
-      }
     }
-  };
+  });
 
   const inputCls = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent';
   const selectCls = 'w-full min-w-0 bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6 max-w-3xl">
+      {isDirty && remoteChanged && (
+        <p role="status" className="text-sm text-port-warning">
+          The saved configuration changed while you were editing. Review your edits before saving.
+        </p>
+      )}
       {/* Basic Info */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
         <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Basic Info</h2>
@@ -234,8 +222,8 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
       {/* Goals & Constraints */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
         <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Goals & Constraints</h2>
-        <ArrayInput label="Goals (success criteria)" value={form.goals} onChange={v => setForm(prev => ({ ...prev, goals: v }))} placeholder="All audio tests pass&#10;Generate at least 3 sample formats" />
-        <ArrayInput label="Constraints (things NOT to do)" value={form.constraints} onChange={v => setForm(prev => ({ ...prev, constraints: v }))} placeholder="Don't modify the API contract&#10;Don't add new dependencies without approval" />
+        <ArrayInput label="Goals (success criteria)" value={form.goals} onChange={value => set('goals', value)} placeholder="All audio tests pass&#10;Generate at least 3 sample formats" />
+        <ArrayInput label="Constraints (things NOT to do)" value={form.constraints} onChange={value => set('constraints', value)} placeholder="Don't modify the API contract&#10;Don't add new dependencies without approval" />
       </div>
 
       {/* AI Provider Override */}
