@@ -5,7 +5,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // without pushing MB through the pipeline.
 vi.mock('fs/promises', () => ({
   appendFile: vi.fn().mockResolvedValue(undefined),
-  writeFile: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../lib/fileCore.js', async (original) => ({
+  ...await original(),
+  atomicWrite: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
@@ -19,7 +22,8 @@ vi.mock('../../lib/tuiHandshake.js', () => ({
   RAW_SPOOL_MAX_BYTES: 100,
 }));
 
-import { appendFile, writeFile } from 'fs/promises';
+import { appendFile } from 'fs/promises';
+import { atomicWrite } from '../../lib/fileCore.js';
 import { appendAgentOutputLines, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { createOutputSpooler, createTranscriptWriteReporter } from './outputSpooler.js';
 
@@ -118,15 +122,14 @@ describe('createOutputSpooler', () => {
     expect(vi.mocked(appendFile).mock.calls.filter(([path]) => path === RAW_FILE)).toHaveLength(2);
   });
 
-  it('truncates the raw spool (writeFile) once it crosses the cap, warning + flagging once', async () => {
+  it('atomically replaces the raw spool once it crosses the cap, warning + flagging once', async () => {
     const s = makeSpooler();
     s.pushRaw('a'.repeat(80)); // under cap (100) → appendFile
     await s.drainRaw();
-    s.pushRaw('b'.repeat(80)); // 80 + 80 = 160 > cap → writeFile safety valve
+    s.pushRaw('b'.repeat(80)); // 80 + 80 = 160 > cap → replace the spool
     await s.drainRaw();
 
-    const rawWrites = vi.mocked(writeFile).mock.calls.filter(([p]) => p === RAW_FILE);
-    expect(rawWrites.length).toBeGreaterThan(0);
+    expect(atomicWrite).toHaveBeenCalledExactlyOnceWith(RAW_FILE, 'b'.repeat(80), { createParent: false });
 
     const warns = warnSpy.mock.calls.filter(a => String(a[0]).includes('raw PTY spool reached'));
     expect(warns).toHaveLength(1);
