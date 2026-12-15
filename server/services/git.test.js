@@ -52,8 +52,8 @@ describe('requestCopilotReview', () => {
   // Module-level mocking of `child_process` is fragile here: git.js captures
   // `spawn` at load time and `resolveForgeForRepo` itself shells out to git
   // and gh, making the mock surface bigger than the assertion is worth.
-  // The mocked-spawn coverage is provided in cleanupAgentWorktree.test.js,
-  // which mocks `./git.js` wholesale — here we just verify the parser/skip
+  // CoS cleanup exercises the mocked review request in
+  // agent/agentWorktreeCleanup.reviewFollowUp.test.js. Here we verify the parser/skip
   // contract so the request never reaches a real network call.
 });
 
