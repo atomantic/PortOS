@@ -32,7 +32,7 @@ import ChiptunePanel from './ChiptunePanel';
 import TrackWaveformHost from './TrackWaveformHost';
 import TrackRenderCard from './TrackRenderCard';
 import TrackRenderModal from './TrackRenderModal';
-import { savedCodeSongPath } from './studio/savedCodeSong.js';
+import { currentCodeLanguage, savedCodeSongPath } from './studio/savedCodeSong.js';
 import MidiVisualization from '../songs/MidiVisualization.jsx';
 import { listMusicVideoMidiSources } from '../../services/apiMusicVideo.js';
 import {
@@ -76,12 +76,51 @@ const initialGenMode = (track) => {
   return track.chiptuneScore ? 'chiptune' : 'audio';
 };
 
+const TRACK_ENGINES = [
+  ['supercollider', 'SuperCollider'],
+  ['tonejs', 'Tone.js'],
+  ['synth', 'PortOS Synth'],
+  ['strudel', 'Strudel'],
+  ['other-code', 'Other code'],
+  ['audio', 'Other audio'],
+];
+
+const codeEngine = (take) => {
+  const language = currentCodeLanguage(take.codeProvenance?.language);
+  if (TRACK_ENGINES.slice(0, 4).some(([id]) => id === language)) return language;
+  return take.engine === 'code' || language ? 'other-code' : null;
+};
+
+// A track may have takes in several engines. Group it once, using the active
+// coded take, or the newest saved coded take when a plain audio take is active.
+const trackEngine = (track) => {
+  const takes = track.renders || [];
+  const active = track.audioFilename && takes.find((take) => take.audioFilename === track.audioFilename);
+  if (active && codeEngine(active)) return codeEngine(active);
+  const latest = takes.reduce((newest, take) => codeEngine(take) &&
+    (!newest || (take.createdAt || '') > (newest.createdAt || '')) ? take : newest, null);
+  return latest ? codeEngine(latest) : 'audio';
+};
+
 export default function TracksManager() {
   const navigate = useNavigate();
   // Selection lives in the URL (`/music/tracks/:id`, `/music/tracks/new`) so it's
   // deep-linkable and reload-safe. `id === 'new'` = create; a real id = edit.
   const { id } = useParams();
   const [tracks, setTracks] = useState([]);
+  const [engineFilter, setEngineFilter] = useState('');
+  const [trackSearch, setTrackSearch] = useState('');
+  const trackGroups = useMemo(() => {
+    const groups = new Map(TRACK_ENGINES.map(([key]) => [key, []]));
+    const query = trackSearch.trim().toLowerCase();
+    for (const track of tracks) {
+      if (!query || [track.title, track.artist].some((value) => value?.toLowerCase().includes(query))) {
+        groups.get(trackEngine(track)).push(track);
+      }
+    }
+    return TRACK_ENGINES.map(([key, name]) => ({ key, name, tracks: groups.get(key) }))
+      .filter((group) => (!engineFilter || group.key === engineFilter) && group.tracks.length);
+  }, [tracks, engineFilter, trackSearch]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -504,23 +543,45 @@ export default function TracksManager() {
               <button type="button" onClick={startCreate} className="text-port-accent hover:underline">New Track</button>
             </div>
           ) : (
-            <ul className="space-y-1">
-              {tracks.map((t) => (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    onClick={() => selectTrack(t)}
-                    className={`w-full text-left px-3 py-2 rounded text-sm truncate flex items-center gap-2 ${
-                      t.id === id ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-bg'
-                    }`}
-                  >
-                    <Music2 size={13} className={t.audioFilename ? 'text-port-success shrink-0' : 'text-gray-600 shrink-0'} aria-hidden="true" />
-                    <span className="flex-1 min-w-0 truncate">{t.title}</span>
-                    {t.durationSec ? <span className="text-[11px] text-gray-500 shrink-0">{formatTimecode(t.durationSec)}</span> : null}
-                  </button>
-                </li>
+            <div className="space-y-3">
+              <div className="grid gap-2">
+                <Field compact label="Search tracks">
+                  <input type="search" value={trackSearch} onChange={(event) => setTrackSearch(event.target.value)}
+                    className="w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm" />
+                </Field>
+                <Field compact label="Track engine">
+                  <select value={engineFilter} onChange={(event) => setEngineFilter(event.target.value)}
+                    className="w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm">
+                    <option value="">All engines</option>
+                    {TRACK_ENGINES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                  </select>
+                </Field>
+              </div>
+              {trackGroups.length === 0 && <p role="status" className="p-2 text-sm text-port-text-muted">No tracks match these filters.</p>}
+              {trackGroups.map((group) => (
+                <section key={group.key} aria-labelledby={`track-engine-${group.key}`}>
+                  <h3 id={`track-engine-${group.key}`} className="px-3 text-xs font-semibold text-port-text-muted">{group.name}</h3>
+                  <ul className="space-y-1">
+                    {group.tracks.map((t) => (
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          aria-current={t.id === id ? 'page' : undefined}
+                          onClick={() => selectTrack(t)}
+                          className={`w-full text-left px-3 py-2 rounded text-sm truncate flex items-center gap-2 ${
+                            t.id === id ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-bg'
+                          }`}
+                        >
+                          <Music2 size={13} className={t.audioFilename ? 'text-port-success shrink-0' : 'text-gray-600 shrink-0'} aria-hidden="true" />
+                          <span className="flex-1 min-w-0 truncate">{t.title}</span>
+                          {t.durationSec ? <span className="text-[11px] text-gray-500 shrink-0">{formatTimecode(t.durationSec)}</span> : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           )}
         </div>
 
