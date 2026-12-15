@@ -14,10 +14,15 @@ const SIZES = {
   },
 };
 
-export default function FeatureAgentActions({ agent, size = 'sm', onStart, onPause, onResume, onStop, onTrigger }) {
+export default function FeatureAgentActions({ agent, size = 'sm', onStart, onPause, onResume, onStop, onTrigger, isPending }) {
   const { icon, button, tone } = SIZES[size] || SIZES.sm;
   const action = (key, Icon, label, toneKey, handler) => (
-    <button key={key} onClick={() => handler(agent.id)} className={`${button} ${tone[toneKey]}`}>
+    <button
+      key={key}
+      onClick={() => handler(agent.id)}
+      disabled={isPending?.(key, agent.id)}
+      className={`${button} ${tone[toneKey]} disabled:opacity-50`}
+    >
       <Icon size={icon} /> {label}
     </button>
   );

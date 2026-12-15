@@ -40,22 +40,25 @@ beforeEach(() => {
 
 describe('Feature agent code review controls', () => {
   it('saves the PR policy and reviewer choice with the shared Code Review controls, and resets to defaults', async () => {
-    api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });
-    render(<ConfigTab agent={{
+    const agent = {
       id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
       schedule: { mode: 'cron', cronExpression: '0 9 * * *' }, review: { reviewers: ['codex'] },
-    }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    };
+    const apps = [{ id: 'app-example', name: 'Example App' }];
+    api.updateFeatureAgent.mockImplementation(async (_id, config) => ({ ...agent, ...config }));
+    const onSave = saved => rerender(<ConfigTab agent={saved} apps={apps} onSave={onSave} />);
+    const { rerender } = render(<ConfigTab agent={agent} apps={apps} onSave={onSave} />);
     await act(async () => {});
 
     fireEvent.change(screen.getByLabelText('After opening PR'), { target: { value: 'review-then-merge' } });
     fireEvent.click(screen.getByText('Use system Code Review Defaults'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save Config' })); });
     await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenLastCalledWith('saved-agent', expect.objectContaining({
       review: { prCompletion: 'review-then-merge' },
     })));
 
     fireEvent.change(screen.getByLabelText('After opening PR'), { target: { value: 'merge-on-green' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save Config' })); });
     await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenLastCalledWith('saved-agent', expect.objectContaining({
       review: { prCompletion: 'merge-on-green' },
     })));
@@ -69,6 +72,7 @@ describe('Feature agent AI provider controls', () => {
     render(<ConfigTab agent={{
       id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
       autonomyLevel: 'yolo', schedule: { mode: 'interval', intervalMs: 86400000 },
+      goals: ['Existing goal with\nmultiple lines'],
     }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
 
     const runMode = screen.getByLabelText('Run mode');
@@ -79,6 +83,7 @@ describe('Feature agent AI provider controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
     await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith('saved-agent', expect.objectContaining({
       autonomyLevel: 'yolo',
+      goals: ['Existing goal with\nmultiple lines'],
     })));
   });
 
@@ -104,6 +109,29 @@ describe('Feature agent AI provider controls', () => {
       effort: 'high',
     })));
   });
+  it('sends one create request for rapid repeated submissions', async () => {
+    const created = { id: 'fa-example' };
+    let finishCreate;
+    api.createFeatureAgent.mockReturnValueOnce(new Promise(resolve => { finishCreate = resolve; }));
+    const onSave = vi.fn();
+    render(<ConfigTab isCreate apps={[{ id: 'app-example', name: 'Example App' }]} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example Agent' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Improve the example app' } });
+    fireEvent.change(screen.getByLabelText('App'), { target: { value: 'app-example' } });
+    const form = screen.getByRole('button', { name: 'Create & start agent' }).form;
+
+    // Two submit events can arrive before React commits the disabled button.
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    expect(api.createFeatureAgent).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+    await act(async () => { finishCreate(created); });
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(created);
+  });
+
   it.each(['draft', 'standby'])('does not request activation for %s', async mode => {
     render(<ConfigTab isCreate apps={[{ id: 'app-example', name: 'Example App' }]} />);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example Agent' } });

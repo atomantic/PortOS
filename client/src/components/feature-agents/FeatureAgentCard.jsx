@@ -5,7 +5,7 @@ import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, describeFeatureAgentSchedule
 import FeatureAgentActions from './FeatureAgentActions';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 
-export default function FeatureAgentCard({ agent, onStart, onPause, onResume, onStop, onTrigger, onDelete }) {
+export default function FeatureAgentCard({ agent, onStart, onPause, onResume, onStop, onTrigger, isPending, onDelete }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const statusColor = STATUS_COLORS[agent.status] || 'text-gray-400';
   const statusBg = STATUS_BG[agent.status] || 'bg-gray-400/10';
@@ -48,7 +48,7 @@ export default function FeatureAgentCard({ agent, onStart, onPause, onResume, on
       )}
 
       <div className="flex flex-wrap items-center gap-1 pt-2 border-t border-port-border">
-        <FeatureAgentActions agent={agent} size="sm" onStart={onStart} onPause={onPause} onResume={onResume} onStop={onStop} onTrigger={onTrigger} />
+        <FeatureAgentActions agent={agent} size="sm" onStart={onStart} onPause={onPause} onResume={onResume} onStop={onStop} onTrigger={onTrigger} isPending={isPending} />
         <div className="flex-1" />
         {confirmingDelete ? (
           <ConfirmButtonPair

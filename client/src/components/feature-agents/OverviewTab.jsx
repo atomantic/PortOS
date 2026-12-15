@@ -2,7 +2,7 @@ import { Clock, Target, GitBranch } from '../icons';
 import FeatureAgentActions from './FeatureAgentActions';
 import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, describeFeatureAgentSchedule, AUTONOMY_LABELS, timeAgo } from './constants';
 
-export default function OverviewTab({ agent, onStart, onPause, onResume, onStop, onTrigger }) {
+export default function OverviewTab({ agent, onStart, onPause, onResume, onStop, onTrigger, isPending }) {
   const statusColor = STATUS_COLORS[agent.status] || 'text-gray-400';
   const statusBg = STATUS_BG[agent.status] || 'bg-gray-400/10';
 
@@ -19,7 +19,7 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
             <span className="text-sm text-gray-500">{AUTONOMY_LABELS[agent.autonomyLevel] || agent.autonomyLevel}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <FeatureAgentActions agent={agent} size="md" onStart={onStart} onPause={onPause} onResume={onResume} onStop={onStop} onTrigger={onTrigger} />
+            <FeatureAgentActions agent={agent} size="md" onStart={onStart} onPause={onPause} onResume={onResume} onStop={onStop} onTrigger={onTrigger} isPending={isPending} />
           </div>
         </div>
 

@@ -18,6 +18,7 @@ vi.mock('../services/apiApps.js', () => ({
 }));
 vi.mock('../services/apiAgents.js', () => ({
   getFeatureAgent: vi.fn((id) => makeDeferred(id)),
+  updateFeatureAgent: vi.fn(),
   startFeatureAgent: vi.fn(),
   pauseFeatureAgent: vi.fn(),
   resumeFeatureAgent: vi.fn(),
@@ -29,15 +30,19 @@ vi.mock('../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn() },
 }));
 
-// Keep the tab children inert — the header (which shows agent.name) is what we
-// assert on for "which agent is displayed."
 vi.mock('../components/feature-agents/OverviewTab', () => ({ default: () => null }));
-vi.mock('../components/feature-agents/ConfigTab', () => ({ default: () => null }));
+vi.mock('../hooks/useProviderModels', () => ({ default: () => ({ providers: [], activeProviderId: '' }) }));
+vi.mock('../hooks/useCodeReviewDefaults', () => ({ useCodeReviewDefaults: () => ({ reviewers: [], usernames: [], optionalReviewers: [], reviewerMaxRounds: {} }) }));
+vi.mock('../hooks/useReviewerModelOptions', () => ({
+  default: () => ({ optionsByReviewer: {}, freeText: {}, unavailable: {}, loaded: true }),
+}));
+vi.mock('../services/apiLocalLlm', () => ({ getToolUseModels: vi.fn().mockResolvedValue({ models: [] }) }));
 vi.mock('../components/feature-agents/RunsTab', () => ({ default: () => null }));
 vi.mock('../components/feature-agents/OutputTab', () => ({ default: () => null }));
 vi.mock('../components/feature-agents/GitTab', () => ({ default: () => null }));
 
-import { getFeatureAgent } from '../services/apiAgents.js';
+import { getFeatureAgent, updateFeatureAgent } from '../services/apiAgents.js';
+import socket from '../services/socket';
 import { getApps } from '../services/apiApps.js';
 import FeatureAgentDetail from './FeatureAgentDetail';
 
@@ -154,7 +159,6 @@ describe('FeatureAgentDetail load race', () => {
   });
 
   it('shows not-found when a refresh finds the shown agent deleted', async () => {
-    const socket = (await import('../services/socket')).default;
     render(
       <MemoryRouter initialEntries={['/feature-agents/agent-a/overview']}>
         <Harness />
@@ -171,6 +175,54 @@ describe('FeatureAgentDetail load race', () => {
     await act(async () => { statusHandler({ id: 'agent-a' }); });
     await waitFor(() => expect(screen.getByText('Feature agent not found')).toBeInTheDocument());
     expect(screen.queryByText('Agent Alpha')).not.toBeInTheDocument();
+  });
+
+  it('keeps dirty config edits across socket events and follows remote config again after saving', async () => {
+    const agent = {
+      id: 'agent-a', name: 'Agent Alpha', description: 'Maintain the app', appId: 'app1',
+      persona: 'Original persona', goals: ['Original goal'],
+      schedule: { mode: 'cron', cronExpression: '0 9 * * *' },
+    };
+    getApps.mockResolvedValueOnce([{ id: 'app1', name: 'Example App' }]);
+    getFeatureAgent.mockResolvedValueOnce(agent);
+    render(
+      <MemoryRouter initialEntries={['/feature-agents/agent-a/config']}>
+        <Harness />
+      </MemoryRouter>,
+    );
+
+    const persona = await screen.findByLabelText('Persona (system prompt)');
+    const goals = screen.getByLabelText('Goals (success criteria)');
+    fireEvent.change(persona, { target: { value: 'Local persona' } });
+    fireEvent.change(goals, { target: { value: 'Local goal\n  Another goal ' } });
+
+    const emit = async (event, snapshot) => {
+      getFeatureAgent.mockResolvedValueOnce(snapshot);
+      const [, handler] = socket.on.mock.calls.find(([name]) => name === event);
+      await act(async () => { handler({ id: agent.id }); });
+    };
+
+    await emit('cos:feature-agent:status', { ...agent, goals: [...agent.goals], status: 'active' });
+    expect(persona).toHaveValue('Local persona');
+    expect(goals).toHaveValue('Local goal\n  Another goal ');
+    expect(screen.queryByText(/saved configuration changed/i)).not.toBeInTheDocument();
+
+    await emit('cos:feature-agent:run-complete', { ...agent, persona: 'Remote persona', runCount: 1 });
+    expect(screen.getByRole('status')).toHaveTextContent(/saved configuration changed/i);
+    expect(persona).toHaveValue('Local persona');
+    expect(goals).toHaveValue('Local goal\n  Another goal ');
+
+    const saved = { ...agent, persona: 'Local persona', goals: ['Local goal', 'Another goal'] };
+    updateFeatureAgent.mockResolvedValueOnce(saved);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save Config' })); });
+    expect(updateFeatureAgent).toHaveBeenCalledWith(agent.id, expect.objectContaining({
+      persona: saved.persona,
+      goals: saved.goals,
+    }));
+    expect(screen.queryByText(/saved configuration changed/i)).not.toBeInTheDocument();
+
+    await emit('cos:feature-agent:status', { ...saved, persona: 'Remote after save' });
+    expect(persona).toHaveValue('Remote after save');
   });
 
   it('still renders the agent under StrictMode (mount→cleanup→remount must not strand the mounted guard)', async () => {
