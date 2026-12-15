@@ -1063,6 +1063,8 @@ describe('TUI usage fetchers (via getProviderQuotas)', () => {
   });
 
   it('reads Grok quota directly from `grok usage --json` without spawning a TUI PTY', async () => {
+    const futureReset = new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const normalizedReset = futureReset.replace(/Z$/, '.000Z');
     getAllProviders.mockResolvedValueOnce({
       activeProvider: 'grok',
       providers: [{ id: 'grok-cli', enabled: true, type: 'cli', command: 'grok', args: ['--prompt-file', '/dev/stdin'] }],
@@ -1075,7 +1077,7 @@ describe('TUI usage fetchers (via getProviderQuotas)', () => {
         plan: 'Super',
         period: 'weekly',
         usedPercent: 14.6,
-        resetsAt: '2026-12-15T17:33:08Z',
+        resetsAt: futureReset,
       }),
       stderr: '',
     });
@@ -1095,7 +1097,7 @@ describe('TUI usage fetchers (via getProviderQuotas)', () => {
       label: 'Weekly',
       percentUsed: 15,
       percentRemaining: 85,
-      resetsAt: '2026-12-15T17:33:08.000Z',
+      resetsAt: normalizedReset,
     });
   });
 
