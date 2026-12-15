@@ -76,9 +76,8 @@ else {
     });
     return child;
   };
-  const traced = Boolean(traceDir || attemptTraceDir);
   try {
-    process.exitCode = await runDeferredUpdate({ admission, launch: traced ? launch : spawn, cwd: ${JSON.stringify(repo)}, signal: controller.signal,
+    process.exitCode = await runDeferredUpdate({ admission, launch: traceDir || attemptTraceDir ? launch : spawn, cwd: ${JSON.stringify(repo)}, signal: controller.signal,
       // Keep real updater process attribution, but keep unrelated PostgreSQL
       // restores (including the serial DB tests) out of this fixture's inventory.
       legacySnapshot: async platform => (await snapshotLegacyProcesses(platform))

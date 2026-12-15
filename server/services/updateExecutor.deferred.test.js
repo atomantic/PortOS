@@ -17,28 +17,28 @@ const traceDirectory = root => join(root, 'update-trace');
 // Project the fixture supervisor's per-attempt trace onto allowlisted values:
 // whether the update child closed, its exit status, signal and terminal record,
 // and the typed code of a refusal thrown before or around the launch.
+function projectUpdateChild(raw) {
+  if (raw === null || raw === 'unreadable') return raw;
+  let traced;
+  try { traced = JSON.parse(raw); } catch { return 'unreadable'; }
+  if (traced?.spawned !== true) return 'unreadable';
+  if (!('code' in traced)) return { closed: false };
+  return {
+    closed: true,
+    exitCode: Number.isInteger(traced.code) && traced.code >= 0 && traced.code <= 255 ? traced.code : null,
+    signal: /^SIG[A-Z0-9]{1,16}$/.test(traced.signal ?? '') ? traced.signal : null,
+    terminal: [true, false, 'missing', 'unreadable'].includes(traced.terminal) ? traced.terminal : null,
+  };
+}
+
 async function supervisorTrace(root, attempt) {
   const read = name => readFile(join(traceDirectory(root), `${attempt}.${name}`), 'utf8')
     .catch(error => error.code === 'ENOENT' ? null : 'unreadable');
-  const child = await read('update-child');
-  let updateChild = child;
-  if (typeof child === 'string' && child !== 'unreadable') {
-    let traced;
-    try { traced = JSON.parse(child); } catch { traced = null; }
-    if (!traced || typeof traced !== 'object' || Array.isArray(traced) || traced.spawned !== true) updateChild = 'unreadable';
-    else if (!('code' in traced)) updateChild = { closed: false };
-    else {
-      updateChild = {
-        closed: true,
-        exitCode: Number.isInteger(traced.code) && traced.code >= 0 && traced.code <= 255 ? traced.code : null,
-        signal: /^SIG[A-Z0-9]{1,16}$/.test(traced.signal ?? '') ? traced.signal : null,
-        terminal: [true, false, 'missing', 'unreadable'].includes(traced.terminal) ? traced.terminal : null,
-      };
-    }
-  }
   const error = await read('supervisor-error');
-  const supervisorError = error === null || /^[A-Z][A-Z0-9_]{0,63}$/.test(error) || error === 'uncoded' ? error : 'unreadable';
-  return { updateChild, supervisorError };
+  return {
+    updateChild: projectUpdateChild(await read('update-child')),
+    supervisorError: error === null || error === 'uncoded' || /^[A-Z][A-Z0-9_]{0,63}$/.test(error) ? error : 'unreadable',
+  };
 }
 
 // Match the detached attempt by its PID. The automatic waiter has a separate
