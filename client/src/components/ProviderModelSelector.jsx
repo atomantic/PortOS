@@ -152,6 +152,147 @@ function ModelOption({ model, provider, modelAllowed, capability, unlistedModel 
   return <option value={opt.value} disabled={unavailable}>{label}{suffix}</option>;
 }
 
+const fieldLabel = (compact, htmlFor, text) => !compact && <label htmlFor={htmlFor} className="block text-xs text-gray-500 mb-1">{text}</label>;
+
+function ProviderSelectField({ id, compact, fieldClass, selectClass, label, describedBy, disabled, loading,
+  selectedProviderId, effectiveProviderId, selectedProvider, emptyProviderOption, providerAllowed, missingPreset,
+  presetGroups, selectedComposite, composeEnabled, onChange }) {
+  const optionFor = (provider) => <ProviderOption key={provider.id} provider={provider} providerAllowed={providerAllowed} />;
+  return (
+    <div className={fieldClass}>
+      {fieldLabel(compact, id, label)}
+      <select
+        id={id}
+        value={selectedProviderId}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled || loading}
+        title={compact ? label : undefined}
+        aria-label={compact ? label : undefined}
+        aria-describedby={describedBy}
+        className={selectClass}
+      >
+        {/* Rendered even when the caller forces a selection: mid-fetch there
+            is nothing else to offer, and a genuinely empty select reads as broken. */}
+        {loading
+          ? <option value="">Loading providers…</option>
+          : emptyProviderOption != null && <option value="">{emptyProviderLabel({ emptyProviderOption, effectiveProviderId, selectedProvider })}</option>}
+        {missingPreset && <ProviderOption provider={missingPreset} />}
+        {presetGroups.map((group) => (
+          <optgroup key={group.harnessId} label={group.label}>{group.providers.map(optionFor)}</optgroup>
+        ))}
+        {(selectedComposite || composeEnabled) && (
+          <optgroup label="Custom">
+            {selectedComposite && optionFor(selectedComposite)}
+            {composeEnabled && <option value={COMPOSE_OPTION_VALUE}>Custom combination…</option>}
+          </optgroup>
+        )}
+      </select>
+    </div>
+  );
+}
+
+function ModelEffortFields({ compact, fieldClass, selectClass, modelSelectId, effortSelectId, modelLabel,
+  selectedModel, selectedProvider, effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort,
+  emptyModelOption, modelAllowed, capability, toolHint, effort, effortAllowed, disabled, modelDisabled, loading,
+  onModelChange, onEffortChange }) {
+  return (
+    <>
+      {(showModel || modelLoading) && (
+        <div className={fieldClass}>
+          {fieldLabel(compact, modelSelectId, modelLabel)}
+          <select
+            id={modelSelectId}
+            value={selectedModel}
+            onChange={(e) => onModelChange(e.target.value)}
+            disabled={disabled || modelDisabled || loading || modelLoading}
+            title={compact ? modelLabel : undefined}
+            aria-label={compact ? modelLabel : undefined}
+            className={selectClass}
+          >
+            {modelLoading && <option value={selectedModel}>Loading models…</option>}
+            {!modelLoading && emptyModelOption != null && <option value="">{selectedProvider?.defaultModel ? `${emptyModelOption} — ${displayProviderModelName(selectedProvider, selectedProvider.defaultModel)}` : emptyModelOption}</option>}
+            {!modelLoading && modelOptions.map((m, i) => (
+              <ModelOption key={modelOption(m)?.value ?? i} model={m} provider={selectedProvider} modelAllowed={modelAllowed} capability={capability} unlistedModel={unlistedModel} />
+            ))}
+          </select>
+          {/* No remediation link: this selector renders in hosts that aren't
+              wrapped in a Router, so the shared warning stays link-free here. */}
+          {!modelLoading && toolHint?.toolCapable === false && (
+            <ToolUseWarning model={effectiveModel} isProviderDefault={!selectedModel} className="mt-1" />
+          )}
+        </div>
+      )}
+      {showEffort && (
+        <div className={fieldClass}>
+          {fieldLabel(compact, effortSelectId, 'Thinking effort')}
+          <EffortSelect
+            id={effortSelectId}
+            provider={selectedProvider}
+            model={effectiveModel}
+            value={effort || ''}
+            onChange={onEffortChange}
+            disabled={disabled || loading}
+            optionFilter={effortAllowed}
+            className={selectClass}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+function useSelectorProvider({ providerList, lookupId, selectedProviderId, knownProviders, loading }) {
+  const listedProvider = providerList.find((p) => p.id === lookupId);
+  // Composites resolve the route. Missing presets only need a display name.
+  const needsComposite = !listedProvider && isCompositeProviderId(lookupId);
+  const missingPresetId = !loading && selectedProviderId && !isCompositeProviderId(selectedProviderId)
+    && !providerList.some((p) => p.id === selectedProviderId) ? selectedProviderId : null;
+  const fetchedPreset = useMissingPreset(knownProviders ? null : missingPresetId);
+  const presetLookup = knownProviders
+    ? { record: knownProviders.find((provider) => provider.id === missingPresetId) }
+    : fetchedPreset;
+  const catalog = useProviderCatalog(needsComposite);
+  const selectedProvider = listedProvider || (needsComposite ? catalog.resolveRef(lookupId) : undefined) || undefined;
+  return { listedProvider, selectedProvider, catalog, presetLookup };
+}
+
+function ProviderExecutionOptions({ compact, loading, catalogLoading, fieldClass, selectClass, selectedProvider,
+  effectiveModel, onExecutionOptionsChange, executionOptions, changeExecutionOptions, disabled, executionOptionsSaving,
+  composingSelection, providerAllowed }) {
+  if (!selectedProvider && !(compact && (loading || catalogLoading))) return null;
+  const value = onExecutionOptionsChange ? executionOptions
+    : selectedProvider?.executionSourceProviderId ? selectedProvider.executionSelectionOptions ?? selectedProvider.executionOptions
+    : undefined;
+  const locked = disabled || loading || executionOptionsSaving || composingSelection || selectedProvider?.enabled === false
+    || Boolean(selectedProvider && providerAllowed && !providerAllowed(selectedProvider));
+  return (
+    <ExecutionOptionsSelect
+      compact={compact}
+      awaitingProvider={!selectedProvider}
+      fieldClassName={fieldClass}
+      provider={selectedProvider}
+      model={effectiveModel}
+      value={value}
+      onChange={changeExecutionOptions}
+      disabled={locked}
+      className={selectClass}
+    />
+  );
+}
+
+function useSelectorCapabilities({ highlightToolUse, highlightVision, effectiveModel, selectedProvider }) {
+  // Authoritative capability ids from the backends, gated so non-agent pickers
+  // never pay for the scan. Nothing is asserted until the scan settles
+  // (success or failure) to avoid a flash of false "no known tool use".
+  const { idsByProvider: toolUseIdsByProvider, loaded: toolUseLoaded } = useToolUseModelIds(highlightToolUse);
+  const { idsByProvider: visionIdsByProvider, loaded: visionLoaded } = useVisionModelIds(highlightVision);
+  const annotateToolUse = highlightToolUse && toolUseLoaded;
+  const annotateVision = highlightVision && visionLoaded;
+  const toolHint = annotateToolUse ? localToolUseHint(effectiveModel, selectedProvider, toolUseIdsByProvider) : null;
+  const capability = capabilityOptions({ annotateToolUse, annotateVision, toolUseIdsByProvider, visionIdsByProvider });
+  return { toolHint, capability };
+}
+
 export default function ProviderModelSelector(props) {
   const {
     selectedProviderId, effectiveProviderId, knownProviders, selectedModel = '', availableModels = [],
@@ -172,17 +313,9 @@ export default function ProviderModelSelector(props) {
   const effortAllowed = selectionPolicy?.effort;
 
   const { providerList, lookupId, rememberPreset } = useSelectablePresets(props);
-  const listedProvider = providerList.find((p) => p.id === lookupId);
-  // Composites resolve the route. Missing presets only need a display name.
-  const needsComposite = !listedProvider && isCompositeProviderId(lookupId);
-  const missingPresetId = !loading && selectedProviderId && !isCompositeProviderId(selectedProviderId)
-    && !providerList.some((p) => p.id === selectedProviderId) ? selectedProviderId : null;
-  const fetchedPreset = useMissingPreset(knownProviders ? null : missingPresetId);
-  const presetLookup = knownProviders
-    ? { record: knownProviders.find((provider) => provider.id === missingPresetId) }
-    : fetchedPreset;
-  const catalog = useProviderCatalog(needsComposite);
-  const selectedProvider = listedProvider || (needsComposite ? catalog.resolveRef(lookupId) : undefined) || undefined;
+  const { listedProvider, selectedProvider, catalog, presetLookup } = useSelectorProvider({
+    providerList, lookupId, selectedProviderId, knownProviders, loading,
+  });
   // A blank model ("Default model") runs the provider's own defaultModel, which
   // can be a non-tool model, so warnings and the effort ladder use the EFFECTIVE model.
   const effectiveModel = effectiveModelFor(selectedProvider, selectedModel);
@@ -192,15 +325,7 @@ export default function ProviderModelSelector(props) {
       onProviderChange, onModelChange, onEffortChange, onExecutionOptionsChange,
     });
 
-  // Authoritative capability ids from the backends, gated so non-agent pickers
-  // never pay for the scan. Nothing is asserted until the scan settles
-  // (success or failure) to avoid a flash of false "no known tool use".
-  const { idsByProvider: toolUseIdsByProvider, loaded: toolUseLoaded } = useToolUseModelIds(highlightToolUse);
-  const { idsByProvider: visionIdsByProvider, loaded: visionLoaded } = useVisionModelIds(highlightVision);
-  const annotateToolUse = highlightToolUse && toolUseLoaded;
-  const annotateVision = highlightVision && visionLoaded;
-  const toolHint = annotateToolUse ? localToolUseHint(effectiveModel, selectedProvider, toolUseIdsByProvider) : null;
-  const capability = capabilityOptions({ annotateToolUse, annotateVision, toolUseIdsByProvider, visionIdsByProvider });
+  const { toolHint, capability } = useSelectorCapabilities({ highlightToolUse, highlightVision, effectiveModel, selectedProvider });
 
   const derived = deriveProviderSelectorModel({
     providerList, selectedProviderId, selectedProvider, selectedModel, effectiveModel, availableModels, catalog, presetLookup,
@@ -233,84 +358,19 @@ export default function ProviderModelSelector(props) {
   const fieldClass = compact ? 'flex-1 min-w-[min(100%,9rem)]' : 'flex-1 min-w-0';
   const selectClass = `${SELECT_CLASS}${dense ? ' sm:min-h-8 sm:py-1 sm:text-xs' : ''}${compact ? ' pointer-coarse:min-h-11' : ''}`;
   const modelLoading = compact && (loading || catalog.loading) && Boolean(onModelChange);
-  const fieldLabel = (htmlFor, text) => !compact && <label htmlFor={htmlFor} className="block text-xs text-gray-500 mb-1">{text}</label>;
-  const optionFor = (p) => <ProviderOption key={p.id} provider={p} providerAllowed={providerAllowed} />;
+  const fieldStyle = { compact, fieldClass, selectClass };
   return (
     <div className={layout === 'stacked' ? 'flex flex-col gap-1' : rowClass}>
-      <div className={fieldClass}>
-        {fieldLabel(providerSelectId, label)}
-        <select
-          id={providerSelectId}
-          value={selectedProviderId}
-          onChange={(e) => handleProviderSelect(e.target.value)}
-          disabled={disabled || loading}
-          title={compact ? label : undefined}
-          aria-label={compact ? label : undefined}
-          aria-describedby={describedBy}
-          className={selectClass}
-        >
-          {/* Rendered even when the caller forces a selection: mid-fetch there
-              is nothing else to offer, and a genuinely empty select reads as broken. */}
-          {loading
-            ? <option value="">Loading providers…</option>
-            : emptyProviderOption != null && <option value="">{emptyProviderLabel({ emptyProviderOption, effectiveProviderId, selectedProvider })}</option>}
-          {missingPreset && <ProviderOption provider={missingPreset} />}
-          {presetGroups.map((group) => (
-            <optgroup key={group.harnessId} label={group.label}>{group.providers.map(optionFor)}</optgroup>
-          ))}
-          {(selectedComposite || composeEnabled) && (
-            <optgroup label="Custom">
-              {selectedComposite && optionFor(selectedComposite)}
-              {composeEnabled && <option value={COMPOSE_OPTION_VALUE}>Custom combination…</option>}
-            </optgroup>
-          )}
-        </select>
-      </div>
-      {(showModel || modelLoading) && (
-        <div className={fieldClass}>
-          {fieldLabel(modelSelectId, modelLabel)}
-          <select
-            id={modelSelectId}
-            value={selectedModel}
-            onChange={(e) => handleModelChange(e.target.value)}
-            disabled={disabled || modelDisabled || loading || modelLoading}
-            title={compact ? modelLabel : undefined}
-            aria-label={compact ? modelLabel : undefined}
-            className={selectClass}
-          >
-            {modelLoading && <option value={selectedModel}>Loading models…</option>}
-            {!modelLoading && emptyModelOption != null && <option value="">{selectedProvider?.defaultModel ? `${emptyModelOption} — ${displayProviderModelName(selectedProvider, selectedProvider.defaultModel)}` : emptyModelOption}</option>}
-            {!modelLoading && modelOptions.map((m, i) => (
-              <ModelOption key={modelOption(m)?.value ?? i} model={m} provider={selectedProvider} modelAllowed={modelAllowed} capability={capability} unlistedModel={unlistedModel} />
-            ))}
-          </select>
-          {/* No remediation link: this selector renders in hosts that aren't
-              wrapped in a Router, so the shared warning stays link-free here. */}
-          {!modelLoading && toolHint?.toolCapable === false && (
-            <ToolUseWarning model={effectiveModel} isProviderDefault={!selectedModel} className="mt-1" />
-          )}
-        </div>
-      )}
-      {showEffort && (
-        <div className={fieldClass}>
-          {fieldLabel(effortSelectId, 'Thinking effort')}
-          <EffortSelect
-            id={effortSelectId}
-            provider={selectedProvider}
-            model={effectiveModel}
-            value={effort || ''}
-            onChange={(value) => { beginSelection(); onEffortChange(value); }}
-            disabled={disabled || loading}
-            optionFilter={effortAllowed}
-            className={selectClass}
-          />
-        </div>
-      )}
-      {showExecutionOptions && (selectedProvider || (compact && (loading || catalog.loading))) && (
-        <ExecutionOptionsSelect compact={compact} awaitingProvider={!selectedProvider} fieldClassName={fieldClass} provider={selectedProvider} model={effectiveModel}
-          value={onExecutionOptionsChange ? executionOptions : selectedProvider?.executionSourceProviderId ? selectedProvider.executionSelectionOptions ?? selectedProvider.executionOptions : undefined} onChange={changeExecutionOptions}
-          disabled={disabled || loading || executionOptionsSaving || composingSelection || selectedProvider?.enabled === false || Boolean(selectedProvider && providerAllowed && !providerAllowed(selectedProvider))} className={selectClass} />
-      )}
+      <ProviderSelectField {...fieldStyle} id={providerSelectId} {...{ label, describedBy, disabled, loading,
+        selectedProviderId, effectiveProviderId, selectedProvider, emptyProviderOption, providerAllowed,
+        missingPreset, presetGroups, selectedComposite, composeEnabled }} onChange={handleProviderSelect} />
+      <ModelEffortFields {...fieldStyle} {...{ modelSelectId, effortSelectId, modelLabel, selectedModel, selectedProvider,
+        effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort, emptyModelOption, modelAllowed,
+        capability, toolHint, effort, effortAllowed, disabled, modelDisabled, loading }} onModelChange={handleModelChange}
+        onEffortChange={(value) => { beginSelection(); onEffortChange(value); }} />
+      {showExecutionOptions && <ProviderExecutionOptions {...{ compact, loading, catalogLoading: catalog.loading,
+        fieldClass, selectClass, selectedProvider, effectiveModel, onExecutionOptionsChange, executionOptions,
+        changeExecutionOptions, disabled, executionOptionsSaving, composingSelection, providerAllowed }} />}
       {composeEnabled && (
         <ProviderComposePopover
           open={composeOpen}
