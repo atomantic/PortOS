@@ -6,7 +6,7 @@ import { isPlainObject } from './objects.js';
 
 export const JOB_KINDS = Object.freeze([
   'video', 'video-upscale', 'video-erase', 'video-stitch', 'video-vertical',
-  'continuity-audit', 'video-sharing', 'html-composition', 'image', 'audio', 'supercollider',
+  'continuity-audit', 'video-sharing', 'html-composition', 'image', 'audio', 'supercollider', 'daw-bounce',
 ]);
 export const JOB_STATUSES = Object.freeze(['queued', 'running', 'completed', 'failed', 'canceled']);
 

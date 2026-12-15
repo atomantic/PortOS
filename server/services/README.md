@@ -30,6 +30,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `provider/`, `backup/`, `sharing/`, `identity/`, `worktree/`, `branchReconcile/` | Provider execution, backups, sharing, identity, worktree and branch maintenance. |
 | `agentTuiSpawning/` | Agent PTY lifecycle, invocation configuration, output spooling, and completion sentinels. |
 | `albums/`, `artists/`, `authors/`, `tracks/` | Record logic and persistence for music and author catalogs. |
+| `dawSessions/` | Local DAW arrangements, storage backends, and imports from the music library. |
 | `autonomousJobs/` | Autonomous job handlers, state, and run notes. |
 | `blenderModels/` | Blender model generation, baking, review views, and records. |
 | `blenderWorkspace/` | Blender workspace workers, source trees, and job containment. |

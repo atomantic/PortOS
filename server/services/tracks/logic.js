@@ -66,7 +66,7 @@ import { DURATION_MIN_SEC, DURATION_MAX_SEC } from '../../lib/trackLimits.js';
 export { RENDER_SOURCES, DURATION_MIN_SEC, DURATION_MAX_SEC } from '../../lib/trackLimits.js';
 export { TITLE_MAX, ALBUM_ID_MAX, ARTIST_ID_MAX, ARTIST_NAME_MAX, CONCEPT_MAX, LYRICS_MAX, PROMPT_MAX, ENGINE_MAX, MODEL_ID_MAX, EXECUTION_PROFILE_MAX, AUDIO_FILENAME_MAX, RENDER_ID_MAX, RENDER_SOURCE_MAX, RENDERS_MAX };
 
-export const TRACK_ID_RE = /^track-[A-Za-z0-9-]{1,64}$/;
+export { TRACK_ID_RE } from '../../lib/trackLimits.js';
 
 // Render provenance slug (see `source` above). A lowercase slug rather than a
 // closed enum so a later import source is a value, not a sanitizer change; the

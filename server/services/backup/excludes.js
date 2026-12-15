@@ -126,6 +126,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/photoreal-blends/', reason: 'Latest Blender scene per Environment, rebuilt from its greybox by the next Photoreal render', overridable: true },
   { path: '/code-animation-workspaces/', reason: 'In-flight sandboxed Code Animation worker workspaces — removed when each run ends', overridable: false },
   { path: '/code-animation-exports/', reason: 'Code Animation frame-exact export staging — the stored HTML plus render shim, staged once per export', overridable: true },
+  { path: '/music/.daw-*/', reason: 'In-flight DAW audio bounce scratch', overridable: false },
   { path: '/music-video-compositions/', reason: 'In-flight music-video typography overlay scratch — removed when its render ends and swept at boot', overridable: false },
   { path: '/music-video-film-look/', reason: 'In-flight music-video film look pass (a staged link to the finished render) — removed when the pass ends', overridable: false },
   { path: '/music-video-pdf/', reason: 'In-flight sheet page printed to PDF — removed when each export ends', overridable: false },

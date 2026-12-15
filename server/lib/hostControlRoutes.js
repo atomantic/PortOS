@@ -226,6 +226,10 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/video-gen/models/:modelId/download/progress',
   'GET /api/local-llm/install/status',
   'GET /api/music/supercollider/status',
+  // Unpublished DAW arrangements, embedded source and bounce results.
+  'GET /api/daw/sessions',
+  'GET /api/daw/sessions/:id',
+  'GET /api/daw/bounces/:jobId/events',
   // Private performance directions and their saved briefs.
   'GET /api/catalog/voice-designs',
   'GET /api/catalog/voice-designs/:id',

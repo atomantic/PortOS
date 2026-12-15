@@ -1932,6 +1932,18 @@ CREATE TABLE IF NOT EXISTS tracks (
 
 CREATE INDEX IF NOT EXISTS idx_tracks_live ON tracks (deleted) WHERE deleted = FALSE;
 
+CREATE TABLE IF NOT EXISTS daw_sessions (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    deleted BOOLEAN DEFAULT FALSE,
+    deleted_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_daw_sessions_live ON daw_sessions (created_at) WHERE deleted = FALSE;
+
 CREATE TABLE IF NOT EXISTS pipeline_series (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,

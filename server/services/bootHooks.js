@@ -67,6 +67,7 @@ const mediaRuntimeLoaders = {
   sharingCopy: () => import('./musicVideo/sharingCopy.js'),
   htmlComposition: () => import('./htmlComposition/index.js'),
   superCollider: () => import('./superColliderRender.js'),
+  dawBounce: () => import('./dawBounce.js'),
   audioRemote: () => import('./audioGen/remote.js'),
   imageRemote: () => import('./imageGen/remote.js'),
   videoRemote: () => import('./videoGen/remote.js'),

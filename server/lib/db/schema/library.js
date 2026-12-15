@@ -1,4 +1,4 @@
-// Creative-library DDL — authors, artists, albums, and tracks. Extracted
+// Creative-library DDL — authors, artists, albums, tracks, and DAW sessions. Extracted
 // verbatim from ensureSchemaImpl() in server/lib/db.js (#2832); idempotent,
 // runs on every boot.
 export const libraryDdl = [
@@ -74,4 +74,15 @@ export const libraryDdl = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_tracks_live ON tracks (deleted) WHERE deleted = FALSE`,
 
+    // Machine-local arrangements. Mirrors the DAW sessions block in init-db.sql.
+    `CREATE TABLE IF NOT EXISTS daw_sessions (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW(),
+      deleted BOOLEAN DEFAULT FALSE,
+      deleted_at TIMESTAMPTZ
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_daw_sessions_live ON daw_sessions (created_at) WHERE deleted = FALSE`,
 ];

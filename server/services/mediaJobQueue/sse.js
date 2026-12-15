@@ -155,9 +155,10 @@ export function ensureSseEntry(jobId) {
 // 3. Terminal job after the grace window — entry is gone; we synthesize a
 //    one-shot terminal frame from the archived job and end the stream so
 //    a late client doesn't hang on an empty SSE stream forever.
-export function attachSseClient(jobId, res) {
+export function attachSseClient(jobId, res, { kind } = {}) {
   const job = findJob(jobId);
-  if (!job) return false;
+  // Older generic media event URLs lack the DAW route's host-control gate.
+  if (!job || (kind ? job.kind !== kind : job.kind === 'daw-bounce')) return false;
   if (sseJobs.has(jobId)) return attachSse(sseJobs, jobId, res);
   // No SSE entry but the job is still live (queued/running) — the entry was
   // dropped or never created (e.g. crash recovery). Create one on the fly

@@ -124,3 +124,41 @@ Request schema validation answers `400` with
 also set their own code (for example `MERGE_METHOD_NOT_ALLOWED`) on top of the
 status — branch on the status first, and treat an unfamiliar `code` as a
 refinement of it.
+
+## Local DAW sessions
+
+DAW sessions live in PostgreSQL on the current machine. Use the same operator
+session as other private PortOS routes. Audio clips refer to files in the Music
+library by basename.
+
+| Method and path under `/api/daw` | Response |
+| --- | --- |
+| `GET /sessions` | Array of live session summaries with lane counts |
+| `POST /sessions` | `201` and the session. Supply a `title` and optionally a `trackId` to seed an audio lane from its active take. |
+| `GET /sessions/:id` | Full session with arrangement and mixer settings |
+| `PATCH /sessions/:id` | Updated session. Send the top-level fields to replace. |
+| `DELETE /sessions/:id` | `{ id }` after soft deletion |
+| `POST /sessions/:id/import-track` | Updated session after adding aligned audio lanes at time zero |
+| `POST /sessions/:id/bounce` | `202 { jobId }` for the saved arrangement at submission time |
+| `GET /bounces/:jobId/events` | Media queue SSE. The `complete` event carries the export in `result`. |
+| `POST /bounces/:jobId/cancel` | Queue cancellation status |
+
+Import with `{ trackId }` for the active take, `{ trackId, renderId }` for
+a specific take, or `{ trackId, stems: [{ audioFilename, stemRole, sourceRenderId? }] }`
+for files already in the library.
+
+Bounce options include `format` (`wav`, `flac`, or `mp3`), `range` with start
+and end seconds, `laneIds`, and `scope` (`mix` or `stems`). The full mix runs
+through the end of the last selected audio clip. For a loop excerpt, pass the
+session's loop range explicitly. Stems mode also exports each active bus and
+ungrouped lane before the master stage, aligned to the mix's start and length.
+Synth lanes with source and no clips render offline. Other lane types contribute
+their pre-rendered audio clips.
+
+Exports are stereo at 48 kHz. WAV and FLAC retain 24-bit audio. A configured
+`master.targetLufs` masters the mix and measures the encoded file, with integrated
+LUFS, true peak and pre-master measurements in `result.loudness`.
+`master.preserveDynamics` uses gain-only mastering within the peak budget.
+The result includes `audioFilename`, `durationSec`, and the requested `stems`.
+Set `saveToTrackId` or `createTrackTitle` to make the mix an active take and
+include `trackId` and `renderId` in the result.
