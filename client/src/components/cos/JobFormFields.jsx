@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Plus, Trash2, ChevronUp, ChevronDown } from '../icons';
 import FormField from '../ui/FormField';
 import ToggleSwitch from '../ToggleSwitch';
@@ -66,8 +66,8 @@ function serializeOptions(options) {
  * back into the textarea would erase each newline as it is typed (after `a\n`
  * the parse yields one option and the serialize yields `a`), making a
  * multi-option list impossible to enter. So: raw text drives the textarea, the
- * parsed form is what leaves the component, and an external change to the field
- * (a reorder, a type switch) re-seeds the raw text via `key`.
+ * parsed form is what leaves the component, and a type switch or replaced
+ * field definition re-seeds the raw text via `key`.
  */
 function OptionsEditor({ options, onChange }) {
   const [text, setText] = useState(() => serializeOptions(options));
@@ -107,8 +107,26 @@ export function missingRequiredJobFormFields(fields, values) {
 
 /** Edit the definitions: what inputs this job exposes. */
 export function JobFormFieldsEditor({ fields = [], onChange }) {
+  // Keep React row identity off the field objects so emitted payloads stay schema-clean.
+  const rowIdsRef = useRef(new WeakMap());
+  const nextRowIdRef = useRef(1);
+
+  const getRowId = (field) => {
+    let id = rowIdsRef.current.get(field);
+    if (!id) {
+      id = `field-row-${nextRowIdRef.current++}`;
+      rowIdsRef.current.set(field, id);
+    }
+    return id;
+  };
+
   const update = (index, patch) => {
-    onChange(fields.map((field, i) => (i === index ? { ...field, ...patch } : field)));
+    onChange(fields.map((field, i) => {
+      if (i !== index) return field;
+      const nextField = { ...field, ...patch };
+      rowIdsRef.current.set(nextField, getRowId(field));
+      return nextField;
+    }));
   };
 
   const changeType = (index, type) => {
@@ -137,8 +155,10 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
       </p>
 
       <div className="space-y-2">
-        {fields.map((field, index) => (
-          <div key={index} className="bg-port-bg/60 border border-port-border rounded-lg p-3 space-y-2">
+        {fields.map((field, index) => {
+          const rowId = getRowId(field);
+          return (
+          <div key={rowId} className="bg-port-bg/60 border border-port-border rounded-lg p-3 space-y-2">
             <div className="flex items-start gap-2">
               <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <FormField label="Label" compact>
@@ -206,7 +226,7 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
 
             {isChoiceField(field.type) && (
               <OptionsEditor
-                key={`${index}-${field.type}`}
+                key={`${rowId}-${field.type}`}
                 options={field.options}
                 onChange={(options) => update(index, { options })}
               />
@@ -242,7 +262,8 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <button
