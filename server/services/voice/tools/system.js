@@ -5,7 +5,7 @@
 import { listProcesses, restartApp } from '../../pm2.js';
 import { annotateExpectedExit } from '../../appProcessStatus.js';
 import { getItems, getFeeds, markItemRead, markAllRead } from '../../feeds.js';
-import { clampLimit } from './shared.js';
+import { clampLimit, invalidToolArg } from './shared.js';
 
 export const SYSTEM_INTENT_RE = /\b(restart|crash(?:ed)?|pm2|process|service|is.*(?:running|down|up)|status)\b/i;
 // "mark.*read" / "mark.*unread" pairs feeds_mark_read with feeds_digest:
@@ -62,7 +62,7 @@ export const SYSTEM_TOOLS = [
       required: ['name'],
     },
     execute: async ({ name }) => {
-      if (typeof name !== 'string' || !name.trim()) throw new Error('name is required');
+      if (typeof name !== 'string' || !name.trim()) invalidToolArg('name is required');
       const trimmed = name.trim();
       const lower = trimmed.toLowerCase();
       const procs = await listProcesses();

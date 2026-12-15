@@ -7,7 +7,7 @@
 
 import { listIngredients as listCatalogIngredients, listRefsForIngredient } from '../../catalog/catalogDB.js';
 import { getActiveCatalogTypes, isActiveType } from '../../../lib/catalog/catalogTypes.js';
-import { clampLimit } from './shared.js';
+import { clampLimit, invalidToolArg } from './shared.js';
 import { escapeRegExp } from '../../../lib/textUtils.js';
 
 // Creative catalog lookups — "find my character X", "what scenes feature Y",
@@ -87,7 +87,7 @@ export const CATALOG_TOOLS = [
       required: ['query'],
     },
     execute: async ({ query, type, limit = 5 } = {}) => {
-      if (typeof query !== 'string' || !query.trim()) throw new Error('query is required');
+      if (typeof query !== 'string' || !query.trim()) invalidToolArg('query is required');
       const q = query.trim();
       const max = clampLimit(limit, 5, 20);
       // Accept any ACTIVE type (built-in or user-defined); an unknown type

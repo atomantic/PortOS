@@ -5,7 +5,7 @@
 import { getGoals, updateGoalProgress, addProgressEntry } from '../../identity.js';
 import { todayInTimezone } from '../../../lib/timezone.js';
 import { getUserTimezone } from '../../userTimezone.js';
-import { clampLimit } from './shared.js';
+import { clampLimit, invalidToolArg } from './shared.js';
 
 export const GOALS_INTENT_RE = /\b(goals?|progress|objective)\b/i;
 
@@ -83,10 +83,10 @@ export const GOALS_TOOLS = [
     },
     execute: async ({ goalQuery, progress }) => {
       if (typeof goalQuery !== 'string' || !goalQuery.trim()) {
-        throw new Error('goalQuery is required');
+        invalidToolArg('goalQuery is required');
       }
       if (typeof progress !== 'number' || !Number.isFinite(progress) || progress < 0 || progress > 100) {
-        throw new Error('progress must be a number between 0 and 100');
+        invalidToolArg('progress must be a number between 0 and 100');
       }
       const query = goalQuery.trim();
       const data = await getGoals();
@@ -132,9 +132,9 @@ export const GOALS_TOOLS = [
     },
     execute: async ({ goalQuery, note, durationMinutes }) => {
       if (typeof goalQuery !== 'string' || !goalQuery.trim()) {
-        throw new Error('goalQuery is required');
+        invalidToolArg('goalQuery is required');
       }
-      if (typeof note !== 'string' || !note.trim()) throw new Error('note is required');
+      if (typeof note !== 'string' || !note.trim()) invalidToolArg('note is required');
       const query = goalQuery.trim();
       const data = await getGoals();
       const { match } = findGoalByQuery(data.goals || [], query);
