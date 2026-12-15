@@ -27,7 +27,6 @@ import { mkdir, readdir, rename, rm, writeFile } from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   findFfmpeg, runFfmpegProcess, vfrSyncArgs, bt709TagFilter, BT709_CONTAINER_ARGS,
@@ -37,7 +36,7 @@ import { enqueueJob } from '../mediaJobQueue/index.js';
 import { videoGenEvents } from './events.js';
 import { getHistoryItem } from './history.js';
 import {
-  publishUpscaledVideo, removeOwnedUpscaleFile, resolveQueuedUpscaleSource, resolveUpscaleMusicVideo,
+  publishUpscaledVideo, resolveQueuedUpscaleSource, resolveUpscaleMusicVideo,
 } from './upscaleJobHelpers.js';
 import { finalizeUpscaleOutput } from './upscaleFfmpeg.js';
 import { planUpscaleHistoryItem } from './upscaleVideo.js';
@@ -199,7 +198,6 @@ async function upscaleVideo({
   const renderStartedAtMs = Date.now();
   // Deterministic, so a run replayed after a crash clears its predecessor's scratch.
   const workDir = join(tmpdir(), `portos-realesrgan-${jobId}`);
-  let unpublishedPath = null;
   try {
     const model = REALESRGAN_MODELS[realesrganModel];
     if (!model) throw new ServerError(`Unknown Real-ESRGAN weights '${realesrganModel}'`, { status: 400, code: 'VALIDATION_ERROR' });
@@ -215,7 +213,7 @@ async function upscaleVideo({
     console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] with ${model.id}: ${source.width}×${source.height} → ${target.width}×${target.height}`);
 
     await rm(workDir, { recursive: true, force: true });
-    await mkdir(join(workDir, 'frames'), { recursive: true });
+    await mkdir(join(workDir, 'frames'), { recursive: true, mode: 0o700 });
     emitProgress({ progress: 0.02, message: 'Reading frames…' });
     // Every decoded frame, in order, with no rate conversion: the frame list IS
     // the source's cadence, and its length is the deliverable's frame count.
@@ -242,8 +240,7 @@ async function upscaleVideo({
     emitProgress({ progress: 0.92, message: 'Restoring the source audio…' });
     const newId = randomUUID();
     const newFilename = `${newId}.mp4`;
-    const deliverablePath = join(PATHS.videos, newFilename);
-    unpublishedPath = deliverablePath;
+    const deliverablePath = join(workDir, newFilename);
     const finalized = await finalizeUpscaleOutput(rawPath, deliverablePath, {
       width: target.width,
       height: target.height,
@@ -254,7 +251,6 @@ async function upscaleVideo({
     failIfCanceled(signal);
     if (!finalized.ok) throw new ServerError(`Failed to finish the upscaled clip: ${finalized.reason}`, { status: 500, code: 'UPSCALE_MUX_FAILED' });
 
-    unpublishedPath = null;
     return await publishUpscaledVideo({
       jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
       isCanceled: () => signal.aborted,
@@ -270,9 +266,6 @@ async function upscaleVideo({
       }),
       formatSuccessLog: row => `✅ Upscaled [${newId.slice(0, 8)}] with ${model.id}: ${newFilename} (${row.width}×${row.height}, ${row.numFrames} frames, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
     });
-  } catch (err) {
-    await removeOwnedUpscaleFile(jobId, unpublishedPath);
-    throw err;
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }

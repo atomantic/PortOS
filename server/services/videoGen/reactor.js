@@ -12,6 +12,7 @@ import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { attachSseClient as attachSse, closeJobAfterDelay, createJobFailureFinalizer } from '../../lib/sseUtils.js';
 import { videoGenEvents } from './events.js';
 import { finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
+import { createVideoOutputStage } from './videoOutputStage.js';
 import { isStagedUpload } from './hostedJobRunner.js';
 import { mutateVideoHistory } from './history.js';
 import { getSettings } from '../settings.js';
@@ -246,7 +247,6 @@ async function generateVideoPrepared({
 
   const jobId = providedJobId || randomUUID();
   const filename = `${jobId}.mp4`;
-  const outputPath = join(PATHS.videos, filename);
 
   const meta = {
     id: jobId,
@@ -267,7 +267,7 @@ async function generateVideoPrepared({
   emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Preparing Reactor runtime…');
 
   runReactorVideo(job, jobId, {
-    apiKey, ...request, sourceImagePath, uploadedTempPath, uploadedTempPaths, outputPath, filename, meta,
+    apiKey, ...request, sourceImagePath, uploadedTempPath, uploadedTempPaths, filename, meta,
   }).catch((err) => {
     console.error(`❌ reactor video run failed [${jobId.slice(0, 8)}]: ${err?.message}`);
   });
@@ -280,7 +280,7 @@ async function generateVideoPrepared({
 }
 
 async function runReactorVideo(job, jobId, {
-  apiKey, prompt, seconds, seed, aspect, continueFromClipId, sourceImagePath, uploadedTempPath = null, uploadedTempPaths = [], outputPath, filename, meta,
+  apiKey, prompt, seconds, seed, aspect, continueFromClipId, sourceImagePath, uploadedTempPath = null, uploadedTempPaths = [], filename, meta,
 }) {
   const entry = { aborted: false, finalizing: false, stop: null };
   entry.aborted = preparations.take(jobId);
@@ -288,7 +288,10 @@ async function runReactorVideo(job, jobId, {
   // Declared outside the try so the finally can still delete a fitted frame
   // whose render failed after it was written.
   let frame = { aspect, canvas: reactorCanvas(aspect), framePath: sourceImagePath, fittedPath: null };
+  let stage;
   try {
+    stage = await createVideoOutputStage(jobId, filename);
+    const outputPath = stage.path;
     // Resolved before the token is minted, so a starting frame PortOS could not
     // fit costs nothing on the reactor side.
     frame = await prepareReactorStartingFrame(sourceImagePath, aspect, outputPath);
@@ -327,10 +330,10 @@ async function runReactorVideo(job, jobId, {
     // Durable publication owns the output from this point until it settles.
     // No await may separate the last cancellation check from this boundary.
     entry.finalizing = true;
-    await finalizeGeneratedVideo({ job, jobId, outputPath, filename, meta: { ...meta, aspect: frame.aspect, width: frame.canvas.width, height: frame.canvas.height, clipId: result.clipId, seconds: result.seconds }, actualSeed: seed ?? null, mutateHistory: mutateVideoHistory, publication: entry });
+    await finalizeGeneratedVideo({ job, jobId, outputPath: join(PATHS.videos, filename), stagedPath: outputPath, filename, meta: { ...meta, aspect: frame.aspect, width: frame.canvas.width, height: frame.canvas.height, clipId: result.clipId, seconds: result.seconds }, actualSeed: seed ?? null, mutateHistory: mutateVideoHistory, publication: entry });
     closeJobAfterDelay(jobs, jobId);
   } catch (err) {
-    if (!entry.committed) await rm(outputPath, { force: true }).catch((cleanupError) => { console.log(`⚠️ Reactor cleanup: could not remove failed output ${basename(outputPath)} (${cleanupError.code})`); });
+    if (stage && !entry.committed) await rm(stage.path, { force: true }).catch((cleanupError) => { console.log(`⚠️ Reactor cleanup: could not remove failed output ${basename(stage.path)} (${cleanupError.code})`); });
     // A continuation names a clip reactor rendered in an EARLIER session, and
     // reactor decides whether it still holds it. Say so on the failure rather
     // than leaving the user re-reading a prompt that was never the problem.
@@ -339,9 +342,9 @@ async function runReactorVideo(job, jobId, {
       : '';
     finalizeJobFailure(job, jobId, null, entry.aborted ? 'Canceled' : `Reactor video generation failed: ${err?.message || 'unknown error'}${continuationHint}`, { force: true });
   } finally {
-    await rm(`${outputPath}.capture`, { recursive: true, force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove capture dir ${basename(`${outputPath}.capture`)} (${err.code})`); });
+    if (stage) await rm(`${stage.path}.capture`, { recursive: true, force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove capture dir ${basename(`${stage.path}.capture`)} (${err.code})`); });
     if (frame.fittedPath) await rm(frame.fittedPath, { force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove fitted frame ${basename(frame.fittedPath)} (${err.code})`); });
-    if (entry.aborted && !entry.committed) await rm(outputPath, { force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove aborted output ${basename(outputPath)} (${err.code})`); });
+    await stage?.cleanup();
     for (const path of new Set([uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])])) {
       if (!path || !isStagedUpload(path)) continue;
       await unlink(path).catch((err) => {

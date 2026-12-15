@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PATHS } from '../../lib/paths.js';
 import { cleanupTempDataRoots, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
@@ -69,15 +69,17 @@ describe('hosted video cancellation before publication', () => {
     try {
       const job = await provider.generateVideo({ jobId, settings: {}, apiKey: 'example-key', prompt: 'A dancer turns' });
       const output = join(PATHS.videos, job.filename);
+      const staged = await probing.promise;
       try {
-        expect(await probing.promise).toBe(output);
-        await expect(readFile(output, 'utf8')).resolves.toBe('a');
+        expect(staged.startsWith(PATHS.videos + sep)).toBe(false);
+        await expect(readFile(staged, 'utf8')).resolves.toBe('a');
+        await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
         expect(provider.cancel(jobId)).toBe(true);
       } finally {
         geometryReady.resolve({ durationSec: 5 });
-        await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith({ generationId: jobId, error: 'Canceled' }));
       }
-
+      await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith({ generationId: jobId, error: 'Canceled' }));
+      await expect(readFile(staged)).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
       expect(await loadHistory()).toEqual([]);
       expect(provider.getActiveJob()).toBeNull();

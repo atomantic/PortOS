@@ -20,6 +20,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { renderTimingFields } from '../../lib/renderTiming.js';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { videoGenEvents } from './events.js';
+import { installStagedVideo } from './videoOutputStage.js';
 import { extendMasterPath } from './extendMaster.js';
 
 /**
@@ -772,6 +773,7 @@ export async function discardUnpublishedVideo({ jobId, outputPath }) {
  * @param {object} ctx.job
  * @param {string} ctx.jobId
  * @param {string} ctx.outputPath
+ * @param {string} [ctx.stagedPath] - Private MP4 to install. Local renders already own outputPath.
  * @param {string} ctx.filename
  * @param {object} ctx.meta - the history-entry metadata built up-front
  * @param {number} ctx.actualSeed
@@ -781,7 +783,7 @@ export async function discardUnpublishedVideo({ jobId, outputPath }) {
  * @param {number} [ctx.startedAtMs] - Date.now() captured just before the child
  *   spawned. Defaults to `job.renderStartedAtMs`, which generateVideo stamps.
  */
-export async function finalizeGeneratedVideo({ job, jobId, outputPath, filename, meta, actualSeed, mutateHistory, startedAtMs = job?.renderStartedAtMs, terminal = true, publication = {} }) {
+export async function finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath, filename, meta, actualSeed, mutateHistory, startedAtMs = job?.renderStartedAtMs, terminal = true, publication = {} }) {
   // The render already exists, so a backup cut holding admission is a pause, not a failure; heartbeat
   // so the queue watchdog never reaps a finished clip as idle.
   const waitForBackup = () => {
@@ -790,9 +792,11 @@ export async function finalizeGeneratedVideo({ job, jobId, outputPath, filename,
     broadcastSse(job, { type: 'status', message });
     videoGenEvents.emit('status', { generationId: jobId, message });
   };
+  if (stagedPath) await optimizeForStreaming(stagedPath);
   const thumbnail = await withBackupAssetPublication(async () => {
+    if (stagedPath) await installStagedVideo(stagedPath, outputPath);
     try {
-      await optimizeForStreaming(outputPath);
+      if (!stagedPath) await optimizeForStreaming(outputPath);
       const thumbnail = await generateThumbnail(outputPath, jobId);
       // ffmpeg may leave a partial poster even when it returns no thumbnail.
       if (!thumbnail) await unlinkGuarded(join(PATHS.videoThumbnails, `${jobId}.jpg`)).catch(error => {

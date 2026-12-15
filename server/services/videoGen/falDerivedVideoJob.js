@@ -6,7 +6,6 @@ import { tmpdir } from 'os';
 import { extname, join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
-import { PATHS } from '../../lib/fileUtils.js';
 import {
   awaitFalCompletion, cancelFalRequest, createFalRequestEntry,
   hostFalDataUri, readCompletedFalResult, resolveFalApiKey, submitFalRequest,
@@ -28,7 +27,6 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
     signal.addEventListener('abort', cancelRemote, { once: true });
     const renderStartedAtMs = Date.now();
     let jobTmpDir;
-    let unpublishedPath;
 
     const activity = () => videoGenEvents.emit('activity', { generationId: jobId });
     const canceled = () => new ServerError(publication.cancelMessage, { status: 499, code: publication.cancelCode });
@@ -124,12 +122,9 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
       async function finalizeAndPublish({ item, musicVideo, finalize, buildFields, formatSuccessLog }) {
         const newId = randomUUID();
         const newFilename = `${newId}.mp4`;
-        const deliverablePath = join(PATHS.videos, newFilename);
-        unpublishedPath = deliverablePath;
+        const deliverablePath = join(await ensureJobTmpDir(), newFilename);
         await finalize(deliverablePath);
 
-        // The backup publication boundary owns rollback from this point onward.
-        unpublishedPath = null;
         const result = await publishDerivedVideo({
           jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
           isCanceled: () => signal.aborted,
@@ -144,7 +139,6 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
         activity, assertNotAborted, ensureJobTmpDir, uploadVideo, renderVideo, finalizeAndPublish,
       });
     } catch (error) {
-      await removeOwnedUpscaleFile(jobId, unpublishedPath);
       if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {
         await cancelFalRequest(entry);
       }

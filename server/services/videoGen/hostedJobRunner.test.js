@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, sep } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { acquireBackupSnapshotCut, holdsBackupAssetPublication, _backupSnapshotWaitersForTests } from '../../lib/backupSnapshotBoundary.js';
+import * as files from '../../lib/fileCore.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -187,14 +189,17 @@ describe('hosted video runner contract', () => {
     });
     const job = start(jobId, ({ publish }) => publish());
     try {
-      expect(await probing.promise).toBe(job.outputPath);
-      await expect(readFile(job.outputPath)).resolves.toEqual(bytes);
+      const stagedPath = await probing.promise;
+      expect(stagedPath.startsWith(PATHS.videos + sep)).toBe(false);
+      await expect(readFile(stagedPath)).resolves.toEqual(bytes);
+      await expect(readFile(job.outputPath)).rejects.toMatchObject(missing);
       expect(runner.cancel(jobId)).toBe(true);
     } finally {
       geometryReady.resolve(geometry);
       await job.settled;
     }
     expect(await job.settled).toBe(false);
+    await expect(readFile(await probing.promise)).rejects.toMatchObject(missing);
     expect(cancelRemote).toHaveBeenCalledExactlyOnceWith(job.entry);
     await expect(readFile(job.outputPath)).rejects.toMatchObject(missing);
     expect(await loadHistory()).toEqual([]);
@@ -264,6 +269,55 @@ describe('hosted video runner contract', () => {
     expectFailed(jobId, 'Example video generation failed: measurement failed', { code: 'PROBE_FAILED' });
   });
 
+  it('keeps faststart bytes private through a backup cut and installs them with history', async () => {
+    const optimized = Buffer.from('faststart');
+    media.optimize.mockImplementationOnce(path => writeFile(path, optimized));
+    const release = await acquireBackupSnapshotCut();
+    const job = start('waiting', ({ publish }) => publish());
+    try {
+      await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBe(1));
+      const stagedPath = media.optimize.mock.calls[0][0];
+      expect(stagedPath).toBe(media.probe.mock.calls[0][0]);
+      await expect(readFile(stagedPath)).resolves.toEqual(optimized);
+      await expect(readFile(job.outputPath)).rejects.toMatchObject(missing);
+      expect(media.thumbnail).not.toHaveBeenCalled();
+      expect(await loadHistory()).toEqual([]);
+    } finally {
+      release();
+      await job.settled;
+    }
+    await expect(readFile(job.outputPath)).resolves.toEqual(optimized);
+    expect(await loadHistory()).toMatchObject([{ id: 'waiting' }]);
+  });
+
+  it('uses a temporary sibling when crossing volumes and rolls back inside admission on failure', async () => {
+    const rename = vi.spyOn(files, 'renameGuarded').mockRejectedValueOnce(Object.assign(new Error('cross-device'), { code: 'EXDEV' }));
+    const unlink = files.unlinkGuarded;
+    const remove = vi.spyOn(files, 'unlinkGuarded');
+    const admitted = [];
+    remove.mockImplementation(async path => {
+      admitted.push(holdsBackupAssetPublication());
+      return unlink(path);
+    });
+    const poster = join(PATHS.videoThumbnails, 'rollback.jpg');
+    media.thumbnail.mockImplementationOnce(async path => {
+      await mkdir(PATHS.videoThumbnails, { recursive: true });
+      await writeFile(poster, 'partial');
+      await expect(readFile(path)).resolves.toEqual(bytes);
+      throw new Error('thumbnail failed');
+    });
+    const job = start('rollback', ({ publish }) => publish());
+    await job.settled;
+    expectFailed('rollback', 'Example video generation failed: thumbnail failed');
+    const [temp, destination] = rename.mock.calls[1];
+    expect(basename(temp)).toMatch(/^\.media-copy-.*\.tmp$/);
+    expect(destination).toBe(job.outputPath);
+    expect(remove).toHaveBeenCalledWith(job.outputPath);
+    expect(admitted.every(Boolean)).toBe(true);
+    for (const path of [temp, job.outputPath, poster]) await expect(readFile(path)).rejects.toMatchObject(missing);
+    expect(await loadHistory()).toEqual([]);
+  });
+
   it('retains committed output and history when publication notification throws', async () => {
     const jobId = 'post-commit';
     const emit = videoGenEvents.emit.bind(videoGenEvents);
@@ -284,15 +338,18 @@ describe('hosted video runner contract', () => {
     const jobId = `cleanup-refused-${stage.replace(' ', '-')}`;
     const staged = join(PATHS.uploads, jobId);
     const outputCleanup = stage === 'output';
-    const refusedPath = outputCleanup ? join(PATHS.videos, `${jobId}.mp4`) : staged;
-    // Unlinking a directory is refused on supported platforms, even as root.
-    await mkdir(refusedPath);
+    // Refuse the private stage removal or make the staged input a directory that unlink rejects.
+    if (outputCleanup) {
+      vi.spyOn(files, 'rmGuarded').mockRejectedValueOnce(Object.assign(new Error('cleanup denied'), { code: 'EACCES' }));
+    } else await mkdir(staged);
     const mediaPermit = maintenance.admit('media', jobId);
     const currentPermit = maintenance.admit('app-operation', 'fixture');
     const otherPermit = maintenance.admit('media', 'unrelated');
-    const job = currentPermit.run(() => start(jobId, ({ finishFailure, fail }) => (outputCleanup
-      ? fail(new Error('provider rejected the render'))
-      : finishFailure('Provider rejected the render')), [staged]));
+    const job = currentPermit.run(() => start(jobId, async ({ stageOutput, finishFailure, fail }) => {
+      if (!outputCleanup) return finishFailure('Provider rejected the render');
+      await stageOutput();
+      return fail(new Error('provider rejected the render'));
+    }, [staged]));
 
     try {
       await job.settled;
@@ -304,6 +361,7 @@ describe('hosted video runner contract', () => {
       expect(rows.find((row) => row.id === otherPermit.id)).not.toHaveProperty('unsettled');
       expectFailed(jobId, outputCleanup ? 'Example video generation failed: provider rejected the render' : 'Provider rejected the render');
     } finally {
+      if (outputCleanup) await files.rmGuarded(...files.rmGuarded.mock.calls[0]);
       await Promise.all([mediaPermit.finish(), currentPermit.finish(), otherPermit.finish()]);
     }
   });

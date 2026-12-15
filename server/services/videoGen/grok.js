@@ -32,7 +32,8 @@ import { closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { findGrokMediaOutput, prepareGrokMediaRun } from '../../lib/grok/mediaRun.js';
 import { _withGrokStreamingJsonOutput, extractGrokFinalMessage } from '../../lib/grok.js';
 import { videoGenEvents } from './events.js';
-import { discardUnpublishedVideo, finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
+import { createVideoOutputStage } from './videoOutputStage.js';
+import { finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
 import { mutateVideoHistory } from './history.js';
 import { cliPromptImageName, stageCliPromptImages } from '../imageGen/inputImages.js';
 import { noImageReason, deriveAspectRatio, configuredAspectRatio } from '../imageGen/grok.js';
@@ -377,7 +378,7 @@ async function runGrokVideo(job, jobId, bin, {
   }
   const { proc, exited } = launched;
   const exit = await exited;
-  const publication = {};
+  let stage;
   try {
     const failure = cliExitFailure(exit, { bin, provider: 'Grok video' });
     if (job.canceled || failure) {
@@ -396,15 +397,16 @@ async function runGrokVideo(job, jobId, bin, {
       const narration = mediaRun.structured ? extractGrokFinalMessage(exit.stdoutTail) : exit.stdoutTail;
       return finalizeJobFailure(job, jobId, proc, hint || `${prefix}${noVideoReason(narration)}`);
     }
-    await copyFileGuarded(mediaPath, outputPath);
+    stage = await createVideoOutputStage(jobId, filename);
+    await copyFileGuarded(mediaPath, stage.path);
     // grok's agent picks its own image_to_video arguments (see grokVideoClip.js),
     // so record what it actually delivered — length, size and frame rate — and
     // flag a clip that came back short or under the 720p it was asked for.
     // Each axis is independently nullable, so an unreadable frame rate never
     // costs the measured length the usage ledger bills.
     const [stream, deliveredSec] = await Promise.all([
-      probeVideoStreamInfo(outputPath).catch(() => ({})),
-      probeVideoDuration(outputPath).catch(() => null),
+      probeVideoStreamInfo(stage.path).catch(() => ({})),
+      probeVideoDuration(stage.path).catch(() => null),
     ]);
     if (Number.isFinite(deliveredSec)) {
       meta.deliveredSec = Math.round(deliveredSec * 100) / 100;
@@ -437,11 +439,12 @@ async function runGrokVideo(job, jobId, bin, {
     // SSE complete + videoGenEvents 'completed' — identical to local
     // renders so every downstream consumer (history grid, media index,
     // completion hooks) sees the same contract.
-    await finalizeGeneratedVideo({ job, jobId, outputPath, filename, meta, actualSeed: null, mutateHistory: mutateVideoHistory, publication });
+    await finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath: stage.path, filename, meta, actualSeed: null, mutateHistory: mutateVideoHistory });
+    await stage.cleanup();
     closeJobAfterDelay(jobs, jobId);
   } catch (err) {
     await cleanup();
-    if (!publication.committed) await discardUnpublishedVideo({ jobId, outputPath }).catch(retainOwnership);
+    await stage?.cleanup();
     retainOwnership(err);
     // A dispatch failure can follow a durable commit; preserve its bytes and
     // still surface a terminal failure past the completion idempotence guard.

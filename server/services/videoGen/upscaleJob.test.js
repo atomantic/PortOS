@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { EventEmitter } from 'events';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { basename, join, sep } from 'path';
 import { tmpdir } from 'os';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
@@ -404,6 +404,11 @@ describe('runVideoUpscale — success', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       finishChild();
       await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBe(1));
+      const stagedPath = finalizeUpscaleOutput.mock.calls[0][1];
+      expect(stagedPath.startsWith(PATHS.videos + sep)).toBe(false);
+      expect(existsSync(stagedPath)).toBe(true);
+      expect(existsSync(join(PATHS.videos, basename(stagedPath)))).toBe(false);
+      expect(mutateVideoHistory).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(5 * 60_000);
       expect(activity).toHaveBeenCalledWith({ generationId: JOB_ID });
       expect(_backupSnapshotWaitersForTests().publications).toBe(1);
@@ -412,7 +417,9 @@ describe('runVideoUpscale — success', () => {
       vi.useRealTimers();
       videoGenEvents.off('activity', activity);
     }
-    expect(await work).toMatchObject({ upscaledFrom: SOURCE_ID, upscaleMethod: 'ltx' });
+    const result = await work;
+    expect(result).toMatchObject({ upscaledFrom: SOURCE_ID, upscaleMethod: 'ltx' });
+    expect(existsSync(join(PATHS.videos, result.filename))).toBe(true);
   });
   // Both runners announce the fingerprint of the stack they run on and the
   // factor they read off the adapter before the pipeline loads. Those are

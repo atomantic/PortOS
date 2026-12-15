@@ -223,8 +223,9 @@ it('discards a download canceled during publication without deleting the hosted 
   const job = await higgsfield.generateVideo({ apiKey, prompt: 'A dancer turns' });
   const outputPath = join(PATHS.videos, job.filename);
   try {
-    await vi.waitFor(() => expect(probeVideoGeometry).toHaveBeenCalledWith(outputPath));
-    expect(await readFile(outputPath)).toEqual(mp4);
+    await vi.waitFor(() => expect(probeVideoGeometry).toHaveBeenCalledOnce());
+    expect(await readFile(probeVideoGeometry.mock.calls[0][0])).toEqual(mp4);
+    await expect(stat(outputPath)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(higgsfield.cancel(job.jobId)).toBe(true);
   } finally {
     measurement.resolve(geometry);
