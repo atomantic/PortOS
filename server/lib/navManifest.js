@@ -310,7 +310,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.goals', path: '/goals/list', label: 'Goals', section: 'Goals', tabGroup: 'goals', tabId: 'list', tabLabel: 'List' },
   { id: 'nav.goals.tree', path: '/goals/tree', label: 'Goals Tree', section: 'Goals', tabGroup: 'goals', tabId: 'tree', tabLabel: 'Tree' },
   { id: 'nav.insights', path: '/insights/overview', label: 'Insights', section: 'Identity', tabGroup: 'insights', tabId: 'overview', tabLabel: 'Overview' },
-  { id: 'nav.insights.genome-health', path: '/insights/genome-health', parentPath: '/insights/overview', label: 'Genome-Health', section: 'Identity', tabGroup: 'insights', tabId: 'genome-health' },
+  { id: 'nav.insights.genome-health', path: '/insights/genome-health', parentPath: '/insights/overview', label: 'Genome-Health', section: 'Identity', feature: 'health', tabGroup: 'insights', tabId: 'genome-health' },
   { id: 'nav.insights.taste-identity', path: '/insights/taste-identity', parentPath: '/insights/overview', label: 'Taste & Identity', section: 'Identity', tabGroup: 'insights', tabId: 'taste-identity' },
   { id: 'nav.insights.cross-domain', path: '/insights/cross-domain', parentPath: '/insights/overview', label: 'Cross-Domain Patterns', section: 'Identity', tabGroup: 'insights', tabId: 'cross-domain' },
   { id: 'nav.insights.goal-scorecard', path: '/insights/goal-scorecard', parentPath: '/insights/overview', label: 'Goal Scorecard', section: 'Identity', tabGroup: 'insights', tabId: 'goal-scorecard' },

@@ -5,7 +5,7 @@ import {
   GOAL_CATEGORY_FEATURE_MAP,
   getGoalFeatureAreas,
 } from './goalFeatureMap.js';
-import { NAV_COMMANDS } from './navManifest.js';
+import { NAV_COMMANDS, getNavCommandForPath } from './navManifest.js';
 import { goalCategoryEnum } from './identityValidation.js';
 import { INSTANCE_FEATURE_IDS } from './instanceFeatureRegistry.js';
 
@@ -28,6 +28,12 @@ describe('goalFeatureMap — registry shape', () => {
   it('every feature-area deep-link resolves to a real NAV_COMMANDS path', () => {
     for (const [id, area] of Object.entries(GOAL_FEATURE_AREAS)) {
       expect(NAV_PATHS.has(area.to.split('?')[0]), `${id} → ${area.to}`).toBe(true);
+    }
+  });
+
+  it('uses the same optional feature for each goal action as for its navigation command', () => {
+    for (const [id, area] of Object.entries(GOAL_FEATURE_AREAS)) {
+      expect(area.feature, `${id} → ${area.to}`).toBe(getNavCommandForPath(area.to)?.feature);
     }
   });
 

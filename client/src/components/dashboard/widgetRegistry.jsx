@@ -32,11 +32,8 @@ const OpenThreadsWidget     = lazyWithReload(() => import('./builtins/OpenThread
 const ActiveProcessingWidget = lazyWithReload(() => import('./ActiveProcessingWidget'));
 const DailyActionsWidget   = lazyWithReload(() => import('./widgets/DailyActionsWidget'));
 
-const postFeatureEnabled = (state) => state?.instanceFeatures?.features?.some(
-  (feature) => feature.id === 'post' && feature.enabled === true
-) === true;
-
-// Each entry: { id, label, Component, width, defaultH?, needs?, gate? }.
+// Each entry: { id, label, Component, width, defaultH?, feature?, needs?, gate? }.
+// An optional `feature` must be enabled before the widget or its streams load.
 // `needs` names the dashboardState streams the widget (or its gate) reads; the
 // page fetches only the streams a layout's widgets need and passes
 // `dashboardState` only to widgets that declare one, so a self-fetching widget
@@ -70,13 +67,13 @@ export const WIDGETS = [
   { id: 'system-health',     label: 'System Health',         Component: SystemHealthWidget,     width: 'quarter', needs: ['health'], defaultH: 8 },
   { id: 'network-exposure',  label: 'Network Exposure',      Component: NetworkExposureWidget,  width: 'quarter', defaultH: 5 },
   { id: 'backup',            label: 'Backup',                Component: BackupWidget,           width: 'quarter', defaultH: 5 },
-  { id: 'death-clock',       label: 'Meatspace Time Remaining', Component: DeathClockWidget,    width: 'quarter', defaultH: 4 },
-  { id: 'daily-post',        label: 'Daily POST',            Component: DailyPostWidget,        width: 'quarter', defaultH: 3, gate: postFeatureEnabled },
+  { id: 'death-clock',       label: 'Meatspace Time Remaining', Component: DeathClockWidget,    width: 'quarter', defaultH: 4, feature: 'health' },
+  { id: 'daily-post',        label: 'Daily POST',            Component: DailyPostWidget,        width: 'quarter', defaultH: 3, feature: 'post' },
   { id: 'tribe-care',        label: 'Tribe Care',            Component: TribeCareWidget,        width: 'quarter', needs: ['tribeCare'], defaultH: 4, gate: (s) => !!s.tribeCare?.hasPeople },
   { id: 'quick-stats',       label: 'Quick Stats',           Component: QuickStatsWidget,       width: 'quarter', needs: ['apps'], defaultH: 3, gate: (s) => s.apps.length > 0 || !!s.appsError },
   { id: 'decision-log',      label: 'Decision Log',          Component: DecisionLogWidget,      width: 'quarter', defaultH: 4 },
   { id: 'feeds',             label: 'Feeds Digest',          Component: FeedsWidget,            width: 'quarter', needs: ['feeds'], defaultH: 4, gate: (s) => (s.feeds?.totalFeeds ?? 0) > 0 },
-  { id: 'meatspace-streak',  label: 'Health Logging Streak', Component: MeatSpaceStreakWidget,  width: 'third',   needs: ['meatspaceLogging'], defaultH: 4, gate: (s) => (s.meatspaceLogging?.totalLogged ?? 0) > 0 },
+  { id: 'meatspace-streak',  label: 'Health Logging Streak', Component: MeatSpaceStreakWidget,  width: 'third',   feature: 'health', needs: ['meatspaceLogging'], defaultH: 4, gate: (s) => (s.meatspaceLogging?.totalLogged ?? 0) > 0 },
   { id: 'today-agenda',      label: 'Today\'s Agenda',       Component: TodayAgendaWidget,      width: 'third',   needs: ['calendarAgenda'], defaultH: 4, gate: (s) => (s.calendarAgenda?.accountCount ?? 0) > 0 },
   { id: 'on-this-day',       label: 'On This Day',           Component: OnThisDayWidget,        width: 'third',   needs: ['brainOnThisDay'], defaultH: 4, gate: (s) => (s.brainOnThisDay?.total ?? 0) > 0 },
   { id: 'open-threads',      label: 'Open Threads',          Component: OpenThreadsWidget,      width: 'third',   defaultH: 4 },

@@ -83,13 +83,7 @@ export default function Dashboard() {
   // viewport, so the two disagree in a ~30px band and the hint would describe
   // handles that aren't on screen.
   const [gridIsMobile, setGridIsMobile] = useState(false);
-  // Dashboard widget gates intentionally read the raw list: unlike navigation,
-  // a failed feature read must fail closed and reserve no POST widget cell.
-  const { features: instanceFeatureList } = useInstanceFeatures();
-  const instanceFeatures = useMemo(
-    () => (instanceFeatureList === null ? null : { features: instanceFeatureList }),
-    [instanceFeatureList],
-  );
+  const { features } = useInstanceFeatures();
 
   const fetchStreams = useCallback((names) => Promise.all(names
     .filter((name) => Object.hasOwn(OPTIONAL_STREAMS, name))
@@ -167,7 +161,15 @@ export default function Dashboard() {
   }, [layouts, activeLayoutId, layoutsLoading]);
 
   const layoutKnown = !!activeLayout;
-  const neededStreams = useMemo(() => streamsForWidgets(activeLayout?.widgets), [activeLayout]);
+  const enabledWidgetIds = useMemo(() => {
+    // Require a confirmed enablement before mounting or fetching a feature's widgets.
+    const enabledFeatures = new Set((features ?? []).filter((feature) => feature.enabled === true).map((feature) => feature.id));
+    return (activeLayout?.widgets ?? []).filter((id) => {
+      const widget = WIDGETS_BY_ID[id];
+      return widget && (!widget.feature || enabledFeatures.has(widget.feature));
+    });
+  }, [activeLayout, features]);
+  const neededStreams = useMemo(() => streamsForWidgets(enabledWidgetIds), [enabledWidgetIds]);
   const neededKey = neededStreams.join(',');
   const neededRef = useRef(neededStreams);
   neededRef.current = neededStreams;
@@ -249,32 +251,30 @@ export default function Dashboard() {
 
   const { tribeCare = null, feeds = null, meatspaceLogging = null, calendarAgenda = null, brainOnThisDay = null } = streams;
   const dashboardState = useMemo(
-    () => ({ apps: appList, appsLoading, appsError, refetchApps: fetchApps, sortedApps, activeApps, appStats, health: health ?? null, tribeCare, feeds, meatspaceLogging, calendarAgenda, brainOnThisDay, dailyDriver, instanceFeatures, refetch: fetchData, refetchHealth: refreshHealth }),
-    [appList, appsLoading, appsError, fetchApps, sortedApps, activeApps, appStats, health, tribeCare, feeds, meatspaceLogging, calendarAgenda, brainOnThisDay, dailyDriver, instanceFeatures, fetchData, refreshHealth]
+    () => ({ apps: appList, appsLoading, appsError, refetchApps: fetchApps, sortedApps, activeApps, appStats, health: health ?? null, tribeCare, feeds, meatspaceLogging, calendarAgenda, brainOnThisDay, dailyDriver, refetch: fetchData, refetchHealth: refreshHealth }),
+    [appList, appsLoading, appsError, fetchApps, sortedApps, activeApps, appStats, health, tribeCare, feeds, meatspaceLogging, calendarAgenda, brainOnThisDay, dailyDriver, fetchData, refreshHealth]
   );
 
   const visibleWidgets = useMemo(
-    () => (activeLayout?.widgets ?? [])
-      .map((id) => WIDGETS_BY_ID[id])
-      .filter((w) => w && (!w.gate || w.gate(dashboardState))),
-    [activeLayout, dashboardState]
+    () => enabledWidgetIds.map((id) => WIDGETS_BY_ID[id]).filter((w) => !w.gate || w.gate(dashboardState)),
+    [enabledWidgetIds, dashboardState]
   );
 
   // Build the grid the renderer actually uses:
-  //   - If the user is mid-edit, prefer the local draft.
+  //   - If the user is mid-edit, prefer the local draft and hide newly disabled features.
   //   - Else, if the layout has a saved grid, reconcile it against the
   //     visible-widget list (fills in gaps, drops gated/missing widgets).
   //   - Else (legacy / unmigrated layouts), synthesize a row-flow grid from
   //     the widget order so the layout opens looking like it always has.
   const visibleIds = useMemo(() => visibleWidgets.map((w) => w.id), [visibleWidgets]);
   const renderGrid = useMemo(() => {
-    if (editingGrid && draftGrid) return draftGrid;
+    if (editingGrid && draftGrid) return draftGrid.filter(({ id }) => enabledWidgetIds.includes(id));
     if (!activeLayout) return [];
     if (Array.isArray(activeLayout.grid) && activeLayout.grid.length > 0) {
       return reconcileGrid(activeLayout.grid, visibleIds);
     }
     return synthesizeGrid(visibleIds);
-  }, [editingGrid, draftGrid, activeLayout, visibleIds]);
+  }, [editingGrid, draftGrid, activeLayout, enabledWidgetIds, visibleIds]);
 
   // Cancel grid edit mode whenever the user switches layouts so unsaved
   // positional edits don't bleed across layouts.

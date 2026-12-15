@@ -102,6 +102,9 @@ describe('GET /api/palette/manifest', () => {
       expect(cmd.section).toBeTruthy();
     }
 
+    expect(res.body.nav.find((cmd) => cmd.id === 'nav.insights.genome-health'))
+      .toMatchObject({ path: '/insights/genome-health', feature: 'health' });
+
     // Action descriptions hydrate from the voice tool registry, proving the
     // DRY link between voice schema and palette metadata.
     const brainCapture = res.body.actions.find((a) => a.id === 'brain_capture');

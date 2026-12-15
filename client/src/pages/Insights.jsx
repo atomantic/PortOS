@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from '../lib/router/index.js';
 import { useValidTab } from '../hooks/useValidTab';
+import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
+import { filterNavByFeatures } from '../lib/navFeatures.js';
 import { Dna, Palette, Link2, Lightbulb, ArrowRight, Target } from '../components/icons';
 import { getGenomeHealthCorrelations } from '../services/apiHealth.js';
 import {
@@ -36,7 +38,7 @@ const TAB_PRESENTATION = {
 
 export const TABS = buildPageNavTabs(getPageNavTabs('insights'), TAB_PRESENTATION, 'Insights');
 
-export function OverviewTab() {
+export function OverviewTab({ genomeHealthEnabled = true }) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [genomeData, setGenomeData] = useState(null);
@@ -45,6 +47,7 @@ export function OverviewTab() {
   // Per-read failure, kept apart from `available: false` so a failed read never
   // offers the generate/upload action that overwrites or duplicates stored content.
   const [errors, setErrors] = useState({});
+  const readController = useRef(null);
 
   // Empty cards carry the action that produces their content, so the user never
   // has to go hunting for a control the copy names (#3787).
@@ -64,13 +67,17 @@ export function OverviewTab() {
   );
 
   const load = useCallback(() => {
+    readController.current?.abort();
+    const controller = new AbortController();
+    readController.current = controller;
     setLoading(true);
-    const silent = { silent: true };
+    const options = { silent: true, signal: controller.signal };
     Promise.allSettled([
-      getGenomeHealthCorrelations(silent),
-      getInsightThemes(silent),
-      getInsightNarrative(silent)
+      genomeHealthEnabled ? getGenomeHealthCorrelations(options) : null,
+      getInsightThemes(options),
+      getInsightNarrative(options)
     ]).then(([genome, themes, narrative]) => {
+      if (controller.signal.aborted) return;
       setGenomeData(genome.status === 'fulfilled' ? genome.value : null);
       setThemesData(themes.status === 'fulfilled' ? themes.value : null);
       setNarrativeData(narrative.status === 'fulfilled' ? narrative.value : null);
@@ -78,9 +85,12 @@ export function OverviewTab() {
       setErrors({ genome: failure(genome), themes: failure(themes), narrative: failure(narrative) });
       setLoading(false);
     });
-  }, []);
+  }, [genomeHealthEnabled]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    return () => readController.current?.abort();
+  }, [load]);
 
   if (loading) {
     return (
@@ -194,6 +204,8 @@ export function OverviewTab() {
     }
   ];
 
+  const visibleCards = genomeHealthEnabled ? cards : cards.filter(({ tabId }) => tabId !== 'genome-health');
+
   return (
     <div className="space-y-6">
       <p className="text-sm text-gray-500 max-w-2xl">
@@ -201,7 +213,7 @@ export function OverviewTab() {
       </p>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {cards.map(({ tabId, label, icon: Icon, iconColor, stat, topInsight, badge, sources, action }) => (
+        {visibleCards.map(({ tabId, label, icon: Icon, iconColor, stat, topInsight, badge, sources, action }) => (
           <div
             key={tabId}
             className="flex flex-col bg-port-card border border-port-border rounded-lg p-6 hover:border-port-accent/50 transition-all group"
@@ -269,11 +281,12 @@ export function OverviewTab() {
 export default function Insights() {
   const navigate = useNavigate();
   const activeTab = useValidTab(TABS, 'overview');
+  const { isFeatureEnabled } = useInstanceFeatures();
+  const visibleTabs = filterNavByFeatures(TABS, isFeatureEnabled);
+  const genomeHealthEnabled = visibleTabs.some(({ id }) => id === 'genome-health');
 
   const renderTabContent = () => {
     switch (activeTab) {
-      case 'overview':
-        return <OverviewTab />;
       case 'genome-health':
         return <GenomeHealthTab />;
       case 'taste-identity':
@@ -283,7 +296,7 @@ export default function Insights() {
       case 'goal-scorecard':
         return <GoalScorecardTab />;
       default:
-        return <OverviewTab />;
+        return <OverviewTab genomeHealthEnabled={genomeHealthEnabled} />;
     }
   };
 
@@ -296,7 +309,7 @@ export default function Insights() {
       />
 
       <TabPills
-        tabs={TABS}
+        tabs={visibleTabs}
         activeTab={activeTab}
         onChange={(id) => navigate(`/insights/${id}`)}
         ariaLabel="Insights sections"
