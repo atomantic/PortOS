@@ -19,6 +19,7 @@ import {
   SERVER_HEAVY_SHARD_OWNERS, recordTestMemo as recordObservedTestMemo, seedVitestDependencies, serverShardSlice, vitestDependenciesPath, vitestShardHashInput, vitestShardRange, vitestShardSlice, writeSelectionFile,
 } from './testMemoRunner.js';
 import { isClientBrowserSuite } from './importReach.js';
+import { CLIENT_HEAVY_BROWSER_OWNERS } from './testMemoSharding.js';
 import { readMemoReads } from './testMemo/readCoverage.js';
 import { EXCLUSIVE_CAPTURE_TESTS, EXCLUSIVE_TESTS, vitestCaptureProjects } from '../vitestCiPool.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
@@ -1233,17 +1234,27 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(slices(posix, '/repo').flat().sort()).toEqual([...files].sort());
   });
 
-  it('spreads the real-Chromium client suites round-robin across shards without moving other files', () => {
-    const realClientTests = listWorkspaceTests('client', { repoRoot: repoRootDir }).map((file) => toRepoPath('client', file));
-    const browser = realClientTests.filter(isClientBrowserSuite);
-    expect(browser.length).toBeGreaterThan(0);
-    const plain = Array.from({ length: 40 }, (_, i) => `client/src/lib/plain${i}.test.js`);
-    const files = [...browser, ...plain];
+  it('pins heavy client browser suites on the full matrix and partitions the client inventory', () => {
+    const files = listWorkspaceTests('client', { repoRoot: repoRootDir }).map((file) => toRepoPath('client', file));
+    const browser = files.filter(isClientBrowserSuite);
+    const plain = files.filter((file) => !isClientBrowserSuite(file));
     const count = FULL_SUITE_SHARDS.client;
     const shardOptions = (index) => ({ repoRoot: '/repo', scope: 'client', index, count });
     const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, shardOptions(index)));
     expect(slices.flat().sort()).toEqual([...files].sort());
     expect(new Set(slices.flat()).size).toBe(files.length);
+
+    const owners = Object.entries(CLIENT_HEAVY_BROWSER_OWNERS);
+    expect(owners.map(([, index]) => index).sort()).toEqual(shardIndexes('full', count));
+    for (const [file, index] of owners) {
+      expect(browser).toContain(file);
+      expect(slices[index - 1]).toContain(file);
+    }
+    const roundRobin = browser.filter((file) => !CLIENT_HEAVY_BROWSER_OWNERS[file]).sort();
+    slices.forEach((slice, i) => {
+      expect(slice.filter((file) => isClientBrowserSuite(file) && !CLIENT_HEAVY_BROWSER_OWNERS[file]))
+        .toEqual(roundRobin.filter((_, pos) => pos % count === i));
+    });
 
     const browserCounts = slices.map((slice) => slice.filter(isClientBrowserSuite).length);
     expect(Math.max(...browserCounts) - Math.min(...browserCounts)).toBeLessThanOrEqual(1);
@@ -1258,8 +1269,11 @@ describe('planTestMemo and recordTestMemo', () => {
       expect(serverShardSlice(reversed, shardOptions(index)).filter(isClientBrowserSuite))
         .toEqual(slices[index - 1].filter(isClientBrowserSuite));
     }
-    const twoShardCounts = [1, 2].map((index) => serverShardSlice(files, { ...shardOptions(index), count: 2 }).filter(isClientBrowserSuite).length);
-    expect(Math.max(...twoShardCounts) - Math.min(...twoShardCounts)).toBeLessThanOrEqual(1);
+    const sortedBrowser = [...browser].sort();
+    [1, 2].forEach((index) => {
+      const slice = serverShardSlice(files, { ...shardOptions(index), count: 2 });
+      expect(slice.filter(isClientBrowserSuite)).toEqual(sortedBrowser.filter((_, pos) => pos % 2 === index - 1));
+    });
     expect(serverShardSlice(plain, shardOptions(1))).toEqual(vitestShardSlice(plain, shardOptions(1)));
   });
 
