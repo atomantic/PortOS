@@ -98,6 +98,16 @@ describe('<SuperColliderStage>', () => {
     expect(saveSuperColliderTake).not.toHaveBeenCalled();
   });
 
+  it('uses a separate short listening length without changing the stereo take length', async () => {
+    mount({ allowParts: true, durationSec: 120 });
+    expect(await screen.findByLabelText('Mixer preview length (sec)')).toHaveValue(20);
+    fireEvent.change(screen.getByLabelText('Mixer preview length (sec)'), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open part mixer' }));
+    await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledWith(
+      { code: CODE, durationSec: 15, mixParts: true }, { silent: true },
+    ));
+  });
+
   it('blocks saving a preview once the code has changed', async () => {
     const ui = (code) => <SuperColliderStage code={code} durationSec={8} trackId="track-1" />;
     const { rerender } = render(ui(CODE));

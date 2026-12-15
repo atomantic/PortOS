@@ -59,8 +59,9 @@ part has a waveform, a level fader, mute and solo. A source comment like
 `// PortOS parts: Pad, Bass, Drums` names the parts in order; otherwise
 they are numbered. This supports 2–12 independent parts routed by the host;
 scores with custom output buses or no top-level `Ppar` can still play as
-ordinary stereo. Shorten the preview if the combined part audio exceeds the
-preview size budget. Changing mixer levels does not change the code or the
+ordinary stereo. The mixer has its own preview length (20 seconds by default,
+or the take length if shorter). It does not change the saved duration. Shorten
+the mixer preview if the combined part audio exceeds the preview size budget. Changing mixer levels does not change the code or the
 saved take. **Render preview** and **Save as take** still save the stereo mix.
 
 For API clients, the [HTTP inventory](API.md) describes

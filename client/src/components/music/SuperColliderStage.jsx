@@ -22,7 +22,7 @@ import { Loader2, Save, Settings2, Sparkles, Square } from '../icons';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
 import { isTerminalSseFrame, useSseProgress } from '../../hooks/useSseProgress';
-import { GHOST_BTN, PRIMARY_BTN } from './designerStyles';
+import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import AudioDeck from './studio/AudioDeck';
 import SuperColliderPartDeck from './studio/SuperColliderPartDeck';
 import {
@@ -49,6 +49,9 @@ export default function SuperColliderStage({
   const [preview, setPreview] = useState(null); // validated preview for `job`
   const [renderError, setRenderError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [partLength, setPartLength] = useState(null);
+  const partSeconds = Number(partLength ?? Math.min(durationSec, 20));
+  const canRenderParts = Number.isInteger(partSeconds) && partSeconds >= 4 && partSeconds <= 120;
   const handledRef = useRef(null);
 
   const refreshStatus = async () => {
@@ -103,7 +106,7 @@ export default function SuperColliderStage({
     setPreview(null);
     setProgress({ message: '', progress: null });
     handledRef.current = null;
-    const queued = await renderSuperCollider({ code, durationSec, ...(Number.isInteger(seed) ? { seed } : {}), ...(mixParts ? { mixParts } : {}) }, { silent: true })
+    const queued = await renderSuperCollider({ code, durationSec: mixParts ? partSeconds : durationSec, ...(Number.isInteger(seed) ? { seed } : {}), ...(mixParts ? { mixParts } : {}) }, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Could not start the render'); if (err?.code === 'SUPERCOLLIDER_UNAVAILABLE') refreshStatus(); return null; });
     if (!mountedRef.current || !queued) return;
     setQueuePosition(queued.position ?? null);
@@ -184,11 +187,6 @@ export default function SuperColliderStage({
           {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
           <span>{rendering ? 'Rendering…' : 'Render preview'}</span>
         </button>
-        {allowParts && (
-          <button type="button" onClick={() => render(true)} disabled={disabled || rendering || saving || !hasCode} className={GHOST_BTN}>
-            <span>Open part mixer</span>
-          </button>
-        )}
         {rendering && (
           <button type="button" onClick={cancel} className={GHOST_BTN}>
             <Square className="h-4 w-4" />
@@ -202,6 +200,20 @@ export default function SuperColliderStage({
           </button>
         )}
       </div>
+      {allowParts && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="block w-40">
+            <span className={LABEL_CLASS}>Mixer preview length (sec)</span>
+            <input type="number" min={4} max={120} value={partLength ?? Math.min(durationSec, 20)}
+              onChange={(event) => setPartLength(event.target.value)} className={FIELD_CLASS}
+              disabled={disabled || rendering || saving} />
+          </label>
+          <button type="button" onClick={() => render(true)}
+            disabled={disabled || rendering || saving || !hasCode || !canRenderParts} className={GHOST_BTN}>
+            Open part mixer
+          </button>
+        </div>
+      )}
       {rendering && (
         <p role="status" className="text-xs text-gray-500">
           {queuePosition ? `Queued (position ${queuePosition})…` : progress.message || 'Rendering offline in the contained runtime…'}
