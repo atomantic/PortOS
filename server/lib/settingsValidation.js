@@ -12,6 +12,7 @@ import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
 import { deepMerge, isPlainObject } from './objects.js';
 import { isSplashContextWindow, splashModelById } from './splashRuntime.js';
+import { tuningSpecsFor } from './localModelTuning.js';
 import {
   AUTO_UPDATE_CHANNELS, AUTO_UPDATE_MIN_INTERVAL_HOURS_MIN, AUTO_UPDATE_MIN_INTERVAL_HOURS_MAX,
   SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MIN, SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MAX,
@@ -393,6 +394,15 @@ const llamaSavedLaunchSchema = z.object({
   draftMax: nullableInt(0, 256),
 }).strict();
 
+const mtplxLaunchTuningSchema = z.object(Object.fromEntries(
+  tuningSpecsFor('mtplx').map((spec) => {
+    if (spec.type === 'enum') return [spec.id, z.enum(spec.options).optional()];
+    if (spec.type === 'boolean') return [spec.id, z.boolean().optional()];
+    const number = z.number().min(spec.min).max(spec.max);
+    return [spec.id, (spec.step ? number : number.int()).optional()];
+  }),
+)).strict();
+
 // Local backend availability is machine-local configuration. Disabled means
 // the user intentionally does not run that backend; it does not remove any
 // installed models or prevent an explicit model-management action.
@@ -422,14 +432,11 @@ export const localLlmSettingsSchema = z.object({
     idleMinutes: z.number().int().min(0).max(1440).optional(),
     keepLoaded: z.boolean().optional(),
     pinned: z.boolean().optional(),
-    // The launch line a lazy start replays. MTPLX has no Start button any more —
-    // the first request that needs it brings it up — so the checkpoint and port
-    // the user chose have to outlive the process, or an on-demand start would
-    // fall back to "first verified checkpoint in the cache" and quietly serve
-    // something they didn't pick.
+    // The saved launch line is used when a request starts MTPLX on demand.
     launch: z.object({
       model: z.string().trim().max(300).nullable().optional(),
-      port: z.number().int().min(1).max(65535).nullable().optional(),
+      port: nullableInt(1, 65535),
+      tuning: mtplxLaunchTuningSchema.optional(),
     }).strict().optional(),
   }).strict().optional(),
   slotstream: z.object({

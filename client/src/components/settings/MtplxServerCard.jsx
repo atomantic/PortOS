@@ -42,6 +42,7 @@ export default function MtplxServerCard({
   // checklist's one-click setup does).
   const [model, setModel] = useState('');
   const [port, setPort] = useState('');
+  const [badPortInput, setBadPortInput] = useState(false);
   const [seeded, setSeeded] = useState(false);
 
   const launch = status?.launch;
@@ -49,8 +50,13 @@ export default function MtplxServerCard({
     if (seeded || !launch) return;
     setModel(launch.model || '');
     setPort(launch.port == null ? '' : String(launch.port));
+    setBadPortInput(false);
     setSeeded(true);
   }, [launch, seeded]);
+
+  const launchPort = port === '' ? null : Number(port);
+  const invalidPort = badPortInput || (launchPort !== null
+    && (!Number.isInteger(launchPort) || launchPort < 1 || launchPort > 65535));
 
   const cached = status?.cachedModels || [];
   // Rows carry size/verification for the manage-checkpoints list; older status
@@ -195,13 +201,20 @@ export default function MtplxServerCard({
                 <input
                   id="mtplx-port"
                   aria-describedby="mtplx-port-help"
+                  aria-invalid={invalidPort}
                   type="number"
+                  min={1}
+                  max={65535}
+                  step={1}
                   value={port}
                   placeholder={String(status?.port ?? 8000)}
                   onChange={(e) => setPort(e.target.value)}
+                  onInput={(e) => setBadPortInput(e.currentTarget.validity.badInput)}
                   className="w-full bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white"
                 />
-                <p id="mtplx-port-help" className="text-[11px] text-gray-500">Must match the endpoint your MTPLX provider points at.</p>
+                <p id="mtplx-port-help" className={`text-[11px] ${invalidPort ? 'text-port-warning' : 'text-gray-500'}`}>
+                  {invalidPort ? 'Enter a whole number from 1 to 65535.' : 'Must match the endpoint your MTPLX provider points at.'}
+                </p>
               </div>
             </div>
           )}
@@ -217,8 +230,8 @@ export default function MtplxServerCard({
             {!emptyCache && onStart && (
               <button
                 type="button"
-                onClick={() => onStart({ model: model || null, ...(port ? { port: Number(port) } : {}) })}
-                disabled={busy}
+                onClick={() => onStart({ model: model || null, ...(launchPort !== null ? { port: launchPort } : {}) })}
+                disabled={busy || invalidPort}
                 className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
                 title="Start MTPLX with the cached checkpoint; no weights are downloaded"
               >
@@ -228,8 +241,8 @@ export default function MtplxServerCard({
             )}
             <button
               type="button"
-              onClick={() => onSaveLaunch({ ...(launch || {}), model: model || null, port: port ? Number(port) : null })}
-              disabled={busy || emptyCache}
+              onClick={() => onSaveLaunch({ ...launch, model: model || null, port: launchPort })}
+              disabled={busy || emptyCache || invalidPort}
               className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
               title={emptyCache ? 'Download an MTP checkpoint below first — a start never fetches weights' : 'Remember these options for the next on-demand start'}
             >
