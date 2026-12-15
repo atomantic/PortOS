@@ -162,4 +162,22 @@ describe('RunTaskButton', () => {
     expect(trigger).not.toHaveAttribute('aria-controls');
     expect(trigger).toHaveFocus();
   });
+
+  it('isolates background content and keeps app options at least 44px tall', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<RunTaskButton taskType="review" apps={APPS} onTrigger={vi.fn()} />);
+    const trigger = screen.getByRole('button', { name: /Run on App/i });
+
+    await user.click(trigger);
+
+    const dialog = screen.getByRole('dialog');
+    const option = within(dialog).getByRole('button', { name: /Example App/ });
+    expect(container).toHaveAttribute('inert');
+    expect(container).toHaveAttribute('aria-hidden', 'true');
+    expect(option.className).toContain('min-h-[44px]');
+
+    await user.keyboard('{Escape}');
+    expect(container).not.toHaveAttribute('inert');
+    expect(container).not.toHaveAttribute('aria-hidden');
+  });
 });

@@ -411,7 +411,7 @@ export default function LocalLlmPlayground() {
                 <ArrowLeft size={14} />
                 <span>Model Library</span>
               </Link>
-              <button onClick={() => { loadStatus(); loadedResource.refetch(); }} disabled={loadingStatus} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white transition-colors" title="Refresh models" aria-label="Refresh models">
+              <button type="button" onClick={() => { loadStatus(); loadedResource.refetch(); }} disabled={loadingStatus} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white transition-colors" title="Refresh models" aria-label="Refresh models">
                 <RefreshCw size={16} className={loadingStatus ? 'animate-spin' : ''} />
               </button>
             </>
@@ -471,6 +471,7 @@ export default function LocalLlmPlayground() {
                 <div className="flex flex-wrap items-center gap-3">
                   {busy ? (
                     <button
+                      type="button"
                       onClick={cancelRun}
                       className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-port-error/15 hover:bg-port-error/25 text-port-error text-sm font-medium rounded-lg"
                     >
@@ -479,6 +480,7 @@ export default function LocalLlmPlayground() {
                     </button>
                   ) : (
                     <button
+                      type="button"
                       onClick={activeMode === 'chat' ? runChat : runCompare}
                       disabled={activeMode === 'chat' ? !canRunChat : !canCompare}
                       className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent text-sm font-medium rounded-lg disabled:opacity-50"

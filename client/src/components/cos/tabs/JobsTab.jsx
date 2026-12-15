@@ -81,6 +81,8 @@ export default function JobsTab() {
         </div>
         <div className="flex items-center gap-2">
           <button
+            type="button"
+            aria-expanded={showCreate}
             onClick={() => setShowCreate(!showCreate)}
             className="flex items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors"
           >

@@ -123,7 +123,7 @@ export default function AutomationOptimizerChanges({ limit = 5 }) {
         <>
           <ul className="mt-2 space-y-2">{visible.map(run => <RunCard key={run.id} run={run} onReplace={replaceRun} />)}</ul>
           {runs.length > limit && (
-            <button type="button" onClick={() => setShowAll(value => !value)} className="mt-2 rounded border border-port-border px-2.5 py-1 text-[11px] text-gray-400 hover:text-white pointer-coarse:min-h-11">
+            <button type="button" aria-expanded={showAll} onClick={() => setShowAll(value => !value)} className="mt-2 rounded border border-port-border px-2.5 py-1 text-[11px] text-gray-400 hover:text-white pointer-coarse:min-h-11">
               {showAll ? 'Show fewer' : `Show all ${runs.length}`}
             </button>
           )}

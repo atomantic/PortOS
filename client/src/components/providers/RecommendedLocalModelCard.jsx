@@ -48,8 +48,8 @@ const SETUP_EVENTS = ['providers:changed', 'provider-readiness:changed'];
 const readSetup = ({ signal }) => getRecommendedLocalSetup({ silent: true, signal });
 
 const ACTION_ICONS = { download: Download, play: Play, terminal: TerminalSquare, wand: Wand2 };
-const PRIMARY_ACTION_CLASS = 'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent bg-port-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-port-accent/85';
-const SETUP_ACTION_CLASS = 'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent/50 bg-port-accent/20 px-3 py-1.5 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/30';
+const PRIMARY_ACTION_CLASS = 'inline-flex min-h-[36px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-accent bg-port-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-port-accent/85';
+const SETUP_ACTION_CLASS = 'inline-flex min-h-[36px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-accent/50 bg-port-accent/20 px-3 py-1.5 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/30';
 
 function SetupActionButton({ icon: Icon, busy, disabled, onClick, variant, children }) {
   const style = variant === 'primary' ? PRIMARY_ACTION_CLASS : SETUP_ACTION_CLASS;
@@ -99,7 +99,7 @@ function HarnessSelector({ options, selectedId, runtimes, harnesses, onSelect })
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(opt.id)}
-            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-[34px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
               active
                 ? 'border-port-accent bg-port-accent/20 text-white'
                 : 'border-port-border bg-port-bg/60 text-gray-400 hover:border-gray-500 hover:text-gray-200'
@@ -157,7 +157,7 @@ function SetupVerification({ verification, refetch }) {
   const { model, runtime, running, verified } = verification;
   return <div className="space-y-2 text-sm">
     <p>{model} · {runtime} · {verified ? 'Exact preset and served model verified' : running ? 'Check the selected model and harness' : 'Runtime stopped'}</p>
-    <button type="button" className="rounded border border-port-border px-3 py-2" onClick={refetch}>Verify preset</button>
+    <button type="button" className="pointer-coarse:min-h-11 rounded border border-port-border px-3 py-2" onClick={refetch}>Verify preset</button>
     <Link className="ml-3 text-port-accent underline" to="/ai/presets">Open Providers</Link>
   </div>;
 }
@@ -280,7 +280,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
             <button
               type="button"
               onClick={() => refetch()}
-              className="min-h-[36px] rounded-lg border border-port-border px-3 py-1 text-xs text-white hover:bg-port-border/60"
+              className="min-h-[36px] pointer-coarse:min-h-11 rounded-lg border border-port-border px-3 py-1 text-xs text-white hover:bg-port-border/60"
             >
               Retry
             </button>
@@ -385,7 +385,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Link
               to="/ai/fleet?fleetStep=client"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-border bg-port-card px-3 py-1.5 text-xs font-medium text-gray-200 transition-colors hover:border-port-accent/50 hover:text-white"
+              className="inline-flex min-h-[36px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-border bg-port-card px-3 py-1.5 text-xs font-medium text-gray-200 transition-colors hover:border-port-accent/50 hover:text-white"
             >
               <Network size={13} />
               Connect to another instance
