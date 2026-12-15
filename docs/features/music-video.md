@@ -187,7 +187,8 @@ Use Blender mode to build and render scripted shots against the song. Music
 Video manages the song, Board, reviews and finishing. Edit the workspace source
 under `src/`. Film scripts run with the operator's host access in Trusted
 local. Use reviewed local source. See the [Blender film authoring contract](../internal/music-video-implementation.md#blender-films)
-for script callbacks, code shots, frame boundaries and transition handles.
+for script callbacks, code shots, frame boundaries and transition handles. For
+the end-to-end authoring workflow, see the [PortOS Music Video Blender skill](../../.agents/skills/portos-music-video-blender/SKILL.md).
 
 Sync validates and mirrors the manifest to one Board scene per shot. Failed
 sync preserves the prior edit. Re-sync after changing the shot list, declared

@@ -44,7 +44,7 @@ flowchart TB
     cos["<b>portos-cos</b><br/>agent runner"]
     browser["<b>portos-browser</b><br/>PortOS Browser<br/>(Chrome)"]
     fixer["<b>portos-autofixer</b><br/>crash monitor + dashboard"]
-    local["<b>Local models</b><br/>LLM: Ollama · LM Studio<br/>llama.cpp · MTPLX<br/>Splash · mkserve · Slotstream<br/>Video: LTX-2.5 · Wan 2.2<br/>MiniMax H3 (MLX)<br/>Image: FLUX.2/3 · MOSS<br/>Voice: Whisper · Piper<br/>Qwen3-TTS<br/>Music: ACE-Step · MusicGen<br/>3D: TRELLIS.2 · Pixal3D · Blender"]
+    local["<b>Local models</b><br/>LLM: Ollama · LM Studio<br/>llama.cpp · MTPLX<br/>Splash · mkserve · Slotstream · oMLX<br/>Video: LTX-2.5 · Wan 2.2<br/>MiniMax H3 (MLX)<br/>Image: FLUX.2/3 · MOSS<br/>Voice: Whisper · Piper<br/>Qwen3-TTS<br/>Music: ACE-Step · MusicGen<br/>3D: TRELLIS.2 · Pixal3D · Blender"]
   end
 
   subgraph out["☁️ Outside your computer"]
