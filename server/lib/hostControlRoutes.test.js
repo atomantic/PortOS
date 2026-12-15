@@ -17,10 +17,10 @@ describe('isHostControlRoute (#16018)', () => {
   });
 
   it.each([
-    ['/api/brain/import/chatgpt/archive/example.json', '/api/brain/import/chatgpt/archive/:name'],
+    ['/api/brain/import/chatgpt/archive/example.json', '/api/brain/*path'],
     ['/api/meatspace', '/api/meatspace'],
-    ['/api/meatspace/genome/epigenetic/compliance', '/api/meatspace/genome/epigenetic/compliance'],
-    ['/api/meatspace/export/mortalloom', '/api/meatspace/export/mortalloom'],
+    ['/api/meatspace/genome/epigenetic/compliance', '/api/meatspace/*path'],
+    ['/api/meatspace/export/mortalloom', '/api/meatspace/*path'],
     ['/api/health/metrics/heartRate/daily', '/api/health/metrics/:metricName/daily'],
     ['/api/digital-twin/autobiography/prompt/example-id', '/api/digital-twin/autobiography/prompt/:id'],
     ['/api/digital-twin/documents/example-id', '/api/digital-twin/documents/:id'],
@@ -132,5 +132,57 @@ describe('isHostControlRoute (#16018)', () => {
       expect(isHostControlRoute('GET', path), path).toBe(true);
       expect(isHostControlRoute('HEAD', `${path.toUpperCase()}//`), path).toBe(true);
     }
+  });
+
+  it.each([
+    ['/api/timeline/day', '/api/timeline/*path'],
+    ['/api/timeline/search', '/api/timeline/*path'],
+    ['/api/timeline/sources', '/api/timeline/*path'],
+    ['/api/runs', '/api/runs'],
+    ['/api/runs/example-run', '/api/runs/*path'],
+    ['/api/runs/example-run/prompt', '/api/runs/*path'],
+    ['/api/runs/example-run/output', '/api/runs/*path'],
+    ['/api/review/items', '/api/review/*path'],
+    ['/api/review/counts', '/api/review/*path'],
+    ['/api/review/queue', '/api/review/*path'],
+    ['/api/review/required-ci-migrations/example-id', '/api/review/*path'],
+    ['/api/ask', '/api/ask'],
+    ['/api/ask/example-conv', '/api/ask/*path'],
+    ['/api/brain/people', '/api/brain/*path'],
+    ['/api/brain/projects/example-id', '/api/brain/*path'],
+    ['/api/brain/memories', '/api/brain/*path'],
+    ['/api/brain/reconcile/parity', '/api/brain/*path'],
+    ['/api/memory', '/api/memory'],
+    ['/api/memory/graph', '/api/memory/*path'],
+    ['/api/memory/example-id/runs', '/api/memory/*path'],
+    ['/api/meatspace/alcohol', '/api/meatspace/*path'],
+    ['/api/meatspace/alcohol/daily', '/api/meatspace/*path'],
+    ['/api/meatspace/nicotine/daily', '/api/meatspace/*path'],
+    ['/api/meatspace/post/sessions/example-id', '/api/meatspace/*path'],
+  ])('gates private operator read %s via wildcard pattern (#23349)', (path, pattern) => {
+    expect(hostControlGetRouteFor('GET', path)).toBe(`GET ${pattern}`);
+    expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`)).toBe(`GET ${pattern}`);
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}//`)).toBe(true);
+  });
+
+  it('preserves PEER_API_SURFACE precedence over wildcard GET gates (#23349)', () => {
+    for (const path of [
+      '/api/memory/sync',
+      '/api/brain/sync',
+      '/api/brain/reconcile/checksum',
+      '/api/brain/reconcile/snapshot',
+      '/api/brain/reconcile/manifest',
+      '/api/apps/quality-federation',
+    ]) {
+      expect(hostControlGetRouteFor('GET', path), path).toBeNull();
+      expect(isHostControlRoute('GET', path), path).toBe(false);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(false);
+    }
+    // Ambiguous spellings and sibling paths must not borrow peer-surface precedence.
+    expect(isHostControlRoute('GET', '/api/memory/sync//')).toBe(true);
+    expect(isHostControlRoute('GET', '/api/memory/sync/../graph')).toBe(true);
+    expect(isHostControlRoute('GET', '/api/memory/sync/extra')).toBe(true);
+    expect(isHostControlRoute('GET', '/api/brain/sync/extra')).toBe(true);
   });
 });

@@ -1060,7 +1060,7 @@ describe('host control by default on /api writes (#16018)', () => {
     const listing = await request(app).get('/api/scaffold/directories');
     expect(listing.status).toBe(403);
     expect(listing.body.code).toBe('HOST_CONTROL_FORBIDDEN');
-    for (const path of ['/api/agents']) {
+    for (const path of ['/api/agents', '/api/runs//']) {
       const response = await request(app).get(path);
       expect([response.status, response.body.code], path).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
     }
@@ -1069,8 +1069,8 @@ describe('host control by default on /api writes (#16018)', () => {
     expect(runner.executeCliRun).not.toHaveBeenCalled();
     expect(sink).not.toHaveBeenCalled();
     // Ordinary reads stay open.
-    expect((await request(app).get('/api/runs//')).status).toBe(200);
     expect((await request(app).get('/api/settings')).status).toBe(200);
+    expect((await request(app).get('/api/settings//')).status).toBe(200);
   });
 
   it('refuses a write whose dev-proxy client header spoofs or hides the real caller', async () => {

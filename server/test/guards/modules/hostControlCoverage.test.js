@@ -116,6 +116,16 @@ describe('HOST_CONTROL_GET_ROUTES', () => {
     expect(ungated).toEqual([]);
   });
 
+  it('gates mounted private operator-domain reads unless on PEER_API_SURFACE (#23349)', () => {
+    const privateOperatorDomain = /^\/api\/(?:timeline|runs|review|ask|brain|memory|meatspace)(?:\/|$)/;
+    const ungated = catalog()
+      .filter(({ method, path }) => method === 'GET' && privateOperatorDomain.test(path))
+      .filter(({ method, path }) => !isPeerApiRequestAllowed(method, path.toLowerCase()))
+      .filter(({ method, path }) => !isHostControlRoute(method, path))
+      .map(({ path }) => path);
+    expect(ungated).toEqual([]);
+  });
+
   it('lists each gated read once', () => {
     expect(HOST_CONTROL_GET_ROUTES.filter((route, index) => HOST_CONTROL_GET_ROUTES.indexOf(route) !== index)).toEqual([]);
   });
