@@ -205,6 +205,33 @@ describe('recent image filters', () => {
 });
 
 describe('scoped browsing compatibility', () => {
+  it('intersects collection membership, requested keys and own stars while keeping collection order and kind counts', async () => {
+    const images = ['a.png', 'b.png', 'c.png', 'd.png'].map(filename => ({ filename }));
+    const options = {
+      kind: 'all', summary: true, starred: true, collectionId: 'col', videoSnapshot: [],
+      mediaKeys: ['image:a.png', 'image:b.png', 'image:c.png', 'image:d.png'],
+      collectionSnapshot: [{ id: 'col', items: [
+        { kind: 'image', ref: 'a.png', addedAt: '2026-01-01' },
+        { kind: 'image', ref: 'b.png', addedAt: '2026-01-03' },
+        { kind: 'image', ref: 'c.png', addedAt: '2026-01-02' },
+        { kind: 'image', ref: 'a.png', addedAt: '2026-01-04' },
+      ] }],
+    };
+    listAnnotations.mockResolvedValue({
+      'image:a.png': { own: { starred: true } },
+      'image:b.png': { own: { starred: true } },
+      'image:d.png': { own: { starred: true } },
+    });
+    const disk = async () => images;
+    expect(await listGalleryPage(options, disk)).toMatchObject({
+      items: images.slice(0, 2).map(data => ({ kind: 'image', data })),
+      total: 2, counts: { image: 3, video: 0, all: 3 },
+    });
+    expect(await listGalleryPage({ ...options, mediaKeys: [] }, disk)).toMatchObject({
+      items: [], total: 0, counts: { image: 0, video: 0, all: 0 },
+    });
+  });
+
   it('keeps search tokens, global counts, collection order and unfiled membership before paging', async () => {
     const images = [
       { filename: 'a.png', universeId: 'u', universeName: 'Example', width: 1024, height: 768, entryCategory: 'places', entryKind: 'canon', createdAt: '2026-01-03' },
@@ -233,6 +260,20 @@ describe('scoped browsing compatibility', () => {
 });
 
 describe('collection cover projection', () => {
+  it('returns a zero count and null cover if no Unsorted summary row is returned', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VITEST', undefined);
+    vi.stubEnv('MEMORY_BACKEND', 'db');
+    setHistory([]);
+    listCollections.mockResolvedValue([]);
+    query.mockResolvedValue({ rows: [] });
+    resolveMediaLocations.mockResolvedValue([]);
+
+    expect(await listGalleryCollectionSummaries()).toEqual([
+      { id: 'unsorted', counts: { image: 0, video: 0, all: 0 }, total: 0, cover: null },
+    ]);
+  });
+
   it('serves thumbnails and nulls covers whose asset is gone locally and on every peer', async () => {
     vi.stubEnv('MEMORY_BACKEND', 'file');
     setHistory([]);

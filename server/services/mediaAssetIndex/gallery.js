@@ -8,6 +8,7 @@ import { compactGalleryRecord } from './logic.js';
 import { projectImageInputProvenance } from '../../lib/imageInputProvenance.js';
 
 const keyFor = ({ kind, data }) => `${kind}:${kind === 'image' ? data.filename : data.id}`;
+const sqlKeys = keys => keys && [...keys];
 const keyForRef = item => `${item.kind}:${item.ref}`;
 const collectionItems = collections => collections.flatMap(collection => collection.items || []);
 const time = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
@@ -15,27 +16,27 @@ const text = value => typeof value === 'string' && value.trim() ? value : null;
 const readImages = async diskReader => (diskReader || (await import('../imageGen/local.js')).listGallery)();
 
 async function resolveScope({ collectionId, starred, rating, mediaKeys, collectionSnapshot }) {
-  let keys = mediaKeys;
+  let keys = mediaKeys == null ? undefined : new Set(mediaKeys);
   let excludeKeys;
   let orderedKeys;
-  let collection;
   if (collectionId) {
     const store = collectionSnapshot ? null : await import('../mediaCollections.js');
     if (collectionId === 'unsorted') {
-      excludeKeys = collectionItems(collectionSnapshot || await store.listCollections()).map(keyForRef);
+      excludeKeys = new Set(collectionItems(collectionSnapshot || await store.listCollections()).map(keyForRef));
     } else {
-      collection = collectionSnapshot ? collectionSnapshot.find(item => item.id === collectionId) : await store.getCollection(collectionId);
-      orderedKeys = [...(collection?.items || [])]
-        .sort((a, b) => time(b.addedAt) - time(a.addedAt)).map(keyForRef);
-      keys = keys ? keys.filter(key => orderedKeys.includes(key)) : orderedKeys;
+      const collection = collectionSnapshot ? collectionSnapshot.find(item => item.id === collectionId) : await store.getCollection(collectionId);
+      orderedKeys = new Set([...(collection?.items || [])]
+        .sort((a, b) => time(b.addedAt) - time(a.addedAt)).map(keyForRef));
+      keys = keys ? keys.intersection(orderedKeys) : orderedKeys;
     }
   }
   if (starred || rating) {
     const annotations = await (await import('../mediaAnnotations.js')).listAnnotations();
-    const own = Object.entries(annotations).filter(([, entry]) => (!starred || entry.own?.starred) && (!rating || entry.own?.rating === rating)).map(([key]) => key);
-    keys = keys ? keys.filter(key => own.includes(key)) : own;
+    const own = new Set(Object.entries(annotations)
+      .filter(([, entry]) => (!starred || entry.own?.starred) && (!rating || entry.own?.rating === rating)).map(([key]) => key));
+    keys = keys ? keys.intersection(own) : own;
   }
-  return { mediaKeys: keys, excludeKeys, orderedKeys, collection };
+  return { mediaKeys: keys, excludeKeys, orderedKeys };
 }
 
 /**
@@ -86,12 +87,13 @@ export async function listGalleryPage({
 } = {}, diskReader) {
   const sizeFiltered = videoSizeOverBytes !== undefined;
   const viewKind = sizeFiltered ? 'video' : kind;
+  const fileBackend = isFileBackend();
   const mixed = media || viewKind !== 'image';
   const videoReader = mixed && videoSnapshot == null ? await import('../videoGen/history.js') : null;
   // The index reader searches the cached compact snapshot through
   // videoSearchText, so a search never re-reads or binds full video records;
   // the file backend below still matches full records itself.
-  const compactVideos = compact && (!q.trim() || !isFileBackend());
+  const compactVideos = compact && (!q.trim() || !fileBackend);
   let videos = mixed ? videoSnapshot ?? await (compactVideos
     ? videoReader.loadCompactHistory() : videoReader.loadHistory()) : undefined;
   if (excludeTimelineRenders && videos) videos = videos.filter(video => !video.timelineProjectId);
@@ -113,13 +115,14 @@ export async function listGalleryPage({
   }
   const scope = await resolveScope({ collectionId, starred, rating, mediaKeys, collectionSnapshot });
   const filters = { kind: viewKind === 'all' ? undefined : viewKind, q, hidden, filename,
-    universeId, entryCategory, entryKind, mediaKeys: scope.mediaKeys, excludeKeys: scope.excludeKeys, videos,
+    universeId, entryCategory, entryKind, videos,
+    ...(!fileBackend && { mediaKeys: sqlKeys(scope.mediaKeys), excludeKeys: sqlKeys(scope.excludeKeys) }),
     searchTextOf, localImages: sizeFiltered ? [] : localImages && [...localImages] };
   let items;
   let total;
   let hiddenTotal;
   let counts;
-  if (isFileBackend()) {
+  if (fileBackend) {
     const images = sizeFiltered || (viewKind === 'video' && !summary) ? [] : await readImages(diskReader);
     const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const candidates = [
@@ -129,8 +132,8 @@ export async function listGalleryPage({
     const matching = (row, activeFilters, activeScope) =>
       (!activeFilters.kind || row.kind === activeFilters.kind)
       && (filename === undefined || ((row.kind === 'image' ? row.data.filename : row.data.id) === filename || row.data.filename === filename))
-      && (activeScope.mediaKeys === undefined || activeScope.mediaKeys.includes(keyFor(row)))
-      && !activeScope.excludeKeys?.includes(keyFor(row))
+      && (activeScope.mediaKeys === undefined || activeScope.mediaKeys.has(keyFor(row)))
+      && !activeScope.excludeKeys?.has(keyFor(row))
       && Object.entries({ universeId, entryCategory, entryKind }).every(([key, value]) => value === undefined || row.data[key] === value)
       && tokens.every(token => [JSON.stringify(row.data), row.kind,
         row.data.width && row.data.height ? `${row.data.width}x${row.data.height}` : '',
@@ -138,8 +141,9 @@ export async function listGalleryPage({
         row.data.upscaledFrom ? 'upscaled 2x' : ''].join(' ').toLowerCase().includes(token));
     const matches = candidates.filter(row => matching(row, filters, scope));
     const visible = matches.filter(row => hidden === undefined || !!row.data.hidden === hidden);
-    visible.sort((a, b) => scope.orderedKeys
-      ? scope.orderedKeys.indexOf(keyFor(a)) - scope.orderedKeys.indexOf(keyFor(b))
+    const orderIndex = scope.orderedKeys && new Map([...scope.orderedKeys].map((key, index) => [key, index]));
+    visible.sort((a, b) => orderIndex
+      ? orderIndex.get(keyFor(a)) - orderIndex.get(keyFor(b))
       : time(b.data.createdAt) - time(a.data.createdAt) || keyFor(a).localeCompare(keyFor(b)));
     items = visible.filter(row => !cover || row.kind === 'image' || row.data.thumbnail).slice(offset, offset + limit).map(row => mixed ? row : row.data);
     total = visible.length;
@@ -160,11 +164,11 @@ export async function listGalleryPage({
     // prompts/detail bodies (#9676), with or without a search (#18631).
     const countScope = starred || rating ? await resolveScope({ collectionId, mediaKeys, collectionSnapshot }) : scope;
     ({ items, total, hiddenTotal, counts } = await listMixedGalleryPage({
-      ...filters, limit, offset, orderedKeys: scope.orderedKeys, cover, countMediaKeys: countScope.mediaKeys, compact,
+      ...filters, limit, offset, orderedKeys: sqlKeys(scope.orderedKeys), cover, countMediaKeys: sqlKeys(countScope.mediaKeys), compact,
     }));
   } else {
     [items, total, hiddenTotal] = await Promise.all([
-      listAssets({ ...filters, limit, offset, typed: mixed, orderedKeys: scope.orderedKeys, cover, compact }),
+      listAssets({ ...filters, limit, offset, typed: mixed, orderedKeys: sqlKeys(scope.orderedKeys), cover, compact }),
       countAssets(filters), summary ? countAssets({ ...filters, hidden: true }) : undefined,
     ]);
   }
@@ -245,7 +249,7 @@ async function collectionSummaryRows(diskReader, videoSnapshot) {
     return [{ id: 'unsorted' }, ...collections].map(collection => {
       const row = covers.get(collection.id);
       const counts = collection.id === 'unsorted'
-        ? { image: Number(row.image), video: Number(row.video), all: Number(row.image) + Number(row.video) }
+        ? { image: Number(row?.image ?? 0), video: Number(row?.video ?? 0), all: Number(row?.image ?? 0) + Number(row?.video ?? 0) }
         : (collection.items || []).reduce((result, item) => { result[item.kind]++; return result; }, { image: 0, video: 0 });
       return { id: collection.id, counts, total: counts.image + counts.video, cover: row?.cover ?? null };
     });
