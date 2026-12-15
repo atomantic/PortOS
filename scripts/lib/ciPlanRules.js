@@ -162,10 +162,12 @@ export const TOOLING_TESTS = [
   'scripts/lib/pregateFocusedPlan.test.js',
   'scripts/lib/pregateTreeStability.test.js',
   'scripts/lib/pregateProcessGroup.test.js',
+  'scripts/lib/pregateProcessGroup.darwin.test.js',
   'scripts/run-ci-tests.test.js',
   'scripts/vitestCiPool.test.js',
   'scripts/vitestSiblingSweep.test.js',
   'scripts/vitestTempRoot.test.js',
+  'scripts/vitestTempRoot.darwin.test.js',
   'scripts/workspaceCaches.test.js',
 ];
 
