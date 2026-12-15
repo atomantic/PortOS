@@ -14,7 +14,7 @@ import { withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { synthesizeAuk } from './aukRuntime.js';
 import { getUniverse } from '../universeBuilder/crud.js';
-import { getVoiceProfileRequired, sanitizeVoiceProfile, persistVoiceProfile, profileArtifactDirectory } from './profiles.js';
+import { getVoiceProfileRequired, sanitizeVoiceProfile, persistVoiceProfile, profileArtifactDirectory, withVoiceProfileAssignment } from './profiles.js';
 
 export async function createStudioVoice({ label, instructions, text, seed = 42, rate = 1, pitchSemitones = 0, genSeconds = 4 }) {
   // No record is published unless the actual model has produced playable audio.
@@ -56,6 +56,10 @@ export async function assignStudioVoice(profileId, { universeId, characterId, en
   if (!universe?.characters?.some(character => character.id === characterId)) {
     throw new ServerError('Choose an existing character in this universe.', { status: 404 });
   }
+  return withVoiceProfileAssignment(() => copyStudioVoice(profileId, { universeId, characterId, enableInteractive }));
+}
+
+async function copyStudioVoice(profileId, { universeId, characterId, enableInteractive }) {
   const source = await getVoiceProfileRequired(profileId);
   if (source.approval.status !== 'approved' || !['auk', 'piper'].includes(source.engine)) {
     throw new ServerError('Choose an approved, available voice.', { status: 409 });

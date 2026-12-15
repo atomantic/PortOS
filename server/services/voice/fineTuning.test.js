@@ -32,7 +32,9 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   } };
 });
 vi.mock('../../lib/db.js', () => ({
-  query: (...args) => queryMock(...args),
+  query: (sql, ...args) => sql.startsWith('SELECT id FROM voice_profiles')
+    ? Promise.resolve({ rows: [{ id: PROFILE.id }] })
+    : queryMock(sql, ...args),
   withTransaction: async fn => fn({ query: (...args) => queryMock(...args) }),
 }));
 vi.mock('../../lib/paths.js', async () => {

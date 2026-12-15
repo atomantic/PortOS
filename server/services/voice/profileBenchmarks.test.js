@@ -7,6 +7,7 @@ vi.mock('./profiles.js', () => ({
   getProfileForSynthesis: vi.fn(),
   getVoiceProfileRequired: vi.fn(),
   profileArtifactDirectory: vi.fn((id) => join('/tmp', id)),
+  queueVoiceProfileLifecycle: (_id, work) => work(),
   saveProfileBenchmark: vi.fn(),
 }));
 vi.mock('node:fs/promises', () => ({ mkdir: vi.fn(), writeFile: vi.fn() }));
@@ -29,6 +30,7 @@ const PROFILE = {
 describe('voice profile benchmarks', () => {
   it('renders the fixed script sequentially and records profile-scoped provenance', async () => {
     getProfileForSynthesis.mockResolvedValue(PROFILE);
+    getVoiceProfileRequired.mockResolvedValue(PROFILE);
     synthesize.mockResolvedValue({
       wav: Buffer.from('wav'), latencyMs: 24, engine: 'kokoro',
       provenance: { modelRevision: 'kokoro-test:q8', effectiveControls: { rate: 1 } },
@@ -53,6 +55,18 @@ describe('voice profile benchmarks', () => {
     expect(result.benchmark.lines[0]).toMatchObject({
       filename: `voice-profiles/${PROFILE.id}/benchmarks/v2/01-identity.wav`, modelRevision: 'kokoro-test:q8',
     });
+  });
+
+  it('does not recreate a directory after a withdrawal during synthesis', async () => {
+    getProfileForSynthesis.mockResolvedValue(PROFILE);
+    synthesize.mockResolvedValue({ wav: Buffer.from('wav'), latencyMs: 24, engine: 'kokoro' });
+    const withdrawn = Object.assign(new Error('Voice profile not found'), { code: 'VOICE_PROFILE_NOT_FOUND' });
+    getVoiceProfileRequired.mockRejectedValueOnce(withdrawn);
+    mkdir.mockClear();
+    writeFile.mockClear();
+    await expect(renderProfileBenchmark(PROFILE.id)).rejects.toBe(withdrawn);
+    expect(mkdir).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
   });
 });
 
