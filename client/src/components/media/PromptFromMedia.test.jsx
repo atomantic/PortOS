@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, Link } from '../../lib/router/index.js';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, Link, useLocation, useNavigate } from '../../lib/router/index.js';
 import PromptFromMedia, { PromptFromMediaModal } from './PromptFromMedia';
 import * as api from '../../services/apiMediaJobs';
 
@@ -31,7 +31,14 @@ vi.mock('../../services/apiMediaJobs', () => ({
   getMediaPromptExamination: vi.fn(),
 }));
 
-vi.mock('../imageGen/GalleryImagePicker', () => ({ default: () => null }));
+vi.mock('../imageGen/GalleryImagePicker', () => ({
+  default: ({ open, onSelect, onClose }) => open && (
+    <button type="button" onClick={() => {
+      onSelect({ kind: 'image', filename: 'replacement.png' });
+      onClose();
+    }}>Choose replacement image</button>
+  ),
+}));
 vi.mock('../videoGen/GalleryVideoPicker', () => ({ default: () => null }));
 
 const INITIAL = {
@@ -83,7 +90,7 @@ describe('PromptFromMedia', () => {
         providerId: 'openai',
         model: 'gpt-4o',
         effort: undefined,
-      });
+      }, { signal: expect.any(AbortSignal) });
     });
 
     fireEvent.click(screen.getByRole('button', { name: /use as prompt/i }));
@@ -91,10 +98,86 @@ describe('PromptFromMedia', () => {
     expect(setNegativePrompt).toHaveBeenCalledWith('blurry');
   });
 
+  it('locks generation across two activations before the disabled state can render', async () => {
+    const request = Promise.withResolvers();
+    vi.mocked(api.promptFromMedia).mockReturnValue(request.promise);
+    renderPanel();
+    const create = screen.getByRole('button', { name: 'Create prompt' });
+
+    act(() => {
+      fireEvent.click(create);
+      fireEvent.click(create);
+    });
+
+    expect(api.promptFromMedia).toHaveBeenCalledTimes(1);
+    await act(() => request.resolve({ imagePrompt: 'Finished prompt' }));
+    expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue('Finished prompt');
+  });
+
+  it('discards a late response when the source is cleared', async () => {
+    const request = Promise.withResolvers();
+    const onResult = vi.fn();
+    vi.mocked(api.promptFromMedia).mockReturnValue(request.promise);
+    renderPanel({ onResult });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+    const [, options] = vi.mocked(api.promptFromMedia).mock.lastCall;
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selected media' }));
+    await act(() => request.resolve({ imagePrompt: 'Stale prompt' }));
+
+    expect(screen.queryByRole('textbox', { name: 'Image prompt' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create prompt' })).toBeDisabled();
+    expect(onResult).not.toHaveBeenCalled();
+    expect(options.signal.aborted).toBe(true);
+  });
+
+  it.each(['host source', 'gallery selection'])('keeps the replacement run locked after a %s change', async (change) => {
+    const previous = Promise.withResolvers();
+    const current = Promise.withResolvers();
+    const onResult = vi.fn();
+    vi.mocked(api.promptFromMedia)
+      .mockReturnValueOnce(previous.promise)
+      .mockReturnValueOnce(current.promise);
+    const { rerender } = renderPanel({ onResult });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+    const [, options] = vi.mocked(api.promptFromMedia).mock.lastCall;
+    if (change === 'host source') {
+      rerender(<MemoryRouter>
+        <PromptFromMedia
+          kindDefault="image"
+          initialSource={{ kind: 'image', filename: 'replacement.png' }}
+          onResult={onResult}
+        />
+      </MemoryRouter>);
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Pick image' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Choose replacement image' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+    await act(() => previous.resolve({ imagePrompt: 'Stale prompt' }));
+
+    expect(screen.queryByRole('textbox', { name: 'Image prompt' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /reading media/i })).toBeDisabled();
+    expect(onResult).not.toHaveBeenCalled();
+    expect(options.signal.aborted).toBe(true);
+    expect(api.promptFromMedia).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filename: 'replacement.png' }),
+      { signal: expect.any(AbortSignal) },
+    );
+
+    const result = { imagePrompt: 'Replacement prompt' };
+    await act(() => current.resolve(result));
+    expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue(result.imagePrompt);
+    expect(onResult).toHaveBeenCalledExactlyOnceWith(result);
+  });
+
   it('can request both image and video prompts from a gallery clip', async () => {
     vi.mocked(api.promptFromMedia).mockResolvedValue({
       imagePrompt: 'a still of the clip',
       videoPrompt: 'the camera dollies past the subject',
+      imageNegativePrompt: 'blur',
+      videoNegativePrompt: 'flicker',
     });
 
     renderPanel({
@@ -110,9 +193,12 @@ describe('PromptFromMedia', () => {
         sourceKind: 'video',
         videoId: 'vid-1',
         targets: ['image', 'video'],
-      }));
+      }), { signal: expect.any(AbortSignal) });
     });
-    expect(screen.getByText('the camera dollies past the subject')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue('a still of the clip');
+    expect(screen.getByRole('textbox', { name: 'Image prompt negative' })).toHaveValue('blur');
+    expect(screen.getByRole('textbox', { name: 'Video prompt' })).toHaveValue('the camera dollies past the subject');
+    expect(screen.getByRole('textbox', { name: 'Video prompt negative' })).toHaveValue('flicker');
     expect(screen.queryByRole('button', { name: 'Try native video' })).not.toBeInTheDocument();
   });
 
@@ -132,7 +218,7 @@ describe('PromptFromMedia', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Try native video' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send clip to OpenAI' }));
-    expect(await screen.findByText('A blue field with a single chime')).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Video prompt' })).toHaveValue('A blue field with a single chime');
     expect(api.promptFromNativeVideo).toHaveBeenCalledExactlyOnceWith({
       sourceKind: 'video', videoId: 'upload-00000000', filename: 'clip.mp4', targets: ['video'],
       maxVideoPromptLength: undefined, cloudMediaConsent: true,
@@ -168,7 +254,7 @@ describe('PromptFromMedia', () => {
         videoId: undefined,
         filename: 'clip.mp4',
         targets: ['video'],
-      }));
+      }), { signal: expect.any(AbortSignal) });
     });
     expect(onResult).toHaveBeenCalledWith(payload);
   });
@@ -223,6 +309,59 @@ it('clears the saved examination when returning to the analyzer index', async ()
   await waitFor(() => expect(screen.queryByDisplayValue('Previous examination')).toBeNull());
   expect(screen.queryByRole('button', { name: 'Clear selected media' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Create prompt' })).toBeDisabled();
+});
+
+it('keeps a gallery selection made while a saved examination is loading', async () => {
+  const saved = Promise.withResolvers();
+  api.getMediaPromptExamination.mockReturnValueOnce(saved.promise);
+  const onResult = vi.fn();
+  api.promptFromMedia.mockResolvedValueOnce({ imagePrompt: 'Replacement analysis' });
+  render(<MemoryRouter initialEntries={['/media/prompt/saved']}>
+    <Routes><Route path="/media/prompt/:examinationId" element={<PromptFromMedia alwaysOpen onResult={onResult} />} /></Routes>
+  </MemoryRouter>);
+
+  const [, options] = api.getMediaPromptExamination.mock.lastCall;
+  fireEvent.click(screen.getByRole('button', { name: 'Pick image' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Choose replacement image' }));
+  await act(() => saved.resolve({
+    id: 'saved', source: { sourceKind: 'image', filename: 'saved.png' },
+    result: { imagePrompt: 'Previous examination' },
+  }));
+
+  expect(options.signal.aborted).toBe(true);
+  expect(screen.queryByText('saved.png')).not.toBeInTheDocument();
+  expect(screen.getByText('replacement.png')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+  expect(await screen.findByRole('textbox', { name: 'Image prompt' })).toHaveValue('Replacement analysis');
+  expect(onResult).toHaveBeenCalledExactlyOnceWith({ imagePrompt: 'Replacement analysis' });
+});
+
+it('replaces the examination URL when clearing selected media', async () => {
+  api.getMediaPromptExamination.mockResolvedValueOnce({
+    id: 'saved', source: { sourceKind: 'image', filename: 'still.png' },
+    result: { imagePrompt: 'Previous examination' },
+  });
+  function Navigation() {
+    const { pathname } = useLocation();
+    const navigate = useNavigate();
+    return <>
+      <output aria-label="Current path">{pathname}</output>
+      <button type="button" onClick={() => navigate(-1)}>Back</button>
+    </>;
+  }
+  render(<MemoryRouter initialEntries={['/media/image', '/media/prompt/saved']}>
+    <Navigation />
+    <Routes>
+      <Route path="/media/prompt/:examinationId?" element={<PromptFromMedia alwaysOpen />} />
+      <Route path="/media/image" element={null} />
+    </Routes>
+  </MemoryRouter>);
+
+  await screen.findByDisplayValue('Previous examination');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear selected media' }));
+  expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/media\/prompt$/);
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByLabelText('Current path')).toHaveTextContent('/media/image');
 });
 
 it('omits saved examinations when initialSource is passed by default', () => {

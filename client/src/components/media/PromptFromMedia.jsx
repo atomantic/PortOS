@@ -1,9 +1,8 @@
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from '../../lib/router/index.js';
 import { ScanEye, ChevronDown, ChevronUp, Image as ImageIcon, Film, X, Copy } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
-import useMounted from '../../hooks/useMounted';
 import { formatDateTime } from '../../lib/formatters';
 import useProviderModels from '../../hooks/useProviderModels';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -89,16 +88,13 @@ export default function PromptFromMedia({
   const navigate = useNavigate();
   const idPrefix = useId();
   const { examinationId } = useParams();
-  const mounted = useMounted();
-  const activeExamination = useRef(examinationId);
-  activeExamination.current = examinationId;
   const [historyOffset, setHistoryOffset] = useState(0);
   const [detailError, setDetailError] = useState('');
   const [isOpen, setIsOpen] = useState(!!initialSource || alwaysOpen);
   const [source, setSource] = useState(() => sourceFromItem(initialSource));
   const [nativeConsentSource, setNativeConsentSource] = useState(null);
   const [nativeRunning, setNativeRunning] = useState(false);
-  const nativeRun = useRef(null);
+  const mediaRequest = useRef(null);
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const [videoPickerOpen, setVideoPickerOpen] = useState(false);
   const [wantImage, setWantImage] = useState(kindDefault !== 'video');
@@ -151,27 +147,49 @@ export default function PromptFromMedia({
     { events: HISTORY_EVENTS, resourceKey: historyOffset, enabled: isOpen && showHistory },
   );
 
-  useEffect(() => {
-    nativeRun.current?.abort();
-    if (!examinationId) {
-      setSource(sourceFromItem(initialSource));
-      setResult(null);
-      setDetailError('');
-      return;
-    }
-    let active = true;
+  const resetAnalysis = useCallback(() => {
+    mediaRequest.current?.abort();
+    mediaRequest.current = null;
+    setRunning(false);
+    setNativeRunning(false);
+    setNativeConsentSource(null);
     setResult(null);
-    setSource(null);
-    setDetailError('');
-    getMediaPromptExamination(examinationId, { silent: true }).then((record) => {
-      if (!active) return;
-      setSource(record.source);
-      setResult({ ...record.result, examinationId: record.id });
-    }).catch(() => { if (active) setDetailError('Saved examination could not be loaded.'); });
-    return () => { active = false; };
-  }, [examinationId, initialSource]);
+  }, []);
 
-  useEffect(() => () => nativeRun.current?.abort(), []);
+  // Invalidate the old request as the new route or host source commits.
+  useLayoutEffect(() => {
+    resetAnalysis();
+    setSource(examinationId ? null : sourceFromItem(initialSource));
+    setDetailError('');
+    if (examinationId) {
+      const controller = new AbortController();
+      mediaRequest.current = controller;
+      getMediaPromptExamination(examinationId, { silent: true, signal: controller.signal }).then((record) => {
+        if (mediaRequest.current !== controller) return;
+        setSource(record.source);
+        setResult({ ...record.result, examinationId: record.id });
+      }).catch(() => {
+        if (mediaRequest.current === controller) setDetailError('Saved examination could not be loaded.');
+      }).finally(() => {
+        if (mediaRequest.current === controller) mediaRequest.current = null;
+      });
+    }
+    return () => {
+      mediaRequest.current?.abort();
+      mediaRequest.current = null;
+    };
+  }, [examinationId, initialSource, resetAnalysis]);
+
+  const selectMedia = (item) => {
+    resetAnalysis();
+    setSource(sourceFromItem(item));
+    setDetailError('');
+  };
+
+  const clearMedia = () => {
+    selectMedia(null);
+    if (examinationId) navigate('/media/prompt', { replace: true });
+  };
 
   const persistProvider = (id) => {
     if (id) safeWriteStorage(LS_KEY_PROVIDER, id);
@@ -210,15 +228,21 @@ export default function PromptFromMedia({
   const canSendNative = canOfferNative && targets.length > 0 && !running && !disabled;
 
   const handleGenerate = async (useNative = false) => {
+    if (mediaRequest.current) return;
     if (useNative) {
-      if (!canSendNative || nativeConsentSource !== source || nativeRun.current) return;
+      if (!canSendNative || nativeConsentSource !== source) return;
     } else if (!canRun) {
       if (!source) toast.error('Pick an image or video first');
       else if (!targets.length) toast.error('Choose at least one of image or video prompt');
       else if (!selectedProviderId) toast.error('Select a vision-capable AI provider');
       return;
     }
+    // The controller is both the immediate lock and the identity of this run.
+    const controller = new AbortController();
+    mediaRequest.current = controller;
     setRunning(true);
+    setNativeRunning(useNative);
+    setNativeConsentSource(null);
     setResult(null);
     const payload = {
       sourceKind: source.sourceKind,
@@ -227,25 +251,17 @@ export default function PromptFromMedia({
       targets,
       maxVideoPromptLength: maxVideoPromptLength > 0 ? maxVideoPromptLength : undefined,
     };
-    const requestedExamination = examinationId;
-    const controller = useNative ? new AbortController() : null;
-    let data;
-    if (controller) {
-      nativeRun.current = controller;
-      setNativeRunning(true);
-      setNativeConsentSource(null);
-      data = await promptFromNativeVideo({ ...payload, cloudMediaConsent: true }, { signal: controller.signal }).catch(() => null);
-      nativeRun.current = null;
-    } else {
-      setNativeConsentSource(null);
-      data = await promptFromMedia({
+    const options = { signal: controller.signal };
+    const data = await (useNative
+      ? promptFromNativeVideo({ ...payload, cloudMediaConsent: true }, options)
+      : promptFromMedia({
         ...payload, providerId: selectedProviderId, model: selectedModel || undefined, effort: effort || undefined,
-      }).catch(() => null);
-    }
-    if (!mounted.current) return;
+      }, options)).catch(() => null);
+    if (mediaRequest.current !== controller) return;
+    mediaRequest.current = null;
     setRunning(false);
     setNativeRunning(false);
-    if (!data || controller?.signal.aborted || activeExamination.current !== requestedExamination) return;
+    if (!data || controller.signal.aborted) return;
     setResult(data);
     // Name the trim rather than letting a cut prompt read as a thin analysis.
     if (data.videoPromptTruncated) {
@@ -331,7 +347,7 @@ export default function PromptFromMedia({
             <button
               type="button"
               onClick={() => setImagePickerOpen(true)}
-              disabled={disabled || running}
+              disabled={disabled}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-port-border text-xs text-gray-200 hover:border-port-accent hover:text-white disabled:opacity-50 min-h-[36px]"
             >
               <ImageIcon className="w-3.5 h-3.5" /> Pick image
@@ -339,7 +355,7 @@ export default function PromptFromMedia({
             <button
               type="button"
               onClick={() => setVideoPickerOpen(true)}
-              disabled={disabled || running}
+              disabled={disabled}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-port-border text-xs text-gray-200 hover:border-port-accent hover:text-white disabled:opacity-50 min-h-[36px]"
             >
               <Film className="w-3.5 h-3.5" /> Pick video
@@ -357,9 +373,8 @@ export default function PromptFromMedia({
               </div>
               <button
                 type="button"
-                onClick={() => { setSource(null); setResult(null); }}
+                onClick={clearMedia}
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1.5 text-gray-400 hover:text-white"
-                disabled={running}
                 aria-label="Clear selected media"
               >
                 <X className="w-3.5 h-3.5" />
@@ -434,7 +449,7 @@ export default function PromptFromMedia({
               </button>
             )}
             {nativeRunning && (
-              <button type="button" className={secondaryAction} onClick={() => nativeRun.current?.abort()}>
+              <button type="button" className={secondaryAction} onClick={() => mediaRequest.current?.abort()}>
                 Cancel native analysis
               </button>
             )}
@@ -482,14 +497,14 @@ export default function PromptFromMedia({
         open={imagePickerOpen}
         onClose={() => setImagePickerOpen(false)}
         allowUpload
-        onSelect={(item) => { setSource(sourceFromItem(item)); setResult(null); }}
+        onSelect={selectMedia}
       />
       <GalleryVideoPicker
         uploadToGallery
         open={videoPickerOpen}
         onClose={() => setVideoPickerOpen(false)}
         allowUpload
-        onSelect={(item) => { setSource(sourceFromItem(item)); setResult(null); }}
+        onSelect={selectMedia}
       />
     </div>
   );
@@ -514,14 +529,14 @@ function PromptResultField({ label, value, negative, onCopy, onApply, applyLabel
         </div>
       </div>
       <textarea
-        aria-label="Prompt"
+        aria-label={label}
         readOnly
         value={value}
         rows={4}
         className="w-full bg-port-bg border border-port-border rounded-lg p-2 text-xs text-white resize-y"
       />
       {negative ? (
-        <FormField label="Negative" labelClassName="block text-[11px] uppercase tracking-wide text-gray-500 mb-1">
+        <FormField label={`${label} negative`} labelClassName="block text-[11px] uppercase tracking-wide text-gray-500 mb-1">
           <textarea readOnly value={negative} rows={2} className="w-full bg-port-bg border border-port-border rounded-lg p-2 text-xs text-gray-300 resize-y" />
         </FormField>
       ) : null}
