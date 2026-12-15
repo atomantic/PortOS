@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from '../../../lib/router/index.js';
+import useMounted from '../../../hooks/useMounted.js';
 import { CheckCircle2, ListMusic, Loader2, RotateCcw } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import toast from '../../ui/Toast';
@@ -43,13 +44,25 @@ export default function PlanStage({ board }) {
   const timingSong = useMemo(() => storyboardFitSong(project), [project]);
   // A board edit syncs the shots on the server before it answers: read them again.
   const syncOn = project.storyboardSync === true;
+  const mountedRef = useMounted();
+  const projectIdRef = useRef(project.id);
+  projectIdRef.current = project.id;
   const boardSeen = useRef(null);
+  useEffect(() => {
+    boardSeen.current = null;
+  }, [project.id]);
   useEffect(() => {
     if (!shownBoard) return;
     const seen = boardSeen.current;
     boardSeen.current = shownBoard.updatedAt;
     if (!syncOn || !seen || seen === shownBoard.updatedAt) return;
-    getMusicVideoProject(project.id, { silent: true }).then((next) => { if (next?.id === project.id) board.replaceProject(next); }).catch(() => {});
+    let active = true;
+    getMusicVideoProject(project.id, { silent: true })
+      .then((next) => {
+        if (active && next?.id === project.id) board.replaceProject(next);
+      })
+      .catch(() => {});
+    return () => { active = false; };
   }, [shownBoard?.updatedAt, syncOn, project.id]); // `board` is a fresh object each render
   // Play on the board plays this video's own song, with its timed lines.
   const lyricCues = project.lyricCues;
@@ -58,19 +71,34 @@ export default function PlanStage({ board }) {
     name: project.name || 'The song',
     lines: (lyricCues || []).filter((cue) => Number.isFinite(cue?.startSec) && cue.text).map((cue) => ({ id: cue.id, text: cue.text, at: cue.startSec })),
   } : null), [board.audioUrl, project.name, lyricCues]);
-  const setReopened = (on) => {
+  const setReopened = async (on) => {
+    const reqProjectId = project.id;
+    const prev = project.storyboardReopenedAt ?? null;
     const storyboardReopenedAt = on ? new Date().toISOString() : null;
     board.editProjectLocal({ storyboardReopenedAt });
-    return board.saveProjectFields({ storyboardReopenedAt });
+    const saved = await board.saveProjectFields({ storyboardReopenedAt });
+    if (saved === false && mountedRef.current && projectIdRef.current === reqProjectId) {
+      board.editProjectLocal({ storyboardReopenedAt: prev });
+    }
+    return saved;
   };
+  const groupingRef = useRef(false);
   const groupBySong = async () => {
+    if (groupingRef.current) return;
+    groupingRef.current = true;
     setConfirmGroup(false);
     setGrouping(true);
-    const grouped = await groupStoryboardBySong(project.id).catch(() => null);
-    setGrouping(false);
-    if (!grouped) return;
-    setStaleReads((n) => n + 1);
-    toast.success(`Grouped into ${grouped.beats.length} song section${grouped.beats.length === 1 ? '' : 's'}`);
+    const reqProjectId = project.id;
+    try {
+      const grouped = await groupStoryboardBySong(reqProjectId).catch(() => null);
+      if (!mountedRef.current) return;
+      if (!grouped || projectIdRef.current !== reqProjectId) return;
+      setStaleReads((n) => n + 1);
+      toast.success(`Grouped into ${grouped.beats.length} song section${grouped.beats.length === 1 ? '' : 's'}`);
+    } finally {
+      groupingRef.current = false;
+      if (mountedRef.current) setGrouping(false);
+    }
   };
   const toolbarButton = 'min-h-[44px] inline-flex items-center gap-1.5 rounded border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
   const storyboardActions = (
