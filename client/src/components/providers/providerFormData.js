@@ -66,7 +66,7 @@ export const liveHardwareFor = (localModels, p) => {
   return backend ? localModels.hardwareCompatibilityByBackend?.[backend] || {} : {};
 };
 
-export const initialProviderFormData = (provider) => ({
+const connectionDefaults = (provider) => ({
   name: provider?.name || '',
   type: provider?.type || 'cli',
   command: provider?.command || '',
@@ -75,10 +75,33 @@ export const initialProviderFormData = (provider) => ({
   apiKey: '',
   allowCustomEndpoint: provider?.allowCustomEndpoint === true,
   ignoreUserConfig: provider?.ignoreUserConfig === true,
+  enabled: provider?.enabled !== false,
+});
+
+const executionDefaults = (provider) => ({
   codexAuthMode: provider?.codexAuthMode || '',
   executionOptions: provider?.executionOptions,
   lowPriorityOnUsageLimit: provider?.lowPriorityOnUsageLimit === true,
   codeReviewDisabled: provider?.codeReviewDisabled === true,
+  textTransportEnabled: provider?.textTransportEnabled === true
+    && provider?.textTransportReadRiskAcknowledged === true,
+  textTransportReadRiskAcknowledged: provider?.textTransportReadRiskAcknowledged === true,
+  envVars: provider?.envVars || {},
+  secretEnvVars: provider?.secretEnvVars || [],
+  headlessArgs: provider?.headlessArgs?.join(' ') || '',
+  tuiPromptDelayMs: provider?.tuiPromptDelayMs || 2500,
+});
+
+const credentialBootstrapDefaults = (bootstrap) => ({
+  credentialBootstrapSetupCommand: bootstrap?.setupCommand || '',
+  credentialBootstrapCommand: bootstrap?.command || '',
+  credentialBootstrapEnvCommand: bootstrap?.envCommand?.join('\n') || '',
+  credentialBootstrapArgs: bootstrap?.args?.join(' ') || '',
+  credentialBootstrapHarnessId: bootstrap?.harnessId || '',
+  credentialBootstrapArgsSeparator: bootstrap?.argsSeparator || '',
+});
+
+const modelCatalogDefaults = (provider) => ({
   // The FULL advertised catalog, never the model-access-scoped `models` the
   // payload carries. This textarea is saved verbatim, so seeding it from the
   // scoped list would let an ordinary Save persist the narrowed catalog over
@@ -98,6 +121,9 @@ export const initialProviderFormData = (provider) => ({
   ultraModel: provider?.ultraModel || '',
   fallbackProvider: provider?.fallbackProvider || '',
   fallbackModel: provider?.fallbackModel || '',
+});
+
+const generationDefaults = (provider) => ({
   numCtx: provider?.numCtx ?? '',
   modelNumCtxText: modelNumCtxToText(provider?.modelNumCtx),
   ...routingFormDefaults(provider),
@@ -109,20 +135,14 @@ export const initialProviderFormData = (provider) => ({
   thinking: provider?.thinking === true ? 'true' : provider?.thinking === false ? 'false' : '',
   contextWindow: provider?.contextWindow ?? '',
   timeout: provider?.timeout || 300000,
-  enabled: provider?.enabled !== false,
-  textTransportEnabled: provider?.textTransportEnabled === true
-    && provider?.textTransportReadRiskAcknowledged === true,
-  textTransportReadRiskAcknowledged: provider?.textTransportReadRiskAcknowledged === true,
-  envVars: provider?.envVars || {},
-  secretEnvVars: provider?.secretEnvVars || [],
-  headlessArgs: provider?.headlessArgs?.join(' ') || '',
-  tuiPromptDelayMs: provider?.tuiPromptDelayMs || 2500,
-  credentialBootstrapSetupCommand: provider?.credentialBootstrap?.setupCommand || '',
-  credentialBootstrapCommand: provider?.credentialBootstrap?.command || '',
-  credentialBootstrapEnvCommand: provider?.credentialBootstrap?.envCommand?.join('\n') || '',
-  credentialBootstrapArgs: provider?.credentialBootstrap?.args?.join(' ') || '',
-  credentialBootstrapHarnessId: provider?.credentialBootstrap?.harnessId || '',
-  credentialBootstrapArgsSeparator: provider?.credentialBootstrap?.argsSeparator || '',
+});
+
+export const initialProviderFormData = (provider) => ({
+  ...connectionDefaults(provider),
+  ...executionDefaults(provider),
+  ...credentialBootstrapDefaults(provider?.credentialBootstrap),
+  ...modelCatalogDefaults(provider),
+  ...generationDefaults(provider),
 });
 
 const parseOptionalIntField = (value) => {
