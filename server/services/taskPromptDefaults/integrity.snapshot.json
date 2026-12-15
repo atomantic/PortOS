@@ -5,10 +5,10 @@
     "app-launch-video": "0848cc12d77dda4dde35f4ec43db4c88",
     "architecture-maintainability": "4ae2e57c71b2b4eacc10c0c362578e6e",
     "better-dependency-freedom": "4d0ae1deab1572a2c501c193ad602042",
-    "branch-cleanup": "5a85846d50431929b414f24739dc8ab8",
+    "branch-cleanup": "d9dec4c58c9d5eacd514963525f32b2c",
     "branch-reconcile": "19b71fe75d099b8e4492bfd8f6ed6d14",
-    "claim-issue": "419f17fa52d0b73baec64f89c834d1d6",
-    "claim-issue-gitlab": "268e85d6b8d84b86d8459a252e8fc938",
+    "claim-issue": "4f853a53912f715992fd247fab334539",
+    "claim-issue-gitlab": "afaeb85de9cd51fba4ce96b89baac57c",
     "claim-issue-jira": "9d2162710630601356bf3a2051ef4052",
     "code-reviewer-implement": "cc66efe14cab64eec7d34ca22a719c68",
     "code-reviewer-review": "5fcc9aaadd5471f1f2b54923e865158b",
@@ -29,8 +29,8 @@
     "model-comparison-refresh": "4c083b7676cdcdaccade92bf8592a21b",
     "performance-efficiency": "629fddf942e005847197e864f66483c2",
     "plan-feature": "d02a718a0ad5199403f6c23339c84257",
-    "plan-task": "de0069520a75e2eaa6faca317e6e9ec6",
-    "plan-task-claim": "fa292fa4874da022a77cccb3f40a8cf3",
+    "plan-task": "d88f263f419511b9584939a1b1d4d2c4",
+    "plan-task-claim": "d706dd933b4db0fd08397a13987e5c66",
     "pr-reviewer": "b4d61235445ba7d95c40b66db57f5620",
     "pr-reviewer-eligibility": "a0fc07fa46b42fe30885f692499060b8",
     "pr-reviewer-review": "6c03531a9d3506128c04f556c435ae18",
@@ -54,10 +54,10 @@
     "app-launch-video": 14,
     "architecture-maintainability": 2,
     "better-dependency-freedom": 3,
-    "branch-cleanup": 5,
+    "branch-cleanup": 6,
     "branch-reconcile": 15,
-    "claim-issue": 89,
-    "claim-issue-gitlab": 76,
+    "claim-issue": 90,
+    "claim-issue-gitlab": 77,
     "claim-issue-jira": 37,
     "code-reviewer-a": 1,
     "code-reviewer-b": 1,
@@ -78,8 +78,8 @@
     "model-comparison-refresh": 8,
     "performance-efficiency": 2,
     "plan-feature": 8,
-    "plan-task": 34,
-    "plan-task-claim": 13,
+    "plan-task": 35,
+    "plan-task-claim": 14,
     "pr-reviewer": 6,
     "pr-watcher": 3,
     "privacy": 3,
@@ -149,7 +149,8 @@
       "0e505429be76075f384996a07148d876",
       "529a494633f778f5b9daecdc55fae40c",
       "ce9e19587783d1e649d75580f18b42b2",
-      "3ae50eec50fe2dea33575c5ab6d56716"
+      "3ae50eec50fe2dea33575c5ab6d56716",
+      "5a85846d50431929b414f24739dc8ab8"
     ],
     "branch-reconcile": [
       "7ef2b5f7d8f05937d4912b26ad45f42e",
@@ -255,7 +256,8 @@
       "df9905347e6b033be5e9c0922597657f",
       "37e38500703ebc81471e99592589b65b",
       "f56794f4a3cfbbc692efca41e0d73343",
-      "a724d084959cf4e15cdf32f2a43e0700"
+      "a724d084959cf4e15cdf32f2a43e0700",
+      "419f17fa52d0b73baec64f89c834d1d6"
     ],
     "claim-issue-gitlab": [
       "fae92c45c89c65455930b4b06a1b88c4",
@@ -332,7 +334,8 @@
       "4bf3cb18161e7fda4192aa7a91b03656",
       "f9fec87fe433825bfb0b936a1c33101e",
       "241f5dc6df3511ce95d16cc668822534",
-      "3ef2629d75deda5a95a7d5bb566c7381"
+      "3ef2629d75deda5a95a7d5bb566c7381",
+      "268e85d6b8d84b86d8459a252e8fc938"
     ],
     "claim-issue-jira": [
       "496638ec099de9d57686a61a015a3c03",
@@ -602,7 +605,8 @@
       "de878963a1325ae796c74e81ba8deafb",
       "e25b492a8a65a9c7556c6c7d7a8fd7e8",
       "a95e0fb7a1a91575a968e5baef2233cd",
-      "e7879372d0fa074e80b3ee29bebff3f9"
+      "e7879372d0fa074e80b3ee29bebff3f9",
+      "de0069520a75e2eaa6faca317e6e9ec6"
     ],
     "plan-task-claim": [
       "07f6252f00905f9c6e4134a3d3587310",
@@ -617,7 +621,8 @@
       "21624501c0516df23edd4c00f305344c",
       "e5fe957b7eee7b913ccca7206310e6db",
       "2bd36d694b48be3cae0ee4ca1a3f40e4",
-      "70bbe8b260d99e088749d1a7eb695145"
+      "70bbe8b260d99e088749d1a7eb695145",
+      "fa292fa4874da022a77cccb3f40a8cf3"
     ],
     "pr-reviewer": [
       "679680b3b382aeb6786df01c4d1a90c6",

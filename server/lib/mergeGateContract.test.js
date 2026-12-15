@@ -116,11 +116,12 @@ describe('buildMergeGateReprompt', () => {
 });
 
 describe('MANAGED_WORKTREE_CLEANUP_CONTRACT', () => {
-  it('directs normal completion after confirmed MERGED without API retirement review or cleanup holds', () => {
+  it('reports actual cleanup holds while keeping normal completion and managed retirement', () => {
     expect(MANAGED_WORKTREE_COMPLETION_HANDOFF).toBe(MANAGED_WORKTREE_CLEANUP_CONTRACT);
     expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).toContain('First verify the hosting provider reports the exact PR as MERGED.');
     expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).toContain('PortOS cleans up the managed worktree and branch automatically after completion');
-    expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).toContain('do not report a cleanup hold or create checkout archives');
+    expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).toContain('Report any checkout hold or pending reason in the completion sentinel');
+    expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).toContain('Do not create checkout archives');
     expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).not.toContain('checkouts/review');
     expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).not.toContain('checkouts/retire');
   });

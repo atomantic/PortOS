@@ -1,6 +1,7 @@
 /** Verify the observed state of each completed agent branch and drive its delivery or retirement. */
 
 import { sameCheckoutPath } from '../../lib/pathContainment.js';
+import { COMPLETION_STAGE } from '../../lib/agent/agentCompletionStages.js';
 import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { readGitCommonDirectory } from '../../lib/gitRepositoryIdentity.js';
 import { hasClaimCheckoutBindings, isGitCommitSha, shortBranch, findValidCheckoutCaptures } from '../completedCheckoutEvidence.js';
@@ -395,7 +396,14 @@ async function verifyAgentBranchState({ agentId, task, agentState, success, prEx
     return settleAbsentCheckout({ agentId, agentState, metadata, app, sourceWorkspace, branchName, worktreePath, originalPrUrl, observed, record, staysOpen: expectation.staysOpen, recheckCleanup });
   }
   if (originTaskAbsent) return skipped('removed-task-checkout-still-present');
-  const issues = classifyRepoStateIssues({ ...expectation, prExpected: prProbe.kind !== 'skip' }, { ...observed, branchName });
+  const exactOutcome = metadata.cleanupOutcomes?.[JSON.stringify([branchName, worktreePath])];
+  const worktreeStage = metadata.completionCleanup?.stages?.[COMPLETION_STAGE.WORKTREE];
+  const worktreeCleanup = ['blocked', 'pending'].includes(exactOutcome?.status)
+    ? exactOutcome
+    : worktreeStage || (agentState?.result?.cleanupPending === true ? { status: 'pending' } : null);
+  const issues = classifyRepoStateIssues({ ...expectation, prExpected: prProbe.kind !== 'skip' }, {
+    ...observed, branchName, worktreeCleanup,
+  });
   if (issues.length === 0) {
     // A run where some probe could not be read has not been verified — it has been
     // partially checked. Say so rather than logging a firewalled host as a clean

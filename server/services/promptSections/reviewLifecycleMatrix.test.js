@@ -314,7 +314,7 @@ describe('buildReviewLoopFollowUpSection — load-bearing lines stay with their 
     expect(section).toContain('Leave the active managed local worktree and its branch to PortOS cleanup');
     expect(section).toContain('never checkout the default branch');
     expect(section).toContain('PortOS cleans up the managed worktree and branch automatically after completion');
-    expect(section).toContain('do not report a cleanup hold or create checkout archives');
+    expect(section).toContain('Report any checkout hold or pending reason in the completion sentinel');
     expect(section).not.toContain('Local teardown is API-only');
     expect(section).toContain('Only while the PR is still unmerged');
     expect(section).toContain('a failed state lookup is inconclusive, never success');

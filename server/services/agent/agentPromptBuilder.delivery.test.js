@@ -179,7 +179,7 @@ describe('generic own-PR delivery retains assigned scope under provider merge au
     expect(prompt).toContain('--match-head-commit <sha>');
     expect(prompt).not.toContain('--delete-branch');
     expect(prompt).toContain('PortOS cleans up the managed worktree and branch automatically after completion');
-    expect(prompt).toContain('do not report a cleanup hold or create checkout archives');
+    expect(prompt).toContain('Report any checkout hold or pending reason in the completion sentinel');
     expect(prompt).not.toContain('/api/cos/schedule/branch-reconcile/checkouts/review');
     expect(prompt).not.toContain('/api/cos/schedule/branch-reconcile/checkouts/retire');
     expect(prompt).not.toContain('git worktree remove');
