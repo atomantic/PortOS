@@ -167,7 +167,7 @@ vi.mock('../htmlComposition/index.js', () => ({
   cancel: (...args) => stubs.cancelComposition(...args),
 }));
 
-vi.mock('../dawBounce.js', () => ({
+vi.mock('../dawSessions/bounce.js', () => ({
   bounceDaw: (...args) => stubs.bounceDaw(...args),
   cancel: (...args) => stubs.cancelDaw(...args),
 }));

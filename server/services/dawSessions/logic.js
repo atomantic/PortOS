@@ -1,5 +1,5 @@
 /** Build DAW session records and validate mutations against the current routing graph. */
-import { dawSessionSchema } from '../../lib/dawValidation.js';
+import { dawSessionSchema } from '../../lib/daw/dawValidation.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 
 export function buildSession(input, { id, now }) {

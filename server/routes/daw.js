@@ -4,7 +4,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../lib/schemaVersions/music.js';
-import { dawBounceSchema, dawCreateSchema, dawImportSchema, dawPatchSchema, dawSessionId } from '../lib/dawValidation.js';
+import { dawBounceSchema, dawCreateSchema, dawImportSchema, dawPatchSchema, dawSessionId } from '../lib/daw/dawValidation.js';
 import { createDawSession, deleteDawSession, getDawSession, listDawSessions, patchDawSession } from '../services/dawSessions/index.js';
 import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importTrack.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';

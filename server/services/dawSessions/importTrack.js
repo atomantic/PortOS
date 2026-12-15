@@ -5,7 +5,7 @@ import { extname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { MUSIC_AUDIO_DEMUXERS } from '../../lib/musicFilename.js';
-import { DAW_MAX_SECONDS, isDawAudioFilename } from '../../lib/dawValidation.js';
+import { DAW_MAX_SECONDS, isDawAudioFilename } from '../../lib/daw/dawValidation.js';
 import { probeFirstAudioStream, probeVideoDuration } from '../../lib/ffmpeg/probe.js';
 import { requireTrack } from '../tracks/requireTrack.js';
 import { patchDawSession } from './index.js';

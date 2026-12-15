@@ -1,10 +1,10 @@
 /** Validate DAW session edits, music-library references, and bounce requests. */
-import { z } from './schema/index.js';
-import { LOCAL_MUSIC_SCHEMA_VERSIONS } from './schemaVersions/music.js';
+import { z } from '../schema/index.js';
+import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../schemaVersions/music.js';
 import { extname } from 'node:path';
-import { isSafeMusicFilename } from './musicFilename.js';
-import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from './trackLimits.js';
-import { LOCAL_SYNTH_MAX_SOURCE_BYTES } from './songSynth/songSynthRestrictedSource.js';
+import { isSafeMusicFilename } from '../musicFilename.js';
+import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
+import { LOCAL_SYNTH_MAX_SOURCE_BYTES } from '../songSynth/songSynthRestrictedSource.js';
 
 export const DAW_SAMPLE_RATE = 48000;
 export const DAW_MAX_SECONDS = 6 * 3600;

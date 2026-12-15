@@ -11,8 +11,8 @@ import { runFfmpegProcess } from '../lib/ffmpeg/process.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-api-' });
 vi.mock('../lib/fileUtils.js', async (original) => makeProxy(await original()));
-vi.mock('../services/instances/index.js', async (original) => mockNoPeers(await original()));
-vi.mock('../services/peerSync.js', async (original) => mockNoPeerSync(await original()));
+vi.mock('../services/instances.js', async (original) => mockNoPeers(await original()));
+vi.mock('../services/sharing/peerSync.js', async (original) => mockNoPeerSync(await original()));
 
 const jobs = new Map();
 const enqueueJob = vi.fn(async (job) => {
