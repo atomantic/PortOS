@@ -32,6 +32,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `agentTuiSpawning/` | Agent PTY lifecycle, invocation configuration, output spooling, and completion sentinels. |
 | `trackAudioIntel/` | Local per-render audio measurements, file freshness, manual tempo and section edits, and Synth reference evidence. |
 | `albums/`, `artists/`, `authors/`, `tracks/` | Record logic and persistence for music and author catalogs. |
+| `dawSessions/` | Local DAW arrangements, storage backends, and imports from the music library. |
 | `autonomousJobs/` | Autonomous job handlers, state, and run notes. |
 | `blenderModels/` | Blender model generation, baking, review views, and records. |
 | `blenderWorkspace/` | Blender workspace workers, source trees, and job containment. |

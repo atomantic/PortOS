@@ -90,7 +90,7 @@ const UNKNOWN_AUDIO_STREAM = Object.freeze({ present: null, endSec: null });
 // reports none, when only one of the stream and container reports a start time, or
 // when ffprobe only estimated the duration from the bitrate (raw ADTS, headerless
 // VBR MP3), which can be wrong by a large factor in either direction.
-export const probeFirstAudioStream = async (mediaPath) => {
+export const probeFirstAudioStream = async (mediaPath, { inputOptions = [] } = {}) => {
   if (typeof mediaPath !== 'string' || !mediaPath) return UNKNOWN_AUDIO_STREAM;
   const ffprobe = await findFfprobe();
   if (!ffprobe) return UNKNOWN_AUDIO_STREAM;
@@ -98,7 +98,7 @@ export const probeFirstAudioStream = async (mediaPath) => {
   const result = await execFileAsync(ffprobe, [
     '-v', 'warning', '-select_streams', 'a:0',
     '-show_entries', 'stream=index,start_time,duration:format=start_time',
-    '-of', 'json', mediaPath,
+    '-of', 'json', ...inputOptions, mediaPath,
   ], safeChildProcessOptions({ timeout: 5000 })).catch(() => null);
   if (!result) return UNKNOWN_AUDIO_STREAM;
   let report;

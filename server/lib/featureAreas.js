@@ -396,6 +396,10 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'music', label: 'Music',
     navPathPrefixes: ['/music', '/songbook'],
     codeGlobs: [
+      'server/routes/daw.js',
+      'server/lib/daw/**',
+      'server/services/dawSessions/**',
+      'client/src/services/apiDaw*',
       'server/routes/music!(Video*)',
       'server/routes/{albums,artists,tracks,midiRuntime,superCollider,sunoMcp}*',
       'server/lib/music!(Video*)',

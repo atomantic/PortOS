@@ -5,6 +5,7 @@ import { unlink, rename } from 'fs/promises';
 import { spawn } from '../childProcess.js';
 import { safeUnder } from '../pathContainment.js';
 import { safeChildProcessOptions } from '../processEnv.js';
+import { withSpawnCwdEnv } from '../spawnCwd.js';
 
 const IS_WIN = process.platform === 'win32';
 
@@ -20,6 +21,7 @@ export { safeUnder };
  *   discovery cache hot and lets the caller decide what to do when ffmpeg
  *   is missing). Required.
  * - `args`: argv passed to spawn. Required.
+ * - `cwd`: optional working directory for relative media inputs and outputs.
  * - `signal`: optional `AbortSignal`. When the signal fires we SIGTERM the
  *   child; the close handler reports `{ ok:false, reason: 'cancelled (SIGTERM)' }`.
  *   The abort listener is removed in a `finally`-shaped path so a long-lived
@@ -55,7 +57,7 @@ export const FFMPEG_KILL_GRACE_MS = 5000;
 export const FFMPEG_FRAME_TIMEOUT_MS = 2 * 60 * 1000;
 export const FFMPEG_SCAN_TIMEOUT_MS = 15 * 60 * 1000;
 
-export function runFfmpegProcess({ bin, args, signal, timeoutMs, stderrTailBytes = 2000, returnStderr = false, env, onStdout, onLifecycle, label = 'ffmpeg' } = {}) {
+export function runFfmpegProcess({ bin, args, signal, timeoutMs, stderrTailBytes = 2000, returnStderr = false, env, cwd, onStdout, onLifecycle, label = 'ffmpeg' } = {}) {
   if (!bin || typeof bin !== 'string') {
     return Promise.resolve({ ok: false, reason: 'invalid ffmpeg binary' });
   }
@@ -65,7 +67,8 @@ export function runFfmpegProcess({ bin, args, signal, timeoutMs, stderrTailBytes
   if (signal?.aborted) return Promise.resolve({ ok: false, reason: 'cancelled' });
   return new Promise((resolve) => {
     const stdio = ['ignore', onStdout ? 'pipe' : 'ignore', stderrTailBytes > 0 ? 'pipe' : 'ignore'];
-    const proc = spawn(bin, args, safeChildProcessOptions({ stdio, ...(env ? { env } : {}) }));
+    const child = safeChildProcessOptions({ stdio, cwd, ...(env ? { env } : {}) });
+    const proc = spawn(bin, args, { ...child, env: withSpawnCwdEnv(child.env, cwd) });
     const report = phase => onLifecycle?.({ phase, pid: proc.pid ?? null });
     if (onStdout) proc.stdout.on('data', onStdout);
     let stderrTail = '';
