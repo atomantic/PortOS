@@ -210,8 +210,10 @@ const SELECTION_CUTS = [
   ['lib/agent/agentErrorPatterns.js', /^services\//,
     'classifies failure signatures without loading CoS services or task stores'],
   // #17499: lazy imports whose target statically imported the importer.
-  ['services/cos/cos.js', 'services/agent/agentManagement.js',
-    'recovers orphans through handlers registerBootHooks() registers in bootHookRegistry.js'],
+  ...['cos', 'cosDaemonLifecycle', 'cosForceSpawn'].map(name => [
+    `services/cos/${name}.js`, 'services/agent/agentManagement.js',
+    'recovers orphans through handlers registerBootHooks() registers in bootHookRegistry.js',
+  ]),
   ['services/git.js', 'services/prProbe.js',
     'reads the merged PR through the prView.js leaf'],
   ['services/git.js', 'services/branchReconcile.js',
@@ -246,6 +248,7 @@ const SELECTION_CUTS = [
     ['services/authGate.js', 'services/managedVisitors.js'],
     ['services/autonomousJobs/scriptHandlers.js', 'services/eidoverse/eidoverseWorld.js'],
     ['services/cos/cos.js', 'services/persistent/persistentMindAdapter.js'],
+    ['services/cos/cosDaemonLifecycle.js', 'services/persistent/persistentMindAdapter.js'],
     ['services/creativeDirector/agentBridge.js', 'services/creative/toolRegistry.js'],
     ['services/creativeDirector/planAdvance.js', 'services/creative/toolRegistry.js'],
     ['services/creativeDirector/local.js', 'services/creativeDirector/firstPassGen.js'],
