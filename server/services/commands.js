@@ -12,6 +12,15 @@ export const STOP_GRACE_MS = 5000;
 // until the child's `close`/`error` fires, never from a stop request: a
 // child that ignores SIGTERM is still running and still ours to escalate.
 const activeCommands = new Map();
+const MAX_RETAINED_OUTPUT_CHARS = 256 * 1024;
+
+function invokeCallback(callback, ...args) {
+  try {
+    callback?.(...args);
+  } catch (err) {
+    console.error(`❌ Command callback failed: ${err?.message ?? err}`);
+  }
+}
 
 // History is best-effort bookkeeping beside the command result: a failed history
 // write must not become an unowned rejection from a spawn listener (#12978).
@@ -50,7 +59,7 @@ export function executeCommand(command, workspacePath, onData, onComplete, { tim
   const validation = validateCommand(command);
   if (!validation.valid) {
     const trimmedForLog = (command || '').trim();
-    onComplete?.({ success: false, error: validation.error, exitCode: 1 });
+    invokeCallback(onComplete, { success: false, error: validation.error, exitCode: 1 });
     if (trimmedForLog) {
       void logHistory('command', null, trimmedForLog.substring(0, 50), { command: trimmedForLog, workspacePath }, false, validation.error);
     }
@@ -100,24 +109,24 @@ export function executeCommand(command, workspacePath, onData, onComplete, { tim
   // streamed chunk on its own, and the accumulated buffer once more at close
   // so a secret split across two chunks is still caught in the persisted and
   // completion copies.
-  child.stdout.on('data', (data) => {
+  let truncated = false;
+  const collect = (data, stream) => {
     const text = data.toString();
-    output += text;
-    onData?.(redactOutput(text), 'stdout');
-  });
-
-  child.stderr.on('data', (data) => {
-    const text = data.toString();
-    output += text;
-    onData?.(redactOutput(text), 'stderr');
-  });
+    const remaining = MAX_RETAINED_OUTPUT_CHARS - output.length;
+    output += text.slice(0, remaining);
+    truncated ||= text.length > remaining;
+    invokeCallback(onData, redactOutput(text), stream);
+  };
+  child.stdout.on('data', (data) => collect(data, 'stdout'));
+  child.stderr.on('data', (data) => collect(data, 'stderr'));
 
   child.on('close', (code, signal) => {
     if (settled) return;
     settle();
     const runtime = Date.now() - startTime;
     const success = code === 0;
-    const redacted = redactOutput(output);
+    // Retaining the prefix preserves sensitive keys when values are clipped.
+    const redacted = redactOutput(output) + (truncated ? '\n[Output truncated]' : '');
     const error = success ? null
       : entry.timedOut ? `Timed out after ${timeoutMs}ms`
         : entry.stopping ? `Stopped (${signal || `exit code ${code}`})`
@@ -132,7 +141,7 @@ export function executeCommand(command, workspacePath, onData, onComplete, { tim
       output: redacted.substring(0, 10000) // Truncate to prevent huge history
     }, success, error);
 
-    onComplete?.({
+    invokeCallback(onComplete, {
       success,
       exitCode: code,
       signal,
@@ -148,7 +157,7 @@ export function executeCommand(command, workspacePath, onData, onComplete, { tim
     if (settled) return;
     settle();
     void logHistory('command', null, command.substring(0, 50), { command, workspacePath }, false, err.message);
-    onComplete?.({
+    invokeCallback(onComplete, {
       success: false,
       error: err.message,
       exitCode: 1

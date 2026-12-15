@@ -63,6 +63,9 @@ import { spawn } from '../lib/childProcess.js';
 // askConversations is the source of truth (it owns the persistence schema).
 export const VALID_MODES = STORAGE_VALID_MODES;
 
+const CLI_STDOUT_MAX_BYTES = 1024 * 1024;
+const CLI_STDERR_MAX_CHARS = 8 * 1024;
+
 const PER_SOURCE_LIMIT = {
   memory: 6,
   'brain-note': 5,
@@ -634,6 +637,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
   const { command: spawnCommand, args: spawnArgs } = prepareCliSpawn(bootstrapped.command, bootstrapped.args, childEnv);
   const out = await new Promise((resolve, reject) => {
     let buf = '';
+    let stdoutBytes = 0;
     let errBuf = '';
     const child = spawn(spawnCommand, spawnArgs, {
       env: childEnv,
@@ -664,28 +668,42 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
       fn(value);
     };
 
-    child.stdout.on('data', (d) => { buf += d.toString(); });
-    child.stderr.on('data', (d) => { errBuf += d.toString(); });
+    const stop = (message) => {
+      try {
+        killProcessTree(child, 'SIGKILL', { processGroup });
+      } catch (err) {
+        console.error(`❌ Ask CLI termination failed: ${err.message}`);
+      }
+      settle(reject, new Error(message));
+    };
+    child.stdout.on('data', (chunk) => {
+      if (settled) return;
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > CLI_STDOUT_MAX_BYTES) {
+        stop('CLI answer exceeded the 1 MiB output limit');
+        return;
+      }
+      buf += chunk.toString();
+    });
+    child.stderr.on('data', (chunk) => {
+      if (!settled) errBuf = (errBuf + chunk.toString()).slice(-CLI_STDERR_MAX_CHARS);
+    });
 
-    timer = setTimeout(() => {
-      killProcessTree(child, 'SIGKILL', { processGroup });
-      settle(reject, new Error('CLI timed out'));
-    }, provider.timeout || 300000);
+    child.on('close', (code) => {
+      if (code === 0) settle(resolve, buf);
+      else settle(reject, new Error(`CLI exited ${code}: ${errBuf ? errBuf.slice(-500) : buf.slice(0, 500)}`));
+    });
+    child.on('error', (err) => { settle(reject, err); });
+
+    timer = setTimeout(() => stop('CLI timed out'), provider.timeout || 300000);
 
     function onAbort() {
-      killProcessTree(child, 'SIGKILL', { processGroup });
-      settle(reject, new Error('aborted'));
+      stop('aborted');
     }
     if (signal) {
       if (signal.aborted) { onAbort(); return; }
       signal.addEventListener('abort', onAbort, { once: true });
     }
-
-    child.on('close', (code) => {
-      if (code === 0) settle(resolve, buf);
-      else settle(reject, new Error(`CLI exited ${code}: ${(errBuf || buf).slice(0, 500)}`));
-    });
-    child.on('error', (err) => { settle(reject, err); });
 
     // Pipe the prompt in via stdin so we never blow the OS argv limit on
     // long retrieval-augmented prompts.
