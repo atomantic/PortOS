@@ -1425,6 +1425,21 @@ describe('localLlm', () => {
       expect(mocks.ollama.getModelCapabilities).toHaveBeenCalledWith('granite4.1:8b');
     });
 
+    it('caps concurrent Ollama capability probes at six', async () => {
+      mocks.ollama.getInstalledModels.mockResolvedValueOnce(Array.from({ length: 10 }, (_, i) => ({ id: `vision-${i}` })));
+      let active = 0;
+      let peak = 0;
+      mocks.ollama.getModelCapabilities.mockImplementation(async () => {
+        peak = Math.max(peak, ++active);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        active--;
+        return ['vision'];
+      });
+
+      expect(await svc.listVisionModels()).toHaveLength(10);
+      expect(peak).toBe(6);
+    });
+
     it('rejects a heuristic match when /api/show reports text-only capabilities', async () => {
       mocks.ollama.getInstalledModels.mockResolvedValueOnce([
         { id: 'gemma3:1b', name: 'gemma3:1b', family: 'gemma3' },

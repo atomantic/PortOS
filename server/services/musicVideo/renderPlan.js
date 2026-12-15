@@ -5,7 +5,7 @@
  * shotSegments.js can plan without importing the render orchestrator (#17578).
  */
 import { shotImageTreatmentAspect } from '../../lib/musicVideo/musicVideoImageTreatments.js';
-import { existsSync, statSync } from 'fs';
+import { stat } from 'fs/promises';
 import { basename } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -38,6 +38,10 @@ import { round3 } from '../../lib/primitives/roundNumber.js';
 export const CLIP_PROBE_UNAVAILABLE = 'CLIP_PROBE_UNAVAILABLE';
 
 const PROBE_CONCURRENCY = 4;
+const pathExists = async (path) => {
+  if (!path) return false;
+  try { await stat(path); return true; } catch { return false; }
+};
 const newProbeCache = () => ({ geometry: new Map(), audio: new Map() });
 const hasRecordedGeometry = (entry) => entry && [entry.numFrames, entry.fps, entry.width, entry.height]
   .every(value => Number.isFinite(Number(value)) && Number(value) > 0);
@@ -100,14 +104,14 @@ export async function resolveSoundBedPath(project) {
   if (bed && bed.trackId !== project.trackId) {
     const track = await getTrack(bed.trackId);
     path = track?.audioFilename ? safeUnder(PATHS.music, track.audioFilename) : null;
-    if (!path || !existsSync(path)) {
+    if (!await pathExists(path)) {
       throw new ServerError('The sound-design bed track is missing — choose another bed or clear it', { status: 404, code: 'SOUND_BED_MISSING' });
     }
   }
   const layers = await audioLayerBeds(project, {
-    resolvePath: (filename) => {
+    resolvePath: async (filename) => {
       const safe = safeUnder(PATHS.music, filename);
-      if (!safe || !existsSync(safe)) {
+      if (!await pathExists(safe)) {
         throw new ServerError('An audio layer\'s file is missing — remove that layer or upload it again', { status: 404, code: 'AUDIO_LAYER_MISSING' });
       }
       return safe;
@@ -151,17 +155,17 @@ async function treatedRenderPath(scene, id, original, project) {
 async function shotImage(scene, id, project, roughCut) {
   if (roughCut) return roughCut.localMedia(PATHS.images, id);
   const path = safeUnder(PATHS.images, id);
-  return path && existsSync(path) ? treatedRenderPath(scene, id, path, project) : null;
+  return await pathExists(path) ? treatedRenderPath(scene, id, path, project) : null;
 }
 
 async function stillClip(scene, section, { layered, project, roughCut }) {
   const sequence = layered && scenePhotoSequence(scene);
   const photoPaths = sequence ? await Promise.all(sequence.imageIds.map(id => shotImage(scene, id, project, roughCut))) : null;
-  if (sequence && (!photoPaths.length || photoPaths.some(path => !path || !existsSync(path)))) {
+  if (sequence && (!photoPaths.length || photoPaths.some(path => !path))) {
     if (roughCut) return { problem: 'missing-sequence-photos' };
     throw new ServerError('A selected sequence photo is missing. Pick the missing photos before rendering.', {
       status: 404, code: 'MISSING_SEQUENCE_PHOTOS', context: { sceneId: scene.sceneId,
-        imageIds: sequence.imageIds.filter((id, i) => !photoPaths[i] || !existsSync(photoPaths[i])) },
+        imageIds: sequence.imageIds.filter((_id, i) => !photoPaths[i]) },
     });
   }
   const imagePath = photoPaths?.[0] || await shotImage(scene, scene.referenceImageId, project, roughCut);
@@ -171,7 +175,7 @@ async function stillClip(scene, section, { layered, project, roughCut }) {
   const needsEnd = effect && isEndFrameImageEffect(effect.effect);
   const endImagePath = needsEnd ? await shotImage(scene, scene.endImageId, project, roughCut) : null;
   if (roughCut && needsEnd && !endImagePath) roughCut.problems.push({ sceneId: scene.sceneId, reason: 'missing-end-frame' });
-  const playable = effect && (!needsEnd || (endImagePath && existsSync(endImagePath)));
+  const playable = effect && (!needsEnd || endImagePath);
   return { clip: { ...section, imagePath, move: scene.stillMove || stillMoveForCamera(scene.camera) || 'hold',
     ...(sequence ? { photoPaths, photoSequence: scene.photoSequence, photoStartSec: scene.startSec, photoEndSec: scene.endSec } : {}),
     ...(playable ? { effect, ...(endImagePath ? { endImagePath } : {}) } : {}) } };
@@ -184,16 +188,15 @@ function footageGeometry(videoPath, measured) {
   return { videoPath, width: measured.width, height: measured.height, fps: measured.fps, duration };
 }
 
-function selectedFootageFile(filename) {
+async function selectedFootageFile(filename) {
   if (!filename) return { problem: 'missing-clip' };
   const videoPath = safeUnder(PATHS.videos, filename);
   if (!videoPath) return { problem: 'invalid-clip' };
   try {
-    const file = statSync(videoPath, { throwIfNoEntry: false });
-    if (!file) return { problem: 'missing-clip' };
+    const file = await stat(videoPath);
     return file.isFile() ? { videoPath } : { problem: 'invalid-clip' };
   } catch (err) {
-    return { problem: err.code === 'ENOTDIR' ? 'missing-clip' : 'probe-unavailable' };
+    return { problem: ['ENOENT', 'ENOTDIR'].includes(err.code) ? 'missing-clip' : 'probe-unavailable' };
   }
 }
 
@@ -238,7 +241,7 @@ async function prepareFootageProbes(footage, getHistoryMap, probeCache, roughCut
     if (roughCut) {
       shot.videoPath = await roughCut.localMedia(PATHS.videos, shot.entry?.filename);
     } else {
-      Object.assign(shot, selectedFootageFile(shot.entry?.filename));
+      Object.assign(shot, await selectedFootageFile(shot.entry?.filename));
     }
   }
   await cacheClipProbes(

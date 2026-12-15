@@ -17,6 +17,8 @@ import {
   ollamaRequestAt,
 } from './ollamaDaemon.js'
 import { bustInstalledModelsCache, modelListCache } from './ollamaModelCache.js'
+import { createSingleFlight } from '../../lib/singleFlight.js'
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js'
 
 /**
  * List installed models from /api/tags.
@@ -60,6 +62,8 @@ async function getInstalledModels(forceRefresh = false) {
 // Busted alongside installedModels on delete (a deleted name shouldn't linger),
 // but a re-pull of the same name yields the same details so we don't bust on pull.
 const modelDetailsCache = new Map() // name -> { contextLength: number|null, capabilities: string[]|null }
+const modelDetailsFlight = createSingleFlight()
+const MODEL_DETAILS_CONCURRENCY = 6
 
 /**
  * Fetch a model's native details (max context length + capability set) via
@@ -72,7 +76,7 @@ const modelDetailsCache = new Map() // name -> { contextLength: number|null, cap
  * @param {string} name
  * @returns {Promise<{ contextLength: number|null, capabilities: string[]|null }>}
  */
-async function getModelDetails(name, requestOptions = {}) {
+async function fetchModelDetails(name, requestOptions = {}) {
   const miss = { contextLength: null, capabilities: null }
   if (!name) return miss
   if (modelDetailsCache.has(name)) return modelDetailsCache.get(name)
@@ -98,6 +102,12 @@ async function getModelDetails(name, requestOptions = {}) {
   }
   modelDetailsCache.set(name, details)
   return details
+}
+
+async function getModelDetails(name, requestOptions = {}) {
+  if (!name) return { contextLength: null, capabilities: null }
+  if (modelDetailsCache.has(name)) return modelDetailsCache.get(name)
+  return modelDetailsFlight.run(name, () => fetchModelDetails(name, requestOptions))
 }
 
 /**
@@ -136,10 +146,10 @@ async function getModelLayout(name, requestOptions = {}) {
 
 /** Add `contextLength` + `capabilities` to each model (parallel, cached). */
 async function enrichWithModelDetails(models) {
-  return Promise.all(models.map(async (m) => {
+  return mapWithConcurrency(models, MODEL_DETAILS_CONCURRENCY, async (m) => {
     const { contextLength, capabilities } = await getModelDetails(m.id || m.name)
     return { ...m, contextLength, capabilities }
-  }))
+  })
 }
 
 /**

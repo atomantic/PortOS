@@ -1,7 +1,8 @@
 import { basename } from 'node:path';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-vi.mock('fs', async (load) => ({ ...await load(), existsSync: () => true, statSync: () => ({ isFile: () => true }) }));
+vi.mock('fs/promises', async (load) => ({ ...await load(), stat: vi.fn(async () => ({ isFile: () => true })) }));
+vi.mock('fs', async (load) => ({ ...await load(), existsSync: () => true }));
 vi.mock('../../lib/ffmpeg.js', async (load) => ({
   ...await load(),
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
@@ -69,5 +70,15 @@ describe('planMusicVideoRender clip probes', () => {
 
     expect(plan.clips).toEqual([expect.objectContaining({ sceneId: 'title', layer: 'card' })]);
     expect(loadHistory).not.toHaveBeenCalled();
+  });
+
+  it('resolves selected footage files with async stat and classifies a missing file', async () => {
+    const { stat } = await import('fs/promises');
+    stat.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+    loadHistory.mockResolvedValue([{ id: 'clip', filename: 'missing.mp4' }]);
+    await expect(planMusicVideoRender({
+      uploadedAudioFilename: 'master.wav',
+      scenes: [{ sceneId: 'shot', videoHistoryId: 'clip' }],
+    })).rejects.toMatchObject({ code: 'MISSING_CLIPS' });
   });
 });
