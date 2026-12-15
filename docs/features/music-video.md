@@ -3,14 +3,10 @@
 Music Video Studio (`/music-video`) takes a song from setup and analysis through
 art direction, storyboard, proofs, final render and release assets. Start with
 a library track or use **Autonomous** to turn a brief into a song and video.
-The [project schema](../../server/lib/musicVideo/musicVideoValidation.js),
-[request schemas](../../server/lib/musicVideo/routeValidation/) and
-[API router](../../server/routes/musicVideo/index.js) define supported fields and
-operations. See [agent API access](../AGENT_API_KEY.md) for session setup.
 
 ## Autonomous production
 
-`POST /api/music-video/autonomous` starts a run and returns `202 { project, run }`.
+Use **Autonomous** in Music Video Studio to start a run.
 The stages are **brief → lyrics → style → song → analyze → produce**. Instrumentals
 skip lyrics; the style stage makes a text mood board. The song stage defaults to
 Suno and can use Music Designer engines, including Gemini's Create music through the
@@ -37,24 +33,21 @@ clip that finishes out of date also stops the run. It is not rendered again unti
 you resume. A section a review asked to redo waits for a repaired frame and is
 animated from it. If that repair fails, the run stops with the reason.
 
-Use `/:id/autonomous/resume` under the same API prefix to approve a checkpoint,
-apply its edits or retry the stage that stopped. Checkpoints can pause after
-lyrics, style or song. The cast checkpoint uses the production run's Cast & Sets
-review. A song retake is explicit. Stop parks the run, and cancel ends it. Run
-state is install-local and does not travel to peers or forks. Provider selection
-follows a request pin, then the stage pin, the code-authoring pin (authoring only),
-the direction model and the eligible install default. A lyric-review stage can
-review and revise a draft before the song is submitted. The **Orchestrator** option
+On the run card, resume to approve a checkpoint, apply edits or retry the
+stage that stopped. Checkpoints can pause after lyrics, style or song. The cast
+checkpoint uses the production run's Cast & Sets review. A song retake is
+explicit. **Stop** parks the run, and **Cancel** ends it. Runs stay on the
+install that started them. The lyric reviewer can revise a draft before the
+song is submitted. The **Orchestrator** option
 delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
 
 Use **Reviewer** in the Autonomous drawer to give production review its own
-tool-free API or CLI provider and optional model (`llmStages.review`). Without a
+tool-free API or CLI provider and optional model. Without a
 review pin, production uses the orchestrator's pin when configured, then the
 direction pin or the install's active provider. Start and resume validate the
 reviewer before advancing. To recover a parked run with an unavailable reviewer,
-select a replacement on its run card and resume. Send `llmStages.review: null`
-in a resume request to clear the pin and use the fallback again.
+select a replacement on its run card and resume.
 
 Suno creation requires the signed-in PortOS Browser. Resume after sign-in if the
 run parks with `PUBLISH_LOGIN_REQUIRED`. Export waits for generation to finish,
@@ -67,11 +60,6 @@ the browser cannot export one, PortOS can still import public audio or extract
 the public video's audio in its original compressed format. Existing library
 takes are reused. An unverified or mismatched song ID stops the import.
 
-See the [autonomous and production routes](../../server/routes/musicVideoRuns.js),
-[autonomous driver](../../server/services/musicVideo/autonomousService.js),
-[Suno adapter](../../server/services/musicVideo/autonomousSuno.js),
-[model routing](../../server/services/musicVideo/llmRoute.js) and
-[orchestrator review](../../server/services/musicVideo/orchestratorReview.js).
 Render placement and peer eligibility follow the
 [federated media provider guide](../FEDERATED_MEDIA_PROVIDERS.md#music-video-shot-pools-and-supplied-song-audio).
 
@@ -83,8 +71,7 @@ bounded lyric word times and verification for the current audio and timing
 revision. Changing words, times or audio invalidates that basis. Instrumentals
 use the explicit instrumental setting. Turning **Show automatic lyric overlays**
 off preserves lyric timing for planning and leaves independently authored text
-and title cards in place. See [local alignment](../../server/services/musicVideo/lyrics/lyricAlign.js)
-and [verification](../../server/services/musicVideo/lyrics/lyricVerify.js).
+and title cards in place.
 MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.
@@ -96,9 +83,7 @@ imported shots to existing Board scenes or explicitly create their scenes.
 Imports supply a draft and do not verify timing or confer approval. Catalog-only
 Cast & Sets resolves live subject IDs, forms and images. Missing inputs are
 reported and changes to the reviewed catalog basis stale approval. Legacy
-sources stay as history on conversion. See the
-[catalog approval schema](../../server/lib/musicVideo/musicVideoCatalogCheckinValidation.js)
-and [catalog resolver](../../server/services/musicVideo/catalogCheckin.js).
+sources stay as history on conversion.
 
 Creative approvals and feedback resolution use existing authenticated operator
 sessions, including delegated agent sessions. Decisions bind the server-derived
@@ -109,29 +94,16 @@ Review changes that invalidate that basis require fresh evidence.
 
 Review a continuous proof with its entry and exit against the master and the
 saved choreography. Compare actions, camera, readable holds and energy against
-the intended beats or words. Human proof review acknowledges playback with
-`watchedWithAudio: true`. A machine proof submits `method: 'machine'`,
-`watchedWithAudio: false`, the exact excerpt ID and filename and
-`machineEvidence` with `visualReview`, `audioReview` and `limitations`. Record
-the energy comparison and timecoded notes with the proof. Keep approval pending
-when continuous motion and sound cannot be assessed. A production footage
-pilot has its own review checkpoint. When the review model does not pass a
-pilot, a reviewer can watch it and select **Accept pilot** on the Autopilot
-card, with a note and `watchedWithAudio: true`
-(`POST /:id/production-runs/:runId/pilots/:sceneId/accept`, naming the watched
-`reviewRunId`). The acceptance releases that pilot until its review, inputs or
-media change. Resume the run to continue; the proof approval still applies. See the
-[review routes](../../server/routes/musicVideoProductionReview.js),
-[review gates](../../server/services/musicVideo/productionReview.js) and
-[browser acceptance suite](../../server/routes/musicVideoProductionReview.browser.test.js).
+the intended beats or words. Watch the proof with audio before acknowledging
+playback. Keep approval pending when continuous motion and sound cannot be assessed. A footage pilot has its
+own review checkpoint. If the review model does not pass it, watch the pilot
+with audio and select **Accept pilot** on the Autopilot card with a note. The
+acceptance applies until its review, inputs or media change. Resume the run to
+continue with proof review still in effect.
 
 For a performance take, stream-duration parity and temporal lip-sync measure
 different things. The take records the actual conditioning audio and its
 provenance. Compare continuous performance to that audio at timecoded anchors.
-Use the [production pilot](../../server/services/musicVideo/productionPilot.js),
-[temporal analyzer](../../server/services/musicVideo/temporalPerformance.js)
-and [delivery routes](../../server/routes/musicVideoDelivery.js) for the current
-proof and excerpt flows.
 
 ## Composition documents and finishing
 
@@ -162,59 +134,20 @@ revised. Section regeneration leaves neighboring section source intact. Under
 its authored code with the project's current media. Accepting a candidate keeps
 its note history, including the provider, model, time and parent version.
 
-The [document router](../../server/routes/musicVideoComposition.js) defines
-manifest, import, generation, candidate, accept, export and playback endpoints.
-[Document staging](../../server/services/musicVideo/documentRender.js) packages
-`portos-mv.js` (`window.PORTOS_MV`), `song.json` and selected media in a
-job-private snapshot. Metadata includes song analysis, render size and timing,
-lyric cues, scene layers and selected effects. The
-[layered engine](../../server/services/musicVideo/documentTemplates/layered/engine.js)
-is the reference for media time mapping, video seeks and visibility. For staged
-clips, rate and offset are already applied. Live preview maps original source
-bytes using the supplied timing. Apply the mapping once.
-
-Implement the [seek contract](../HTML_COMPOSITIONS.md) on the absolute song
-clock. Excerpts seek the corresponding window on that same frame grid. The
-renderer captures silent picture and muxes the master beneath it. Document social
-cuts can request a different aspect when the composition supports the target
-size. The master stays at its original level. Optional sound design mixes
-beneath it with a peak limiter. Finishing uses the current project grade, film
-look, timing effects and title settings. Steady titles are painted above film
-look when a finishing pass follows. Custom engines must declare and implement
-selected effects and automatic-lyric visibility as required by the render gate.
-Use the [render service](../../server/services/musicVideo/compositionRender.js)
-and [shared lyric type](../../server/services/musicVideo/documentTemplates/shared/lyricType.js)
-for that behavior.
-
-Preview has an exact seek path and an optional authored complete-frame contract.
-The latter needs an explicit declaration and handshake, publishes complete
-frames atomically, and retires stale operations before they can paint. The
-[playback validator](../../server/services/musicVideo/authoredPreviewPlayback.js)
-and [synthetic example](../../server/test/authoredPreviewFixture.js) define the
-protocol and eligibility. Use the exact path for fallback and final rendering.
+Excerpts use the song's timeline. Social cuts can use another aspect ratio
+when the composition supports it. Finishing applies the current project grade,
+film look, timing effects and titles. Sound design mixes beneath the master
+at its original level.
 
 The Board supports repeated still sequences at frame, time or musical intervals
-without changing shot length. [Paused footage](../../client/src/components/musicVideo/PreviewVideo.jsx)
-presents a decoded sRGB surface for preview and frame capture. The capture uses
-the actual preview composition, including active transitions, film look and text.
+without changing shot length. A paused frame capture includes the active
+transition, film look and text shown in preview.
 
 ### Authored section lenses
 
-New or regenerated Canvas documents and authored Three.js documents expose
-`ctx.lens` each frame. Set its fields from `env.t`, `env.song.beats` or
-`env.song.downbeats` to animate on the song clock. Each renderer applies its
-lens to the section picture before the host lyric overlay.
-
-| Renderer | Fields |
-| --- | --- |
-| Canvas 2D | `bloom` (0–2) and `bloomThreshold` (normalized channel intensity, default 0.7). |
-| Canvas 2D | `chromatic: { amount, mode, angle, fringeBlur }`. Red and blue shift in opposite directions. `linear` follows `angle` in clockwise degrees from right (default 0). `radial` grows from the center to the edge. `amount` caps at 64 px and `fringeBlur` at 16 px. |
-| Canvas 2D | `blockShift: { amount, bands, seed }` wraps horizontal bands by offsets keyed to song frame and seed. `amount` caps at 240 px. `bands` is 1–128 (default 12) and `seed` is an unsigned 32-bit integer (default 0). `rgbSplit` adds a hard horizontal channel offset up to 64 px. |
-| Three.js | `focus` (distance or a `THREE.Vector3`), `aperture`, `maxBlur`, `bloom`, `bloomThreshold` (HDR intensity, default 1), `exposure`, `vignette`, `grain`, and `ink` (boolean or `{ color, width, depthThreshold, normalThreshold }`). |
-
-Canvas lens distances are pixels at a 1080px short edge. An untouched Canvas
-lens bypasses WebGL. Preview and export run the same pass. The Composition
-document panel shows the latest lens-active frame reported for each previewed
+Canvas and Three.js sections can animate lens effects in time with the song.
+See the [section lens contract](../internal/music-video-implementation.md#authored-section-lenses)
+for authoring options. The Composition document panel shows the latest lens-active frame reported for each previewed
 section of the selected document or candidate. Play or scrub the composition
 to see settings used on a beat.
 
@@ -242,40 +175,19 @@ timeline while paused, **A** or **B** (or **1** or **2**) to focus a take, and
 In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
 clip take. Pick Gemini Omni (the signed-in PortOS Browser) or fal.ai Seedance
 2.5 (billable at 720p), write an edit prompt, and optionally pick shot or
-project images from the reference picker. PortOS sends the full source file,
-not the shot's trimmed/timed window, and only the image references you pick.
+project images from the reference picker. PortOS sends the full source file and
+only the image references you pick.
 Gemini takes up to five; Seedance takes up to 30 and names them `@Image1`,
 `@Image2`, etc., with the clip as `@Video1`. The result is a separate take:
 the original and timeline selection stay unchanged until you pick a take.
 
 ## Blender films
 
-Blender mode shares its authoring and render engine with
-[Code Animation Films](../CODE_ANIMATION_PACKAGES.md#film-projects). Music Video
-owns the song, Board, review and finishing. The workspace owns `src/`, managed
-`song.json`, the synced `manifest.json` and generated `renders/`. Only edit
-source under `src/`. The [starter film](../../server/services/film/py/starter/film.py)
-shows `describe(ctx)`, `build_shot(ctx, shot)` and
-`frame(ctx, shot, t, frame)`. Film scripts run with the operator's host access
-in Trusted local. Use reviewed local source. Readiness and authorization are
-checked by the shared execution configuration.
-
-A shot can use `renderer: 'code'` with a local module exporting
-`render(ctx, env)`. Canvas is the default and `space: 'three'` selects a
-Three.js shot. A Blender shot can add Canvas `layers` over or under its plate.
-These modules draw deterministically from song time in the composition browser
-sandbox. A code-only film whose `describe(ctx)` needs no Blender imports can
-sync with system Python and render without launching Blender. See the
-[code shot and layer examples](../../server/services/film/codeShot.test.js).
-
-Use ordered, nonoverlapping shot ranges on the exact render frame grid.
-`ctx.frame_to_seconds(f)` expresses a boundary. Cover the song through its last
-frame. A lead-in is contiguous and ends at song time zero. It contributes
-picture before the song while Board cold-open settings supply its sound.
-`deps` scopes source staleness to a shot. The scanner also follows imports.
-Shot handles render outside the main range without lengthening the shot's
-video. A dissolve requires outgoing and incoming handles; a beat toggle can
-require the incoming handle. Missing required handles block final render.
+Use Blender mode to build and render scripted shots against the song. Music
+Video manages the song, Board, reviews and finishing. Edit the workspace source
+under `src/`. Film scripts run with the operator's host access in Trusted
+local. Use reviewed local source. See the [Blender film authoring contract](../internal/music-video-implementation.md#blender-films)
+for script callbacks, code shots, frame boundaries and transition handles.
 
 Sync validates and mirrors the manifest to one Board scene per shot. Failed
 sync preserves the prior edit. Re-sync after changing the shot list, declared
@@ -292,12 +204,6 @@ look and the opening title card. An explicit Clean look overrides inheritance.
 Finished frame cleanup retains the encoded shot videos, stills and cuts. A fork
 copies editable source, settings and synced inventory into its own workspace
 and renders independently.
-
-See the [Blender request schemas](../../server/lib/musicVideo/musicVideoBlenderValidation.js),
-[shared film router](../../server/routes/filmRoutes.js),
-[manifest handling](../../server/services/film/manifest.js),
-[driver](../../server/services/film/py/portos_blender_driver.py) and
-[final assembly](../../server/services/musicVideo/blender/finalRender.js).
 
 ## CRT display finish
 
@@ -323,18 +229,17 @@ in place.
 
 ## Review, exports and publishing
 
-| Workflow | Contract |
+| Workflow | What it does |
 | --- | --- |
-| Publish kit | Build from the approved final. As mixed is the default. The Web preset targets −14 LUFS and −1.5 dBTP per generated copy, measures the output and preserves the source. Failed or canceled builds retain the previous kit. See the [publish routes](../../server/routes/musicVideoPublish.js) and [kit builder](../../server/services/musicVideo/publishKit.js). |
-| Private sharing copy | Prepare and download a local size-limited copy from the final render panel. The full-quality download remains available. See the [sharing service](../../server/services/musicVideo/sharingCopy.js). |
-| Making-of export | Select planning artifacts and explicit rights/attribution, preview the inventory, then download a local ZIP bound to that preview's digest. Changes require a fresh preview. See the [export service](../../server/services/musicVideo/makingOf.js). |
-| Festival variants | Add a festival to make a copy of the film that names it on the opening title card's extra line and as a credits line. Each renders from the approved edit into its own file and never replaces the final. Publish a current render to YouTube as Unlisted (link-only) for the submission form, or download the file. A changed final or line makes the render and its link out of date. Destinations are pluggable for password-protected screener hosts. See the [variant routes](../../server/routes/musicVideoFestivalVariants.js) and [variant service](../../server/services/musicVideo/festivalVariants.js). |
-| Festival packet | Save editable credits, rights declarations and festival notes. An empty field means unknown. The packet assists submission preparation. See the [packet routes](../../server/routes/musicVideoFestivalPacket.js) and [packet service](../../server/services/musicVideo/festivalPacket.js). |
+| Publish kit | Build from the approved final. As mixed is the default. The Web preset targets −14 LUFS and −1.5 dBTP per generated copy, measures the output and preserves the source. Failed or canceled builds retain the previous kit. |
+| Private sharing copy | Prepare and download a local size-limited copy from the final render panel. The full-quality download remains available. |
+| Making-of export | Select planning artifacts and explicit rights/attribution, preview the inventory, then download a local ZIP bound to that preview's digest. Changes require a fresh preview. |
+| Festival variants | Add a festival to make a copy of the film that names it on the opening title card's extra line and as a credits line. Each renders from the approved edit into its own file and never replaces the final. Publish a current render to YouTube as Unlisted (link-only) for the submission form, or download the file. A changed final or line makes the render and its link out of date. Destinations are pluggable for password-protected screener hosts. |
+| Festival packet | Save editable credits, rights declarations and festival notes. An empty field means unknown. The packet assists submission preparation. |
 
 Authenticated agents may prepare private drafts and render final files within
 the configured authorization, quotas and budgets. The human reviews and
 submits public Suno publication or social posts on the destination platform.
-
 
 ### Export an editable rough cut
 

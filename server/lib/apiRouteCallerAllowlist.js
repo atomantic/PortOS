@@ -149,7 +149,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/meatspace/workouts',
     // Dedicated Apple Health day erasure operation.
     'DELETE /api/apple-health/days/:date',
-    // docs/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.
+    // docs/internal/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.
     'POST /api/code-animation/projects/:id/sound-assets',
     // docs/features/development-watchdog.md: run a dry scan and inspect its receipt.
     'GET /api/cos/mind/maintainer/watchdog',

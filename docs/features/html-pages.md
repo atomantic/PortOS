@@ -16,6 +16,22 @@ A failed Director request is recorded without substituting a render. Open
 **Prompt and plan** on a result to inspect or copy the exact messages. Runs saved under the previous
 fixed benchmark, *Last Light at Relay Nine*, still show that challenge’s label.
 
+## Code Animation packages and films
+
+Open a finished animation and choose **Download package** to keep its saved
+HTML, brief and frame settings together. Review the source and brief before
+sharing. An external audio selection is described in the package and its audio
+file stays on the install. Use **Download HTML** when you only need the HTML.
+
+Choose **Production → Create Film project** for a multi-shot Blender timeline.
+Start silent or attach a song from the Music library or an upload. Sync shots,
+check stills and previews, then render current shots across the timeline before
+choosing **Assemble final cut**. **Send to Music Video** copies the editable
+project for song analysis, a fresh sync and Music Video finishing.
+
+See the [package and film contracts](../internal/CODE_ANIMATION_PACKAGES.md) for
+interoperability and authoring details.
+
 ## Code Animation benchmark task
 
 **Code Animation → Benchmark task** starts the Last Resort tasks without retyping the

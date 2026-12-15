@@ -1,0 +1,158 @@
+# Music Video implementation
+
+See the [Music Video guide](../features/music-video.md) for setup, production review and delivery workflows.
+
+The [project schema](../../server/lib/musicVideo/musicVideoValidation.js),
+[request schemas](../../server/lib/musicVideo/routeValidation/) and
+[API router](../../server/routes/musicVideo/index.js) define supported fields and
+operations. See [agent API access](../AGENT_API_KEY.md) for session setup.
+
+## Autonomous production
+
+`POST /api/music-video/autonomous` starts a run and returns `202 { project, run }`.
+
+Use `/:id/autonomous/resume` under the same API prefix to approve a checkpoint,
+apply its edits or retry the stage that stopped. Checkpoints can pause after
+lyrics, style or song. The cast checkpoint uses the production run's Cast & Sets
+review. A song retake is explicit. Stop parks the run, and cancel ends it. Run
+state is install-local and does not travel to peers or forks. Provider selection
+follows a request pin, then the stage pin, the code-authoring pin (authoring only),
+the direction model and the eligible install default. A lyric-review stage can
+review and revise a draft before the song is submitted.
+
+Set `llmStages.review` to give production review its own provider and model.
+Send `llmStages.review: null` in a resume request to clear the pin and use the
+fallback again.
+
+See the [autonomous and production routes](../../server/routes/musicVideoRuns.js),
+[autonomous driver](../../server/services/musicVideo/autonomousService.js),
+[Suno adapter](../../server/services/musicVideo/autonomousSuno.js),
+[model routing](../../server/services/musicVideo/llmRoute.js) and
+[orchestrator review](../../server/services/musicVideo/orchestratorReview.js).
+
+## Setup and production review
+
+See [local alignment](../../server/services/musicVideo/lyrics/lyricAlign.js)
+and [verification](../../server/services/musicVideo/lyrics/lyricVerify.js).
+
+See the
+[catalog approval schema](../../server/lib/musicVideo/musicVideoCatalogCheckinValidation.js)
+and [catalog resolver](../../server/services/musicVideo/catalogCheckin.js).
+
+Human proof review acknowledges playback with
+`watchedWithAudio: true`. A machine proof submits `method: 'machine'`,
+`watchedWithAudio: false`, the exact excerpt ID and filename and
+`machineEvidence` with `visualReview`, `audioReview` and `limitations`. Record
+the energy comparison and timecoded notes with the proof. Keep approval pending
+when continuous motion and sound cannot be assessed. A production footage
+pilot has its own review checkpoint. When the review model does not pass a
+pilot, a reviewer can watch it and select **Accept pilot** on the Autopilot
+card, with a note and `watchedWithAudio: true`
+(`POST /:id/production-runs/:runId/pilots/:sceneId/accept`, naming the watched
+`reviewRunId`). The acceptance releases that pilot until its review, inputs or
+media change. Resume the run to continue; the proof approval still applies. See the
+[review routes](../../server/routes/musicVideoProductionReview.js),
+[review gates](../../server/services/musicVideo/productionReview.js) and
+[browser acceptance suite](../../server/routes/musicVideoProductionReview.browser.test.js).
+
+Use the [production pilot](../../server/services/musicVideo/productionPilot.js),
+[temporal analyzer](../../server/services/musicVideo/temporalPerformance.js)
+and [delivery routes](../../server/routes/musicVideoDelivery.js) for the current
+proof and excerpt flows.
+
+## Composition documents and finishing
+
+The [document router](../../server/routes/musicVideoComposition.js) defines
+manifest, import, generation, candidate, accept, export and playback endpoints.
+[Document staging](../../server/services/musicVideo/documentRender.js) packages
+`portos-mv.js` (`window.PORTOS_MV`), `song.json` and selected media in a
+job-private snapshot. Metadata includes song analysis, render size and timing,
+lyric cues, scene layers and selected effects. The
+[layered engine](../../server/services/musicVideo/documentTemplates/layered/engine.js)
+is the reference for media time mapping, video seeks and visibility. For staged
+clips, rate and offset are already applied. Live preview maps original source
+bytes using the supplied timing. Apply the mapping once.
+
+Implement the [seek contract](../HTML_COMPOSITIONS.md) on the absolute song
+clock. Excerpts seek the corresponding window on that same frame grid. The
+renderer captures silent picture and muxes the master beneath it. Document social
+cuts can request a different aspect when the composition supports the target
+size. The master stays at its original level. Optional sound design mixes
+beneath it with a peak limiter. Finishing uses the current project grade, film
+look, timing effects and title settings. Steady titles are painted above film
+look when a finishing pass follows. Custom engines must declare and implement
+selected effects and automatic-lyric visibility as required by the render gate.
+Use the [render service](../../server/services/musicVideo/compositionRender.js)
+and [shared lyric type](../../server/services/musicVideo/documentTemplates/shared/lyricType.js)
+for that behavior.
+
+Preview has an exact seek path and an optional authored complete-frame contract.
+The latter needs an explicit declaration and handshake, publishes complete
+frames atomically, and retires stale operations before they can paint. The
+[playback validator](../../server/services/musicVideo/authoredPreviewPlayback.js)
+and [synthetic example](../../server/test/authoredPreviewFixture.js) define the
+protocol and eligibility. Use the exact path for fallback and final rendering.
+
+[Paused footage](../../client/src/components/musicVideo/PreviewVideo.jsx)
+presents a decoded sRGB surface for preview and frame capture. The capture uses
+the actual preview composition, including active transitions, film look and text.
+
+## Authored section lenses
+
+New or regenerated Canvas documents and authored Three.js documents expose
+`ctx.lens` each frame. Set its fields from `env.t`, `env.song.beats` or
+`env.song.downbeats` to animate on the song clock. Each renderer applies its
+lens to the section picture before the host lyric overlay.
+
+| Renderer | Fields |
+| --- | --- |
+| Canvas 2D | `bloom` (0–2) and `bloomThreshold` (normalized channel intensity, default 0.7). |
+| Canvas 2D | `chromatic: { amount, mode, angle, fringeBlur }`. Red and blue shift in opposite directions. `linear` follows `angle` in clockwise degrees from right (default 0). `radial` grows from the center to the edge. `amount` caps at 64 px and `fringeBlur` at 16 px. |
+| Canvas 2D | `blockShift: { amount, bands, seed }` wraps horizontal bands by offsets keyed to song frame and seed. `amount` caps at 240 px. `bands` is 1–128 (default 12) and `seed` is an unsigned 32-bit integer (default 0). `rgbSplit` adds a hard horizontal channel offset up to 64 px. |
+| Three.js | `focus` (distance or a `THREE.Vector3`), `aperture`, `maxBlur`, `bloom`, `bloomThreshold` (HDR intensity, default 1), `exposure`, `vignette`, `grain`, and `ink` (boolean or `{ color, width, depthThreshold, normalThreshold }`). |
+
+Canvas lens distances are pixels at a 1080px short edge. An untouched Canvas
+lens bypasses WebGL. Preview and export run the same pass.
+
+## Blender films
+
+Blender mode shares its authoring and render engine with
+[Code Animation Films](CODE_ANIMATION_PACKAGES.md#film-projects). Music Video
+owns the song, Board, review and finishing. The workspace owns `src/`, managed
+`song.json`, the synced `manifest.json` and generated `renders/`. Only edit
+source under `src/`. The [starter film](../../server/services/film/py/starter/film.py)
+shows `describe(ctx)`, `build_shot(ctx, shot)` and
+`frame(ctx, shot, t, frame)`. Film scripts run with the operator's host access
+in Trusted local. Use reviewed local source. Readiness and authorization are
+checked by the shared execution configuration.
+
+A shot can use `renderer: 'code'` with a local module exporting
+`render(ctx, env)`. Canvas is the default and `space: 'three'` selects a
+Three.js shot. A Blender shot can add Canvas `layers` over or under its plate.
+These modules draw deterministically from song time in the composition browser
+sandbox. A code-only film whose `describe(ctx)` needs no Blender imports can
+sync with system Python and render without launching Blender. See the
+[code shot and layer examples](../../server/services/film/codeShot.test.js).
+
+Use ordered, nonoverlapping shot ranges on the exact render frame grid.
+`ctx.frame_to_seconds(f)` expresses a boundary. Cover the song through its last
+frame. A lead-in is contiguous and ends at song time zero. It contributes
+picture before the song while Board cold-open settings supply its sound.
+`deps` scopes source staleness to a shot. The scanner also follows imports.
+Shot handles render outside the main range without lengthening the shot's
+video. A dissolve requires outgoing and incoming handles; a beat toggle can
+require the incoming handle. Missing required handles block final render.
+
+See the [Blender request schemas](../../server/lib/musicVideo/musicVideoBlenderValidation.js),
+[shared film router](../../server/routes/filmRoutes.js),
+[manifest handling](../../server/services/film/manifest.js),
+[driver](../../server/services/film/py/portos_blender_driver.py) and
+[final assembly](../../server/services/musicVideo/blender/finalRender.js).
+
+## Review, exports and publishing
+
+- **Publish kit** uses the [publish routes](../../server/routes/musicVideoPublish.js) and [kit builder](../../server/services/musicVideo/publishKit.js).
+- **Private sharing copy** uses the [sharing service](../../server/services/musicVideo/sharingCopy.js).
+- **Making-of export** uses the [export service](../../server/services/musicVideo/makingOf.js).
+- **Festival variants** use the [variant routes](../../server/routes/musicVideoFestivalVariants.js) and [variant service](../../server/services/musicVideo/festivalVariants.js).
+- **Festival packet** uses the [packet routes](../../server/routes/musicVideoFestivalPacket.js) and [packet service](../../server/services/musicVideo/festivalPacket.js).

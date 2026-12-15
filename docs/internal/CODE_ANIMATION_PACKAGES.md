@@ -1,5 +1,8 @@
 # Code Animation packages
 
+See the [Code Animation guide](../features/html-pages.md#code-animation-packages-and-films)
+for package downloads and film production in the app.
+
 **Download package** exports a finished Code Animation's saved HTML, brief,
 frame settings and integrity hashes for portable authoring. Preview and MP4
 export still use the saved job. `GET /api/code-animation/:id/package` returns 404
@@ -11,7 +14,7 @@ bytes. Unrecorded seed and execution settings remain null.
 
 ## Package envelope
 
-The [shared schema and builder](../server/lib/codeAnimationPackage.js) define
+The [shared schema and builder](../../server/lib/codeAnimationPackage.js) define
 `{ schemaVersion, manifest, files, revisionHash }`. Versions 1 and 2 are
 readable. Version 2 adds versioned procedural and generated audio declarations.
 The manifest describes the renderer, format, brief, timing, entrypoints, assets,
@@ -28,7 +31,7 @@ canonical manifest JSON, version and path-sorted file digests. Changing file
 order, object-key order or byte encoding preserves identity. Changing source,
 metadata or ordered timing arrays changes it.
 
-The [API router](../server/routes/codeAnimation.js) defines export, import,
+The [API router](../../server/routes/codeAnimation.js) defines export, import,
 revision, stage-run and acceptance endpoints. Import validates integrity before
 staging source, and import alone provides no evidence of readiness, safe
 execution or successful review.
@@ -39,7 +42,7 @@ Save the scoped provider, model and effort selection, then use **Check saved
 authoring settings**. `GET /api/code-animation/projects/:id/preflight` reports
 configuration compatibility and stale pins without contacting a model. A
 resolved configuration is a preview, with `effective: null` and
-`executed: false`. The [preflight service](../server/services/codeAnimation/preflight.js)
+`executed: false`. The [preflight service](../../server/services/codeAnimation/preflight.js)
 defines readiness evidence. Authoring settings are machine-local and separate
 from the renderer and production budgets.
 
@@ -49,15 +52,15 @@ Production package code defaults to an OS-contained worker and fails closed
 where containment is unavailable. macOS uses Seatbelt, with Cycles CPU on
 supported Apple silicon. Linux uses bubblewrap and seccomp where supported
 by the host. Windows has no implemented containment mechanism. Read the
-[containment overview](CONTAINMENT.md),
-[platform policy](../server/lib/codeAnimationContainment.js) and
-[worker](../server/services/codeAnimation/containedWorker.js).
+[containment overview](../CONTAINMENT.md),
+[platform policy](../../server/lib/codeAnimationContainment.js) and
+[worker](../../server/services/codeAnimation/containedWorker.js).
 
 The worker stages read-only inputs and writable output, temporary and home
 directories in a fresh managed workspace. The sandbox denies network access,
 extra processes and writes outside the approved roots. Tool configuration and
 execution checks are host-control operations. The
-[execution router](../server/routes/codeAnimationExecution.js) exposes readiness,
+[execution router](../../server/routes/codeAnimationExecution.js) exposes readiness,
 operator-owned tool settings and explicit probes. Check the current readiness
 for the selected lane before running it.
 
@@ -78,13 +81,13 @@ The PortOS driver controls format and render settings. It evaluates transforms
 across the film to check held subjects and camera cadence. Review the actual
 preview and measured evidence before accepting the output.
 
-The [stage runner](../server/services/codeAnimation/stages.js),
-[Blender adapter](../server/services/codeAnimation/blenderRender.js),
-[driver](../server/services/codeAnimation/blenderDriver.js) and
-[acceptance service](../server/services/codeAnimation/acceptance.js)
+The [stage runner](../../server/services/codeAnimation/stages.js),
+[Blender adapter](../../server/services/codeAnimation/blenderRender.js),
+[driver](../../server/services/codeAnimation/blenderDriver.js) and
+[acceptance service](../../server/services/codeAnimation/acceptance.js)
 define stage order, limits, evidence and promotion to accepted output.
 
-Use the [native Blender acceptance harness](../scripts/code-animation-blender-acceptance.js)
+Use the [native Blender acceptance harness](../../scripts/code-animation-blender-acceptance.js)
 to check a real executable against the production adapter. Run
 `node scripts/code-animation-blender-acceptance.js` with `--executable`,
 `--blender-version` and `--out` (a new directory). It writes an
@@ -107,8 +110,8 @@ and measured PCM. A failed candidate preserves earlier accepted output.
 Generated audio declarations require explicit consent, a provider/model and
 a separate budget. No generated Production audio adapter is available, so
 stage externally produced bytes as a portable file. See the
-[sound stage](../server/services/codeAnimation/sound.js) and
-[asset staging](../server/services/codeAnimation/soundAssets.js).
+[sound stage](../../server/services/codeAnimation/sound.js) and
+[asset staging](../../server/services/codeAnimation/soundAssets.js).
 
 ## Film projects
 
@@ -119,7 +122,7 @@ starts no analysis, provider call or render. Package projects keep their shorter
 timeline and separate portable format. The projects list distinguishes
 `kind: 'film'` from `kind: 'package'`.
 
-Use the [shared Blender workflow](features/music-video.md#blender-films) to
+Use the [shared Blender authoring contract](music-video-implementation.md#blender-films) to
 create a workspace, author `src/film.py`, sync shots, inspect stills and
 previews and render finals. **Assemble final cut** requires current final
 shots covering the timeline, including the audio's final frame. It records an
@@ -135,9 +138,9 @@ and cuts stay with the source. The copy needs song analysis and a new sync
 before rendering. Reported coverage against a stored track duration is
 provisional until then. Repeating promotion makes another independent copy.
 
-The [film router](../server/routes/codeAnimationFilms.js) defines create,
+The [film router](../../server/routes/codeAnimationFilms.js) defines create,
 timeline, audio, promotion and shared `/blender/*` endpoints. See
-[film ownership](../server/services/codeAnimation/films.js),
-[final cut](../server/services/codeAnimation/filmCut.js) and
-[promotion](../server/services/codeAnimation/promoteFilm.js) for state,
+[film ownership](../../server/services/codeAnimation/films.js),
+[final cut](../../server/services/codeAnimation/filmCut.js) and
+[promotion](../../server/services/codeAnimation/promoteFilm.js) for state,
 change invalidation and accepted-output handling.

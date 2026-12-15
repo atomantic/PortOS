@@ -6,6 +6,16 @@ Engineering workflows for PortOS contributors and agents. See the [documentation
 - [CoS GitHub CI wait](COS_GITHUB_CI_WAIT.md) covers hosted checks for claimed issues.
 - [Local review lifecycle](LOCAL_REVIEW_LIFECYCLE.md) and [CLI review outcomes](CLI_REVIEW_OUTCOMES.md) cover review continuity and orchestration.
 - [Repo-study mapping](product-surfaces-repo-study.md) maps external repositories onto PortOS features.
+- [Development scripts](DEVELOPMENT_SCRIPTS.md) covers repository discovery and test fixtures.
+
+## Implementation contracts
+
+- [Music Video implementation](music-video-implementation.md) covers autonomous runs, review payloads, composition playback, Blender authoring and delivery.
+- [Code Animation packages](CODE_ANIMATION_PACKAGES.md) defines the package envelope, execution adapters and film workflow.
+- [Sprite export contract](sprite-export-contract.md) defines atlas geometry, publication and consumer compatibility.
+- [Local catalog consolidation](CATALOG_LOCAL_MERGE.md) defines preview, apply and owner-local compatibility.
+- [Runtime locks](RUNTIME_LOCKS.md) covers pinned dependencies, regeneration and readiness checks.
+- [Port allocation implementation](PORT_ALLOCATION.md) covers the configuration mirror, PM2 and port detection.
 
 ## Auditing the repo
 

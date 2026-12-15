@@ -1,5 +1,7 @@
 # Local catalog consolidation
 
+See [consolidate two local ingredients](../features/catalog-primitives.md#consolidate-two-local-ingredients) for the operator workflow.
+
 The catalog detail page offers **Local consolidation** for two explicitly selected,
 same-type ingredients owned by this instance. Both records must already be
 unlocked. A matching name is not evidence of identity; the operator selects the

@@ -43,6 +43,15 @@ selects the configured provider and model, and dispatches agents through the
 runner. Progress and outcomes are recorded by the server and surfaced in the
 workspace. [AI providers](AI_PROVIDERS.md) describes the available integrations.
 
+### Backup consistency
+
+The shared consistency boundary is implemented in
+[backupSnapshotBoundary.js](../server/lib/backupSnapshotBoundary.js) and the
+publisher inventory lives in
+[backupAssetOwners.js](../server/lib/backupAssetOwners.js), with coverage in
+[backupAssetOwners.test.js](../server/lib/backupAssetOwners.test.js).
+These sources describe which changes are coordinated with snapshot cuts.
+
 ### Peer Sync
 
 Installations can share enabled categories with paired peers on the user's own
@@ -96,6 +105,18 @@ operation metadata and errors in `server/lib/apiOperationContracts.js`, adding
 `x-portos-tool` if the operation is agent-callable. Declare emitted events in
 `server/lib/socketContracts/`. See the
 [API tool contract](API_TOOL_CONTRACT.md).
+
+The route and the documentation register the same request schema object.
+Describe actual domain error codes with `x-portos-error-codes` because the
+error handler prefers an explicit `err.code` over the HTTP status map.
+`x-portos-tool` publishes the binding to `tools.min.json`. The live HTTP and
+realtime inventories discover routes and events directly from
+`server/lib/apiRouteGraph.js` and `server/lib/socketEventInventory.js`;
+the registries enrich those entries with modeled contracts.
+
+### Adding setup recipes
+
+Add recipes in `server/lib/setupRecipes.js` with a stable ID, presentation revision, group, requirements, settings route, actions and a read-only detector. Return `check_unavailable` for missing observations, and `unavailable` for unsupported hardware. A detector may return `{ state, detail }` to explain the state. Put its read-only reader in `server/services/setupRecipeObservations.js`. Set `proactive` only for a recipe that belongs in dashboard prompts, and `explore` for an integration that waits for an interest or search. Keep cheap core diagnostics and optional observations separate. Use existing installers for actions. Raise the revision for an actionable change worth presenting again. Machine-local settings retain only decisions, presented revisions and the external backup you record. A verified updater hint is advisory and never starts a setup action.
 
 ### Adding a Service or Shared Helper
 

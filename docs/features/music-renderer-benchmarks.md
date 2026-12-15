@@ -47,7 +47,7 @@ baseline report. A rejected report is a failed technical gate. A passed report
 does not approve the music.
 
 Install/Repair and hash-lock regeneration for the CUDA runtime are documented in
-[MiniMax Music 3 CUDA](../RUNTIME_LOCKS.md#windows-and-linux-cuda).
+[MiniMax Music 3 CUDA](../internal/RUNTIME_LOCKS.md#windows-and-linux-cuda).
 
 For CUDA Diffusers MiniMax Music 3, `--seed` is a sidecar-only benchmark hook:
 
