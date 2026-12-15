@@ -195,9 +195,10 @@ export const createJiraTicketTask = (app, ticketKey, options = {}) => request('/
   body: JSON.stringify({ app, ticketKey }),
   ...options
 });
-export const enhanceCosTaskPrompt = (data) => request('/cos/tasks/enhance', {
+export const enhanceCosTaskPrompt = (data, options = {}) => request('/cos/tasks/enhance', {
   method: 'POST',
-  body: JSON.stringify(data)
+  body: JSON.stringify(data),
+  ...options
 });
 export const updateCosTask = (id, updates, options = {}) => request(`/cos/tasks/${enc(id)}`, {
   method: 'PUT',

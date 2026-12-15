@@ -137,6 +137,18 @@ describe('rebuilding a catalog stage guide (#15086)', () => {
     expect(edit.body).toMatchObject({ sceneId: 'shot-1', shotSheet: { checked: true } });
   });
 
+  it('updates the selected shot-sheet column while preserving the saved plan', async () => {
+    await useCatalog();
+    const project = await catalogProject();
+    const scene = `/api/music-video/${project.id}/scenes/shot-1`;
+    const plan = { location: 'Harbor', checked: true };
+    expect((await request(app).patch(scene).send({ shotSheet: plan })).status).toBe(200);
+    const fields = { light: 'Lantern', timeOfDay: 'Dusk', view: 'Wide', emotion: 'Calm' };
+    const response = await request(app).patch(scene).send({ shotSheetFields: fields });
+    expect(response.status).toBe(200);
+    expect(response.body.shotSheet).toEqual({ ...plan, ...fields });
+  });
+
   // Uniquely catches a guide versioning without current catalog text, or a rebuild disturbing the check-in approval.
   it('saves each rebuild as a new version of the guide with current catalog text, leaving the approval alone', async () => {
     await useCatalog();

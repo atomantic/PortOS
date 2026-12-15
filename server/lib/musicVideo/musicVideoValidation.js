@@ -966,7 +966,9 @@ export const musicVideoSceneUpdateSchema = z.object({
   // This shot's own on-screen name for its cameo (an alias, e.g. Spoodle for the Cockapoo); null uses the cameo's label.
   cameoLabel: z.string().trim().max(120).nullable().optional(),
   shotSheet: musicVideoShotSheetSchema.nullable().optional(),
-  shotSheetFields: musicVideoShotSheetSchema.pick({ characters: true, location: true, objectIds: true }).optional(),
+  shotSheetFields: musicVideoShotSheetSchema.pick({
+    characters: true, location: true, objectIds: true, timeOfDay: true, light: true, emotion: true, view: true,
+  }).optional(),
 }).strict().refine(({ shotSheet, shotSheetFields }) => shotSheet === undefined || shotSheetFields === undefined, {
   message: 'Provide either a replacement shot sheet or individual fields',
 });

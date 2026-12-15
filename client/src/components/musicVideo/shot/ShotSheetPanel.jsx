@@ -9,6 +9,7 @@ import ScenePoster from '../scene/ScenePoster.jsx';
 import { musicVideoImageSrc, scenePosterSrc } from '../../../lib/musicVideoPreview.js';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { uuidv4 } from '../../../lib/uuid.js';
+import { useSingleFlight } from '../../../hooks/useSingleFlight.js';
 import useShotSheetMapFilter from '../../../hooks/useShotSheetMapFilter.js';
 import { SHOT_SHEET_ANCHOR } from '../../../lib/musicVideoStages.js';
 import {
@@ -74,13 +75,13 @@ function ShotSheetMap({ rows, active, onPick }) {
           <div key={bar} className="grid min-w-0 grid-cols-[5rem_minmax(0,1fr)] items-stretch gap-1.5">
             <span className="self-center text-xs text-port-text-muted">{label}</span>
             <div role="group" aria-label={label} className="flex min-h-[44px] min-w-0 overflow-hidden rounded border border-port-border">
-              {stretches.map((stretch) => {
+              {stretches.map((stretch, index) => {
                 const name = stretch.value || 'Not set';
                 const color = stretch.value ? MAP_COLORS[values.indexOf(colorKey(stretch.value)) % MAP_COLORS.length] : 'bg-port-bg';
                 const on = active?.bar === bar && active.value === stretch.value;
                 const detail = `${formatTimecode(stretch.startSec)}, ${stretch.shots} shot${stretch.shots === 1 ? '' : 's'}`;
                 return (
-                  <button key={stretch.startSec} type="button" aria-pressed={on} onClick={() => onPick(on ? null : { bar, value: stretch.value })}
+                  <button key={`${bar}-${stretch.startSec}-${index}`} type="button" aria-pressed={on} onClick={() => onPick(on ? null : { bar, value: stretch.value })}
                     aria-label={`${label} ${name}, ${detail}`} title={`${name}, ${detail}`}
                     style={{ flex: `${Math.max(stretch.endSec - stretch.startSec, 0.1)} 1 0` }}
                     className={`min-w-0 overflow-hidden border-r border-port-border px-1 py-1 text-left text-xs last:border-r-0 ${color} ${on ? 'ring-2 ring-inset ring-port-accent' : ''}`}>
@@ -105,7 +106,10 @@ function BulkFill({ rows, disabled, onApply }) {
   const [value, setValue] = useState('');
   const [onlyEmpty, setOnlyEmpty] = useState(true);
   const edits = shotSheetBulkEdits(rows, field, value, { onlyEmpty });
-  const apply = () => { onApply(edits); setValue(''); };
+  const apply = async () => {
+    const patches = edits.map(({ sceneId, shotSheet }) => ({ sceneId, patch: { shotSheetFields: { [field]: shotSheet[field] } } }));
+    if (await onApply(patches)) setValue('');
+  };
   return (
     <fieldset disabled={disabled} className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
       <legend className="sr-only">Set a column across the shots listed</legend>
@@ -360,6 +364,8 @@ export default function ShotSheetPanel({ board }) {
   const [showPrompts, setShowPrompts] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiApplying, setAiApplying] = useState(false);
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const sheetLocked = locked || aiApplying || bulkSaving;
   const rows = useMemo(() => shotSheetRows(project).map((row, at, all) => ({ ...row, problems: shotSheetProblems(row, all[at - 1]) })), [project]);
   const options = useMemo(() => ['view', 'location', 'timeOfDay', 'light', 'emotion'].map((field) => [field, shotSheetOptions(project, field)]), [project]);
   const cast = useMemo(() => shotSheetCast(project), [project]);
@@ -382,7 +388,21 @@ export default function ShotSheetPanel({ board }) {
     editSceneLocal(sceneId, { shotSheet });
     saveScene(sceneId, { shotSheet });
   };
-  const saveSheets = (edits) => edits.forEach(({ sceneId, shotSheet }) => { editSceneLocal(sceneId, { shotSheet }); saveScene(sceneId, { shotSheet }); });
+  const saveSheets = useSingleFlight(async (edits) => {
+    if (sheetLocked) return false;
+    setBulkSaving(true);
+    try {
+      // The save response updates the board. Failed rows keep their saved values
+      // so the same action can retry them.
+      let allSaved = true;
+      for (const { sceneId, patch } of edits) {
+        if (!(await saveScene(sceneId, patch))) allSaved = false;
+      }
+      return allSaved;
+    } finally {
+      setBulkSaving(false);
+    }
+  });
   // Filtered, it marks only the shots listed, so a filter never ticks shots out of sight.
   const markDoneEdits = shotSheetMarkDoneEdits(listed);
   const mediaEdits = shotSheetMediaEdits(rows);
@@ -428,7 +448,7 @@ export default function ShotSheetPanel({ board }) {
           Match {mediaEdits.length} shot{mediaEdits.length === 1 ? '' : 's'} to {mediaEdits.length === 1 ? 'its camera' : 'their cameras'}
         </button>
       )}
-      <BulkFill rows={listed} disabled={locked} onApply={saveSheets} />
+      <BulkFill rows={listed} disabled={sheetLocked} onApply={saveSheets} />
       {options.map(([field, values]) => (
         <datalist key={field} id={`mv-sheet-${field}`}>{values.map((value) => <option key={value} value={value} />)}</datalist>
       ))}
@@ -437,13 +457,15 @@ export default function ShotSheetPanel({ board }) {
           {aiOpen ? 'Hide AI help' : 'AI help'}
         </button>
         {markDoneEdits.length > 0 && (
-          <button type="button" disabled={locked || aiApplying} onClick={() => saveSheets(markDoneEdits)} className="min-h-[44px] rounded border border-port-success px-2 py-1 text-xs text-port-success pointer-fine:sm:min-h-0">
+          <button type="button" disabled={sheetLocked} onClick={() => saveSheets(markDoneEdits.map(({ sceneId }) => ({
+            sceneId, patch: { shotSheet: { checked: true } },
+          })))} className="min-h-[44px] rounded border border-port-success px-2 py-1 text-xs text-port-success pointer-fine:sm:min-h-0">
             {listed.length === rows.length ? 'Mark all done' : `Mark ${markDoneEdits.length} shown done`}
           </button>
         )}
       </div>
       {aiOpen && (
-        <ShotSheetAi project={project} rows={listed} disabled={locked}
+        <ShotSheetAi project={project} rows={listed} disabled={locked || bulkSaving}
           onApplyingChange={setAiApplying}
           // Saved before it shows, so a failed shot stays a pending proposal that Apply can retry.
           onApply={async (sceneId, patch) => {
@@ -462,7 +484,7 @@ export default function ShotSheetPanel({ board }) {
           </thead>
           <tbody className="divide-y divide-port-border">
             {listed.map((row) => (
-              <SheetRow key={row.scene.sceneId} project={project} row={row} cast={cast} showPrompts={showPrompts} disabled={locked || aiApplying} onEdit={editSheet} onOpen={onEditShot} onApproveFinal={approveFinal} />
+              <SheetRow key={row.scene.sceneId} project={project} row={row} cast={cast} showPrompts={showPrompts} disabled={sheetLocked} onEdit={editSheet} onOpen={onEditShot} onApproveFinal={approveFinal} />
             ))}
           </tbody>
         </table>
