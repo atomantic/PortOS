@@ -119,6 +119,7 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
   const musicVideoRecovery = requireMusicVideoRecovery();
   musicVideoRecovery.recoverRenders().catch(err => logBootstrapFailure('❌ Music Video recovery failed', err));
   musicVideoRecovery.recoverExcerpts().catch(err => logBootstrapFailure('❌ Music Video excerpt recovery failed', err));
+  musicVideoRecovery.recoverSongRevisions().catch(err => logBootstrapFailure('❌ Music Video song revision recovery failed', err));
   requireAutonomousJobIncidentCleanup()().catch(err => logBootstrapFailure('❌ Autonomous job incident notification cleanup failed', err));
   // A provider child cannot survive a server restart. Make interrupted
   // Three.js generations retryable; this is state recovery only, never a

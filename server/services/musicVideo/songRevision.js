@@ -1,7 +1,7 @@
 /** Explicit, fork-scoped song revision. Never advances on boot or selects audio automatically. */
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, listProjects, mutateProjectRecord } from './projects.js';
 import { cloneProject } from './projects/projectFilmActions.js';
 import { requireProject } from './requireProject.js';
 import { applyProjectPatch, addScenes } from './projectsLogic.js';
@@ -9,8 +9,10 @@ import { parseLyricCues } from './timedText.js';
 import { musicVideoEvents } from './events.js';
 import { diffLyricLines, songBaseline, remapSongTimeline, remapStoryboardShots } from './songRemap.js';
 import { getTrack } from '../tracks/index.js';
+import { getReservedLyricAlignJobId } from './lyrics/lyricJobRegistry.js';
 
 const inflight = new Map();
+const inflightRetime = new Set();
 const fail = (message, code = 'SONG_REVISION_CONFLICT') => { throw new ServerError(message, { status: 409, code }); };
 const defaults = {
   generate: async (...args) => (await import('./autonomousSuno.js')).generateSunoSong(...args),
@@ -18,6 +20,7 @@ const defaults = {
   cloneProject,
   proposeShotRevisions: async (...args) => (await import('./planner.js')).proposeShotRevisions(...args),
   startRetime: async (id) => (await import('./lyrics/lyricAlignJob.js')).startLyricAlign(id, { retimeSong: true, retime: retimeRevisedSong }),
+  getActiveLyricAlignJobId: (id) => getReservedLyricAlignJobId(id),
 };
 
 // The director's choice of the new song is the request to re-time it; a start
@@ -51,11 +54,94 @@ const patch = (id, revisionId, fn) => mutate(id, (project) => {
   return { project: { ...project, songRevision: { ...revision, ...fn(revision), updatedAt: new Date().toISOString() } } };
 });
 
+const INTERRUPTED_RETIME_ERROR = 'Song re-timing was interrupted by a server restart. Retry re-timing from the Song step.';
+
+const isRetimeActive = (projectId) => inflightRetime.has(projectId) || Boolean(deps.getActiveLyricAlignJobId(projectId));
+
+function strandedGenerationError(revision) {
+  if (revision.songIds?.length) {
+    return 'Song generation was interrupted by a server restart after Suno song IDs were captured. Resume candidate downloads or select a captured take.';
+  }
+  if (revision.submitted) {
+    return 'Song generation was interrupted by a server restart before Suno returned song IDs. Check Suno before saving a new draft to retry.';
+  }
+  return 'Song generation was interrupted by a server restart before submission. Retry generation or save a new draft.';
+}
+
+function strandedRevisionPatch(projectId, revision) {
+  if (!revision) return null;
+  const changes = {};
+  if (revision.status === 'generating' && !inflight.has(projectId)) {
+    changes.status = 'failed';
+    changes.error = strandedGenerationError(revision);
+  }
+  if (revision.retime?.status === 'running' && !isRetimeActive(projectId)) {
+    changes.retime = { ...revision.retime, status: 'failed', error: INTERRUPTED_RETIME_ERROR };
+  }
+  return Object.keys(changes).length ? changes : null;
+}
+
+async function reconcileProjectSongRevision(projectId) {
+  const outcome = await mutateProjectRecord(projectId, (current) => {
+    const changes = strandedRevisionPatch(projectId, current?.songRevision);
+    if (!changes) return { project: current, recovered: false, skipPersist: true };
+    const now = new Date().toISOString();
+    return {
+      project: {
+        ...current,
+        updatedAt: now,
+        songRevision: {
+          ...current.songRevision,
+          ...changes,
+          sequence: (current.songRevision.sequence || 0) + 1,
+          updatedAt: now,
+        },
+      },
+      recovered: true,
+    };
+  });
+  if (outcome.recovered) {
+    musicVideoEvents.emit('song-revision', { projectId, project: outcome.project });
+  }
+  return outcome;
+}
+
+/**
+ * Reconcile a project's persisted `songRevision` on read when generation or
+ * re-timing was stranded by a restart (no live job on this process).
+ */
+export async function reconcileInterruptedSongRevision(project) {
+  if (!project?.id || !strandedRevisionPatch(project.id, project.songRevision)) return project;
+  const outcome = await reconcileProjectSongRevision(project.id);
+  return outcome.project;
+}
+
+/**
+ * Boot recovery: no song-revision generation or lyric re-time survives a server
+ * restart because both live in memory. Transition stranded `generating` and
+ * `retime.status === 'running'` states to `failed` with recovery guidance.
+ */
+export async function recoverInterruptedSongRevisions() {
+  const projects = await listProjects({ stored: true });
+  let recovered = 0;
+  for (const project of projects) {
+    if (!project?.id || !strandedRevisionPatch(project.id, project.songRevision)) continue;
+    const outcome = await reconcileProjectSongRevision(project.id).catch((err) => {
+      console.error(`❌ Music Video song revision recovery: project ${project.id.slice(0, 8)} write failed: ${err.message}`);
+      return null;
+    });
+    if (outcome?.recovered) recovered++;
+  }
+  if (recovered > 0) console.log(`🎵 Music Video song revision boot recovery: reconciled ${recovered} interrupted revision(s)`);
+  return recovered;
+}
+
 export async function saveSongRevision(projectId, fields) {
   return mutate(projectId, (project) => {
     if (!project.parentProjectId) fail('Fork a version before revising its song');
-    if (inflight.has(projectId) || ['generating', 'review', 'selected'].includes(project.songRevision?.status)) fail('Select or cancel the current candidates; fork again after selecting a song');
-    const previous = project.songRevision;
+    const stranded = strandedRevisionPatch(projectId, project.songRevision);
+    const previous = stranded ? { ...project.songRevision, ...stranded, updatedAt: new Date().toISOString() } : project.songRevision;
+    if (inflight.has(projectId) || ['generating', 'review', 'selected'].includes(previous?.status)) fail('Select or cancel the current candidates; fork again after selecting a song');
     const revision = { id: `mvsr-${randomUUID()}`, fields, status: 'draft', songIds: [], candidates: [], createdAt: new Date().toISOString() };
     return { project: { ...project, songRevision: revision,
       songRevisionHistory: previous ? [...(project.songRevisionHistory || []), previous] : (project.songRevisionHistory || []),
@@ -155,7 +241,9 @@ function applyRevisedMaster(project, { trackId = null, uploadedAudioFilename = n
 
 export async function selectSongRevision(projectId, revisionId, songId) {
   return startRetime(await mutate(projectId, (project) => {
-    const revision = requireRevision(project, revisionId);
+    const raw = requireRevision(project, revisionId);
+    const stranded = strandedRevisionPatch(projectId, raw);
+    const revision = stranded ? { ...raw, ...stranded } : raw;
     if (inflight.has(projectId) || !['review', 'failed'].includes(revision.status)) fail('Wait for candidate generation to settle before selecting audio');
     if (productionActive(project)) fail('Stop active production before replacing the master audio');
     const candidate = revision.candidates.find((c) => c.songId === songId);
@@ -245,20 +333,25 @@ export async function retimeRevisedSong(projectId, { onProgress = () => {}, isCa
   const checkCancel = () => {
     if (isCancelled()) throw Object.assign(new Error('cancelled'), { canceled: true });
   };
-  await markSongRetime(projectId, { status: 'running', error: null });
+  inflightRetime.add(projectId);
   try {
-    onProgress({ stage: 'analyzing' });
-    await (analyze || (async (id) => (await import('./projectAudio.js')).analyzeProjectSong(id)))(projectId);
-    checkCancel();
-    const project = await getProject(projectId);
-    if ((project?.lyricCues || []).length) await align(projectId, { separateVocals: true, onProgress, isCancelled });
-    checkCancel();
-    onProgress({ stage: 'remapping' });
-    return await remapSongRevisionBoard(projectId);
-  } catch (err) {
-    await markSongRetime(projectId, err?.canceled ? { status: 'pending', error: null } : { status: 'failed', error: String(err?.message || err).slice(0, 300) })
-      .catch((writeError) => console.error(`❌ Song re-time could not store its state: ${writeError.message}`));
-    throw err;
+    await markSongRetime(projectId, { status: 'running', error: null });
+    try {
+      onProgress({ stage: 'analyzing' });
+      await (analyze || (async (id) => (await import('./projectAudio.js')).analyzeProjectSong(id)))(projectId);
+      checkCancel();
+      const project = await getProject(projectId);
+      if ((project?.lyricCues || []).length) await align(projectId, { separateVocals: true, onProgress, isCancelled });
+      checkCancel();
+      onProgress({ stage: 'remapping' });
+      return await remapSongRevisionBoard(projectId);
+    } catch (err) {
+      await markSongRetime(projectId, err?.canceled ? { status: 'pending', error: null } : { status: 'failed', error: String(err?.message || err).slice(0, 300) })
+        .catch((writeError) => console.error(`❌ Song re-time could not store its state: ${writeError.message}`));
+      throw err;
+    }
+  } finally {
+    inflightRetime.delete(projectId);
   }
 }
 
