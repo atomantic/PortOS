@@ -55,9 +55,15 @@ describe('learnedTier', () => {
     expect(learnedTier({ ...base, score: 0 })).toBe('P2');
   });
 
-  it('never learns a core area below P2, however long it sat unused', () => {
-    expect(learnedTier({ ...base, score: 0, lastActiveAgeDays: null })).toBe('P2');
-    expect(learnedTier({ ...base, score: 0, lastActiveAgeDays: 89 })).toBe('P2');
+  it('keeps the P2 floor for an unused platform essential', () => {
+    expect(learnedTier({ ...base, platformEssential: true, score: 0, lastActiveAgeDays: null })).toBe('P2');
+  });
+
+  it('demotes an always-installed domain only when its entire window is empty and evidence exists', () => {
+    const domain = { ...base, lastActiveAgeDays: null, score: 0 };
+    expect(learnedTier({ ...domain, evidenceDays: MIN_EVIDENCE_DAYS - 1 })).toBeNull();
+    expect(learnedTier(domain)).toBe('P3');
+    expect(learnedTier({ ...domain, lastActiveAgeDays: 89, score: scoreActiveDays([daysAgo(89)], NOW) })).toBe('P2');
   });
 
   it('learns P3 only for an optional area with no active day in the last 30', () => {

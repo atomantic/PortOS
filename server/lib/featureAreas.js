@@ -1,7 +1,8 @@
 // Catalog of PortOS feature areas: which routes, nav sections and source globs belong to which area, so usage can be turned into a priority tier per area.
 //
 // Pure data and lookups, no I/O (same shape as navManifest.js and instanceFeatureRegistry.js). An area is optional
-// when it carries an `instanceFeatureId` (a Settings > Features toggle owns it) and core otherwise.
+// when it carries an `instanceFeatureId` (a Settings > Features toggle owns it). Platform essentials keep a
+// P2 learned floor regardless of visits.
 //
 // Resolution rules:
 //   - `areaForNavPath` tries the longest `navPathPrefixes` match, then the nav command's `feature`, then its
@@ -45,6 +46,20 @@ export const SHARED_CODE_DIRS = Object.freeze({
   'server/services/socket': 'Bridges realtime events from multiple feature areas.',
   'server/services/tuiPromptRunner': 'Runs terminal-provider prompts for multiple feature areas.',
 });
+
+const LOCAL_RUNTIME_SETTINGS_COMPONENTS = [
+  'HardwareLlmRecommendation*',
+  'LlamaServerCard*',
+  'LocalLlmBackendCard*',
+  'LocalLlmRuntimesView*',
+  'LocalPersistentMindSetupCard*',
+  'Mtplx*',
+  'RuntimeServersCard*',
+  'SlotstreamServerCard*',
+  'SpecDecodeWeightRow*',
+  'localRuntimeDescriptors*',
+  'useRuntimeDownloadProgress*',
+];
 
 export const FEATURE_AREAS = Object.freeze([
   // Optional areas: one per instance feature that owns code.
@@ -232,9 +247,10 @@ export const FEATURE_AREAS = Object.freeze([
     ],
   }),
 
-  // Core areas: always installed, so a core area never learns below P2.
+  // Always-installed areas.
   area({
     id: 'dashboard', label: 'Dashboard', navPathPrefixes: ['/', '/dashboard'],
+    platformEssential: true,
     codeGlobs: [
       'server/routes/dashboardLayouts*',
       'server/services/{activeProcessing,dashboardEvents,dashboardLayouts}*',
@@ -246,6 +262,7 @@ export const FEATURE_AREAS = Object.freeze([
   }),
   area({
     id: 'sync', label: 'Federation and sync', navPathPrefixes: ['/sync', '/peers', '/instances'],
+    platformEssential: true,
     codeGlobs: [
       'server/routes/{conflictJournal,dataSync,federatedMedia,instances,peer}*',
       'server/services/{conflictJournal,dataSync,federatedMedia,instances,peer,recordMerge,sync,tailcat}*',
@@ -258,6 +275,7 @@ export const FEATURE_AREAS = Object.freeze([
   }),
   area({
     id: 'system', label: 'System resources',
+    platformEssential: true,
     navPathPrefixes: ['/system-resources', '/system/resources', '/system-health', '/import'],
     codeGlobs: [
       'server/routes/{gpuQuietHours,maintenance,systemActivity,systemCapabilities,systemHealth,systemResources}*',
@@ -465,15 +483,15 @@ export const FEATURE_AREAS = Object.freeze([
   }),
   area({
     id: 'cos', label: 'Chief of Staff', navSections: ['Chief of Staff'],
+    platformEssential: true,
     navPathPrefixes: ['/review'],
     codeGlobs: [
-      'server/routes/{cos,agent,featureAgents,runs,review,codeReview,humanActions}*',
+      'server/routes/cos!(Mind*)',
+      'server/routes/{agent,featureAgents,runs,review,codeReview,humanActions}*',
       'server/lib/{cos,task,audit,autonomous,agent,reviewer,slashdo,claim,issue,release}*',
       'server/lib/{cos,agent,agentGuard}/**',
       'server/services/cos/**',
-      'server/{lib,services}/persistent/**',
-      'server/routes/mindToolRecipeRoutes*',
-      'server/services/{featureAgents,mindToolRecipe,issueWatcher,issueReconcile,codeReview,autoFix,automationOptimizer,blockedClaim,blockedIssue,blockedPr,heldCheckout,deliveryRecovery,opencodeTask,onDemand,orchestrationProfiles,prConflictReview,subAgentSpawner}*',
+      'server/services/{featureAgents,issueWatcher,issueReconcile,codeReview,autoFix,automationOptimizer,blockedClaim,blockedIssue,blockedPr,heldCheckout,deliveryRecovery,opencodeTask,onDemand,orchestrationProfiles,prConflictReview,subAgentSpawner}*',
       'server/services/issueWatcher/**',
       'server/routes/{autoFixMetrics,sourceWatches,userActions}*',
       'server/services/{sourceWatch,userAction,adHocDecision,decisionLog}*',
@@ -482,18 +500,31 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{prDo,prProbe,prRemediation,prReviewer,prView,prWatcher}*',
       'server/services/prReviewer/**',
       'server/services/{task,autonomous,branch,claim,review,worktree,merge,release,swarm,investigation,workItems,humanAction,deepAudit,auditFindings,perpetualWork}*',
-      'client/src/pages/{ChiefOfStaff,Agents,AgentsPage,FeatureAgent,Review,PersistentMind}*',
-      'client/src/components/cos/!(tabs)',
+      'client/src/pages/{ChiefOfStaff,Agents,AgentsPage,FeatureAgent,Review}*',
+      'client/src/components/cos/!(tabs|mind|Mind*|mindContextViews*|PersistentMind*)',
       'client/src/components/cos/dashboard/**',
-      'client/src/components/cos/mind/**',
-      'client/src/components/cos/tabs/!(Gsd*)',
-      'client/src/components/cos/tabs/*/**',
+      'client/src/components/cos/tabs/!(Gsd*|Mind*)',
+      'client/src/components/cos/tabs/!(Mind*)/**',
       'client/src/components/{agents,feature-agents,review}/**',
       'client/src/lib/{cos,agent,reviewer}*',
     ],
   }),
   area({
+    id: 'persistent-mind', label: 'Persistent Mind',
+    navPathPrefixes: ['/cos/mind'],
+    codeGlobs: [
+      'server/{lib,services}/persistent/**',
+      'server/routes/{cosMindRoutes,mindToolRecipeRoutes}*',
+      'server/{lib,services}/mindToolRecipe*',
+      'server/lib/db/schema/mindToolRecipes.js',
+      'client/src/components/cos/{Mind*,mindContextViews*,PersistentMind*}',
+      'client/src/components/cos/mind/**',
+      'client/src/components/cos/tabs/Mind*',
+    ],
+  }),
+  area({
     id: 'apps-devtools', label: 'Apps and developer tools',
+    platformEssential: true,
     navSections: ['Dev Tools', 'Apps'], navPathPrefixes: ['/apps', '/templates'],
     codeGlobs: [
       'server/routes/{scaffold,git,github,history,loops,dataManager,dataMaintenance,referenceRepos,workspaceContexts,managed,apiDocs}*',
@@ -520,21 +551,40 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'models-ai', label: 'Models and AI providers', navSections: ['Models'],
     navPathPrefixes: ['/ai'],
     codeGlobs: [
-      'server/routes/{providers,provider,harnesses,model,lmstudio,localLlm,quotaBurn,usage,moaPresets}*',
-      'server/routes/{providers,localLlm}/**',
-      'server/lib/local!(Memory*)',
-      'server/lib/{provider,model,quota,usage,codex,llm,ollama,vllm,sglang,mtplx,slotstream,subscription,aiToolkit}*',
+      'server/routes/{providers,provider,harnesses,model,quotaBurn,usage,moaPresets}*',
+      'server/routes/providers/**',
+      'server/routes/localLlm.*',
+      'server/routes/localLlm/!(backendRoutes*|playgroundRoutes*)',
+      'server/lib/local!(Memory*|Endpoint*|LlmConcurrency*|LlmDisk*|PersistentMindRecommendation*|ProviderRuntime*)',
+      'server/lib/{provider,model,quota,usage,codex,llm,subscription,aiToolkit}*',
       'server/lib/{aiToolkit,provider}/**',
-      'server/services/{provider,aiProvider,ai,harness,model,ollama,lmStudio,llama,vllm,sglang,mtplx,slotstream,quota,codex,claude,subscription,embeddings,fleet,moa}*',
-      'server/services/local!(Memory*)',
-      'server/services/{lmStudio,localLlm,ollama,provider,quotaBurn,usage}/**',
-      'client/src/pages/{Models,AIProviders,Local,Quota,Usage}*',
+      'server/services/{provider,aiProvider,ai,harness,model,quota,codex,claude,subscription,embeddings,fleet,moa}*',
+      'server/services/local!(Memory*|DaemonLaunchConfig*|LlmBackendInstall*|LlmMigration*|LlmPlayground*|PersistentMindSetup*|Runtime*)',
+      'server/services/{localLlm,provider,quotaBurn,usage}/**',
+      'client/src/pages/{Models,AIProviders,Quota,Usage}*',
       'client/src/components/models/!(Jev*|LayaMlx*|DecisionClassifiers*)',
-      'client/src/components/{providers,localLlm,quotaBurn,usage}/**',
+      'client/src/components/{providers,quotaBurn,usage}/**',
       'client/src/{lib,hooks}/{local,quota,usage,provider}*',
       'client/src/lib/providers/**',
-      'server/services/{agy,audioModels,codingTrial,compositeProviders,decision!(Log*),embedding,geminiWebSession,hf,huggingFace,nativeUsage,observedContextWindows,portosModelBenchmarks,mkserve,omlx,specDecode,splash,visionCli,visionTest}*',
+      'server/services/{agy,audioModels,codingTrial,compositeProviders,decision!(Log*),embedding,geminiWebSession,hf,huggingFace,nativeUsage,observedContextWindows,portosModelBenchmarks,visionCli,visionTest}*',
       'client/src/components/{DefaultModel,FeatureProviderPicker,ModelSelect,ProviderModelSelector}*',
+    ],
+  }),
+  area({
+    id: 'local-llm-runtimes', label: 'Local LLM Runtimes',
+    navPathPrefixes: ['/models/llms-runtimes', '/models/llms/runtimes', '/local-llm/playground'],
+    codeGlobs: [
+      'server/routes/{lmstudio,localLlmProgress,localLlmRuntimes}*',
+      'server/routes/localLlm/{backendRoutes,playgroundRoutes}*',
+      'server/lib/{llamaCpp,lmstudio,managedRuntimeApps,mkserve,mtplx,ollama,sglang,slotstream,specDecode,splash,vllm}*',
+      'server/lib/{localEndpoint,localLlmConcurrency,localLlmDisk,localPersistentMindRecommendation,localProviderRuntime}*',
+      'server/services/{llama,lmStudio,mkserve,mtplx,ollama,omlx,sglang,slotstream,specDecode,splash,vllm}*',
+      'server/services/{lmStudio,ollama}/**',
+      'server/services/{localDaemonLaunchConfig,localLlmBackendInstall,localLlmMigration,localLlmPlayground,localPersistentMindSetup,localRuntime}*',
+      'client/src/pages/LocalLlmPlayground*',
+      'client/src/components/localLlm/**',
+      `client/src/components/settings/{${LOCAL_RUNTIME_SETTINGS_COMPONENTS.join(',')}}`,
+      'scripts/install-ollama.sh',
     ],
   }),
   area({
@@ -567,6 +617,7 @@ export const FEATURE_AREAS = Object.freeze([
   }),
   area({
     id: 'shell', label: 'Shell',
+    platformEssential: true,
     navPathPrefixes: ['/shell'],
     codeGlobs: [
       'server/routes/shell*',
@@ -579,6 +630,7 @@ export const FEATURE_AREAS = Object.freeze([
   }),
   area({
     id: 'settings-core', label: 'Settings and platform', navSections: ['Settings'],
+    platformEssential: true,
     codeGlobs: [
       'server/routes/auth!(ors*)',
       'server/routes/{settings,backup,database,capabilities,update,network,ports,platform,notifications}*',
@@ -600,7 +652,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{gettingStarted,setupRecipeObservations,automaticUpdateReservationRecovery,capabilitiesSnapshot,homebrewUpgrades,installState,portosSelfUpdate,postgresRuntime,recommendedLocalSetup}*',
       'client/src/components/{SetupBanner,backupSnapshotStatus,UpdateBanners,useUpdateChecker}*',
       'client/src/pages/{Settings,Login,Capability}*',
-      'client/src/components/settings/!(DockerContainment*|dockerContainmentForm.js|Rigging*|MortalLoom*|voice)',
+      `client/src/components/settings/!(DockerContainment*|dockerContainmentForm.js|Rigging*|MortalLoom*|voice|${LOCAL_RUNTIME_SETTINGS_COMPONENTS.join('|')})`,
       'client/src/components/settings/{assessments,library}/**',
     ],
   }),

@@ -107,6 +107,20 @@ describe('feature area catalog', () => {
     }
   });
 
+  it.each([
+    ['server/routes/cosMindRoutes.js', 'persistent-mind'],
+    ['server/services/persistent/persistentMindRuntime.js', 'persistent-mind'],
+    ['client/src/components/cos/tabs/MindTab.jsx', 'persistent-mind'],
+    ['server/routes/localLlmRuntimes.js', 'local-llm-runtimes'],
+    ['server/services/ollamaManager.js', 'local-llm-runtimes'],
+    ['client/src/components/settings/LocalLlmRuntimesView.jsx', 'local-llm-runtimes'],
+    ['client/src/pages/LocalLlmPlayground.jsx', 'local-llm-runtimes'],
+    ['server/routes/cos.js', 'cos'],
+    ['server/services/provider/providerReadiness.js', 'models-ai'],
+  ])('assigns %s exclusively to %s', (file, areaId) => {
+    expect(owners().get(file)?.map((entry) => entry.id)).toEqual([areaId]);
+  });
+
   it('keeps every code glob live so a rename fails here instead of emptying an area', () => {
     const dead = FEATURE_AREAS.flatMap((entry) => entry.codeGlobs
       .filter((glob) => !isLive(glob))

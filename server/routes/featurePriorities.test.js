@@ -84,6 +84,16 @@ describe('POST /api/feature-priorities/visit', () => {
     expect(readRows()).toEqual([expect.objectContaining({ areaId: 'dashboard', visits: 1 })]);
   });
 
+  it('records visits to the new areas independently of their former parents', async () => {
+    for (const path of ['/cos/mind?panel=tools', '/models/llms-runtimes', '/local-llm/playground']) {
+      expect((await visit(path)).body).toEqual({ recorded: true });
+    }
+    expect(readRows()).toEqual([
+      expect.objectContaining({ areaId: 'persistent-mind', visits: 1 }),
+      expect.objectContaining({ areaId: 'local-llm-runtimes', visits: 2 }),
+    ]);
+  });
+
   it('writes nothing for a path no area owns', async () => {
     expect((await visit('/not-a-real-page')).body).toEqual({ recorded: false });
     expect(readRows()).toEqual([]);
@@ -141,6 +151,17 @@ describe('PUT /api/feature-priorities/:areaId', () => {
     expect(area(listed, 'brain')).toMatchObject({ tier: 'P0', source: 'pinned' });
   });
 
+  it('pins the new areas independently of their former parents', async () => {
+    const app = buildApp();
+    expect((await request(app).put('/api/feature-priorities/persistent-mind').send({ tier: 'P0' })).status).toBe(200);
+    expect((await request(app).put('/api/feature-priorities/local-llm-runtimes').send({ tier: 'P2' })).status).toBe(200);
+    const { body } = await request(app).get('/api/feature-priorities');
+    expect(area(body, 'persistent-mind')).toMatchObject({ tier: 'P0', source: 'pinned' });
+    expect(area(body, 'local-llm-runtimes')).toMatchObject({ tier: 'P2', source: 'pinned' });
+    expect(area(body, 'cos')).toMatchObject({ tier: 'P1', source: 'default' });
+    expect(area(body, 'models-ai')).toMatchObject({ tier: 'P1', source: 'default' });
+  });
+
   it('clears a pin with null and drops the stored key', async () => {
     await request(buildApp()).put('/api/feature-priorities/brain').send({ tier: 'P3' });
     await request(buildApp()).put('/api/feature-priorities/jira').send({ tier: 'P2' });
@@ -181,14 +202,21 @@ describe('GET /api/feature-priorities', () => {
   });
 
   it('learns tiers once the evidence gate is met and a pin wins over the learned tier', async () => {
+    await recordVisit('/calendar/week', { now: Date.now() - 45 * DAY_MS });
     await seedBrainDays(16);
     const learned = (await request(buildApp()).get('/api/feature-priorities')).body;
     expect(area(learned, 'brain')).toMatchObject({ tier: 'P0', source: 'learned' });
     expect(area(learned, 'brain').lastActiveDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // An enabled optional area nobody opened is dormant once the install has enough evidence.
     expect(area(learned, 'jira')).toMatchObject({ tier: 'P3', source: 'learned' });
-    // A core area never learns below P2.
-    expect(area(learned, 'tribe').tier).toBe('P2');
+    // Even an older visit keeps an always-installed domain above P3.
+    expect(area(learned, 'calendar')).toMatchObject({ tier: 'P2', source: 'learned', activeDays30: 0 });
+    for (const id of ['tribe', 'persistent-mind', 'local-llm-runtimes']) {
+      expect(area(learned, id)).toMatchObject({ tier: 'P3', source: 'learned' });
+    }
+    for (const id of ['dashboard', 'settings-core', 'system', 'apps-devtools', 'cos', 'sync', 'shell']) {
+      expect(area(learned, id)).toMatchObject({ tier: 'P2', source: 'learned' });
+    }
 
     await request(buildApp()).put('/api/feature-priorities/brain').send({ tier: 'P2' });
     const pinned = (await request(buildApp()).get('/api/feature-priorities')).body;
