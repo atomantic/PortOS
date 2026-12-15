@@ -759,6 +759,7 @@ export async function isByovRuntimeCurrent(runtimeId) {
         stdio: ['ignore', 'pipe', 'ignore'],
       }));
       const timer = setTimeout(() => { if (!child.killed) child.kill('SIGKILL'); resolve(false); }, 10000);
+      timer.unref?.();
       child.stdout.on('data', (chunk) => { if (stdout.length < 128) stdout += chunk.toString(); });
       child.on('close', (code) => {
         clearTimeout(timer);
@@ -770,10 +771,15 @@ export async function isByovRuntimeCurrent(runtimeId) {
   return true;
 }
 
+// Cap git status/rev-parse stdout at 64 KiB and fail closed if exceeded so
+// long branch headers never truncate dirty entries into a clean pass.
+const GIT_STATUS_STDOUT_CAP = 64 * 1024;
+
 async function isByovRuntimeSourceCurrent(info) {
   if (!await pathExists(join(info.repoDir, '.git'))) return false;
   return new Promise((resolve) => {
     let stdout = '';
+    let truncated = false;
     const args = info.sourcePath
       ? ['-C', info.repoDir, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '--', info.sourcePath]
       : ['-C', info.repoDir, 'rev-parse', 'HEAD'];
@@ -782,9 +788,19 @@ async function isByovRuntimeSourceCurrent(info) {
       stdio: ['ignore', 'pipe', 'ignore'],
     }));
     const timer = setTimeout(() => { if (!child.killed) child.kill('SIGKILL'); resolve(false); }, 10000);
-    child.stdout.on('data', (chunk) => { if (stdout.length < 128) stdout += chunk.toString(); });
+    timer.unref?.();
+    child.stdout.on('data', (chunk) => {
+      if (truncated) return;
+      const text = chunk.toString();
+      if (stdout.length + text.length > GIT_STATUS_STDOUT_CAP) {
+        truncated = true;
+        return;
+      }
+      stdout += text;
+    });
     child.on('close', (code) => {
       clearTimeout(timer);
+      if (truncated) return resolve(false);
       const current = info.sourcePath
         ? isPinnedSourceStatusClean(stdout, info.expectedRevision)
         : stdout.trim() === info.expectedRevision;
@@ -845,6 +861,7 @@ async function probeRuntimeFingerprint(runtimeId) {
         safeChildProcessOptions({ env: withoutServerSecretsEnv(process.env), stdio: ['ignore', 'pipe', 'ignore'] }),
       );
       const timer = setTimeout(() => { if (!child.killed) child.kill('SIGKILL'); resolve({ error: 'timeout' }); }, 15000);
+      timer.unref?.();
       child.stdout.on('data', (c) => { if (out.length < FINGERPRINT_STDOUT_CAP) out += c.toString(); });
       child.on('close', (code) => {
         clearTimeout(timer);
