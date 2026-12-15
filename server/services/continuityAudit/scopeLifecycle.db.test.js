@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
-import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, mockNoPeerSync } from '../../lib/mockPathsDataRoot.js';
 import * as creativeDirector from '../creativeDirector/local.js';
 import * as musicVideo from '../musicVideo/projects.js';
 import { deleteUniverse } from '../universeBuilder/crud.js';
@@ -32,10 +32,7 @@ vi.mock('../instances.js', async importOriginal => {
   const { mockNoPeers } = await import('../../lib/mockPathsDataRoot.js');
   return mockNoPeers(await importOriginal());
 });
-vi.mock('../sharing/peerSync.js', async importOriginal => {
-  const { mockNoPeerSync } = await import('../../lib/mockPathsDataRoot.js');
-  return mockNoPeerSync(await importOriginal());
-});
+vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 
 const health = await checkHealth();
 const runDb = requireDbOrSkip('continuity scope cleanup', health.connected, health.error);
