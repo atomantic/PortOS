@@ -5,11 +5,13 @@ import RequiredCiMigrationApproval from './RequiredCiMigrationApproval';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
+import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { localDateKey } from '../../lib/formatters';
 import { getThread, updateThread } from '../../services/apiBrainThreads.js';
 import { updateReviewItem } from '../../services/apiReview.js';
 import {
   AgentFeedbackReview,
+  QueueAskPromotion,
   QueueInvestigation,
   QueueTriageControls,
   isInlineResolution,
@@ -26,10 +28,16 @@ const threadDraft = (record) => ({
   notes: record?.notes || '',
 });
 
+const todoDraft = (record) => ({
+  title: record?.title || '',
+  description: record?.description ?? record?.meta?.description ?? '',
+});
+
 export default function ActionDetailDrawer({
   item,
   onClose,
   onResolve,
+  onPromoteAsk,
   onTriage,
   triagePending = false,
   onSaved,
@@ -42,10 +50,9 @@ export default function ActionDetailDrawer({
   // Review keys the drawer by action ID, so a switch disposes this save's owner.
   const mounted = useMounted();
   const [record, setRecord] = useState(item);
-  const [draft, setDraft] = useState(() => (isThread ? threadDraft(item) : {
-    title: item?.title || '',
-    description: item?.meta?.description ?? '',
-  }));
+  const [draft, setDraft] = useState(() => (isThread ? threadDraft(item) : todoDraft(item)));
+  const savedDraft = isThread ? threadDraft(record) : todoDraft(record);
+  const isDirty = Object.keys(savedDraft).some(key => draft[key] !== savedDraft[key]);
 
   const [threadLoadState, setThreadLoadState] = useState(() => {
     if (!isThread) return 'idle';
@@ -95,18 +102,17 @@ export default function ActionDetailDrawer({
         description: draft.description.trim(),
       }, { silent: true });
     if (!mounted.current) return updated;
-    setRecord((previous) => ({ ...previous, ...updated }));
-    setDraft(isThread ? threadDraft({ ...record, ...updated }) : {
-      title: updated.title || '',
-      description: updated.description || '',
-    });
+    const saved = { ...record, ...updated };
+    setRecord(saved);
+    setDraft(isThread ? threadDraft(saved) : todoDraft(saved));
     await onSaved?.(updated);
     return updated;
   }, { errorMessage: 'Failed to save action' });
 
   if (!item) return null;
 
-  const operations = Array.isArray(item.operations)
+  const hasPromotion = Array.isArray(item.promoteTargets) && item.promoteTargets.length > 0;
+  const operations = !hasPromotion && Array.isArray(item.operations)
     ? item.operations.filter(isInlineResolution)
     : [];
   const localStatus = item.meta?.localStatus || record?.status || item.meta?.status;
@@ -117,6 +123,7 @@ export default function ActionDetailDrawer({
     <Drawer
       open
       onClose={onClose}
+      closeOnEsc={!saving && !isDirty}
       title={item.title}
       subtitle={item.sourceLabel}
       size={item.source === 'feedback' ? 'lg' : 'md'}
@@ -240,7 +247,7 @@ export default function ActionDetailDrawer({
             onClose();
           }} />
         )}
-        {((item.source !== 'feedback' && (operations.length > 0 || item.drillTo)) || item.triageOperations?.length > 0) && (
+        {((item.source !== 'feedback' && (operations.length > 0 || item.drillTo)) || hasPromotion || item.triageOperations?.length > 0) && (
           <footer className="pt-4 border-t border-port-border space-y-3">
             {item.source !== 'feedback' && operations.length > 0 && (
               <section className="flex flex-wrap gap-2">
@@ -248,14 +255,22 @@ export default function ActionDetailDrawer({
                   <button
                     key={operation.id}
                     type="button"
+                    onKeyDown={preventAccidentalEnter}
                     onClick={() => onResolve(item, operation.id)}
+                    disabled={triagePending}
                     data-voice-guard={item.source === 'drafts' ? 'exclude' : undefined}
-                    className="inline-flex items-center gap-2 rounded bg-port-success/10 border border-port-success/30 px-3.5 py-2 text-sm font-medium text-port-success hover:bg-port-success/20 transition-colors"
+                    className="inline-flex items-center gap-2 rounded bg-port-success/10 border border-port-success/30 px-3.5 py-2 text-sm font-medium text-port-success hover:bg-port-success/20 transition-colors disabled:opacity-50"
                   >
                     <Check size={14} /> {operation.label}
                   </button>
                 ))}
               </section>
+            )}
+
+            {hasPromotion && (
+              <div className="flex flex-wrap items-center gap-2">
+                <QueueAskPromotion item={item} onPromoteAsk={onPromoteAsk} disabled={triagePending} />
+              </div>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

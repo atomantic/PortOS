@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { X, ArrowUp, ArrowDown, Trash2, Plus, Save, Clock } from '../icons';
+import { isRepeatedOrComposingKey, preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
+import useMounted from '../../hooks/useMounted';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { WIDGETS, WIDGETS_BY_ID } from './widgetRegistry.jsx';
 import { isValidTimeString, MORNING_DEFAULT_WINDOW } from '../../lib/timeWindow.js';
@@ -30,6 +33,16 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
   const [dupName, setDupName] = useState('');
   const [pendingSwitchId, setPendingSwitchId] = useState(null);
   const closeRef = useRef(null);
+  const mounted = useMounted();
+  const [pending, setPending] = useState(false);
+  const runMutation = useSingleFlight(async (perform) => {
+    setPending(true);
+    try {
+      await perform();
+    } finally {
+      if (mounted.current) setPending(false);
+    }
+  });
   // The order this draft would have if the user had never pressed Move: the
   // stored order, with `add`'s appends and `remove`'s deletions applied but
   // `move` deliberately left out. Comparing it against `widgets` at save time
@@ -100,9 +113,10 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
   // active, falling back to close() at the top level. This works regardless
   // of whether the focused element has its own onKeyDown.
   const handleEsc = useCallback(() => {
+    if (pending) return;
     if (mode !== 'idle') { setMode('idle'); return; }
     close();
-  }, [mode, close]);
+  }, [mode, close, pending]);
 
   const move = (index, delta) => {
     setWidgets((prev) => {
@@ -147,7 +161,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
   // onDelete. request() toasts failures centrally; swallow here so a
   // rejection from a sync click handler doesn't surface as unhandled.
   // On failure we keep dirty/mode state so the user can retry.
-  const save = async () => {
+  const save = () => runMutation(async () => {
     const trimmed = name.trim();
     if (!trimmed) { toast.error('Name required'); return; }
     if (activateWindow && !(isValidTimeString(activateWindow.start) && isValidTimeString(activateWindow.end) && activateWindow.start !== activateWindow.end)) {
@@ -155,10 +169,10 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
       return;
     }
     const ok = await onSave({ id: editingId, name: trimmed, widgets, activateWindow, reordered: isReordered() }).then(() => true, () => false);
-    if (!ok) return;
+    if (!ok || !mounted.current) return;
     setDirty(false);
     toast.success('Layout saved');
-  };
+  });
 
   const updateWindowField = (field, value) => {
     setActivateWindow((prev) => {
@@ -171,7 +185,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
   const clearWindow = () => { setActivateWindow(null); setDirty(true); };
   const setMorningDefault = () => { setActivateWindow({ ...MORNING_DEFAULT_WINDOW }); setDirty(true); };
 
-  const commitDuplicate = async () => {
+  const commitDuplicate = () => runMutation(async () => {
     const trimmed = dupName.trim();
     if (!trimmed) { toast.error('Name required'); return; }
     // Final id must fit the server's idMax. Suffix grows with collisions
@@ -192,7 +206,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
     while (existingIds.has(id)) { n += 1; id = fitId(n); }
     // Duplicate inherits the source's activateWindow — easier to clear post-duplicate than to re-enter.
     const ok = await onDuplicate({ id, name: trimmed, widgets, activateWindow, reordered: isReordered() }).then(() => true, () => false);
-    if (!ok) return;
+    if (!ok || !mounted.current) return;
     // The duplicate IS saved — clear dirty so the rehydrate effect runs
     // when the new layout lands in `layouts` props; otherwise the editor
     // could show stale name/widgets for the new id.
@@ -200,11 +214,11 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
     setEditingId(id);
     setMode('idle');
     toast.success('New layout created');
-  };
+  });
 
-  const commitDelete = async () => {
+  const commitDelete = () => runMutation(async () => {
     const ok = await onDelete(editingId).then(() => true, () => false);
-    if (!ok) return;
+    if (!ok || !mounted.current) return;
     const remaining = layouts.filter((l) => l.id !== editingId);
     // The layout we were editing is gone — any in-flight edits on it are
     // meaningless. Clear dirty so the rehydrate effect can sync to the
@@ -213,7 +227,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
     setMode('idle');
     if (remaining.length > 0) setEditingId(remaining[0].id);
     else close();
-  };
+  });
 
   const available = WIDGETS.filter((w) => !widgets.includes(w.id));
 
@@ -222,6 +236,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
       open
       onClose={close}
       onEsc={handleEsc}
+      closeOnBackdrop={!pending}
       size="xl"
       align="top"
       usePortal
@@ -232,11 +247,12 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
     >
         <div className="flex shrink-0 items-center justify-between px-5 py-4 border-b border-port-border">
           <h2 id="layout-editor-title" className="text-sm font-semibold text-white">Edit Layouts</h2>
-          <button ref={closeRef} onClick={close} className="p-1 text-gray-500 hover:text-white transition-colors rounded min-h-[44px] min-w-[44px] flex items-center justify-center" aria-label="Close">
+          <button ref={closeRef} onClick={close} disabled={pending} className="p-1 text-gray-500 hover:text-white transition-colors rounded min-h-[44px] min-w-[44px] flex items-center justify-center disabled:opacity-40" aria-label="Close">
             <X size={16} />
           </button>
         </div>
 
+      <fieldset disabled={pending} aria-busy={pending} className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* The modal owns the viewport cap. Scroll the stacked phone body as
             one region; desktop columns scroll independently within that cap. */}
         <div className="min-h-0 flex-1 overflow-y-auto sm:grid sm:grid-cols-3 sm:overflow-hidden">
@@ -372,7 +388,12 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
                 autoFocus
                 onChange={(e) => setDupName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commitDuplicate(); }
+                  if (e.key === 'Enter') {
+                    if (isRepeatedOrComposingKey(e)) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    commitDuplicate();
+                  }
                   else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMode('idle'); }
                 }}
                 maxLength={nameMax}
@@ -380,14 +401,14 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
                 aria-label="Name for new layout"
                 className="w-full min-w-0 min-h-[44px] sm:w-auto sm:flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent outline-hidden"
               />
-              <button onClick={commitDuplicate} className="min-h-[44px] px-3 py-1.5 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80">Create</button>
+              <button onClick={commitDuplicate} onKeyDown={preventAccidentalEnter} className="min-h-[44px] px-3 py-1.5 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-40">Create</button>
               <button onClick={() => setMode('idle')} className="min-h-[44px] px-3 py-1.5 text-sm text-gray-300 hover:text-white rounded-lg border border-port-border">Cancel</button>
             </div>
           )}
           {mode === 'delete' && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="w-full min-w-0 break-words sm:w-auto sm:flex-1 text-sm text-port-error">Delete &ldquo;{editing?.name}&rdquo;? This can&apos;t be undone.</span>
-              <button onClick={commitDelete} className="min-h-[44px] px-3 py-1.5 text-sm rounded-lg bg-port-error text-white hover:bg-port-error/80">Delete</button>
+              <button onClick={commitDelete} onKeyDown={preventAccidentalEnter} className="min-h-[44px] px-3 py-1.5 text-sm rounded-lg bg-port-error text-white hover:bg-port-error/80 disabled:opacity-40">Delete</button>
               <button onClick={() => setMode('idle')} className="min-h-[44px] px-3 py-1.5 text-sm text-gray-300 hover:text-white rounded-lg border border-port-border">Cancel</button>
             </div>
           )}
@@ -402,6 +423,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <button
+                  onKeyDown={preventAccidentalEnter}
                   onClick={() => { setDupName(`${name} (copy)`); setMode('duplicate'); }}
                   className="min-h-[44px] px-3 py-1.5 text-sm text-gray-300 hover:text-white rounded-lg border border-port-border hover:border-gray-600"
                 >
@@ -409,6 +431,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
                 </button>
                 {editing && !editing.builtIn && (
                   <button
+                    onKeyDown={preventAccidentalEnter}
                     onClick={() => setMode('delete')}
                     className="min-h-[44px] px-3 py-1.5 text-sm text-port-error hover:bg-port-error/10 rounded-lg border border-port-border"
                   >
@@ -417,7 +440,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
                 )}
               </div>
               <button
-                onClick={save}
+                onClick={save} onKeyDown={preventAccidentalEnter}
                 disabled={!dirty}
                 className="flex min-h-[44px] items-center gap-1.5 px-4 py-1.5 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-40"
               >
@@ -427,6 +450,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
             </div>
           )}
         </div>
+      </fieldset>
     </Modal>
   );
 }
