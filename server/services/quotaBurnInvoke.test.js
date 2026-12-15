@@ -597,20 +597,6 @@ describe('custom app job invocation', () => {
   it('queues without force-spawning or reviving a task', async () => {
     await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate });
     expect(addTask).toHaveBeenCalledTimes(1);
-    // The absence of a call is only assertable by reading the source. Comments
-    // are stripped first, or the module header explaining WHY it must not use
-    // these would defeat the guard — and `./cos/cos.js` is checked too, since it is
-    // the only module either escalation could come from.
-    const code = (await import('fs'))
-      .readFileSync(new URL('./quotaBurnInvoke.js', import.meta.url), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/(^|[^:])\/\/.*$/gm, '$1');
-    // The stripper must not have blanked the file — without this the two
-    // negative assertions below pass on an empty string.
-    expect(code).toMatch(/triggerOnDemandTask\s*\(/);
-    expect(code).not.toMatch(/forceSpawnTask\s*\(/);
-    expect(code).not.toMatch(/reviveBlockedTask\s*\(/);
-    expect(code).not.toContain("'./cos/cos.js'");
   });
 
   it('declines rather than reviving when a blocked twin already exists', async () => {

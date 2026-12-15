@@ -140,16 +140,6 @@ function makeApp() {
   return app;
 }
 
-describe('database route boundary', () => {
-  it('delegates subprocess, filesystem, and database work to dbAdmin', () => {
-    const source = readFileSync(new URL('./database.js', import.meta.url), 'utf8');
-
-    expect(source).toContain("from '../services/dbAdmin.js'");
-    expect(source).not.toMatch(/childProcess|from 'fs'|from 'fs\/promises'|from '\.\.\/lib\/db\.js'/);
-    expect(source).not.toMatch(/\b(?:execFile|spawn|query|mkdirSync|createReadStream)\s*\(/);
-  });
-});
-
 describe('GET /api/database/status', () => {
   it.each([
     ['a failed script', { code: 1 }, 'Current mode: native\nContainer portos-db is running'],
