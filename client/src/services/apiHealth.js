@@ -13,11 +13,11 @@ export const getAppleHealthMetrics = (metricName, from, to, options = {}) => {
   const params = new URLSearchParams();
   if (from) params.set('from', from);
   if (to) params.set('to', to);
-  return request(`/health/metrics/${metricName}/daily?${params}`, options);
+  return request(`/health/metrics/${encodeURIComponent(metricName)}/daily?${params}`, options);
 };
 export const getAvailableHealthMetrics = (options) => request('/health/metrics/available', options);
 export const getLatestHealthMetrics = (metricNames, options = {}) =>
-  request(`/health/metrics/latest?metrics=${metricNames.join(',')}`, options);
+  request(`/health/metrics/latest?${new URLSearchParams({ metrics: metricNames.join(',') })}`, options);
 export const getAppleHealthCorrelation = (from, to, options) => {
   const params = new URLSearchParams();
   if (from) params.set('from', from);

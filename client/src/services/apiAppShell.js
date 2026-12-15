@@ -66,11 +66,11 @@ export const getNotificationSnapshot = async ({ limit, coalesce = false, ...opti
   return result;
 };
 
-export const markNotificationRead = (id) => request(`/notifications/${id}/read`, { method: 'POST' });
+export const markNotificationRead = (id) => request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
 
 export const markAllNotificationsRead = () => request('/notifications/read-all', { method: 'POST' });
 
-export const deleteNotification = (id) => request(`/notifications/${id}`, { method: 'DELETE' });
+export const deleteNotification = (id) => request(`/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const clearNotifications = () => request('/notifications', { method: 'DELETE' });
 
@@ -82,9 +82,9 @@ export const getMaintenanceStatus = (options) => request('/system/maintenance', 
 // lines / 512 KB). Pass it when the record is wanted for its metadata rather
 // than its log.
 export const getCosAgent = (id, { lines, ...options } = {}) =>
-  request(`/cos/agents/${id}${lines ? `?lines=${lines}` : ''}`, options);
+  request(`/cos/agents/${encodeURIComponent(id)}${lines ? `?${new URLSearchParams({ lines })}` : ''}`, options);
 
-export const submitCosAgentFeedback = (id, feedback, options = {}) => request(`/cos/agents/${id}/feedback`, {
+export const submitCosAgentFeedback = (id, feedback, options = {}) => request(`/cos/agents/${encodeURIComponent(id)}/feedback`, {
   method: 'POST',
   body: JSON.stringify(feedback),
   ...options

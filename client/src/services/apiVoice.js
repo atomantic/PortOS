@@ -20,7 +20,7 @@ export const getVoiceConfig = (options) => singleFlightRead('/voice/config', () 
 // `setup: true` (Settings → Voice Save & Reconcile) lets the server install
 // assets and warm models; any other save only reconciles what is already present.
 export const updateVoiceConfig = (patch, { setup = false, ...options } = {}) => api.put(`/voice/config${setup ? '?reconcile=setup' : ''}`, patch, options);
-export const listVoices = (engine, options) => api.get(`/voice/voices${engine ? `?engine=${engine}` : ''}`, options);
+export const listVoices = (engine, options) => api.get(`/voice/voices${engine ? `?${new URLSearchParams({ engine })}` : ''}`, options);
 export const fetchPiperVoice = (voice, options) => api.post('/voice/piper/fetch', { voice }, options);
 
 export const listVoiceProfiles = ({ universeId, characterId } = {}, options) => {
@@ -77,7 +77,7 @@ export const testTts = (text, voice, engine) => {
 // Memory-management
 export const controlWhisper = (action, options) => api.post('/voice/whisper', { action }, options);
 export const getFaceTimeStatus = (options) => api.get('/voice/facetime/status', options);
-export const controlFaceTime = (action, options) => api.post(`/voice/facetime/${action}`, {}, options);
+export const controlFaceTime = (action, options) => api.post(`/voice/facetime/${encodeURIComponent(action)}`, {}, options);
 
 // Voice Studio: local reusable character voices and explicit runtime setup.
 export const getVoiceStudioStatus = options => api.get('/voice/studio/status', options);

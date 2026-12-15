@@ -28,55 +28,55 @@ export const createGoal = (data, options = {}) => request('/digital-twin/identit
   body: JSON.stringify(data),
   ...options
 });
-export const updateGoal = (id, data, options = {}) => request(`/digital-twin/identity/goals/${id}`, {
+export const updateGoal = (id, data, options = {}) => request(`/digital-twin/identity/goals/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const deleteGoal = (id) => request(`/digital-twin/identity/goals/${id}`, { method: 'DELETE' });
+export const deleteGoal = (id) => request(`/digital-twin/identity/goals/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const getGoalsTree = (options) => request('/digital-twin/identity/goals/tree', options);
-export const addGoalMilestone = (goalId, data) => request(`/digital-twin/identity/goals/${goalId}/milestones`, {
+export const addGoalMilestone = (goalId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones`, {
   method: 'POST',
   body: JSON.stringify(data)
 });
 export const completeGoalMilestone = (goalId, milestoneId) =>
-  request(`/digital-twin/identity/goals/${goalId}/milestones/${milestoneId}/complete`, { method: 'PUT' });
-export const linkGoalActivity = (goalId, data) => request(`/digital-twin/identity/goals/${goalId}/activities`, {
+  request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}/complete`, { method: 'PUT' });
+export const linkGoalActivity = (goalId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/activities`, {
   method: 'POST',
   body: JSON.stringify(data)
 });
 export const unlinkGoalActivity = (goalId, activityName) =>
-  request(`/digital-twin/identity/goals/${goalId}/activities/${encodeURIComponent(activityName)}`, { method: 'DELETE' });
-export const addGoalProgress = (goalId, data) => request(`/digital-twin/identity/goals/${goalId}/progress`, {
+  request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/activities/${encodeURIComponent(activityName)}`, { method: 'DELETE' });
+export const addGoalProgress = (goalId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/progress`, {
   method: 'POST',
   body: JSON.stringify(data)
 });
 export const deleteGoalProgress = (goalId, entryId) =>
-  request(`/digital-twin/identity/goals/${goalId}/progress/${entryId}`, { method: 'DELETE' });
+  request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/progress/${encodeURIComponent(entryId)}`, { method: 'DELETE' });
 
 // Goal Calendar linking
-export const linkGoalCalendar = (goalId, data) => request(`/digital-twin/identity/goals/${goalId}/calendars`, { method: 'POST', body: JSON.stringify(data) });
-export const unlinkGoalCalendar = (goalId, subcalendarId) => request(`/digital-twin/identity/goals/${goalId}/calendars/${encodeURIComponent(subcalendarId)}`, { method: 'DELETE' });
+export const linkGoalCalendar = (goalId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/calendars`, { method: 'POST', body: JSON.stringify(data) });
+export const unlinkGoalCalendar = (goalId, subcalendarId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/calendars/${encodeURIComponent(subcalendarId)}`, { method: 'DELETE' });
 
 // Goal Progress & Todos
-export const updateGoalProgress = (goalId, value) => request(`/digital-twin/identity/goals/${goalId}/progress`, { method: 'PUT', body: JSON.stringify({ value }) });
-export const addGoalTodo = (goalId, data) => request(`/digital-twin/identity/goals/${goalId}/todos`, { method: 'POST', body: JSON.stringify(data) });
-export const updateGoalTodo = (goalId, todoId, data) => request(`/digital-twin/identity/goals/${goalId}/todos/${todoId}`, { method: 'PUT', body: JSON.stringify(data) });
-export const deleteGoalTodo = (goalId, todoId) => request(`/digital-twin/identity/goals/${goalId}/todos/${todoId}`, { method: 'DELETE' });
+export const updateGoalProgress = (goalId, value) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/progress`, { method: 'PUT', body: JSON.stringify({ value }) });
+export const addGoalTodo = (goalId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/todos`, { method: 'POST', body: JSON.stringify(data) });
+export const updateGoalTodo = (goalId, todoId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/todos/${encodeURIComponent(todoId)}`, { method: 'PUT', body: JSON.stringify(data) });
+export const deleteGoalTodo = (goalId, todoId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/todos/${encodeURIComponent(todoId)}`, { method: 'DELETE' });
 
 // Goal AI Planning & Scheduling
-export const generateGoalPhases = (goalId, options = {}) => request(`/digital-twin/identity/goals/${goalId}/generate-phases`, { method: 'POST', body: JSON.stringify(options) });
-export const acceptGoalPhases = (goalId, phases) => request(`/digital-twin/identity/goals/${goalId}/accept-phases`, { method: 'POST', body: JSON.stringify({ phases }) });
-export const decomposeGoal = (goalId, options = {}) => request(`/digital-twin/identity/goals/${goalId}/decompose`, { method: 'POST', body: JSON.stringify(options) });
-export const acceptGoalDecomposition = (goalId, milestones) => request(`/digital-twin/identity/goals/${goalId}/accept-decomposition`, { method: 'POST', body: JSON.stringify({ milestones }) });
-export const completeMilestoneTask = (goalId, milestoneId, taskId) => request(`/digital-twin/identity/goals/${goalId}/milestones/${milestoneId}/tasks/${taskId}/complete`, { method: 'PUT' });
+export const generateGoalPhases = (goalId, options = {}) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/generate-phases`, { method: 'POST', body: JSON.stringify(options) });
+export const acceptGoalPhases = (goalId, phases) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/accept-phases`, { method: 'POST', body: JSON.stringify({ phases }) });
+export const decomposeGoal = (goalId, options = {}) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/decompose`, { method: 'POST', body: JSON.stringify(options) });
+export const acceptGoalDecomposition = (goalId, milestones) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/accept-decomposition`, { method: 'POST', body: JSON.stringify({ milestones }) });
+export const completeMilestoneTask = (goalId, milestoneId, taskId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}/tasks/${encodeURIComponent(taskId)}/complete`, { method: 'PUT' });
 // `body` carries the AI provider selection ({ providerId, model }); the second
 // `options` arg passes request-level flags through (e.g. `{ silent: true }`) so
 // the Goals views, which own their own "Failed to organize goals" toast, don't
 // also get the helper's default error toast stacked on top of it.
 export const organizeGoals = (body = {}, options = {}) => request('/digital-twin/identity/goals/organize', { method: 'POST', body: JSON.stringify(body), ...options });
 export const applyGoalOrganization = (organization, options = {}) => request('/digital-twin/identity/goals/organize/apply', { method: 'POST', body: JSON.stringify({ organization }), ...options });
-export const checkInGoal = (goalId, options = {}) => request(`/digital-twin/identity/goals/${goalId}/check-in`, { method: 'POST', body: JSON.stringify(options) });
-export const scheduleGoalTimeBlocks = (goalId) => request(`/digital-twin/identity/goals/${goalId}/schedule`, { method: 'POST' });
-export const removeGoalSchedule = (goalId) => request(`/digital-twin/identity/goals/${goalId}/schedule`, { method: 'DELETE' });
-export const rescheduleGoalTimeBlocks = (goalId) => request(`/digital-twin/identity/goals/${goalId}/reschedule`, { method: 'POST' });
+export const checkInGoal = (goalId, options = {}) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/check-in`, { method: 'POST', body: JSON.stringify(options) });
+export const scheduleGoalTimeBlocks = (goalId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/schedule`, { method: 'POST' });
+export const removeGoalSchedule = (goalId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/schedule`, { method: 'DELETE' });
+export const rescheduleGoalTimeBlocks = (goalId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/reschedule`, { method: 'POST' });

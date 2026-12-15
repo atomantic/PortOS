@@ -16,9 +16,9 @@ export const getHistory = ({ limit, offset, action, success, ...options } = {}) 
 export const getHistoryStats = (options) => request('/history/stats', options);
 export const getHistoryActions = (options = {}) => request('/history/actions', options);
 export const clearHistory = (olderThanDays) => request(
-  olderThanDays ? `/history?olderThanDays=${olderThanDays}` : '/history',
+  olderThanDays ? `/history?${new URLSearchParams({ olderThanDays })}` : '/history',
   { method: 'DELETE' }
 );
-export const deleteHistoryEntry = (id) => request(`/history/${id}`, { method: 'DELETE' });
+export const deleteHistoryEntry = (id) => request(`/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const getUserActions = (params, options) => request(`/user-actions${queryString(params)}`, options);

@@ -13,9 +13,9 @@ export const runModelPersonalityTest = (data, options = {}) => request('/model-p
   ...options
 });
 export const getModelPersonalityHistory = (limit, options = {}) =>
-  request(`/model-personality/history${limit ? `?limit=${limit}` : ''}`, options);
+  request(`/model-personality/history${limit ? `?${new URLSearchParams({ limit })}` : ''}`, options);
 export const deleteModelPersonalityResult = (runId, options = {}) =>
-  request(`/model-personality/history/${runId}`, { method: 'DELETE', ...options });
+  request(`/model-personality/history/${encodeURIComponent(runId)}`, { method: 'DELETE', ...options });
 export const getModelPersonalitySettings = (options = {}) => request('/model-personality/settings', options);
 export const updateModelPersonalitySettings = (data, options = {}) => request('/model-personality/settings', {
   method: 'PUT',

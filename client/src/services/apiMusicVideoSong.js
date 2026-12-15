@@ -117,7 +117,7 @@ export const uploadMusicVideoAudioLayer = (id, file, { startSec = 0, ...options 
   const body = new FormData();
   body.append('file', file, file.name || 'audio');
   const at = Math.max(0, Math.round((Number(startSec) || 0) * 1000) / 1000);
-  return request(`/music-video/${encodeURIComponent(id)}/audio-layers?startSec=${at}`, { method: 'POST', body, ...options });
+  return request(`/music-video/${encodeURIComponent(id)}/audio-layers?${new URLSearchParams({ startSec: at })}`, { method: 'POST', body, ...options });
 };
 
 // ---- Audio → MIDI transcription (MuScriptor) ----

@@ -48,29 +48,29 @@ export const createPrivacySubject = (data, options) => request('/privacy/subject
   ...options,
 });
 /** Update a subject's display name and/or relationship. */
-export const updatePrivacySubject = (id, patch, options) => request(`/privacy/subjects/${id}`, {
+export const updatePrivacySubject = (id, patch, options) => request(`/privacy/subjects/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(patch),
   ...options,
 });
 /** Hard delete — cascades this subject's vault records, orgs, changes, and cases. */
-export const deletePrivacySubject = (id, options) => request(`/privacy/subjects/${id}`, {
+export const deletePrivacySubject = (id, options) => request(`/privacy/subjects/${encodeURIComponent(id)}`, {
   method: 'DELETE',
   ...options,
 });
 /** Consent audit trail for one subject, newest first (revoked grants carry `revokedAt`). */
 export const getPrivacySubjectConsents = (id, options) =>
-  request(`/privacy/subjects/${id}/consents`, options);
+  request(`/privacy/subjects/${encodeURIComponent(id)}/consents`, options);
 /** Grant one purpose: { scope, method, note? } (#8332). */
 export const grantPrivacySubjectConsent = (id, data, options) =>
-  request(`/privacy/subjects/${id}/consents`, {
+  request(`/privacy/subjects/${encodeURIComponent(id)}/consents`, {
     method: 'POST',
     body: JSON.stringify(data),
     ...options,
   });
 /** Revoke one broker purpose (`broker_scan` | `broker_optout`); the subject and records stay. */
 export const revokePrivacySubjectConsent = (id, scope, options) =>
-  request(`/privacy/subjects/${id}/consents/revoke`, {
+  request(`/privacy/subjects/${encodeURIComponent(id)}/consents/revoke`, {
     method: 'POST',
     body: JSON.stringify({ scope }),
     ...options,
@@ -87,17 +87,17 @@ export const createVaultRecord = (data, options) => request('/privacy/vault', {
   body: JSON.stringify(data),
   ...options,
 });
-export const updateVaultRecord = (id, patch, options) => request(`/privacy/vault/${id}`, {
+export const updateVaultRecord = (id, patch, options) => request(`/privacy/vault/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(patch),
   ...options,
 });
-export const deleteVaultRecord = (id, options) => request(`/privacy/vault/${id}`, {
+export const deleteVaultRecord = (id, options) => request(`/privacy/vault/${encodeURIComponent(id)}`, {
   method: 'DELETE',
   ...options,
 });
 // The ONE decrypt path — explicit user action. Returns { id, type, value }.
-export const revealVaultRecord = (id, options) => request(`/privacy/vault/${id}/reveal`, {
+export const revealVaultRecord = (id, options) => request(`/privacy/vault/${encodeURIComponent(id)}/reveal`, {
   method: 'POST',
   ...options,
 });
@@ -113,12 +113,12 @@ export const createWebsiteLogin = (data, options) => request('/privacy/logins', 
   body: JSON.stringify(data),
   ...options,
 });
-export const updateWebsiteLogin = (id, patch, options) => request(`/privacy/logins/${id}`, {
+export const updateWebsiteLogin = (id, patch, options) => request(`/privacy/logins/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(patch),
   ...options,
 });
-export const deleteWebsiteLogin = (id, options) => request(`/privacy/logins/${id}`, {
+export const deleteWebsiteLogin = (id, options) => request(`/privacy/logins/${encodeURIComponent(id)}`, {
   method: 'DELETE',
   ...options,
 });
@@ -131,21 +131,21 @@ export const createPrivacyOrg = (data, options) => request('/privacy/orgs', {
   body: JSON.stringify(data),
   ...options,
 });
-export const updatePrivacyOrg = (id, patch, options) => request(`/privacy/orgs/${id}`, {
+export const updatePrivacyOrg = (id, patch, options) => request(`/privacy/orgs/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(patch),
   ...options,
 });
-export const deletePrivacyOrg = (id, options) => request(`/privacy/orgs/${id}`, {
+export const deletePrivacyOrg = (id, options) => request(`/privacy/orgs/${encodeURIComponent(id)}`, {
   method: 'DELETE',
   ...options,
 });
 
 // ── Org holdings (which vault records an org holds) ─────────────────────────
-export const getOrgHoldings = (id, options) => request(`/privacy/orgs/${id}/holdings`, options);
+export const getOrgHoldings = (id, options) => request(`/privacy/orgs/${encodeURIComponent(id)}/holdings`, options);
 // Replace-set semantics: `holdings` is the FULL list of { vaultRecordId, status? };
 // an omitted status keeps a held record's stored one (new rows start 'current').
-export const setOrgHoldings = (id, holdings, options) => request(`/privacy/orgs/${id}/holdings`, {
+export const setOrgHoldings = (id, holdings, options) => request(`/privacy/orgs/${encodeURIComponent(id)}/holdings`, {
   method: 'PUT',
   body: JSON.stringify({ holdings }),
   ...options,
@@ -153,7 +153,7 @@ export const setOrgHoldings = (id, holdings, options) => request(`/privacy/orgs/
 
 // ── Change-of-address events + inventory (#2143) ────────────────────────────
 export const getPrivacyChanges = (options) => request(...scoped('/privacy/changes', options));
-export const getPrivacyChange = (id, options) => request(`/privacy/changes/${id}`, options);
+export const getPrivacyChange = (id, options) => request(`/privacy/changes/${encodeURIComponent(id)}`, options);
 // Declare a change: { vaultRecordId, replacement?|replacementRecordId?, kind?, note? }.
 export const declarePrivacyChange = (data, options) => request('/privacy/changes', {
   method: 'POST',
@@ -161,19 +161,19 @@ export const declarePrivacyChange = (data, options) => request('/privacy/changes
   ...options,
 });
 export const markChangeOrgUpdated = (id, orgId, options) =>
-  request(`/privacy/changes/${id}/orgs/${orgId}/updated`, { method: 'POST', ...options });
+  request(`/privacy/changes/${encodeURIComponent(id)}/orgs/${encodeURIComponent(orgId)}/updated`, { method: 'POST', ...options });
 export const markChangeOrgRemoved = (id, orgId, options) =>
-  request(`/privacy/changes/${id}/orgs/${orgId}/removed`, { method: 'POST', ...options });
+  request(`/privacy/changes/${encodeURIComponent(id)}/orgs/${encodeURIComponent(orgId)}/removed`, { method: 'POST', ...options });
 // Drafts a "please update my records" email into the Comms queue (unapproved).
 export const draftChangeUpdateEmail = (id, orgId, options) =>
-  request(`/privacy/changes/${id}/orgs/${orgId}/draft-email`, { method: 'POST', ...options });
+  request(`/privacy/changes/${encodeURIComponent(id)}/orgs/${encodeURIComponent(orgId)}/draft-email`, { method: 'POST', ...options });
 
 // ── Data-broker database + case ledger + opt-out engine (#2144/#2145; UI #2146) ─
 /** Broker database rows. `enabled` filters to enabled-only when true/false. */
 export const getPrivacyBrokers = (enabled, options) =>
-  request(`/privacy/brokers${enabled === undefined ? '' : `?enabled=${enabled ? 'true' : 'false'}`}`, options);
+  request(`/privacy/brokers${enabled === undefined ? '' : `?${new URLSearchParams({ enabled: Boolean(enabled) })}`}`, options);
 /** Toggle a broker on/off (skips it in scan + opt-out passes). */
-export const setPrivacyBrokerEnabled = (id, enabled, options) => request(`/privacy/brokers/${id}`, {
+export const setPrivacyBrokerEnabled = (id, enabled, options) => request(`/privacy/brokers/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify({ enabled }),
   ...options,
@@ -188,18 +188,18 @@ export const getPrivacyBrokerCases = (state, options) =>
   request(...scoped('/privacy/broker-cases', options, { state }));
 /** Force a case due for recheck now. */
 export const recheckPrivacyCase = (id, options) =>
-  request(`/privacy/broker-cases/${id}/recheck`, { method: 'POST', ...options });
+  request(`/privacy/broker-cases/${encodeURIComponent(id)}/recheck`, { method: 'POST', ...options });
 /**
  * Reveal a case's sealed identity evidence (matched name/location, search +
  * listing URLs) for the case drawer: `{ caseId, sealed, evidence }` (#8333).
  */
 export const getPrivacyCaseEvidence = (id, options) =>
-  request(`/privacy/broker-cases/${id}/evidence`, options);
+  request(`/privacy/broker-cases/${encodeURIComponent(id)}/evidence`, options);
 /** Erase a case's identity evidence; state + verdict metadata stay. Returns the case. */
 export const erasePrivacyCaseEvidence = (id, options) =>
-  request(`/privacy/broker-cases/${id}/evidence`, { method: 'DELETE', ...options });
+  request(`/privacy/broker-cases/${encodeURIComponent(id)}/evidence`, { method: 'DELETE', ...options });
 /** Manual case transition (digest done/dismiss, drawer controls): { toState, reason? }. */
-export const transitionPrivacyCase = (id, toState, reason, options) => request(`/privacy/broker-cases/${id}/transition`, {
+export const transitionPrivacyCase = (id, toState, reason, options) => request(`/privacy/broker-cases/${encodeURIComponent(id)}/transition`, {
   method: 'POST',
   body: JSON.stringify(reason ? { toState, reason } : { toState }),
   ...options,

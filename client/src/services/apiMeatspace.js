@@ -19,12 +19,12 @@ export const saveGenomeMarker = (data) => request('/meatspace/genome/markers', {
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const updateGenomeMarkerNotes = (id, notes, options = {}) => request(`/meatspace/genome/markers/${id}/notes`, {
+export const updateGenomeMarkerNotes = (id, notes, options = {}) => request(`/meatspace/genome/markers/${encodeURIComponent(id)}/notes`, {
   method: 'PUT',
   body: JSON.stringify({ notes }),
   ...options
 });
-export const deleteGenomeMarker = (id) => request(`/meatspace/genome/markers/${id}`, { method: 'DELETE' });
+export const deleteGenomeMarker = (id) => request(`/meatspace/genome/markers/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const deleteGenomeData = () => request('/meatspace/genome', { method: 'DELETE' });
 
 // MeatSpace - Genome ClinVar
@@ -35,22 +35,22 @@ export const scanClinvar = () => request('/meatspace/genome/clinvar/scan', { met
 // MeatSpace - Epigenetic Lifestyle Tracking
 export const getEpigeneticInterventions = (options = {}) => request('/meatspace/genome/epigenetic', options);
 export const getEpigeneticRecommendations = (categories = [], options = {}) =>
-  request(`/meatspace/genome/epigenetic/recommendations${categories.length ? `?categories=${categories.join(',')}` : ''}`, options);
+  request(`/meatspace/genome/epigenetic/recommendations${categories.length ? `?${new URLSearchParams({ categories: categories.join(',') })}` : ''}`, options);
 export const getEpigeneticCompliance = (days = 30, options) =>
-  request(`/meatspace/genome/epigenetic/compliance?days=${days}`, options);
+  request(`/meatspace/genome/epigenetic/compliance?${new URLSearchParams({ days })}`, options);
 export const addEpigeneticIntervention = (data) => request('/meatspace/genome/epigenetic', {
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const logEpigeneticEntry = (id, entry) => request(`/meatspace/genome/epigenetic/${id}/log`, {
+export const logEpigeneticEntry = (id, entry) => request(`/meatspace/genome/epigenetic/${encodeURIComponent(id)}/log`, {
   method: 'POST',
   body: JSON.stringify(entry)
 });
-export const updateEpigeneticIntervention = (id, updates) => request(`/meatspace/genome/epigenetic/${id}`, {
+export const updateEpigeneticIntervention = (id, updates) => request(`/meatspace/genome/epigenetic/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(updates)
 });
-export const deleteEpigeneticIntervention = (id) => request(`/meatspace/genome/epigenetic/${id}`, {
+export const deleteEpigeneticIntervention = (id) => request(`/meatspace/genome/epigenetic/${encodeURIComponent(id)}`, {
   method: 'DELETE'
 });
 
@@ -79,11 +79,11 @@ export const logAlcoholDrink = (data) => request('/meatspace/alcohol/log', {
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const updateAlcoholDrink = (date, index, data) => request(`/meatspace/alcohol/log/${date}/${index}`, {
+export const updateAlcoholDrink = (date, index, data) => request(`/meatspace/alcohol/log/${encodeURIComponent(date)}/${encodeURIComponent(index)}`, {
   method: 'PUT',
   body: JSON.stringify(data)
 });
-export const removeAlcoholDrink = (date, index, id) => request(`/meatspace/alcohol/log/${date}/${index}${id ? `?${new URLSearchParams({ id })}` : ''}`, {
+export const removeAlcoholDrink = (date, index, id) => request(`/meatspace/alcohol/log/${encodeURIComponent(date)}/${encodeURIComponent(index)}${id ? `?${new URLSearchParams({ id })}` : ''}`, {
   method: 'DELETE'
 });
 export const getCustomDrinks = (options = {}) => request('/meatspace/alcohol/custom-drinks', options);
@@ -92,12 +92,12 @@ export const addCustomDrink = (data, options = {}) => request('/meatspace/alcoho
   body: JSON.stringify(data),
   ...options
 });
-export const updateCustomDrink = (index, data, options = {}) => request(`/meatspace/alcohol/custom-drinks/${index}`, {
+export const updateCustomDrink = (index, data, options = {}) => request(`/meatspace/alcohol/custom-drinks/${encodeURIComponent(index)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const removeCustomDrink = (index) => request(`/meatspace/alcohol/custom-drinks/${index}`, {
+export const removeCustomDrink = (index) => request(`/meatspace/alcohol/custom-drinks/${encodeURIComponent(index)}`, {
   method: 'DELETE'
 });
 export const getNicotineSummary = (options = {}) => request('/meatspace/nicotine', options);
@@ -111,11 +111,11 @@ export const logNicotine = (data) => request('/meatspace/nicotine/log', {
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const updateNicotineEntry = (date, index, data) => request(`/meatspace/nicotine/log/${date}/${index}`, {
+export const updateNicotineEntry = (date, index, data) => request(`/meatspace/nicotine/log/${encodeURIComponent(date)}/${encodeURIComponent(index)}`, {
   method: 'PUT',
   body: JSON.stringify(data)
 });
-export const removeNicotineEntry = (date, index, id) => request(`/meatspace/nicotine/log/${date}/${index}${id ? `?${new URLSearchParams({ id })}` : ''}`, {
+export const removeNicotineEntry = (date, index, id) => request(`/meatspace/nicotine/log/${encodeURIComponent(date)}/${encodeURIComponent(index)}${id ? `?${new URLSearchParams({ id })}` : ''}`, {
   method: 'DELETE'
 });
 export const getCustomNicotineProducts = (options = {}) => request('/meatspace/nicotine/custom-products', options);
@@ -124,12 +124,12 @@ export const addCustomNicotineProduct = (data, options = {}) => request('/meatsp
   body: JSON.stringify(data),
   ...options
 });
-export const updateCustomNicotineProduct = (index, data, options = {}) => request(`/meatspace/nicotine/custom-products/${index}`, {
+export const updateCustomNicotineProduct = (index, data, options = {}) => request(`/meatspace/nicotine/custom-products/${encodeURIComponent(index)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
 });
-export const removeCustomNicotineProduct = (index) => request(`/meatspace/nicotine/custom-products/${index}`, {
+export const removeCustomNicotineProduct = (index) => request(`/meatspace/nicotine/custom-products/${encodeURIComponent(index)}`, {
   method: 'DELETE'
 });
 export const getBloodTests = (options = {}) => request('/meatspace/blood', options);
@@ -190,15 +190,15 @@ export const getPostSessions = (from, to, options = {}) => {
   if (to) params.set('to', to);
   return request(`/meatspace/post/sessions?${params}`, options);
 };
-export const getPostSession = (id, options = {}) => request(`/meatspace/post/sessions/${id}`, options);
+export const getPostSession = (id, options = {}) => request(`/meatspace/post/sessions/${encodeURIComponent(id)}`, options);
 export const submitPostSession = (data, options = {}) => request('/meatspace/post/sessions', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
 });
-export const getPostStats = (days, options = {}) => request(`/meatspace/post/stats${days != null ? `?days=${days}` : ''}`, options);
+export const getPostStats = (days, options = {}) => request(`/meatspace/post/stats${days != null ? `?${new URLSearchParams({ days })}` : ''}`, options);
 export const getPostProgress = (days, options = {}) => request(
-  `/meatspace/post/progress${days != null ? `?days=${days}` : ''}`,
+  `/meatspace/post/progress${days != null ? `?${new URLSearchParams({ days })}` : ''}`,
   options
 );
 export const getPostAdaptivePreview = (options) => request('/meatspace/post/adaptive-preview', options);
@@ -206,13 +206,13 @@ export const getPostAdaptivePreview = (options) => request('/meatspace/post/adap
 // launcher mixes these into a Quick session as labeled review reps. Silent — the
 // caller degrades to a normal Quick session if this fails.
 export const getPostReviewReps = (limit, options = {}) => request(
-  `/meatspace/post/review/reps${limit != null ? `?limit=${limit}` : ''}`,
+  `/meatspace/post/review/reps${limit != null ? `?${new URLSearchParams({ limit })}` : ''}`,
   { silent: true, ...options }
 );
 // Ordered "what to practice next" recommendations (issue #2100). Silent — the
 // launcher/widget degrade gracefully (hide the panel) if this fails.
 export const getPostRecommendations = (limit, options = {}) => request(
-  `/meatspace/post/recommendations${limit != null ? `?limit=${limit}` : ''}`,
+  `/meatspace/post/recommendations${limit != null ? `?${new URLSearchParams({ limit })}` : ''}`,
   { silent: true, ...options }
 ).then(result => ({ ...result, recommendations: result.dailyRecommendations ?? result.recommendations }));
 export const getPostMultiplicationProgress = (options) => request('/meatspace/post/multiplication-progress', options);
@@ -248,25 +248,25 @@ export const fillPostDrillCache = (types, providerId, model) => request('/meatsp
 
 // MeatSpace - POST Memory Builder
 export const getMemoryItems = (options = {}) => request('/meatspace/post/memory-items', options);
-export const getMemoryItem = (id, options) => request(`/meatspace/post/memory-items/${id}`, { ...options, method: 'GET' });
+export const getMemoryItem = (id, options) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}`, { ...options, method: 'GET' });
 export const createMemoryItem = (data) => request('/meatspace/post/memory-items', {
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const deleteMemoryItem = (id) => request(`/meatspace/post/memory-items/${id}`, {
+export const deleteMemoryItem = (id) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}`, {
   method: 'DELETE'
 });
-export const submitMemoryPractice = (id, data) => request(`/meatspace/post/memory-items/${id}/practice`, {
+export const submitMemoryPractice = (id, data) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/practice`, {
   method: 'POST',
   body: JSON.stringify(data)
 });
-export const attestMemoryMastery = (id, options = {}) => request(`/meatspace/post/memory-items/${id}/attest-mastery`, {
+export const attestMemoryMastery = (id, options = {}) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/attest-mastery`, {
   method: 'POST',
   body: JSON.stringify({ acknowledged: true }),
   ...options
 });
-export const getMemoryMastery = (id, options) => request(`/meatspace/post/memory-items/${id}/mastery`, options);
-export const getChunkMastery = (id, options = {}) => request(`/meatspace/post/memory-items/${id}/chunk-mastery`, options);
+export const getMemoryMastery = (id, options) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/mastery`, options);
+export const getChunkMastery = (id, options = {}) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/chunk-mastery`, options);
 
 // MeatSpace - POST Training Log
 export const submitTrainingEntry = (data, options = {}) => request('/meatspace/post/training', {
@@ -279,7 +279,7 @@ export const submitTrainingRun = (data, options = {}) => request('/meatspace/pos
   body: JSON.stringify(data),
   ...options
 });
-export const getTrainingStats = (days, options) => request(`/meatspace/post/training/stats${days != null ? `?days=${days}` : ''}`, options);
+export const getTrainingStats = (days, options) => request(`/meatspace/post/training/stats${days != null ? `?${new URLSearchParams({ days })}` : ''}`, options);
 
 // MeatSpace - POST Morse Trainer progress (server-side Koch level, round history,
 // accuracy/WPM trends, per-character confusion matrix). Callers own their error
@@ -290,7 +290,7 @@ export const submitMorseRound = (data, options = {}) => request('/meatspace/post
   ...options
 });
 export const getMorseProgress = (days, options = {}) => request(
-  `/meatspace/post/morse/progress${days != null ? `?days=${days}` : ''}`,
+  `/meatspace/post/morse/progress${days != null ? `?${new URLSearchParams({ days })}` : ''}`,
   options
 );
 export const updateMorseLevel = (data, options = {}) => request('/meatspace/post/morse/level', {
@@ -310,18 +310,18 @@ export const addActivity = (data) => request('/meatspace/activities', {
 const activityTargetQuery = (target) => new URLSearchParams(Object.entries(target).filter(([, v]) => v)).toString();
 export const removeActivity = (index, target = {}, options = {}) => {
   const query = activityTargetQuery(target);
-  return request(`/meatspace/activities/${index}${query ? `?${query}` : ''}`, { method: 'DELETE', ...options });
+  return request(`/meatspace/activities/${encodeURIComponent(index)}${query ? `?${query}` : ''}`, { method: 'DELETE', ...options });
 };
 export const updateActivity = (index, target = {}, data, options = {}) => {
   const query = activityTargetQuery(target);
-  return request(`/meatspace/activities/${index}${query ? `?${query}` : ''}`, {
+  return request(`/meatspace/activities/${encodeURIComponent(index)}${query ? `?${query}` : ''}`, {
     method: 'PUT', body: JSON.stringify(data), ...options,
   });
 };
 export const addLifeEvent = (data) => request('/meatspace/life-events', {
   method: 'POST', body: JSON.stringify(data)
 });
-export const updateLifeEvent = (id, data) => request(`/meatspace/life-events/${id}`, {
+export const updateLifeEvent = (id, data) => request(`/meatspace/life-events/${encodeURIComponent(id)}`, {
   method: 'PUT', body: JSON.stringify(data)
 });
-export const removeLifeEvent = (id) => request(`/meatspace/life-events/${id}`, { method: 'DELETE' });
+export const removeLifeEvent = (id) => request(`/meatspace/life-events/${encodeURIComponent(id)}`, { method: 'DELETE' });

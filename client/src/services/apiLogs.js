@@ -9,4 +9,4 @@ import { request } from './apiCore.js';
 // `{ processName, lines, logs }` where `logs` is the raw multi-line text.
 // (The PM2 process *list* comes from the existing `getProcessesList` wrapper.)
 export const getProcessLogs = (processName, lines = 200, options) =>
-  request(`/logs/${encodeURIComponent(processName)}?lines=${lines}`, options);
+  request(`/logs/${encodeURIComponent(processName)}?${new URLSearchParams({ lines })}`, options);
