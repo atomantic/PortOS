@@ -66,6 +66,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `lifecycle/` | Process lifecycle registries such as graceful-shutdown hook registration. |
 | `maintenance/` | Maintenance reservation state transitions. |
 | `mediaModels/` | Shipped media-model catalog defaults, metadata, and upgrades. |
+| `music/` | Shared music helpers, including Demucs stem modes, model plans, and output names. |
 | `pi/` | Pi provider endpoint extension. |
 | `realtime/` | Realtime client and server transport, event emitters, and wire protocol. |
 | `schema/` | Shared schema primitives and JSON Schema conversion. |

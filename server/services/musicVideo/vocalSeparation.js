@@ -1,115 +1,33 @@
-/**
- * Music Video vocal separation: split the project's song into an isolated
- * vocal with demucs (htdemucs_ft, two stems) and attach it as the project's
- * vocal stem.
- *
- * Runs only when the director clicks "Separate vocals" or starts an autopilot
- * run — never at boot. The first run provisions a private venv at
- * `~/.portos/venvs/demucs` from hash-locked runtime and build dependencies,
- * and demucs fetches its own weights on first use. Separation picks the best
- * device (Apple Silicon → mps, NVIDIA → cuda, otherwise cpu) and retries on the
- * CPU when the accelerator run fails. The result goes through the same
- * `attachVocalStem` as an uploaded stem, marked as derived from the master (so
- * it is not length-checked against it), and the file lands in the shared music library like any other stem.
- *
- * Job shape mirrors audioMidiTranscription.js: kickoff returns `{ jobId }`,
- * the work runs detached and streams `{ type: 'progress' | 'complete' |
- * 'error' | 'canceled' }` frames. One job per project at a time — a second
- * kickoff re-attaches to the running one.
- */
+// Separate a Music Video project's vocals with shared Demucs and attach them for conditioning.
 
-import { walkTree } from '../../lib/walkTree.js';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { isAppleSilicon } from '../../lib/platform.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { shortId } from '../../lib/fileUtils.js';
-import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { trackedRenderMap } from '../renderActivity.js';
-import { ensureDemucsRuntime } from './demucsRuntime.js';
+import { startStemSeparation } from '../stemSeparation/index.js';
 import { createProjectJobRunner } from './projectJobRunner.js';
 import { getProject } from './projects.js';
 
-const SEPARATE_TIMEOUT_MS = 60 * 60 * 1000;
-// htdemucs_ft is a bag of four models; demucs draws one progress bar per model.
-const DEMUCS_MODEL = 'htdemucs_ft';
-const DEMUCS_PASSES = 4;
-
-/** Best demucs device for this host. MPS is Apple Silicon hardware, including Rosetta.
- * Leading underscore: the device-selection test is the only out-of-file caller. */
-export function _pickDemucsDevice({
-  platform = process.platform, arch = process.arch, cudaAvailable = false, appleSilicon,
-} = {}) {
-  const silicon = appleSilicon ?? isAppleSilicon({ platform, arch });
-  if (platform === 'darwin' && silicon) return 'mps';
-  if (cudaAvailable) return 'cuda';
-  return 'cpu';
-}
-
-function demucsArgs({ audioPath, outDir, device }) {
-  return ['-m', 'demucs', '--two-stems=vocals', '-n', DEMUCS_MODEL, '-d', device, '-o', outDir, audioPath];
-}
-
-async function defaultCudaAvailable() {
-  if (process.platform === 'darwin') return false;
-  const { getCudaCapability } = await import('../../lib/cudaCapability.js');
-  return (await getCudaCapability().catch(() => null))?.status === 'available';
-}
-
-async function findVocals(dir) {
-  // Find the generated stem inside the output tree.
-  const entries = await walkTree(dir).catch(() => []);
-  const hit = entries.find((entry) => entry.isFile() && entry.name === 'vocals.wav');
-  return hit ? join(hit.parentPath ?? hit.path, hit.name) : null;
-}
-
-/** Overall percent across demucs's per-model progress bars. */
-function createDemucsProgress(passes = DEMUCS_PASSES) {
-  let pass = 0;
-  let last = -1;
-  return (line) => {
-    const match = String(line).match(/(\d{1,3})%\|/);
-    if (!match) return null;
-    const pct = Math.min(100, Number(match[1]));
-    if (pct < last) pass = Math.min(passes - 1, pass + 1);
-    last = pct;
-    return Math.min(100, Math.round((pass * 100 + pct) / passes));
-  };
-}
+export { _pickDemucsDevice } from '../stemSeparation/demucs.js';
 
 const audioSourceKey = (project) => `${project?.trackId ?? ''}\u0000${project?.uploadedAudioFilename ?? ''}`;
-const stemName = (project) => `${String(project?.name || 'music-video').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'music-video'}-vocals.wav`;
 
-const activeByProject = trackedRenderMap('vocal-separation', { noun: 'vocal separation', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` });
 const runner = createProjectJobRunner({
   label: 'Vocal separation',
   onBusy: 'reuse',
-  active: activeByProject,
-  onError: (err, job) => console.error(`❌ Vocal separation ${shortId(job.id)} failed: ${err?.message || err}`),
+  active: trackedRenderMap('vocal-separation', { noun: 'vocal separation', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` }),
 });
 
 export const attachVocalSeparationSseClient = runner.attachClient;
-
-/** The project's running separation job id, or null. */
 export const getActiveVocalSeparationJobId = runner.activeJobId;
-
 export const cancelVocalSeparation = runner.cancel;
 
 const canceledRun = () => Object.assign(new Error('cancelled'), { canceled: true });
 
-/**
- * Start separating a project's song. Resolves `{ jobId }` (plus
- * `reused: true` when a separation for this project is already running).
- * Throws before a job exists when the project or its audio is missing.
- */
+/** Start a detached separation, or re-attach to the job already running for this project. */
 export async function startVocalSeparation(projectId, { deps = {}, onProgress = null, isCancelled } = {}) {
   const d = {
     getProject,
-    attachVocalStem: async (...args) => (await import('./vocalStem.js')).attachVocalStem(...args),
+    attachLibraryVocalStem: async (...args) => (await import('./vocalStem.js')).attachLibraryVocalStem(...args),
     resolveMaster: async (project) => (await import('./masterAudioPath.js')).resolveMasterAudioPath(project),
-    run: runStreamingCommand,
-    cudaAvailable: defaultCudaAvailable,
     ...deps,
   };
   const project = await d.getProject(projectId);
@@ -117,68 +35,21 @@ export async function startVocalSeparation(projectId, { deps = {}, onProgress = 
   const running = getActiveVocalSeparationJobId(projectId);
   if (running) return { jobId: running, reused: true };
   const audioPath = await d.resolveMaster(project);
-  let outDir = null;
-  // Source resolution yields; an alignment and a standalone click may race, and the runner reuses the winner.
-  return runner.start(projectId, async ({ jobId, signal, job, broadcast }) => {
-    console.log(`🎙️ Vocal separation ${shortId(jobId)} started for ${projectId}`);
-    const progress = (frame) => {
-      broadcast({ type: 'progress', ...frame });
-      for (const observer of job.observers) {
-        try { observer(frame); } catch (err) { console.error(`❌ Vocal separation progress observer failed: ${err.message}`); }
+  const { jobId, reused } = await startStemSeparation({
+    audioPath, mode: 'vocals-2', ownerKey: projectId, runner, deps, onProgress, isCancelled,
+    onBeforePublish: async () => {
+      const current = await d.getProject(projectId);
+      if (!current || audioSourceKey(current) !== audioSourceKey(project)
+        || await d.resolveMaster(current).catch(() => null) !== audioPath) {
+        throw new ServerError('The project\'s song changed while the vocals were separating. Run Separate vocals again.', { status: 409, code: 'MUSIC_VIDEO_AUDIO_CHANGED' });
       }
-    };
-    const checkCancel = () => { if (signal.aborted || isCancelled?.()) throw canceledRun(); };
-    progress({ stage: 'preparing' });
-    const python = await ensureDemucsRuntime({
-      onProgress: progress, run: d.run, resolveBasePython: d.resolveBasePython, signal, isCancelled,
-    });
-    checkCancel();
-    outDir = await mkdtemp(join(tmpdir(), 'portos-demucs-'));
-    const separate = (device) => {
-      const toPercent = createDemucsProgress();
-      let lastPercent = -1;
-      progress({ stage: 'separating', detail: `Separating vocals on ${device}`, percent: 0 });
-      return d.run(python, demucsArgs({ audioPath, outDir, device }), (line) => {
-        const percent = toPercent(line);
-        if (percent == null || percent === lastPercent) return;
-        lastPercent = percent;
-        progress({ stage: 'separating', detail: `Separating vocals on ${device}`, percent });
-      }, {
-        timeoutMs: SEPARATE_TIMEOUT_MS,
-        splitRe: /[\r\n]+/,
-        env: { ...process.env, PYTORCH_ENABLE_MPS_FALLBACK: '1' },
-        signal,
-        isCancelled,
-      });
-    };
-    const device = _pickDemucsDevice({ cudaAvailable: await d.cudaAvailable() });
-    checkCancel();
-    let result = await separate(device);
-    checkCancel();
-    if (!result.success && device !== 'cpu') {
-      console.warn(`⚠️ demucs on ${device} failed (${result.error}) — retrying on cpu`);
-      result = await separate('cpu');
-      checkCancel();
-    }
-    if (!result.success) {
-      throw new ServerError(`demucs could not separate the vocals: ${result.error}`, { status: 502, code: 'DEMUCS_FAILED' });
-    }
-    const vocals = await findVocals(outDir);
-    if (!vocals) throw new ServerError('demucs finished but wrote no vocals.wav', { status: 502, code: 'DEMUCS_FAILED' });
-    const current = await d.getProject(projectId);
-    if (!current || audioSourceKey(current) !== audioSourceKey(project)) {
-      throw new ServerError('The project\'s song changed while the vocals were separating. Run Separate vocals again.', { status: 409, code: 'MUSIC_VIDEO_AUDIO_CHANGED' });
-    }
-    checkCancel();
-    progress({ stage: 'attaching', percent: 100 });
-    const updated = await d.attachVocalStem(projectId, { tempPath: vocals, originalName: stemName(project), sourcePath: audioPath });
-    console.log(`✅ Vocal separation ${shortId(jobId)} attached ${updated?.vocalStemFilename} to ${projectId}`);
-    return { project: updated };
-  }, {
-    fields: { observers: new Set(onProgress ? [onProgress] : []) },
-    // After the slot is released: a separation that starts meanwhile must not reuse this finished job.
-    cleanup: () => (outDir ? rm(outDir, { recursive: true, force: true }).catch(() => {}) : undefined),
+    },
+    onComplete: async (stems, progress) => {
+      progress({ stage: 'attaching', percent: 100 });
+      return { project: await d.attachLibraryVocalStem(projectId, { filename: stems.vocals, sourcePath: audioPath }) };
+    },
   });
+  return reused ? { jobId, reused: true } : { jobId };
 }
 
 /** Await the existing separation job; consent is checked by the alignment caller. */

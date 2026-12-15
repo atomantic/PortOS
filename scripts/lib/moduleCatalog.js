@@ -48,6 +48,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/loops',
   'server/lib/maintenance',
   'server/lib/mediaModels',
+  'server/lib/music',
   'server/lib/musicVideo',
   'server/lib/musicVideo/routeValidation',
   'server/lib/persistent',

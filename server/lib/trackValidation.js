@@ -6,6 +6,7 @@ import { assertSafeMusicFilename } from './musicFilename.js';
 import { YOUTUBE_VIDEO_URL_RE, YOUTUBE_URL_INVALID_MESSAGE } from './youtubeUrl.js';
 import { SUNO_SONG_URL_RE, SUNO_URL_INVALID_MESSAGE } from './sunoSong.js';
 import { PAINTED_CANVAS_LIMITS } from './paintedCanvas.js';
+import { STEM_MODES } from './music/demucsStemModes.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
 
 const titleField = z.string().trim().min(1).max(tracks.TITLE_MAX);
@@ -181,3 +182,9 @@ export const chimeraSchema = z.object({
 
 export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
 export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();
+
+const stemRenderId = z.string().min(1).max(tracks.RENDER_ID_MAX).regex(/^[A-Za-z0-9_-]+$/).optional();
+
+export const trackStemsQuerySchema = z.strictObject({ renderId: stemRenderId });
+
+export const trackStemSeparationSchema = trackStemsQuerySchema.extend({ mode: z.enum(STEM_MODES) });

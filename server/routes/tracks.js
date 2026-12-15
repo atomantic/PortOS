@@ -19,6 +19,10 @@
  *   PATCH  /api/tracks/:id/analyze/sections → replace section boundaries on the selected take
  *   POST   /api/tracks/:id/audio/upload → Track      (multipart 'track' file + optional
  *                                                   source/prompt/lyrics provenance fields)
+ *   GET    /api/tracks/:id/stems → cached stems and active jobs for the active render or ?renderId=
+ *   POST   /api/tracks/:id/stems/separate → { jobId, reused?, cached?, stems? }
+ *   GET    /api/tracks/stems/separate/:jobId/events → SSE progress and result
+ *   POST   /api/tracks/stems/separate/:jobId/cancel → { ok }
  *   POST   /api/tracks/:id/audio/attach → Track      (attach a library filename)
  *   POST   /api/tracks/:id/waveform/draw   → { sketch, llm, track } (LLM-drawn sketch, stored on the track)
  *   POST   /api/tracks/:id/waveform/render → { track, filename, durationSec } (drawn-waveform take)
@@ -60,11 +64,16 @@ import {
   codeSongsQuerySchema,
   chimeraSchema,
   superColliderTakeSchema,
+  trackStemsQuerySchema,
+  trackStemSeparationSchema,
 } from '../lib/trackValidation.js';
 import { musicVideoManualAnalysisSchema, musicVideoSectionsEditSchema } from '../lib/musicVideo/routeValidation/project.js';
+import { STEM_MODES } from '../lib/music/demucsStemModes.js';
+import { isSafeMusicFilename } from '../lib/musicFilename.js';
+import { resolveContainedRegularFile } from '../lib/pathSafety.js';
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
-import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { renderChimera } from '../services/tracks/chimera.js';
 import { listCodeSongs } from '../services/tracks/codeSongs.js';
 import { readFile, unlink } from 'fs/promises';
@@ -327,6 +336,57 @@ router.post('/:id/code/render', codeUpload, asyncHandler(async (req, res) => {
 router.post('/:id/supercollider/take', asyncHandler(async (req, res) => {
   const body = validateRequest(superColliderTakeSchema, req.body ?? {});
   res.json(await saveSuperColliderTakeToTrack({ trackId: req.params.id, ...body }));
+}));
+
+// Legacy tracks can have an active filename without a render id.
+async function requireStemSource(trackId, renderId) {
+  const track = await requireTrack(trackId);
+  const render = renderId
+    ? track.renders?.find((item) => item.id === renderId)
+    : track.renders?.find((item) => item.audioFilename === track.audioFilename);
+  if (renderId && !render) throw new ServerError('Render not found', { status: 404, code: 'TRACK_RENDER_NOT_FOUND' });
+  const filename = render?.audioFilename ?? track.audioFilename;
+  if (!isSafeMusicFilename(filename)) throw new ServerError('This track has no available audio', { status: 404, code: 'TRACK_AUDIO_NOT_IN_LIBRARY' });
+  const audioPath = await resolveContainedRegularFile(PATHS.music, join(PATHS.music, filename));
+  if (!audioPath) throw new ServerError('Track audio is missing from the music library', { status: 404, code: 'TRACK_AUDIO_NOT_IN_LIBRARY' });
+  return {
+    audioPath,
+    renderId: render?.id ?? null,
+    ownerKey: (mode) => JSON.stringify([trackId, render?.id ?? null, filename, mode]),
+  };
+}
+
+router.get('/:id/stems', asyncHandler(async (req, res) => {
+  const query = validateRequest(trackStemsQuerySchema, req.query);
+  const source = await requireStemSource(req.params.id, query.renderId);
+  const { listSeparatedStems, getActiveStemJobId } = await import('../services/stemSeparation/index.js');
+  const modes = await listSeparatedStems(source.audioPath);
+  const active = STEM_MODES.map((mode) => ({ mode, jobId: getActiveStemJobId(source.ownerKey(mode)) }))
+    .filter(({ jobId }) => jobId);
+  res.json({ renderId: source.renderId, modes, active });
+}));
+
+// The global host-control route gate protects POST kickoff and cancel.
+router.post('/:id/stems/separate', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { renderId, mode } = validateRequest(trackStemSeparationSchema, req.body ?? {});
+  const source = await requireStemSource(req.params.id, renderId);
+  const { startStemSeparation } = await import('../services/stemSeparation/index.js');
+  res.status(202).json(await startStemSeparation({ audioPath: source.audioPath, mode, ownerKey: source.ownerKey(mode) }));
+}));
+
+router.get('/stems/separate/:jobId/events', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { attachStemSeparationSseClient } = await import('../services/stemSeparation/index.js');
+  if (!attachStemSeparationSseClient(req.params.jobId, res)) {
+    throw new ServerError('Stem separation job not found or expired', { status: 404, code: 'NOT_FOUND' });
+  }
+}));
+
+router.post('/stems/separate/:jobId/cancel', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { cancelStemSeparation } = await import('../services/stemSeparation/index.js');
+  res.json(assertCancelResult(cancelStemSeparation(req.params.jobId), { notFoundMessage: 'Stem separation job not found' }));
 }));
 
 function mutateRender(buildPatch) {
