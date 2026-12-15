@@ -4,13 +4,18 @@ import { lstat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { MUSIC_AUDIO_DEMUXERS } from '../../lib/musicFilename.js';
 import { DAW_MAX_SECONDS, isDawAudioFilename } from '../../lib/dawValidation.js';
 import { probeFirstAudioStream, probeVideoDuration } from '../../lib/ffmpeg/probe.js';
 import { requireTrack } from '../tracks/requireTrack.js';
 import { patchDawSession } from './index.js';
 
-const demuxers = { '.wav': 'wav', '.flac': 'flac', '.mp3': 'mp3', '.m4a': 'mov', '.ogg': 'ogg' };
-export const dawAudioInputOptions = (filename) => ['-protocol_whitelist', 'file', '-f', demuxers[extname(filename).toLowerCase()]];
+export function dawAudioInputOptions(filename) {
+  if (!isDawAudioFilename(filename)) {
+    throw new ServerError('Expected a supported music-library audio filename', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  return ['-protocol_whitelist', 'file', '-f', MUSIC_AUDIO_DEMUXERS[extname(filename).toLowerCase()]];
+}
 
 export async function resolveDawAudio(filename) {
   const path = isDawAudioFilename(filename) ? join(PATHS.music, filename) : null;

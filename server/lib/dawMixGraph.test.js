@@ -9,6 +9,7 @@ const session = (settings = {}) => dawSessionSchema.parse({ title: 'Mix', ...set
 describe('DAW validation', () => {
   it.each([
     { audioFilename: '../tone.wav' }, { audioFilename: '..\\tone.wav' }, { audioFilename: 'C:tone.wav' },
+    { audioFilename: 'tone.aac' }, { audioFilename: '.wav' },
     { inSec: 2 }, { durationSec: -1 }, { fadeOutSec: 4 }, { gainDb: -61 }, { playbackRate: 5 },
   ])('rejects invalid clips %j', (override) => {
     expect(() => session({ lanes: [lane('n', { clips: [{ ...clip, ...override }] })] })).toThrow();

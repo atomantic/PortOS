@@ -1933,14 +1933,14 @@ CREATE TABLE IF NOT EXISTS tracks (
 CREATE INDEX IF NOT EXISTS idx_tracks_live ON tracks (deleted) WHERE deleted = FALSE;
 
 CREATE TABLE IF NOT EXISTS daw_sessions (
-    id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    data JSONB NOT NULL DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW(),
-    deleted BOOLEAN DEFAULT FALSE,
-    deleted_at TIMESTAMPTZ
-);
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW(),
+      deleted BOOLEAN DEFAULT FALSE,
+      deleted_at TIMESTAMPTZ
+    );
 
 CREATE INDEX IF NOT EXISTS idx_daw_sessions_live ON daw_sessions (created_at) WHERE deleted = FALSE;
 
@@ -2932,6 +2932,10 @@ CREATE TRIGGER trg_albums_audit AFTER UPDATE OR DELETE ON albums FOR EACH ROW EX
 DROP TRIGGER IF EXISTS trg_tracks_audit ON tracks;
 
 CREATE TRIGGER trg_tracks_audit AFTER UPDATE OR DELETE ON tracks FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_daw_sessions_audit ON daw_sessions;
+
+CREATE TRIGGER trg_daw_sessions_audit AFTER UPDATE OR DELETE ON daw_sessions FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
 DROP TRIGGER IF EXISTS trg_tribe_people_audit ON tribe_people;
 
