@@ -26,7 +26,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { statSync } from 'node:fs';
 
 import { expandHome, dataPath } from '../lib/fileUtils.js';
-import { createPeriodicSyncRunner } from '../lib/periodicSyncRunner.js';
+import { createPeriodicSyncRunner } from '../lib/personalSync/periodicSyncRunner.js';
 import { getUserTimezone } from './userTimezone.js';
 import { identityFromHandle } from '../lib/tribeMatch.js';
 import { shortSummary, recordEvents } from './humanActivity.js';

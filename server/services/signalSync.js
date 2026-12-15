@@ -37,7 +37,7 @@ import { execFile } from '../lib/childProcess.js';
 import { join } from 'node:path';
 
 import { expandHome, dataPath, tryReadFile, safeJSONParse } from '../lib/fileUtils.js';
-import { createPeriodicSyncRunner } from '../lib/periodicSyncRunner.js';
+import { createPeriodicSyncRunner } from '../lib/personalSync/periodicSyncRunner.js';
 import { getUserTimezone } from './userTimezone.js';
 import { identityFromHandle } from '../lib/tribeMatch.js';
 import { decryptSafeStorageValue, isRawHexKey } from '../lib/signalCrypto.js';

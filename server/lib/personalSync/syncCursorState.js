@@ -1,6 +1,6 @@
 /** Read machine-local sync state and fail closed on invalid incremental cursors. */
 
-import { readJSONFileStrict, unreadableStoreError } from './jsonIo.js';
+import { readJSONFileStrict, unreadableStoreError } from '../jsonIo.js';
 
 /**
  * Read machine-local sync state with an optional cursor key. Never rewind its

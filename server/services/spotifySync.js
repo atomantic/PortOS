@@ -17,7 +17,7 @@
  * and unit-tested with fixture payloads — no network or DB required.
  */
 import { dataPath } from '../lib/fileUtils.js';
-import { createPeriodicSyncRunner } from '../lib/periodicSyncRunner.js';
+import { createPeriodicSyncRunner } from '../lib/personalSync/periodicSyncRunner.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { getSettings } from './settings.js';
 import { getAccessToken, getAuthStatus } from './spotifyAuth.js';

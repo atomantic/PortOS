@@ -1,7 +1,7 @@
 /** Coalesce periodic personal-data sync runs and persist their machine-local cursor and status. */
 
-import { atomicWrite } from './fileUtils.js';
-import { createSingleFlight } from './singleFlight.js';
+import { atomicWrite } from '../fileUtils.js';
+import { createSingleFlight } from '../singleFlight.js';
 import { readSyncCursorState, readSyncCursorStateForStatus } from './syncCursorState.js';
 
 /**
