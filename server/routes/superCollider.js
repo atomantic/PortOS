@@ -49,7 +49,7 @@ router.post('/setup', asyncHandler(async (req, res) => {
 // set up instead of queuing a job that can only fail. The job still re-checks
 // at dispatch: readiness can change while it waits.
 router.post('/render', asyncHandler(async (req, res) => {
-  const { code, durationSec, seed } = validateRequest(renderSchema, req.body ?? {});
+  const { code, durationSec, seed, mixParts } = validateRequest(renderSchema, req.body ?? {});
   const status = await getSuperColliderStatus();
   if (!status.ready) {
     throw new ServerError(`SuperCollider is not available: ${status.message}`, {
@@ -58,7 +58,7 @@ router.post('/render', asyncHandler(async (req, res) => {
   }
   // The job carries its own frozen copy of the source; an explicit seed (or
   // a fresh one) makes the render's randomness part of its provenance.
-  const params = { source: code, sourceHash: superColliderSourceHash(code), durationSec, seed: seed ?? randomInt(SUPERCOLLIDER_RENDER.maxSeed) };
+  const params = { source: code, sourceHash: superColliderSourceHash(code), durationSec, ...(mixParts ? { mixParts } : {}), seed: seed ?? randomInt(SUPERCOLLIDER_RENDER.maxSeed) };
   res.status(202).json({ ...await enqueueJob({ kind: 'supercollider', params }), seed: params.seed, sourceHash: params.sourceHash });
 }));
 

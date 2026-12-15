@@ -53,6 +53,15 @@ describe('POST /api/music/supercollider/render', () => {
     expect(res.body.sourceHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('requests a part preview through the same contained queue with the caller’s saved seed', async () => {
+    const res = await request(app).post('/api/music/supercollider/render')
+      .send({ code: SOURCE, durationSec: 30, seed: 7, mixParts: true });
+    expect(res.status).toBe(202);
+    expect(enqueueJob).toHaveBeenCalledWith({ kind: 'supercollider', params: {
+      source: SOURCE, sourceHash: res.body.sourceHash, durationSec: 30, seed: 7, mixParts: true,
+    } });
+  });
+
   it('picks a seed when none is given so the render stays reproducible', async () => {
     const res = await request(app).post('/api/music/supercollider/render').send({ code: SOURCE, durationSec: 4 });
     expect(res.status).toBe(202);

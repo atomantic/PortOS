@@ -139,6 +139,7 @@ Return ONLY the sclang code: no prose and no markdown fence. Rules for the code:
 - The runner turns your patterns into a bounded offline score (it supplies the length, 48 kHz stereo, and the output file). The LAST expression of the code must be ONE pattern (usually Ppar([...]) layering the parts); the runner renders that value. Do NOT call s.boot, s.record, Server.default, Score.recordNRT, play, or write any file path.
 - NEVER use unixCmd, unixCmdGetStdOut, systemCmd, String.runInTerminal, File, Pipe, Document, thisProcess.interpreter.executeFile, load, loadRelative, include, Quarks, SoundFile, Buffer.read or any sample/URL/path loading: there is no filesystem or network access and no sample files, so they always fail.
 - Keep levels sensible (per-voice amp around 0.05-0.3) so a full mix does not clip.
+- For parts the user can mix individually, end with a top-level Ppar with one independent pattern per part and leave output routing to the host. Give the parts short labels, in order, in a single comment such as // PortOS parts: Pad, Bass, Drums.
 
 Compose real music: a memorable melody, a bassline that moves, harmony, and percussion from synths that grooves unless the description asks otherwise. Stay in key and vary the patterns over several bars so the piece develops instead of looping one bar.`;
 }
@@ -326,6 +327,9 @@ export async function saveCodeTakeToTrack({
 export async function saveSuperColliderTakeToTrack({ trackId, jobId, prompt, title }) {
   const found = await readSuperColliderPreview(jobId);
   if (!found) throw new ServerError('Preview not found or expired. Render it again.', { status: 404, code: 'SUPERCOLLIDER_PREVIEW_NOT_FOUND' });
+  if (found.preview.partCount) {
+    throw new ServerError('Render a stereo preview before saving a take.', { status: 409, code: 'SUPERCOLLIDER_MIX_PREVIEW' });
+  }
   const track = await tracks.getTrack(trackId);
   if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
   const wav = await readFile(found.wavPath);
