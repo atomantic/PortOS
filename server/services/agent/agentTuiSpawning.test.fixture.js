@@ -175,6 +175,8 @@ vi.mock('fs', () => ({
 
 vi.mock('fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
+  rename: vi.fn().mockResolvedValue(undefined),
+  chmod: vi.fn().mockResolvedValue(undefined),
   appendFile: vi.fn().mockResolvedValue(undefined),
   readFile: vi.fn().mockResolvedValue(''),
   rm: vi.fn().mockResolvedValue(undefined),
@@ -183,9 +185,10 @@ vi.mock('fs/promises', () => ({
   // exercise the read path. The two tail-read tests below override stat
   // and open via mockResolvedValueOnce to assert the IO contract on the
   // failure / success finalize branches.
-  stat: vi.fn().mockResolvedValue({ size: 0 }),
+  stat: vi.fn().mockResolvedValue({ size: 0, mode: 0o600 }),
   open: vi.fn().mockResolvedValue({
     read: vi.fn().mockResolvedValue({ bytesRead: 0 }),
+    sync: vi.fn().mockResolvedValue(undefined),
     close: vi.fn().mockResolvedValue(undefined),
   }),
 }));

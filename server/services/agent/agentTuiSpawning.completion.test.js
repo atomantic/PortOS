@@ -56,13 +56,15 @@ describe('spawnTuiAgent runtime', () => {
     vi.useRealTimers();
     await completeDone;
 
-    // No raw.txt stat / open should fire on the success path. (The mock
-    // for fs.promises.stat / open was reset between tests by clearAllMocks,
-    // so any calls here are from this run.)
+    // Atomic replacement stats the spool to preserve its mode. Successful
+    // completion should do no additional stat or open for tail analysis.
     const statCalls = vi.mocked(fsPromises.stat).mock.calls.filter(
       ([p]) => typeof p === 'string' && p.endsWith('raw.txt')
     );
-    expect(statCalls).toHaveLength(0);
+    const rawReplacements = vi.mocked(fsPromises.rename).mock.calls.filter(
+      ([, to]) => typeof to === 'string' && to.endsWith('raw.txt')
+    );
+    expect(statCalls).toHaveLength(rawReplacements.length);
 
     const openCalls = vi.mocked(fsPromises.open).mock.calls.filter(
       ([p]) => typeof p === 'string' && p.endsWith('raw.txt')
