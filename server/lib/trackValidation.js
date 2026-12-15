@@ -7,6 +7,7 @@ import { YOUTUBE_VIDEO_URL_RE, YOUTUBE_URL_INVALID_MESSAGE } from './youtubeUrl.
 import { SUNO_SONG_URL_RE, SUNO_URL_INVALID_MESSAGE } from './sunoSong.js';
 import { PAINTED_CANVAS_LIMITS } from './paintedCanvas.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
+import { musicVideoLyricCueSchema } from './musicVideo/musicVideoValidation.js';
 
 const titleField = z.string().trim().min(1).max(tracks.TITLE_MAX);
 
@@ -181,3 +182,28 @@ export const chimeraSchema = z.object({
 
 export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
 export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();
+
+// ---- Synced lyrics (#23603) ----
+
+const MAX_TRACK_LYRIC_CUES = 2000;
+
+const lyricRenderId = z.string().trim().min(1).max(tracks.RENDER_ID_MAX);
+
+/** `?renderId=` on the cue read/write and export routes; absent selects the active take. */
+export const trackLyricsQuerySchema = z.object({ renderId: lyricRenderId.optional() }).strict();
+
+export const trackLyricsExportQuerySchema = trackLyricsQuerySchema.extend({
+  format: z.enum(['lrc', 'srt', 'vtt']),
+  words: z.enum(['0', '1']).optional(),
+}).strict();
+
+/** `POST /:id/lyrics/align`: `separateVocals` demands a cached vocal stem instead of the Whisper fallback. */
+export const trackLyricsAlignSchema = z.object({
+  separateVocals: z.boolean().optional(),
+  renderId: lyricRenderId.optional(),
+}).strict();
+
+/** `PUT /:id/lyrics/cues`: the whole edited list replaces the stored cues. */
+export const trackLyricsCuesSchema = z.object({
+  cues: z.array(musicVideoLyricCueSchema).max(MAX_TRACK_LYRIC_CUES),
+}).strict();

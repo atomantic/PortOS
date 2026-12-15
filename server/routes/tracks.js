@@ -23,6 +23,7 @@
  *   POST   /api/tracks/:id/waveform/draw   → { sketch, llm, track } (LLM-drawn sketch, stored on the track)
  *   POST   /api/tracks/:id/waveform/render → { track, filename, durationSec } (drawn-waveform take)
  *   POST   /api/tracks/:id/supercollider/take → { track, filename, durationSec } (a finished SuperCollider preview saved as the take, with provenance)
+ *   GET/PUT /api/tracks/:id/lyrics/cues, POST /api/tracks/:id/lyrics/align (+ jobs), GET /api/tracks/:id/lyrics/export → routes/trackLyrics.js
  *   GET    /api/tracks/code-songs     → { items, total, limit, offset } (songs saved as code takes; ?q= &language=)
  *   POST   /api/tracks/:id/code/render → { track, filename, durationSec } (multipart 'track' WAV recorded from code)
  *
@@ -89,8 +90,12 @@ import { startSunoImport, attachSunoImportSseClient, cancelSunoImport } from '..
 import { generateChiptuneScore, renderChiptuneTrack, publishChiptuneTrack } from '../services/chiptune.js';
 import { drawWaveSketchForTrack, renderWaveSketchToTrack } from '../services/musicWaveform.js';
 import { saveCodeTakeToTrack, saveSuperColliderTakeToTrack } from '../services/musicCode.js';
+import trackLyricsRouter from './trackLyrics.js';
 
 const router = Router();
+
+// Synced lyrics (#23603): alignment job, cues and export; its own module.
+router.use(trackLyricsRouter);
 
 // Reuse the pipeline audio stage's multipart upload contract (50MB, audio MIME).
 const audioUpload = (fileSize) => uploadSingle('track', {

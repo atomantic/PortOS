@@ -86,16 +86,20 @@ async function measure(audio, state) {
   };
 }
 
-async function changeTrackIntel(trackId, { renderId, edit, refresh } = {}) {
+async function changeTrackIntel(trackId, { renderId, edit, refresh, data } = {}) {
   const audio = await resolveAudio(trackId, renderId);
   const key = JSON.stringify([trackId, audio.audioFilename]);
   const change = () => queue(key, async () => {
     const state = await load(audio);
     const current = state.cached;
     const fresh = current?.audioAnalysis?.version === ANALYSIS_VERSION && !refresh;
-    if (fresh && !edit) return current;
+    if (fresh && !edit && !data) return current;
     const record = fresh ? current : await measure(audio, state);
-    const saved = await state.backend.save(edit ? { ...record, audioAnalysis: edit(record.audioAnalysis) } : record);
+    const saved = await state.backend.save({
+      ...record,
+      ...(edit ? { audioAnalysis: edit(record.audioAnalysis) } : {}),
+      ...(data ? data(record) : {}),
+    });
     emitRecordInvalidated('track', trackId);
     return saved;
   });
@@ -109,3 +113,6 @@ export const setManualTempo = (trackId, renderId, tempo) => changeTrackIntel(tra
 export const setSections = (trackId, renderId, sections) => changeTrackIntel(trackId, {
   renderId, edit: analysis => ({ ...analysis, sections: applyEditedSections(sections, analysis.sections, analysis.durationSec) }),
 });
+
+/** Merge fields into the intel row of a take: `data(record)` returns them. Shares the analysis write queue so no field is lost to a concurrent write. */
+export const saveTrackIntelData = (trackId, renderId, data) => changeTrackIntel(trackId, { renderId, data });

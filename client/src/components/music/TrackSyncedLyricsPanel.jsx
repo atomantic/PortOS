@@ -1,0 +1,167 @@
+/**
+ * Synced lyrics of a track's active take (#23603): align the lyric sheet to the audio
+ * (MMS_FA on a cached vocal stem, Whisper otherwise), follow the line being sung while the
+ * take plays, click a line to seek, and download LRC / SRT / WebVTT.
+ *
+ * Mount with `key={trackId/audioFilename}`: the cues belong to one take, so a new take starts clean.
+ */
+
+import { useEffect, useRef, useState } from 'react';
+import { Loader2 } from '../icons';
+import toast from '../ui/Toast';
+import useSseJobSlot from '../../hooks/useSseJobSlot.js';
+import { formatTimecode } from '../../lib/formatters';
+import {
+  cancelTrackLyricAlign,
+  getTrackLyricCues,
+  saveTrackLyricCues,
+  startTrackLyricAlign,
+  trackAudioUrl,
+  trackLyricAlignEventsUrl,
+  trackLyricExportUrl,
+} from '../../services/apiTracks.js';
+import { GHOST_BTN } from './designerStyles';
+
+const EXPORT_FORMATS = [['lrc', 'LRC'], ['srt', 'SRT'], ['vtt', 'VTT']];
+const STAGE_LABELS = {
+  preparing: 'Preparing', separating: 'Separating vocals', decoding: 'Decoding audio', 'loading-model': 'Loading model',
+  'downloading-model': 'Downloading model', transcribing: 'Transcribing', saving: 'Saving',
+};
+const SOURCE_LABELS = { 'mms-fa': 'MMS_FA on vocal stem', whisper: 'Whisper on full mix', manual: 'Edited by hand' };
+
+/** Index of the cue being sung at `time`: the last line that has started and not yet ended, or -1. */
+export function activeCueIndex(cues, time) {
+  let found = -1;
+  cues.forEach((cue, index) => {
+    if (typeof cue.startSec !== 'number' || cue.startSec > time) return;
+    const end = typeof cue.endSec === 'number' ? cue.endSec : Infinity;
+    if (time < end) found = index;
+  });
+  return found;
+}
+
+export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyrics }) {
+  // undefined: loading, null: nothing aligned yet, object: the stored cues.
+  const [lyricCues, setLyricCues] = useState(undefined);
+  const [loadError, setLoadError] = useState(null);
+  const [time, setTime] = useState(0);
+  const audioRef = useRef(null);
+
+  useEffect(() => {
+    let live = true;
+    getTrackLyricCues(trackId, undefined, { silent: true })
+      .then((res) => { if (live) { setLyricCues(res.lyricCues); setLoadError(null); } })
+      .catch((err) => { if (live) setLoadError(err?.message || 'Could not load synced lyrics'); });
+    return () => { live = false; };
+  }, [trackId]);
+
+  const job = useSseJobSlot({
+    startRequest: () => startTrackLyricAlign(trackId, {}, { silent: true }),
+    eventsUrl: trackLyricAlignEventsUrl,
+    cancelRequest: cancelTrackLyricAlign,
+    onComplete: (frame) => setLyricCues(frame.lyricCues),
+    successToast: () => 'Lyrics aligned',
+    errorFallback: 'Lyric alignment failed',
+    canceledMessage: 'Lyric alignment cancelled',
+    lostConnectionMessage: 'Lost connection to the lyric alignment',
+    startErrorFallback: 'Failed to start lyric alignment',
+  });
+
+  const cues = lyricCues?.cues ?? [];
+  const timed = cues.some((cue) => typeof cue.startSec === 'number');
+  const active = activeCueIndex(cues, time);
+
+  const seek = (cue) => {
+    const audio = audioRef.current;
+    if (!audio || typeof cue.startSec !== 'number') return;
+    audio.currentTime = cue.startSec;
+    // A refused autoplay still leaves the playhead on the line.
+    audio.play?.()?.catch?.(() => {});
+  };
+
+  // Manual timing fix: the line starts where the playhead is now. Its word timings were
+  // measured against the old start, so they are dropped rather than left to disagree.
+  const retime = async (index) => {
+    const startSec = Math.round((audioRef.current?.currentTime ?? 0) * 100) / 100;
+    const next = cues.map((cue, i) => {
+      if (i !== index) return cue;
+      const { words, matched, suspect, silentWords, ...rest } = cue;
+      return { ...rest, startSec, endSec: typeof cue.endSec === 'number' && cue.endSec > startSec ? cue.endSec : null };
+    });
+    try {
+      const res = await saveTrackLyricCues(trackId, undefined, next, { silent: true });
+      setLyricCues(res.lyricCues);
+    } catch (err) {
+      toast.error(err?.message || 'Could not save the line timing');
+    }
+  };
+
+  return (
+    <section aria-label="Synced lyrics" className="space-y-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="block text-xs uppercase tracking-wider text-gray-500">Synced lyrics</span>
+        <div className="flex items-center gap-2 flex-wrap">
+          {job.active ? (
+            <>
+              <span className="text-xs text-gray-400 inline-flex items-center gap-1.5" role="status">
+                <Loader2 size={12} className="animate-spin" />
+                {STAGE_LABELS[job.stage] || 'Aligning'}{job.percent ? ` ${job.percent}%` : ''}
+              </span>
+              <button type="button" onClick={job.cancel} className={GHOST_BTN}>Cancel</button>
+            </>
+          ) : (
+            <button type="button" onClick={() => job.start()} disabled={!hasLyrics} className={GHOST_BTN}
+              title={hasLyrics ? 'Time each lyric line and word against this take' : 'Add lyrics to the track and save it first'}>
+              {timed ? 'Re-align lyrics' : 'Align lyrics'}
+            </button>
+          )}
+          {timed ? EXPORT_FORMATS.map(([format, label]) => (
+            <a key={format} href={trackLyricExportUrl(trackId, format)} download className={GHOST_BTN}
+              aria-label={`Export ${label}`}>{label}</a>
+          )) : null}
+        </div>
+      </div>
+
+      {/* The player the lines seek; it mirrors the take the cues were aligned against. */}
+      <audio ref={audioRef} controls preload="metadata" src={trackAudioUrl(audioFilename)} className="w-full h-9"
+        onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)} />
+
+      {loadError ? (
+        <p className="text-xs text-port-error" role="alert">{loadError}</p>
+      ) : lyricCues === undefined ? (
+        <p className="text-xs text-gray-500">Loading synced lyrics…</p>
+      ) : !timed ? (
+        <p className="text-xs text-gray-500">
+          {hasLyrics ? 'Not aligned yet. Align lyrics to time every line against this take.' : 'Add lyrics to this track, save it, then align them to the audio.'}
+        </p>
+      ) : (
+        <>
+          <p className="text-[11px] text-gray-500">{SOURCE_LABELS[lyricCues.alignmentSource] || lyricCues.alignmentSource}</p>
+          <ol className="max-h-64 overflow-y-auto rounded-lg border border-port-border bg-port-bg divide-y divide-port-border">
+            {cues.map((cue, index) => {
+              const seekable = typeof cue.startSec === 'number';
+              return (
+                <li key={cue.id || index} className="flex items-stretch">
+                  <button
+                    type="button"
+                    disabled={!seekable}
+                    onClick={() => seek(cue)}
+                    aria-current={index === active ? 'true' : undefined}
+                    className={`flex-1 min-w-0 text-left px-3 py-1.5 text-sm flex gap-3 min-h-[36px] ${index === active ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-card'} disabled:opacity-60`}
+                  >
+                    <span className="font-mono text-xs text-gray-500 shrink-0 w-14">{seekable ? formatTimecode(cue.startSec) : '--:--'}</span>
+                    <span className="min-w-0">{cue.text}</span>
+                  </button>
+                  <button type="button" onClick={() => retime(index)} aria-label={`Set start of line ${index + 1} to playhead`}
+                    title="Set this line's start to the playhead" className="shrink-0 px-2 text-[11px] text-gray-400 hover:text-white hover:bg-port-card min-w-[44px]">
+                    Set start
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}

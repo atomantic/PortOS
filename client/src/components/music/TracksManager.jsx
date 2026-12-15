@@ -32,6 +32,7 @@ import ChiptunePanel from './ChiptunePanel';
 import TrackWaveformHost from './TrackWaveformHost';
 import TrackRenderCard from './TrackRenderCard';
 import TrackRenderModal from './TrackRenderModal';
+import TrackSyncedLyricsPanel from './TrackSyncedLyricsPanel';
 import { currentCodeLanguage, savedCodeSongPath } from './studio/savedCodeSong.js';
 import MidiVisualization from '../songs/MidiVisualization.jsx';
 import { listMusicVideoMidiSources } from '../../services/apiMusicVideo.js';
@@ -839,6 +840,15 @@ export default function TracksManager() {
                    (#3264), so this covers only what the renders block offers. */
                 <p className="text-xs text-gray-500">Save the track first to upload or attach audio.</p>
               )}
+
+              {persisted && activeFilename ? (
+                <TrackSyncedLyricsPanel
+                  key={`${persisted.id}/${activeFilename}`}
+                  trackId={persisted.id}
+                  audioFilename={activeFilename}
+                  hasLyrics={Boolean(persisted.lyrics?.trim())}
+                />
+              ) : null}
 
               {/* MIDI piano-roll (#2477) — read through from the linked Music
                   Video project that ran the MuScriptor transcription. */}

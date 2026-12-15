@@ -42,6 +42,20 @@ export const setTrackSections = (id, renderId, sections, options = {}) => reques
   method: 'PATCH', body: JSON.stringify({ sections }), ...options,
 });
 
+// Synced lyrics (#23603). Cues are the aligned `{ cues, alignmentSource, audioFilename, updatedAt }` of one take (default: the active one).
+export const getTrackLyricCues = (id, renderId, options = {}) => request(`/tracks/${encodeURIComponent(id)}/lyrics/cues${queryString({ renderId })}`, options);
+export const saveTrackLyricCues = (id, renderId, cues, options = {}) => request(`/tracks/${encodeURIComponent(id)}/lyrics/cues${queryString({ renderId })}`, {
+  method: 'PUT', body: JSON.stringify({ cues }), ...options,
+});
+// Detached alignment job → { jobId }; progress streams over SSE and ends in a `complete` frame carrying `lyricCues`.
+export const startTrackLyricAlign = (id, body = {}, options = {}) => request(`/tracks/${encodeURIComponent(id)}/lyrics/align`, {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});
+export const trackLyricAlignEventsUrl = (jobId) => `/api/tracks/lyrics/align/${encodeURIComponent(jobId)}/events`;
+export const cancelTrackLyricAlign = (jobId, options = {}) => request(`/tracks/lyrics/align/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
+// A plain href for the browser download of `format`: 'lrc' | 'srt' | 'vtt'.
+export const trackLyricExportUrl = (id, format, renderId) => `/api/tracks/${encodeURIComponent(id)}/lyrics/export${queryString({ format, renderId })}`;
+
 // Shared music library (uploaded + generated tracks under data/music/). Used to
 // attach an existing track without re-uploading.
 export const listMusicLibrary = (options = {}) => request('/tracks/library', options);

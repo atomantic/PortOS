@@ -28,6 +28,7 @@ vi.mock('./TrackRenderCard', () => ({ default: ({ render: item, onRemix, onSendT
   </>
 ) }));
 vi.mock('./TrackRenderModal', () => ({ default: () => null }));
+vi.mock('./TrackSyncedLyricsPanel', () => ({ default: ({ trackId, hasLyrics }) => <div data-testid="synced-lyrics" data-track={trackId} data-has-lyrics={String(hasLyrics)} /> }));
 vi.mock('../songs/MidiVisualization.jsx', () => ({
   default: ({ url, model }) => <div data-testid="midi-viz" data-url={url} data-model={model} />,
 }));
@@ -163,6 +164,27 @@ describe('<TracksManager> MIDI transcription read-through', () => {
     await screen.findByDisplayValue('Example Song');
     expect(screen.queryByTestId('midi-viz')).toBeNull();
     expect(screen.queryByText('MIDI transcription')).toBeNull();
+  });
+});
+
+describe('<TracksManager> synced lyrics', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('mounts the synced-lyrics panel for a saved track with audio and not for an unsaved one', async () => {
+    listTracks.mockResolvedValue([{ ...TRACK, audioFilename: 'take.wav', lyrics: 'La la' }]);
+    listAlbums.mockResolvedValue([]);
+    listMusicVideoMidiSources.mockResolvedValue([]);
+    renderAt('track-1');
+    const panel = await screen.findByTestId('synced-lyrics');
+    expect(panel.getAttribute('data-track')).toBe('track-1');
+    expect(panel.getAttribute('data-has-lyrics')).toBe('true');
+    cleanup();
+    renderAt('new');
+    await screen.findByRole('group', { name: /generation mode/i });
+    expect(screen.queryByTestId('synced-lyrics')).toBeNull();
   });
 });
 

@@ -248,3 +248,76 @@ export function parseLyricCues(text, format = 'auto') {
   const { cues, markers } = parseLyricSheet(source);
   return { format: resolved, cues, markers };
 }
+
+// ---- Serializers (#23603): the inverse of `parseLyricCues` for LRC / SRT / WebVTT. ----
+
+const DEFAULT_CUE_SEC = 3;
+const clockText = (text) => String(text ?? '').replace(/\s+/g, ' ').replace(/-->/g, '->').trim();
+
+/**
+ * Timed, sorted lines ready to serialize: untimed or blank cues are dropped, and a line that
+ * overlaps the next one is cut where the next begins. A missing end falls back to the next
+ * start (or `DEFAULT_CUE_SEC` for the last line), so every line has a positive span.
+ */
+function serializableCues(cues) {
+  const timed = (Array.isArray(cues) ? cues : [])
+    .map((cue) => ({ cue, text: clockText(cue?.text), startSec: cue?.startSec }))
+    .filter((entry) => entry.text && finiteSec(entry.startSec) && entry.startSec >= 0)
+    .sort((a, b) => a.startSec - b.startSec);
+  return timed.map((entry, index) => {
+    const next = timed.slice(index + 1).find((later) => later.startSec > entry.startSec);
+    const own = finiteSec(entry.cue.endSec) && entry.cue.endSec > entry.startSec ? entry.cue.endSec : null;
+    const ceiling = next ? next.startSec : null;
+    const endSec = own != null
+      ? (ceiling != null ? Math.min(own, ceiling) : own)
+      : (ceiling ?? entry.startSec + DEFAULT_CUE_SEC);
+    return { ...entry, endSec };
+  });
+}
+
+const pad = (n, width) => String(n).padStart(width, '0');
+
+function lrcStamp(sec, open = '[', close = ']') {
+  const centis = Math.round(sec * 100);
+  return `${open}${pad(Math.floor(centis / 6000), 2)}:${pad(Math.floor(centis / 100) % 60, 2)}.${pad(centis % 100, 2)}${close}`;
+}
+
+function clockStamp(sec, separator) {
+  const ms = Math.round(sec * 1000);
+  return `${pad(Math.floor(ms / 3600000), 2)}:${pad(Math.floor(ms / 60000) % 60, 2)}:${pad(Math.floor(ms / 1000) % 60, 2)}${separator}${pad(ms % 1000, 3)}`;
+}
+
+/**
+ * LRC text, one `[mm:ss.xx]line` per cue. A gap before the next line (or after the last) gets an
+ * empty stamp so `parseLyricCues` recovers each line's end. `enhancedWordTimestamps` adds
+ * `<mm:ss.xx>` word stamps to lines that carry word timings.
+ */
+export function formatLrc(cues, { enhancedWordTimestamps = false } = {}) {
+  const lines = [];
+  const entries = serializableCues(cues);
+  entries.forEach((entry, index) => {
+    const words = enhancedWordTimestamps ? timedWords(entry.cue) : null;
+    const text = words && words.map((w) => w.w).join(' ') === entry.text
+      ? words.map((w) => `${lrcStamp(w.startSec, '<', '>')}${w.w}`).join(' ')
+      : entry.text;
+    lines.push(`${lrcStamp(entry.startSec)}${text}`);
+    const next = entries[index + 1];
+    if (!next || Math.round(next.startSec * 100) > Math.round(entry.endSec * 100)) lines.push(lrcStamp(entry.endSec));
+  });
+  return lines.length ? `${lines.join('\n')}\n` : '';
+}
+
+/** SubRip text: numbered blocks with `HH:MM:SS,mmm --> HH:MM:SS,mmm` timings. */
+export function formatSrt(cues) {
+  return serializableCues(cues)
+    .map((entry, index) => `${index + 1}\n${clockStamp(entry.startSec, ',')} --> ${clockStamp(entry.endSec, ',')}\n${entry.text}\n`)
+    .join('\n');
+}
+
+/** WebVTT text: a `WEBVTT` header, then `HH:MM:SS.mmm --> HH:MM:SS.mmm` cue blocks. */
+export function formatVtt(cues) {
+  const body = serializableCues(cues)
+    .map((entry) => `${clockStamp(entry.startSec, '.')} --> ${clockStamp(entry.endSec, '.')}\n${entry.text}\n`)
+    .join('\n');
+  return body ? `WEBVTT\n\n${body}` : 'WEBVTT\n';
+}
