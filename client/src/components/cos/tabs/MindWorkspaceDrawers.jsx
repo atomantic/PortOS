@@ -1,16 +1,13 @@
 import { Suspense } from 'react';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { MIND_CONTEXT_VIEWS } from '../mindContextViews.js';
-import { overMindLimit } from '../MindInputCount.jsx';
-import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ListLoadError from '../../ui/ListLoadError';
-import { Check, CirclePlay, StickyNote, Upload } from '../../icons';
+import { CirclePlay } from '../../icons';
 import Drawer from '../../Drawer';
 import BrailleSpinner from '../../BrailleSpinner';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getPersistentMindContext } from '../../../services/apiAgents.js';
-import { formatDateTime } from '../../../lib/formatters';
-import { ActionButton, eventLabel, eventText, MIND_PANEL_TABS, MessageImages, safeMessageImages } from './MindPanelParts.jsx';
+import { ActionButton, MIND_PANEL_TABS } from './MindPanelParts.jsx';
 
 // Drawer panels load on first open; the drawer is closed on ordinary page visits.
 const PersistentMindContextPanel = lazyWithReload(() => import('../PersistentMindContextPanel'));
@@ -56,7 +53,6 @@ export default function MindWorkspaceDrawers({
   editingPresetId,
   setMindParam,
   setPresetsSaving,
-  saveThinkingRequests,
   cancelThinkingRequest,
   saveThinkingPresets,
   turnExecutions,
@@ -70,17 +66,6 @@ export default function MindWorkspaceDrawers({
   lifecyclePending,
   loading,
   runLifecycle,
-  selectedEventId,
-  closeSelectedEvent,
-  selectedEvent,
-  eventActionPending,
-  acknowledge,
-  promote,
-  submitAnnotation,
-  annotationText,
-  changeAnnotationText,
-  annotationError,
-  annotationSubmitting,
 }) {
   const context = useSocketResource(
     ({ signal }) => getPersistentMindContext({ signal, silent: true }),
@@ -93,21 +78,20 @@ export default function MindWorkspaceDrawers({
   );
 
   return (
-    <>
-      <Drawer
-        open={Boolean(activePanel)}
-        onClose={closePanel}
-        title="Mind workspace"
-        subtitle="Inspect and configure the state available to Persistent Mind"
-        size="xl"
-        closeLabel="Close mind workspace"
-        closeOnEsc={!setupSaving && !editingPresetId}
-        closeOnBackdrop={!setupSaving && !editingPresetId}
-        tabs={MIND_PANEL_TABS}
-        activeTab={activePanel || 'context'}
-        onTabChange={openPanel}
-      >
-        <Suspense fallback={<PanelFallback />}>
+    <Drawer
+      open={Boolean(activePanel)}
+      onClose={closePanel}
+      title="Mind workspace"
+      subtitle="Inspect and configure the state available to Persistent Mind"
+      size="xl"
+      closeLabel="Close mind workspace"
+      closeOnEsc={!setupSaving && !editingPresetId}
+      closeOnBackdrop={!setupSaving && !editingPresetId}
+      tabs={MIND_PANEL_TABS}
+      activeTab={activePanel || 'context'}
+      onTabChange={openPanel}
+    >
+      <Suspense fallback={<PanelFallback />}>
         {activePanel === 'context' && (
           <PersistentMindContextPanel
             context={context}
@@ -137,15 +121,15 @@ export default function MindWorkspaceDrawers({
           />
         </div>}
         {(visitedPanels.has('tools') || activePanel === 'tools') && <div hidden={activePanel !== 'tools'}>
-            {loadError && <ListLoadError what="the persistent mind conversation" error={{ message: loadError }} onRetry={() => loadHistory({ reset: true })} retrying={loading} className="mb-3" />}
+          {loadError && <ListLoadError what="the persistent mind conversation" error={{ message: loadError }} onRetry={() => loadHistory({ reset: true })} retrying={loading} className="mb-3" />}
           <PersistentMindToolsPanel onCapabilitiesChange={updateCapabilities} onSavingChange={setCapabilitiesSaving} />
         </div>}
         {(visitedPanels.has('models') || activePanel === 'models') && <div hidden={activePanel !== 'models'} className="space-y-6">
           <PersistentMindThinkingRequests
             catalog={mind?.thinkingRequests}
             capabilities={mind?.capabilities}
-              onSaved={saveThinkingRequests}
-              onCancelled={cancelThinkingRequest}
+            onSaved={updateCapabilities}
+            onCancelled={cancelThinkingRequest}
           />
           <PersistentMindThinkingPresets
             presets={thinkingPresets}
@@ -153,7 +137,7 @@ export default function MindWorkspaceDrawers({
             disabled={!mind}
             editingPresetId={editingPresetId}
             onEditPreset={(id) => setMindParam('presetEdit', id)}
-              onSaved={saveThinkingPresets}
+            onSaved={saveThinkingPresets}
             onSavingChange={setPresetsSaving}
           />
           <PersistentMindSessions
@@ -186,54 +170,7 @@ export default function MindWorkspaceDrawers({
             </div>
           )}
         </section>}
-        </Suspense>
-      </Drawer>
-
-      <Drawer
-        open={Boolean(selectedEventId)}
-        onClose={closeSelectedEvent}
-        title={selectedEvent ? eventLabel(selectedEvent.kind) : 'Event details'}
-        subtitle={selectedEvent?.at ? formatDateTime(selectedEvent.at) : undefined}
-        size="sm"
-        closeLabel="Close event details"
-      >
-        {selectedEvent ? (
-          <div className="space-y-5">
-            <section aria-labelledby="mind-event-content-heading">
-              <h3 id="mind-event-content-heading" className="text-xs font-semibold uppercase tracking-wide text-port-accent">Message</h3>
-              {eventText(selectedEvent) && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-port-text">{eventText(selectedEvent)}</p>}
-              <MessageImages images={safeMessageImages(selectedEvent)} />
-              {!eventText(selectedEvent) && safeMessageImages(selectedEvent).length === 0 && <p className="mt-2 text-sm text-port-text">{selectedEvent.kind}</p>}
-            </section>
-
-            <section aria-labelledby="mind-event-metadata-heading" className="space-y-2 border-t border-port-border pt-4">
-              <h3 id="mind-event-metadata-heading" className="text-xs font-semibold uppercase tracking-wide text-port-accent">Event metadata</h3>
-              <p className="break-all font-mono text-xs text-port-text-muted">{selectedEvent.eventId}</p>
-              <p className="text-xs text-port-text-muted">Sequence {selectedEvent.sequence}{selectedEvent.turnId ? ` · turn ${selectedEvent.turnId}` : ''}</p>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-port-border bg-port-bg p-3 text-[11px] text-port-text-muted">{JSON.stringify(selectedEvent.data || {}, null, 2)}</pre>
-            </section>
-
-            <div className="flex flex-wrap gap-2 border-t border-port-border pt-4">
-              {selectedEvent.kind === 'mind.capability.request' && <ActionButton label="Acknowledge" icon={Check} pending={eventActionPending === selectedEvent.eventId} onClick={() => acknowledge(selectedEvent)} />}
-              {['mind.summary', 'mind.reply', 'mind.thought', 'mind.memory.candidate'].includes(selectedEvent.kind) && (
-                <ActionButton label="Promote to memory" icon={Upload} pending={eventActionPending === selectedEvent.eventId} disabled={!eventText(selectedEvent)} onClick={() => promote(selectedEvent)} />
-              )}
-            </div>
-
-            <form onSubmit={submitAnnotation} className="space-y-3 border-t border-port-border pt-4">
-              <div>
-                <label htmlFor="mind-annotation-text" className="flex items-center gap-2 text-sm font-medium text-port-text"><StickyNote size={15} aria-hidden="true" /> Add a note</label>
-                <p className="mt-1 text-xs text-port-text-muted">Attach context to this event without starting a new turn.</p>
-              </div>
-              <LimitedTextarea requireLimit limit={mind?.limits?.annotation} id="mind-annotation-text" value={annotationText} onChange={(event) => changeAnnotationText(event.target.value)} rows={4} className="w-full resize-y rounded-xl border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-none" placeholder="Add context or an idea…" />
-              {annotationError && <p role="alert" className="text-sm text-port-error">{annotationError} — Retry uses the same id.</p>}
-              <button type="submit" disabled={!annotationText.trim() || annotationSubmitting || overMindLimit(annotationText, mind?.limits?.annotation)} title={overMindLimit(annotationText, mind?.limits?.annotation) ? 'Note exceeds the limit or limits are unavailable' : undefined} className="rounded-full bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">{annotationSubmitting ? 'Adding note…' : annotationError ? 'Retry note' : 'Add note'}</button>
-            </form>
-          </div>
-        ) : (
-          <p className="text-sm text-port-text-muted">This event is no longer available in the retained conversation history.</p>
-        )}
-      </Drawer>
-    </>
+      </Suspense>
+    </Drawer>
   );
 }
