@@ -81,25 +81,27 @@ export default function PersistentMindContextBreakdown({ breakdown }) {
       </ul>
       {detailed.length > 0 && (
         <details className="mt-3 rounded border border-port-border p-3">
-          <summary className="cursor-pointer text-xs font-semibold text-port-text">Per-family tool &amp; memory detail</summary>
-          <table className="mt-2 w-full text-xs">
-            <thead>
-              <tr className="border-b border-port-border text-left font-medium text-port-text-muted">
-                <th scope="col" className="py-0.5 font-medium">Category</th>
-                <th scope="col" className="py-0.5 font-medium">Component</th>
-                <th scope="col" className="py-0.5 text-right font-medium">Tokens</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detailed.flatMap((category) => category.detail.map((part) => (
-                <tr key={`${category.id}:${part.id}`}>
-                  <td className="py-0.5 text-port-text-muted">{category.label}</td>
-                  <td className="py-0.5 text-port-text">{part.label}{part.tools != null ? ` (${part.tools} tools)` : ''}</td>
-                  <td className="py-0.5 text-right font-mono text-port-text-muted">{formatCount(part.tokens)}</td>
+          <summary className="min-h-[44px] pointer-fine:sm:min-h-0 cursor-pointer rounded border border-port-border px-2 py-3 text-xs font-semibold text-port-text hover:bg-port-border/50 pointer-fine:sm:py-1">Per-family tool &amp; memory detail</summary>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-port-border text-left font-medium text-port-text-muted">
+                  <th scope="col" className="py-0.5 font-medium">Category</th>
+                  <th scope="col" className="py-0.5 font-medium">Component</th>
+                  <th scope="col" className="py-0.5 text-right font-medium">Tokens</th>
                 </tr>
-              )))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {detailed.flatMap((category) => category.detail.map((part) => (
+                  <tr key={`${category.id}:${part.id}`}>
+                    <td className="py-0.5 text-port-text-muted">{category.label}</td>
+                    <td className="py-0.5 text-port-text">{part.label}{part.tools != null ? ` (${part.tools} tools)` : ''}</td>
+                    <td className="py-0.5 text-right font-mono text-port-text-muted">{formatCount(part.tokens)}</td>
+                  </tr>
+                )))}
+              </tbody>
+            </table>
+          </div>
         </details>
       )}
     </section>

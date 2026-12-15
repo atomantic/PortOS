@@ -6,90 +6,11 @@ import { LOCAL_RUNTIME_MANAGE_URLS } from '../lib/localProviderRuntime.js';
 import { tuningSpecsFor } from '../lib/localModelTuning.js';
 import {
   llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked, stopLlamaServer,
-  waitForLlamaServerReady, waitForPortRelease, readLlamaServerStatusRetrying,
+  relaunchWithConfig, waitForPortRelease, readLlamaServerStatusRetrying,
 } from './llamaServerLifecycle.js';
 
-/**
- * Stop whatever is running and bring `next` up in its place, putting `previous`
- * back when the new launch line is rejected or never answers.
- *
- * Shared by the two relaunch paths below — both are "same weights, one field
- * changed", and this restore ceremony is the entire reason either of them is
- * safe to offer from a button: this daemon fronts the `llama` provider for the
- * whole install, so a relaunch that leaves it down breaks every later request,
- * not just the one that was being tuned or renamed.
- *
- * @returns {Promise<{ok: boolean, rejected: string|null, config: object|null}>}
- *   `ok: false` with `rejected: null` means the process came up but never
- *   answered on its port.
- */
-async function relaunchWithConfig(next, previous) {
-  // Both failure paths below land here: the port is free (or about to be), and
-  // the known-good launch line goes back on it. Resolves to `null` rather than
-  // throwing — a restore that fails is already the worst case, and replacing the
-  // caller's own reason with a second error would hide why the relaunch failed.
-  const restorePrevious = async () => {
-    await waitForPortRelease(previous.port ?? PORTS.LLAMA_SERVER);
-    const restored = await startLlamaServerUnlocked(previous).catch((err) => {
-      console.error(`❌ llama-server: could not restore the previous configuration: ${err.message}`);
-      return null;
-    });
-    if (!restored) return null;
-    // Same readiness bar as the primary launch: callers (assessments) probe the
-    // restored server next, and a still-loading one reads as a junk failure.
-    const ready = restored.online ? { ready: true } : await waitForLlamaServerReady(restored.endpoint);
-    if (!ready.ready) {
-      console.error(`❌ llama-server: restored configuration never answered (${ready.reason})`);
-      await stopLlamaServer().catch(() => {});
-      return null;
-    }
-    return restored.config || null;
-  };
-
-  await stopLlamaServer();
-  await waitForPortRelease(next.port ?? PORTS.LLAMA_SERVER);
-
-  // A tuning sweep EXPECTS launch lines that don't work — `--flash-attn` on a
-  // build without it, a `--cache-type-k` this build lacks, a `-ub` past what the
-  // GPU can hold. llama-server exits immediately and `startLlamaServer` throws.
-  const started = await startLlamaServerUnlocked(next).catch(async (err) => {
-    console.error(`❌ llama-server: relaunch failed (${err.message}) — restoring the previous configuration`);
-    return { failure: err.message, config: await restorePrevious() };
-  });
-  if (started.failure) return { ok: false, rejected: started.failure, config: started.config };
-
-  // PM2 reporting `online` is not the same as the server answering. But
-  // `startLlamaServer` only polls for four seconds, and a large GGUF routinely
-  // takes longer than that to load — so `online: false` is "not ready YET",
-  // not "wedged". Give it a real readiness budget before judging.
-  const ready = started.online ? { ready: true } : await waitForLlamaServerReady(started.endpoint);
-  if (ready.ready) return { ok: true, rejected: null, config: started.config };
-
-  // Still silent. Treat it exactly like a rejected launch line: put the previous
-  // configuration back, so the install's llama provider is not left pointing at
-  // a process that never serves.
-  console.error(`❌ llama-server: relaunched process never answered (${ready.reason}) — restoring the previous configuration`);
-  await stopLlamaServer().catch(() => {});
-  return { ok: false, rejected: null, config: await restorePrevious() };
-}
-
-/**
- * Relaunch llama-server serving the SAME weights under a different model id.
- *
- * llama.cpp answers `GET /v1/models` with exactly one entry, and that entry is
- * whatever `--alias` was on its launch line. So a provider pinned to
- * `qwen3.8-27b-dflash2` against a server started as `dflash` fails every request
- * even when the GGUF loaded IS Qwen3.8-27B + DFlash 2 — the ids simply never
- * matched. Nothing is missing and nothing needs downloading; the fix is a label.
- *
- * Refuses (never throws) when PortOS did not start the process: an
- * externally-launched llama-server belongs to whoever ran it, and stopping it to
- * change a name PortOS invented would kill a server the user owns.
- *
- * @param {string} alias the model id the provider will send
- * @returns {Promise<{applied: boolean|null, reason: string|null, config: object|null}>}
- *   `applied: null` means the daemon already answers under that id.
- */
+// llama.cpp exposes just its --alias to providers. Only rename managed
+// launches, retaining their weights and the baseline for later assessments.
 export async function relaunchLlamaServerWithAliasUnlocked(alias) {
   const wanted = String(alias ?? '').trim();
   if (!wanted) return { applied: false, reason: 'No model id was given to serve under.', config: null };
@@ -113,19 +34,10 @@ export async function relaunchLlamaServerWithAliasUnlocked(alias) {
   }
   if (config.alias === wanted) return { applied: null, reason: null, config };
 
-  // A rename carries the whole launch line forward, tuning flags included, so
-  // the baseline PortOS displaced when it tuned this daemon is still the line to
-  // put back later. `startLlamaServer` clears it on every fresh launch, so it is
-  // captured here and re-armed on success.
   const baseline = llamaLaunchState.preTuningConfig;
   console.log(`🦙 llama-server: relaunching to answer as ${wanted} (was ${config.alias || 'unset'})`);
   const outcome = await relaunchWithConfig({ ...config, alias: wanted }, config);
-  // The baseline is the line a later untuned assessment RELAUNCHES, so it has to
-  // carry the new id or that assessment silently renames the daemon back and
-  // re-breaks the provider this button just fixed. Only the alias moves: every
-  // other field of the baseline is the user's own launch line, which a rename
-  // does not touch. On either failure path the original alias is what is back on
-  // the port, so the baseline stays exactly as captured.
+  // A later untuned assessment must honor a successful rename.
   llamaLaunchState.preTuningConfig = outcome.ok && baseline ? { ...baseline, alias: wanted } : baseline;
   if (outcome.rejected) {
     return { applied: false, reason: `llama-server rejected the relaunch: ${outcome.rejected}`, config: outcome.config };
@@ -140,70 +52,8 @@ export async function relaunchLlamaServerWithAliasUnlocked(alias) {
   return { applied: true, reason: null, config: outcome.config };
 }
 
-/**
- * Relaunch llama-server with a different tuning, keeping the model/drafter it is
- * already serving.
- *
- * This is the "evaluate tuning parameters for launching these" half of the
- * measured-assessment feature: a sweep across micro-batch sizes or KV-cache
- * types is only possible if something can put those flags on the launch line
- * between runs.
- *
- * It refuses rather than guesses in the three cases where it cannot know what to
- * relaunch, or must not:
- *   - PM2 could not be read (even after `readLlamaServerStatusRetrying` asked
- *     again), so PortOS cannot prove it owns the process. Reported as its own
- *     `retryable` refusal, never as the external-ownership one below;
- *   - nothing is running, so there is no model path to reuse;
- *   - something IS listening but PortOS did not start it (an externally-launched
- *     llama-server), so stopping it would kill a process the user owns.
- *
- * Every one of those returns `{ applied: false, reason }` instead of throwing:
- * the caller (an assessment run) can still measure whatever is actually serving
- * and record that the requested tuning was NOT applied, which is far more useful
- * than failing the whole run. A launch line llama-server rejects, and a relaunch
- * that never answers on its port, land on the same shape — and the rejected case
- * puts the PREVIOUS configuration back, because a tuning sweep is expected to
- * produce launch lines that don't work and must not leave the daemon down.
- *
- * `reset` makes the request the COMPLETE tuning rather than a patch: every
- * sweepable knob it omits goes back to off. A SWEEP needs that — merging onto
- * the previous launch line is what made its second variant inherit the first
- * variant's flags (`-b 4096` then `-ub 1024` launching with both, while the
- * record's label claimed one knob and `deltaPercent` credited an accumulated
- * line to a single change) — and with `reset` an EMPTY tuning becomes a real
- * instruction, "run backend defaults", which is the baseline every variant is
- * compared against.
- *
- * It is OPT-IN, and must stay that way. The user's launch flags live only in the
- * running process (the LLMs page seeds its form from hardcoded defaults, not
- * from what is running), so a reset the caller did not ask for destroys the only
- * copy of a configuration they chose. Only a sweep — which captures the
- * configuration first and puts it back afterwards — may request one.
- *
- * The reset covers the knobs llama-server leaves OFF the launch line when they
- * are absent. `ctxSize`, `nGpuLayers` and `parallel` are deliberately excluded:
- * every one of them is emitted unconditionally with a real launcher default
- * rather than having an unset state, the user picks them on the LLMs page, and
- * no sweep varies them — "clearing" them would just substitute the default and
- * silently resize the window (or the slot count) out from under a running
- * server.
- *
- * An EMPTY tuning WITHOUT `reset` is the third request: an untuned measurement
- * asking to be taken at backend defaults. It restores the launch line PortOS
- * displaced when it first tuned this daemon — which undoes what PortOS applied
- * and leaves the user's own flags exactly where they were, so it needs none of
- * the capture/restore ceremony a `reset` does. When PortOS has tuned nothing,
- * nothing is relaunched.
- *
- * @param {object} tuning launch knobs from `lib/localModelTuning.js`
- * @param {{reset?: boolean}} [options] `reset` clears every sweepable knob the
- *   tuning does not name. Never pass it from an ordinary measurement.
- * @returns {Promise<{applied: boolean|null, reason: string|null, config: object|null}>}
- *   `applied: null` means nothing needed to change — the daemon already serves
- *   the requested configuration, which is not a refusal and must not be recorded
- *   as one.
- */
+// These launcher settings have real defaults and no unset state. A sweep
+// must not silently change the context window, offload or number of slots.
 const LAUNCHER_OWNED_KNOBS = new Set(['ctxSize', 'nGpuLayers', 'parallel']);
 
 // Derived from the catalog rather than listed again here, so a knob added to
@@ -294,14 +144,17 @@ export async function restoreLlamaServerConfigUnlocked(config) {
   };
 }
 
+/**
+ * Ordinary tuning patches the running configuration. An empty patch restores
+ * the user's original flags. Only a sweep that has captured the launch for
+ * later restoration may request a reset, which clears omitted sweepable knobs
+ * so variants cannot inherit flags from the preceding trial.
+ *
+ * A null applied result means no tuning was needed. A refusal still permits
+ * the caller to measure what is serving and mark the trial as unapplied.
+ */
 export async function relaunchLlamaServerWithTuningUnlocked(tuning = {}, { reset = false } = {}) {
   const empty = Object.values(tuning).every((v) => v === null || v === undefined);
-  // An empty tuning with no `reset` is an UNTUNED measurement asking to be taken
-  // at backend defaults. If PortOS put a tuning on this daemon, it has to come
-  // back off — the reading is stored as "Backend defaults" either way, and
-  // `compareTunings` ranks every real tuning against it. Restoring the captured
-  // pre-tuning line, NOT `CLEARED_TUNING`: the reset clears sweepable knobs the
-  // user may have set themselves, which only a sweep is entitled to do.
   const clearing = empty && !reset && Boolean(llamaLaunchState.preTuningConfig);
   // Nothing PortOS applied is outstanding, so an empty tuning asks for nothing —
   // and answering before touching PM2 keeps an ordinary untuned measurement free
@@ -311,17 +164,8 @@ export async function relaunchLlamaServerWithTuningUnlocked(tuning = {}, { reset
   }
 
   const status = await readLlamaServerStatusRetrying();
-  // Checked BEFORE `running`, and before anything is discarded. `managed: null`
-  // means the PM2 read failed even on retry, so PortOS knows neither what is
-  // running nor whether it owns it — and the `!running` branch below would clear
-  // `preTuningConfig`, throwing away the only record of the launch line PortOS
-  // displaced, on the strength of a read that never happened.
-  //
-  // It still refuses: PortOS cannot confirm it may restart this daemon, and
-  // filing the reading as a trustworthy baseline would be worse. But it refuses
-  // as itself — "could not read PM2", retryable — rather than borrowing the
-  // wording of an external-ownership refusal, which sends a user who owns the
-  // daemon looking for a process that does not exist.
+  // Check ownership before clearing the baseline. A failed PM2 read
+  // cannot prove a previously tuned daemon stopped.
   if (status.managed === null) {
     return {
       applied: false,
@@ -356,19 +200,8 @@ export async function relaunchLlamaServerWithTuningUnlocked(tuning = {}, { reset
   // the tuning session.
   const baseline = llamaLaunchState.preTuningConfig;
   const next = clearing ? baseline : { ...previous, ...(reset ? CLEARED_TUNING : {}), ...tuning };
-  // Nothing to do when the daemon is ALREADY running this exact tuning — the
-  // common case for an untuned measurement on an untuned server, and the reason
-  // making an empty tuning meaningful costs a plain assessment nothing.
-  //
-  // Compared across the cleared set UNION whatever the request names, not the
-  // cleared set alone: a request for a launcher-owned knob (`ctxSize`,
-  // `nGpuLayers`) changes nothing in the cleared set, and judging on that would
-  // report a context-size change as applied while the server kept serving the
-  // old window.
-  //
-  // A CLEARING run compares the whole captured line, not just the knob set: the
-  // baseline is a complete configuration, and any field of it that drifted is a
-  // difference this relaunch exists to undo.
+  // A clear restores the whole baseline. Otherwise include requested
+  // launcher-owned knobs too, since they are absent from CLEARED_TUNING.
   const compared = clearing
     ? new Set([...Object.keys(baseline), ...Object.keys(previous)])
     : new Set([...Object.keys(CLEARED_TUNING), ...Object.keys(tuning || {})]);
@@ -384,27 +217,12 @@ export async function relaunchLlamaServerWithTuningUnlocked(tuning = {}, { reset
     ? '🦙 llama-server: relaunching without the tuning PortOS applied'
     : `🦙 llama-server: relaunching to apply tuning (${knobs.length ? knobs.map(([k, v]) => `${k}=${v}`).join(', ') : 'backend defaults'})`);
   const outcome = await relaunchWithConfig(next, previous);
-  if (outcome.rejected) {
-    // `previous` is back on the port, so whatever tuning it carried is still in
-    // effect and still needs undoing later.
-    llamaLaunchState.preTuningConfig = baseline;
-    return {
-      applied: false,
-      reason: clearing
-        ? `llama-server rejected its pre-tuning launch line: ${outcome.rejected}`
-        : `llama-server rejected that tuning: ${outcome.rejected}`,
-      config: outcome.config,
-    };
-  }
   if (!outcome.ok) {
-    // The relaunched process never answered. `previous` is back, so the caller
-    // measures a live endpoint rather than recording timeouts as evidence.
     llamaLaunchState.preTuningConfig = baseline;
-    return {
-      applied: false,
-      reason: 'llama-server relaunched but never answered on its port',
-      config: outcome.config,
-    };
+    const reason = outcome.rejected
+      ? `llama-server rejected ${clearing ? 'its pre-tuning launch line' : 'that tuning'}: ${outcome.rejected}`
+      : 'llama-server relaunched but never answered on its port';
+    return { applied: false, reason, config: outcome.config };
   }
   // The daemon now serves `next`. Clearing leaves it untuned, so there is
   // nothing left to undo; a first tuning records the line it displaced, and a

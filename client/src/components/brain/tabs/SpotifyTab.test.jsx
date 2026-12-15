@@ -235,17 +235,24 @@ describe('SpotifyTab load errors and disconnect (#17971)', () => {
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Spotify connect failed: Invalid or expired OAuth state');
   });
 
-  it('requires confirmation before clearing Spotify auth', async () => {
-    api.getSpotifyStatus.mockResolvedValue({ state: {}, auth: { hasTokens: true, hasCredentials: true } });
+  it('discloses erasure, requires confirmation, and clears the visible Spotify playlist', async () => {
+    api.getSpotifyStatus
+      .mockResolvedValueOnce({ state: {}, auth: { hasTokens: true, hasCredentials: true } })
+      .mockResolvedValue({ state: {}, auth: { hasTokens: false, hasCredentials: true } });
+    api.getSpotifyPlaylists.mockResolvedValue({ snapshot: { playlists: [{ id: 'p1', name: 'On this account', tracks: [] }] } });
     api.clearSpotifyAuth.mockResolvedValue({ cleared: true });
     render(<MemoryRouter><SpotifyTab /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('button', { name: /Disconnect/ }));
+    expect(await screen.findByText('On this account')).toBeInTheDocument();
+    expect(screen.getByText(/Signing in to a different Spotify account deletes/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Disconnect/ }));
+    expect(screen.getByText(/delete all Spotify listening history, playlists, and Liked Songs/)).toBeInTheDocument();
     expect(api.clearSpotifyAuth).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.clearSpotifyAuth).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Disconnect/ }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Disconnect' })); });
     expect(api.clearSpotifyAuth).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('On this account')).not.toBeInTheDocument();
   });
 
   it('shows inline prerequisite copy for disabled Connect and Sync now', async () => {

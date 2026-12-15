@@ -26,7 +26,8 @@ vi.mock('../services/calendarSync.js', () => ({
 
 vi.mock('../services/dailyReview.js', () => ({
   getDailyReview: vi.fn(),
-  confirmEvent: vi.fn()
+  confirmEvent: vi.fn(),
+  eraseAccountReviews: vi.fn()
 }));
 
 vi.mock('../services/googleAuth.js', () => ({
@@ -102,10 +103,14 @@ describe('Calendar Routes — normalized error handling', () => {
         present = false;
         return removed;
       });
-      calendarSync.deleteCache.mockImplementationOnce(async () => {
+      const oldEvents = [{ id: 'old-event' }];
+      calendarSync.deleteCache.mockImplementation(async (_id, { beforeDelete }) => {
         expect(present).toBe(false);
-        throw Object.assign(new Error('Synthetic cache deletion denied'), { code: 'EACCES' });
-      }).mockResolvedValue(undefined);
+        await beforeDelete({ events: oldEvents });
+      });
+      dailyReview.eraseAccountReviews.mockRejectedValueOnce(
+        Object.assign(new Error('Synthetic review cleanup denied'), { code: 'EACCES' })
+      );
       const failed = await request(app).delete(`/api/calendar/accounts/${ACCOUNT_ID}`);
       expect(failed.status).toBe(500);
       expect(failed.body.error).toBe('Filesystem operation failed');
@@ -116,7 +121,9 @@ describe('Calendar Routes — normalized error handling', () => {
         expect(retried.status).toBe(204);
       }
       expect(calendarSync.deleteCache).toHaveBeenCalledTimes(3);
-      expect(calendarSync.deleteCache).toHaveBeenLastCalledWith(ACCOUNT_ID);
+      expect(dailyReview.eraseAccountReviews.mock.calls).toEqual([
+        [ACCOUNT_ID, oldEvents], [ACCOUNT_ID, oldEvents], [ACCOUNT_ID, oldEvents],
+      ]);
       // Derived Timeline/Tribe copies go only after the cache is gone, and again on retry (#12984).
       expect(humanActivity.deleteEvents).toHaveBeenCalledTimes(2);
       expect(humanActivity.deleteEvents).toHaveBeenLastCalledWith({ accountId: ACCOUNT_ID });

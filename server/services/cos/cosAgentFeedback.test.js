@@ -509,6 +509,11 @@ describe('pending feedback served from the eligibility projection', () => {
       total: 3,
       nextCursor: newest.id,
     });
+    await expect(getPendingAgentFeedbackPage({ q: 'PAGE-C' })).resolves.toMatchObject({
+      items: [newest],
+      total: 1,
+      nextCursor: null,
+    });
   });
 });
 

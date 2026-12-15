@@ -31,7 +31,7 @@ import { listMtplxCachedModels, servableMtplxCachedModels } from '../lib/mtplxMo
 import { recordModelInstall, recordModelUninstall } from './modelManifest.js';
 import { resolveMtplxBinary } from '../lib/mtplxRuntime.js';
 import { fetchRepoPublishedDates } from './huggingFaceMetadata.js';
-import { runStreamingCommand } from '../lib/streamingSpawn.js';
+import { mtplxPulls as pulls } from './localLlm/localCheckpointDownloads.js';
 
 /** A Hugging Face search is one API call — short, and worth failing fast. */
 const SEARCH_TIMEOUT_MS = 30_000;
@@ -194,15 +194,7 @@ export function parseMtplxPullFrame(line, model) {
   };
 }
 
-// The progress channel and cache are shared, so only one Models → Runtimes
-// pull can own them at a time.
-let activePull = null;
-
-export function cancelMtplxModelPull() {
-  if (!activePull?.cancellable || activePull.controller.signal.aborted) return false;
-  activePull.controller.abort();
-  return true;
-}
+export const cancelMtplxModelPull = pulls.cancel;
 
 /** Record a successful pull under the checkpoint's MTPLX store identity. */
 export async function registerMtplxDownload(repo, models) {
@@ -240,55 +232,18 @@ export async function pullMtplxModel({ model = null, onProgress = () => {} } = {
     expectedBytes: UNKNOWN_MTPLX_BYTES,
   }));
 
-  if (activePull) {
-    throw new ServerError('An MTPLX checkpoint pull is already running.', { status: 409, code: 'MTPLX_PULL_BUSY' });
-  }
-
-  const controller = new AbortController();
-  const transfer = { controller, cancellable: true };
-  activePull = transfer;
-  try {
-    onProgress({ event: 'start', model: repo, message: `Downloading ${label}. This is a multi-gigabyte download and can take a while.` });
-    console.log(`⬇️  MTPLX pull started for ${label}`);
-
-    const args = ['pull', ...(repo ? [repo] : []), '--progress-json'];
-    let checkpoint = repo;
-    const result = await runStreamingCommand(
-      binary,
-      args,
-      (line) => {
-        if (!transfer.cancellable || controller.signal.aborted) return;
-        const frame = parseMtplxPullFrame(line, repo);
-        if (frame?.event === 'result' && isMtplxRepoId(frame.model)) checkpoint = frame.model;
-        // Upstream's terminal frames can arrive before the child exits. The
-        // client clears the progress bar only when PortOS reports the outcome.
-        if (frame && !['complete', 'error', 'result'].includes(frame.event)) onProgress(frame);
-      },
-      { timeoutMs: PULL_TIMEOUT_MS, processGroup: true, isCancelled: () => controller.signal.aborted }
-    );
-
-    transfer.cancellable = false;
-    if (!result.success && controller.signal.aborted) {
-      console.log(`🛑 MTPLX pull cancelled for ${label}`);
-      onProgress({ event: 'cancelled', model: repo, message: 'Checkpoint download cancelled' });
-      return { success: false, cancelled: true, model: repo };
-    }
-
-    if (!result.success) {
-      console.error(`❌ MTPLX pull failed for ${label}: ${result.error}`);
-      onProgress({ event: 'error', model: repo, message: result.error });
-      return { success: false, model: repo, error: result.error };
-    }
-
+  return pulls.pull({
+    binary, args: ['pull', ...(repo ? [repo] : []), '--progress-json'], timeoutMs: PULL_TIMEOUT_MS,
+    model: repo, label, onProgress, parse: parseMtplxPullFrame, isValidModel: isMtplxRepoId,
+    message: `Downloading ${label}. This is a multi-gigabyte download and can take a while.`,
+  }, async (checkpoint, emit) => {
     const { models } = await listMtplxCachedModels();
     const cached = (models || []).map((model) => model?.repo_id).filter(Boolean);
     await registerMtplxDownload(checkpoint, models);
     console.log(`✅ MTPLX pull complete for ${label} (${cached.length} checkpoint(s) cached)`);
-    onProgress({ event: 'complete', model: repo, message: `${label} downloaded` });
+    emit('complete', { message: `${label} downloaded` });
     return { success: true, model: repo, cachedModels: cached };
-  } finally {
-    activePull = null;
-  }
+  });
 }
 
 const UNRECOGNIZED_YES_FLAG_RE = /unrecognized arguments:.*(?:^|\s)--yes(?:\s|$)/i;
@@ -308,7 +263,10 @@ const UNRECOGNIZED_YES_FLAG_RE = /unrecognized arguments:.*(?:^|\s)--yes(?:\s|$)
 export async function removeMtplxModel(model) {
   const binary = requireBinary();
   const repo = requireRepoId(model);
+  return pulls.remove(() => removeCachedModel(binary, repo));
+}
 
+async function removeCachedModel(binary, repo) {
   const spawnOpts = { timeoutMs: REMOVE_TIMEOUT_MS, shell: false };
   let result = await bufferedSpawn(binary, ['remove', repo, '--yes', '--json'], spawnOpts);
   if (

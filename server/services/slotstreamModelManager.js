@@ -27,16 +27,12 @@
 import { lstat, mkdir, readdir, readlink, rm, stat, symlink, unlink, writeFile } from 'fs/promises';
 import { isAbsolute, join, resolve, sep } from 'path';
 import { ServerError } from '../lib/errorHandler.js';
-import { hfDownloadHttpError } from '../lib/hfErrors.js';
-import { withAbortTimeout } from '../lib/abortTimeout.js';
-import { anyAbortSignal } from '../lib/requestAbort.js';
+import { slotstreamDownloads as downloads, withCheckpointMetadata } from './localLlm/localCheckpointDownloads.js';
 import {
   assessDownloadPreflight,
   assertDownloadFits,
-  createDownloadSlot,
   partialPathFor,
   siblingDownloadMeta,
-  streamResumableDownload,
 } from '../lib/downloadPreflight.js';
 import { buildHfAuthHeaders, buildHfResolveUrl, fetchHuggingfaceModel } from '../lib/huggingfaceLora.js';
 import {
@@ -54,38 +50,6 @@ export { SLOTSTREAM_CATALOG };
 
 /** A metadata lookup that only blocks the confirm modal needs its own bound. */
 const METADATA_FETCH_TIMEOUT_MS = 15_000;
-
-/**
- * The one download slot, keyed by checkpoint directory.
- *
- * `exclusive`, because these are 100 GB+ reads of the same disk and the card
- * renders a single progress bar fed by a single `slotstream:download` event:
- * two concurrent transfers would interleave frames on it, and the first
- * terminal frame would tear down the other's bar. Keying on the DIRECTORY also
- * gets the sweep the right answer for a shard one level inside it.
- *
- * The stall watchdog is generous — a checkpoint this size legitimately runs for
- * hours while it IS receiving bytes — and env-overridable.
- */
-const downloadSlot = createDownloadSlot({
-  codePrefix: 'SLOTSTREAM',
-  idleStallEnvVar: 'SLOTSTREAM_IDLE_STALL_MS',
-  exclusive: true,
-  // A cancel here abandons a 100 GB+ multi-shard transfer, not one file: the
-  // whole point of stopping a slow-but-alive download is to pick it back up, so
-  // the shard in flight keeps its `.partial` the way a stall already does.
-  // (Spec-decode deliberately discards instead — one GGUF the user gave up on.)
-  keepPartialOnCancel: true,
-});
-
-// Downloads can replace a directory with a link. Keep that transition and
-// cache removals exclusive, including aliases on case-insensitive volumes.
-let removingCheckpoint = false;
-let downloadingCheckpoint = false;
-
-const removalInProgressError = () => new ServerError('Wait for the Slotstream checkpoint removal to finish.', {
-  status: 409, code: 'SLOTSTREAM_REMOVAL_IN_PROGRESS',
-});
 
 const cacheDirFor = (cacheDir) => cacheDir || slotstreamCacheDir();
 
@@ -223,20 +187,9 @@ const isFinishedOnDisk = async (destPath, expectedBytes) =>
  * "already on disk" would disable the very button that completes it.
  */
 async function planRepoDownload({ repo, token, signal, cacheDir }) {
-  const model = await withAbortTimeout(METADATA_FETCH_TIMEOUT_MS, async (deadline) => {
-    const boundedSignal = anyAbortSignal([signal, deadline]);
-    try {
-      return await fetchHuggingfaceModel(repo, { token, signal: boundedSignal, blobs: true });
-    } catch (err) {
-      if (deadline.aborted && !signal?.aborted) {
-        throw new ServerError(
-          `Hugging Face metadata lookup for ${repo} timed out — retry the download.`,
-          { status: 504, code: 'SLOTSTREAM_METADATA_TIMEOUT' },
-        );
-      }
-      throw err;
-    }
-  });
+  const model = await withCheckpointMetadata({
+    repo, signal, timeoutMs: METADATA_FETCH_TIMEOUT_MS, code: 'SLOTSTREAM_METADATA_TIMEOUT',
+  }, (boundedSignal) => fetchHuggingfaceModel(repo, { token, signal: boundedSignal, blobs: true }));
   const siblings = Array.isArray(model?.siblings) ? model.siblings : [];
   const files = selectSlotstreamRepoFiles(siblings);
   // A repo whose only surviving files are config/tokenizer would otherwise
@@ -358,19 +311,14 @@ export async function previewSlotstreamDownload({ model = null, cacheDir } = {})
 export async function downloadSlotstreamModel({ model = null, cacheDir, onProgress = () => {} } = {}) {
   const repo = requireRepo(model);
   const modelDir = slotstreamModelPath(repo, { cacheDir });
-  if (removingCheckpoint) throw removalInProgressError();
-  // Claim the slot BEFORE the first await: resolving the repo is a round trip,
-  // and a second press landing inside that window would clear the in-flight
-  // check and start a parallel copy of the same 100 GB+ transfer.
-  const slot = downloadSlot.claim(modelDir, {
+  const label = slotstreamCatalogEntry(repo)?.label || repo;
+  return downloads.download(modelDir, {
+    fields: { model: repo }, onProgress,
+    onFailure: (error, cancelled, emit) => reportFailure(repo, error, cancelled, emit),
     busyMessage: `${repo} is already downloading.`,
     otherBusyMessage: 'Another Slotstream checkpoint is already downloading — PortOS fetches one at a time.',
     meta: { repo },
-  });
-  downloadingCheckpoint = true;
-
-  const label = slotstreamCatalogEntry(repo)?.label || repo;
-  try {
+  }, async ({ slot, emit, stream }) => {
     const found = await findReusableSlotstreamCheckpoint(repo, { cacheDir });
     if (found) {
       await linkSlotstreamCheckpoint(found.source, modelDir);
@@ -378,19 +326,13 @@ export async function downloadSlotstreamModel({ model = null, cacheDir, onProgre
         throw new Error('Existing checkpoint could not be linked into the Slotstream model directory.');
       }
       const reused = await reuseDownloadResult(repo, found, modelDir);
-      onProgress({
-        event: 'complete',
-        model: repo,
-        received: reused.sizeBytes,
-        total: reused.sizeBytes,
-        message: reused.message,
-      });
+      emit('complete', { received: reused.sizeBytes, total: reused.sizeBytes, message: reused.message });
       return reused.result;
     }
 
     const token = await getHfToken();
     const headers = buildHfAuthHeaders(token);
-    onProgress({ event: 'start', model: repo, message: `Resolving ${repo} on Hugging Face…` });
+    emit('start', { message: `Resolving ${repo} on Hugging Face…` });
     slot.throwIfAborted();
     const plan = await planRepoDownload({ repo, token, signal: slot.signal, cacheDir });
     const carried = plan.finishedBytes + plan.partialBytes;
@@ -404,21 +346,8 @@ export async function downloadSlotstreamModel({ model = null, cacheDir, onProgre
     const marker = join(plan.modelDir, SLOTSTREAM_INCOMPLETE_MARKER);
     await writeFile(marker, 'Download incomplete; retry to finish.\n');
 
-    // Primitives, not a built frame: `onBytes` runs once per stream chunk, so
-    // constructing the object and its message before the throttle would
-    // allocate millions of frames per checkpoint to discard all but ~4 a second.
-    const emitProgress = slot.throttle((received, file) => onProgress({
-      event: 'progress',
-      model: repo,
-      received,
-      total: plan.totalBytes,
-      message: `Downloading ${file}`,
-    }));
-
     console.log(`⬇️  Slotstream checkpoint download started: ${repo} (${plan.files.length} files, ${plan.totalBytes} bytes)`);
-    onProgress({
-      event: 'progress',
-      model: repo,
+    emit('progress', {
       received: carried,
       total: plan.totalBytes,
       message: `Downloading ${label} — ${plan.files.length} files. This is a multi-gigabyte download and can take a while.`,
@@ -437,21 +366,9 @@ export async function downloadSlotstreamModel({ model = null, cacheDir, onProgre
       await rm(entry.destPath, { force: true }).catch(() => {});
 
       const resumedFrom = await fileSize(partialPathFor(entry.destPath));
-      const { bytes } = await streamResumableDownload({
-        url: entry.url,
-        headers,
-        destPath: entry.destPath,
-        expectedSha256: entry.sha256,
-        onHttpError: hfDownloadHttpError,
-        ...slot.downloadOptions(),
-        onBytes: (received) => {
-          // Clamped: a file whose size the Hub never reported contributes
-          // nothing to `total` but real bytes as it lands, which would
-          // otherwise walk the bar past 100%.
-          const done = Math.min(plan.totalBytes, completedBytes + Math.max(0, received - resumedFrom));
-          slot.track(done, plan.totalBytes);
-          emitProgress(done, entry.file);
-        },
+      const { bytes } = await stream({
+        url: entry.url, headers, destPath: entry.destPath, expectedSha256: entry.sha256,
+        file: entry.file, completedBytes, resumedFrom, totalBytes: plan.totalBytes,
       });
       if (entry.bytes > 0 && bytes !== entry.bytes) {
         throw new Error(`Incomplete Slotstream file: ${entry.file} (${bytes}/${entry.bytes} bytes)`);
@@ -467,13 +384,7 @@ export async function downloadSlotstreamModel({ model = null, cacheDir, onProgre
     await rm(marker);
 
     console.log(`✅ Slotstream checkpoint ready: ${repo} → ${plan.modelDir}`);
-    onProgress({
-      event: 'complete',
-      model: repo,
-      received: plan.totalBytes,
-      total: plan.totalBytes,
-      message: `${label} downloaded`,
-    });
+    emit('complete', { received: plan.totalBytes, total: plan.totalBytes, message: `${label} downloaded` });
     return {
       success: true,
       model: slotstreamModelDirName(repo),
@@ -482,34 +393,23 @@ export async function downloadSlotstreamModel({ model = null, cacheDir, onProgre
       files: plan.files.length,
       sizeBytes: plan.totalBytes,
     };
-  } catch (err) {
-    const error = slot.wrapError(err);
-    if (slot.cancelled) {
-      console.log(`⏹️ Slotstream checkpoint download cancelled: ${repo}`);
-    } else {
-      console.error(`❌ Slotstream checkpoint download failed for ${repo}: ${error.message}`);
-    }
-    const message = error.path
-      ? 'Could not write the Slotstream checkpoint. Check the cache permissions and free space, then retry.'
-      : error.message;
-    // The terminal frame clears the checkpoint progress bar after either outcome.
-    onProgress({
-      event: slot.cancelled ? 'canceled' : 'error',
-      model: repo,
-      message,
-    });
-    return {
-      success: false,
-      model: repo,
-      cancelled: slot.cancelled,
-      error: message,
-      code: error.code || null,
-      status: slot.cancelled ? null : (error.status || err?.status || 502),
-    };
-  } finally {
-    downloadingCheckpoint = false;
-    slot.release();
+  });
+}
+
+function reportFailure(repo, error, cancelled, emit) {
+  if (cancelled) {
+    console.log(`⏹️ Slotstream checkpoint download cancelled: ${repo}`);
+  } else {
+    console.error(`❌ Slotstream checkpoint download failed for ${repo}: ${error.message}`);
   }
+  const message = error.path
+    ? 'Could not write the Slotstream checkpoint. Check the cache permissions and free space, then retry.'
+    : error.message;
+  emit(cancelled ? 'canceled' : 'error', { message });
+  return {
+    success: false, model: repo, cancelled, error: message,
+    code: error.code || null, status: cancelled ? null : (error.status || 502),
+  };
 }
 
 export async function removeSlotstreamModel(model, { cacheDir = slotstreamCacheDir() } = {}) {
@@ -518,15 +418,14 @@ export async function removeSlotstreamModel(model, { cacheDir = slotstreamCacheD
       status: 400, code: 'SLOTSTREAM_INVALID_MODEL',
     });
   }
-  if (removingCheckpoint) throw removalInProgressError();
-  if (downloadingCheckpoint) {
-    throw new ServerError('Wait for the Slotstream checkpoint download to finish or cancel it first.', {
-      status: 409, code: 'SLOTSTREAM_DOWNLOAD_IN_PROGRESS',
-    });
-  }
-
-  removingCheckpoint = true;
   const modelDir = join(cacheDir, model);
+  const busy = () => new ServerError('Wait for the Slotstream checkpoint download to finish or cancel it first.', {
+    status: 409, code: 'SLOTSTREAM_DOWNLOAD_IN_PROGRESS',
+  });
+  return downloads.remove(modelDir, busy, () => removeCachedModel(model, modelDir, cacheDir));
+}
+
+async function removeCachedModel(model, modelDir, cacheDir) {
   try {
     const entry = await lstat(modelDir).catch((err) => {
       if (err.code === 'ENOENT') return null;
@@ -548,8 +447,6 @@ export async function removeSlotstreamModel(model, { cacheDir = slotstreamCacheD
     throw new ServerError('Could not remove the Slotstream checkpoint. Check the cache permissions and retry.', {
       status: 500, code: 'SLOTSTREAM_REMOVE_FAILED', cause: err,
     });
-  } finally {
-    removingCheckpoint = false;
   }
 }
 
@@ -562,11 +459,11 @@ export async function removeSlotstreamModel(model, { cacheDir = slotstreamCacheD
  * restarting.
  */
 export function cancelSlotstreamModelDownload({ model, cacheDir } = {}) {
-  return downloadSlot.cancel(slotstreamModelPath(requireRepo(model), { cacheDir }));
+  return downloads.cancel(slotstreamModelPath(requireRepo(model), { cacheDir }));
 }
 
 /** True while a checkpoint download is writing under `path` (or its `.partial`). */
-export const isSlotstreamDownloadInFlight = (path) => downloadSlot.isInFlight(path);
+export const isSlotstreamDownloadInFlight = (path) => downloads.isInFlight(path);
 
 /** Clears in-flight download bookkeeping (used by test suites). */
-export const _resetSlotstreamDownloadsForTests = () => downloadSlot.reset();
+export const _resetSlotstreamDownloadsForTests = () => downloads.reset();

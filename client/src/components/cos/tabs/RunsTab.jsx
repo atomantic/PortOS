@@ -1,5 +1,5 @@
 import ExecutionOptionsAttribution from '../../providers/ExecutionOptionsAttribution.jsx';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { Copy, Trash2, RotateCcw, ScrollText, Square } from '../../icons';
 import {
@@ -13,19 +13,32 @@ import {
 } from '../../../services/apiRuns.js';
 import { TABS } from '../constants';
 import { agentPath, taskPath } from '../crossLinks.js';
+import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import { useSocketResource } from '../../../hooks/useSocketResource';
-import { formatTime, formatRuntime, formatBytes, formatDateTime } from '../../../lib/formatters';
+import { formatCount, formatTime, formatRuntime, formatBytes, formatDateTime } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
+import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import ListLoadError from '../../ui/ListLoadError';
 import ProcessLogModal from '../../ui/ProcessLogModal';
 import { copyToClipboard } from '../../../lib/clipboard';
 
 const RUN_EVENTS = ['system:activity'];
-const NO_RUNS = [];
+const RUN_PAGE_SIZE = 100;
+const RUN_SOURCES = [
+  { value: 'all', label: 'All' },
+  { value: 'devtools', label: 'DevTools' },
+  { value: 'cos-agent', label: 'CoS' },
+];
+const RUN_STATUSES = [
+  { value: 'all', label: 'All Status' },
+  { value: 'success', label: 'Success' },
+  { value: 'running', label: 'Running' },
+  { value: 'failed', label: 'Failed' },
+];
 const CLEAR_FAILED = Symbol('clear failed runs');
 const runEventsPath = TABS.find(({ id }) => id === 'run-events').to;
 
@@ -38,65 +51,70 @@ export function runLogProcessName(source) {
 
 export default function RunsTab() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const deepLinkRunId = searchParams.get('run');
   const [expandedId, setExpandedId] = useState(null);
   const [expandedDetails, setExpandedDetails] = useState({});
   const detailRequests = useRef(new Map());
-  const [sourceFilter, setSourceFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const sourceFilter = RUN_SOURCES.find(filter => filter.value === searchParams.get('source'))?.value ?? 'all';
+  const statusFilter = RUN_STATUSES.find(filter => filter.value === searchParams.get('status'))?.value ?? 'all';
+  const setFilter = (name, value) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (value === 'all') next.delete(name);
+    else next.set(name, value);
+    return next;
+  });
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [stoppingIds, setStoppingIds] = useState(() => new Set());
   // The failed run whose system logs are open in the log modal, or null.
   const [logModalRun, setLogModalRun] = useState(null);
 
-  // Newest-100 page plus the server total behind it, for the "newest N of total" note.
-  const fetchRuns = useCallback(
-    () => getRuns(100, 0, sourceFilter, { silent: true }).then(data => ({
-      runs: data?.runs || [],
-      total: Number.isFinite(data?.total) ? data.total : null,
-    })),
-    [sourceFilter]
-  );
-  // Run lifecycle transitions (an AI run starting or ending, a CoS agent
-  // finishing, the post-listen boot close of runs a previous process left
-  // open, #16557) arrive as `system:activity` invalidations. The server
-  // coalesces a burst into one frame naming only its last source, so every
-  // frame re-reads the page in place; reconnect re-reads frames missed while
-  // offline. A failed re-read keeps the last successful rows on screen.
-  const { data: runsData, loading: runsLoading, error: runsError, refetch: loadRuns, updateData: updateRuns } = useSocketResource(
-    fetchRuns, { events: RUN_EVENTS, resourceKey: sourceFilter }
-  );
-  const runs = runsData?.runs ?? NO_RUNS;
-  const totalRuns = runsData?.total ?? null;
-  const loading = runsLoading && !runsData;
-  const listReady = Boolean(runsData);
-  // A confirmed local delete lowers the server total by `count`; null when the
-  // count is unknown for this source filter, which hides the note until a re-read.
-  // updateRuns also retires any re-read that started before the delete.
-  const removeRuns = (keep, count) => updateRuns(prev => prev && {
-    runs: prev.runs.filter(keep),
-    total: count !== null && prev.total !== null ? Math.max(0, prev.total - count) : null,
+  // Offset windows shift on run lifecycle changes. Refresh the loaded prefix
+  // in bounded requests so rows can move or leave without losing older pages.
+  const loadedWindow = useMemo(() => ({ size: RUN_PAGE_SIZE }), [sourceFilter, statusFilter]);
+  const fetchRuns = useCallback(async ({ cursor, signal }) => {
+    let offset = cursor ?? 0;
+    const pages = cursor == null ? Math.ceil(loadedWindow.size / RUN_PAGE_SIZE) : 1;
+    const items = [];
+    let total = null;
+    let hasMore = true;
+    for (let page = 0; page < pages && hasMore; page++) {
+      const result = await getRuns(RUN_PAGE_SIZE, offset, sourceFilter, { status: statusFilter, signal, silent: true });
+      signal.throwIfAborted();
+      items.push(...result.runs);
+      offset += result.runs.length;
+      total = result.total;
+      hasMore = result.runs.length > 0 && offset < total;
+    }
+    loadedWindow.size = Math.max(loadedWindow.size, offset);
+    return { items, total, nextCursor: hasMore ? offset : null };
+  }, [sourceFilter, statusFilter, loadedWindow]);
+
+  const page = usePagedCollection(fetchRuns, { replaceOnRefresh: true });
+  // Every activity frame can carry a run transition because the server
+  // coalesces activity from multiple sources into one invalidation.
+  const { refetch: loadRuns } = useSocketResource(page.refreshFirst, {
+    events: RUN_EVENTS, resourceKey: `${sourceFilter}|${statusFilter}`, immediate: false,
   });
-
-  // Filter runs by source and status
-  const filteredRuns = runs.filter(run => {
-    // Source filter (already applied via API, but kept for client-side consistency)
-    const matchesSource = sourceFilter === 'all' || run.source === sourceFilter;
-
-    // Status filter
-    let matchesStatus = true;
-    if (statusFilter === 'success') matchesStatus = run.success === true;
-    else if (statusFilter === 'running') matchesStatus = run.success === null;
-    else if (statusFilter === 'failed') matchesStatus = run.success === false;
-
-    return matchesSource && matchesStatus;
-  });
+  const runs = page.items;
+  const totalRuns = page.total;
+  const loading = !page.loaded && !page.error;
+  const listReady = page.loaded;
+  const removeRuns = (keep, count) => {
+    page.setItems(previous => previous.filter(keep), {
+      updateTotal: (total, previous) => {
+        if (total === null || count === null) return null;
+        const removed = count ?? previous.filter(run => !keep(run)).length;
+        return Math.max(0, total - removed);
+      },
+    });
+    if (page.hasMore) return loadRuns();
+  };
 
   const handleDelete = async (id) => {
     const deleted = await deleteRun(id).catch(() => null);
     if (!deleted && deleted !== undefined) return;
-    removeRuns(run => run.id !== id, 1);
+    removeRuns(run => run.id !== id);
     if (expandedId === id) setExpandedId(null);
     if (pinned?.run?.id === id) dropPin();
   };
@@ -240,22 +258,14 @@ export default function RunsTab() {
     return codeInfo[exitCode] || { label: 'Unknown', description: `Exit code ${exitCode}` };
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <BrailleSpinner text="Loading runs" />
-      </div>
-    );
-  }
-
   const hasFailedRuns = runs.some(run => run.success === false);
   const logProc = logModalRun ? runLogProcessName(logModalRun.source) : '';
 
   const handleClearFailed = async () => {
     const result = await deleteFailedRuns().catch(() => null);
     if (result !== null) {
-      // deletedCount spans every source, so it only adjusts the unfiltered total.
-      removeRuns(r => r.success !== false, sourceFilter === 'all' && Number.isFinite(result?.deletedCount) ? result.deletedCount : null);
+      const count = sourceFilter === 'all' && Number.isFinite(result?.deletedCount) ? result.deletedCount : null;
+      removeRuns(r => r.success !== false, statusFilter === 'running' || statusFilter === 'success' ? 0 : count);
       if (pinned?.run?.success === false) dropPin();
       else if (pinned?.status === 'loading') refreshPinned();
     }
@@ -553,16 +563,12 @@ export default function RunsTab() {
 
       {/* Source Filter */}
       <div role="group" aria-label="Filter runs by source" className="flex flex-wrap gap-1.5 sm:gap-2">
-        {[
-          { value: 'all', label: 'All' },
-          { value: 'devtools', label: 'DevTools' },
-          { value: 'cos-agent', label: 'CoS' }
-        ].map(filter => (
+        {RUN_SOURCES.map(filter => (
           <button
             key={filter.value}
             type="button"
             aria-pressed={sourceFilter === filter.value}
-            onClick={() => setSourceFilter(filter.value)}
+            onClick={() => setFilter('source', filter.value)}
             className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
               sourceFilter === filter.value
                 ? 'bg-port-accent text-white'
@@ -576,17 +582,12 @@ export default function RunsTab() {
 
       {/* Status Filter */}
       <div role="group" aria-label="Filter runs by status" className="flex flex-wrap gap-1.5 sm:gap-2">
-        {[
-          { value: 'all', label: 'All Status' },
-          { value: 'success', label: 'Success' },
-          { value: 'running', label: 'Running' },
-          { value: 'failed', label: 'Failed' }
-        ].map(filter => (
+        {RUN_STATUSES.map(filter => (
           <button
             key={filter.value}
             type="button"
             aria-pressed={statusFilter === filter.value}
-            onClick={() => setStatusFilter(filter.value)}
+            onClick={() => setFilter('status', filter.value)}
             className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
               statusFilter === filter.value
                 ? 'bg-port-accent text-white'
@@ -599,7 +600,7 @@ export default function RunsTab() {
       </div>
 
       {totalRuns > runs.length && (
-        <p className="text-xs text-gray-500">Showing the newest {runs.length} of {totalRuns} runs</p>
+        <p className="text-xs text-gray-500">Showing the newest {formatCount(runs.length)} of {formatCount(totalRuns)} runs</p>
       )}
       {pinned?.status === 'missing' && (
         <Banner tone="info" size="md" srLabel={false} role="note">Run not found or deleted.</Banner>
@@ -618,16 +619,24 @@ export default function RunsTab() {
 
       {/* Runs List */}
       <div className="bg-port-card border border-port-border rounded-lg sm:rounded-xl overflow-hidden">
-        {runsError && !runsData ? (
-          <ListLoadError what="runs" error={runsError} onRetry={loadRuns} className="m-3" />
-        ) : filteredRuns.length === 0 ? (
+        {loading ? (
+          <div className="flex items-center justify-center py-12">
+            <BrailleSpinner text="Loading runs" />
+          </div>
+        ) : page.error && !listReady ? (
+          <ListLoadError what="runs" error={page.error} onRetry={page.loadMore} className="m-3" />
+        ) : runs.length === 0 && !page.error ? (
           <div className="text-center py-12 text-gray-500">
-            {runs.length === 0 ? 'No AI runs yet' : 'No runs match the selected filters'}
+            {sourceFilter === 'all' && statusFilter === 'all' ? 'No AI runs yet' : 'No runs match the selected filters'}
           </div>
         ) : (
           <div className="divide-y divide-port-border">
-            {filteredRuns.map(renderRun)}
+            {runs.map(renderRun)}
           </div>
+        )}
+        {listReady && (page.hasMore || page.loading || page.error) && (
+          <InfiniteScrollFooter hasMore={page.hasMore} loading={page.loading} error={page.error}
+            onLoadMore={page.loadMore} label="Load older runs" />
         )}
       </div>
 

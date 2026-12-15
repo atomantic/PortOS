@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { addPeer, addTailcatPeer, startTailcatServe } from '../../services/apiInstances.js';
 import { Plus, Lock } from '../icons';
 import Drawer from '../Drawer';
@@ -20,6 +20,7 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
   const [tailcatHttps, setTailcatHttps] = useState(false);
   const [port, setPort] = useState(String(DEFAULT_PEER_PORT));
   const [name, setName] = useState('');
+  const authId = useId();
   const [showAuth, setShowAuth] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -238,32 +239,36 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
         <button
           type="button"
           onClick={() => setShowAuth(v => !v)}
-          className="inline-flex items-center gap-1 min-h-11 text-[11px] text-gray-500 hover:text-gray-300 transition-colors"
+          aria-expanded={showAuth}
+          aria-controls={authId}
+          className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-11 gap-1 text-[11px] text-gray-400 hover:text-white transition-colors"
         >
-          <Lock size={11} />
+          <Lock size={11} aria-hidden="true" />
           {showAuth ? 'Hide credentials' : 'Add credentials (peer behind an auth proxy)'}
         </button>
-        {showAuth && (
-          <div className="flex flex-wrap gap-2 mt-2">
-            <input
-              aria-label="Peer username"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              placeholder="Username (optional)"
-              autoComplete="off"
-              className="bg-port-bg border border-port-border rounded px-3 py-2 min-h-11 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent flex-1 min-w-[120px]"
-            />
-            <input
-              aria-label="Peer password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="Password"
-              type="password"
-              autoComplete="new-password"
-              className="bg-port-bg border border-port-border rounded px-3 py-2 min-h-11 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent flex-1 min-w-[120px]"
-            />
-          </div>
-        )}
+        <div id={authId} hidden={!showAuth}>
+          {showAuth && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              <input
+                aria-label="Peer username"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                placeholder="Username (optional)"
+                autoComplete="off"
+                className="bg-port-bg border border-port-border rounded px-3 py-2 min-h-11 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent flex-1 min-w-[120px]"
+              />
+              <input
+                aria-label="Peer password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="Password"
+                type="password"
+                autoComplete="new-password"
+                className="bg-port-bg border border-port-border rounded px-3 py-2 min-h-11 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent flex-1 min-w-[120px]"
+              />
+            </div>
+          )}
+        </div>
       </div>
     </form>
   );

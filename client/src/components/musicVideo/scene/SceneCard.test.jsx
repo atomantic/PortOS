@@ -274,8 +274,9 @@ describe('persisted render failure chip (#10154)', () => {
     const onGenerateVideo = vi.fn();
     const props = { position: { index: 0 }, actions: { onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateFrame: onGenerateFrame, onGenerateVideo: onGenerateVideo } };
     const { rerender } = render(<SceneCard scene={failedScene('image')} {...props} />);
-    expect(screen.getByText(/Frame failed: CUDA out of memory/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const alert = screen.getByText(/Frame failed: CUDA out of memory/).closest('[role=alert]');
+    expect(alert).toBeVisible();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     expect(onGenerateFrame).toHaveBeenCalledWith(expect.objectContaining({ sceneId: 's1' }));
     expect(onGenerateVideo).not.toHaveBeenCalled();
 

@@ -336,36 +336,14 @@ function buildProceduralImagePlan(direction, { revisionNotes = {}, greyboxes = {
   return plan;
 }
 
-/**
- * Build the full image plan for a direction: `{ [key]: { key, kind, label,
- * prompt, deps, refKeys, refImages?, refTemplates?, setId?, testIndex? } }`. Shipped
- * `refTemplates` precede all identity references. `refKeys` name
- * other plan keys whose image is passed as a reference (in order), then
- * `refImages` (a linked catalog record's Casting images, else the reference
- * labeled with its name, then the director's character identity images)
- * follow: only the project's and catalog's own images, never mood board
- * images. `catalogLikeness` is castAndSetsCatalogLikeness.js's result. A
- * revision note for a key is appended to its prompt.
- */
 const expressionGrid = (n) => (n === 0 || n > 4 ? '2 rows x 3 columns' : n === 4 ? '2 rows x 2 columns' : `1 row x ${n} columns`);
 // The angle row every face sheet opens with, so a close-up at any angle has a view of the same face.
 const FACE_SHEET_ANGLES = 'TOP ROW, five tight head-and-shoulders views with a neutral face: FRONT, 3/4 LEFT, PROFILE LEFT, 3/4 RIGHT, PROFILE RIGHT';
 const CAST_FACE_MOODS = '1) open laugh; 2) shy half-smile; 3) startled; 4) concentrating; 5) quiet and thoughtful';
 
-export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = {}, greyboxes = {}, catalogLikeness = {} } = {}) {
-  if (direction.medium === 'procedural') return buildProceduralImagePlan(direction, { revisionNotes, greyboxes });
-  const p = direction.protagonist || {};
-  const subjectKind = protagonistSubjectKind(p, project);
-  const nonHuman = subjectKind !== 'human';
-  const subjectName = p.name || `the ${subjectKind}`;
-  const peopleSheet = sheetViews(direction);
-  const looks = direction.looks || [];
-  const firstLook = looks[0];
-  const style = trimTo(direction.look, 500) || trimTo(project?.concept?.style, 500);
-  const peopleMedium = direction.renderingMedium
-    ? explicitSheetMedium(direction.renderingMedium)
-    : sheetMedium(direction.look, sheetMedium(project?.concept?.style));
-  const note = (key) => (revisionNotes[key] ? `Revision: ${revisionNotes[key]}` : '');
+const heightLine = (height) => (height ? `Height: ${height.text}` : '');
+
+function resolveCastLikeness(project, p, catalogLikeness) {
   const forms = p.forms || [];
   const bindings = formBindings(project, forms, catalogLikeness);
   const boundSubjects = new Set([...bindings.values()].map((b) => b.subjectId));
@@ -407,11 +385,39 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
   const protagonistHeight = resolveHeight(p.height || catalogLikeness[protagonistSubject?.id]?.height);
   const formHeight = (form) => resolveHeight(form.height || catalogLikeness[form.subjectId]?.height
     || protagonistForms.find((f) => f.age !== null && f.age === leadingAge(form.age))?.height, form.age);
-  const castHeight = (c) => resolveHeight(c.height || catalogLikeness[fixedFor('character', c.name)?.id]?.height);
-  const heightLine = (height) => (height ? `Height: ${height.text}` : '');
-  const plan = {};
+  const supportingCharacter = (cast) => {
+    const subject = fixedFor('character', cast.name);
+    return {
+      images: fixedImages(subject),
+      height: resolveHeight(cast.height || catalogLikeness[subject?.id]?.height),
+    };
+  };
+  const placeImages = (name) => fixedImages(fixedFor('place', name));
+  return { forms, bindings, identities, ageImages, protagonistHeight, formHeight, supportingCharacter, placeImages };
+}
 
-  plan.character = {
+function castPlanContext(project, direction, revisionNotes, catalogLikeness) {
+  const p = direction.protagonist || {};
+  const subjectKind = protagonistSubjectKind(p, project);
+  const nonHuman = subjectKind !== 'human';
+  const subjectName = p.name || `the ${subjectKind}`;
+  const peopleSheet = sheetViews(direction);
+  const looks = direction.looks || [];
+  const style = trimTo(direction.look, 500) || trimTo(project?.concept?.style, 500);
+  const peopleMedium = direction.renderingMedium
+    ? explicitSheetMedium(direction.renderingMedium)
+    : sheetMedium(direction.look, sheetMedium(project?.concept?.style));
+  const note = (key) => (revisionNotes[key] ? `Revision: ${revisionNotes[key]}` : '');
+  const lipSyncs = musicVideoLipSyncs(project);
+  return {
+    p, subjectKind, nonHuman, subjectName, peopleSheet, looks, style, peopleMedium, note, lipSyncs,
+    ...resolveCastLikeness(project, p, catalogLikeness),
+  };
+}
+
+function buildCharacterSheet({ p, nonHuman, subjectKind, subjectName, identities, protagonistHeight, looks, peopleMedium, peopleSheet, note }) {
+  const firstLook = looks[0];
+  return {
     key: 'character',
     kind: 'character',
     label: 'Character sheet',
@@ -442,9 +448,11 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       note('character'),
     ),
   };
+}
 
+function buildExpressionSheet({ p, nonHuman, subjectKind, subjectName, identities, peopleMedium, lipSyncs, note }) {
   const moods = (p.expressions || []).slice(0, 6);
-  plan.expressions = nonHuman ? {
+  return nonHuman ? {
     key: 'expressions',
     kind: 'expressions',
     label: 'Detail sheet',
@@ -475,9 +483,9 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       identity(p),
       moods.length
         ? `Panels: ${moods.map((mood, i) => `${i + 1}) ${mood}`).join('; ')}`
-        : musicVideoLipSyncs(project) ? `Panels: 1) singing full-voice with mouth wide open, eyes closed; 2) whispering close to the lens; 3) sly half-smile, eyes locked on camera; 4) ${p.gesture || 'a signature gesture toward the camera'}; 5) fingertips at parted lips, eyes half-lidded; 6) head tilted back, eyes shut`
+        : lipSyncs ? `Panels: 1) singing full-voice with mouth wide open, eyes closed; 2) whispering close to the lens; 3) sly half-smile, eyes locked on camera; 4) ${p.gesture || 'a signature gesture toward the camera'}; 5) fingertips at parted lips, eyes half-lidded; 6) head tilted back, eyes shut`
           : 'Panels: 1) eyes closed, head bowed; 2) thoughtful gaze aside; 3) gentle smile; 4) quiet resolve; 5) eyes lowered; 6) head tilted back, eyes shut',
-      !musicVideoLipSyncs(project) && 'Mouth closed in every panel: nobody is singing or speaking',
+      !lipSyncs && 'Mouth closed in every panel: nobody is singing or speaking',
       'Consistent identity across all panels',
       SQUARE_FACE,
       peopleMedium,
@@ -485,28 +493,28 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       note('expressions'),
     ),
   };
-  const lipSyncs = musicVideoLipSyncs(project);
+}
 
-  const props = direction.props || [];
-  if (props.length) {
-    plan.props = {
-      key: 'props',
-      kind: 'props',
-      label: 'Props',
-      deps: [],
-      refKeys: [],
-      prompt: join(
-        `Photographic prop reference sheet of ${props.length} object${props.length > 1 ? 's' : ''} on a seamless dark grey paper backdrop, each in its own panel with a small typewriter caption of its name, shown from the angle that reads it best`,
-        ...props.map((item) => `${item.name.toUpperCase()}${item.owner ? ` (${item.owner})` : ''}: ${item.description}`),
-        'Every object exactly as described, real and photographed with honest wear, nobody in frame, no brand names, logos or text on any object',
-        style && `Look: ${style}`,
-        `${PHOTO}, even studio light`,
-        note('props'),
-      ),
-    };
-  }
+function buildPropSheet(props, { style, note }) {
+  return {
+    key: 'props',
+    kind: 'props',
+    label: 'Props',
+    deps: [],
+    refKeys: [],
+    prompt: join(
+      `Photographic prop reference sheet of ${props.length} object${props.length > 1 ? 's' : ''} on a seamless dark grey paper backdrop, each in its own panel with a small typewriter caption of its name, shown from the angle that reads it best`,
+      ...props.map((item) => `${item.name.toUpperCase()}${item.owner ? ` (${item.owner})` : ''}: ${item.description}`),
+      'Every object exactly as described, real and photographed with honest wear, nobody in frame, no brand names, logos or text on any object',
+      style && `Look: ${style}`,
+      `${PHOTO}, even studio light`,
+      note('props'),
+    ),
+  };
+}
 
-  plan.looks = {
+function buildLooksSheet({ p, nonHuman, subjectName, looks, identities, peopleMedium, note }) {
+  return {
     key: 'looks',
     kind: 'looks',
     label: 'Looks',
@@ -540,13 +548,19 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       note('looks'),
     ),
   };
+}
 
+function addFormSheets(plan, direction, context) {
+  const { p, forms, bindings, ageImages, formHeight, nonHuman, subjectKind, subjectName, peopleMedium, peopleSheet, note } = context;
   // Other ages: the same person younger or older, each on their own sheet,
   // conditioned on the canonical one so the face carries across the years.
   for (const form of forms) {
     const key = `form:${form.id}`;
     const binding = bindings.get(form.id);
     const formRefs = binding ? binding.images || [] : ageImages(form);
+    const height = formHeight(form);
+    const medium = form.renderingMedium ? explicitSheetMedium(form.renderingMedium)
+      : direction.renderingMedium ? peopleMedium : sheetMedium(form.look, peopleMedium);
     plan[key] = {
       key,
       kind: 'form',
@@ -561,39 +575,40 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
         `NOT a human person: show only ${subjectName} itself, with no human body, no human face and no clothing`,
         formRefs.length && 'The SAME subject as the variant reference images: keep its silhouette, markings and build exactly',
         form.description,
-        heightLine(formHeight(form)),
+        heightLine(height),
         'Keep its core identity and silhouette consistent with the reference sheet while showing the described changes',
         form.hair && form.hair,
         form.wardrobe && `State: ${form.wardrobe}`,
         rulesLine(p),
         form.era && `Era: ${form.era}`,
         NON_HUMAN_VIEWS,
-        form.renderingMedium ? explicitSheetMedium(form.renderingMedium) : direction.renderingMedium ? peopleMedium : sheetMedium(form.look, peopleMedium),
+        medium,
         FLAT_GRAY_SUBJECT_SHEET_CLOSE,
         note(key),
       ) : join(
         `Character reference sheet of ${p.name || 'the protagonist'}${form.age ? ` at age ${form.age}` : ''}: the SAME person as the character reference, at a different age`,
         formRefs.length && 'The SAME person as the age reference images: keep their face, hair and build at this age exactly',
         form.description,
-        heightLine(formHeight(form)),
+        heightLine(height),
         'Keep what does not change with age: eye color and shape, brows, skin tone, distinguishing marks',
         form.hair && `hair: ${form.hair}`,
         form.wardrobe && `Wearing ${form.wardrobe}`,
         rulesLine(p),
         EMPTY_HANDS,
         form.era && `Era: ${form.era}`,
-        peopleSheet(subjectName, formHeight(form),
-          form.renderingMedium ? explicitSheetMedium(form.renderingMedium) : direction.renderingMedium ? peopleMedium : sheetMedium(form.look, peopleMedium)),
+        peopleSheet(subjectName, height, medium),
         note(key),
       ),
     };
   }
+}
 
+function addSupportingCastSheets(plan, cast, { p, supportingCharacter, peopleSheet, peopleMedium, lipSyncs, note }) {
   // Supporting cast: each recurring person gets their own photographic sheet,
   // the same layout as the protagonist's, so shots naming them keep them.
-  for (const c of direction.cast || []) {
+  for (const c of cast) {
     const key = `cast:${c.id}`;
-    const castImages = fixedImages(fixedFor('character', c.name));
+    const { images: castImages, height } = supportingCharacter(c);
     plan[key] = {
       key,
       kind: 'cast',
@@ -606,11 +621,11 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
         `Character reference sheet of ONE consistent person, ${c.name}${c.role ? `, the ${c.role}` : ''}: ${c.description || ''}`,
         castImages.length && 'The SAME person as the reference images: keep their face, hair and build exactly',
         identity(c),
-        heightLine(castHeight(c)),
+        heightLine(height),
         c.wardrobe && `Wearing ${c.wardrobe}`,
         EMPTY_HANDS,
         p.name && `A different person from ${p.name}`,
-        peopleSheet(c.name, castHeight(c), peopleMedium),
+        peopleSheet(c.name, height, peopleMedium),
         note(key),
       ),
     };
@@ -637,14 +652,17 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       ),
     };
   }
+}
 
+function addSetPlates(plan, direction, greyboxes, { p, style, placeImages, note }) {
   const plateStyle = withoutPeople(style, p.name);
   for (const set of direction.sets || []) {
     const key = `set:${set.id}`;
     const plateLight = withoutPeople(set.lighting, p.name);
     // A memory set is shot on its own era's stock, not the present story's.
     const setLook = withoutPeople(set.look, p.name) || plateStyle;
-    const placeImages = greyboxes[set.id]?.reference.imageId ? [greyboxes[set.id].reference.imageId] : fixedImages(fixedFor('place', set.name));
+    const greyboxImage = greyboxes[set.id]?.reference.imageId;
+    const images = greyboxImage ? [greyboxImage] : placeImages(set.name);
     plan[key] = {
       key,
       kind: 'plate',
@@ -653,10 +671,10 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       ...(set.setReference?.greyboxShotId ? { setReference: set.setReference } : {}),
       deps: [],
       refKeys: [],
-      ...(placeImages.length ? { refImages: placeImages } : {}),
+      ...(images.length ? { refImages: images } : {}),
       prompt: join(
         'Empty set plate, no people',
-        placeImages.length && 'The same location as the reference images',
+        images.length && 'The same location as the reference images',
         withoutPeople(set.description, p.name) || set.name,
         eraLine(set.era),
         plateLight && `Lighting: ${plateLight}`,
@@ -667,7 +685,52 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       ),
     };
   }
+}
 
+function buildNonHumanTestPrompt({ scene, form, look, action, height, era, lighting, testLook, revision }, { p, subjectName, subjectKind }) {
+  const description = nonHumanIdentity(p, { includeSignature: false });
+  return join(
+    scene,
+    form
+      ? `Place ${subjectName} from the ${form.label} reference sheet in it (${[form.age && `${subjectName} (${form.age})`, form.description].filter(Boolean).join('; ') || form.label}). Show ${subjectName} itself as a ${subjectKind}, NOT a human person and with no human body or clothing`
+      : `Place ${subjectName} from the reference sheet in it${description ? ` (${description})` : ''}. Show ${subjectName} itself as a ${subjectKind}, NOT a human person and with no human body or clothing`,
+    form ? form.wardrobe && `In state: ${form.wardrobe}` : look && `In state ${look.name}: ${look.description}`,
+    action,
+    heightScaleLine(form ? `${subjectName} (${form.label})` : subjectName, height),
+    era ? eraLine(era) : form && `The place as it was during ${form.age || form.label}, with period-correct buildings, vehicles and props`,
+    lighting && `Light: ${lighting}`,
+    subjectLightLine([testLook], { always: true }),
+    testLook && `Look: ${testLook}`,
+    revision,
+  );
+}
+
+function buildHumanTestPrompt({ scene, form, look, action, height, era, lighting, testLook, revision }, p) {
+  const subjectName = p.name || 'the protagonist';
+  return join(
+    scene,
+    // Test actions may use a prop, and legacy cards match their exact saved
+    // prompt. Keep sheet-only signature instructions out of these frames.
+    form
+      ? `Place the person from the ${form.label} character sheet in it (${[form.age && `${subjectName} at age ${form.age}`, form.hair && `hair: ${form.hair}`].filter(Boolean).join('; ') || form.label})`
+      : `Place the person from the character sheet in it (${identity(p, { includeSignature: false })})`,
+    form ? form.wardrobe && `Wearing ${form.wardrobe}` : look && `Wearing ${look.description}`,
+    action,
+    heightScaleLine(form ? `${subjectName} ${form.age ? `at age ${form.age}` : `(${form.label})`}` : subjectName, height),
+    era ? eraLine(era) : form && `The place as it was when ${subjectName} was ${form.age || form.label}, with period-correct buildings, vehicles and props`,
+    lighting && `Light: ${lighting}`,
+    // A test frame puts a person into a plate: lit apart from it, they read as pasted in.
+    // Judged on the look this frame uses (an era's own look overrides the project's).
+    peopleLightLine([testLook], { always: true }),
+    // Identity sheets carry no film stock; every frame takes its scene look.
+    testLook && `Look: ${testLook}`,
+    revision,
+  );
+}
+
+function addTestFrames(plan, project, direction, context) {
+  const { p, looks, forms, nonHuman, style, formHeight, protagonistHeight, note } = context;
+  const firstLook = looks[0];
   plannedTests(project, direction).forEach((test, i) => {
     const set = (direction.sets || []).find((s) => s.id === test.setId);
     const look = looks.find((l) => l.name === test.look) || firstLook;
@@ -678,7 +741,11 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
     // A memory frame takes the period and film stock of the age it shows, else
     // of its set; the present story's look would render a 1965 memory in 1985 color.
     const era = form?.era || set?.era || '';
-    const testLook = form?.look || set?.look || '';
+    const testLook = form?.look || set?.look || style;
+    const medium = form?.renderingMedium || direction.renderingMedium;
+    const scene = `${medium ? `Music video still. Rendering medium: ${medium}` : 'Photorealistic music video still'}, wide 16:9. Recreate the ${set?.name || 'set'} from the set plate reference, same camera angle and light`;
+    const height = form ? formHeight(form) : protagonistHeight;
+    const frame = { scene, form, look, height, era, testLook, action: test.action, lighting: set?.lighting, revision: note(key) };
     plan[key] = {
       key,
       kind: 'test',
@@ -688,41 +755,35 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       test: { ...test },
       deps: (form ? [`form:${form.id}`, `set:${test.setId}`] : ['character', `set:${test.setId}`, 'looks']).filter((k) => plan[k]),
       refKeys: (form ? [`set:${test.setId}`, `form:${form.id}`] : [`set:${test.setId}`, 'character', 'looks']).filter((k) => plan[k]),
-      prompt: nonHuman ? join(
-        `${form?.renderingMedium || direction.renderingMedium ? `Music video still. Rendering medium: ${form?.renderingMedium || direction.renderingMedium}` : 'Photorealistic music video still'}, wide 16:9. Recreate the ${set?.name || 'set'} from the set plate reference, same camera angle and light`,
-        form
-          ? `Place ${subjectName} from the ${form.label} reference sheet in it (${[form.age && `${subjectName} (${form.age})`, form.description].filter(Boolean).join('; ') || form.label}). Show ${subjectName} itself as a ${subjectKind}, NOT a human person and with no human body or clothing`
-          : `Place ${subjectName} from the reference sheet in it${nonHumanIdentity(p, { includeSignature: false }) ? ` (${nonHumanIdentity(p, { includeSignature: false })})` : ''}. Show ${subjectName} itself as a ${subjectKind}, NOT a human person and with no human body or clothing`,
-        form ? form.wardrobe && `In state: ${form.wardrobe}` : look && `In state ${look.name}: ${look.description}`,
-        test.action,
-        heightScaleLine(form ? `${subjectName} (${form.label})` : subjectName, form ? formHeight(form) : protagonistHeight),
-        era ? eraLine(era) : form && `The place as it was during ${form.age || form.label}, with period-correct buildings, vehicles and props`,
-        set?.lighting && `Light: ${set.lighting}`,
-        subjectLightLine([testLook || style], { always: true }),
-        (testLook || style) && `Look: ${testLook || style}`,
-        note(key),
-      ) : join(
-        `${form?.renderingMedium || direction.renderingMedium ? `Music video still. Rendering medium: ${form?.renderingMedium || direction.renderingMedium}` : 'Photorealistic music video still'}, wide 16:9. Recreate the ${set?.name || 'set'} from the set plate reference, same camera angle and light`,
-        // Test actions may use a prop, and legacy cards match their exact saved
-        // prompt. Keep sheet-only signature instructions out of these frames.
-        form
-          ? `Place the person from the ${form.label} character sheet in it (${[form.age && `${p.name || 'the protagonist'} at age ${form.age}`, form.hair && `hair: ${form.hair}`].filter(Boolean).join('; ') || form.label})`
-          : `Place the person from the character sheet in it (${identity(p, { includeSignature: false })})`,
-        form ? form.wardrobe && `Wearing ${form.wardrobe}` : look && `Wearing ${look.description}`,
-        test.action,
-        heightScaleLine(form ? `${p.name || 'the protagonist'} ${form.age ? `at age ${form.age}` : `(${form.label})`}` : p.name || 'the protagonist', form ? formHeight(form) : protagonistHeight),
-        era ? eraLine(era) : form && `The place as it was when ${p.name || 'the protagonist'} was ${form.age || form.label}, with period-correct buildings, vehicles and props`,
-        set?.lighting && `Light: ${set.lighting}`,
-        // A test frame puts a person into a plate: lit apart from it, they read as pasted in.
-        // Judged on the look this frame uses (an era's own look overrides the project's).
-        peopleLightLine([testLook || style], { always: true }),
-        // Identity sheets carry no film stock; every frame takes its scene look.
-        (testLook || style) && `Look: ${testLook || style}`,
-        note(key),
-      ),
+      prompt: nonHuman ? buildNonHumanTestPrompt(frame, context) : buildHumanTestPrompt(frame, p),
     };
   });
+}
 
+/**
+ * Build the full image plan for a direction: `{ [key]: { key, kind, label,
+ * prompt, deps, refKeys, refImages?, refTemplates?, setId?, testIndex? } }`. Shipped
+ * `refTemplates` precede all identity references. `refKeys` name
+ * other plan keys whose image is passed as a reference (in order), then
+ * `refImages` (a linked catalog record's Casting images, else the reference
+ * labeled with its name, then the director's character identity images)
+ * follow: only the project's and catalog's own images, never mood board
+ * images. `catalogLikeness` is castAndSetsCatalogLikeness.js's result. A
+ * revision note for a key is appended to its prompt.
+ */
+export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = {}, greyboxes = {}, catalogLikeness = {} } = {}) {
+  if (direction.medium === 'procedural') return buildProceduralImagePlan(direction, { revisionNotes, greyboxes });
+  const context = castPlanContext(project, direction, revisionNotes, catalogLikeness);
+  const plan = {
+    character: buildCharacterSheet(context),
+    expressions: buildExpressionSheet(context),
+  };
+  if (direction.props?.length) plan.props = buildPropSheet(direction.props, context);
+  plan.looks = buildLooksSheet(context);
+  addFormSheets(plan, direction, context);
+  addSupportingCastSheets(plan, direction.cast || [], context);
+  addSetPlates(plan, direction, greyboxes, context);
+  addTestFrames(plan, project, direction, context);
   return plan;
 }
 

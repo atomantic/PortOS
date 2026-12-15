@@ -27,7 +27,7 @@ export default function VideoGenFormNotices({ remixHandoff, byov, showByov, weig
       )}
       {remixHandoffProblem && (
         <div
-          role="status"
+          role="alert"
           className="rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-3 text-xs text-port-warning flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
         >
           <div>
@@ -41,16 +41,16 @@ export default function VideoGenFormNotices({ remixHandoff, byov, showByov, weig
               <button
                 type="button"
                 onClick={retryRemixHandoff}
-                className="whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80"
+                className="min-h-[44px] pointer-fine:sm:min-h-0 border border-port-accent whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />
                 Retry
               </button>
             )}
             <button
               type="button"
               onClick={dismissRemixHandoff}
-              className="text-gray-400 hover:text-gray-200 text-xs"
+              className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0 text-xs text-gray-300 hover:text-white"
             >
               Dismiss
             </button>

@@ -54,6 +54,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `issueWatcher/` | Issue watcher input gathering, forge actions, handback, and PR approvals. |
 | `layeredIntelligence/` | Intelligence gathering, deduplication, approval routing, and forge filing. |
 | `lmStudio/` | LM Studio HTTP access, model storage, and local process control. |
+| `localLlm/` | Checkpoint transfers, progress, cancellation, and removal for local language models. |
 | `mediaAssetIndex/` | Media asset indexing, gallery queries, and persistence. |
 | `mediaCollections/` | Media collection edits, storage, owner adapters, and sync merges. |
 | `mediaJobQueue/` | Media job admission, execution, cancellation, and recovery. |
@@ -64,6 +65,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `ollama/` | Ollama daemon, model discovery, pulls, imports, and cache management. |
 | `persistent/` | Persistent Mind context and capability execution, attachments, and bundles. |
 | `promptRunner/` | Prompt execution, fallback policy, local budgets, and schema repair. |
+| `prReviewer/` | Security scan results and handoff to the PR eligibility stage. |
 | `promptSections/` | Prompt sections for agent context, claims, and completion. |
 | `rigging/` | Model skinning, rigging jobs, and animation clip library. |
 | `runwayCreative/`, `sunoMcp/` | Runway and Suno integrations, authentication, and media operations. |

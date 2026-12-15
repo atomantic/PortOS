@@ -16,7 +16,7 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
     const offset = parseInt(query.data.offset) || 0;
     const source = query.data.source || 'all';
 
-    const result = await runnerService.listRuns(limit, offset, source);
+    const result = await runnerService.listRuns(limit, offset, source, query.data.status);
     res.json(result);
   }));
 

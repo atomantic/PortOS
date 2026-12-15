@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 import { Toaster, toast } from '../../ui/Toast';
-import { deleteRun, deleteFailedRuns, getRunPrompt, getRunOutput } from '../../../services/apiRuns.js';
+import { getRuns, deleteRun, deleteFailedRuns, getRunPrompt, getRunOutput } from '../../../services/apiRuns.js';
 import RunsTab, { runLogProcessName } from './RunsTab';
 
 vi.mock('../../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('../../ui/ProcessLogModal', () => ({ default: () => null }));
 vi.mock('../../../services/apiRuns.js', () => ({
-  getRuns: async () => ({ runs: [failedRun, runningRun] }),
+  getRuns: vi.fn(async (_limit, _offset, source, { status }) => {
+    const runs = [failedRun, runningRun].filter(run =>
+      (source === 'all' || source === run.source) && (status === 'all' || status === (run.success === false ? 'failed' : 'running')));
+    return { runs, total: runs.length };
+  }),
   getRun: vi.fn(),
   getRunPrompt: vi.fn().mockResolvedValue('Full prompt'),
   getRunOutput: vi.fn().mockResolvedValue('Full output'),
@@ -37,8 +41,13 @@ const runningRun = {
   prompt: 'Running task',
 };
 
-const renderTab = () => render(
-  <MemoryRouter>
+function Location() {
+  return <div data-testid="location">{useLocation().search}</div>;
+}
+
+const renderTab = (path = '/cos/runs') => render(
+  <MemoryRouter initialEntries={[path]}>
+    <Location />
     <RunsTab />
     <Toaster />
   </MemoryRouter>,
@@ -125,6 +134,7 @@ describe('RunsTab accessibility', () => {
   it('requires a separate confirmation to stop and delete a running run', async () => {
     const user = userEvent.setup();
     deleteRun.mockResolvedValueOnce({ success: true });
+    getRuns.mockResolvedValueOnce({ runs: [failedRun, runningRun], total: 2 });
     renderTab();
     const row = within(await screen.findByTestId('run-row-running-example'));
     const deleteButton = () => row.getByRole('button', { name: /^Delete run/ });
@@ -150,6 +160,7 @@ describe('RunsTab accessibility', () => {
   it('describes the install-wide scope and requires confirmation before clearing failed runs', async () => {
     const user = userEvent.setup();
     deleteFailedRuns.mockResolvedValueOnce({ deletedCount: 20 });
+    getRuns.mockResolvedValueOnce({ runs: [failedRun, runningRun], total: 2 });
     renderTab();
     const clear = await screen.findByRole('button', { name: 'Clear Failed', exact: true });
     const question = 'Delete every failed run on this install? This removes their prompts and output.';
@@ -184,6 +195,29 @@ describe('RunsTab accessibility', () => {
 
     expect(await navigator.clipboard.readText()).toBe(failedRun.id);
     expect(await screen.findByRole('status')).toHaveTextContent('Execution ID copied to clipboard');
+  });
+
+  it('restores URL filters and loads matching results past the first 100 while preserving other parameters', async () => {
+    const user = userEvent.setup();
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({ ...failedRun, id: `failed-${index}` }));
+    getRuns.mockResolvedValueOnce({ runs: firstPage, total: 101 });
+    getRuns.mockResolvedValueOnce({ runs: [{ ...failedRun, id: 'failed-100' }], total: 101 });
+    renderTab('/cos/runs?source=cos-agent&status=failed&run=failed-0');
+
+    expect(await screen.findByTestId('run-row-failed-0')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'CoS', pressed: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Failed', pressed: true })).toBeVisible();
+    expect(getRuns).toHaveBeenLastCalledWith(100, 0, 'cos-agent', expect.objectContaining({ status: 'failed' }));
+    await user.click(screen.getByRole('button', { name: 'Load older runs' }));
+    expect(await screen.findByTestId('run-row-failed-100')).toBeVisible();
+    expect(screen.getByTestId('run-row-failed-0')).toBeVisible();
+    expect(getRuns).toHaveBeenLastCalledWith(100, 100, 'cos-agent', expect.objectContaining({ status: 'failed' }));
+
+    await user.click(screen.getByRole('button', { name: 'DevTools' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('?source=devtools&status=failed&run=failed-0');
+    expect(await screen.findByText('No runs match the selected filters')).toBeVisible();
+    expect(screen.queryByTestId('run-row-failed-100')).not.toBeInTheDocument();
+    expect(getRuns).toHaveBeenLastCalledWith(100, 0, 'devtools', expect.objectContaining({ status: 'failed' }));
   });
 
   it('presses exactly the selected button in each named filter group', async () => {

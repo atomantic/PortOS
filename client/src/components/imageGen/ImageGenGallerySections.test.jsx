@@ -1,6 +1,7 @@
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
 vi.mock('../../services/apiLocalLlm', () => ({ getVisionModels: async () => ({ models: [] }) }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { verifyImageNow } from '../../services/apiImageVerifier';
@@ -89,4 +90,33 @@ describe('recent gallery batch verification', () => {
       log.mockRestore();
     }
   });
+});
+
+it('keeps the hidden gallery disclosure associated with its panel across toggles', () => {
+  const loadMoreHidden = vi.fn();
+  function Gallery() {
+    const [showHidden, setShowHidden] = useState(false);
+    return (
+      <ImageGenGallerySections
+        gallery={{
+          galleryTotal: 0, visibleGallery: [], visibleGalleryItems: [],
+          hiddenTotal: 12, hiddenGalleryItems: [], showHidden, setShowHidden, hasMoreHidden: true, loadMoreHidden,
+        }}
+        cards={{}}
+      />
+    );
+  }
+
+  render(<Gallery />);
+  const trigger = screen.getByRole('button', { name: 'Show hidden (12)', expanded: false });
+  const panel = document.getElementById(trigger.getAttribute('aria-controls'));
+  expect(panel).toHaveAttribute('hidden');
+  fireEvent.click(trigger);
+  expect(screen.getByRole('button', { name: 'Hide hidden (12)', expanded: true })).toBe(trigger);
+  expect(panel).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Show more hidden' }));
+  expect(loadMoreHidden).toHaveBeenCalledOnce();
+  fireEvent.click(trigger);
+  expect(panel).toHaveAttribute('hidden');
+  expect(screen.queryByRole('button', { name: 'Show more hidden' })).toBeNull();
 });

@@ -122,10 +122,8 @@ function affectsTouchpoints({ source, kind }) {
 // required; there is no way to wipe every source in one call.
 router.delete('/events', asyncHandler(async (req, res) => {
   const filters = validateRequest(eraseQuerySchema, req.query);
-  const result = await humanActivity.eraseEvents(filters);
-  if (filters.source === 'spotify' && !filters.kind && !filters.from && !filters.to) {
-    await spotifyAuth.clearAuth();
-  }
+  const disconnectSpotify = filters.source === 'spotify' && !filters.kind && !filters.from && !filters.to;
+  const { deleted } = disconnectSpotify ? await spotifyAuth.clearAuth() : await humanActivity.eraseEvents(filters);
   // Lazy imports keep twinEnrichment and tribe off timeline's boot closure.
   if (affectsTwinEvidence(filters)) {
     const { aggregateTwinEvidence } = await import('../services/twinEnrichment.js');
@@ -139,7 +137,7 @@ router.delete('/events', asyncHandler(async (req, res) => {
       ...(filters.to ? { to: filters.to } : {}),
     });
   }
-  res.json(result);
+  res.json({ deleted });
 }));
 
 // Shared handler for the bulk-backfill importers (#2160). Each accepts a ZIP or

@@ -11,13 +11,13 @@ import { stat } from 'fs/promises';
 import { execFile } from '../lib/childProcess.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 import { expandHome, sleep } from '../lib/fileUtils.js';
-import { createDaemonLogFiles, createDaemonWatcher, createPm2ExitTail, pm2ArgValue, waitForDaemonReady, LLAMA_APP } from '../lib/managedDaemon.js';
+import { createRuntimeDaemon, pm2ArgValue, LLAMA_APP } from '../lib/managedDaemon.js';
 import { parseSpecTypes, isDraftSpecType, resolveSpecModelPath } from '../lib/specDecodePresets.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { isPortInUse } from '../lib/platform.js';
 import { PORTS } from '../lib/ports.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { execPm2, getAppStatusStrict, clearJlistCache, getSavedProcessNames } from './pm2.js';
+import * as pm2 from './pm2.js';
 import {
   _setLlamaInstallPlatformForTests,
   getLlamaServerInstallPlan,
@@ -30,10 +30,6 @@ import {
 // partial-mock fileUtils without it. Same reason `services/aiProvider.js` defers
 // `localModelHealing`.
 const PROBE_TIMEOUT_MS = 1500;
-const STARTUP_WAIT_TIMEOUT_MS = 4000;
-const STARTUP_POLL_DELAY_MS = 500;
-const RELAUNCH_READY_TIMEOUT_MS = 120000;
-const RELAUNCH_POLL_DELAY_MS = 1000;
 // `llama-server --help` is a fast local exec; this only bounds a wedged binary.
 const HELP_PROBE_TIMEOUT_MS = 5000;
 // llama.cpp's own in-place idle unload. See `supportsSleepIdle`.
@@ -45,17 +41,6 @@ const sleepIdleSupport = new Map();
 // See `configuredSleepIdleMinutes`. Only `_resetLlamaServerStateForTests` writes it.
 let sleepIdleMinutesOverride = null;
 let sleepIdleKeepLoadedOverride = null;
-// How long a relaunch waits for the kernel to release the old listener.
-const PORT_RELEASE_TIMEOUT_MS = 5000;
-// How long a relaunch waits for the new process to answer. `startLlamaServer`
-// polls for only STARTUP_WAIT_TIMEOUT_MS, which a large GGUF routinely exceeds
-// while loading — so a relaunch must not read "not ready yet" as "wedged".
-// Mutable only through the test seam below: a suite asserting the give-up path
-// cannot sit through two real minutes of polling.
-let startupWaitTimeoutMs = STARTUP_WAIT_TIMEOUT_MS;
-let startupPollDelayMs = STARTUP_POLL_DELAY_MS;
-let relaunchReadyTimeoutMs = RELAUNCH_READY_TIMEOUT_MS;
-let relaunchPollDelayMs = RELAUNCH_POLL_DELAY_MS;
 // How many times a path that would REFUSE on an unreadable PM2 re-reads it
 // first. See `readLlamaServerStatusRetrying`.
 const PM2_READ_RETRIES = 2;
@@ -64,34 +49,10 @@ const PM2_READ_RETRIES = 2;
 const PM2_READ_RETRY_DELAY_MS = 250;
 let pm2ReadRetryDelayMs = PM2_READ_RETRY_DELAY_MS;
 
-// The launch line the daemon was serving BEFORE PortOS put an assessment tuning
-// on it. `null` means no PortOS-applied tuning is in effect — either none was
-// ever applied, or it has since been cleared — and is what makes an UNTUNED
-// assessment honest: without it a baseline run would sample whatever the
-// previous measurement left running and file the numbers as "Backend defaults".
-//
-// Deliberately NOT the same thing as `CLEARED_TUNING`. That renders the launch
-// line with every sweepable knob off, which also wipes flags the USER set on the
-// LLMs page — correct for a sweep, which captured them and will put them back,
-// and wrong for an ordinary measurement, which did not. Restoring the captured
-// line undoes only what PortOS itself applied.
-//
-// Module state, so it does not survive a PortOS restart that re-adopts a still
-// -tuned PM2 process. That case degrades to today's behaviour (the untuned run
-// no-ops) rather than to a wrong relaunch, and the reconstructed launch line
-// cannot tell a PortOS tuning apart from the same flags typed by the user.
+// Keep the original launch until an untuned assessment restores it. After a
+// restart PM2 argv cannot distinguish a user flag from an assessment flag.
 export const llamaLaunchState = { currentConfig: null, preTuningConfig: null };
 export const clearSleepIdleSupport = () => sleepIdleSupport.clear();
-let lastExitError = null;
-
-
-/**
- * Probes whether an OpenAI-compatible endpoint responds at the given host/port.
- * Shares one implementation with the readiness checklist.
- */
-const probeEndpoint = async (endpoint) =>
-  (await probeOpenAiModels(endpoint, { timeoutMs: PROBE_TIMEOUT_MS })).reachable;
-
 
 /**
  * Does the installed `llama-server` understand `--sleep-idle-seconds`?
@@ -246,50 +207,17 @@ function parseConfigFromArgs(args) {
 const endpointFor = (config) =>
   `http://${config?.host || '127.0.0.1'}:${config?.port ?? PORTS.LLAMA_SERVER}/v1`;
 
-const daemon = createDaemonWatcher({
-  appName: LLAMA_APP,
-  defaultPort: PORTS.LLAMA_SERVER,
-  endpointFor,
-  parseConfigFromArgs,
-  probe: probeEndpoint,
-  isPortInUse: (...args) => isPortInUse(...args),
-  sleep,
-  getConfig: () => llamaLaunchState.currentConfig,
-  setConfig: (config) => { llamaLaunchState.currentConfig = config; },
-  getLastExitError: () => lastExitError,
-  setLastExitError: (error) => { lastExitError = error; },
-  getAppStatus: (...args) => getAppStatusStrict(...args),
-  clearStatusCache: () => clearJlistCache(),
-  getSavedProcessNames: (...args) => getSavedProcessNames(...args),
-  execPm2: (...args) => execPm2(...args),
-  getPortReleaseTimeoutMs: () => PORT_RELEASE_TIMEOUT_MS,
-  preserveConfigOnReadFailure: true,
+const daemon = createRuntimeDaemon({
+  appName: LLAMA_APP, label: 'llama-server', codePrefix: 'LLAMA_SERVER', defaultPort: PORTS.LLAMA_SERVER,
+  state: llamaLaunchState, endpointFor, parseConfigFromArgs, pm2, sleep, isPortInUse: (port) => isPortInUse(port),
+  probe: async (endpoint) => (await probeOpenAiModels(endpoint, { timeoutMs: PROBE_TIMEOUT_MS })).reachable,
+  start: startLlamaServerUnlocked, onStopped: () => { llamaLaunchState.preTuningConfig = null; },
+  preserveConfigOnReadFailure: true, stopFailedRestore: true,
+  timings: { startupWait: 4000, startupPoll: 500, relaunchReadyTimeout: 120_000 },
 });
-const appendLog = daemon.appendLog;
-const llamaLogs = createDaemonLogFiles(LLAMA_APP);
-const exitTail = createPm2ExitTail({ appName: LLAMA_APP, execPm2: (...a) => execPm2(...a), appendLog });
-
-/**
- * Just the base URL llama-server is serving on — no endpoint probe, no PM2 log
- * fetch.
- *
- * `getLlamaServerStatus` answers a much bigger question and pays for it with a
- * network probe AND an `execPm2 logs` subprocess. A caller that only needs
- * "which port is it on?" (the assessments read path, which runs on every
- * Performance page load) must not spawn a process to find out and then discard
- * the logs it paid for.
- *
- * Reads the same recovered-config path as the status call, so a PortOS restart
- * that left the PM2 process online still resolves the real port rather than the
- * default.
- */
-export async function getLlamaServerEndpoint() {
-  if (!usesInstallSidecars()) return null;
-  // Reconstructs `currentConfig` from PM2's args as a side effect when PortOS
-  // restarted under a still-running daemon — see `readLlamaServerLaunch`.
-  if (!llamaLaunchState.currentConfig) await readLlamaServerLaunch();
-  return daemon.endpoint();
-}
+const { appendLog } = daemon;
+export const getLlamaServerEndpoint = daemon.getEndpoint;
+export const relaunchWithConfig = daemon.relaunch;
 
 /**
  * Returns current status of llama-server (binary availability, running state, config, logs).
@@ -396,8 +324,6 @@ async function assertLaunchable(binaryPath, { model, host, port }) {
   return daemon.assertPortFree({
     host,
     port,
-    label: 'llama-server',
-    codePrefix: 'LLAMA_SERVER',
     portAdvice: 'Choose a different port under Advanced options before starting llama-server.',
     // Keep the missing-model refusal between PM2 ownership and port probes.
     beforeProbe: () => {
@@ -556,7 +482,6 @@ export async function startLlamaServerUnlocked(options = {}) {
   const args = buildLaunchArgs(resolved);
   const { host, port, model, draftPath, projectorPath } = resolved;
 
-  lastExitError = null;
   daemon.resetLogs();
   logLaunchResolution(resolved, args);
 
@@ -569,64 +494,17 @@ export async function startLlamaServerUnlocked(options = {}) {
 
   console.log(`🦙 llama-server starting on ${host}:${port} (model ${model}${draftPath ? `, drafter ${draftPath}` : ''}${projectorPath ? `, projector ${projectorPath}` : ''})`);
   return daemon.launch({
-    binaryPath,
-    args,
-    endpoint,
-    waitMs: startupWaitTimeoutMs,
-    pollMs: startupPollDelayMs,
-    logs: llamaLogs,
-    label: 'llama-server',
-    codePrefix: 'LLAMA_SERVER',
+    binaryPath, args, endpoint,
     // Keep the historical formatting of llama-server's exit tail.
     trimExitOutput: true,
   });
 }
 
-/** Stops the managed llama-server process. */
-export async function stopLlamaServer() {
-  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
-  return daemon.stop({
-    label: 'llama-server',
-    onStopped: () => {
-      // A tuning relaunch re-establishes the baseline from its captured config.
-      llamaLaunchState.preTuningConfig = null;
-    },
-  });
-}
+export const stopLlamaServer = daemon.stop;
 
-/**
- * Block until nothing is listening on `port`, or the timeout elapses.
- *
- * `startLlamaServer` refuses when the port is still bound, and PM2's delete
- * returns before the kernel has released the listener — without this a relaunch
- * loses a race with itself and reports "port already in use" for the server it
- * just stopped.
- */
+// PM2 can return before the kernel releases the listener.
 export const waitForPortRelease = daemon.waitForPortRelease;
-
-/**
- * Block until the endpoint answers, or the readiness budget elapses. Fails
- * fast, with PM2's exit tail, when the process dies while loading — a GGUF OOM
- * after the startup window must not cost the full budget polling a dead port.
- *
- * @returns {Promise<{ready: boolean, reason: string|null}>}
- */
-const waitForEndpoint = (endpoint) => !usesInstallSidecars()
-  ? Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON })
-  : waitForDaemonReady({
-  endpoint,
-  label: 'llama-server',
-  probe: probeEndpoint,
-  getStatusStrict: () => getAppStatusStrict(LLAMA_APP),
-  clearStatusCache: clearJlistCache,
-  exitTail,
-  sleep,
-  timeoutMs: relaunchReadyTimeoutMs,
-  pollMs: relaunchPollDelayMs,
-});
-
-/** Wait for a just-started server to answer (stops early when PM2 reports it dead); `{ready, reason}`. */
-export const waitForLlamaServerReady = waitForEndpoint;
+export const waitForLlamaServerReady = daemon.waitForReady;
 
 /**
  * The launch line PM2 is currently running llama-server on, without the log
@@ -670,16 +548,11 @@ export function _resetLlamaServerStateForTests({
   // `null` = use the real host platform, which is what every suite that is not
   // specifically exercising the other package manager's path wants.
   _setLlamaInstallPlatformForTests(platform);
-  llamaLogs.setForTests(logFiles);
-  llamaLaunchState.currentConfig = null;
   llamaLaunchState.preTuningConfig = null;
-  daemon.resetLogs();
-  lastExitError = null;
-  // Restored to the production budget unless a suite asks for a shorter one.
-  startupWaitTimeoutMs = Number.isFinite(startupWaitTimeout) ? startupWaitTimeout : STARTUP_WAIT_TIMEOUT_MS;
-  startupPollDelayMs = Number.isFinite(startupPollDelay) ? startupPollDelay : STARTUP_POLL_DELAY_MS;
-  relaunchReadyTimeoutMs = Number.isFinite(relaunchReadyTimeout) ? relaunchReadyTimeout : RELAUNCH_READY_TIMEOUT_MS;
-  relaunchPollDelayMs = Number.isFinite(relaunchPollDelay) ? relaunchPollDelay : RELAUNCH_POLL_DELAY_MS;
+  daemon.resetForTests({
+    startupWait: startupWaitTimeout, startupPoll: startupPollDelay,
+    relaunchReadyTimeout, relaunchPoll: relaunchPollDelay, logFiles,
+  });
   pm2ReadRetryDelayMs = Number.isFinite(pm2ReadRetryDelay) ? pm2ReadRetryDelay : PM2_READ_RETRY_DELAY_MS;
 }
 

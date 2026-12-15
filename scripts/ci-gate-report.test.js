@@ -345,6 +345,14 @@ describe('ci.yml gate wiring', () => {
     expect(jobs.gate).not.toContain('CI_GATE_REQUIRE_SUCCESS');
   });
 
+  it('lets full-gate fan in directly on the same jobs as gate', () => {
+    const needs = (job) => job.match(/needs: \[([^\]]+)\]/)[1].split(',').map((name) => name.trim());
+    expect(needs(jobs['full-gate'])).toEqual(needs(jobs.gate));
+    expect(needs(jobs['full-gate'])).not.toContain('gate');
+    const results = (job) => [...job.matchAll(/^ {10}CI_GATE_RESULT_([A-Z_]+):/gm)].map(([, name]) => name).sort();
+    expect(results(jobs['full-gate'])).toEqual(results(jobs.gate));
+  });
+
   it('feeds the aggregate gate every job it waits on', () => {
     // A job added to `needs:` without its CI_GATE_RESULT_ line would be waited
     // for and then never checked — the silent hole this asserts away.

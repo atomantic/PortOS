@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
-import { PINNED_DB_IMAGE } from './lib/dbImage.js';
+import { PINNED_DB_IMAGE, PINNED_DB_MAJOR, readPinnedDbMajor } from './lib/dbImage.js';
 
 const script = fileURLToPath(new URL('./ci-install-db-tools.sh', import.meta.url));
 const PACKAGE_FILE = 'libcodec2_1_amd64.deb';
@@ -449,6 +449,8 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
     // The DB service image is the compose pin (ci.yml's impact job prints it).
     const serviceMajor = PINNED_DB_IMAGE.match(/:pg(\d+)@/)?.[1];
     expect(serviceMajor).toBeTruthy();
+    expect(PINNED_DB_MAJOR).toBe(Number(serviceMajor));
+    expect(readPinnedDbMajor('services:\n  postgres:\n    image: pgvector/pgvector:pg19@sha256:abc\n')).toBe(19);
     // Both jobs install through the db-tools action; the expanded steps reflect
     // each caller's inputs and the defaults.
     const jobs = readCiJobs();
@@ -460,7 +462,7 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
       const install = body.split('- name: Install the selected tools\n')[1].split(/\n {6}- /)[0];
       for (const step of [identify, install]) {
         if (id === 'database') {
-          expect(step).toContain(`PG_MAJOR: '${serviceMajor}'`);
+          expect(step).toContain('PG_MAJOR: ${{ needs.impact.outputs.db_major }}');
           expect(step).toContain('INCLUDE_POSTGRES: true');
         } else {
           expect(step).toContain("INCLUDE_POSTGRES: 'false'");
@@ -479,5 +481,8 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
       expect(install).not.toContain('if:');
       expect(body.indexOf('- name: Cache APT package downloads')).toBeLessThan(body.indexOf('- name: Install the selected tools'));
     }
+    expect(jobs.database).toContain('pg-major: ${{ needs.impact.outputs.db_major }}');
+    expect(jobs.database).toContain('Provision test database (portos_test)\n        if: fromJSON(steps.db-plan.outputs.remaining) > 0');
+    expect(jobs.database).toContain('Run DB-backed tests (portos_test)\n        id: db-tests\n        if: fromJSON(steps.db-plan.outputs.remaining) > 0');
   });
 });

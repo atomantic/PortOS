@@ -127,6 +127,14 @@ export function SpotifyTab() {
     const result = await clearSpotifyAuth().catch(() => null);
     if (result?.cleared) {
       setConnectNotice(null);
+      setPlaylists(null);
+      setPlaylistsError(null);
+      setStatus((previous) => ({
+        ...previous,
+        auth: { ...previous?.auth, hasTokens: false, expiresAt: null, scope: null },
+        state: null,
+        stateError: null,
+      }));
       toast.success('Spotify disconnected');
       loadStatus();
     }
@@ -176,7 +184,7 @@ export function SpotifyTab() {
 
   const lastResult = status?.state?.lastResult;
   const hasPlaylistScope = String(auth?.scope || '').split(/\s+/).includes('playlist-read-private');
-  const storedPlaylists = Array.isArray(playlists?.playlists) ? playlists.playlists : [];
+  const storedPlaylists = auth?.hasTokens && Array.isArray(playlists?.playlists) ? playlists.playlists : [];
   const filteredPlaylists = useMemo(() => {
     const query = playlistQuery.trim().toLowerCase();
     if (!query) return storedPlaylists;
@@ -288,9 +296,14 @@ export function SpotifyTab() {
           {connectNotice && <p role="status" className="break-words text-sm text-gray-400">{connectNotice}</p>}
           {connectError && <p role="status" className="break-words text-sm text-port-error">{connectError}</p>}
           {!auth?.hasCredentials && <p className="text-xs text-gray-500">Save your client ID and secret above to enable Connect Spotify.</p>}
+          {auth?.hasTokens && !confirmDisconnect && (
+            <p className="text-xs text-gray-400">
+              Signing in to a different Spotify account deletes Spotify listening history, playlists, and Liked Songs stored in PortOS.
+            </p>
+          )}
           {confirmDisconnect && (
             <InlineConfirmRow
-              question="Disconnect Spotify? Stored tokens are cleared and you will need to reconnect to sync."
+              question="Disconnect Spotify and delete all Spotify listening history, playlists, and Liked Songs stored in PortOS?"
               confirmText="Disconnect"
               onConfirm={handleDisconnect}
               onCancel={() => setConfirmDisconnect(false)}
@@ -418,14 +431,14 @@ export function SpotifyTab() {
           </div>
         )}
 
-        {!playlistsLoading && playlists?.warnings?.length > 0 && (
+        {auth?.hasTokens && !playlistsLoading && playlists?.warnings?.length > 0 && (
           <details className="mb-4 rounded border border-port-warning/30 bg-port-warning/10 p-3 text-sm text-port-warning">
             <summary className="cursor-pointer">Sync details: {playlists.warnings.length} {playlists.warnings.length === 1 ? 'playlist' : 'playlists'} could not be refreshed</summary>
             <p className="mt-2 text-xs">Previously saved tracks for these playlists were kept when available.</p>
             <p className="mt-2 whitespace-pre-line break-words text-xs">{playlists.warnings.join('\n')}</p>
           </details>
         )}
-        {playlistsLoading ? <BrailleSpinner /> : storedPlaylists.length > 0 ? (
+        {auth?.hasTokens && playlistsLoading ? <BrailleSpinner /> : storedPlaylists.length > 0 ? (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
               <span>{storedPlaylists.length} playlist(s)</span>
@@ -454,7 +467,7 @@ export function SpotifyTab() {
               <p className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-500">No playlists or tracks match that search.</p>
             )}
           </>
-        ) : playlistsError ? (
+        ) : auth?.hasTokens && playlistsError ? (
           <ListLoadError what="Spotify playlists" error={playlistsError} onRetry={loadPlaylists} retrying={playlistsLoading} />
         ) : (
           <div className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-500">

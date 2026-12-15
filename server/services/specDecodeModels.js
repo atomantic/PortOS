@@ -23,16 +23,12 @@ import { join } from 'path';
 import { getHfCacheRoot, repoToDirName } from '../lib/hfCache.js';
 import { isProjectorName, isShardedGguf } from '../lib/localLlmDisk.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { hfDownloadHttpError } from '../lib/hfErrors.js';
-import { withAbortTimeout } from '../lib/abortTimeout.js';
-import { anyAbortSignal } from '../lib/requestAbort.js';
+import { specDownloads as downloads, withCheckpointMetadata } from './localLlm/localCheckpointDownloads.js';
 import {
   assessDownloadPreflight,
   assertDownloadFits,
-  createDownloadSlot,
   probeRemoteSize,
   siblingDownloadMeta,
-  streamResumableDownload,
 } from '../lib/downloadPreflight.js';
 import { buildHfAuthHeaders, buildHfResolveUrl, fetchHuggingfaceModel, modelSiblingFilenames } from '../lib/huggingfaceLora.js';
 import { getHfToken } from './hfToken.js';
@@ -46,18 +42,6 @@ import {
   resolveSpecModelPath,
   specDecodeSource,
 } from '../lib/specDecodePresets.js';
-
-// Downloads in flight, keyed by RESOLVED destination path (two presets can name
-// the same base model, and both must show the one transfer rather than starting
-// a second copy of it). The stall timeout stays intentionally generous and
-// env-configurable for slow Hugging Face/CDN handshakes.
-const downloadSlot = createDownloadSlot({
-  codePrefix: 'SPEC',
-  idleStallEnvVar: 'SPEC_DECODE_IDLE_STALL_MS',
-  stalledMessage: (minutes) => (
-    `Download stalled — no bytes received for ${minutes} minute${minutes === 1 ? '' : 's'}; cancelled so another model can download`
-  ),
-});
 
 /**
  * True for a shipped preset path (`models/<file>`). Those are the downloads
@@ -150,7 +134,7 @@ const describeEntry = async (presetId, role) => {
   if (!entry?.path) return null;
   const slotKey = resolveSpecModelPath(entry.path);
   const located = await locatePresetWeight(entry, role);
-  const active = downloadSlot.get(slotKey);
+  const active = downloads.get(slotKey);
   return {
     role,
     path: located.size != null ? located.display : entry.path,
@@ -268,18 +252,6 @@ export function pickGgufSibling(model, { file, quant, repo, role = 'model' }) {
   );
 }
 
-const streamToFile = async ({ url, headers, destPath, onBytes, expectedSha256, slot }) => (
-  streamResumableDownload({
-    url,
-    headers,
-    destPath,
-    onBytes,
-    expectedSha256,
-    onHttpError: hfDownloadHttpError,
-    ...slot.downloadOptions(),
-  })
-);
-
 const siblingFor = (model, filename) => {
   const siblings = Array.isArray(model?.siblings) ? model.siblings : [];
   return siblings.find((row) => row?.rfilename === filename) || null;
@@ -292,28 +264,19 @@ const METADATA_FETCH_TIMEOUT_MS = 10_000;
 
 const resolveSpecDownloadPlan = async ({ source, role, destPath, token, signal }) => {
   const headers = buildHfAuthHeaders(token);
-  const { file, url, meta } = await withAbortTimeout(METADATA_FETCH_TIMEOUT_MS, async (deadline) => {
-    const boundedSignal = anyAbortSignal([signal, deadline]);
-    try {
-      const model = await fetchHuggingfaceModel(source.repo, { token, signal: boundedSignal });
-      const selectedFile = pickGgufSibling(model, { file: source.file, quant: source.quant, repo: source.repo, role });
-      const selectedUrl = buildHfResolveUrl(source.repo, 'main', selectedFile);
-      let selectedMeta = siblingDownloadMeta(siblingFor(model, selectedFile));
-      if (!selectedMeta.bytes) {
-        const probed = await probeRemoteSize(selectedUrl, { headers, signal: boundedSignal });
-        boundedSignal.throwIfAborted();
-        selectedMeta = { bytes: probed.bytes || selectedMeta.bytes, sha256: selectedMeta.sha256 || probed.sha256 };
-      }
-      return { file: selectedFile, url: selectedUrl, meta: selectedMeta };
-    } catch (err) {
-      if (deadline.aborted && !signal?.aborted) {
-        throw new ServerError(
-          `Hugging Face metadata lookup for ${source.repo} timed out — retry the download.`,
-          { status: 504, code: 'SPEC_METADATA_TIMEOUT' },
-        );
-      }
-      throw err;
+  const { file, url, meta } = await withCheckpointMetadata({
+    repo: source.repo, signal, timeoutMs: METADATA_FETCH_TIMEOUT_MS, code: 'SPEC_METADATA_TIMEOUT',
+  }, async (boundedSignal) => {
+    const model = await fetchHuggingfaceModel(source.repo, { token, signal: boundedSignal });
+    const selectedFile = pickGgufSibling(model, { file: source.file, quant: source.quant, repo: source.repo, role });
+    const selectedUrl = buildHfResolveUrl(source.repo, 'main', selectedFile);
+    let selectedMeta = siblingDownloadMeta(siblingFor(model, selectedFile));
+    if (!selectedMeta.bytes) {
+      const probed = await probeRemoteSize(selectedUrl, { headers, signal: boundedSignal });
+      boundedSignal.throwIfAborted();
+      selectedMeta = { bytes: probed.bytes || selectedMeta.bytes, sha256: selectedMeta.sha256 || probed.sha256 };
     }
+    return { file: selectedFile, url: selectedUrl, meta: selectedMeta };
   });
   const preflight = await assessDownloadPreflight({ destPath, expectedBytes: meta.bytes });
   return { file, url, headers, meta, preflight };
@@ -341,29 +304,25 @@ export async function downloadSpecDecodeModel({ presetId, role, onProgress = () 
   if (existing.size != null) {
     return { success: true, alreadyDownloaded: true, path: existing.display, sizeBytes: existing.size, file: existing.file || null };
   }
-  // Claim the slot BEFORE the first await. Resolving the repo on Hugging Face
-  // takes a round trip, and a second click (or a second tab) landing inside that
-  // window would clear the in-flight check and start a parallel multi-gigabyte
-  // transfer of the same file. The slot stays keyed by the configured path even
-  // when the bytes land in the hub cache, so cancel and the downloading flag
-  // still match. Everything after this point runs inside the try/finally so the
-  // claim is always released.
-  const slot = downloadSlot.claim(slotKey, {
+  // Status and cancellation use the configured path, including for Hub downloads.
+  return downloads.download(slotKey, {
+    fields: { presetId, role, path: source.path }, onProgress,
     busyMessage: `${source.path} is already downloading`,
     meta: { presetId, role },
-  });
-
-  const emitProgress = slot.throttle((received, total) => {
-    onProgress({ event: 'progress', presetId, role, path: source.path, received, total });
-  });
-  try {
+    onFailure(error, cancelled, emit) {
+      emit(cancelled ? 'cancelled' : 'error', { message: error.message });
+      if (cancelled) console.log(`⏹️ Speculative-decoding download cancelled: ${source.path}`);
+      else console.error(`❌ Speculative-decoding download failed for ${source.path}: ${error.message}`);
+      throw error;
+    },
+  }, async ({ slot, emit, stream }) => {
     const token = await getHfToken();
     slot.throwIfAborted();
     const raced = await locatePresetWeight(source, role);
     if (raced.size != null) {
       return { success: true, alreadyDownloaded: true, path: raced.display, sizeBytes: raced.size, file: raced.file || null };
     }
-    onProgress({ event: 'start', presetId, role, path: source.path, message: `Resolving ${source.repo} on Hugging Face…` });
+    emit('start', { message: `Resolving ${source.repo} on Hugging Face…` });
     const plan = await resolveSpecDownloadPlan({
       source,
       role,
@@ -384,33 +343,13 @@ export async function downloadSpecDecodeModel({ presetId, role, onProgress = () 
     assertDownloadFits(preflight);
     const storedPath = writePath === slotKey ? source.path : writePath;
     console.log(`⬇️  Downloading speculative-decoding weights ${source.repo}/${plan.file}${writePath === slotKey ? ` → ${source.path}` : ' into the hub cache'}`);
-    const { bytes } = await streamToFile({
-      url: plan.url,
-      headers: plan.headers,
-      destPath: writePath,
-      expectedSha256: plan.meta.sha256,
-      slot,
-      onBytes: (received, total) => {
-        slot.track(received, total);
-        emitProgress(received, total);
-      },
+    const { bytes } = await stream({
+      url: plan.url, headers: plan.headers, destPath: writePath, expectedSha256: plan.meta.sha256,
     });
-    onProgress({ event: 'complete', presetId, role, path: storedPath, received: bytes, total: bytes, message: `${plan.file} downloaded` });
+    emit('complete', { path: storedPath, received: bytes, total: bytes, message: `${plan.file} downloaded` });
     console.log(`✅ Speculative-decoding weights ready: ${source.repo}/${plan.file} (${bytes} bytes)`);
     return { success: true, path: storedPath, repo: source.repo, file: plan.file, sizeBytes: bytes };
-  } catch (err) {
-    const error = slot.wrapError(err);
-    const event = slot.cancelled ? 'cancelled' : 'error';
-    onProgress({ event, presetId, role, path: source.path, message: error.message });
-    if (slot.cancelled) {
-      console.log(`⏹️ Speculative-decoding download cancelled: ${source.path}`);
-    } else {
-      console.error(`❌ Speculative-decoding download failed for ${source.path}: ${error.message}`);
-    }
-    throw error;
-  } finally {
-    slot.release();
-  }
+  });
 }
 
 /**
@@ -473,7 +412,7 @@ export function cancelSpecDecodeModelDownload({ presetId, role }) {
   }
   const source = specDecodeSource(presetId, role);
   if (!source) return false;
-  return downloadSlot.cancel(resolveSpecModelPath(source.path));
+  return downloads.cancel(resolveSpecModelPath(source.path));
 }
 
 
@@ -498,12 +437,14 @@ export async function removeSpecDecodeModel({ presetId, role }) {
     throw new ServerError('No weight is configured for that preset role', { status: 400 });
   }
   const slotKey = resolveSpecModelPath(entry.path);
-  if (downloadSlot.get(slotKey)) {
-    throw new ServerError(
-      `${entry.path} is still downloading — cancel the download before deleting it`,
-      { status: 409, code: 'SPEC_DOWNLOAD_ACTIVE' },
-    );
-  }
+  const busy = () => new ServerError(
+    `${entry.path} is still downloading — cancel the download before deleting it`,
+    { status: 409, code: 'SPEC_DOWNLOAD_ACTIVE' },
+  );
+  return downloads.remove(slotKey, busy, () => removePresetWeight(entry, role));
+}
+
+async function removePresetWeight(entry, role) {
   const located = await locatePresetWeight(entry, role);
   const status = await getLlamaServerStatus();
   const runningPath = status?.config?.[role];
@@ -522,4 +463,4 @@ export async function removeSpecDecodeModel({ presetId, role }) {
 }
 
 /** Clears in-flight download bookkeeping (used by test suites). */
-export const _resetSpecDecodeDownloadsForTests = () => downloadSlot.reset();
+export const _resetSpecDecodeDownloadsForTests = () => downloads.reset();

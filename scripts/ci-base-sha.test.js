@@ -192,6 +192,23 @@ describe('ci.yml required checks', () => {
 
 });
 
+describe('setup-node-server dependency cache', () => {
+  const action = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'actions', 'setup-node-server', 'action.yml'), 'utf8');
+  const jobs = readCiJobs();
+
+  it('restores by platform, Node major and all server package inputs, saving only when opted in on main', () => {
+    expect(action).toContain('actions/cache/restore@');
+    expect(action).toContain("key: server-modules-ignore-scripts-${{ runner.os }}-${{ runner.arch }}-node26-${{ hashFiles('server/package-lock.json', 'server/package.json', 'server/.npmrc') }}");
+    expect(action).toContain("default: 'false'");
+    expect(action).toMatch(/inputs\.save-cache == 'true'.*github\.event_name != 'pull_request'.*github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
+    for (const id of ['linux-containment', 'docker-containment-live', 'supercollider-live']) {
+      expect(jobs[id], id).toContain('uses: ./.github/actions/setup-node-server');
+    }
+    expect(jobs['supercollider-live']).toContain("save-cache: 'true'");
+    expect(jobs['supercollider-live']).not.toContain('supercollider-server-ignore-scripts');
+  });
+});
+
 describe('ci.yml server node_modules cache', () => {
   const jobs = readCiJobs();
 
