@@ -5,10 +5,11 @@
  *
  * A row is a corpus row in the format `lib/jevCorpus.js` defines and the
  * embedding-head trainer reads: `{ context, options, label }`, with `options`
- * the decision's hypotheses in order and `label` an index into them. Two fields
- * are PortOS's own and ignored by every reader of the format: `source` (`chat`,
- * the chat model's answer beside a comparison, or `operator`, a correction) and
- * `seq`, the order rows were kept in, which is the order the cap drops them in.
+ * the decision's hypotheses in order and `label` an index into them. Additional
+ * fields are PortOS's own and ignored by every reader of the format: `source`
+ * (`chat`, the chat model's answer beside a comparison, or `operator`, a
+ * correction), `seq`, the order rows were kept in (which is the order the cap
+ * drops them in), and optional provenance such as `accountId`.
  *
  * Only fixed decisions collect. A template decision (`reply-option-choice`,
  * `ad-hoc-choice`) is asked over options its caller supplies, so a row would
@@ -39,13 +40,19 @@ export function decisionExampleKey(decisionId, premise) {
  * not one of the decision's options, an empty premise, or one longer than an embedding head reads (it would be
  * left out of training, so it is not kept).
  */
-export function buildDecisionExample({ decisionId, premise, label, source }) {
+export function buildDecisionExample({ decisionId, premise, label, source, accountId }) {
   const decision = getJevDecision(decisionId);
   if (!decision || !DECISION_EXAMPLE_SOURCES.includes(source)) return null;
   if (typeof premise !== 'string' || !premise.trim() || premise.length > EMBEDDING_HEAD_MAX_PREMISE_CHARS) return null;
   const index = decision.options.findIndex((option) => option.value === label);
   if (index === -1) return null;
-  return { context: premise, options: jevHypotheses(decisionId), label: index, source };
+  return {
+    context: premise,
+    options: jevHypotheses(decisionId),
+    label: index,
+    source,
+    ...(typeof accountId === 'string' && accountId ? { accountId } : {}),
+  };
 }
 
 /** A stored row is kept only while it still asks the decision's question as worded today. */
@@ -76,7 +83,10 @@ export function mergeDecisionExamples(rows, changes, { max = DECISION_EXAMPLES_M
     if (change.row ? existing && !change.replace : !existing) continue;
     byKey.delete(key);
     seq += 1;
-    byKey.set(key, change.row ? { ...change.row, seq } : { ...existing, label: change.label, source: change.source, seq });
+    const nextRow = change.row
+      ? { ...(existing?.accountId && !change.row.accountId ? { accountId: existing.accountId } : {}), ...change.row, seq }
+      : { ...existing, label: change.label, source: change.source, seq };
+    byKey.set(key, nextRow);
   }
   const kept = [...byKey.values()];
   return kept.length > max ? kept.slice(kept.length - max) : kept;

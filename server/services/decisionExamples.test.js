@@ -8,7 +8,7 @@
  * both zero-shot engines (status reads and scoring) and the embeddings backend.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -42,7 +42,7 @@ import { JEV_DECISIONS } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
 const { jevBatchGate, runUntrustedContentAnalysis } = await import('./untrustedContent.js');
 const { measureOwnTextDecision, measureOwnTextDecisions } = await import('./ownTextDecisions.js');
-const { collectDecisionExamples, correctDecisionExample, settleDecisionExamples } = await import('./decisionExamples.js');
+const { collectDecisionExamples, correctDecisionExample, purgeMessageDecisionCorpora, settleDecisionExamples } = await import('./decisionExamples.js');
 const { resetJevShadowCache } = await import('./jevRouter.js');
 const { resetDecisionEngineStates } = await import('./decisionEngines.js');
 const { resetEmbeddingHeadCache } = await import('./embeddingHeads.js');
@@ -150,10 +150,70 @@ describe('what a comparison keeps', () => {
   it('keeps one row per decision of a batch item, over the premise each was scored on', async () => {
     jevSays('message-triage', 'review');
     const premise = JSON.stringify({ subject: 'Synthetic receipt' });
-    const gate = await jevBatchGate({ content: premise, source: 'email', items: [{ key: 'a', premise: () => premise, decisionIds: ['message-triage', 'message-priority'] }] });
+    const gate = await jevBatchGate({ content: premise, source: 'email', items: [{ key: 'a', premise: () => premise, decisionIds: ['message-triage', 'message-priority'], accountId: 'acct-1' }] });
     await gate.measure({ a: { 'message-triage': 'archive', 'message-priority': 'low' } });
     expect(await kept('message-triage')).toEqual([[premise, 'archive', 'chat']]);
     expect(await kept('message-priority')).toEqual([[premise, 'low', 'chat']]);
+
+    for (const decisionId of ['message-triage', 'message-priority']) {
+      const files = await Promise.all(['train.jsonl', 'gold.jsonl'].map((name) => readFile(join(corporaDir, decisionId, name), 'utf8')));
+      const rows = files.join('\n').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+      expect(rows).toHaveLength(1);
+      expect(rows[0].accountId).toBe('acct-1');
+      if (process.platform !== 'win32') {
+        expect((await stat(join(corporaDir, decisionId))).mode & 0o777).toBe(0o700);
+        for (const name of ['train.jsonl', 'gold.jsonl', 'manifest.json']) {
+          expect((await stat(join(corporaDir, decisionId, name))).mode & 0o777).toBe(0o600);
+        }
+      }
+    }
+  });
+
+  it('purges one message account while preserving other accounts, and clears legacy untagged rows on the last account', async () => {
+    await collectDecisionExamples([
+      { decisionId: 'message-triage', premise: 'Synthetic account A mail', label: 'archive', accountId: 'acct-a' },
+      { decisionId: 'message-priority', premise: 'Synthetic account A mail', label: 'low', accountId: 'acct-a' },
+      { decisionId: 'message-triage', premise: 'Synthetic account B mail', label: 'reply', accountId: 'acct-b' },
+      { decisionId: 'message-priority', premise: 'Synthetic account B mail', label: 'high', accountId: 'acct-b' },
+      { decisionId: 'message-triage', premise: 'Synthetic legacy untagged mail', label: 'review' },
+      { decisionId: 'message-priority', premise: 'Synthetic legacy untagged mail', label: 'medium' },
+      { decisionId: 'brain-destination', premise: 'Synthetic non-message note', label: 'ideas' },
+    ]);
+    // Operator correction without accountId preserves the existing row's accountId provenance.
+    await correctDecisionExample({ decisionId: 'message-triage', premise: 'Synthetic account A mail', label: 'delete' });
+    await settleDecisionExamples();
+
+    // Even with collection turned off, account deletion still purges stored rows.
+    mocks.settings.current = { ...mocks.settings.current, decisionClassifiers: { collectExamples: false } };
+
+    const partial = await purgeMessageDecisionCorpora('acct-a', { remainingAccountCount: 1 });
+    expect(partial.deleted).toBe(2);
+    expect(await kept('message-triage')).toEqual([
+      ['Synthetic account B mail', 'reply', 'chat'],
+      ['Synthetic legacy untagged mail', 'review', 'chat'],
+    ]);
+    expect(await kept('message-priority')).toEqual([
+      ['Synthetic account B mail', 'high', 'chat'],
+      ['Synthetic legacy untagged mail', 'medium', 'chat'],
+    ]);
+    if (process.platform !== 'win32') {
+      for (const decisionId of ['message-triage', 'message-priority']) {
+        expect((await stat(join(corporaDir, decisionId))).mode & 0o777).toBe(0o700);
+        for (const name of ['train.jsonl', 'gold.jsonl', 'manifest.json']) {
+          expect((await stat(join(corporaDir, decisionId, name))).mode & 0o777).toBe(0o600);
+        }
+      }
+    }
+
+    const full = await purgeMessageDecisionCorpora('acct-b', { remainingAccountCount: 0 });
+    expect(full.deleted).toBe(4);
+    expect(await kept('message-triage')).toEqual([]);
+    expect(await kept('message-priority')).toEqual([]);
+    for (const decisionId of ['message-triage', 'message-priority']) {
+      await expect(stat(join(corporaDir, decisionId))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    // Non-message corpora remain untouched.
+    expect(await kept('brain-destination')).toEqual([['Synthetic non-message note', 'ideas', 'chat']]);
   });
 
   it('lets an operator correction replace the label, and never a later chat label', async () => {

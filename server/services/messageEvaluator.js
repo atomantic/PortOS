@@ -82,6 +82,7 @@ export async function evaluateMessages(messages) {
     key: idOf(message),
     premise: () => JSON.stringify(evidence.get(idOf(message))),
     decisionIds: ['message-triage', 'message-priority'],
+    ...(typeof message.accountId === 'string' && message.accountId ? { accountId: message.accountId } : {}),
   }));
   // `action` and `priority` are two argmaxes over one premise, and the chat
   // model's priority was conditioned on its own action — so an item counts as

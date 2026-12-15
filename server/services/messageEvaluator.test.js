@@ -177,6 +177,16 @@ describe('message trust boundary', () => {
       expect(result.evaluations[message.id]).toBeUndefined();
       expect(result.skipped).toEqual([{ id: message.id, reason: 'jev-abstained' }]);
     });
+
+    it('propagates accountId on jevBatchGate items without embedding it in the premise or provider content', async () => {
+      const accountId = '11111111-1111-4111-8111-111111111111';
+      await evaluateMessages([{ ...message, accountId }]);
+      const gateCall = mocks.jevGate.mock.calls[0][0];
+      expect(gateCall.items[0].accountId).toBe(accountId);
+      expect(gateCall.items[0].premise()).not.toContain(accountId);
+      expect(gateCall.content).not.toContain(accountId);
+      expect(mocks.analyze.mock.calls[0][0].content).not.toContain(accountId);
+    });
   });
 
   it('surfaces blocked analysis instead of an empty recommendation or draft', async () => {

@@ -26,6 +26,7 @@ vi.hoisted(() => { process.env.PRIVACY_VAULT_KEY = 'a'.repeat(64); });
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: TEST_DATA_ROOT, overrides: { dataPath: (...segments) => join(TEST_DATA_ROOT, ...segments) },
 }));
+vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 vi.mock('../services/humanActivity.js', async (importOriginal) => ({
   ...await importOriginal(),
   deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }),

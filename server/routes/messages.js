@@ -143,11 +143,19 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   await messageBridges.removeBridgeAccount(req.params.id);
   await messageSync.deleteCache(req.params.id);
   await messageDrafts.deleteDraftsByAccountId(req.params.id);
-  // Derived copies (subjects, previews, participants) live in the Timeline and Tribe (#12984).
+  // Derived copies (subjects, previews, participants) live in the Timeline, Tribe (#12984),
+  // and machine-local decision corpora (#23353).
   // Lazy: these reach settings/DB modules that most route suites (and boot) never need.
-  const [humanActivity, { deleteAutoTouchpoints }] = await Promise.all([import('../services/humanActivity.js'), import('../services/tribe.js')]);
+  const [humanActivity, { deleteAutoTouchpoints }, { purgeMessageDecisionCorpora }] = await Promise.all([
+    import('../services/humanActivity.js'),
+    import('../services/tribe.js'),
+    import('../services/decisionExamples.js'),
+  ]);
   await humanActivity.deleteEvents({ accountId: req.params.id });
   await deleteAutoTouchpoints({ accountId: req.params.id });
+  const remainingAccountCount = ((await messageAccounts.listAccounts()) ?? [])
+    .filter((account) => account.id !== req.params.id).length;
+  await purgeMessageDecisionCorpora(req.params.id, { remainingAccountCount });
   await messageAccounts.deleteAccount(req.params.id);
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
   res.status(204).send();

@@ -27,9 +27,8 @@
  */
 
 import { join } from 'path';
-import { rm } from 'fs/promises';
 import { notifyJevChanged } from './jevEvents.js';
-import { atomicWrite, safeJSONParse, tryReadFileStrict } from '../lib/fileUtils.js';
+import { atomicWrite, rmGuarded, safeJSONParse, tryReadFileStrict } from '../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { buildDecisionExample, DECISION_EXAMPLE_SOURCES, isCurrentDecisionExample, mergeDecisionExamples } from '../lib/decisionExamples.js';
 import { resolveCollectExamples } from '../lib/decisionEngineSettings.js';
@@ -40,6 +39,9 @@ import { decisionCorpusDir } from '../lib/jevPaths.js';
 const queueWrite = createKeyedFileWriteQueue();
 const inFlight = new Set();
 const reported = new Set();
+const MESSAGE_DECISION_IDS = Object.freeze(JEV_DECISION_IDS.filter((id) => id.startsWith('message-')));
+const PRIVATE_CORPUS_WRITE_OPTIONS = Object.freeze({ mode: 0o600, dirMode: 0o700 });
+const writeOptionsFor = (decisionId) => (decisionId.startsWith('message-') ? PRIVATE_CORPUS_WRITE_OPTIONS : undefined);
 
 /**
  * Whether a recording may write now: the decision-classifiers feature is on and the operator has not turned
@@ -75,10 +77,11 @@ async function readRows(decisionId) {
 
 async function writeRows(decisionId, rows) {
   const { train, gold } = splitCorpus(rows);
+  const options = writeOptionsFor(decisionId);
   // Strings, so `atomicWrite` writes them as they are rather than as one JSON document.
   const jsonl = (list) => list.map((row) => JSON.stringify(row)).join('\n');
-  await atomicWrite(fileOf(decisionId, 'train.jsonl'), jsonl(train));
-  await atomicWrite(fileOf(decisionId, 'gold.jsonl'), jsonl(gold));
+  await atomicWrite(fileOf(decisionId, 'train.jsonl'), jsonl(train), options);
+  await atomicWrite(fileOf(decisionId, 'gold.jsonl'), jsonl(gold), options);
   await atomicWrite(fileOf(decisionId, 'manifest.json'), {
     schemaVersion: JEV_CORPUS_SCHEMA_VERSION,
     decisionId,
@@ -87,7 +90,7 @@ async function writeRows(decisionId, rows) {
     goldSize: gold.length,
     sources: Object.fromEntries(DECISION_EXAMPLE_SOURCES.map((source) => [source, rows.filter((row) => row.source === source).length])),
     builtAt: new Date().toISOString(),
-  });
+  }, options);
 }
 
 /** Run one serialized change for a decision. Resolves when it is written or refused, never rejects. */
@@ -125,8 +128,8 @@ function applyChanges(decisionId, changes) {
  */
 export function collectDecisionExamples(examples) {
   const byDecision = new Map();
-  for (const { decisionId, premise, label } of Array.isArray(examples) ? examples : []) {
-    const row = buildDecisionExample({ decisionId, premise, label, source: 'chat' });
+  for (const { decisionId, premise, label, accountId } of Array.isArray(examples) ? examples : []) {
+    const row = buildDecisionExample({ decisionId, premise, label, source: 'chat', accountId });
     if (row) byDecision.set(decisionId, [...(byDecision.get(decisionId) || []), { row }]);
   }
   return Promise.all([...byDecision].map(([decisionId, changes]) => applyChanges(decisionId, changes))).then(() => undefined);
@@ -137,9 +140,9 @@ export function collectDecisionExamples(examples) {
  * the caller has the text the engine read (the row is added if it was never kept), or `key`
  * (`lib/decisionExamples.js` `decisionExampleKey`) when it kept only that (only an existing row is relabelled). Never rejects.
  */
-export function correctDecisionExample({ decisionId, premise = null, key = null, label }) {
+export function correctDecisionExample({ decisionId, premise = null, key = null, label, accountId }) {
   if (premise !== null) {
-    const row = buildDecisionExample({ decisionId, premise, label, source: 'operator' });
+    const row = buildDecisionExample({ decisionId, premise, label, source: 'operator', accountId });
     return row ? applyChanges(decisionId, [{ row, replace: true }]) : Promise.resolve();
   }
   const index = getJevDecision(decisionId)?.options.findIndex((option) => option.value === label) ?? -1;
@@ -164,10 +167,40 @@ export function deleteDecisionExamples(decisionId) {
   if (!getJevDecision(decisionId)) return Promise.resolve({ decisionId, deleted: 0 });
   return queueWrite(decisionId, async () => {
     const deleted = await countOf(decisionId);
-    await rm(decisionCorpusDir(decisionId), { recursive: true, force: true });
+    await rmGuarded(decisionCorpusDir(decisionId), { recursive: true, force: true });
     notifyJevChanged('examples');
     return { decisionId, deleted };
   });
+}
+
+/**
+ * Remove rows belonging to a deleted message account from every `message-*` decision corpus, whether or not
+ * collection is on. When no message accounts remain (`remainingAccountCount === 0`), also remove legacy untagged
+ * rows so no plaintext message excerpts survive the last account deletion.
+ */
+export async function purgeMessageDecisionCorpora(accountId, { remainingAccountCount } = {}) {
+  if (typeof accountId !== 'string' || !accountId) return { deleted: 0 };
+  const clearLegacy = remainingAccountCount === 0;
+  const counts = await Promise.all(MESSAGE_DECISION_IDS.map((decisionId) => queueWrite(decisionId, async () => {
+    const [train, gold] = await Promise.all(['train.jsonl', 'gold.jsonl'].map((name) => readJsonlStrict(fileOf(decisionId, name))));
+    const rawCount = train.length + gold.length;
+    if (rawCount === 0) return 0;
+    const rows = [...train, ...gold]
+      .filter((row) => isCurrentDecisionExample(decisionId, row))
+      .sort((a, b) => a.seq - b.seq);
+    const kept = rows.filter((row) => !(row.accountId === accountId || (clearLegacy && !row.accountId)));
+    const deleted = rows.length - kept.length;
+    const droppedNonCurrent = rawCount - rows.length;
+    if (deleted === 0 && droppedNonCurrent === 0) return 0;
+    if (kept.length === 0) {
+      await rmGuarded(decisionCorpusDir(decisionId), { recursive: true, force: true });
+    } else {
+      await writeRows(decisionId, kept);
+    }
+    notifyJevChanged('examples');
+    return deleted + droppedNonCurrent;
+  })));
+  return { deleted: counts.reduce((sum, count) => sum + count, 0) };
 }
 
 /** Test seam: resolves once every recording started so far has settled. */

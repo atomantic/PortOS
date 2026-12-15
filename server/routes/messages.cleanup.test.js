@@ -18,6 +18,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
     atomicWrite: vi.fn(actual.atomicWrite)
   };
 });
+vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: tempRoot }));
 vi.mock('fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, unlink: vi.fn(actual.unlink) };
@@ -35,8 +36,10 @@ vi.mock('../services/messageTokenExtractor.js', () => ({
 
 const { atomicWrite, PATHS } = await import('../lib/fileUtils.js');
 const { atomicWrite: persist } = await vi.importActual('../lib/fileUtils.js');
+const { readFile, stat } = await import('fs/promises');
 const { unlink } = await import('fs/promises');
 const { unlink: remove } = await vi.importActual('fs/promises');
+const { jevHypotheses } = await import('../lib/jevDecisions.js');
 const accounts = await import('../services/messageAccounts.js');
 const drafts = await import('../services/messageDrafts.js');
 const sync = await import('../services/messageSync.js');
@@ -108,6 +111,38 @@ describe('mailbox deletion cleanup with isolated persisted stores', () => {
       expect(response.status).toBe(204);
       expect(await sync.getMessages()).toEqual({ messages: [], total: 0 });
       expect(await drafts.listDrafts()).toEqual([]);
+    }
+  });
+
+  it('purges account decision corpora on single-account deletion and clears legacy untagged rows on last-account deletion', async () => {
+    const first = await seedMailbox();
+    const second = await seedMailbox();
+    const readCorpusRows = async (decisionId) => {
+      const dir = join(tempRoot, 'jev', 'decision-corpora', decisionId);
+      const files = await Promise.all(['train.jsonl', 'gold.jsonl'].map((name) => readFile(join(dir, name), 'utf8').catch(() => '')));
+      return files.join('\n').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    };
+
+    for (const decisionId of ['message-triage', 'message-priority']) {
+      const options = jevHypotheses(decisionId);
+      const rows = [
+        { context: JSON.stringify({ subject: 'First account mail' }), options, label: 0, source: 'chat', seq: 1, accountId: first },
+        { context: JSON.stringify({ subject: 'Second account mail' }), options, label: 1, source: 'chat', seq: 2, accountId: second },
+        { context: JSON.stringify({ subject: 'Legacy untagged mail' }), options, label: 2, source: 'chat', seq: 3 },
+      ];
+      await persist(join(tempRoot, 'jev', 'decision-corpora', decisionId, 'train.jsonl'), rows.map((row) => JSON.stringify(row)).join('\n'), { mode: 0o600, dirMode: 0o700 });
+      await persist(join(tempRoot, 'jev', 'decision-corpora', decisionId, 'gold.jsonl'), '', { mode: 0o600, dirMode: 0o700 });
+    }
+
+    expect((await request(app).delete(`/api/messages/accounts/${first}`)).status).toBe(204);
+    for (const decisionId of ['message-triage', 'message-priority']) {
+      const remaining = await readCorpusRows(decisionId);
+      expect(remaining.map((row) => row.accountId ?? null)).toEqual([second, null]);
+    }
+
+    expect((await request(app).delete(`/api/messages/accounts/${second}`)).status).toBe(204);
+    for (const decisionId of ['message-triage', 'message-priority']) {
+      await expect(stat(join(tempRoot, 'jev', 'decision-corpora', decisionId))).rejects.toMatchObject({ code: 'ENOENT' });
     }
   });
 });
