@@ -83,7 +83,7 @@ export function clearPersistentMindJournal(mindId = PERSISTENT_MIND_ID) {
     // never recorded an entry must not create the file it is trying to empty.
     const extractedThrough = store.extractedThrough?.filter(item => item.mindId !== mindId);
     if (cleared > 0 || extractedThrough?.length !== store.extractedThrough?.length) {
-      await atomicWrite(JOURNAL_PATH, { ...store, events, extractedThrough });
+      await atomicWrite(JOURNAL_PATH, { ...store, events, extractedThrough }, { mode: 0o600, dirMode: 0o700 });
     }
     return { cleared };
   });
@@ -122,7 +122,7 @@ export function recordPersistentMindJournalOperations({
       ];
     }
     if (extractedEvent || result.applied.some((entry) => entry.effect !== 'unchanged')) {
-      await atomicWrite(JOURNAL_PATH, { ...store, events: [...others, ...result.events] });
+      await atomicWrite(JOURNAL_PATH, { ...store, events: [...others, ...result.events] }, { mode: 0o600, dirMode: 0o700 });
     }
     return { applied: result.applied, rejected: result.rejected, events: result.events };
   });
@@ -158,7 +158,7 @@ export function correctPersistentMindJournalEvent({
     await atomicWrite(JOURNAL_PATH, {
       ...store,
       events: store.events.map((event) => (event.id === next.id && event.mindId === mindId ? next : event)),
-    });
+    }, { mode: 0o600, dirMode: 0o700 });
     return { success: true, event: next, changed: true };
   });
 }

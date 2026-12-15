@@ -223,11 +223,11 @@ export async function buildScopeAdherenceCorpus({ repoPath, env = null, signal, 
 
   const hash = corpusHash([...train, ...gold]);
   const dir = join(jevCorporaDir(), `${SCOPE_ADHERENCE_DECISION_ID}-${hash}`);
-  await ensureDir(dir);
+  await ensureDir(dir, { mode: 0o700 });
   // Strings, so `atomicWrite` passes them through unchanged rather than
   // re-encoding them as a JSON document.
-  await atomicWrite(join(dir, 'train.jsonl'), toCorpusJsonl(train));
-  await atomicWrite(join(dir, 'gold.jsonl'), toCorpusJsonl(gold));
+  await atomicWrite(join(dir, 'train.jsonl'), toCorpusJsonl(train), { mode: 0o600, dirMode: 0o700 });
+  await atomicWrite(join(dir, 'gold.jsonl'), toCorpusJsonl(gold), { mode: 0o600, dirMode: 0o700 });
 
   const manifest = {
     schemaVersion: JEV_CORPUS_SCHEMA_VERSION,
@@ -251,7 +251,7 @@ export async function buildScopeAdherenceCorpus({ repoPath, env = null, signal, 
     shadow: await readShadowContext(),
     builtAt: new Date().toISOString(),
   };
-  await atomicWrite(join(dir, 'manifest.json'), manifest);
+  await atomicWrite(join(dir, 'manifest.json'), manifest, { mode: 0o600, dirMode: 0o700 });
   return { ok: true, ...manifest, corpusDir: dir };
 }
 

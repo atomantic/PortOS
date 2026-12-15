@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
-import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -64,6 +64,12 @@ describe('Voice Studio audition and casting workflow', () => {
     expect(assigned.id).not.toBe(second.id);
     expect(assigned.originProfileId).toBe(library.id);
     expect(await readFile(join(root, assigned.id, 'source/reference.wav'))).toEqual(wav);
+    if (process.platform !== 'win32') {
+      expect((await stat(join(root, library.id, 'source/reference.wav'))).mode & 0o777).toBe(0o600);
+      expect((await stat(join(root, library.id, 'source'))).mode & 0o777).toBe(0o700);
+      expect((await stat(join(root, assigned.id, 'source/reference.wav'))).mode & 0o777).toBe(0o600);
+      expect((await stat(join(root, assigned.id, 'source'))).mode & 0o777).toBe(0o700);
+    }
     expect(await resolveCharacterVoice({ universeId: 'universe-1', characterId: 'character-1' }))
       .toMatchObject({ source: 'profile', profileId: assigned.id, voiceId: library.voiceId });
     expect(records.get(library.id).binding).toEqual({ universeId: null, characterId: null });

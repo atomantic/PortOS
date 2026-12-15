@@ -43,7 +43,7 @@ const loadActionAdapter = () => import('./reviewActionAdapters.js');
  * Ensure data directory exists
  */
 async function ensureDirectory() {
-  await ensureDir(DATA_DIR);
+  await ensureDir(DATA_DIR, { mode: 0o700 });
 }
 
 /**
@@ -71,7 +71,7 @@ async function loadNotifications() {
  */
 async function saveNotifications(data) {
   await ensureDirectory();
-  await atomicWrite(NOTIFICATIONS_FILE, data);
+  await atomicWrite(NOTIFICATIONS_FILE, data, { mode: 0o600, dirMode: 0o700 });
   cacheGeneration += 1;
   notificationsCache = data;
 }
