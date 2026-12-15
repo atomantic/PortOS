@@ -89,10 +89,10 @@ router.get('/oauth/callback', asyncHandler(async (req, res) => {
   res.redirect(settingsUrl(error));
 }));
 
-// Disconnect — clear stored tokens (leaves the client id/secret in place).
+// Disconnect — erase the grant and account data, keeping app credentials.
 router.post('/auth/clear', asyncHandler(async (req, res) => {
-  const result = await spotifyAuth.clearAuth();
-  res.json(result);
+  const { cleared } = await spotifyAuth.clearAuth();
+  res.json({ cleared });
 }));
 
 // Run one incremental sync pass now (explicit user action).

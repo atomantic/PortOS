@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  getAccessToken: vi.fn(), fetchWithTimeout: vi.fn(), readJSONFile: vi.fn(), ensureSecureDir: vi.fn(), writeSecureJson: vi.fn(), sleep: vi.fn(),
+  commit: vi.fn(), getAccessToken: vi.fn(), fetchWithTimeout: vi.fn(), readJSONFile: vi.fn(), ensureSecureDir: vi.fn(), writeSecureJson: vi.fn(), sleep: vi.fn(),
 }));
 
-vi.mock('./spotifyAuth.js', () => ({ getAccessToken: (...args) => mocks.getAccessToken(...args) }));
+vi.mock('./spotifyAuth.js', () => ({
+  getAccessToken: (...args) => mocks.getAccessToken(...args),
+  getSpotifyAuthGeneration: () => 0,
+  commitSpotifyGrantWrite: (...args) => mocks.commit(...args),
+}));
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: (...args) => mocks.fetchWithTimeout(...args) }));
 vi.mock('../lib/fileUtils.js', () => ({
   dataPath: (...parts) => `/tmp/${parts.join('/')}`, readJSONFile: (...args) => mocks.readJSONFile(...args),
@@ -46,6 +50,7 @@ describe('syncSpotifyPlaylists', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getAccessToken.mockResolvedValue('access-token');
+    mocks.commit.mockImplementation(async (_generation, write) => { await write(); return true; });
     mocks.readJSONFile.mockResolvedValue(null);
     mocks.fetchWithTimeout
       .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 1, items: [playlist] }) })
@@ -59,6 +64,12 @@ describe('syncSpotifyPlaylists', () => {
     expect(mocks.fetchWithTimeout.mock.calls[1][0].toString()).toContain('/playlists/playlist-1/items?limit=50&offset=0');
     expect(mocks.ensureSecureDir).toHaveBeenCalledWith('/tmp/spotify');
     expect(mocks.writeSecureJson).toHaveBeenCalledWith('/tmp/spotify/playlists.json', expect.objectContaining({ schemaVersion: 1 }));
+  });
+
+  it('does not write a snapshot after its authorization was erased', async () => {
+    mocks.commit.mockResolvedValueOnce(false);
+    expect(await syncSpotifyPlaylists()).toMatchObject({ ok: false, needsAuth: true });
+    expect(mocks.writeSecureJson).not.toHaveBeenCalled();
   });
 
   it('stops pagination when Spotify returns an empty page', async () => {

@@ -24,9 +24,13 @@ vi.mock('./mortalLoomStore.js', () => ({
   mlArrayIfEnabled: async () => null,
 }));
 vi.mock('./calendarSync.js', () => ({
+  withCalendarAccountWrite: async (_accountId, write) => write(),
   getEvents: async ({ limit = 50, offset = 0 }) => {
     source.calls.push({ limit, offset });
-    return { events: source.events.slice(offset, offset + limit), total: source.events.length };
+    return {
+      events: source.events.slice(offset, offset + limit).map(event => ({ accountId: 'account-a', ...event })),
+      total: source.events.length
+    };
   }
 }));
 vi.mock('./calendarAccounts.js', () => ({ listAccounts: async () => [] }));
@@ -53,7 +57,7 @@ let review;
 let goals;
 beforeEach(async () => {
   fault.kind = null;
-  source.events = [{ id: 'event-a' }];
+  source.events = ['event-a', 'event-b', '__proto__', 'constructor', 'toString'].map(id => ({ id }));
   source.calls = [];
   vi.resetModules();
   await rm(PATHS.calendar, { force: true, recursive: true });
@@ -74,6 +78,7 @@ describe('daily review pagination', () => {
   it('exposes the 201st event on a continuation page and keeps full-day counts on every page', async () => {
     source.events = dayOf(201);
     await review.confirmEvent(date, { eventId: 'event-200', happened: true });
+    source.calls = [];
 
     const first = await review.getDailyReview(date);
     expect(first.events).toHaveLength(200);

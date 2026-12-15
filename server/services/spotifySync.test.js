@@ -3,6 +3,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   fetchWithTimeout: vi.fn(),
   getAccessToken: vi.fn(),
+  currentGeneration: 0,
   getAuthStatus: vi.fn(),
   getSettings: vi.fn(),
   recordEvents: vi.fn(),
@@ -20,6 +21,13 @@ vi.mock('../lib/periodicSync/syncCursorState.js', () => ({
 vi.mock('./spotifyAuth.js', () => ({
   getAccessToken: (...args) => mocks.getAccessToken(...args),
   getAuthStatus: (...args) => mocks.getAuthStatus(...args),
+  getSpotifyAuthGeneration: () => mocks.currentGeneration,
+  SPOTIFY_SYNC_STATE_FILE: '/tmp/spotify/sync-state.json',
+  commitSpotifyGrantWrite: async (generation, write) => {
+    if (generation !== mocks.currentGeneration) return false;
+    await write();
+    return true;
+  },
 }));
 vi.mock('./settings.js', () => ({ getSettings: (...args) => mocks.getSettings(...args) }));
 vi.mock('./humanActivity.js', () => ({ recordEvents: (...args) => mocks.recordEvents(...args) }));
@@ -38,6 +46,7 @@ import {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.currentGeneration = 0;
   mocks.getAccessToken.mockResolvedValue('access-token');
   mocks.getSettings.mockResolvedValue({});
   mocks.recordEvents.mockImplementation(async (events) => ({ recorded: events.length, skipped: 0 }));
@@ -401,4 +410,20 @@ describe('runSync failure persistence and error handling', () => {
     expect(saved.cursorAfter).toBe(888);
     expect(saved.lastResult.status).toBe(500);
   });
+});
+
+it('does not persist a recently-played response from an erased grant', async () => {
+  const fetched = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  mocks.fetchWithTimeout.mockImplementationOnce(() => {
+    fetched.resolve();
+    return response.promise;
+  });
+  const sync = runSync();
+  await fetched.promise;
+  mocks.currentGeneration++;
+  response.resolve({ ok: true, json: async () => ({ items: [makeItem()] }) });
+  expect(await sync).toMatchObject({ ok: false, needsAuth: true });
+  expect(mocks.recordEvents).not.toHaveBeenCalled();
+  expect(mocks.atomicWrite).not.toHaveBeenCalled();
 });

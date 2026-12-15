@@ -18,6 +18,8 @@ vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: (...a) => mocks
 vi.mock('./spotifyAuth.js', () => ({
   getAccessToken: async () => 'token',
   getAuthStatus: async () => ({ connected: true }),
+  getSpotifyAuthGeneration: () => 0,
+  get SPOTIFY_SYNC_STATE_FILE() { return join(mocks.root, 'spotify', 'sync-state.json'); },
 }));
 vi.mock('./settings.js', () => ({ getSettings: async () => ({}) }));
 vi.mock('./humanActivity.js', () => ({ recordEvents: (...a) => mocks.recordEvents(...a) }));

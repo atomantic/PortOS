@@ -60,11 +60,14 @@ function compareEventStart(timezone) {
 
 const DEFAULT_CACHE = { syncCursor: null, events: [] };
 
-export async function loadCache(accountId) {
+export async function loadCache(accountId, { strict = false } = {}) {
   if (!UUID_RE.test(accountId)) throw new Error(`Invalid accountId: ${accountId}`);
   await ensureDir(CACHE_DIR);
-  const parsed = await readJSONFile(join(CACHE_DIR, `${accountId}.json`), { ...DEFAULT_CACHE, events: [] });
-  if (!parsed || !Array.isArray(parsed.events)) return { ...DEFAULT_CACHE, events: [] };
+  const parsed = await readJSONFile(join(CACHE_DIR, `${accountId}.json`), { ...DEFAULT_CACHE, events: [] }, { strict });
+  if (!parsed || !Array.isArray(parsed.events)) {
+    if (strict) throw new ServerError('Invalid calendar cache', { code: 'UNREADABLE_STORE' });
+    return { ...DEFAULT_CACHE, events: [] };
+  }
   return parsed;
 }
 
@@ -77,10 +80,16 @@ async function saveCache(accountId, cache) {
 // Account deletion removes metadata before queueing deleteCache. Keep sync's
 // derived writes in this turn so they drain before deletion of the cache and
 // derived rows. Provider fetches stay outside the queue.
-export function mutateCache(accountId, mutate, sync) {
+export function withCalendarAccountWrite(accountId, write) {
   return queueCacheWrite(accountId, async () => {
     const account = await getAccount(accountId);
     if (!account) throw new ServerError('Account not found', { status: 404 });
+    return write(account);
+  });
+}
+
+export function mutateCache(accountId, mutate, sync) {
+  return withCalendarAccountWrite(accountId, async account => {
     const cache = await loadCache(accountId);
     const result = await mutate(cache, account);
     await saveCache(accountId, cache);
@@ -227,9 +236,12 @@ export async function getEvent(accountId, eventId) {
   return { ...event, accountId: event.accountId || accountId };
 }
 
-export async function deleteCache(accountId) {
+export async function deleteCache(accountId, { beforeDelete } = {}) {
   if (!UUID_RE.test(accountId)) return;
   return queueCacheWrite(accountId, async () => {
+    // Already-admitted syncs have drained. Retain legacy review ownership
+    // evidence until its cleanup succeeds so a failed deletion can retry.
+    if (beforeDelete) await beforeDelete(await loadCache(accountId, { strict: true }));
     const filePath = join(CACHE_DIR, `${accountId}.json`);
     try {
       await unlink(filePath);

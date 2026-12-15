@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../spotifyAuth.js', () => ({
   getSpotifyLibraryGrant: mocks.grant,
-  commitSpotifyLibrarySnapshot: mocks.commit,
+  commitSpotifyGrantWrite: mocks.commit,
   SPOTIFY_LIKED_SONGS_FILE: '/test/spotify/liked-songs.json',
 }));
 vi.mock('../../lib/fileUtils.js', () => ({

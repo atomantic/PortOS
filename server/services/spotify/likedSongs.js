@@ -5,7 +5,7 @@ import { pageEnvelope } from '../../lib/queryValidation.js';
 import { SPOTIFY_API_BASE, fetchSpotifyJson } from './api.js';
 import { normalizeSpotifyTrack } from '../spotifyPlaylists.js';
 import {
-  commitSpotifyLibrarySnapshot, getSpotifyLibraryGrant, SPOTIFY_LIKED_SONGS_FILE,
+  commitSpotifyGrantWrite, getSpotifyLibraryGrant, SPOTIFY_LIKED_SONGS_FILE,
 } from '../spotifyAuth.js';
 
 const LIKED_TRACKS_URL = `${SPOTIFY_API_BASE}/me/tracks`;
@@ -96,7 +96,7 @@ async function syncLikedSongs() {
   }
   const syncedAt = new Date().toISOString();
   try {
-    const committed = await commitSpotifyLibrarySnapshot(grant.generation, async () => {
+    const committed = await commitSpotifyGrantWrite(grant.generation, async () => {
       await ensureSecureDir(dataPath('spotify'));
       await writeSecureJson(SPOTIFY_LIKED_SONGS_FILE, { schemaVersion: 1, syncedAt, tracks });
     });

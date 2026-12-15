@@ -316,7 +316,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                 {isConfirming(account.id) && (
                   <InlineConfirmRow
                     className="mx-4 mb-3"
-                    question="Remove this account? This cannot be undone."
+                    question="Remove this account and delete its synced events, daily review notes, and linked goal progress from PortOS?"
                     confirmText="Remove"
                     confirmTitle="Remove account"
                     cancelTitle="Cancel"

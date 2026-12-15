@@ -16,11 +16,10 @@
  * The pure mappers (candidate mapping and dedupe keys) are exported
  * and unit-tested with fixture payloads — no network or DB required.
  */
-import { dataPath } from '../lib/fileUtils.js';
 import { createPeriodicSyncRunner } from '../lib/periodicSync/periodicSyncRunner.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { getSettings } from './settings.js';
-import { getAccessToken, getAuthStatus } from './spotifyAuth.js';
+import { commitSpotifyGrantWrite, getAccessToken, getAuthStatus, getSpotifyAuthGeneration, SPOTIFY_SYNC_STATE_FILE } from './spotifyAuth.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -31,8 +30,6 @@ const RECENTLY_PLAYED_TIMEOUT_MS = 15_000;
 
 // The API caps each page at 50.
 const SCAN_LIMIT = 50;
-
-const STATE_FILE = 'sync-state.json';
 
 // Sync is OFF by default — the user connects Spotify + opts in from Settings.
 const DEFAULT_CONFIG = { enabled: false, intervalMinutes: 25 };
@@ -132,8 +129,8 @@ export async function getSpotifyConfig() {
 // ---------------------------------------------------------------------------
 
 // This per-account cursor stays on the local machine.
-export const { getStatus, readSyncState, runSync } = createPeriodicSyncRunner({
-  statePath: () => dataPath('spotify', STATE_FILE),
+const runner = createPeriodicSyncRunner({
+  statePath: () => SPOTIFY_SYNC_STATE_FILE,
   cursorKey: 'cursorAfter',
   sync: doRunSync,
   loadStatus: async (options = {}) => {
@@ -142,10 +139,19 @@ export const { getStatus, readSyncState, runSync } = createPeriodicSyncRunner({
   },
 });
 
-async function doRunSync({ state, saveResult }) {
-  const started = Date.now();
+export const { getStatus, readSyncState } = runner;
+export const runSync = () => runner.runSync(getSpotifyAuthGeneration());
 
-  const fail = (failure) => saveResult({ ok: false, ...failure }, { keepLastRunAt: true });
+const authorizationChanged = () => ({ ok: false, needsAuth: true, error: 'Spotify authorization changed during history sync.' });
+
+async function doRunSync({ state, saveResult }, generation) {
+  const started = Date.now();
+  const persistFailure = (failure) => saveResult({ ok: false, ...failure }, { keepLastRunAt: true });
+  const fail = async (failure) => {
+    let result;
+    const committed = await commitSpotifyGrantWrite(generation, async () => { result = await persistFailure(failure); });
+    return committed ? result : authorizationChanged();
+  };
 
   let accessToken = null;
   try {
@@ -166,10 +172,7 @@ async function doRunSync({ state, saveResult }) {
   }
 
   if (!accessToken) {
-    return fail({
-      needsAuth: true,
-      error: 'Spotify not connected — authorize in Brain → Spotify.',
-    });
+    return { ok: false, needsAuth: true, error: 'Spotify not connected — authorize in Brain → Spotify.' };
   }
 
   let url = new URL(RECENTLY_PLAYED_URL);
@@ -226,40 +229,47 @@ async function doRunSync({ state, saveResult }) {
   // Commit the cursor only after the continuation was exhausted and every write
   // succeeded. Activity writes are idempotent if a partial batch must replay.
   const { recordEvents } = await import('./humanActivity.js');
-  let recordResult;
-  try {
-    recordResult = await recordEvents(candidates);
-  } catch (err) {
-    console.error(`❌ Spotify activity record failed: ${err?.message || err}`);
-    return fail({
-      status: 'persist-failed',
-      error: 'Persistence failed — cursor held so the batch retries next sync',
-      cursorAfter: state.cursorAfter,
+  let result;
+  const committed = await commitSpotifyGrantWrite(generation, async () => {
+    let recordResult;
+    try {
+      recordResult = await recordEvents(candidates);
+    } catch (err) {
+      console.error(`❌ Spotify activity record failed: ${err?.message || err}`);
+      result = await persistFailure({
+        status: 'persist-failed',
+        error: 'Persistence failed — cursor held so the batch retries next sync',
+        cursorAfter: state.cursorAfter,
+        scanned,
+        recorded: 0,
+        skipped: candidates.length,
+        hasMore: false,
+        durationMs: Date.now() - started,
+      });
+      return;
+    }
+
+    result = {
+      ok: true,
       scanned,
-      recorded: 0,
-      skipped: candidates.length,
+      recorded: recordResult.recorded,
+      skipped: recordResult.skipped,
+      cursorAfter: nextCursor,
       hasMore: false,
       durationMs: Date.now() - started,
-    });
-  }
+    };
+    await saveResult(result);
+  });
+  if (!committed) return authorizationChanged();
+  if (!result.ok) return result;
 
   // Incrementally refresh observed twin evidence when new listens landed (#2156).
   // LLM-free + self-guarded — never fails the sync.
-  if (recordResult.recorded > 0) {
+  if (result.recorded > 0) {
     const { refreshTwinEvidenceAfterSync } = await import('./twinEnrichment.js');
     await refreshTwinEvidenceAfterSync();
   }
 
-  const result = {
-    ok: true,
-    scanned,
-    recorded: recordResult.recorded,
-    skipped: recordResult.skipped,
-    cursorAfter: nextCursor,
-    hasMore: false,
-    durationMs: Date.now() - started,
-  };
-  await saveResult(result);
   console.log(`🎧 Spotify sync: scanned ${result.scanned}, recorded ${result.recorded} listen(s), cursor→${result.cursorAfter} in ${result.durationMs}ms`);
   return result;
 }

@@ -60,13 +60,16 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   // Remove metadata to refuse new sync writes. Deleting the cache drains
   // admitted syncs before removing their derived rows. Cleanup remains retryable
   // when an earlier attempt already removed the account.
-  await calendarAccounts.deleteAccount(req.params.id);
-  await calendarSync.deleteCache(req.params.id);
+  const accountId = req.params.id;
+  await calendarAccounts.deleteAccount(accountId);
+  await calendarSync.deleteCache(accountId, {
+    beforeDelete: ({ events }) => dailyReview.eraseAccountReviews(accountId, events)
+  });
   // Derived copies (titles, attendees) live in the Timeline and Tribe (#12984).
   // Lazy: these reach settings/DB modules that most route suites (and boot) never need.
   const [humanActivity, { deleteAutoTouchpoints }] = await Promise.all([import('../services/humanActivity.js'), import('../services/tribe.js')]);
-  await humanActivity.deleteEvents({ accountId: req.params.id });
-  await deleteAutoTouchpoints({ accountId: req.params.id });
+  await humanActivity.deleteEvents({ accountId });
+  await deleteAutoTouchpoints({ accountId });
   emitToOperatorsOn(req.app.get('io'), 'calendar:changed', {});
   res.status(204).send();
 }));

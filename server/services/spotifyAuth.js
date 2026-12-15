@@ -31,6 +31,7 @@ import { getHttpsEnabledAtBoot } from '../lib/httpsState.js';
 import { createOAuthStateStore, INVALID_OAUTH_STATE_MESSAGE } from '../lib/oauthState.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { PORTS } from '../lib/ports.js';
+import { fetchSpotifyJson, SPOTIFY_API_BASE } from './spotify/api.js';
 
 // Cap on each token-endpoint round-trip so a hung accounts.spotify.com can't
 // stall an OAuth callback or a history-sync refresh indefinitely.
@@ -40,6 +41,7 @@ const AUTH_DIR = dataPath('spotify');
 const CREDENTIALS_FILE = dataPath('spotify', 'credentials.json');
 const TOKENS_FILE = dataPath('spotify', 'tokens.json');
 const PLAYLISTS_FILE = dataPath('spotify', 'playlists.json');
+export const SPOTIFY_SYNC_STATE_FILE = dataPath('spotify', 'sync-state.json');
 export const SPOTIFY_LIKED_SONGS_FILE = dataPath('spotify', 'liked-songs.json');
 export const SPOTIFY_LIBRARY_SCOPE = 'user-library-read';
 const LEGACY_CACHE_DIR = dataPath('spotify', 'cache');
@@ -154,18 +156,25 @@ async function saveTokens(tokens) {
   await writeSecureJson(TOKENS_FILE, tokens);
 }
 
+// Runs under the auth lock, before publishing a new grant or completing disconnect.
+async function eraseSpotifyAccountData() {
+  for (const path of [PLAYLISTS_FILE, SPOTIFY_LIKED_SONGS_FILE, SPOTIFY_SYNC_STATE_FILE, LEGACY_CACHE_FILE]) {
+    await rm(path, { force: true });
+  }
+  await rmdir(LEGACY_CACHE_DIR).catch((error) => {
+    if (error?.code !== 'ENOENT' && error?.code !== 'ENOTEMPTY') throw error;
+  });
+  const { eraseEvents } = await import('./humanActivity.js');
+  return eraseEvents({ source: 'spotify' });
+}
+
 export async function clearAuth() {
   return withAuthLock(async () => {
-    await saveTokens({});
+    const { deleted } = await eraseSpotifyAccountData();
+    await rm(TOKENS_FILE, { force: true });
     advanceAuthGeneration();
-    await Promise.all([PLAYLISTS_FILE, SPOTIFY_LIKED_SONGS_FILE, LEGACY_CACHE_FILE].map((path) => rm(path, { force: true }).catch((error) => {
-      if (error?.code !== 'ENOENT') throw error;
-    })));
-    await rmdir(LEGACY_CACHE_DIR).catch((error) => {
-      if (error?.code !== 'ENOENT' && error?.code !== 'ENOTEMPTY') throw error;
-    });
     console.log('🎧 Spotify OAuth tokens cleared');
-    return { cleared: true };
+    return { cleared: true, deleted };
   });
 }
 
@@ -207,6 +216,7 @@ async function requestToken(params) {
 }
 
 export async function getAuthUrl(options = {}) {
+  const generation = authGeneration;
   const credentials = await getCredentials();
   if (!credentials?.clientId) {
     throw new ServerError('No Spotify OAuth credentials configured', { status: 400 });
@@ -216,29 +226,63 @@ export async function getAuthUrl(options = {}) {
     client_id: credentials.clientId,
     response_type: 'code',
     redirect_uri: redirectUri,
-    state: oauthState.issue({ redirectUri }),
+    state: oauthState.issue({ redirectUri, generation }),
     scope: SPOTIFY_SCOPES.join(' '),
     show_dialog: 'false',
   });
   return { url: `${ACCOUNTS_BASE}/authorize?${params.toString()}` };
 }
 
+async function getSpotifyAccountId(accessToken) {
+  const profile = await fetchSpotifyJson(`${SPOTIFY_API_BASE}/me`, accessToken);
+  // account_id is stable for the lifetime of the account. Older responses
+  // expose only id.
+  const accountId = profile.account_id || profile.id;
+  if (typeof accountId !== 'string' || !accountId.trim()) {
+    throw new ServerError('Spotify returned no account identity', { status: 502 });
+  }
+  return accountId;
+}
+
+async function getPreviousAccountId(tokens) {
+  if (tokens?.accountId) return tokens.accountId;
+  if (!tokens?.access_token && !tokens?.refresh_token) return null;
+  try {
+    const accessToken = await getAccessToken();
+    return accessToken ? await getSpotifyAccountId(accessToken) : null;
+  } catch (error) {
+    // A revoked legacy grant cannot establish ownership of its local data.
+    if (error?.code === 'INVALID_GRANT' || error?.spotifyStatus === 401) return null;
+    throw error;
+  }
+}
+
 export async function handleCallback({ code, state, error }) {
   const pending = oauthState.consume(state);
-  if (!pending) return { error: INVALID_OAUTH_STATE_MESSAGE };
+  if (!pending || pending.generation !== authGeneration) return { error: INVALID_OAUTH_STATE_MESSAGE };
   if (error || !code) return { error: error || 'Missing authorization code' };
 
-  const generation = authGeneration;
+  const { generation } = pending;
   const tokens = await requestToken({
     grant_type: 'authorization_code',
     code,
     redirect_uri: pending.redirectUri,
   });
+  if (generation !== authGeneration) return { error: INVALID_OAUTH_STATE_MESSAGE };
+  if (!tokens.access_token) throw new ServerError('Spotify returned no access token', { status: 502 });
+  const accountId = await getSpotifyAccountId(tokens.access_token);
+  if (generation !== authGeneration) return { error: INVALID_OAUTH_STATE_MESSAGE };
+  const previousTokens = await getTokens();
+  const previousAccountId = await getPreviousAccountId(previousTokens);
   return withAuthLock(async () => {
     if (generation !== authGeneration) return { error: INVALID_OAUTH_STATE_MESSAGE };
-    // A reconnect can select another Spotify account. Keep no saved-library snapshot from the old grant.
-    await rm(SPOTIFY_LIKED_SONGS_FILE, { force: true });
-    await saveTokens(withExpiry(tokens));
+    if (previousTokens && previousAccountId !== accountId) {
+      await eraseSpotifyAccountData();
+    } else {
+      // Reauthorize the saved library against the new grant's scopes.
+      await rm(SPOTIFY_LIKED_SONGS_FILE, { force: true });
+    }
+    await saveTokens({ ...withExpiry(tokens), accountId });
     advanceAuthGeneration();
     console.log('🎧 Spotify OAuth callback processed, tokens stored');
     return { success: true };
@@ -304,7 +348,10 @@ export async function getAuthStatus(options = {}) {
   };
 }
 
-/** A local shelf write may commit only under the same grant that authorized its read. */
+export function getSpotifyAuthGeneration() {
+  return authGeneration;
+}
+
 export async function getSpotifyLibraryGrant() {
   const generation = authGeneration;
   const tokens = await getTokens();
@@ -313,7 +360,8 @@ export async function getSpotifyLibraryGrant() {
   return accessToken && generation === authGeneration ? { accessToken, generation } : null;
 }
 
-export function commitSpotifyLibrarySnapshot(generation, write) {
+/** Commit derived data only while the grant that authorized it is still current. */
+export function commitSpotifyGrantWrite(generation, write) {
   return withAuthLock(async () => {
     if (generation !== authGeneration) return false;
     await write();

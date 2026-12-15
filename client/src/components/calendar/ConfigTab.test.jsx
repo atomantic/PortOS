@@ -156,6 +156,7 @@ describe('calendar account deletion', () => {
     }
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Delete account Example Calendar' }));
+    expect(screen.getByText(/delete its synced events, daily review notes, and linked goal progress/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Filesystem operation failed'));
     expect(screen.getByText('Example Calendar')).toBeTruthy();

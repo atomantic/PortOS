@@ -7,6 +7,8 @@
  * calendar call); fields are additive, so no backfill, seed or migration.
  */
 import { join } from 'path';
+import { readdir } from 'fs/promises';
+import { ServerError } from '../lib/errorHandler.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import * as calendarSync from './calendarSync.js';
 import * as calendarAccounts from './calendarAccounts.js';
@@ -39,7 +41,9 @@ const eventKey = event => event.id || event.externalId;
 // Walk the source collection by its own total so the summary describes the whole
 // day, whatever page the caller asked to display. The walk stops on an empty
 // page, so a source that under-reports its total cannot spin forever.
-async function collectDayEvents(startDate, endDate) {
+async function collectDayEvents(date) {
+  const startDate = `${date}T00:00:00`;
+  const endDate = `${date}T23:59:59`;
   const events = [];
   let total = 0;
   do {
@@ -66,10 +70,8 @@ export async function getDailyReview(date, { limit = DAILY_REVIEW_PAGE_SIZE, off
     }
     return review;
   });
-  const startDate = `${date}T00:00:00`;
-  const endDate = `${date}T23:59:59`;
   const [dayEvents, accounts, goalsData] = await Promise.all([
-    collectDayEvents(startDate, endDate),
+    collectDayEvents(date),
     calendarAccounts.listAccounts(),
     getGoals()
   ]);
@@ -171,8 +173,55 @@ async function finishPendingReview(date, review, eventId) {
   return progressEntry;
 }
 
-export function confirmEvent(date, { eventId, happened, goalId, durationMinutes, note }) {
-  return reviewQueue(date, async () => {
+export async function eraseAccountReviews(accountId, cachedEvents) {
+  const cachedIds = new Set(cachedEvents.map(eventKey).filter(Boolean));
+  const files = await readdir(REVIEW_DIR).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return [];
+  });
+  const belongsToAccount = (eventId, confirmation) =>
+    confirmation?.accountId ? confirmation.accountId === accountId : cachedIds.has(eventId);
+
+  for (const file of files) {
+    if (!/^\d{4}-\d{2}-\d{2}\.json$/.test(file)) continue;
+    const date = file.slice(0, -5);
+    await reviewQueue(date, async () => {
+      const review = await loadReview(date);
+      if (!review) return;
+      const progressKeys = new Set();
+      let changed = false;
+      for (const [eventId, confirmation] of Object.entries(review.confirmations)) {
+        if (!belongsToAccount(eventId, confirmation)) continue;
+        if (confirmation?.sourceKey) progressKeys.add(confirmation.sourceKey);
+        delete review.confirmations[eventId];
+        changed = true;
+      }
+      if (review.pendingOperations) {
+        for (const [eventId, pending] of Object.entries(review.pendingOperations)) {
+          if (!belongsToAccount(eventId, pending?.confirmation)) continue;
+          if (pending?.sourceKey) progressKeys.add(pending.sourceKey);
+          delete review.pendingOperations[eventId];
+          changed = true;
+        }
+        if (!Object.keys(review.pendingOperations).length) delete review.pendingOperations;
+      }
+      if (!changed) return;
+      // Clear the owned copies of the notes before the review loses their keys.
+      for (const sourceKey of progressKeys) {
+        await reconcileCalendarProgress(sourceKey, { goalId: null });
+      }
+      review.updatedAt = new Date().toISOString();
+      await saveReview(date, review);
+    });
+  }
+}
+
+export async function confirmEvent(date, { eventId, happened, goalId, durationMinutes, note }) {
+  const event = (await collectDayEvents(date)).find(candidate => eventKey(candidate) === eventId);
+  if (!event?.accountId) throw new ServerError('Calendar event not found', { status: 404, code: 'NOT_FOUND' });
+  // Use the cache deletion queue to recheck the account and drain any
+  // admitted confirmation, including one creating the day's first review.
+  return calendarSync.withCalendarAccountWrite(event.accountId, () => reviewQueue(date, async () => {
     const review = await loadReview(date) || { confirmations: Object.create(null), updatedAt: null };
     // A new desired state supersedes this event's interrupted intent, including
     // a deleted goal. Independent events retain their own recoverable intents.
@@ -183,6 +232,7 @@ export function confirmEvent(date, { eventId, happened, goalId, durationMinutes,
       sourceKey,
       priorGoalId: review.pendingOperations[eventId]?.priorGoalId ?? review.confirmations[eventId]?.goalId ?? null,
       confirmation: {
+        accountId: event.accountId,
         happened,
         goalId: goalId || null,
         durationMinutes: durationMinutes || null,
@@ -195,6 +245,6 @@ export function confirmEvent(date, { eventId, happened, goalId, durationMinutes,
     const progressEntry = await finishPendingReview(date, review, eventId);
     console.log(`📅 Event ${eventId} ${happened ? 'confirmed' : 'skipped'} for ${date}`);
     return { confirmation: review.confirmations[eventId], progressEntry };
-  });
+  }));
 }
 

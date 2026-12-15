@@ -35,7 +35,10 @@ vi.mock('./brain/brainStorage.js', async () => {
 });
 vi.mock('./obsidian.js', () => ({}));
 vi.mock('./notifications.js', () => ({ addNotification: vi.fn(), NOTIFICATION_TYPES: {}, exists: async () => false }));
-vi.mock('./calendarSync.js', () => ({}));
+vi.mock('./calendarSync.js', () => ({
+  getEvents: async () => ({ events: [{ id: 'example', accountId: 'example-account' }], total: 1 }),
+  withCalendarAccountWrite: async (_accountId, write) => write(),
+}));
 vi.mock('./calendarAccounts.js', () => ({}));
 vi.mock('./identity.js', () => ({ reconcileCalendarProgress: vi.fn(), getGoals: async () => ({ goals: [] }) }));
 

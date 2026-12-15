@@ -13,7 +13,7 @@
 import { dataPath, readJSONFile } from '../lib/fileUtils.js';
 import { ensureSecureDir, writeSecureJson } from '../lib/secureAuthStore.js';
 import { fetchSpotifyJson, SPOTIFY_API_BASE } from './spotify/api.js';
-import { getAccessToken } from './spotifyAuth.js';
+import { commitSpotifyGrantWrite, getAccessToken, getSpotifyAuthGeneration } from './spotifyAuth.js';
 
 const PAGE_LIMIT = 50;
 const PLAYLIST_BATCH_SIZE = 5;
@@ -122,6 +122,7 @@ export async function syncSpotifyPlaylists() {
 }
 
 async function doSyncSpotifyPlaylists() {
+  const generation = getSpotifyAuthGeneration();
   let accessToken;
   try {
     accessToken = await getAccessToken();
@@ -188,8 +189,11 @@ async function doSyncSpotifyPlaylists() {
     playlists,
     warnings,
   };
-  await ensureSecureDir(dataPath('spotify'));
-  await writeSecureJson(PLAYLISTS_FILE, snapshot);
+  const committed = await commitSpotifyGrantWrite(generation, async () => {
+    await ensureSecureDir(dataPath('spotify'));
+    await writeSecureJson(PLAYLISTS_FILE, snapshot);
+  });
+  if (!committed) return { ok: false, needsAuth: true, error: 'Spotify authorization changed during playlist sync.' };
 
   const summary = playlistSnapshotSummary(snapshot);
   const result = {
