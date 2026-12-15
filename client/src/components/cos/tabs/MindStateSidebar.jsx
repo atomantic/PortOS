@@ -51,13 +51,13 @@ export default function MindStateSidebar({
             <button
               type="button"
               onClick={() => openPanel('context', 'inspect')}
-              className="rounded-lg border border-port-border px-2.5 py-1 font-medium text-port-text hover:border-port-accent hover:text-port-accent"
+              className="inline-flex items-center min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border border-port-border px-2.5 py-1 font-medium text-port-text hover:border-port-accent hover:text-port-accent"
             >
               Open Context
             </button>
             <Link
               to={PROVIDERS_PAGE_PATH}
-              className="rounded-lg border border-port-border px-2.5 py-1 font-medium text-port-text hover:border-port-accent hover:text-port-accent"
+              className="inline-flex items-center min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border border-port-border px-2.5 py-1 font-medium text-port-text hover:border-port-accent hover:text-port-accent"
             >
               AI providers (numCtx)
             </Link>
@@ -113,8 +113,8 @@ export default function MindStateSidebar({
         <p className="mt-1">World building {mind?.capabilities?.manageEidoverse ? 'enabled' : 'off'} · Release {visibility?.orientation?.release?.version || 'unknown'}</p>
         <div className="mt-2 flex flex-wrap gap-3">
           <Link to="/eidoverse" className="text-port-accent hover:underline">Open world</Link>
-          <button type="button" onClick={() => openPanel('tools')} className="text-port-accent hover:underline">World permissions</button>
-          <button type="button" onClick={() => openPanel('context', 'inspect')} className="text-port-accent hover:underline">Environment details</button>
+          <button type="button" onClick={() => openPanel('tools')} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0 text-port-accent">World permissions</button>
+          <button type="button" onClick={() => openPanel('context', 'inspect')} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0 text-port-accent">Environment details</button>
         </div>
       </section>
 

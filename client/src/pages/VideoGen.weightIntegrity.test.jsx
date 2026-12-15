@@ -65,8 +65,8 @@ describe('VideoGen downloadable asset integrity', () => {
   it.each(ASSETS)('isolates $repair dismissal and re-shows changed damage', async (asset) => {
     for (const entry of ASSETS) setStatus(entry.id, bad(['one.safetensors', 'two.safetensors']));
     await mountAssets();
-    await screen.findByRole('button', { name: asset.repair, exact: true });
-    const banner = screen.getByRole('group', { name: asset.repair, exact: true });
+    const repair = await screen.findByRole('button', { name: asset.repair, exact: true });
+    const banner = repair.closest('[role=alert]');
     expect(banner).toHaveTextContent('2 damaged');
     fireEvent.click(within(banner).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('button', { name: asset.repair, exact: true })).toBeNull();
@@ -79,7 +79,7 @@ describe('VideoGen downloadable asset integrity', () => {
     setStatus(asset.id, bad(['changed.safetensors']));
     refreshRender();
     const changedRepair = await screen.findByRole('button', { name: asset.repair, exact: true });
-    expect(screen.getByRole('group', { name: asset.repair, exact: true })).toHaveTextContent('1 damaged');
+    expect(changedRepair.closest('[role=alert]')).toHaveTextContent('1 damaged');
     fireEvent.click(changedRepair);
     expect(state.repair).toHaveBeenCalledWith(asset.id);
   });
@@ -114,7 +114,7 @@ describe('VideoGen downloadable asset integrity', () => {
     refreshRender();
     fireEvent.click(await screen.findByRole('button', { name: 'Grok', exact: true }));
     await awaitEnabled(generate);
-    const banner = screen.getByRole('group', { name: 'Repair encoder', exact: true });
+    const banner = screen.getByRole('button', { name: 'Repair encoder', exact: true }).closest('[role=alert]');
     expect(banner).toHaveTextContent('shared text encoder');
     expect(banner).not.toHaveTextContent('undefined');
   });
