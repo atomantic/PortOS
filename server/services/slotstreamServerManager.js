@@ -23,14 +23,7 @@ import { dirname, isAbsolute, join, relative, sep } from 'path';
 import { ServerError } from '../lib/errorHandler.js';
 import { sleep } from '../lib/fileUtils.js';
 import { LOCAL_RUNTIMES, localEndpointPort, localRuntimeForProvider, isLocalInstanceEndpoint } from '../lib/localProviderRuntime.js';
-import {
-  createDaemonLogFiles,
-  createDaemonWatcher,
-  createOnDemandDaemon,
-  createPm2ExitTail,
-  pm2ArgValue,
-  SLOTSTREAM_APP,
-} from '../lib/managedDaemon.js';
+import { createRuntimeDaemon, createRuntimeInstallation, pm2ArgValue, SLOTSTREAM_APP } from '../lib/managedDaemon.js';
 import { persistDaemonLaunchConfig } from './localDaemonLaunchConfig.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { isAppleSilicon, isPortInUse } from '../lib/platform.js';
@@ -46,7 +39,7 @@ import {
   SLOTSTREAM_CACHE_DISPLAY,
 } from '../lib/slotstreamModels.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
-import { execPm2, getAppStatusStrict, clearJlistCache, getSavedProcessNames } from './pm2.js';
+import * as pm2 from './pm2.js';
 
 export { SLOTSTREAM_APP };
 
@@ -64,31 +57,12 @@ const PROBE_TIMEOUT_MS = 1500;
 const INSTALL_TIMEOUT_MS = 20 * 60 * 1000;
 const OLLAMA_COLLISION_PORT = 11434;
 
-let startupWaitMs = 8_000;
-let startupPollMs = 1500;
-let relaunchReadyTimeoutMs = 300_000;
-let relaunchPollMs = 1000;
-
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = Number(localEndpointPort(LOCAL_RUNTIMES.slotstream.defaultBaseUrl)) || PORTS.SLOTSTREAM;
 
 export const SLOTSTREAM_UNSUPPORTED_REASON = 'Slotstream runs only on macOS with Apple Silicon.';
 const SLOTSTREAM_NO_MODEL_ERROR = 'Slotstream has no cached checkpoint. Open Configure and select Download checkpoint before starting Slotstream.';
 const SLOTSTREAM_OLLAMA_PORT_ERROR = `Port ${OLLAMA_COLLISION_PORT} is Ollama's default and a PortOS-managed Ollama already uses it. Point Slotstream at its dedicated loopback port (${DEFAULT_PORT}) instead.`;
-
-const slotstreamLogs = createDaemonLogFiles(SLOTSTREAM_APP);
-
-let currentConfig = null;
-let lastExitError = null;
-let installationChange = null;
-
-function changeSlotstreamInstallation(work) {
-  if (installationChange) {
-    throw new ServerError('Slotstream already has an installation change in progress.', { status: 409 });
-  }
-  installationChange = Promise.resolve().then(work).finally(() => { installationChange = null; });
-  return installationChange;
-}
 
 async function slotstreamInstallFile() {
   const bin = slotstreamBinDir();
@@ -105,65 +79,25 @@ async function slotstreamInstallFile() {
   return (await entry(binary))?.isFile() ? binary : null;
 }
 
-const probeEndpoint = async (endpoint) =>
-  (await probeOpenAiModels(endpoint, { timeoutMs: PROBE_TIMEOUT_MS })).reachable;
-
-const endpointFor = (config) =>
-  `http://${DEFAULT_HOST}:${config?.port ?? DEFAULT_PORT}/v1`;
-
-const daemon = createDaemonWatcher({
-  appName: SLOTSTREAM_APP,
-  defaultHost: DEFAULT_HOST,
-  defaultPort: DEFAULT_PORT,
-  endpointFor,
-  parseConfigFromArgs,
-  probe: probeEndpoint,
-  isPortInUse: (...args) => isPortInUse(...args),
-  sleep,
-  getConfig: () => currentConfig,
-  setConfig: (config) => { currentConfig = config; },
-  getLastExitError: () => lastExitError,
-  setLastExitError: (error) => { lastExitError = error; },
-  getAppStatus: (...args) => getAppStatusStrict(...args),
-  clearStatusCache: () => clearJlistCache(),
-  getSavedProcessNames: (...args) => getSavedProcessNames(...args),
-  execPm2: (...args) => execPm2(...args),
+const installation = createRuntimeInstallation('Slotstream');
+const state = { currentConfig: null };
+const daemon = createRuntimeDaemon({
+  appName: SLOTSTREAM_APP, label: 'Slotstream', codePrefix: 'SLOTSTREAM', defaultPort: DEFAULT_PORT,
+  state, parseConfigFromArgs, pm2, sleep, isPortInUse: (port) => isPortInUse(port),
+  probe: async (endpoint) => (await probeOpenAiModels(endpoint, { timeoutMs: PROBE_TIMEOUT_MS })).reachable,
+  start: launchSlotstreamServer,
+  wake: {
+    emoji: '🌊',
+    readSection: () => import('./settings.js').then((m) => m.getSettings())
+      .then((settings) => settings?.localLlm?.slotstream ?? null).catch(() => null),
+    resolveLaunch: (current, saved) => ({
+      port: current?.port ?? saved.port ?? DEFAULT_PORT,
+      model: current?.model ?? saved.model ?? null,
+      memoryGb: current?.memoryGb ?? (Number.isFinite(Number(saved.raw?.memoryGb)) ? Number(saved.raw.memoryGb) : null),
+    }),
+  },
 });
-const appendLog = daemon.appendLog;
-
-// `settings.js` reached only through a dynamic import — see the note beside
-// `mtplxServerManager.js`'s copy of this same pattern.
-const readSettings = () => import('./settings.js').then((m) => m.getSettings()).catch(() => null);
-
-/**
- * The shared on-demand wake mechanism (#8105) — see the identical block in
- * `mtplxServerManager.js` for the full contract. `resolveLaunch` here carries
- * `memoryGb` instead of `tuning`.
- */
-const onDemand = createOnDemandDaemon({
-  appName: SLOTSTREAM_APP,
-  label: 'Slotstream',
-  emoji: '🌊',
-  readSection: () => readSettings().then((settings) => settings?.localLlm?.slotstream ?? null),
-  endpointFor,
-  probe: probeEndpoint,
-  start: (config) => launchSlotstreamServer(config),
-  stop: () => stopSlotstreamServer(),
-  getStatusStrict: () => getAppStatusStrict(SLOTSTREAM_APP),
-  clearStatusCache: () => clearJlistCache(),
-  exitTail: createPm2ExitTail({ appName: SLOTSTREAM_APP, execPm2: (...args) => execPm2(...args), appendLog }),
-  resolveLaunch: (current, saved) => ({
-    port: current?.port ?? saved.port ?? DEFAULT_PORT,
-    model: current?.model ?? saved.model ?? null,
-    memoryGb: current?.memoryGb ?? (Number.isFinite(Number(saved.raw?.memoryGb)) ? Number(saved.raw.memoryGb) : null),
-  }),
-  getConfig: () => currentConfig,
-  parseConfigFromArgs,
-  sleep,
-  getRelaunchReadyTimeoutMs: () => relaunchReadyTimeoutMs,
-  getRelaunchPollMs: () => relaunchPollMs,
-});
-if (usesInstallSidecars()) onDemand.registerIdle();
+const { appendLog, onDemand } = daemon;
 
 /**
  * Reconstructs the launch config from PM2 process args when PortOS restarted
@@ -194,13 +128,7 @@ const resolveStartPort = (requested) => {
 export const resolveSlotstreamBinary = () =>
   findCommandOnPath('slotstream') || findCommandOnPath(join(slotstreamBinDir(), 'slotstream'));
 
-export async function getSlotstreamServerEndpoint() {
-  if (!usesInstallSidecars()) return null;
-  if (!currentConfig) {
-    await daemon.readLaunch();
-  }
-  return daemon.endpoint();
-}
+export const getSlotstreamServerEndpoint = daemon.getEndpoint;
 
 /**
  * Current Slotstream state: binary, process, endpoint, memory plan, cache, logs.
@@ -226,7 +154,7 @@ export async function getSlotstreamServerStatus({ includeLogs } = {}) {
     ...base,
     config: base.config && { ...base.config, model: isSlotstreamCheckpointId(base.config.model) ? base.config.model : null },
     supported,
-    canUninstall: Boolean(ownedBinary) && !installationChange && !base.running && base.managed === false,
+    canUninstall: Boolean(ownedBinary) && !installation.busy() && !base.running && base.managed === false,
     unsupportedReason: supported ? null : SLOTSTREAM_UNSUPPORTED_REASON,
     idleMinutes: await onDemand.idleMinutes(),
     keepLoaded: await onDemand.keepLoaded(),
@@ -250,7 +178,7 @@ export async function getSlotstreamServerStatus({ includeLogs } = {}) {
  * fetches model weights.
  */
 export async function installSlotstream(options = {}) {
-  return changeSlotstreamInstallation(() => installPinnedSlotstream(options));
+  return installation.change(() => installPinnedSlotstream(options));
 }
 
 async function installPinnedSlotstream({ onProgress = () => {} } = {}) {
@@ -329,7 +257,7 @@ async function installPinnedSlotstream({ onProgress = () => {} } = {}) {
  */
 export async function uninstallSlotstream() {
   if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
-  return changeSlotstreamInstallation(() => onDemand.runStart(async () => {
+  return installation.change(() => onDemand.runStart(async () => {
     const binary = await slotstreamInstallFile();
     if (!binary) {
       throw new ServerError('Slotstream is not installed at the PortOS release location.', {
@@ -337,7 +265,7 @@ export async function uninstallSlotstream() {
       });
     }
     const { port: savedPort } = await savedLaunchConfig();
-    await daemon.assertStoppedForUninstall({ label: 'Slotstream', codePrefix: 'SLOTSTREAM', savedPort });
+    await daemon.assertStoppedForUninstall(savedPort);
     await rm(binary);
     return { success: true, message: 'Slotstream uninstalled. Checkpoints and provider settings were kept.' };
   }));
@@ -388,8 +316,8 @@ export const withUnusedSlotstreamCheckpoint = ({ model, modelDir, cacheDir, link
     status: 409, code: 'SLOTSTREAM_CHECKPOINT_IN_USE',
   });
 
-  clearJlistCache();
-  const app = await getAppStatusStrict(SLOTSTREAM_APP);
+  pm2.clearJlistCache();
+  const app = await pm2.getAppStatusStrict(SLOTSTREAM_APP);
   if (!app) {
     throw new ServerError('PortOS could not verify whether Slotstream is serving this checkpoint. Check PM2 and retry.', {
       status: 503, code: 'SLOTSTREAM_PM2_UNAVAILABLE',
@@ -417,7 +345,7 @@ export const withUnusedSlotstreamCheckpoint = ({ model, modelDir, cacheDir, link
     // runtime ports even while a listener is still warming up.
     if (!['not_found', 'stopped', 'errored'].includes(app.status)) throw inUse();
     const saved = await savedLaunchConfig();
-    const ports = new Set([DEFAULT_PORT, saved.port, currentConfig?.port].filter(Boolean));
+    const ports = new Set([DEFAULT_PORT, saved.port, state.currentConfig?.port].filter(Boolean));
     if ((await Promise.all([...ports].map((port) => isPortInUse(port)))).some(Boolean)) throw inUse();
   }
 
@@ -451,13 +379,10 @@ async function launchSlotstreamServer(options = {}) {
   const endpoint = await daemon.assertPortFree({
     host: DEFAULT_HOST,
     port,
-    label: 'Slotstream',
-    codePrefix: 'SLOTSTREAM',
     portAdvice: 'Point Slotstream at a different port before starting it.',
   });
 
   daemon.resetLogs();
-  lastExitError = null;
 
   const resolved = await resolveStartModel(requestedModel, emit);
   if (resolved.error) throw new ServerError(resolved.error, { status: 400, code: 'SLOTSTREAM_NO_CACHED_MODEL' });
@@ -471,7 +396,7 @@ async function launchSlotstreamServer(options = {}) {
     '--memory-gb', String(plan.targetGb),
     ...(model ? ['--model', model] : []),
   ];
-  currentConfig = { port, model, memoryGb: plan.targetGb };
+  state.currentConfig = { port, model, memoryGb: plan.targetGb };
   appendLog(`Starting: slotstream ${args.join(' ')}`);
 
   console.log(`🌊 Slotstream starting on ${DEFAULT_HOST}:${port}${model ? ` (model ${model})` : ''} (memory ${plan.targetGb} GB${plan.auto ? ', auto' : ''})`);
@@ -479,48 +404,16 @@ async function launchSlotstreamServer(options = {}) {
   // The saved override stays null for auto sizing. The live config carries
   // the resolved target, which PM2 argv can recover but cannot tell was auto.
   const result = await daemon.launch({
-    binaryPath,
-    args,
-    endpoint,
-    waitMs: Number.isFinite(waitMs) ? waitMs : startupWaitMs,
-    pollMs: startupPollMs,
-    logs: slotstreamLogs,
-    label: 'Slotstream',
-    codePrefix: 'SLOTSTREAM',
+    binaryPath, args, endpoint, waitMs,
     onStarted: () => persistDaemonLaunchConfig({ key: 'slotstream', label: 'Slotstream', launch: { port, model, memoryGb: plan.auto ? null : plan.targetGb } }),
   });
   return { ...result, memoryPlan: plan };
 }
 
-/** Stop the managed Slotstream process. */
-export async function stopSlotstreamServer() {
-  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
-  return daemon.stop({ label: 'Slotstream' });
-}
+export const stopSlotstreamServer = daemon.stop;
 
-export function _resetSlotstreamServerStateForTests({
-  startupWait,
-  startupPoll,
-  relaunchReadyTimeout,
-  relaunchPoll,
-  idleMinutes = 0,
-  keepLoaded = null,
-  logFiles,
-} = {}) {
-  onDemand.setIdleMinutesOverrideForTests(idleMinutes);
-  onDemand.setKeepLoadedOverrideForTests(keepLoaded);
-  slotstreamLogs.setForTests(logFiles);
-  currentConfig = null;
-  daemon.resetLogs();
-  lastExitError = null;
-  startupWaitMs = Number.isFinite(startupWait) ? startupWait : 8_000;
-  startupPollMs = Number.isFinite(startupPoll) ? startupPoll : 1500;
-  relaunchReadyTimeoutMs = Number.isFinite(relaunchReadyTimeout) ? relaunchReadyTimeout : 300_000;
-  relaunchPollMs = Number.isFinite(relaunchPoll) ? relaunchPoll : 1000;
-}
-
-/** Read the saved launch line without starting Slotstream. */
-export const getSlotstreamSavedLaunch = () => onDemand.savedLaunch();
+export const _resetSlotstreamServerStateForTests = daemon.resetForTests;
+export const getSlotstreamSavedLaunch = onDemand.savedLaunch;
 
 /**
  * The launch line last saved on the Slotstream card, for a lazy start to
@@ -536,31 +429,14 @@ async function savedLaunchConfig() {
   };
 }
 
-// `registerIdleDaemon`, the idle-minutes/keep-loaded reads,
-// and `ensureSlotstreamRunning` all now live in `onDemand` (#8105) — see the
-// identical block in `mtplxServerManager.js`.
-/** Wait for a just-started server to answer (stops early when PM2 reports it dead); `{ready, reason}`. */
-export const waitForSlotstreamReady = (endpoint) => usesInstallSidecars()
-  ? onDemand.waitForReady(endpoint)
-  : Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON });
-
-/**
- * Bring Slotstream up if the idle reaper (or the user) stopped it. See
- * `onDemand.ensureRunning` for the shared mechanism; Slotstream's own
- * contribution is the `resolveLaunch` hook wired above, which carries
- * `memoryGb` alongside `port`/`model`.
- *
- * @returns {Promise<{ready: boolean, reason: string|null}>}
- */
-export const ensureSlotstreamRunning = () => usesInstallSidecars()
-  ? onDemand.ensureRunning()
-  : Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON });
+export const waitForSlotstreamReady = daemon.waitForReady;
+export const ensureSlotstreamRunning = daemon.ensureRunning;
 
 export function isSlotstreamProvider(provider) {
   if (!provider || !['api', 'cli', 'tui'].includes(provider.type)) return false;
   if (localRuntimeForProvider(provider)?.kind === 'slotstream') return true;
   if (!isLocalInstanceEndpoint(provider.endpoint)) return false;
-  return onDemand.servesPort(provider, currentConfig?.port);
+  return onDemand.servesPort(provider, state.currentConfig?.port);
 }
 
 /**
