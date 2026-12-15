@@ -9,7 +9,7 @@ import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_T
 import { validateCognitivePair } from './postCognitiveConfig.js';
 import { TOPIC_IDS } from './postTopics.js';
 import { HHMM_STRICT_RE } from './timezone.js';
-import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema } from './postLlmContracts.js';
+import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema, postLlmGeneratorProvenanceSchema } from './postLlmContracts.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { RHETORIC_DRILL_TYPES, RHETORIC_MODE_IDS, rhetoricEvaluationSchema } from './postRhetoric.js';
 import { POLLUTING_KEYS } from './objects.js';
@@ -459,15 +459,65 @@ export const postDrillRequestSchema = z.object({
   model: z.string().optional()
 });
 
-// LLM drill scoring request
-export const postLlmScoreRequestSchema = z.object({
-  type: z.enum(LLM_DRILL_TYPES),
-  drillData: z.unknown(),
+// Score only the fields the scorer consumes. Cached drills can predate the
+// current generation schema and omit fields used only for display.
+const scoringText = z.string().min(1);
+const scoringTextList = z.array(scoringText);
+const scoringExamples = z.array(z.string().trim().min(1).max(500)).max(200);
+const scoringItems = {
+  'word-association': ['questions', z.object({ prompt: scoringText })],
+  'story-recall': ['exercises', z.object({
+    questions: z.array(z.object({ answer: scoringText, aliases: scoringTextList.optional() })).min(1),
+  })],
+  'verbal-fluency': ['categories', z.object({
+    category: scoringText, examples: scoringExamples.optional(), minExpected: z.number().int().positive(),
+  })],
+  'wit-comeback': ['scenarios', z.object({ setup: scoringText, context: z.string().optional() })],
+  'pun-wordplay': ['challenges', z.object({ prompt: scoringText, topic: scoringText })],
+  'compound-chain': ['challenges', z.object({
+    rootWord: scoringText, position: z.enum(['prefix', 'suffix', 'both']),
+    examples: scoringExamples.optional(), minExpected: z.number().int().positive(),
+  })],
+  'bridge-word': ['puzzles', z.object({ answer: scoringText })],
+  'double-meaning': ['challenges', z.object({ word: scoringText, meanings: scoringTextList.min(2) })],
+  'idiom-twist': ['challenges', z.object({ idiom: scoringText, domain: scoringText })],
+  'what-if': ['scenarios', z.object({ prompt: scoringText })],
+  'alternative-uses': ['objects', z.object({ object: scoringText, commonUse: scoringText })],
+  'story-prompt': ['prompts', z.object({ words: scoringTextList.length(3) })],
+  'invention-pitch': ['problems', z.object({ problem: scoringText })],
+  reframe: ['situations', z.object({ situation: scoringText })],
+};
+
+const llmScoreRequestFields = {
   responses: z.array(llmResponseSchema).min(1).max(50),
   timeLimitMs: z.number().min(1000),
   providerId: z.string().min(1).max(300).optional(),
-  model: z.string().min(1).max(300).optional()
-}).superRefine((request, ctx) => {
+  model: z.string().min(1).max(300).optional(),
+};
+
+export const postLlmScoreRequestSchema = z.discriminatedUnion('type', LLM_DRILL_TYPES.map(type => {
+  const [field, item] = scoringItems[type];
+  return z.object({
+    ...llmScoreRequestFields,
+    type: z.literal(type),
+    drillData: z.object({
+      [field]: z.array(item).min(1),
+      generation: postLlmGeneratorProvenanceSchema.nullish(),
+    }),
+  });
+})).superRefine((request, ctx) => {
+  const [field] = scoringItems[request.type];
+  const count = request.drillData[field].length;
+  request.responses.forEach((response, index) => {
+    if ((response.questionIndex ?? index) >= count) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['responses', index, 'questionIndex'],
+        message: `must refer to an item in drillData.${field}`,
+      });
+    }
+  });
+
   if (!['compound-chain', 'verbal-fluency'].includes(request.type)) return;
   const itemCount = request.responses.reduce((sum, response) => sum + (response.items?.length || 0), 0);
   if (itemCount > POST_LLM_MAX_SEMANTIC_CANDIDATES) {

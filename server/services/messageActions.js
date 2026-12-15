@@ -1,5 +1,5 @@
 import { ServerError } from '../lib/errorHandler.js';
-import { actionsForAccountType } from '../lib/messageTransport.js';
+import { actionsForAccountType, MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
 import { buildMessageBrowserActionScript } from '../lib/messageBrowserIdentity.js';
 import { getAccount } from './messageAccounts.js';
 import { getMessage, removeMessageFromCache } from './messageSync.js';
@@ -19,12 +19,12 @@ const PROVIDER_URLS = {
  */
 async function ensureProviderPage(accountType) {
   const url = PROVIDER_URLS[accountType];
-  if (!url) throw new Error(`Unsupported provider: ${accountType}`);
+  if (!url) throw new ServerError(`Unsupported provider: ${accountType}`, { status: 400, code: 'UNSUPPORTED_PROVIDER' });
 
   // Launch or find the tab
   console.log(`📧 Ensuring ${accountType} browser tab is ready...`);
   let page = await findOrOpenPage(url).catch(() => null);
-  if (!page) throw new Error(`Failed to open ${accountType} browser tab — is portos-browser running?`);
+  if (!page) throw new ServerError(`Failed to open ${accountType} browser tab — is portos-browser running?`, { status: 503, code: 'BROWSER_TAB_UNAVAILABLE' });
 
   // If already on the mail page (not auth), we're good
   if (!isAuthPage(page)) return page;
@@ -46,7 +46,7 @@ async function ensureProviderPage(accountType) {
     }
   }
 
-  throw new Error(`Login timed out — please sign into ${accountType} and try again`);
+  throw new ServerError(`Login timed out — please sign into ${accountType} and try again`, { status: 504, code: 'PROVIDER_LOGIN_TIMEOUT' });
 }
 
 /**
@@ -63,6 +63,9 @@ export async function executeAction(accountId, messageId, action) {
   const message = await getMessage(accountId, messageId);
   if (!message) throw new ServerError('Message not found', { status: 404, code: 'NOT_FOUND' });
 
+  if (!MESSAGE_ACCOUNT_TYPES.includes(account.type)) {
+    throw new ServerError(`Unsupported provider: ${account.type}`, { status: 400, code: 'UNSUPPORTED_PROVIDER' });
+  }
   if (!actionsForAccountType(account.type).includes(action)) {
     throw new ServerError(`${action} not supported for ${account.type}`, {
       status: 501, code: 'ACTION_NOT_SUPPORTED', severity: 'warning'
@@ -119,7 +122,7 @@ async function executeGmailApiAction(message, action) {
   const { createGmailApi } = await import('./gmailApi.js');
 
   const auth = await getAuthenticatedClient();
-  if (!auth) throw new Error('Google OAuth not configured');
+  if (!auth) throw new ServerError('Google OAuth not configured', { status: 503, code: 'GOOGLE_OAUTH_NOT_CONFIGURED' });
 
   const gmailClient = createGmailApi(auth);
 

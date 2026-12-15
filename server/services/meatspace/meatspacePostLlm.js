@@ -11,6 +11,7 @@
 
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { classifyPostItems, isCategoryLabelAnswer, measurePostItems } from './meatspacePostItemValidity.js';
 import {
@@ -39,7 +40,7 @@ export async function callAI(prompt, providerId, model, effort = null, source = 
     : await getActiveProvider();
 
   if (!provider?.enabled) {
-    throw new Error('No AI provider available for POST drills');
+    throw new ServerError('No AI provider available for POST drills', { status: 503, code: 'NO_PROVIDER_AVAILABLE' });
   }
 
   const selectedModel = model || provider.defaultModel;
@@ -571,7 +572,7 @@ async function chatVerdicts(candidates, prompt, providerId, model, label) {
 async function semanticVerdicts(candidates, buildPrompt, providerId, model, label) {
   if (candidates.length === 0) return { verdicts: new Map(), providerId: 'local', model: 'local' };
   if (candidates.length > POST_LLM_MAX_SEMANTIC_CANDIDATES) {
-    throw new Error(`Cannot score ${candidates.length} open-ended items in one bounded batch (max ${POST_LLM_MAX_SEMANTIC_CANDIDATES})`);
+    throw new ServerError(`Cannot score ${candidates.length} open-ended items in one bounded batch (max ${POST_LLM_MAX_SEMANTIC_CANDIDATES})`, { status: 400, code: 'VALIDATION_ERROR' });
   }
   // An answer that names its own category stays with the chat call, which rejects it.
   const premises = candidates.map((candidate) => (isCategoryLabelAnswer(candidate.item, candidate.category) ? null : postItemValidityPremise(candidate)));
@@ -600,7 +601,7 @@ async function semanticVerdicts(candidates, buildPrompt, providerId, model, labe
 function scoreLocalBridgeWord(drillData, userResponses) {
   const scores = userResponses.map((r, i) => {
     const puzzle = drillData.puzzles?.[r.questionIndex ?? i];
-    if (!puzzle?.answer) throw new Error(`Cannot score bridge-word response ${i}: missing answer key`);
+    if (!puzzle?.answer) throw new ServerError(`Cannot score bridge-word response ${i}: missing answer key`, { status: 400, code: 'VALIDATION_ERROR' });
     const userAnswer = normalizeAnswer(r.response);
     const correct = normalizeAnswer(puzzle.answer);
     const isCorrect = userAnswer === correct;
@@ -641,7 +642,7 @@ async function scoreCompoundChain(drillData, userResponses, providerId, model) {
   const candidates = [];
   const states = userResponses.map((r, responseIndex) => {
     const challenge = drillData.challenges?.[r.questionIndex ?? responseIndex];
-    if (!challenge?.rootWord) throw new Error(`Cannot score compound-chain response ${responseIndex}: missing challenge`);
+    if (!challenge?.rootWord) throw new ServerError(`Cannot score compound-chain response ${responseIndex}: missing challenge`, { status: 400, code: 'VALIDATION_ERROR' });
     const seen = new Set();
     const state = { challenge, validItems: [], invalidItems: [], duplicateItems: [], covered: new Set() };
     (r.items || []).forEach((item, itemIndex) => {
@@ -717,7 +718,7 @@ async function scoreVerbalFluency(drillData, userResponses, providerId, model) {
   const candidates = [];
   const states = userResponses.map((r, responseIndex) => {
     const category = drillData.categories?.[r.questionIndex ?? responseIndex];
-    if (!category?.category) throw new Error(`Cannot score verbal-fluency response ${responseIndex}: missing category`);
+    if (!category?.category) throw new ServerError(`Cannot score verbal-fluency response ${responseIndex}: missing category`, { status: 400, code: 'VALIDATION_ERROR' });
     const examples = new Set((category.examples || []).map(normalizeAnswer));
     const seen = new Set();
     const state = { category, validItems: [], invalidItems: [], duplicateItems: [] };
@@ -779,7 +780,7 @@ async function scoreVerbalFluency(drillData, userResponses, providerId, model) {
 function scoreLocalStoryRecall(drillData, userResponses) {
   const scores = userResponses.map((r, i) => {
     const questions = drillData.exercises?.[r.questionIndex ?? i]?.questions || [];
-    if (questions.length === 0) throw new Error(`Cannot score story-recall response ${i}: missing questions`);
+    if (questions.length === 0) throw new ServerError(`Cannot score story-recall response ${i}: missing questions`, { status: 400, code: 'VALIDATION_ERROR' });
     let correct = 0;
     for (let qi = 0; qi < questions.length; qi++) {
       const accepted = [questions[qi].answer, ...(questions[qi].aliases || [])].map(normalizeAnswer);
@@ -849,7 +850,7 @@ export async function scoreLlmDrill(type, drillData, userResponses, timeLimitMs,
 
   // Slow path: LLM scoring for creative/subjective drills
   const builder = LLM_SCORE_BUILDERS[type];
-  if (!builder) throw new Error(`Unsupported POST LLM scorer type: ${type}`);
+  if (!builder) throw new ServerError(`Unsupported POST LLM scorer type: ${type}`, { status: 400, code: 'VALIDATION_ERROR' });
 
   console.log(`🧪 POST LLM scoring: ${type}`);
   const scoringPrompt = builder(drillData, userResponses);

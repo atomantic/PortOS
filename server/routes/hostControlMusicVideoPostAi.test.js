@@ -86,7 +86,7 @@ const operations = () => [
   [`/api/music-video/${projectId}/publish-kit/cover-art/generate`, { notes: 'Example notes' }, sink.enqueueJob, 200],
   [`/api/music-video/${projectId}/publish/promotion-plan`, { goal: 'Example goal', audience: 'Example audience', ...picker }, planMusicVideoPromotion, 201],
   ['/api/meatspace/post/score-llm', {
-    type: 'word-association', drillData: { prompt: 'Example' }, responses: [{ response: 'Example answer' }], timeLimitMs: 1000, ...picker,
+    type: 'word-association', drillData: { questions: [{ prompt: 'Example' }] }, responses: [{ response: 'Example answer' }], timeLimitMs: 1000, ...picker,
   }, scoreLlmDrill, 200],
   ['/api/meatspace/post/rhetoric/evaluate', {
     attemptId: 'attempt-example', mode: 'meter', prompt: 'Example prompt', response: 'Example response', ...picker,

@@ -25,7 +25,7 @@ import { AUDIT_DOMAIN_ALIASES, auditDomainFor } from '../auditDomains.js';
 import { AUDIT_TASK_TYPE_LIST, DEPFREE_MODES } from '../auditCatalog.js';
 import { CLAIM_DRAIN_TASK_TYPES } from '../qualitySchedulePlan.js';
 import { JOB_INTERVAL_VALUES } from '../autonomousJobIntervals.js';
-import { SUGGESTED_AFTER_MAX } from '../scheduleRunOrder.js';
+import { normalizeSuggestedAfter, SUGGESTED_AFTER_MAX } from '../scheduleRunOrder.js';
 import { jobFormFieldsSchema, jobFormValuesSchema } from '../jobFormFields.js';
 import { TASK_DATA_INPUT_IDS } from '../taskDataInputCatalog.js';
 import { GOAL_FIDELITY_FOLLOW_UP_TRIGGERS } from '../goalFidelityFollowUp.js';
@@ -48,6 +48,10 @@ import {
   normalizeReviewerModel,
   normalizeReviewerModels,
 } from '../reviewerConfig.js';
+import { scheduleExecutionFieldsSchema } from '../scheduleExecutionFieldsValidation.js';
+import { findCronExpressionError } from '../cronValidation.js';
+import { decodeIntervalType, isCronExpression, isKnownIntervalType } from './scheduleCadence.js';
+import { autopilotGrantInputSchema } from '../musicVideo/routeValidation/autopilot.js';
 import { calendarDateSchema, nullishString, nonEmptyString } from '../sharedSchemas.js';
 import {
   CLAIM_OVERRIDE_CONTEXT_MAX_CHARS,
@@ -56,9 +60,10 @@ import {
   slashdoCommandInputSchema,
   slashdoArgsInputSchema,
   ISSUE_AUTHOR_FILTERS,
+  sanitizeTaskMetadata,
 } from './cosTaskMetadata.js';
 
-export { scheduleExecutionFieldsSchema } from '../scheduleExecutionFieldsValidation.js';
+export { scheduleExecutionFieldsSchema };
 
 // =============================================================================
 // COS TASK SCHEMAS
@@ -1073,6 +1078,69 @@ export const scheduleLabelsSchema = z.array(z.string().trim().min(1).max(40)).ma
 // Shape only — normalizeSuggestedAfter does the trimming, self-drop and dedupe
 // so the storage rules live with the field's own helper, not in the route.
 export const suggestedAfterSchema = z.array(z.string()).max(SUGGESTED_AFTER_MAX);
+
+const recheckCronSchema = z.string().trim().superRefine((value, ctx) => {
+  const error = value && findCronExpressionError(value);
+  if (error) ctx.addIssue({ code: 'custom', message: error });
+}).transform(value => value || null);
+
+const scheduleSettingsSchema = scheduleExecutionFieldsSchema.extend({
+  type: z.string().refine(isKnownIntervalType, 'Unknown schedule cadence').optional(),
+  autoStart: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  perpetual: z.boolean().optional(),
+  weekdaysOnly: z.boolean().optional(),
+  intervalMs: z.number().nonnegative().nullable().optional(),
+  // Validated after the legacy cadence decoder supplies any missing expression.
+  cronExpression: z.unknown().optional(),
+  recheckIntervalMs: z.number().nonnegative().nullable().optional(),
+  recheckCron: recheckCronSchema.nullable().optional(),
+  effort: effortUpdateSchema,
+  promptSource: promptSourceSchema,
+  description: z.string().trim().max(240).transform(value => value || null).nullable().optional(),
+  labels: scheduleLabelsSchema.optional(),
+  dataInputs: taskDataInputsSchema.optional(),
+  runAfter: z.array(z.string()).nullable().optional(),
+  suggestedAfter: suggestedAfterSchema.nullable().optional(),
+});
+
+export function scheduleTaskSettingsSchema(taskType) {
+  // Check grant inputs before sanitizing metadata. The route authorizes and
+  // stamps the resulting grant from the authenticated caller.
+  const taskMetadata = z.looseObject(taskType === 'music-video-autopilot'
+    ? { musicVideoAutopilot: autopilotGrantInputSchema.optional() }
+    : {}).transform((value, ctx) => {
+    const sanitized = sanitizeTaskMetadata(value);
+    if (!sanitized) ctx.addIssue({ code: 'custom', message: 'Invalid taskMetadata: unrecognized keys or values' });
+    return sanitized;
+  });
+
+  return scheduleSettingsSchema.extend({ taskMetadata: taskMetadata.nullable().optional() })
+    .transform(settings => {
+      // Older clients may still send retired cadence names during upgrades.
+      if (settings.type !== undefined) {
+        const decoded = decodeIntervalType(settings.type, { intervalMs: settings.intervalMs });
+        settings.type = decoded.type;
+        if (decoded.perpetual && settings.perpetual === undefined) settings.perpetual = true;
+        if (decoded.cronExpression && !isCronExpression(settings.cronExpression)) {
+          settings.cronExpression = decoded.cronExpression;
+        }
+      }
+      if (settings.suggestedAfter !== undefined) {
+        settings.suggestedAfter = normalizeSuggestedAfter(settings.suggestedAfter ?? [], taskType);
+      }
+      if (Array.isArray(settings.runAfter)) {
+        const dependencies = settings.runAfter.filter(dep => dep !== taskType);
+        settings.runAfter = dependencies.length ? dependencies : null;
+      }
+      return settings;
+    }).superRefine(({ cronExpression }, ctx) => {
+      if (cronExpression == null) return;
+      const error = findCronExpressionError(cronExpression);
+      if (error) ctx.addIssue({ code: 'custom', path: ['cronExpression'], message: error });
+    });
+}
+
 
 // A manual maintenance run names the app, the provider and the model up front
 // (AGENTS.md AI-policy: the click IS the consent). Any enabled CLI/TUI provider
