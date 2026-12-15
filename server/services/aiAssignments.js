@@ -559,7 +559,7 @@ const addRecordEntries = async (entries) => {
 export async function getAiAssignments() {
   // The assignment page is a PICKER, so it takes the entitlement-scoped list:
   // offering a model the account cannot run is the failure this whole payload
-  // exists to prevent (docs/MODEL_ACCESS.md).
+  // exists to prevent (docs/AI_PROVIDERS.md#model-access).
   const providersData = await getSelectableProviders();
   const entries = [];
   await addSettingsEntries(entries, providersData.providers);

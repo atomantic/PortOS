@@ -85,21 +85,9 @@ The [active backlog](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%
 lives in the GitHub issue tracker. Issues are claimable when they meet the usual
 eligibility checks. Parked ideas carry [`future`](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen+label%3Afuture).
 
-| Goal | Status | Notes |
-|------|--------|-------|
-| Centralized App Management | Complete | Core infrastructure, app wizard, streaming import, PM2 standardization. |
-| Autonomous AI Orchestration | Ongoing | CoS, agent runner, skill system, autonomous jobs, task learning all operational. Continuous refinement. |
-| Personal Knowledge Management | Ongoing | Brain capture, semantic memory, weekly digests, memory classification all complete. Quality tuning continues. |
-| Digital Identity Modeling | Ongoing | Soul, digital twin, identity orchestrator (M42 P1-P4), behavioral feedback, taste profiling, autobiography, Ask Yourself all shipped. Rule-based cross-insights engine (M42 P5) shipped. |
-| Creative Production Suite | Ongoing | Writers Room, Universe Builder, Series Pipeline, Creative Director, Image Gen, Video Gen, Timeline Editor, Collections, LoRAs, Importer, and Sharing are available. Music Studio supports ACE-Step and MiniMax Music 3 generation, Music Designer renders with SuperCollider, and Music Videos supports planning, revision review, and rendering. |
-| Developer Productivity Toolkit | Complete | Shell, git, browser, history, usage, JIRA, code runner, submodules, and reference repos are available. Eidoverse Worlds is an optional integration. |
-| Self-Improving Intelligence | Ongoing | Task learning, self-improvement analysis, autonomous jobs, self-healing metrics active. |
-| Full Digital Autonomy | Ongoing | Agent tools, scheduling, skill system operational. Expanding platform coverage and autonomy tiers. |
-| Knowledge Legacy | Ongoing | Autobiography, genome, behavioral profiles, written work, built worlds captured. Portable Legacy Export bundle (Digital Twin → Legacy Bundle) ships a self-contained Markdown + JSON + manifest archive, with optional rendered PDF. Richer key-decisions sourcing and deeper domain coverage continue. |
-| Anywhere Access | Complete | Tailscale provides private access with a mobile-responsive UI. Configured federation channels sync supported records between the user's own instances. |
-| Health & Longevity | Ongoing | MeatSpace shipped with death clock, LEV tracker, alcohol/blood/body/epigenetic/eye/genome/lifestyle tracking. Apple Health integration shipped (live ingest, metrics/correlation queries, bulk XML/clinical import). |
-| Personal Productivity & Life Management | Ongoing | Calendar (agenda/day/week/month/lifetime/review), Messages inbox + drafts, voice agent, Telegram bot, OpenClaw operator chat all shipped. Proactive CoS speech triggers and voice-tool coverage expanding. |
-| Cognitive Training & Lifelong Learning | Ongoing | POST (math/wordplay/memory/verbal/imagination), Morse, Rapid Reader, Wiki shipped. Adding more training domains and integrating cross-domain insights (e.g. genome-informed cognitive load patterns). |
+The goals above describe strategic direction, not a release checklist. Delivery
+status and current priorities change with the issue tracker; avoid encoding
+milestone names or a snapshot of shipped features here.
 
 ## Operational Guidance
 

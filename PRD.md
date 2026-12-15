@@ -163,6 +163,8 @@ The shipped Inbox does not unify SMS, iMessage, or Signal with those accounts, a
 
 ## Host-control security model
 
+The canonical host-control security model also appears in [the security risk assessment](docs/SECURITY_RISK_ASSESSMENT.md#host-control-security-model). This compatibility copy is retained because the PRD is a runtime input for product-requirement evaluation.
+
 PortOS is a high-stakes control surface for the host computer. Its APIs, terminal, and delegated agents can execute commands and read or modify private files with the operating-system user's privileges. Treat access to PortOS as access to the computer; command policies and agent sandbox settings do not make the entire application a sandbox.
 
 PortOS MUST remain on the user's private network. Publishing its administration UI, APIs, sockets, sidecars, or execution controls through Cloudflare tunnels/DNS gateways, Tailscale Funnel, ngrok, reverse proxies, router forwarding, or equivalent public relays is prohibited. TLS, a password, or an opt-in feature switch does not make public deployment supported. Separately managed applications can be public under their own security models without exposing PortOS.

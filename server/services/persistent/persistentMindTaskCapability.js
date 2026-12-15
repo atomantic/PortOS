@@ -32,7 +32,7 @@ import { listManagedBackendModels } from '../localLlm.js';
 // listSelectableProviders, not listProviders: both reads below OFFER models
 // — the task catalog's per-provider allowlist and the choice validator that
 // accepts or refuses a submitted model — so they must see the install's
-// entitlement, not the vendor's whole advertised catalog (docs/MODEL_ACCESS.md).
+// entitlement, not the vendor's whole advertised catalog (docs/AI_PROVIDERS.md#model-access).
 import { listSelectableProviders } from '../provider/providers.js';
 import {
   assessPersistentMindWorkspaceReadiness,

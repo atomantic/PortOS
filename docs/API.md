@@ -36,7 +36,7 @@ PortOS can execute host commands and read private files. Keep administration, AP
 
 Instance password authentication is off by default. When enabled it normally gates `/api/*` and `/data/*`. Sign in with `POST /api/auth/login` for an operator session. PortOS-spawned agents use their delegated `PORTOS_API_TOKEN` as a Bearer credential. An HTTP Basic or scoped peer credential does not grant operator authority.
 
-Host-control operations include API writes, commands, designated sensitive reads and corresponding realtime events. They require an operator session or, with authentication off, a genuine local connection. Other callers receive `403 HOST_CONTROL_FORBIDDEN`. Public auth and health routes, peer federation, the managed visitor broker and opt-in exposed APIs have their own admission rules. For remote operator work over the private network, set an instance password and sign in. See the [host-control security model](../PRD.md#host-control-security-model).
+Host-control operations include API writes, commands, designated sensitive reads and corresponding realtime events. They require an operator session or, with authentication off, a genuine local connection. Other callers receive `403 HOST_CONTROL_FORBIDDEN`. Public auth and health routes, peer federation, the managed visitor broker and opt-in exposed APIs have their own admission rules. For remote operator work over the private network, set an instance password and sign in. See the [host-control security model](./SECURITY_RISK_ASSESSMENT.md#host-control-security-model).
 
 ## Federated peer-probe contract
 

@@ -10,7 +10,7 @@ Root instructions also apply. HTTP routing (`server/lib/http/`), schema validati
 
 ## Offering models vs running them
 
-**A caller that offers a model choice reads `getSelectableProviders()` / `listSelectableProviders()`; a caller that executes, accounts or writes reads `getAllProviders()` / `listProviders()`.** The selectable pair narrows `models` to the install's entitlement (`docs/MODEL_ACCESS.md`). Wrong either way fails silently: an unscoped picker offers models the account can't run; a scoped write persists a truncated catalog. Route payloads shaped by `presentProvider` are already scoped; direct service reads are not.
+**A caller that offers a model choice reads `getSelectableProviders()` / `listSelectableProviders()`; a caller that executes, accounts or writes reads `getAllProviders()` / `listProviders()`.** The selectable pair narrows `models` to the install's entitlement (`docs/AI_PROVIDERS.md#model-access`). Wrong either way fails silently: an unscoped picker offers models the account can't run; a scoped write persists a truncated catalog. Route payloads shaped by `presentProvider` are already scoped; direct service reads are not.
 
 ## Write serialization and throughput
 

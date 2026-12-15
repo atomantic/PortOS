@@ -4,7 +4,7 @@ Chief of Staff (CoS) manages task queues, scheduled work, agent execution and de
 
 ## Architecture
 
-The task and agent repositories persist rows in PostgreSQL (`cos_tasks`, `cos_agents`). The CoS service owns scheduling and lifecycle, and the runner/spawner owns provider execution. A task selects a provider/model/effort via its effective configuration and the provider's actual availability. A suggestion does not change the routed model. See [model tiers](../MODEL_TIERS.md) and [storage](../STORAGE.md).
+The task and agent repositories persist rows in PostgreSQL (`cos_tasks`, `cos_agents`). The CoS service owns scheduling and lifecycle, and the runner/spawner owns provider execution. A task selects a provider/model/effort via its effective configuration and the provider's actual availability. A suggestion does not change the routed model. See [model tiers](../AI_PROVIDERS.md#model-tiers) and [storage](../STORAGE.md).
 
 User tasks, internal tasks and scheduled definitions enter the same queue. Schedules and install-local state stay separate from live task rows. Prompt inputs and provider choices follow the selected task policy and retain execution evidence. No provider call is needed to read stored state at boot. Use configured controls for off, dry-run or execute policies. Keep temporary thinking presets scoped to a single selected Mind turn.
 
