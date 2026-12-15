@@ -8,6 +8,7 @@
  * Discovery now lives behind its own view, so every install/search case below
  * renders through `renderDiscover()` rather than the default Installed view.
  */
+import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
@@ -117,6 +118,27 @@ describe('Loras Installed / Discover views', () => {
     expect(screen.queryByText('Suggested LoRA')).not.toBeInTheDocument();
     // And nothing was fetched for a view the user never opened.
     expect(getCivitaiSuggestions).not.toHaveBeenCalled();
+  });
+
+  it('retries an installed-list failure from the error banner', async () => {
+    listLorasFull.mockRejectedValueOnce(new Error('Library unavailable'));
+    renderPage();
+    expect(await screen.findByText('Library unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('No LoRAs installed yet')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Example LoRA')).toBeInTheDocument();
+    expect(screen.queryByText('Library unavailable')).not.toBeInTheDocument();
+    expect(listLorasFull).toHaveBeenLastCalledWith({ silent: true });
+  });
+
+  it('ignores an older installed-list response after the newer request settles', async () => {
+    const older = Promise.withResolvers();
+    listLorasFull.mockReturnValueOnce(older.promise).mockResolvedValueOnce([OTHER_LORA]);
+    render(<StrictMode><MemoryRouter initialEntries={['/models/loras']}><Loras /></MemoryRouter></StrictMode>);
+    expect(await screen.findByText('Second LoRA')).toBeInTheDocument();
+    await act(async () => older.resolve([LORA]));
+    expect(screen.getByText('Second LoRA')).toBeInTheDocument();
+    expect(screen.queryByText('Example LoRA')).not.toBeInTheDocument();
   });
 
   it.each(['Retry', 'tab revisit'])('recovers from an initial discovery failure via %s', async (recovery) => {

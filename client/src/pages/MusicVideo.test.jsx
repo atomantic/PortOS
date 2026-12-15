@@ -481,14 +481,16 @@ describe('MusicVideo open project synchronization', () => {
   });
 
   it('warns about a remote shot edit when another project update is queued in the same batch', async () => {
-    await stagePreloads.produce();
+    await Promise.all([stagePreloads.produce(), import('../components/musicVideo/shot/ShotCardHost.jsx')]);
     const subscriptions = vi.spyOn(socket, 'on');
     getMusicVideoProject.mockResolvedValue(initial);
-    render(
-      <MemoryRouter initialEntries={[`/music-video/${initial.id}/produce/scene/s1`]}>
-        {MV_ROUTES}
-      </MemoryRouter>,
-    );
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={[`/music-video/${initial.id}/produce/scene/s1`]}>
+          {MV_ROUTES}
+        </MemoryRouter>,
+      );
+    });
     const prompt = await screen.findByRole('textbox', { name: 'Clip prompt' });
     updateMusicVideoScene.mockImplementationOnce(() => new Promise(() => {}));
     fireEvent.change(prompt, { target: { value: 'Local draft' } });
