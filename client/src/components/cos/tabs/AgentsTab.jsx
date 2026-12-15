@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams, useSearchParams } from '../../../lib/router/index.js';
 import { Trash2, Search, X, MessageSquare } from '../../icons';
 import toast from '../../ui/Toast';
@@ -72,6 +72,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   }, [agentId, focusAttempt]);
   const [searchParams, setSearchParams] = useSearchParams();
   const [resumingAgent, setResumingAgent] = useState(null);
+  const resumeRequest = useRef(0);
   const [relaunchingAgent, setRelaunchingAgent] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [feedbackUpdates, setFeedbackUpdates] = useState({});
@@ -86,6 +87,8 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   );
   const pendingFeedbackCount = Number.isFinite(pendingFeedback.data?.count) ? pendingFeedback.data.count : null;
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [clearingCompleted, setClearingCompleted] = useState(false);
+  const clearInFlight = useRef(false);
 
   // Filter selection is URL-backed so actionable insights can open the exact
   // review queue and the filtered state remains bookmarkable/shareable.
@@ -127,8 +130,14 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   // swapping the text in later would leave a window where Submit ships the
   // clipped copy, which is the failure this exists to prevent.
   const handleResumeClick = useCallback(async (agent) => {
-    setResumingAgent(await hydrateCosAgentDescription(agent));
-  }, []);
+    const request = ++resumeRequest.current;
+    const hydrated = await hydrateCosAgentDescription(agent);
+    if (mounted.current && request === resumeRequest.current) setResumingAgent(hydrated);
+  }, [mounted]);
+
+  const handleResumeClose = () => {
+    setResumingAgent(current => current === resumingAgent ? null : current);
+  };
 
   // A stalled RUNNING agent (a CLI parked on a provider usage limit) moves to a
   // different provider/model in one step. The dialog owns the call and the
@@ -179,23 +188,33 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
     // `created` field at all and did queue a task, so it keeps the default.
     toast.success(agentResumeMessage(result, RESUME_MESSAGES,
       result.created === false ? 'Resumed — nothing new was queued' : `Created ${type === 'internal' ? 'system ' : ''}resume task`));
-    setResumingAgent(null);
+    handleResumeClose();
     refresh();
   };
 
   const handleClearCompleted = async () => {
+    if (clearInFlight.current) return;
+    clearInFlight.current = true;
+    setClearingCompleted(true);
     setConfirmingClear(false);
-    const result = await clearCompletedCosAgents({ silent: true }).catch(err => { toast.error(err.message); return null; });
-    if (!result) return;
-    if (result.retained > 0) {
-      const retainedWord = result.retained === 1 ? '1 active cleanup owner retained' : `${result.retained} active cleanup owners retained`;
-      toast.success(result.cleared > 0
-        ? `Cleared ${result.cleared} completed agent${result.cleared === 1 ? '' : 's'} (${retainedWord})`
-        : `No completed agents cleared (${retainedWord})`);
-    } else {
-      toast.success('Cleared completed agents');
+    try {
+      const result = await clearCompletedCosAgents({ silent: true });
+      if (!result) return;
+      if (result.retained > 0) {
+        const retainedWord = result.retained === 1 ? '1 active cleanup owner retained' : `${result.retained} active cleanup owners retained`;
+        toast.success(result.cleared > 0
+          ? `Cleared ${result.cleared} completed agent${result.cleared === 1 ? '' : 's'} (${retainedWord})`
+          : `No completed agents cleared (${retainedWord})`);
+      } else {
+        toast.success('Cleared completed agents');
+      }
+      refresh();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      clearInFlight.current = false;
+      if (mounted.current) setClearingCompleted(false);
     }
-    refresh();
   };
 
   // Running agents come from props (real-time via parent socket updates)
@@ -343,13 +362,13 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
             </h3>
             <button
               onClick={() => setConfirmingClear(true)}
-              disabled={pendingDeliveryAgents.length > 0}
+              disabled={clearingCompleted || pendingDeliveryAgents.length > 0}
               title={pendingDeliveryAgents.length > 0 ? 'Wait for delivery verification and cleanup to finish' : undefined}
               className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 text-sm text-gray-500 hover:text-port-error transition-colors disabled:opacity-50 pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0"
               aria-label="Clear all completed agents"
             >
               <Trash2 size={14} aria-hidden="true" />
-              Clear
+              {clearingCompleted ? 'Clearing…' : 'Clear'}
             </button>
           </div>
           {confirmingClear && (
@@ -461,13 +480,14 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
       {/* Resume Modal */}
       {resumingAgent && (
         <ResumeAgentModal
+          key={resumingAgent.id}
           agent={resumingAgent}
           taskType={resumingAgent.taskId?.startsWith('sys-') || resumingAgent.metadata?.taskType === 'internal' ? 'internal' : 'user'}
           providers={providers}
           providersLoaded={providersLoaded}
           apps={apps}
           onSubmit={handleResumeSubmit}
-          onClose={() => setResumingAgent(null)}
+          onClose={handleResumeClose}
         />
       )}
     </div>
