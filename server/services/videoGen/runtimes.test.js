@@ -358,6 +358,47 @@ describe('isPinnedSourceStatusClean', () => {
   ])('rejects a %s', (stdout) => {
     expect(isPinnedSourceStatusClean(stdout, REVISION)).toBe(false);
   });
+
+  it('rejects dirty entries that appear after >128 bytes of branch headers', async () => {
+    const rev = BYOV_RUNTIME_INFO.minimax_h3.expectedRevision;
+    const longHeaders = [
+      `# branch.oid ${rev}`,
+      `# branch.head feature/very-long-branch-name-pushing-headers-past-128-bytes`,
+      `# branch.upstream origin/feature/very-long-branch-name-pushing-headers-past-128-bytes`,
+      '# branch.ab +0 -0',
+    ].join('\n');
+    expect(longHeaders.length).toBeGreaterThan(128);
+    runtimeMocks.spawn.mockImplementationOnce(() => statusChild(`${longHeaders}\n? minimax_h3_mlx/dirty.py\n`));
+
+    await expect(isByovRuntimeCurrent('minimax_h3')).resolves.toBe(false);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts a clean status when branch headers exceed 128 bytes', async () => {
+    const rev = BYOV_RUNTIME_INFO.minimax_h3.expectedRevision;
+    const longHeaders = [
+      `# branch.oid ${rev}`,
+      `# branch.head feature/very-long-branch-name-pushing-headers-past-128-bytes`,
+      `# branch.upstream origin/feature/very-long-branch-name-pushing-headers-past-128-bytes`,
+      '# branch.ab +0 -0\n',
+    ].join('\n');
+    expect(longHeaders.length).toBeGreaterThan(128);
+    runtimeMocks.spawn
+      .mockImplementationOnce(() => statusChild(longHeaders))
+      .mockImplementationOnce(() => exitChild(0));
+
+    await expect(isByovRuntimeCurrent('minimax_h3')).resolves.toBe(true);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails closed when git status stdout exceeds the 64 KiB cap', async () => {
+    const rev = BYOV_RUNTIME_INFO.minimax_h3.expectedRevision;
+    const oversized = `# branch.oid ${rev}\n# branch.head ${'a'.repeat(65 * 1024)}\n`;
+    runtimeMocks.spawn.mockImplementationOnce(() => statusChild(oversized));
+
+    await expect(isByovRuntimeCurrent('minimax_h3')).resolves.toBe(false);
+    expect(runtimeMocks.spawn).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('isByovRuntimeReady', () => {
