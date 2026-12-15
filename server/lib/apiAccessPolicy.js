@@ -102,6 +102,8 @@ export const hasAmbiguousSegment = (path) => /\/\/|\/\.\.?(?:\/|$)|%2e|%2f|%5c|\
 /** Whether a peer credential may call `method path`. `path` must be lowercased. */
 export const isPeerApiRequestAllowed = (method, path) => {
   if (typeof path !== 'string' || typeof method !== 'string' || hasAmbiguousSegment(path)) return false;
+  // Tombstone maintenance and diagnostics belong to the local operator.
+  if (path.startsWith('/api/sync/tombstones/')) return false;
   const verb = method.toUpperCase();
   const exact = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
   return PEER_API_SURFACE.some((rule) => (rule.methods === ANY_METHOD || rule.methods.includes(verb))

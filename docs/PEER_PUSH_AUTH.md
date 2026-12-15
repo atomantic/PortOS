@@ -75,7 +75,7 @@ the list does not admit.
 | GET | `/api/cos/agents` | Peer socket relay snapshot |
 | POST | `/api/instances/peers/announce`, `/api/instances/peers/sync-categories` | Registration handshake |
 | GET | `/api/brain/sync`, `/api/brain/reconcile/{checksum,snapshot,manifest}` | Brain sync and parity |
-| GET | `/api/memory/sync`, `/api/catalog/sync`, `/api/sync/*` | Snapshot sync |
+| GET | `/api/memory/sync`, `/api/catalog/sync`, `/api/sync/*` | Snapshot sync. `/api/sync/tombstones/*` is operator-only |
 | GET | `/api/catalog/identity/peer/{snapshot,status}` | Catalog identity parity |
 | GET | `/api/peer-sync/{manifest,library-manifest,cos-history-manifest,cos-tasks,eidoverse-foundations,cos-agent-archive,record,subscriptions}` | Record, manifest, and archive pulls. `/subscriptions` returns only the subscriptions targeting the calling peer; `/integrity` is operator-only |
 | POST | `/api/peer-sync/push` | Record push |

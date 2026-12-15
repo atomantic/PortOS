@@ -1221,6 +1221,7 @@ describe('paired peer credential (#8356)', () => {
     app.use('/api/auth', authRoutes);
     app.get('/api/example', (req, res) => res.json({ auth: req.portosAuthContext }));
     app.get('/api/peer-sync/manifest', (req, res) => res.json({ auth: req.portosAuthContext }));
+    app.get(['/api/sync/tombstones/status', '/api/sync/usage/snapshot'], (req, res) => res.json({ auth: req.portosAuthContext }));
     app.post('/api/cos/tasks', (req, res) => res.json({ auth: req.portosAuthContext }));
     app.post('/api/apps/:id/restart', (req, res) => res.json({ auth: req.portosAuthContext }));
     app.put('/api/settings', (req, res) => res.json({ auth: req.portosAuthContext }));
@@ -1349,13 +1350,14 @@ describe('paired peer credential (#8356)', () => {
     const app = await buildApp();
     const headers = await peerHeaders();
     const basic = { Authorization: basicHeader('example-password') };
-    const operatorMutations = [
+    const operatorRoutes = [
       () => request(app).post('/api/cos/tasks').send({}),
       () => request(app).post('/api/apps/example-app/restart').send({}),
       () => request(app).put('/api/settings').send({}),
       () => request(app).get('/api/example'),
+      () => request(app).get('/api/sync/tombstones/status'),
     ];
-    for (const send of operatorMutations) {
+    for (const send of operatorRoutes) {
       const refused = await withHeaders(send(), headers);
       expect(refused.status).toBe(403);
       expect(refused.body.code).toBe('PEER_SCOPE_FORBIDDEN');
@@ -1365,6 +1367,9 @@ describe('paired peer credential (#8356)', () => {
       // Basic is the operator password (the companion-app contract), not a peer scope.
       expect((await withHeaders(send(), basic)).body.auth.method).toBe('basic');
     }
+    const snapshot = await withHeaders(request(app).get('/api/sync/usage/snapshot'), headers);
+    expect(snapshot.status).toBe(200);
+    expect(snapshot.body.auth.method).toBe('peer');
     const asset = await withHeaders(request(app).get('/data/voice-profiles/example.wav'), headers);
     expect(asset.status).toBe(403);
     expect(asset.text).toBe('Forbidden');
@@ -1961,6 +1966,17 @@ describe('host-control on private-data and host-probing reads (#23134, #23135, #
     '/api/attachments/example.txt',
     '/api/screenshots/example.png',
     '/api/feature-agents/example/output',
+    '/api/providers/fleet-host/usage',
+    '/api/providers/fleet-peer-hosts',
+    '/api/sync/tombstones/status',
+    '/api/x/accounts/example/drafts',
+    '/api/stacker-news/accounts/example/actions',
+    '/api/spotify/liked-songs',
+    '/api/spotify/playlists',
+    '/api/spotify/status',
+    '/api/youtube/playlists',
+    '/api/datadog/instances',
+    '/api/settings/credentials',
   ];
 
   const buildApp = async (address) => {
