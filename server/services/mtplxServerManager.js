@@ -1,25 +1,8 @@
 /**
- * MTPLX process manager
+ * Manage the loopback MTPLX server under PM2 and re-adopt its launch after a PortOS restart.
  *
- * Lifecycle management (status probe, install, start, stop, recent logs) for the
- * local `mtplx serve` OpenAI-compatible API server, managed as an optional PM2
- * process (`portos-mtplx`) — deliberately the same shape as
- * `llamaServerManager.js`.
- *
- * PM2 rather than a bare detached spawn, because that is what makes the daemon
- * *manageable*: `pm2 list` shows it next to the rest of the install, `pm2 logs`
- * has its output, restart-on-boot is a `pm2 save` away, and a PortOS restart can
- * re-adopt a server it started earlier instead of losing track of a detached
- * pid. A detached child gets none of that.
- *
- * Two limits carried over from `docs/features/local-llm-runtimes.md`:
- *   - **A start never downloads weights.** `mtplx serve` is started on a
- *     checkpoint ALREADY in MTPLX's cache; an empty cache is reported rather
- *     than silently filled. Fetching one is its own explicit, user-pressed
- *     action in `mtplxModelManager.js` — in the UI, never in a terminal.
- *   - **MTPLX's privileged paths are never touched.** Upstream's optional
- *     `mtplx max --install` fan-control helper stays an explicit operator action
- *     outside PortOS.
+ * Starts use cached checkpoints only. Fetching weights is a separate user
+ * action. Upstream's privileged fan-control helper stays outside PortOS.
  */
 
 import { lstat, readFile, rm, unlink } from 'fs/promises';
@@ -33,74 +16,18 @@ import { listMtplxCachedModels, pickMtplxCachedModel } from '../lib/mtplxModels.
 import { compareMtplxVersions, describeMtplxRuntime, lockedMtplxVersion, readExternalMtplxVersion, mtplxManagedBinary, mtplxVenvDir, readManagedMtplxVersion, resolveMtplxBinary, setMtplxInstallInProgress } from '../lib/mtplxRuntime.js';
 import { LOCK_PROFILES } from '../lib/pythonLockProfiles.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
-import { createDaemonLogFiles, createDaemonWatcher, createOnDemandDaemon, createPm2ExitTail, pm2ArgValue, MTPLX_APP } from '../lib/managedDaemon.js';
+import { createRuntimeDaemon, createRuntimeInstallation, pm2ArgValue, MTPLX_APP } from '../lib/managedDaemon.js';
 import { persistDaemonLaunchConfig } from './localDaemonLaunchConfig.js';
 import { createMtplxCheckpointRunner } from './mtplxCheckpoints.js';
-// `settings.js` is lazy-imported at its call sites below, never statically: it
-// eagerly resolves `fileUtils.PATHS` at module load, which drags PATHS into the
-// module graph of every consumer of this manager and breaks the many suites that
-// partial-mock fileUtils without it. Same reason `services/aiProvider.js` defers
-// `localModelHealing`.
-
 import { isAppleSilicon, isPortInUse } from '../lib/platform.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
-import { execPm2, getAppStatusStrict, clearJlistCache, getSavedProcessNames } from './pm2.js';
+import * as pm2 from './pm2.js';
 
 export { MTPLX_APP };
-// Compatibility export; provider cache discovery owns no daemon lifecycle state.
 
 const PROBE_TIMEOUT_MS = 1500;
-/**
- * How long `startMtplxServer` waits before returning.
- *
- * This is NOT how long MTPLX gets to come up — it is how long the HTTP request
- * blocks. MTPLX loads a multi-gigabyte MLX checkpoint before it binds, which
- * routinely outlasts any sane request timeout, so the wait exists only to catch
- * a server that dies immediately (an empty cache, a bad checkpoint). Still
- * loading after this returns `online: false` and the status poll takes over —
- * exactly what `llamaServerManager` does with its own four-second beat.
- *
- * Mutable only through the test seam below, so a suite asserting the
- * still-loading path doesn't have to sit through the real budget.
- */
-let startupWaitMs = 8_000;
-/**
- * Beat between startup polls. Mutable through the same test seam as the budget
- * above: a suite that pins the endpoint probe unreachable pays this delay in
- * FULL on every lifecycle test, which is what made this file the slowest server
- * suite — a 1.5s floor per start, several starts per relaunch case, close enough
- * to the 10s per-test timeout to flake under CI load.
- */
-let startupPollMs = 1500;
-/**
- * How long to let the stopped daemon give the port up before starting the next
- * one. Six times llama.cpp's five seconds, because what is being torn down is a
- * multi-gigabyte MLX process and giving up early is the expensive mistake here:
- * `startMtplxServer` refuses a bound port BEFORE it launches anything, so a
- * relaunch that jumps the gun fails the tuned start AND the restore behind it,
- * leaving the install's `mtplx` provider down over a race rather than over
- * anything the user tuned. Mutable through the test seam below, like the other
- * budgets here, so a suite exercising a still-held port does not sit it out.
- */
-let portReleaseTimeoutMs = 30_000;
-/**
- * How long a TUNING relaunch waits for the new launch line to answer before
- * calling it wedged and putting the previous configuration back.
- *
- * Far longer than `startupWaitMs`, and deliberately longer than llama.cpp's
- * equivalent: `startMtplxServer` only proves the process survived its first
- * seconds, and a cold multi-gigabyte MLX checkpoint routinely takes minutes to
- * load. Judging it at eight seconds would restore the previous configuration
- * over a server that was merely still loading. Mutable through the test seam so
- * a suite asserting the never-answered path doesn't sit through the real budget.
- */
-let relaunchReadyTimeoutMs = 300_000;
-// Readiness poll cadence. Kept separate from the budget so lifecycle tests can
-// exercise retries and timer-driven PM2 transitions without one real second per
-// loop.
-let relaunchPollMs = 1000;
 /** Package-manager installs routinely run for minutes. */
 const INSTALL_TIMEOUT_MS = 20 * 60 * 1000;
 
@@ -136,13 +63,6 @@ const MTPLX_RUNTIME_BOOTSTRAP_ERROR = 'MTPLX\'s own Python runtime failed to boo
  */
 const MTPLX_RUNTIME_NOT_BOOTSTRAPPED_ERROR = `MTPLX's Python runtime has not been downloaded yet — Homebrew installs a wrapper that fetches it (several hundred megabytes) on first run, and PortOS will not do that inside a server start. Use "Download MTPLX runtime" on the MTPLX card to install the private locked runtime, then start MTPLX again.`;
 
-/**
- * Keep MTPLX startup logs raw while scoping each diagnosis to the current
- * launch. PM2 appends to its configured files across process deletion, so
- * stable, app-specific paths are truncated before every start.
- */
-const mtplxLogs = createDaemonLogFiles(MTPLX_APP);
-
 const isMtplxRuntimeBootstrapFailure = (output) => {
   const text = String(output ?? '');
   return /runtime is not installed|bootstrapping with pip/i.test(text)
@@ -150,73 +70,27 @@ const isMtplxRuntimeBootstrapFailure = (output) => {
     && /returned non-zero exit status|no module named ensurepip|ensurepip is not available|failed to bootstrap/i.test(text);
 };
 
-let currentConfig = null;
-let lastExitError = null;
-
-const probeEndpoint = async (endpoint) =>
-  (await probeOpenAiModels(endpoint, { timeoutMs: PROBE_TIMEOUT_MS })).reachable;
-
-const endpointFor = (config) =>
-  `http://${DEFAULT_HOST}:${config?.port ?? DEFAULT_PORT}/v1`;
-
-// `settings.js` stays a dynamic import here too — see the note at the top of
-// this file on why it is never imported statically.
-const readSettings = () => import('./settings.js').then((m) => m.getSettings()).catch(() => null);
-
-const daemon = createDaemonWatcher({
-  appName: MTPLX_APP,
-  defaultHost: DEFAULT_HOST,
-  defaultPort: DEFAULT_PORT,
-  endpointFor,
-  parseConfigFromArgs,
-  probe: probeEndpoint,
-  isPortInUse: (...args) => isPortInUse(...args),
-  sleep,
-  getConfig: () => currentConfig,
-  setConfig: (config) => { currentConfig = config; },
-  getLastExitError: () => lastExitError,
-  setLastExitError: (error) => { lastExitError = error; },
-  getAppStatus: (...args) => getAppStatusStrict(...args),
-  clearStatusCache: () => clearJlistCache(),
-  getSavedProcessNames: (...args) => getSavedProcessNames(...args),
-  execPm2: (...args) => execPm2(...args),
-  getPortReleaseTimeoutMs: () => portReleaseTimeoutMs,
+const installation = createRuntimeInstallation('MTPLX', (busy) => setMtplxInstallInProgress(busy));
+const state = { currentConfig: null };
+const daemon = createRuntimeDaemon({
+  appName: MTPLX_APP, label: 'MTPLX', codePrefix: 'MTPLX', defaultPort: DEFAULT_PORT,
+  state, parseConfigFromArgs, pm2, sleep, isPortInUse: (port) => isPortInUse(port),
+  probe: async (endpoint) => (await probeOpenAiModels(endpoint, { timeoutMs: PROBE_TIMEOUT_MS })).reachable,
+  start: launchMtplxServer,
+  // A multi-gigabyte MLX process can hold its listener through teardown.
+  timings: { portRelease: 30_000 },
+  wake: {
+    emoji: '🚄',
+    readSection: () => import('./settings.js').then((m) => m.getSettings())
+      .then((settings) => settings?.localLlm?.mtplx ?? null).catch(() => null),
+    resolveLaunch: (current, saved) => ({
+      port: current?.port ?? saved.port ?? DEFAULT_PORT,
+      model: current?.model ?? saved.model ?? null,
+      tuning: current?.tuning ?? normalizeTuning('mtplx', saved.raw?.tuning),
+    }),
+  },
 });
-const appendLog = daemon.appendLog;
-
-/**
- * The shared on-demand wake mechanism (#8105) — idle-window/keep-loaded reads,
- * the relaunch readiness poll (with the PM2 exit-log tail), and the numeric
- * port-match arm `isMtplxProvider` layers its `localRuntimeKind` check on top
- * of. What a launch line MEANS stays here, in `resolveLaunch`: the precedence
- * is the live process's recovered config, then the launch line last saved on
- * the MTPLX card (now including `tuning`, so an idle stop no longer forgets
- * an assessment relaunch's tuning), then the daemon's own default.
- */
-const onDemand = createOnDemandDaemon({
-  appName: MTPLX_APP,
-  label: 'MTPLX',
-  emoji: '🚄',
-  readSection: () => readSettings().then((settings) => settings?.localLlm?.mtplx ?? null),
-  endpointFor,
-  probe: probeEndpoint,
-  start: (config) => launchMtplxServer(config),
-  stop: () => stopMtplxServer(),
-  getStatusStrict: () => getAppStatusStrict(MTPLX_APP),
-  clearStatusCache: () => clearJlistCache(),
-  exitTail: createPm2ExitTail({ appName: MTPLX_APP, execPm2: (...args) => execPm2(...args), appendLog }),
-  resolveLaunch: (current, saved) => ({
-    port: current?.port ?? saved.port ?? DEFAULT_PORT,
-    model: current?.model ?? saved.model ?? null,
-    tuning: current?.tuning ?? normalizeTuning('mtplx', saved.raw?.tuning),
-  }),
-  getConfig: () => currentConfig,
-  parseConfigFromArgs,
-  sleep,
-  getRelaunchReadyTimeoutMs: () => relaunchReadyTimeoutMs,
-  getRelaunchPollMs: () => relaunchPollMs,
-});
-if (usesInstallSidecars()) onDemand.registerIdle();
+const { appendLog, onDemand } = daemon;
 
 /**
  * Reconstructs the launch config from PM2 process args when PortOS restarted
@@ -282,21 +156,7 @@ const withinDeclaredRange = (spec, raw) => {
   return Number.isFinite(num) && num >= (spec.min ?? -Infinity) && num <= (spec.max ?? Infinity);
 };
 
-const waitForPortRelease = daemon.waitForPortRelease;
-
-// `waitForRelaunchedEndpoint` (the death-detecting readiness poll) and its
-// `exitTail` PM2 log-tail helper now live in `lib/managedDaemon.js` as
-// `onDemand.waitForReady` — shared with `slotstreamServerManager.js`, whose
-// copy of the same loop reported only a bare PM2 status word (#8105).
-
-/** Just the base URL MTPLX is serving on — no endpoint probe, no PM2 log fetch. */
-export async function getMtplxServerEndpoint() {
-  if (!usesInstallSidecars()) return null;
-  if (!currentConfig) {
-    await daemon.readLaunch();
-  }
-  return daemon.endpoint();
-}
+export const getMtplxServerEndpoint = daemon.getEndpoint;
 
 /**
  * The `--context-window` the running MTPLX server was launched with, or `null`
@@ -305,28 +165,13 @@ export async function getMtplxServerEndpoint() {
  */
 export async function getMtplxContextWindow() {
   if (!usesInstallSidecars()) return null;
-  if (!currentConfig) {
-    await daemon.readLaunch();
-  }
-  const window = Number(currentConfig?.tuning?.contextWindow);
+  if (!state.currentConfig) await daemon.readLaunch();
+  const window = Number(state.currentConfig?.tuning?.contextWindow);
   return Number.isFinite(window) && window > 0 ? Math.floor(window) : null;
 }
 
-/**
- * Current MTPLX state: binary availability, runtime readiness, process state,
- * endpoint, config, logs, and what is in its model cache.
- *
- * The cache listing (`mtplx models --json`) reads a local directory and pulls
- * nothing over the network — but it does so by INVOKING `mtplx`, and the
- * Homebrew `mtplx` is a wrapper whose first invocation on a given version
- * bootstraps a several-hundred-megabyte Python venv (`lib/mtplxRuntime.js`).
- * On a host where that has not happened yet, this poll WAS the bootstrap: it
- * outran the 30s cache-query budget, got killed, reported `cacheError`, and the
- * next poll started the download over. So the cache is only read once
- * `runtimeReady` says the wrapper will exec straight through to the real
- * binary; until then `cachedModels` stays empty with `cacheError: null` —
- * "not read", never "read and empty".
- */
+// Only inspect the cache after the runtime is ready. Invoking the Homebrew
+// wrapper earlier could trigger a large bootstrap download on a status read.
 export async function getMtplxServerStatus({ includeLogs } = {}) {
   if (!usesInstallSidecars()) return {
     state: 'unavailable', reason: ISOLATED_SIDECARS_REASON, supported: false, unsupportedReason: ISOLATED_SIDECARS_REASON,
@@ -376,16 +221,10 @@ export async function getMtplxServerStatus({ includeLogs } = {}) {
     runtimeVersion,
     lockedVersion,
     runtimeManaged: managedRuntime,
-    canUninstall: managedRuntime && !mtplxInstallation && !mtplxUninstalling && !base.running && base.managed === false,
+    canUninstall: managedRuntime && !installation.busy() && !base.running && base.managed === false,
     runtimeOutdated,
-    // The tuning flags the running daemon was LAUNCHED with, rendered by the
-    // catalog that owns the transport rather than re-derived in the UI. A
-    // measured assessment relaunches this daemon and leaves its flags on, so a
-    // status that reported only the model would show a server as plain
-    // "running" while it serves with, say, MTP decoding switched off. Empty for
-    // an untuned server, and for one PortOS does not manage — it cannot read
-    // another process's launch line.
-    tuningFlags: base.managed === true ? launchArgs('mtplx', currentConfig?.tuning) : [],
+    // A tuning trial can leave flags active. Only report a managed launch.
+    tuningFlags: base.managed === true ? launchArgs('mtplx', state.currentConfig?.tuning) : [],
     idleMinutes: await onDemand.idleMinutes(),
     keepLoaded: await onDemand.keepLoaded(),
     // What a lazy start will launch on, so the card's fields show the saved
@@ -414,44 +253,19 @@ export async function getMtplxServerStatus({ includeLogs } = {}) {
  * Homebrew wrapper: its deferred pip bootstrap resolves an unconstrained graph.
  * Ready external installs remain usable through resolveMtplxBinary().
  */
-let mtplxInstallation = null;
-let mtplxUninstalling = false;
-const mtplxProgressListeners = new Set();
 export function installMtplx({ onProgress = () => {} } = {}) {
   if (!usesInstallSidecars()) {
     return Promise.reject(new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' }));
   }
-  if (mtplxUninstalling) {
-    return Promise.reject(new ServerError('MTPLX is being uninstalled.', { status: 409 }));
-  }
   if (!supportsMtplxInstall()) {
     return Promise.reject(new ServerError(MTPLX_UNSUPPORTED_REASON, { status: 400, code: 'MTPLX_UNSUPPORTED_PLATFORM' }));
   }
-  const listener = (event) => onProgress(event);
-  mtplxProgressListeners.add(listener);
-  if (!mtplxInstallation) {
-    setMtplxInstallInProgress(true);
-    mtplxInstallation = installLockedMtplx((event) => {
-      for (const progress of mtplxProgressListeners) progress(event);
-    }).finally(() => {
-      mtplxInstallation = null;
-      setMtplxInstallInProgress(false);
-    });
-  }
-  return mtplxInstallation.finally(() => { mtplxProgressListeners.delete(listener); });
+  return installation.change(installLockedMtplx, onProgress);
 }
 
 export async function uninstallMtplx() {
   if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
-  if (mtplxInstallation || mtplxUninstalling) {
-    throw new ServerError('MTPLX already has an installation change in progress.', { status: 409 });
-  }
-  mtplxUninstalling = true;
-  try {
-    return await onDemand.runStart(removeMtplxVenv);
-  } finally {
-    mtplxUninstalling = false;
-  }
+  return installation.change(() => onDemand.runStart(removeMtplxVenv));
 }
 
 async function removeMtplxVenv() {
@@ -466,7 +280,7 @@ async function removeMtplxVenv() {
     });
   }
   const { port: savedPort } = await onDemand.savedLaunch();
-  await daemon.assertStoppedForUninstall({ label: 'MTPLX', codePrefix: 'MTPLX', savedPort });
+  await daemon.assertStoppedForUninstall(savedPort);
   await rm(venv, { recursive: true });
   return { success: true, message: 'PortOS-managed MTPLX uninstalled. Checkpoints and provider settings were kept.' };
 }
@@ -529,39 +343,11 @@ async function resolveStartModel(requested, emit) {
   return { model };
 }
 
-/**
- * Start `mtplx serve` under PM2, queued behind any in-flight on-demand wake,
- * explicit start, or tuning relaunch (`onDemand.runStart`, #12723) so it cannot
- * `pm2 delete` a launch that is still loading.
- *
- * @param {Parameters<typeof launchMtplxServer>[0]} [options]
- */
+// Share the wake slot so an explicit start cannot delete an in-flight launch.
 export const startMtplxServer = (options = {}) => onDemand.runStart(() => launchMtplxServer(options));
 
-/**
- * The unserialized start behind `startMtplxServer`. Only code already holding
- * the start slot calls it directly: the on-demand wake and the tuning relaunch.
- *
- * `waitMs` overrides how long this blocks before handing back `online: false`
- * for a server that is still loading. The LLMs-page launcher takes the short
- * default and lets its status poll finish the story; the provider-readiness
- * checklist passes its own longer budget, because that flow's contract is "the
- * endpoint answers when this returns".
- *
- * There is deliberately no `host` option: MTPLX is a loopback daemon
- * (`docs/features/local-llm-runtimes.md`), every shipped provider preset points at
- * 127.0.0.1, and accepting a host PortOS never puts on the launch line would
- * report an endpoint the server is not bound to.
- *
- * `tuning` is a knob set from `lib/localModelTuning.js` (`TUNING_SPECS.mtplx`),
- * rendered to `mtplx serve` flags by the catalog rather than by a flag map here,
- * so a knob cannot reach the launch line without also being declared, described,
- * and offered in the form. It is kept on `currentConfig` because that is what a
- * failed tuning relaunch puts back: without it the restore would bring the
- * daemon up untuned and call that "the previous configuration".
- *
- * @param {{port?: number, model?: string, tuning?: object, temporary?: boolean, waitMs?: number, onProgress?: (line: string) => void}} options
- */
+// Called only under the start slot. MTPLX serves on loopback, with no host
+// argument. Keep the normalized tuning in the snapshot for exact rollback.
 async function launchMtplxServer(options = {}) {
   if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const { port = DEFAULT_PORT, model: requestedModel = null, tuning = null, temporary = false, waitMs, onProgress = () => {} } = options;
@@ -587,13 +373,10 @@ async function launchMtplxServer(options = {}) {
   const endpoint = await daemon.assertPortFree({
     host: DEFAULT_HOST,
     port,
-    label: 'MTPLX',
-    codePrefix: 'MTPLX',
     portAdvice: 'Point MTPLX at a different port before starting it.',
   });
 
   daemon.resetLogs();
-  lastExitError = null;
 
   const resolved = await resolveStartModel(requestedModel, emit);
   if (resolved.error) throw new ServerError(resolved.error, { status: 400, code: 'MTPLX_NO_CACHED_MODEL' });
@@ -606,7 +389,7 @@ async function launchMtplxServer(options = {}) {
   // get a second server on 8000 that nothing talks to.
   const tuningArgs = launchArgs('mtplx', normalizedTuning);
   const args = ['serve', '--port', String(port), ...(model ? ['--model', model] : []), ...tuningArgs];
-  currentConfig = { port, model, tuning: normalizedTuning };
+  state.currentConfig = { port, model, tuning: normalizedTuning };
   appendLog(`Starting: mtplx ${args.join(' ')}`);
 
   console.log(`🚄 MTPLX starting on ${DEFAULT_HOST}:${port}${model ? ` (model ${model})` : ' (MTPLX default model)'}${tuningArgs.length ? ` with ${tuningArgs.join(' ')}` : ''}`);
@@ -614,14 +397,7 @@ async function launchMtplxServer(options = {}) {
   // Keep the tuning so an on-demand restart after an idle stop replays the
   // assessed launch line (#8105). An older saved launch without it is untuned.
   return daemon.launch({
-    binaryPath,
-    args,
-    endpoint,
-    waitMs: Number.isFinite(waitMs) ? waitMs : startupWaitMs,
-    pollMs: startupPollMs,
-    logs: mtplxLogs,
-    label: 'MTPLX',
-    codePrefix: 'MTPLX',
+    binaryPath, args, endpoint, waitMs,
     describeExit: (lines) => isMtplxRuntimeBootstrapFailure(lines.join('\n'))
       ? MTPLX_RUNTIME_BOOTSTRAP_ERROR
       : null,
@@ -629,62 +405,15 @@ async function launchMtplxServer(options = {}) {
   });
 }
 
-/** Stop the managed MTPLX process. */
-export async function stopMtplxServer() {
-  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
-  return daemon.stop({ label: 'MTPLX' });
-}
+export const stopMtplxServer = daemon.stop;
 
-/**
- * Relaunch `mtplx serve` with a different tuning, keeping the checkpoint and
- * port it is already serving.
- *
- * This is MTPLX's half of the measured-assessment feature: a sweep across MTP
- * depths or KV-quantization modes is only possible if something can put those
- * flags on the launch line between runs. It returns the same result shape as
- * `llamaServerManager.relaunchLlamaServerWithTuning`, because the assessment
- * runner treats every runtime's applier identically.
- *
- * **It is NOT a line-for-line copy of that function, and syncing the two from
- * this comment would reintroduce bugs.** Two deliberate divergences:
- *   - llama MERGES the request onto the flags already set (`{...previous,
- *     ...tuning}`); this REPLACES them, so the launch line is exactly the knob
- *     set the record is labelled with. See the note at the merge point below.
- *   - llama returns as soon as the restore's `startLlamaServer` returns; this
- *     waits for the restored daemon to actually answer. See `restorePrevious`.
- *
- * It refuses rather than guesses in the four cases where it cannot know what to
- * relaunch, or must not:
- *   - nothing is running, so there is no checkpoint to reuse;
- *   - PM2 could not be read, so PortOS cannot prove it owns the process;
- *   - something IS listening but PortOS did not start it, so stopping it would
- *     kill a process the user owns;
- *   - the launch line names no `--model`, so the running server is on MTPLX's
- *     own hard-coded default. Restarting with `model: null` sends the request
- *     back through `resolveStartModel`, which now picks from the cache — a
- *     DIFFERENT checkpoint from the one being measured, filed under the model
- *     id of the one that was.
- *
- * Every one of those returns `{ applied: false, reason }` instead of throwing:
- * the caller can still measure whatever is actually serving and record that the
- * tuning was NOT applied, which is far more useful than failing the whole run.
- *
- * The restore path is not optional. A tuning sweep EXPECTS launch lines that do
- * not work — a `--context-window` past what unified memory holds, a `--depth`
- * the checkpoint's MTP sidecar will not draft. `mtplx serve` exits before it
- * binds and `startMtplxServer` throws; leaving the daemon down would break the
- * whole install's `mtplx` provider, not just the measurement. So the previous
- * configuration goes back up before the failure is reported.
- *
- * @param {object} tuning launch knobs from `lib/localModelTuning.js`
- * @returns {Promise<{applied: boolean, reason: string|null, config: object|null}>}
- */
+/** Relaunch only a managed, named checkpoint. A null model could select different weights on restart. */
 export async function relaunchMtplxServerWithTuning(tuning = {}) {
   if (!usesInstallSidecars()) return { applied: false, reason: ISOLATED_SIDECARS_REASON, config: null };
   const normalized = normalizeTuning('mtplx', tuning);
   const knobs = Object.entries(normalized);
   if (knobs.length === 0) {
-    return { applied: false, reason: 'no launch knobs were requested', config: currentConfig };
+    return { applied: false, reason: 'no launch knobs were requested', config: state.currentConfig };
   }
   // Gated on the RENDERED flags, not the knob count: a knob can normalize to a
   // value that renders nothing (a boolean set to false — a CLI has no spelling
@@ -692,7 +421,7 @@ export async function relaunchMtplxServerWithTuning(tuning = {}) {
   // the caller records `tuningApplied: true`, which is the un-applied-but-claimed
   // reading this whole path exists to prevent.
   if (launchArgs('mtplx', normalized).length === 0) {
-    return { applied: false, reason: 'that tuning renders no `mtplx serve` flag, so there is nothing to relaunch with', config: currentConfig };
+    return { applied: false, reason: 'that tuning renders no `mtplx serve` flag, so there is nothing to relaunch with', config: state.currentConfig };
   }
 
   // The status read sits inside the slot too, so a relaunch queued behind a
@@ -732,177 +461,31 @@ async function relaunchWithTuning(normalized, knobs) {
   }
 
   const previous = status.config;
-  // REPLACES the tuning on the launch line rather than merging onto it, so the
-  // flags `mtplx serve` runs with are exactly the knob set the caller named —
-  // and the assessment's `tuningKey`/`tuningLabel`, which describe only that
-  // set, describe the whole configuration. Merging would leave the second run
-  // of a sweep carrying the first run's flags while labelled with only its own,
-  // which makes `compareTunings` rank two readings that were not what they say.
-  // Replacing is exact here because an absent `mtplx serve` flag IS the daemon
-  // default — the same sentinel contract `lib/localModelTuning.js` documents.
+  // Replace tuning so each measurement uses exactly its labelled knobs.
+  // Merging would carry flags forward from the preceding trial.
   const next = { ...previous, tuning: normalized };
-  const port = next.port ?? DEFAULT_PORT;
   console.log(`🚄 MTPLX: relaunching to apply tuning (${knobs.map(([k, v]) => `${k}=${v}`).join(', ')})`);
 
-  await stopMtplxServer();
-  await waitForPortRelease(port);
-
-  const started = await launchMtplxServer(next).catch((err) => ({ failure: err }));
-  if (started.failure) {
-    const reason = launchFailureReason(started.failure);
-    console.error(`❌ MTPLX: tuning launch failed (${started.failure.message}) — restoring the previous configuration`);
-    return { applied: false, reason, config: await restorePrevious(previous, reason) };
-  }
-
-  // `startMtplxServer` returning is not the same as the endpoint answering — it
-  // waits only long enough to catch a server that dies immediately, and a cold
-  // MLX checkpoint takes far longer than that to load. So `online: false` here
-  // is "not ready YET", not "wedged"; give it the real readiness budget first.
-  const ready = started.online ? { ready: true, reason: null } : await onDemand.waitForReady(started.endpoint);
-  if (ready.ready) return { applied: true, reason: null, config: started.config };
-
-  // Treat it exactly like a rejected launch line: put the previous configuration
-  // back, so the install's mtplx provider is not left pointing at a process that
-  // never serves. Without this the caller would go on to measure a dead endpoint
-  // and record the timeouts as evidence for this tuning.
-  console.error(`❌ MTPLX: ${ready.reason} — restoring the previous configuration`);
-  await stopMtplxServer().catch(() => {});
-  return { applied: false, reason: ready.reason, config: await restorePrevious(previous, ready.reason) };
+  const result = await daemon.relaunch(next, previous, { describeFailure: launchFailureReason, rememberFailure: true });
+  return { applied: result.ok, reason: result.reason ?? null, config: result.config };
 }
 
 export const runOnMtplxCheckpoint = createMtplxCheckpointRunner({
-  onDemand, getMtplxServerStatus, endpointFor, defaultPort: DEFAULT_PORT, probeTimeoutMs: PROBE_TIMEOUT_MS,
-  stopMtplxServer, waitForPortRelease, launchMtplxServer, restorePrevious,
+  onDemand, getMtplxServerStatus, endpointFor: daemon.endpointFor, defaultPort: DEFAULT_PORT, probeTimeoutMs: PROBE_TIMEOUT_MS,
+  stopMtplxServer, waitForPortRelease: daemon.waitForPortRelease, launchMtplxServer,
+  restorePrevious: (previous, failure, options) => daemon.restorePrevious({ ...previous, ...options }, failure),
 });
 
-/**
- * Why the tuned launch failed, in the caller's words.
- *
- * "MTPLX rejected that tuning" is only true when `mtplx serve` actually ran and
- * exited. `startMtplxServer` also throws from guards that fire BEFORE the
- * process starts — most realistically the port still being held by the daemon
- * that was just stopped — and reporting those as a rejected tuning sends the
- * user looking for a bad flag that was never even passed.
- */
+// A pre-launch guard (for example a busy port) never exercised the flags.
 const launchFailureReason = (err) => (err?.code === 'MTPLX_EXITED'
   ? `MTPLX rejected that tuning: ${err.message}`
   : `PortOS could not start MTPLX with that tuning: ${err?.message || 'relaunch failed'}`);
 
-/**
- * Put the configuration MTPLX was serving before back up, and WAIT for it.
- *
- * Returning as soon as `startMtplxServer` does would hand back a config the
- * daemon is still minutes from honouring — and the caller goes straight on to
- * measure, so every sample times out and a junk `does-not-fit` record is stored
- * against the model. That record then counts as "assessed", dropping the model
- * out of the unassessed list and the sweep's `unmeasured` scope for good.
- *
- * `null` when it could not be brought back at all, which is the honest answer:
- * the caller reports the tuning as not applied either way, and a config here
- * would claim a daemon that is not running.
- */
-async function restorePrevious(previous, failure, { temporary = false } = {}) {
-  await waitForPortRelease(previous.port ?? DEFAULT_PORT);
-  const restored = await launchMtplxServer({ ...previous, temporary }).catch((err) => {
-    console.error(`❌ MTPLX: could not restore the previous configuration: ${err.message}`);
-    return null;
-  });
-  // `startMtplxServer` clears the log buffer and `lastExitError` for the server
-  // it is about to launch — correct in general, but here it would erase the ONLY
-  // trace of why the tuning failed. The card would then show a healthy daemon
-  // with empty logs, and the reason would survive only inside the assessment
-  // record. Put the failure back so the LLMs page can still explain it.
-  if (failure) {
-    lastExitError = failure;
-    appendLog(`Tuning launch failed (${failure}) — restored the previous configuration.`);
-  }
-  if (!restored) return null;
-  if (restored.online) return restored.config;
-  const back = await onDemand.waitForReady(restored.endpoint);
-  if (back.ready) return restored.config;
-  console.error(`❌ MTPLX: the restored configuration ${back.reason}`);
-  return null;
-}
+export const _resetMtplxServerStateForTests = daemon.resetForTests;
+export const waitForMtplxReady = daemon.waitForReady;
+export const ensureMtplxRunning = daemon.ensureRunning;
+export const getMtplxSavedLaunch = onDemand.savedLaunch;
 
-/** Clears in-memory state (used by test suites). */
-export function _resetMtplxServerStateForTests({
-  startupWait,
-  startupPoll,
-  portRelease,
-  relaunchReadyTimeout,
-  relaunchPoll,
-  idleMinutes = 0,
-  keepLoaded = null,
-  logFiles,
-} = {}) {
-  onDemand.setIdleMinutesOverrideForTests(idleMinutes);
-  onDemand.setKeepLoadedOverrideForTests(keepLoaded);
-  mtplxLogs.setForTests(logFiles);
-  currentConfig = null;
-  daemon.resetLogs();
-  lastExitError = null;
-  // Restored to the production budget unless a suite asks for a shorter one.
-  startupWaitMs = Number.isFinite(startupWait) ? startupWait : 8_000;
-  startupPollMs = Number.isFinite(startupPoll) ? startupPoll : 1500;
-  portReleaseTimeoutMs = Number.isFinite(portRelease) ? portRelease : 30_000;
-  relaunchReadyTimeoutMs = Number.isFinite(relaunchReadyTimeout) ? relaunchReadyTimeout : 300_000;
-  relaunchPollMs = Number.isFinite(relaunchPoll) ? relaunchPoll : 1000;
-}
-
-// =============================================================================
-// IDLE STOP + LAZY START
-// =============================================================================
-
-/**
- * Why MTPLX is stopped on idle while llama-server is not.
- *
- * MTPLX holds its whole MLX checkpoint — 20GB is ordinary — for as long as the
- * process is up, and it has no way to put that down in place: its
- * `--retrieval-idle-timeout` unloads RETRIEVAL models (embedding/rerank) only,
- * never the main checkpoint, and `mtplx settings set` covers live tunables like
- * depth, not residency. Stopping the process is therefore the only lever, and
- * lazy-start is what makes stopping it safe to do automatically.
- *
- * `llamaServerManager` deliberately takes the other path (`--sleep-idle-seconds`),
- * because llama.cpp CAN unload in place — see `supportsSleepIdle` there.
- *
- * The idle-minutes/keep-loaded reads, the `registerIdleDaemon` registration,
- * `savedLaunchConfig` and `ensureMtplxRunning` now live in
- * `onDemand` (`lib/managedDaemon.js`'s `createOnDemandDaemon`) — see #8105.
- */
-
-/** Wait for a just-started server to answer (stops early when PM2 reports it dead); `{ready, reason}`. */
-export const waitForMtplxReady = (endpoint) => usesInstallSidecars()
-  ? onDemand.waitForReady(endpoint)
-  : Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON });
-
-/**
- * Bring MTPLX up if the idle reaper (or the user) stopped it, and mark it used
- * either way. See `onDemand.ensureRunning` for the shared mechanism; MTPLX's
- * own contribution is the `resolveLaunch` hook wired above, which carries
- * `tuning` alongside `port`/`model`.
- *
- * @returns {Promise<{ready: boolean, reason: string|null}>}
- */
-export const ensureMtplxRunning = () => usesInstallSidecars()
-  ? onDemand.ensureRunning()
-  : Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON });
-
-/**
- * The launch line a saved MTPLX card has persisted ({ model, port, raw }), or
- * an entry with an empty `raw` when nothing was ever saved. Read-only: the
- * card and the refresh path both render it so neither has to re-derive.
- */
-export const getMtplxSavedLaunch = () => onDemand.savedLaunch();
-
-/**
- * Is this provider served by the MTPLX daemon PortOS manages?
- *
- * Mirrors `ollamaManager.isOllamaProvider` so `services/aiProvider.js` gates both
- * local daemons the same way. Only a LOCAL endpoint counts: an MTPLX on a
- * tailnet peer is someone else's process, and neither starting nor idle-stopping
- * it is this install's business.
- */
 export function isMtplxProvider(provider) {
   // API providers reach MTPLX directly, while OpenCode TUI providers carry
   // the same local endpoint and need the exact same lazy wake-up before the
@@ -911,35 +494,12 @@ export function isMtplxProvider(provider) {
   const localRuntime = localRuntimeForProvider(provider);
   if (localRuntime?.kind === 'mtplx') return true;
   if (!isLocalInstanceEndpoint(provider.endpoint)) return false;
-  // `localRuntimeForProvider`, not `localBackendForProvider` — the latter only ever
-  // answers 'ollama'/'lmstudio' (it maps those two catalog ports), so it reports
-  // every MTPLX provider as having no local backend at all. This one call now
-  // covers both marker-backed wrappers (`mtplxBacked`) and the shipped bare API
-  // record (`id === 'mtplx'`) — #6466 collapsed the two hand-rolled checks that
-  // used to live here into the shared runtime resolver itself.
-  // An endpoint-only provider aimed at the port THIS daemon is serving.
-  // Deliberately compared against the live launch config rather than treating
-  // :8000 as "must be MTPLX" — 8000 is a generic port, and claiming any local
-  // server on it would lazily start MTPLX for someone else's API. This arm
-  // stays here rather than moving into `localRuntimeKind`: it needs the
-  // MANAGED daemon's live port, which only this module tracks, and reading it
-  // from `localProviderRuntime.js` (a side-effect-free module every readiness
-  // check imports) would be a circular import back to this one.
-  //
-  // `onDemand.servesPort` compares numerically (#8105) — `localEndpointPort`
-  // returns a STRING, and comparing that with `===` against the numeric
-  // `managedPort` was permanently false, so this arm never matched.
-  return onDemand.servesPort(provider, currentConfig?.port);
+  // Only a live managed port identifies this daemon. Other local APIs
+  // routinely use MTPLX's default port too.
+  return onDemand.servesPort(provider, state.currentConfig?.port);
 }
 
-/**
- * The `ensureProviderReady` shape `services/aiProvider.js` expects, for MTPLX.
- *
- * This is the one call site that both refreshes the idle clock and lazily
- * restarts — deliberately on the INFERENCE path rather than in
- * `getMtplxServerEndpoint`, which status polls call every few seconds and which
- * would therefore keep a 20GB checkpoint resident for a UI nobody is watching.
- */
+// Only inference refreshes idle time. A status read must never wake the daemon.
 export async function ensureMtplxProviderReady(provider) {
   if (!isMtplxProvider(provider)) return { success: true };
   const { ready, reason } = await ensureMtplxRunning();

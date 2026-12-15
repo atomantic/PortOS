@@ -53,6 +53,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `instances/` | Peer records, pairing, reachability checks, and reciprocal sync. |
 | `issueWatcher/` | Issue watcher input gathering, forge actions, handback, and PR approvals. |
 | `layeredIntelligence/` | Intelligence gathering, deduplication, approval routing, and forge filing. |
+| `localLlm/` | Checkpoint transfers, progress, cancellation, and removal for local language models. |
 | `mediaAssetIndex/` | Media asset indexing, gallery queries, and persistence. |
 | `mediaCollections/` | Media collection edits, storage, owner adapters, and sync merges. |
 | `mediaJobQueue/` | Media job admission, execution, cancellation, and recovery. |
