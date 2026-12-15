@@ -25,6 +25,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 
 | Path | Purpose |
 |---|---|
+| `data/` | Structured static data used by shared server modules, including the local model catalog. |
 | `acp/` | Agent Client Protocol message parsing and session-event helpers. |
 | `agent/` | Agent request schemas, execution profiles, run-event helpers, and completion contracts. Orchestration lives in `server/services/agent/`. |
 | `catalog/` | Catalog ingredient types, validation, identity, and projections. Catalog services live in `server/services/catalog/`, `catalogDB/`, and `catalogIdentity/`. |
