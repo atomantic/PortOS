@@ -81,11 +81,14 @@ describe('AlbumTrackPicker', () => {
     render(<Host />);
     const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
     globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+    let observer;
+    let deadline;
     try {
       // Click inside the first DOM-mutation microtask: after commit, before the
-      // scheduler task that flushes passive effects.
-      await new Promise((resolve) => {
-        const observer = new MutationObserver(() => {
+      // scheduler task that flushes passive effects (commit requests a paint,
+      // so the scheduler yields the host task before running them).
+      await new Promise((resolve, reject) => {
+        observer = new MutationObserver(() => {
           const radio = document.querySelector('input[aria-label="Select Daybreak"]');
           if (!radio) return;
           observer.disconnect();
@@ -93,10 +96,13 @@ describe('AlbumTrackPicker', () => {
           resolve();
         });
         observer.observe(document.body, { childList: true, subtree: true });
+        deadline = setTimeout(() => reject(new Error('picker never rendered its tracks')), 2000);
         open();
       });
       await new Promise((resolve) => { setTimeout(resolve, 20); });
     } finally {
+      clearTimeout(deadline);
+      observer?.disconnect();
       globalThis.IS_REACT_ACT_ENVIRONMENT = previous;
     }
     fireEvent.click(screen.getByRole('button', { name: /select track/i }));
