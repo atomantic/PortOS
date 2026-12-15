@@ -6,7 +6,7 @@ import { assertSafeMusicFilename } from './musicFilename.js';
 import { YOUTUBE_VIDEO_URL_RE, YOUTUBE_URL_INVALID_MESSAGE } from './youtubeUrl.js';
 import { SUNO_SONG_URL_RE, SUNO_URL_INVALID_MESSAGE } from './sunoSong.js';
 import { PAINTED_CANVAS_LIMITS } from './paintedCanvas.js';
-import { STEM_MODES } from './stemSeparationModes.js';
+import { STEM_MODES } from './music/demucsStemModes.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
 
 const titleField = z.string().trim().min(1).max(tracks.TITLE_MAX);

@@ -68,7 +68,7 @@ import {
   trackStemSeparationSchema,
 } from '../lib/trackValidation.js';
 import { musicVideoManualAnalysisSchema, musicVideoSectionsEditSchema } from '../lib/musicVideo/routeValidation/project.js';
-import { STEM_MODES } from '../lib/stemSeparationModes.js';
+import { STEM_MODES } from '../lib/music/demucsStemModes.js';
 import { isSafeMusicFilename } from '../lib/musicFilename.js';
 import { resolveContainedRegularFile } from '../lib/pathSafety.js';
 import { Router } from '../lib/http/index.js';

@@ -3,7 +3,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { sha256File } from '../../lib/fileCore.js';
 import { createSseJobRunner } from '../../lib/realtime/sseJobRunner.js';
-import { modePlans } from '../../lib/stemSeparationModes.js';
+import { modePlans } from '../../lib/music/demucsStemModes.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { publishStems, readStemCache, readStemModes } from './cache.js';
 import { runDemucs } from './demucs.js';
