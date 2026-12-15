@@ -1,6 +1,6 @@
 /** Shape Hugging Face model metadata and apply selected GGUF, MLX and audio variants. */
 
-import { localModelSafety } from './localModelSafety.js'
+import { localModelSafety } from '../localModelSafety.js'
 import {
   siblingsOf,
   normalizeText,
@@ -24,7 +24,7 @@ import {
   applyVariant,
   buildVariants,
   classifyFit,
-} from './huggingFaceScoring.js';
+} from './scoring.js';
 
 // ---- MLX (Apple Silicon) ----------------------------------------------------
 // MLX is Apple's native ML format. It ships sharded `.safetensors` + a config

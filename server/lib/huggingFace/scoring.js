@@ -1,10 +1,10 @@
 /** Score Hugging Face models and rank GGUF file variants for a local memory budget. */
 
 // Compatibility for existing catalog consumers; new metadata callers use its owner.
-import { ESTABLISHED_MODEL_PUBLISHERS, localModelSafety } from './localModelSafety.js'
-import { formatBytes as formatBytesRaw } from './fileCore.js'
-import { LOCAL_LLM_CATEGORIES } from './localLlmCatalog.js'
-import { quantFromGgufFilename } from './localLlmDisk.js'
+import { ESTABLISHED_MODEL_PUBLISHERS, localModelSafety } from '../localModelSafety.js'
+import { formatBytes as formatBytesRaw } from '../fileCore.js'
+import { LOCAL_LLM_CATEGORIES } from '../localLlmCatalog.js'
+import { quantFromGgufFilename } from '../localLlmDisk.js'
 
 export const CATEGORY_IDS = new Set(LOCAL_LLM_CATEGORIES.map((c) => c.id))
 // Default browse phrases used when the search box is empty (and as the seed when

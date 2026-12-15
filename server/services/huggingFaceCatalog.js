@@ -15,7 +15,7 @@ import {
   isMlxDrafter,
   toMlxResult,
   applyChosenVariant,
-} from '../lib/huggingFaceVariants.js';
+} from '../lib/huggingFace/variants.js';
 import {
   pickGgufFile,
   formatBytes,
@@ -29,7 +29,7 @@ import {
   classifyFit,
   installIdInstalled,
   applyVariant,
-} from '../lib/huggingFaceScoring.js';
+} from '../lib/huggingFace/scoring.js';
 
 // Upper bound on how long the curated-catalog endpoint waits for HF variant
 // enrichment. The curated catalog must stay usable offline (it was a pure local
@@ -387,4 +387,4 @@ export async function enrichCatalogWithVariants(catalog, { backend, systemMemory
   return catalog
 }
 
-export { applyMeasuredFit } from '../lib/huggingFaceMeasuredFit.js'
+export { applyMeasuredFit } from '../lib/huggingFace/measuredFit.js'

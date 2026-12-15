@@ -1,7 +1,7 @@
 /** Reconcile measured local model fit with the catalog estimate. */
 
-import { reconcileFit } from './localModelAssessment.js'
-import { installIdInstalled, lmStudioParts, normalizeText } from './huggingFaceScoring.js';
+import { reconcileFit } from '../localModelAssessment.js'
+import { installIdInstalled, lmStudioParts, normalizeText } from './scoring.js';
 
 // Does a stored measurement describe THIS installable variant?
 //
