@@ -35,9 +35,8 @@ vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 // Stub the LLM dispatch so tests don't need a live runner. The
 // `runPromptThroughProvider` mock is overridden per-test to return the
 // per-kind JSON shape we expect from the LLM. `resolveProviderAndModel`
-// is stubbed flat — `promptRunner.test.js` already exercises its real
-// branching, so re-mirroring it here would just double-mock the same
-// contract.
+// is stubbed flat. The provider and model selection cases live in
+// `promptRunner.modelAndSchema.test.js`.
 const resolveProviderAndModelMock = vi.fn();
 const runPromptThroughProviderMock = vi.fn();
 vi.mock('./promptRunner.js', () => ({

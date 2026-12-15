@@ -64,7 +64,7 @@ vi.mock('./worktreeManager.js', () => ({
 }))
 
 // The daily job's merged-branch retirement (#17377). Mocked at the entry point:
-// branchReconcile.test.js pins the holds behind retireMergedCheckouts itself.
+// branchReconcile.retirement.test.js pins the holds behind retireMergedCheckouts itself.
 vi.mock('./branchReconcile.js', async () => ({
   buildActiveOwnerIds: (await vi.importActual('./branchRetirementDecision.js')).buildActiveOwnerIds,
   retireMergedCheckouts: vi.fn(async () => ({ cleaned: [], skipped: [], inFlight: [] }))

@@ -1940,10 +1940,8 @@ describe('brain service', () => {
       await expect(runDailyDigest()).rejects.toThrow('AI API error: 500');
     });
 
-    // Removed: "should throw for unsupported provider type" — that
-    // validation moved to runPromptThroughProvider (lib/promptRunner.js),
-    // which is covered by promptRunner.test.js. brain.js no longer
-    // dispatches on provider.type directly.
+    // Provider type validation lives in runPromptThroughProvider and is
+    // tested in services/promptRunner.limits.test.js.
   });
 
   // ===========================================================================
