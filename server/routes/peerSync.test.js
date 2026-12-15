@@ -703,6 +703,11 @@ describe('peer-sync routes', () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual(manifest);
       expect(svc.buildCosHistoryManifest).toHaveBeenCalled();
+      expect(authorizePeerPull).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ route: 'cos-history-manifest', alwaysEnforce: true }),
+      );
+      expect(vi.mocked(authorizePeerPull).mock.calls[0][1].recordKind).toBeUndefined();
     });
   });
 
@@ -718,6 +723,11 @@ describe('peer-sync routes', () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual(payload);
       expect(svc.buildCosTasksPayload).toHaveBeenCalled();
+      expect(authorizePeerPull).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ route: 'cos-tasks', alwaysEnforce: true }),
+      );
+      expect(vi.mocked(authorizePeerPull).mock.calls[0][1].recordKind).toBeUndefined();
     });
   });
 
@@ -797,6 +807,11 @@ describe('peer-sync routes', () => {
         .get('/api/peer-sync/cos-agent-archive?date=2026-06-20&agentId=agent-abc&file=metadata.json');
       expect(res.status).toBe(200);
       expect(res.text).toBe('{"id":"agent-abc"}');
+      expect(authorizePeerPull).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ route: 'cos-agent-archive', alwaysEnforce: true }),
+      );
+      expect(vi.mocked(authorizePeerPull).mock.calls[0][1].recordKind).toBeUndefined();
     });
 
     it('400s on a non-allowlisted file', async () => {
@@ -1040,6 +1055,10 @@ describe('peer-sync routes', () => {
       const res = await request(buildApp())
         .get('/api/peer-sync/cos-agent-archive?date=2026-01-01&agentId=agent-1&file=metadata.json');
       expect(res.status).toBe(403);
+      expect(authorizePeerPull).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ route: 'cos-agent-archive', alwaysEnforce: true }),
+      );
     });
 
     it('gates the manifests on outbound only — no record kind', async () => {

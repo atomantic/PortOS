@@ -53,10 +53,11 @@ import { validateRequest } from '../lib/validateRequest.js';
 const router = Router();
 
 // Categories whose payload is the user's own person rather than their creative
-// work — `digitalTwin` alone carries identity, chronotype, longevity markers,
-// taste profile, autobiography stories and social accounts. These skip the
-// warn-first ramp entirely (see the header note).
-const PII_CATEGORIES = new Set(['digitalTwin', 'meatspace', 'character']);
+// work — `digitalTwin` carries identity, chronotype, longevity markers, taste
+// profile, autobiography stories and social accounts; `goals` carries birthDate,
+// lifeExpectancy, timeHorizons and personal goals. These skip the warn-first
+// ramp entirely (see the header note).
+const PII_CATEGORIES = new Set(['digitalTwin', 'meatspace', 'character', 'goals']);
 
 // The one gate both reads share, so the checksum can never become the weaker
 // door: a checksum is a fingerprint of the same payload.

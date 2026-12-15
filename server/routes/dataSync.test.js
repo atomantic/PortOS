@@ -401,7 +401,7 @@ describe('GET /api/sync/:category — peer-pull authorization', () => {
     expect(getUsageReceiptPart).toHaveBeenLastCalledWith(query);
   });
 
-  it.each(['digitalTwin', 'meatspace', 'character'])(
+  it.each(['digitalTwin', 'meatspace', 'character', 'goals'])(
     '403s the %s checksum too — a checksum must not be the weaker door',
     async (category) => {
       const res = await request(buildApp()).get(`/api/sync/${category}/checksum`);
@@ -414,6 +414,31 @@ describe('GET /api/sync/:category — peer-pull authorization', () => {
     settings = { federation: { strictPullAuthorization: false } };
     const res = await request(buildApp()).get('/api/sync/meatspace/snapshot');
     expect(res.status).toBe(403);
+  });
+
+  it('403s the goals snapshot for unidentified or outbound-disabled peers even with strictPullAuthorization off', async () => {
+    settings = { federation: { strictPullAuthorization: false } };
+    expect((await request(buildApp()).get('/api/sync/goals/snapshot')).status).toBe(403);
+
+    setPeers(allowedPeer({ fullSync: false, syncEnabled: false, syncCategories: { goals: true } }));
+    expect((await request(buildApp()).get('/api/sync/goals/snapshot').set(PEER_INSTANCE_ID_HEADER, PEER_ID)).status).toBe(403);
+
+    setPeers(allowedPeer({ directions: ['inbound'] }));
+    expect((await request(buildApp()).get('/api/sync/goals/snapshot').set(PEER_INSTANCE_ID_HEADER, PEER_ID)).status).toBe(403);
+    expect(getSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('serves the goals snapshot to a paired peer with goals sync authorized', async () => {
+    settings = { federation: { strictPullAuthorization: false } };
+    setPeers(allowedPeer({ fullSync: false, syncCategories: { goals: true } }));
+    const payload = { data: { birthDate: '1980-01-01', goals: [{ id: 'g1', title: 'Run' }] }, checksum: 'g1' };
+    getSnapshot.mockResolvedValue(payload);
+    const res = await request(buildApp())
+      .get('/api/sync/goals/snapshot')
+      .set(PEER_INSTANCE_ID_HEADER, PEER_ID);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(payload);
+    expect(getSnapshot).toHaveBeenCalledWith('goals', { forPeerId: undefined, slots: undefined });
   });
 
   it('serves the digitalTwin snapshot to a configured, outbound-allowed peer', async () => {
