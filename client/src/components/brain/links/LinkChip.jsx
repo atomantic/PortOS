@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link2, X, GripVertical } from '../../icons';
 import SourceWatchButton from '../watches/SourceWatchButton.jsx';
+import { isSafeHref } from '../../../lib/isSafeHref.js';
 import { faviconUrl } from './bucketColors';
 
 /**
@@ -13,7 +14,9 @@ import { faviconUrl } from './bucketColors';
  */
 export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpenWatch }) {
   const [iconFailed, setIconFailed] = useState(false);
-  const favicon = faviconUrl(link.url);
+  const hasSafeUrl = isSafeHref(link.url);
+  const favicon = hasSafeUrl ? faviconUrl(link.url) : null;
+  const LinkLabel = hasSafeUrl ? 'a' : 'span';
 
   return (
     <div className="group flex items-center gap-2 pl-1.5 pr-1 py-1 bg-port-bg border border-port-border rounded-md hover:border-port-accent/50 transition-colors max-w-full">
@@ -30,11 +33,8 @@ export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpe
           <GripVertical size={12} />
         </button>
       )}
-      <a
-        href={link.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        draggable={false}
+      <LinkLabel
+        {...(hasSafeUrl ? { href: link.url, target: '_blank', rel: 'noopener noreferrer', draggable: false } : {})}
         className="flex items-center gap-1.5 min-w-0 flex-1 text-sm text-gray-200 hover:text-white"
         title={link.url}
       >
@@ -52,7 +52,7 @@ export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpe
           <Link2 size={14} className="shrink-0 text-gray-500" />
         )}
         <span className="truncate">{link.title}</span>
-      </a>
+      </LinkLabel>
       {onOpenWatch && <SourceWatchButton source={link} watch={watch} onOpen={onOpenWatch} />}
       {onRemove && (
         <button

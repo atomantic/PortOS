@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   youtubeIngestSchema,
+  songImportUrlSchema,
   destinationEnum,
   manualDestinationEnum,
   classifierOutputSchema,
@@ -27,6 +28,20 @@ import {
 } from './brainValidation.js';
 
 describe('brainValidation.js', () => {
+  it.each([
+    ['http://example.test', true],
+    ['HTTPS://example.test/path', true],
+    ['https:example.test', false],
+    ['javascript:placeholder', false],
+    ['data:,placeholder', false],
+  ])('validates absolute HTTP(S) URLs in the link and import schemas (%s)', (url, valid) => {
+    for (const schema of [linkInputSchema, linkUpdateInputSchema, songImportUrlSchema, youtubeIngestSchema]) {
+      const result = schema.safeParse({ url });
+      expect(result.success).toBe(valid);
+      if (!result.success) expect(result.error.issues[0].path).toEqual(['url']);
+    }
+  });
+
   describe('destinationEnum', () => {
     it('should accept valid destinations', () => {
       expect(destinationEnum.safeParse('people').success).toBe(true);

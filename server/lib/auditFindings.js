@@ -6,6 +6,7 @@
 import { z } from './schema/index.js';
 import { join } from 'node:path';
 import { safeJSONParse } from './jsonIo.js';
+import { httpUrlSchema } from './sharedSchemas.js';
 
 const PREFIX = 'AUDIT_FINDINGS_JSON: ';
 const text = z.string().trim().min(1).max(2000);
@@ -23,7 +24,7 @@ export const auditFindingSchema = z.object({
   classification: z.enum(['actionable', 'candidate', 'dismissed']),
   disposition: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('fixed'), commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/), validation: text }).strict(),
-    z.object({ kind: z.literal('issue'), url: z.string().url().max(1000) }).strict(),
+    z.object({ kind: z.literal('issue'), url: httpUrlSchema.max(1000) }).strict(),
     z.object({ kind: z.literal('unresolved'), reason: text }).strict(),
     z.object({ kind: z.literal('not-actionable'), reason: text }).strict(),
   ]),

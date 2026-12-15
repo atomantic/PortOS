@@ -4,6 +4,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import { isSafeHref } from '../../lib/isSafeHref.js';
 import { formatCount } from '../../lib/formatters';
 
 const STATUS_DOT = {
@@ -201,9 +202,13 @@ export default function GenomeCategoryCard({ category: _category, label, emoji, 
                           <ul className="mt-1 space-y-1">
                             {marker.references.map((ref, i) => (
                               <li key={i}>
-                                <a href={ref} target="_blank" rel="noopener noreferrer" className="text-xs text-port-accent hover:underline break-all">
-                                  {ref}
-                                </a>
+                                {isSafeHref(ref) ? (
+                                  <a href={ref} target="_blank" rel="noopener noreferrer" className="text-xs text-port-accent hover:underline break-all">
+                                    {ref}
+                                  </a>
+                                ) : (
+                                  <span className="text-xs text-gray-400 break-all">{ref}</span>
+                                )}
                               </li>
                             ))}
                           </ul>

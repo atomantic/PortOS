@@ -19,6 +19,11 @@ describe('LinkChip', () => {
     expect(anchor.getAttribute('target')).toBe('_blank');
   });
 
+  it.each(['javascript:placeholder', 'data:,placeholder'])('renders the title as plain text for %s', (url) => {
+    render(<LinkChip link={{ ...link, url }} />);
+    expect(screen.getByText(link.title).closest('a')).toBeNull();
+  });
+
   it('falls back to the link icon when the favicon fails to load', () => {
     const { container } = render(<LinkChip link={link} />);
     fireEvent.error(container.querySelector('img'));

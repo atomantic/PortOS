@@ -8,7 +8,7 @@ import { partialWithoutDefaults, optionalBooleanMap } from './zodCompat.js';
 import { REPO_INTAKE_KEYS } from './repoIntakeActions.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { MAX_QUALITY } from './spacedRepetition.js';
-import { nullishString } from './sharedSchemas.js';
+import { httpUrlSchema, nullishString } from './sharedSchemas.js';
 import {
   destinationEnum,
   classifierDestinationEnum,
@@ -284,7 +284,7 @@ export const linkTypeEnum = z.enum(['repo', 'github', 'article', 'documentation'
 
 // Create/Update Link input schema
 export const linkInputSchema = z.object({
-  url: z.string().url(),
+  url: httpUrlSchema,
   title: z.string().min(1).max(500).optional(),
   description: z.string().max(2000).optional(),
   note: z.string().max(2000).optional(),
@@ -299,7 +299,7 @@ export const linkInputSchema = z.object({
 
 // Update Link input schema (partial)
 export const linkUpdateInputSchema = z.object({
-  url: z.string().url().optional(),
+  url: httpUrlSchema.optional(),
   title: z.string().min(1).max(500).optional(),
   description: z.string().max(2000).optional(),
   note: z.string().max(2000).optional(),
@@ -573,7 +573,7 @@ export const songPracticeInputSchema = z.object({
 
 // POST /api/brain/songbook/import/url
 export const songImportUrlSchema = z.object({
-  url: z.string().url().max(2000)
+  url: httpUrlSchema.max(2000)
 });
 
 // POST /api/brain/songbook/:id/attachments — base64 upload body
@@ -655,7 +655,7 @@ export const threadAttachSchema = z.object({
 // CoS task; absent/empty means "just store it".
 export const youtubeIngestSchema = repoIntakeSchema.pick({ targetAppId: true, providerId: true, model: true, effort: true }).extend({
   workMode: z.enum(['issues', 'implement']).optional(),
-  url: z.string().url().max(2048),
+  url: httpUrlSchema.max(2048),
   captureTranscript: z.boolean().optional(),
   downloadVideo: z.boolean().optional(),
   ingestAudio: z.boolean().optional(),

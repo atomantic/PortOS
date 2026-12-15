@@ -24,6 +24,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import SourceWatchButton from '../watches/SourceWatchButton.jsx';
 import RepoRestudyPanel from '../RepoRestudyPanel';
+import { isSafeHref } from '../../../lib/isSafeHref.js';
 import { timeAgo } from '../../../lib/formatters';
 import { LINK_KIND } from './bucketDnd';
 import { hasScanReport } from './useBrainLinksState';
@@ -110,6 +111,8 @@ export default function LinkCard({
   onRepoStudyQueued,
   onScan,
 }) {
+  const hasSafeUrl = isSafeHref(link.url);
+
   return (
     <div className="p-4 bg-port-card border border-port-border rounded-lg">
       {/* Header row */}
@@ -219,15 +222,19 @@ export default function LinkCard({
                 )}
                 <h3 className="font-medium text-white truncate">{link.title}</h3>
               </div>
-              <a
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                draggable={false}
-                className="text-sm text-gray-400 hover:text-port-accent truncate block"
-              >
-                {link.url}
-              </a>
+              {hasSafeUrl ? (
+                <a
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  draggable={false}
+                  className="text-sm text-gray-400 hover:text-port-accent truncate block"
+                >
+                  {link.url}
+                </a>
+              ) : (
+                <span className="text-sm text-gray-400 truncate block">{link.url}</span>
+              )}
               {link.description && (
                 <p className="text-sm text-gray-500 mt-1">{link.description}</p>
               )}
@@ -256,17 +263,19 @@ export default function LinkCard({
               >
                 <Trash2 size={14} />
               </button>
-              <a
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                draggable={false}
-                className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-gray-400 hover:text-port-accent transition-colors"
-                title="Open in new tab"
-                aria-label={`Open ${link.title || link.url} in a new tab`}
-              >
-                <ExternalLink size={14} />
-              </a>
+              {hasSafeUrl && (
+                <a
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  draggable={false}
+                  className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-gray-400 hover:text-port-accent transition-colors"
+                  title="Open in new tab"
+                  aria-label={`Open ${link.title || link.url} in a new tab`}
+                >
+                  <ExternalLink size={14} />
+                </a>
+              )}
             </div>
           </>
         )}

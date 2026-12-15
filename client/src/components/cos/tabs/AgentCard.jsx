@@ -10,6 +10,7 @@ import { isSystemAgent as isSystemAgentRecord } from '../../../lib/cosAgentFeedb
 import AgentResultLine, { SecurityScanEvidence } from '../AgentResultLine';
 import DeliveryStatus from '../DeliveryStatus';
 import AuditSourceEvidence from '../AuditSourceEvidence';
+import { isSafeHref } from '../../../lib/isSafeHref.js';
 import { formatDateTime } from '../../../lib/formatters';
 import { AgentProgress, AgentRuntimeStatus } from './AgentRuntimeStatus';
 import AgentMemoriesUsed from './AgentMemoriesUsed';
@@ -217,6 +218,7 @@ function GoalFidelityPanel({ review }) {
 function GoalFidelityFollowUp({ followUp }) {
   if (!followUp) return null;
   const { issue, issueError, taskId, taskApprovalRequired, taskDuplicate, taskError } = followUp;
+  const issueLabel = issue?.url && `${issue.duplicate ? 'Already tracked as' : 'Filed as'} ${issue.number ? `#${issue.number}` : 'an issue'}`;
   // "Queued" is wrong for a task the loop policy held for the user and wrong
   // for one that folded into an existing investigation — both exist, but only
   // one of the three is going to run on its own.
@@ -227,11 +229,11 @@ function GoalFidelityFollowUp({ followUp }) {
       : 'View the queued follow-up task';
   return (
     <div className="mt-1.5 text-xs text-gray-400 flex flex-col gap-0.5">
-      {issue?.url && (
+      {isSafeHref(issue?.url) ? (
         <a href={issue.url} target="_blank" rel="noreferrer" className="text-port-accent hover:underline w-fit">
-          {issue.duplicate ? 'Already tracked as' : 'Filed as'} {issue.number ? `#${issue.number}` : 'an issue'}
+          {issueLabel}
         </a>
-      )}
+      ) : issueLabel && <span>{issueLabel}</span>}
       {/* `status`, not `alert`: these report a background follow-up the user
           did not trigger, so they are passive news, not a response to an action. */}
       {issueError && <span role="status" className="text-port-warning">No issue filed: {issueError}</span>}

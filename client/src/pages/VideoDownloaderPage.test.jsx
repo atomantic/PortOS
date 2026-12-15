@@ -61,6 +61,18 @@ describe('VideoDownloaderPage', () => {
     expect(screen.getByText('New clip')).toBeInTheDocument();
   });
 
+  it.each(['javascript:placeholder', 'data:,placeholder'])('renders source URL %s as text', async (sourceUrl) => {
+    const webUrl = 'https://example.test/video';
+    listVideoDownloads.mockResolvedValueOnce([
+      { id: 'a', filename: 'a.mp4', title: 'Clip A', sourceUrl },
+      { id: 'b', filename: 'b.mp4', title: 'Clip B', sourceUrl: webUrl },
+    ]);
+    render(<VideoDownloaderPage />);
+
+    expect((await screen.findByText(sourceUrl)).closest('a')).toBeNull();
+    expect(screen.getByRole('link', { name: webUrl })).toHaveAttribute('href', webUrl);
+  });
+
   it('shows and copies the local path for a completed download', async () => {
     render(<VideoDownloaderPage />);
     await screen.findByText('Clip A');

@@ -3,7 +3,7 @@
  */
 
 import { z } from './schema/index.js';
-import { calendarDateSchema } from './sharedSchemas.js';
+import { calendarDateSchema, httpUrlSchema } from './sharedSchemas.js';
 
 export const genomeClinvarSyncSchema = z.object({
   requestId: z.string().uuid().optional()
@@ -30,7 +30,7 @@ export const genomeSaveMarkerSchema = z.object({
   implications: z.string().max(2000).optional().default(''),
   status: z.enum(['beneficial', 'typical', 'concern', 'major_concern', 'not_found']).optional().default('typical'),
   notes: z.string().max(5000).optional().default(''),
-  references: z.array(z.string().url()).optional().default([])
+  references: z.array(httpUrlSchema).optional().default([])
 });
 
 export const genomeUpdateNotesSchema = z.object({
