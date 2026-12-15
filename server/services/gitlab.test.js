@@ -176,6 +176,12 @@ describe('execGlabJson', () => {
       .resolves.toEqual({ rows: null, reason: 'cli-failed' });
   });
 
+  it('reports an oversized zero-exit listing as unavailable', async () => {
+    spawnMock.mockImplementationOnce(() => glabChild({ stdout: '[]' + ' '.repeat(8 * 1024 * 1024) }));
+    await expect(execGlabJson(['issue', 'list'], '/repo'))
+      .resolves.toEqual({ rows: null, reason: 'cli-failed' });
+  });
+
   it('reports `not-json` — NOT `cli-failed` — when glab exits 0 with its human table', async () => {
     // The exact regression: a working, authenticated glab whose output flag
     // moved answers with a table at exit 0. Collapsing that into the
