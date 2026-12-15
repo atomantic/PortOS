@@ -286,9 +286,9 @@ describe('voice profile contract', () => {
     await access(dir);
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    queryMock.mockResolvedValueOnce({ rows: [{ id: candidate.id }] });
+    queryMock.mockResolvedValueOnce({ rows: [{ id: candidate.id }] }).mockResolvedValue({ rows: [] });
     await expect(deleteVoiceProfile(candidate.id)).resolves.toEqual({ id: candidate.id });
-    expect(queryMock).toHaveBeenLastCalledWith(expect.stringMatching(/DELETE FROM voice_profiles/), [candidate.id]);
+    expect(queryMock).toHaveBeenCalledWith(expect.stringMatching(/DELETE FROM voice_profiles/), [[candidate.id]]);
     await expect(access(dir)).rejects.toThrow();
     const logged = logSpy.mock.calls.flat().join(' ');
     expect(logged).toContain(candidate.id);
@@ -359,7 +359,10 @@ describe('voice profile contract', () => {
           if (records.has(sibling.id)) records.set(sibling.id, { ...sibling, approval: { status: 'retired' } });
           return { rows: [] };
         }
-        if (sql.startsWith('DELETE')) return { rows: records.delete(args[0]) ? [{ id: args[0] }] : [] };
+        if (sql.startsWith('SELECT id FROM voice_profiles')) {
+          return { rows: records.has(args[0]) ? [{ id: args[0] }] : [] };
+        }
+        if (sql.startsWith('DELETE FROM voice_profiles')) args[0].forEach(id => records.delete(id));
         if (sql.startsWith('INSERT') || (sql.startsWith('UPDATE') && records.has(args[0]))) {
           records.set(args[0], JSON.parse(args[4]));
           return { rows: [{ id: args[0] }] };

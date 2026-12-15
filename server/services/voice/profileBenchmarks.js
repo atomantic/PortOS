@@ -10,6 +10,7 @@ import {
   getProfileForSynthesis,
   getVoiceProfileRequired,
   profileArtifactDirectory,
+  queueVoiceProfileLifecycle,
   saveProfileBenchmark,
 } from './profiles.js';
 
@@ -52,7 +53,9 @@ export async function renderProfileBenchmark(profileId, { signal } = {}) {
     });
     renders.push({ line, result, filename: `${String(index + 1).padStart(2, '0')}-${line.key}.wav` });
   }
-  return withBackupAssetPublication(async () => {
+  return queueVoiceProfileLifecycle(profile.id, () => withBackupAssetPublication(async () => {
+    // A withdrawal may have completed while the engine was synthesizing.
+    await getVoiceProfileRequired(profile.id);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await Promise.all(renders.map(({ filename, result }) => writeFile(join(directory, filename), result.wav, { mode: 0o600 })));
     return saveProfileBenchmark(profile, {
@@ -69,7 +72,7 @@ export async function renderProfileBenchmark(profileId, { signal } = {}) {
       })),
       mastering: profile.mastering,
     });
-  });
+  }));
 }
 
 // Evidence is one-use and process-local: restarting requires a fresh playback.

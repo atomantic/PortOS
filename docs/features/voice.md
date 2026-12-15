@@ -50,6 +50,6 @@ The library is stored in the instance’s PostgreSQL database and travels with i
 
 ## Character Voice Studio
 
-Open **Create → Voice Studio** to draft and audition voices. Assign an approved library reference to a universe character to copy it into a separate character voice profile. Library experiments then leave the cast voice intact. Voice profiles and references stay local.
+Open **Create → Voice Studio** to draft and audition voices. Assign an approved library reference to a universe character to copy it into a separate character voice profile. Library edits leave the cast voice intact. Deleting a source voice also removes its assigned copies, local reference files and render provenance. Dialogue audio already saved in projects stays there. Voice profiles and references stay local.
 
 On Apple Silicon, **Set up AuK locally** requires `uv`, network access and at least 40 GB free. After explicit setup, preview the voice with your timbre, accent and delivery directions. Adjust pitch and pace when needed, then listen for intelligibility and clipping before assigning a version.

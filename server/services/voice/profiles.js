@@ -21,7 +21,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { decodeKeysetCursor, encodeKeysetCursor, isIsoTimestamp } from '../../lib/http/keysetCursor.js';
 import { PATHS } from '../../lib/paths.js';
 import { writeFileGuarded } from '../../lib/fileUtils.js';
-import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { createFileWorkFence, createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
@@ -189,6 +189,10 @@ export function sanitizeVoiceProfile(raw) {
 
 const profileDirectory = (id) => join(PATHS.voiceProfiles, id);
 const queueProfileWrite = createRecordWriteQueue();
+const voiceProfileCopies = createFileWorkFence();
+
+// Withdrawing a profile must see all completed copies and prevent new ones.
+export const withVoiceProfileAssignment = voiceProfileCopies.run;
 
 // Training reads the row and creates its output directory under the same
 // queue as withdrawal, so a stale startup cannot recreate a deleted profile.
@@ -238,30 +242,45 @@ export async function getVoiceProfileRequired(id) {
 }
 
 /**
- * Withdraw a profile: drop the row (and its stored transcript) and remove the
- * profile directory with the source recording. Rendered dialogue audio already
- * shipped in projects lives elsewhere and is untouched. Row and files go under
- * one backup lease so a snapshot never sees one without the other.
+ * Withdraw a profile and the Voice Studio copies that name it as their origin.
+ * Rendered dialogue audio already shipped in projects lives elsewhere.
  */
 export async function deleteVoiceProfile(id) {
   const profileId = trimTo(id, 80);
   if (!PROFILE_ID_RE.test(profileId)) {
     throw new ServerError('Voice profile not found', { status: 404, code: 'VOICE_PROFILE_NOT_FOUND' });
   }
-  return queueVoiceProfileLifecycle(profileId, async () => {
-    const { cancelActiveJobsForProfile } = await import('./fineTuning.js');
-    // A queued sidecar write may be waiting for backup admission. Drain it
-    // before acquiring this lease so a pending cut cannot wait on itself.
-    await cancelActiveJobsForProfile(profileId);
-    return withBackupAssetPublication(async () => {
-      const { rows } = await query('DELETE FROM voice_profiles WHERE id = $1 RETURNING id', [profileId]);
-      if (!rows.length) {
-        throw new ServerError('Voice profile not found', { status: 404, code: 'VOICE_PROFILE_NOT_FOUND' });
-      }
-      await rm(profileDirectory(profileId), { recursive: true, force: true });
+  return voiceProfileCopies.exclusive(async () => {
+    const { rows } = await query(
+      `SELECT id FROM voice_profiles WHERE id = $1 OR data->>'originProfileId' = $1
+       ORDER BY (id = $1), id`,
+      [profileId],
+    );
+    const ids = rows.map(({ id: matchedId }) => matchedId);
+    if (!ids.includes(profileId)) {
+      throw new ServerError('Voice profile not found', { status: 404, code: 'VOICE_PROFILE_NOT_FOUND' });
+    }
+    const directories = ids.map(profileArtifactDirectory);
+    const withdraw = async () => {
+      const { cancelActiveJobsForProfile } = await import('./fineTuning.js');
+      // A queued sidecar write may be waiting for backup admission. Drain it
+      // before acquiring this lease so a pending cut cannot wait on itself.
+      for (const matchedId of ids) await cancelActiveJobsForProfile(matchedId);
+      await withBackupAssetPublication(() => withTransaction(async (client) => {
+        // Lock out late render writers before finding and deleting provenance.
+        await client.query('DELETE FROM voice_profiles WHERE id = ANY($1::text[])', [ids]);
+        await client.query('DELETE FROM voice_profile_renders WHERE profile_id = ANY($1::text[])', [ids]);
+        // Keep the rows retryable when cleanup fails partway through.
+        for (const directory of directories) await rm(directory, { recursive: true, force: true });
+      }));
       console.log(`🗑️ voice profile deleted: ${profileId}`);
       return { id: profileId };
-    });
+    };
+    const runWithdrawal = ids.reduceRight(
+      (work, matchedId) => () => queueVoiceProfileLifecycle(matchedId, work),
+      withdraw,
+    );
+    return runWithdrawal();
   });
 }
 
@@ -690,7 +709,8 @@ export async function recordVoiceProfileRender({
   };
   await query(
     `INSERT INTO voice_profile_renders (issue_id, line_id, profile_id, profile_revision, data, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+     SELECT $1, $2, profile.id, $4, $5::jsonb, $6, $7
+     FROM (SELECT id FROM voice_profiles WHERE id = $3 FOR KEY SHARE) AS profile
      ON CONFLICT (issue_id, line_id) DO UPDATE SET
        profile_id = EXCLUDED.profile_id,
        profile_revision = EXCLUDED.profile_revision,
