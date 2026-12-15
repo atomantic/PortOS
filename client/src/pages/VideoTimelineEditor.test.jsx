@@ -28,8 +28,10 @@ vi.mock('../lib/dnd/index.js', async () => {
 
 const libraryRender = vi.hoisted(() => vi.fn());
 vi.mock('../components/ui/TabPills', async (importOriginal) => {
-  const { default: TabPills } = await importOriginal();
+  const actual = await importOriginal();
+  const TabPills = actual.default;
   return {
+    ...actual,
     default: function ObservedTabPills(props) {
       if (props.ariaLabel === 'Clip library') libraryRender();
       return <TabPills {...props} />;

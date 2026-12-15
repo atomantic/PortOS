@@ -26,7 +26,7 @@ const effects = vi.hoisted(() => ({
   installYtDlp: vi.fn(async () => ({ success: true, version: '1.0.1' })),
   updateYtDlp: vi.fn(async () => ({ success: true, version: '1.0.1' })),
 }));
-vi.mock('../lib/setupScriptRunner.js', async (importOriginal) => ({
+vi.mock('../lib/setupScript/setupScriptRunner.js', async (importOriginal) => ({
   ...await importOriginal(), stopSetupScript: vi.fn(), spawnSetupScript: vi.fn(),
 }));
 vi.mock('../lib/pythonSetup.js', async (importOriginal) => ({

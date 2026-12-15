@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle, Loader2, MessageSquare, Send } from '../../icons';
 import { sendCosAgentBtw } from '../../../services/apiAgents.js';
 import { formatTimeOfDay } from '../../../lib/formatters';
+import { isRepeatedOrComposingKey, preventAccidentalEnter } from '../../../lib/a11yKeyboard.js';
+import useMounted from '../../../hooks/useMounted';
+import { useSingleFlight } from '../../../hooks/useSingleFlight';
 import toast from '../../ui/Toast';
 
 const FINISH_SENTINEL_MESSAGE = 'Finish work and write sentinel.';
@@ -20,9 +23,9 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
     setBtwMessages(agent.btwMessages || []);
   }, [agent.btwMessages]);
 
-  // Send a message to the running agent
-  const sendBtw = useCallback(async (message = btwInput.trim(), label = 'BTW message') => {
-    if (sendingBtw || !message) return;
+  const mounted = useMounted();
+  const sendBtw = useSingleFlight(async (message = btwInput.trim(), label = 'BTW message') => {
+    if (!message) return;
     setSendingBtw(true);
 
     const result = await sendCosAgentBtw(agent.id, message, { silent: true }).catch(err => {
@@ -30,14 +33,15 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
       return null;
     });
 
+    if (!mounted.current) return;
     setSendingBtw(false);
 
     if (result?.success) {
       setBtwMessages(prev => [...prev, { message, timestamp: new Date().toISOString() }]);
-      if (message === btwInput.trim()) setBtwInput('');
+      setBtwInput(current => current.trim() === message ? '' : current);
       toast.success(`${label} sent to agent`);
     }
-  }, [agent.id, btwInput, sendingBtw]);
+  });
 
   return (
     <>
@@ -63,7 +67,11 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
             type="text"
             value={btwInput}
             onChange={(e) => setBtwInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendBtw()}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.shiftKey || isRepeatedOrComposingKey(e)) return;
+              e.preventDefault();
+              sendBtw();
+            }}
             placeholder="Send additional context to agent..."
             aria-label="Additional context for the agent"
             className="flex-1 px-2 py-1 text-sm bg-port-bg border border-port-border rounded text-white placeholder-gray-600 focus:outline-hidden focus:border-yellow-500/50 min-h-[32px]"
@@ -71,6 +79,8 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
             disabled={sendingBtw}
           />
           <button
+            type="button"
+            onKeyDown={preventAccidentalEnter}
             onClick={() => sendBtw()}
             disabled={sendingBtw || !btwInput.trim()}
             className="flex items-center gap-1.5 px-3 py-1 text-xs bg-yellow-500/20 text-yellow-400 hover:bg-yellow-500/30 rounded transition-colors disabled:opacity-50 min-h-[32px]"
@@ -80,6 +90,8 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
             BTW
           </button>
           <button
+            type="button"
+            onKeyDown={preventAccidentalEnter}
             onClick={() => sendBtw(FINISH_SENTINEL_MESSAGE, 'Finish message')}
             disabled={sendingBtw}
             className="flex items-center gap-1.5 px-3 py-1 text-xs bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded transition-colors disabled:opacity-50 min-h-[32px]"

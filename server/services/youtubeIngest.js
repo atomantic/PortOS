@@ -39,6 +39,7 @@
  */
 
 import { spawn } from '../lib/childProcess.js';
+import { captureCliOutput } from '../lib/runCliBounded.js';
 import { readdir, readFile, rm, stat, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -253,10 +254,7 @@ function runYtDlp(ytDlp, args, { timeoutMs, registerProcess }) {
       env: withoutServerSecretsEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'],
     }));
     registerProcess?.(proc);
-    let stdout = '';
-    let stderr = '';
-    proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+    const readOutput = captureCliOutput(proc);
     // Both a user cancel and this timeout end the child with a signal, so the
     // signal alone can't tell them apart — and reporting a 90-second extractor
     // stall as "ingest cancelled" sends the user looking for a cancel they
@@ -266,12 +264,12 @@ function runYtDlp(ytDlp, args, { timeoutMs, registerProcess }) {
     proc.on('error', (err) => {
       clearTimeout(timer);
       registerProcess?.(null);
-      resolve({ code: null, stdout, stderr, reason: `spawn failed: ${err.message}` });
+      resolve({ ...readOutput(), code: null, reason: `spawn failed: ${err.message}` });
     });
     proc.on('close', (code, signal) => {
       clearTimeout(timer);
       registerProcess?.(null);
-      resolve({ code, signal, stdout, stderr, timedOut });
+      resolve({ ...readOutput(), code, signal, timedOut });
     });
   });
 }
@@ -324,6 +322,7 @@ async function fetchVideoInfo(ytDlp, url, registerProcess, { subsDir = null } = 
     const detail = (result.stderr || result.reason || '').trim().split('\n').filter(Boolean).pop();
     throw new Error(detail || `yt-dlp exited ${result.code} while reading video metadata`);
   }
+  if (result.stdoutTruncated) throw new Error('yt-dlp stdout exceeded the CLI output limit');
   return parseVideoMetadata(result.stdout);
 }
 

@@ -1,24 +1,24 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
-import { pinPlatform } from './testHelper.js';
+import { pinPlatform } from '../testHelper.js';
 
 // Mock the collaborators so the behavior under test is observable without
 // launching bash, probing the filesystem for a Python, or firing a real kill.
 const spawnMock = vi.fn();
-vi.mock('./childProcess.js', async (importOriginal) => {
+vi.mock('../childProcess.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, spawn: (...a) => spawnMock(...a) };
 });
-vi.mock('./bashResolver.js', async (importOriginal) => ({
+vi.mock('../bashResolver.js', async (importOriginal) => ({
   ...(await importOriginal()),          // real toBashPath — its output is asserted below
   resolveBashBinary: () => 'C:/Program Files/Git/bin/bash.exe',
 }));
 const detectPythonSyncMock = vi.fn();
-vi.mock('./pythonSetup.js', () => ({
+vi.mock('../pythonSetup.js', () => ({
   detectVenvBasePythonSync: (...a) => detectPythonSyncMock(...a),
 }));
 const killProcessTreeMock = vi.fn();
-vi.mock('./bufferedSpawn.js', () => ({
+vi.mock('../bufferedSpawn.js', () => ({
   killProcessTree: (...a) => killProcessTreeMock(...a),
 }));
 

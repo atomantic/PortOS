@@ -91,7 +91,7 @@ After Phase 3b runs, **exit** — do NOT proceed to Phase 4. The implementing pa
 
 ## Phase 4 — Implement
 
-Write the code, tests, and any docs the item requires. Follow the repo conventions in AGENTS.md / CLAUDE.md (no try/catch in route handlers, functional programming, Zod validation, Tailwind tokens, reactive UI updates).
+Write the code, tests, and any docs the item requires. Follow the repo conventions in AGENTS.md / CLAUDE.md (no try/catch in route handlers, functional programming, request validation, Tailwind tokens, reactive UI updates). In PortOS, define request schemas with \`server/lib/schema/\` in the corresponding \`server/lib/*Validation.js\` module.
 
 Run the relevant test suite as you go.
 

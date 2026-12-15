@@ -31,11 +31,9 @@
 
 import { runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, synthReferenceSchema, generateSchema } from '../lib/musicValidation.js';
 import { Router } from '../lib/http/index.js';
-import { existsSync } from 'fs';
 import { failValidation, asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { createLineReader } from '../lib/streamLines.js';
-import { SETUP_IMAGE_VIDEO_SCRIPT, spawnSetupScript, stopSetupScript } from '../lib/setupScriptRunner.js';
+import { streamSetupScriptInstall } from '../lib/setupScript/streamSetupScriptInstall.js';
 import {
   ENGINES, findEngine, findShippedMusicModelByRepo, composeMusicLyrics, musicInputRecord, isEngineHealthy, isEnginePlatformSupported,
   enginePlatformLabel, resolveEngineVramReadiness, MUSIC_VRAM_READINESS,
@@ -47,7 +45,6 @@ import { describeMusic, writeLyrics } from '../services/musicDesigner.js';
 import { previewMusicCodePrompt, writeMusicCode } from '../services/musicCode.js';
 import { startHfDownloadStream } from '../services/hfDownloadStream.js';
 import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
-import { createInstallLogger } from '../lib/installLogger.js';
 import { inspectModelCache, isHfCommit } from '../lib/hfCache.js';
 import { getCudaCapability } from '../lib/cudaCapability.js';
 import { composeMusicPrompt, queueMusicGeneration } from '../services/musicGeneration.js';
@@ -113,125 +110,47 @@ router.post('/setup/runtime-install', asyncHandler(async (req, res) => {
     return safeEnd();
   }
 
-  if (runtimeInstallInFlight.has(engine.id)) {
-    send({ type: 'error', message: `Another ${engine.name} install is already running. Wait for it to finish or restart PortOS.` });
-    return safeEnd();
-  }
-  // Claim synchronously before platform/CUDA probes can yield, so concurrent
-  // requests cannot both pass the guard while readiness is being checked.
-  runtimeInstallInFlight.set(engine.id, null);
-  // Registered before the first await: a client that closes the installer during
-  // a probe would otherwise start a multi-GB install nobody can stop.
-  let child = null;
-  let finished = false;
-  let clientGone = false;
-  let installLog = null;
-  onClientDisconnect(req, res, () => {
-    clientGone = true;
-    if (finished || !child) return;
-    installLog.cancel();
-    stopSetupScript(child);
-    safeEnd();
-  });
-  if (!isEnginePlatformSupported(engine.id)) {
-    runtimeInstallInFlight.delete(engine.id);
-    send({ type: 'error', message: `${engine.name} requires ${enginePlatformLabel(engine.id)} and cannot be installed on this host.` });
-    return safeEnd();
-  }
-  if (engine.cudaRequired) {
-    let cuda;
-    try {
-      cuda = await getCudaCapability();
-    } catch (error) {
-      runtimeInstallInFlight.delete(engine.id);
-      throw error;
-    }
-    if (cuda.status !== 'available') {
-      send({ type: 'error', message: cuda.status === 'unknown'
-        ? `${engine.name} cannot be installed because CUDA availability could not be determined.`
-        : `${engine.name} requires an NVIDIA CUDA GPU and cannot be installed on this host.` });
-      runtimeInstallInFlight.delete(engine.id);
-      return safeEnd();
-    }
-    const vram = resolveEngineVramReadiness(engine.id, cuda);
-    if (vram.state !== MUSIC_VRAM_READINESS.SUFFICIENT) {
-      send({ type: 'error', message: formatEngineVramReadinessMessage(engine.id, vram, 'installed') });
-      runtimeInstallInFlight.delete(engine.id);
-      return safeEnd();
-    }
-  }
-
-  // Force a fresh probe: a cached `true` from before the venv broke would
-  // short-circuit the very install meant to repair it.
-  const alreadyHealthy = await isEngineHealthy(engine.id, { refresh: true });
-  if (clientGone) {
-    runtimeInstallInFlight.delete(engine.id);
-    return safeEnd();
-  }
-  if (alreadyHealthy) {
-    runtimeInstallInFlight.delete(engine.id);
-    send({ type: 'log', message: `${engine.name} already installed at ${engine.resolvePython() || engine.venvDefault}` });
-    send({ type: 'complete', message: 'Already installed - nothing to do.' });
-    return safeEnd();
-  }
-
-  if (!existsSync(SETUP_IMAGE_VIDEO_SCRIPT)) {
-    runtimeInstallInFlight.delete(engine.id);
-    send({ type: 'error', message: `Installer script not found at ${SETUP_IMAGE_VIDEO_SCRIPT}` });
-    return safeEnd();
-  }
-
-  send({ type: 'log', message: `Starting ${engine.name} install.` });
-  // Server-console visibility for the multi-GB install (start / heartbeat /
-  // outcome) — the SSE stream otherwise surfaces progress only in the browser.
-  installLog = createInstallLogger({ installer: engine.name, target: engine.venvDefault });
-  const emit = (ev) => { installLog.onEvent(ev); send(ev); };
-  installLog.start();
-  child = spawnSetupScript({ [engine.installEnv]: '1' });
-  runtimeInstallInFlight.set(engine.id, child);
-
-  // `splitRe: /[\r\n]+/` so a bash/pip/tqdm progress bar that redraws with a
-  // bare `\r` surfaces each redraw as its own log line; the carry buffer
-  // stitches a line split across chunk boundaries (flushed on close).
-  const onLine = (line) => {
-    const t = line.trimEnd();
-    if (t) emit({ type: 'log', message: t });
-  };
-  const stdoutReader = createLineReader(onLine, { splitRe: /[\r\n]+/ });
-  const stderrReader = createLineReader(onLine, { splitRe: /[\r\n]+/ });
-  child.stdout.on('data', stdoutReader.push);
-  child.stderr.on('data', stderrReader.push);
-  child.on('error', (err) => {
-    finished = true;
-    runtimeInstallInFlight.delete(engine.id);
-    emit({ type: 'error', message: `Installer failed to spawn: ${err.message}` });
-    safeEnd();
-  });
-  // Async because the completion verdict re-probes the venv. try/catch because
-  // this runs outside the request lifecycle — an uncaught throw here would take
-  // the process down instead of reaching the error middleware.
-  child.on('close', async (code) => {
-    try {
-      stdoutReader.flush();
-      stderrReader.flush();
-      finished = true;
-      runtimeInstallInFlight.delete(engine.id);
-      // The venv just changed on disk, so the cached verdict is stale by
-      // definition — re-probe rather than trusting it.
-      const healthy = code === 0 && await isEngineHealthy(engine.id, { refresh: true });
-      if (healthy) {
-        emit({ type: 'complete', message: `${engine.name} ready: ${engine.resolvePython() || engine.venvDefault}` });
-      } else if (code === 0) {
-        emit({ type: 'error', message: `Installer exited 0 but ${engine.name} is still not available. Check the log above for setup errors.` });
-      } else {
-        emit({ type: 'error', message: `Installer exited with code ${code}.` });
+  const pythonPath = () => engine.resolvePython() || engine.venvDefault;
+  return streamSetupScriptInstall({
+    inFlight: runtimeInstallInFlight,
+    runtime: engine.id,
+    label: engine.name,
+    target: engine.venvDefault,
+    env: { [engine.installEnv]: '1' },
+    startingMessage: `Starting ${engine.name} install.`,
+    send,
+    safeEnd,
+    onDisconnect: (handler) => onClientDisconnect(req, res, handler),
+    isResponseEnded: () => res.writableEnded,
+    preflight: async (isActive) => {
+      if (!isEnginePlatformSupported(engine.id)) {
+        return { error: `${engine.name} requires ${enginePlatformLabel(engine.id)} and cannot be installed on this host.` };
       }
-      safeEnd();
-    } catch (err) {
-      console.error(`❌ ${engine.name} install completion check failed: ${err.message}`);
-      emit({ type: 'error', message: `Install completion check failed: ${err.message}` });
-      safeEnd();
-    }
+      if (engine.cudaRequired) {
+        const cuda = await getCudaCapability();
+        if (!isActive()) return;
+        if (cuda.status !== 'available') {
+          return { error: cuda.status === 'unknown'
+            ? `${engine.name} cannot be installed because CUDA availability could not be determined.`
+            : `${engine.name} requires an NVIDIA CUDA GPU and cannot be installed on this host.` };
+        }
+        const vram = resolveEngineVramReadiness(engine.id, cuda);
+        if (vram.state !== MUSIC_VRAM_READINESS.SUFFICIENT) {
+          return { error: formatEngineVramReadinessMessage(engine.id, vram, 'installed') };
+        }
+      }
+
+      // Force a fresh probe so a cached healthy verdict cannot skip a repair.
+      if (await isEngineHealthy(engine.id, { refresh: true })) return { installedAt: pythonPath() };
+    },
+    verify: async (code, isActive) => {
+      if (!isActive()) return;
+      if (code !== 0) return { type: 'error', message: `Installer exited with code ${code}.` };
+      if (await isEngineHealthy(engine.id, { refresh: true })) {
+        return { type: 'complete', message: `${engine.name} ready: ${pythonPath()}` };
+      }
+      return { type: 'error', message: `Installer exited 0 but ${engine.name} is still not available. Check the log above for setup errors.` };
+    },
   });
 }));
 

@@ -1,19 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
-import { extractDeclaration } from '../lib/mirrorParity.js';
 
-const { getSettings, getSettingsWithStatus, runBackup, runScanPass } = vi.hoisted(() => ({
+const { getSettings, getSettingsWithStatus, runBackup, runScanPass, closeDb } = vi.hoisted(() => ({
   getSettings: vi.fn(),
   getSettingsWithStatus: vi.fn(),
   runBackup: vi.fn(),
   runScanPass: vi.fn(),
+  closeDb: vi.fn(async () => {}),
 }));
 
 vi.mock('./settings.js', () => ({
   getSettings, getSettingsWithStatus,
   settingsEvents: { on: vi.fn() },
   updateSettingsWith: vi.fn(async () => ({})),
+  flushSettingsLedger: vi.fn(async () => {}),
 }));
 vi.mock('./backup.js', () => ({ runBackup, getState: vi.fn(async () => ({ lastRun: null })) }));
 vi.mock('./userTimezone.js', () => ({
@@ -26,16 +25,30 @@ vi.mock('./privacy/privacySubjects.js', () => ({
 vi.mock('./privacy/privacyScan.js', () => ({ runScanPass }));
 vi.mock('./privacy/privacyOptOut.js', () => ({ runOptOutPass: vi.fn(async () => ({})) }));
 
-const BOOT_DELAY_MS = 5 * 60_000;
-const bootstrapSource = readFileSync(new URL('./bootstrap/shutdown.js', import.meta.url), 'utf8');
-const drainWindowMs = Number(bootstrapSource.match(/const HTTP_DRAIN_WINDOW_MS = (\d+);/)[1]);
+// Keep the real shutdown ordering and event scheduler while replacing host effects.
+vi.mock('../lib/managedDaemon.js', () => ({ stopIdleReaper: vi.fn() }));
+vi.mock('../lib/hostShutdown.js', () => ({
+  markHostShuttingDown: vi.fn(),
+  writeHostShutdownMarker: vi.fn(async () => {}),
+}));
+vi.mock('../lib/credentialBootstrap.js', () => ({ signalDetachedGroups: vi.fn() }));
+vi.mock('../lib/lifecycle/shutdownHooks.js', () => ({ hasShutdownHook: () => false, runShutdownHook: vi.fn() }));
+vi.mock('../lib/db.js', () => ({ close: closeDb }));
+vi.mock('./usage/usage.js', () => ({ flushPendingUsageWrites: vi.fn(async () => {}) }));
+vi.mock('./agent/agentState.js', () => ({ activeAgents: new Map(), dispatchingAgentIds: new Set() }));
 
-// Run the real shutdown grace without booting the HTTP/DB service graph.
-const boundedDrain = (scheduler) => runInNewContext(`
-  ${extractDeclaration(bootstrapSource, 'withGrace')}
-  withGrace('Scheduled events', drainWindowMs, ({ finish, finishWithError }) =>
-    drain().then(() => finish(), err => finishWithError('Drain failed', err)));
-`, { drain: scheduler.drain, drainWindowMs, setTimeout, console });
+const BOOT_DELAY_MS = 5 * 60_000;
+
+let shutdown;
+let drainWindowMs;
+
+const startShutdown = () => {
+  const io = { close: (done) => done() };
+  const hostProcess = { on: vi.fn(), exit: vi.fn(), stdin: {}, env: {} };
+  shutdown({ io }, { hostProcess });
+  const [, stop] = hostProcess.on.mock.calls.find(([event]) => event === 'SIGTERM');
+  return stop();
+};
 
 let scheduler;
 let backupScheduler;
@@ -56,6 +69,7 @@ beforeEach(async () => {
   scheduler = await import('./eventScheduler.js');
   backupScheduler = await import('./backupScheduler.js');
   privacyScheduler = await import('./privacy/privacyRecheckScheduler.js');
+  ({ registerShutdownHandlers: shutdown, HTTP_DRAIN_WINDOW_MS: drainWindowMs } = await import('./bootstrap/shutdown.js'));
 });
 afterEach(() => {
   backupScheduler?.stopBackupScheduler();
@@ -77,8 +91,7 @@ for (const kind of ['backup', 'privacy']) {
 
     it('cannot start a pending catch-up after quiescence', async () => {
       await start();
-      scheduler.quiesce();
-      await scheduler.drain();
+      await startShutdown();
       await vi.advanceTimersByTimeAsync(BOOT_DELAY_MS);
       expect(work()).not.toHaveBeenCalled();
       expect(scheduler.getStats()).toMatchObject({ activeEvents: 0, activeTimers: 0 });
@@ -99,15 +112,13 @@ for (const kind of ['backup', 'privacy']) {
       expect(work()).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(work()).toHaveBeenCalledOnce();
-      scheduler.quiesce();
+      const closing = startShutdown();
       stop();
-      const teardown = vi.fn();
-      const closing = boundedDrain(scheduler).then(teardown);
       await vi.advanceTimersByTimeAsync(drainWindowMs - 1);
-      expect(teardown).not.toHaveBeenCalled();
+      expect(closeDb).not.toHaveBeenCalled();
       release();
       await closing;
-      expect(teardown).toHaveBeenCalledOnce();
+      expect(closeDb).toHaveBeenCalledOnce();
     });
 
     it('keeps the existing shutdown deadline when the catch-up stalls', async () => {
@@ -116,14 +127,12 @@ for (const kind of ['backup', 'privacy']) {
       await start();
       await vi.advanceTimersByTimeAsync(BOOT_DELAY_MS);
       expect(work()).toHaveBeenCalledOnce();
-      scheduler.quiesce();
-      const teardown = vi.fn();
-      const closing = boundedDrain(scheduler).then(teardown);
+      const closing = startShutdown();
       await vi.advanceTimersByTimeAsync(drainWindowMs - 1);
-      expect(teardown).not.toHaveBeenCalled();
+      expect(closeDb).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       await closing;
-      expect(teardown).toHaveBeenCalledOnce();
+      expect(closeDb).toHaveBeenCalledOnce();
       release();
       await scheduler.drain();
     });

@@ -2,7 +2,12 @@
 // than one domain (or by the orchestrator) live here so each domain file stays
 // focused on its own tool definitions. No tool definitions in this file.
 
+import { ServerError } from '../../../lib/http/serverError.js';
 import { normalizeLabel } from '../../../lib/navManifest.js';
+
+export const invalidToolArg = (message) => {
+  throw new ServerError(message, { status: 400, code: 'VALIDATION_ERROR' });
+};
 
 // Clamp an LLM-supplied `limit` to [1, hi]. Tool-call args can arrive as
 // strings ("10") or non-numeric junk; `Math.min(hi, "abc")` is NaN, which would

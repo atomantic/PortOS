@@ -4,6 +4,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import ProgressBar from '../ui/ProgressBar';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useMounted from '../../hooks/useMounted';
 import { formatAgeDays, formatBytes, formatCount, formatDateNumeric } from '../../lib/formatters';
 
 /**
@@ -71,25 +72,31 @@ export default function MtplxCheckpoints({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
   const [searchError, setSearchError] = useState(null);
-  const [searching, setSearching] = useState(false);
+  const [searchingQuery, setSearchingQuery] = useState(null);
+  const mounted = useMounted();
+  const searchSeqRef = useRef(0);
   // Shared single-at-a-time arm/confirm state — arming a second row disarms the
   // first, and nothing reaches `window.confirm`.
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const cachedRepos = new Set(cached.map((row) => row.repo));
 
-  const runSearch = useCallback((text) => {
-    setSearching(true);
+  const runSearch = useCallback(async (text) => {
+    const seq = ++searchSeqRef.current;
+    const isCurrent = () => mounted.current && searchSeqRef.current === seq;
+    setSearchingQuery(text);
     setSearchError(null);
-    return onSearch({ query: text })
-      .then((res) => {
-        // `error` is MTPLX's own reason (offline, rate-limited) — surface it
-        // rather than rendering an empty list that reads as "nothing exists".
-        setSearchError(res?.error || null);
-        setResults(res?.models || []);
-      })
-      .finally(() => setSearching(false));
-  }, [onSearch]);
+    try {
+      const res = await onSearch({ query: text });
+      if (!isCurrent()) return;
+      setSearchError(res?.error || null);
+      setResults(res?.models || []);
+    } catch (err) {
+      if (isCurrent()) setSearchError(err?.message || 'Search failed');
+    } finally {
+      if (isCurrent()) setSearchingQuery(null);
+    }
+  }, [mounted, onSearch]);
 
   // Load the catalog on first reveal. The ref keeps status refreshes and tab
   // switches from repeating the request.
@@ -204,8 +211,8 @@ export default function MtplxCheckpoints({
             placeholder="Search MTPLX-branded models on Hugging Face…"
             className="flex-1 min-w-0 bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white"
           />
-          <button type="submit" disabled={searching} className={neutralBtn}>
-            {searching ? <BrailleSpinner /> : <RefreshCw size={12} />}
+          <button type="submit" aria-label="Search" aria-busy={searchingQuery !== null} disabled={searchingQuery === query} className={neutralBtn}>
+            {searchingQuery !== null ? <BrailleSpinner /> : <RefreshCw size={12} />}
             Search
           </button>
         </form>

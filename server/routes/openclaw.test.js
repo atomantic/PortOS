@@ -519,8 +519,7 @@ describe('OpenClaw Routes', () => {
 
       let markBackpressured;
       const backpressured = new Promise((resolve) => { markBackpressured = resolve; });
-      let markRouteEnded;
-      const routeEnded = new Promise((resolve) => { markRouteEnded = resolve; });
+      const endResponse = vi.fn();
       const backpressureApp = express();
       backpressureApp.use(express.json({ limit: '55mb' }));
       backpressureApp.use((_req, res, next) => {
@@ -536,7 +535,7 @@ describe('OpenClaw Routes', () => {
           return write(...args);
         };
         res.end = (...args) => {
-          markRouteEnded();
+          endResponse();
           return end(...args);
         };
         next();
@@ -563,12 +562,11 @@ describe('OpenClaw Routes', () => {
         await backpressured;
         client.destroy();
         await readerCancelled;
-        await Promise.race([
-          routeEnded,
-          new Promise((_, reject) => setTimeout(() => reject(new Error('route remained backpressured after close')), 1000)),
-        ]);
+        // The producer can only read again after it leaves the drain wait.
+        await vi.waitFor(() => expect(mockReader.read).toHaveBeenCalledTimes(2));
 
         expect(mockReader.cancel).toHaveBeenCalledTimes(1);
+        expect(endResponse).not.toHaveBeenCalled();
       } finally {
         client?.destroy();
         finishRead({ done: true, value: undefined });

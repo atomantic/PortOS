@@ -692,7 +692,7 @@ export default function useTaskAddForm({
     let finalDescription = state.newTask.description;
     if (state.enhancePrompt) {
       dispatch({ type: 'patch', patch: { isEnhancing: true } });
-      const enhanceResult = await enhanceCosTaskPrompt({ description: state.newTask.description }).catch((error) => {
+      const enhanceResult = await enhanceCosTaskPrompt({ description: state.newTask.description }, { silent: true }).catch((error) => {
         toast('Enhancement failed, using original description', { icon: '⚠️' });
         console.warn(`⚠️ Task enhancement failed: ${error.message}`);
         return null;

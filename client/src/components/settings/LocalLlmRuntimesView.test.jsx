@@ -538,6 +538,26 @@ describe('runtime selection workflow', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('keeps an explicit checkpoint search when the initial catalog finishes later', async () => {
+    const { searchMtplxModels } = await import('../../services/apiLocalLlm.js');
+    const initialSearch = Promise.withResolvers();
+    getMtplxServerStatus.mockResolvedValue({ installed: true, running: false, supported: true, cachedModels: [] });
+    searchMtplxModels
+      .mockReturnValueOnce(initialSearch.promise)
+      .mockResolvedValueOnce({ models: [{ repo: 'models/match', name: 'Matching checkpoint' }] });
+    await renderRuntimes('mtplx');
+    expect(searchMtplxModels).toHaveBeenCalledExactlyOnceWith({ query: '' }, { silent: true });
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search MTPLX checkpoints' }), { target: { value: 'match' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(searchMtplxModels).toHaveBeenLastCalledWith({ query: 'match' }, { silent: true });
+    expect(await screen.findByText('Matching checkpoint')).toBeVisible();
+
+    await act(async () => initialSearch.resolve({ models: [{ repo: 'models/initial', name: 'Initial checkpoint' }] }));
+    expect(screen.getByText('Matching checkpoint')).toBeVisible();
+    expect(screen.queryByText('Initial checkpoint')).not.toBeInTheDocument();
+  });
+
   it('retains a launch draft and download cancellation across selection and history', async () => {
     const { getLlamaServerStatus, startLlamaServer, cancelSpecDecodeModelDownload } = await import('../../services/apiLocalLlm.js');
     getLlamaServerStatus.mockResolvedValue(llamaReady({ presets: specPresets({ baseExists: false }) }));
@@ -1468,9 +1488,12 @@ describe('LocalLlmRuntimesView llama-server management', () => {
     const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
     const row = within(card).getByText('llama.cpp').closest('div.flex.flex-col');
     const roster = within(row).getByRole('button', { name: /^Install/ });
-    fireEvent.click(source === 'detail' ? detail : roster);
+    act(() => {
+      fireEvent.click(source === 'detail' ? detail : roster);
+      fireEvent.click(source === 'detail' ? roster : detail);
+    });
 
-    expect(installLlamaServer).toHaveBeenCalledWith({ silent: true });
+    expect(installLlamaServer).toHaveBeenCalledExactlyOnceWith({ silent: true });
     expect(detail).toBeDisabled();
     expect(roster).toBeDisabled();
 

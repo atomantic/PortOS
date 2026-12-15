@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import {
   CODE_PALETTE_NAMES, CODE_PALETTE_SAMPLE_RATE, buildCodePalette,

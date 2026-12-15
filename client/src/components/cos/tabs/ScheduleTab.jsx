@@ -195,10 +195,10 @@ export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, p
   const improvementDisabled = schedule.improvementEnabled === false;
   const tasks = schedule.tasks || schedule.appImprovement || schedule.selfImprovement || {};
   const allTaskTypes = Object.keys(tasks);
-  const selectedConfig = selectedTask ? tasks[selectedTask] : null;
+  const selectedConfig = selectedTask && Object.hasOwn(tasks, selectedTask) ? tasks[selectedTask] : null;
   // The drawer's header shows the same advisory step the card does, so it is
   // ranked from the same graph rather than from the one open task.
-  const selectedOrderStep = selectedTask ? suggestedOrderSteps(tasks)[selectedTask] : undefined;
+  const selectedOrderStep = selectedConfig ? suggestedOrderSteps(tasks)[selectedTask] : undefined;
 
   return (
     <CodeReviewDefaultsProvider>
@@ -224,6 +224,16 @@ export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, p
       {error && (
         <Banner tone="error" icon={AlertCircle} title="Schedule unavailable — showing the last loaded schedule">
           {error.message || String(error)}
+        </Banner>
+      )}
+
+      {selectedTask && !selectedConfig && !error && (
+        <Banner align="center" icon={AlertCircle} title="Scheduled task unavailable" actions={
+          <button type="button" onClick={() => setSelectedTask(null)} className="rounded border border-port-warning/30 px-3 py-2 hover:bg-port-warning/10">
+            Clear task link
+          </button>
+        }>
+          <span className="break-words">{selectedTask} is not in the current schedule.</span>
         </Banner>
       )}
 

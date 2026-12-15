@@ -190,7 +190,7 @@ describe('ShellProviderLauncher', () => {
     const trigger = screen.getByRole("button", { name: "Launch an AI CLI" });
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("dialog", { name: "Launch an AI CLI" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Launch an AI CLI" })).toHaveAttribute("aria-modal", "true");
     expect(document.activeElement).toBe(screen.getByText("Claude Code TUI").closest("button"));
 
     fireEvent.keyDown(window, { key: "Escape" });

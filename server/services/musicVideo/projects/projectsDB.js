@@ -21,6 +21,7 @@ import { compareMusicVideoProjectsNewestFirst, projectPickerHeader } from '../..
 const store = createProjectDbStore({
   table: 'music_video_projects',
   kind: 'musicVideoProject',
+  continuityKind: 'music-video',
   idPrefix: 'mv',
   logEmoji: '🎞️',
   logLabel: 'Music Video',

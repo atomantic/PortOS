@@ -40,6 +40,21 @@ const renderPage = (board = {}) => render(
 const tiles = () => within(screen.getByRole('list', { name: 'Stills' })).getAllByRole('button').map((b) => b.getAttribute('aria-label').split(':')[0]);
 
 describe('Music video Assets page', () => {
+  it('labels the active Assets panel with its media type tab', async () => {
+    renderPage();
+    await screen.findByRole('button', { name: /Splicer close-up/ });
+    const tabs = within(screen.getByRole('tablist', { name: 'Asset types' }));
+    for (const name of ['Stills', 'Clips']) {
+      fireEvent.click(tabs.getByRole('tab', { name: new RegExp(name) }));
+      const tab = tabs.getByRole('tab', { selected: true });
+      const panel = screen.getByRole('tabpanel', { name: new RegExp(name) });
+      expect(tab).toHaveAttribute('aria-controls', panel.id);
+      expect(panel).toHaveAttribute('aria-labelledby', tab.id);
+      expect(within(panel).getByRole('list', { name })).toBeInTheDocument();
+      expect(screen.getAllByRole('tabpanel')).toEqual([panel]);
+    }
+  });
+
   it.each([
     ['image-gen:completed', undefined, 'image'],
     ['video-gen:completed', undefined, 'video'],

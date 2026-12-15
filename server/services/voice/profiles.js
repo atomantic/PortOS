@@ -208,9 +208,10 @@ export function profileArtifactDirectory(id) {
 }
 
 export const persistVoiceProfile = async (profile, execute = query) => {
-  await execute(
+  const result = await execute(
     `INSERT INTO voice_profiles (id, universe_id, character_id, approval_status, data, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
+     SELECT $1, $2, $3, $4, $5::jsonb, $6, $7
+     WHERE $2::text IS NULL OR EXISTS (SELECT 1 FROM universes WHERE id = $2 AND deleted = FALSE FOR SHARE)`,
     [
       profile.id,
       profile.binding.universeId,
@@ -221,6 +222,7 @@ export const persistVoiceProfile = async (profile, execute = query) => {
       profile.updatedAt,
     ],
   );
+  if (result?.rowCount === 0) throw new ServerError('Universe not found', { status: 404, code: 'NOT_FOUND' });
   return profile;
 };
 
@@ -260,28 +262,48 @@ export async function deleteVoiceProfile(id) {
     if (!ids.includes(profileId)) {
       throw new ServerError('Voice profile not found', { status: 404, code: 'VOICE_PROFILE_NOT_FOUND' });
     }
-    const directories = ids.map(profileArtifactDirectory);
-    const withdraw = async () => {
-      const { cancelActiveJobsForProfile } = await import('./fineTuning.js');
-      // A queued sidecar write may be waiting for backup admission. Drain it
-      // before acquiring this lease so a pending cut cannot wait on itself.
-      for (const matchedId of ids) await cancelActiveJobsForProfile(matchedId);
-      await withBackupAssetPublication(() => withTransaction(async (client) => {
-        // Lock out late render writers before finding and deleting provenance.
-        await client.query('DELETE FROM voice_profiles WHERE id = ANY($1::text[])', [ids]);
-        await client.query('DELETE FROM voice_profile_renders WHERE profile_id = ANY($1::text[])', [ids]);
-        // Keep the rows retryable when cleanup fails partway through.
-        for (const directory of directories) await rm(directory, { recursive: true, force: true });
-      }));
-      console.log(`🗑️ voice profile deleted: ${profileId}`);
-      return { id: profileId };
-    };
-    const runWithdrawal = ids.reduceRight(
-      (work, matchedId) => () => queueVoiceProfileLifecycle(matchedId, work),
-      withdraw,
-    );
-    return runWithdrawal();
+    await withdrawVoiceProfiles(ids);
+    return { id: profileId };
   });
+}
+
+export async function deleteVoiceProfilesForUniverse(universeId) {
+  return voiceProfileCopies.exclusive(async () => {
+    const { rows } = await query('SELECT id FROM voice_profiles WHERE universe_id = $1 ORDER BY id', [universeId]);
+    await withdrawVoiceProfiles(rows.map(({ id }) => id), universeId);
+  });
+}
+
+async function withdrawVoiceProfiles(ids, universeId) {
+  if (!ids.length) return;
+  const withdraw = async () => {
+    // A promotion may have rebound a profile while withdrawal waited for its queue.
+    let matchedIds = ids;
+    if (universeId !== undefined) {
+      const { rows } = await query(
+        'SELECT id FROM voice_profiles WHERE universe_id = $1 AND id = ANY($2::text[]) ORDER BY id', [universeId, ids],
+      );
+      matchedIds = rows.map(({ id }) => id);
+      if (!matchedIds.length) return;
+    }
+    const directories = matchedIds.map(profileArtifactDirectory);
+    const { cancelActiveJobsForProfile } = await import('./fineTuning.js');
+    // Drain sidecar writes before acquiring a backup lease they may also need.
+    for (const id of matchedIds) await cancelActiveJobsForProfile(id);
+    await withBackupAssetPublication(() => withTransaction(async (client) => {
+      // Lock out late render writers before finding and deleting provenance.
+      await client.query('DELETE FROM voice_profiles WHERE id = ANY($1::text[])', [matchedIds]);
+      await client.query('DELETE FROM voice_profile_renders WHERE profile_id = ANY($1::text[])', [matchedIds]);
+      // Keep the rows retryable when cleanup fails partway through.
+      for (const directory of directories) await rm(directory, { recursive: true, force: true });
+    }));
+    for (const id of matchedIds) console.log(`🗑️ voice profile deleted: ${id}`);
+  };
+  const runWithdrawal = ids.reduceRight(
+    (work, id) => () => queueVoiceProfileLifecycle(id, work),
+    withdraw,
+  );
+  await runWithdrawal();
 }
 
 export async function listVoiceProfiles({ universeId, characterId } = {}) {
@@ -339,9 +361,12 @@ async function promoteAtomically(profileId, buildProfile) {
   return queueVoiceProfileLifecycle(id, async () => {
     const current = profileId == null ? null : await getVoiceProfileRequired(id);
     const next = await buildProfile(current, current?.id ?? id);
-    if (!current) await mkdir(profileDirectory(next.id), { recursive: true });
     const { universeId, characterId } = next.binding;
     return withTransaction(async (client) => {
+      if (current && current.binding.universeId !== universeId) {
+        const { rows } = await client.query('SELECT id FROM universes WHERE id = $1 AND deleted = FALSE FOR SHARE', [universeId]);
+        if (!rows.length) throw new ServerError('Universe not found', { status: 404, code: 'NOT_FOUND' });
+      }
       await client.query(
         `UPDATE voice_profiles SET approval_status = 'retired', updated_at = $4::text::timestamptz,
            data = jsonb_set(data || jsonb_build_object('updatedAt', $4::text), '{approval}',
@@ -349,7 +374,11 @@ async function promoteAtomically(profileId, buildProfile) {
          WHERE universe_id = $1 AND character_id = $2 AND approval_status = 'approved' AND id != $3`,
         [universeId, characterId, next.id, next.updatedAt],
       );
-      if (!current) return persist(next, client.query.bind(client));
+      if (!current) {
+        await persist(next, client.query.bind(client));
+        await mkdir(profileDirectory(next.id), { recursive: true });
+        return next;
+      }
       const { rows } = await client.query(
         `UPDATE voice_profiles SET universe_id = $2, character_id = $3, approval_status = $4,
            data = $5::jsonb, updated_at = $6 WHERE id = $1 RETURNING id`,
@@ -413,8 +442,16 @@ export async function createVoiceDesignCandidate({
     updatedAt: now,
   });
 
-  await mkdir(profileDirectory(profileId), { recursive: true });
-  return persist(next);
+  return withBackupAssetPublication(async () => {
+    const directory = profileDirectory(profileId);
+    await mkdir(directory, { recursive: true });
+    try {
+      return await persist(next);
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true });
+      throw error;
+    }
+  });
 }
 
 /**

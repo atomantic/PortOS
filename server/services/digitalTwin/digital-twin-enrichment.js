@@ -2,7 +2,9 @@ import { readFile, unlink } from 'fs/promises';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { join } from 'path';
-import { getActiveProvider, getProviderById } from '../provider/providers.js';
+import { ServerError } from '../../lib/http/serverError.js';
+import { getActiveProvider } from '../provider/providers.js';
+import { requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
@@ -121,13 +123,11 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
   }
 
   const provider = providerOverride
-    ? await getProviderById(providerOverride)
+    ? await requireEnabledProvider(providerOverride)
     : await getActiveProvider();
 
   if (!provider?.enabled) {
-    throw new Error(providerOverride
-      ? `Provider ${providerOverride} not found or disabled`
-      : 'No enabled AI provider available');
+    throw new ServerError('No enabled AI provider available', { status: 400, code: 'NO_PROVIDER' });
   }
 
   const model = modelOverride || provider.defaultModel;
@@ -300,12 +300,8 @@ export async function processEnrichmentAnswer(data) {
 
   // Generate content to add to the target document
   const provider = providerOverride
-    ? await getProviderById(providerOverride)
+    ? await requireEnabledProvider(providerOverride)
     : await getActiveProvider();
-
-  if (providerOverride && !provider?.enabled) {
-    throw new Error(`Provider ${providerOverride} not found or disabled`);
-  }
 
   let formattedContent = `### ${question}\n\n${answer}\n\n`;
 
@@ -426,17 +422,14 @@ export async function analyzeEnrichmentList(category, items, providerId, model) 
   }
 
   if (!config.listBased) {
-    throw new Error(`Category ${category} does not support list-based enrichment`);
+    throw new ServerError(`Category ${category} does not support list-based enrichment`, { status: 400, code: 'VALIDATION_ERROR' });
   }
 
   if (!items || items.length === 0) {
     throw new Error('No items provided');
   }
 
-  const provider = await getProviderById(providerId);
-  if (!provider || !provider.enabled) {
-    throw new Error('Provider not found or disabled');
-  }
+  const provider = await requireEnabledProvider(providerId);
 
   // Format items for the prompt
   const itemsList = items.map((item, i) => {

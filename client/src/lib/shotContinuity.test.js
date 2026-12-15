@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { findAxisReversals, findShotTypeMonotony } from '../../../server/lib/editorial/shotContinuity.js';
 import { sceneShotWarnings } from './shotContinuity.js';

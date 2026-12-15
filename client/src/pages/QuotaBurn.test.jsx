@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { findEnabledByLabelText, findEnabledByRole } from '../test/enabledBarrier.js';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
@@ -51,6 +51,7 @@ import {
   deleteCosJob,
 } from '../services/apiAgents.js';
 import { MAINTENANCE_TASK_ORDER } from '../../../server/lib/maintenanceSequence.js';
+import { mergeQuotaBurnPatch } from '../lib/quotaBurnPatch';
 
 const NO_OVERRIDES = { providerId: null, model: null, effort: null, params: {} };
 
@@ -1195,4 +1196,66 @@ it('saves and enables the maintenance sequence before starting, and never runs a
   expect(patch.enabled).toBe(true);
   expect(patch.families.grok).toMatchObject({ enabled: true, sequence: true });
   expect(patch.families.grok.jobs).toHaveLength(11);
+});
+
+it('holds newer autosaves behind a maintenance save and its run', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const pendingSave = Promise.withResolvers();
+  const pendingRun = Promise.withResolvers();
+  const tasks = Object.fromEntries([...MAINTENANCE_TASK_ORDER, 'claim-issue'].map(type => [type, {
+    enabled: true, perpetual: type === 'claim-issue', appOverrides: { a1: { enabled: true } },
+  }]));
+  let stored = { ...config, families: { ...config.families, grok: { ...config.families.grok, jobs: [] } } };
+  getCosSchedule.mockResolvedValue({ tasks });
+  getQuotaBurn.mockImplementation(async () => ({ config: stored, status }));
+  saveQuotaBurn.mockImplementation(async (patch) => {
+    if (patch.families?.grok?.sequence) await pendingSave.promise;
+    stored = mergeQuotaBurnPatch(stored, patch);
+    return { config: stored };
+  });
+  runQuotaBurn.mockReturnValue(pendingRun.promise);
+
+  renderPage('/devtools/quota-burn/grok');
+  fireEvent.change(await screen.findByLabelText('Maintenance sequence app'), { target: { value: 'a1' } });
+  const start = screen.getByRole('button', { name: 'Populate and start sequence' });
+  act(() => {
+    fireEvent.click(start);
+    fireEvent.click(start);
+  });
+  expect(saveQuotaBurn).toHaveBeenCalledTimes(1);
+  expect(runQuotaBurn).not.toHaveBeenCalled();
+
+  const interval = screen.getByLabelText('Check every (minutes)');
+  fireEvent.change(interval, { target: { value: '45' } });
+  fireEvent.blur(interval);
+  await pastSaveWindow();
+  expect(saveQuotaBurn).toHaveBeenCalledTimes(1);
+
+  await act(async () => pendingSave.resolve());
+  expect(runQuotaBurn).toHaveBeenCalledExactlyOnceWith({ familyId: 'grok' }, { silent: true });
+  expect(interval).toHaveValue(45);
+  await pastSaveWindow();
+  expect(saveQuotaBurn).toHaveBeenCalledTimes(1);
+
+  await act(async () => pendingRun.resolve({ result: { dispatched: true } }));
+  await flushSave();
+  expect(saveQuotaBurn).toHaveBeenCalledTimes(2);
+  expect(saveQuotaBurn).toHaveBeenLastCalledWith({ checkIntervalMinutes: 45 }, { silent: true });
+  expect(stored.families.grok.jobs).toHaveLength(11);
+  expect(interval).toHaveValue(45);
+  expect(screen.getByRole('button', { name: 'Evaluate now' })).toBeEnabled();
+});
+
+it('dispatches one evaluation for repeated clicks before the running state renders', async () => {
+  const pending = Promise.withResolvers();
+  runQuotaBurn.mockReturnValueOnce(pending.promise);
+  renderPage();
+  const run = await screen.findByRole('button', { name: 'Evaluate now' });
+  act(() => {
+    fireEvent.click(run);
+    fireEvent.click(run);
+  });
+  expect(runQuotaBurn).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve({ result: { dispatched: false } }));
+  expect(run).toBeEnabled();
 });

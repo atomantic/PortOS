@@ -27,7 +27,7 @@
 import { execGit } from './execGit.js';
 import { stripMarkdownEmphasis } from './markdownText.js';
 import { kebabCase, truncateOnBoundary } from './textUtils.js';
-import { spawn } from './childProcess.js';
+import { runCliBounded } from './runCliBounded.js';
 
 const SLUG_MAX_LEN = 50;
 const CHECKBOX_RE = /^(?<indent>\s*)-\s+\[(?<box>[ xX])\]\s+(?:\[(?<id>[a-z0-9][a-z0-9-]*)\]\s+)?(?<rest>.*)$/;
@@ -212,29 +212,11 @@ export function pickFirstAvailable(items, takenIds = new Set(), options = {}) {
  *
  * @returns {Promise<string[]|null>}
  */
-export function listOpenPullRequestHeadRefs(repoPath) {
-  return new Promise(resolve => {
-    const child = spawn('gh', ['pr', 'list', '--state', 'open', '--json', 'headRefName', '-q', '.[].headRefName'], {
-      cwd: repoPath,
-      shell: false
-    });
-    let out = '';
-    let settled = false;
-    // One settle path so the 15s backstop can't resolve a promise the close
-    // handler already settled, and so the timer is always cleared.
-    const done = (value) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
-    const timer = setTimeout(() => {
-      // setTimeout callback boundary — a kill() throw here would be uncaught.
-      try { child.kill(); } catch { /* already exited */ }
-      done(null);
-    }, 15000);
-    child.on('error', () => done(null));
-    child.stdout.on('data', chunk => { out += chunk.toString(); });
-    child.on('close', code => {
-      if (code !== 0) return done(null);
-      done(out.split('\n').map(s => s.trim()).filter(Boolean));
-    });
-  });
+export async function listOpenPullRequestHeadRefs(repoPath) {
+  const { code, stdout } = await runCliBounded(
+    'gh', ['pr', 'list', '--state', 'open', '--json', 'headRefName', '-q', '.[].headRefName'], { cwd: repoPath },
+  );
+  return code === 0 ? stdout.split('\n').map(s => s.trim()).filter(Boolean) : null;
 }
 
 /**

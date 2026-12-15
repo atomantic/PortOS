@@ -52,16 +52,16 @@ beforeEach(() => {
 
 describe('Digital Twin enrichment provider admission', () => {
   it.each([
-    [providerId, `Provider ${providerId} not found or disabled`],
-    [undefined, 'No enabled AI provider available']
-  ])('refuses to generate a question using a disabled provider (override %s)', async (override, message) => {
-    await expect(generateEnrichmentQuestion(category, override)).rejects.toThrow(message);
+    [providerId, 'PROVIDER_DISABLED', `Provider ${providerId} is disabled`],
+    [undefined, 'NO_PROVIDER', 'No enabled AI provider available']
+  ])('refuses to generate a question using a disabled provider (override %s)', async (override, code, message) => {
+    await expect(generateEnrichmentQuestion(category, override)).rejects.toMatchObject({ status: 400, code, message });
     expect(callProviderAI).not.toHaveBeenCalled();
   });
 
   it('refuses an explicit disabled provider before processing or saving an answer', async () => {
     await expect(processEnrichmentAnswer({ ...entry, providerOverride: providerId }))
-      .rejects.toThrow(`Provider ${providerId} not found or disabled`);
+      .rejects.toMatchObject({ status: 400, code: 'PROVIDER_DISABLED', message: `Provider ${providerId} is disabled` });
     expect(getActiveProvider).not.toHaveBeenCalled();
     expect(callProviderAI).not.toHaveBeenCalled();
     expect(atomicWrite).not.toHaveBeenCalled();

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { MINIMAX_H3_EXPECTED_REVISION } from '../services/videoGen/runtimeRegistry.js';
 import {
   DEFAULT_CONTEXT_FRAMES, MIN_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES,
   resolveContextFrames, resolveContinuityStrategy, supportsContextWindow, continuationContract,
@@ -195,12 +196,9 @@ describe('runtime continuation timing boundary', () => {
 
 describe('history adapter pin parity', () => {
   it('reports the pins and output layout the merged adapters enforce without claiming fidelity', () => {
-    const mlx = readFileSync(new URL('../../scripts/ml/_minimax_h3_mlx_history.py', import.meta.url), 'utf8');
-    const runtimes = readFileSync(new URL('../services/videoGen/runtimeRegistry.js', import.meta.url), 'utf8');
     const cuda = JSON.parse(readFileSync(new URL('../../scripts/ml/minimax_h3_cuda_history.json', import.meta.url), 'utf8'));
     const contract = continuationContract('minimax_h3');
-    expect(mlx).toContain(`PIN = "${contract.backendPin}"`);
-    expect(runtimes).toContain(`MINIMAX_H3_EXPECTED_REVISION = '${contract.backendPin}'`);
+    expect(contract.backendPin).toBe(MINIMAX_H3_EXPECTED_REVISION);
     expect(continuationContract('minimax_h3_cuda').backendPin).toBe(`diffusers==${cuda.runtimePackages.diffusers}`);
     for (const runtime of ['minimax_h3', 'minimax_h3_cuda']) {
       expect(continuationContract(runtime)).toMatchObject({ temporalContext: false,

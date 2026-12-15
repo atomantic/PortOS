@@ -44,6 +44,7 @@ export default function useLocalLlmStatus({ onRefresh, onReload, onProgress, inl
   const progressTimer = useRef(null);
   const statusRequestId = useRef(0);
   const selectedInitialized = useRef(false);
+  const inFlightRef = useRef(false);
 
   const loadStatus = useCallback(() => {
     const requestId = ++statusRequestId.current;
@@ -110,40 +111,43 @@ export default function useLocalLlmStatus({ onRefresh, onReload, onProgress, inl
     };
   }, [loadStatus, onReload, onProgress]);
 
-  const runAction = useCallback((key, fn, successMsg, options = {}) => {
+  const runAction = useCallback(async (key, fn, successMsg, options = {}) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     const { onError, clearConfirm = true, ollamaService = false } = options;
     if (clearConfirm) setConfirmAction(null);
     setActionInProgress(key);
-    return fn()
-      .then((result) => {
-        if (successMsg) toast.success(typeof successMsg === 'function' ? successMsg(result) : successMsg);
-        // Optimistic repaint for the Ollama service controls only. Every runtime
-        // start/stop result carries `running` — llama-server's and MTPLX's too —
-        // so the CALLER declares this, rather than it being inferred from the
-        // response shape; otherwise stopping MTPLX would paint Ollama as stopped
-        // until the refetch lands.
-        if (ollamaService && typeof result?.running === 'boolean') {
-          setStatus((prev) => prev ? ({
-            ...prev,
-            ollama: {
-              ...prev.ollama,
-              installed: true,
-              available: result.running
-            }
-          }) : prev);
-        }
-        loadStatus();
-        if (!result?.started) onReload?.();
-        return result;
-      })
-      .catch((err) => {
-        // Caller-handled errors (e.g. OLLAMA_OUTDATED → offer to upgrade) ask us
-        // to skip the default toast and run their own handler instead. The error
-        // toast from apiCore has already fired unless the caller passed {silent}
-        // through fn — onError just gets to consume the structured code/context.
-        if (typeof onError === 'function') onError(err);
-      })
-      .finally(() => setActionInProgress((current) => current === key ? null : current));
+    let failure;
+    try {
+      const result = await fn();
+      if (successMsg) toast.success(typeof successMsg === 'function' ? successMsg(result) : successMsg);
+      // Optimistic repaint for the Ollama service controls only. Every runtime
+      // start/stop result carries `running` — llama-server's and MTPLX's too —
+      // so the CALLER declares this, rather than it being inferred from the
+      // response shape; otherwise stopping MTPLX would paint Ollama as stopped
+      // until the refetch lands.
+      if (ollamaService && typeof result?.running === 'boolean') {
+        setStatus((prev) => prev ? ({
+          ...prev,
+          ollama: {
+            ...prev.ollama,
+            installed: true,
+            available: result.running
+          }
+        }) : prev);
+      }
+      loadStatus();
+      if (!result?.started) onReload?.();
+      return result;
+    } catch (err) {
+      failure = err;
+    } finally {
+      inFlightRef.current = false;
+      setActionInProgress(null);
+    }
+    // apiCore owns the toast unless the caller passed {silent} through fn.
+    // The handler can start a follow-up action, such as an Ollama upgrade.
+    if (typeof onError === 'function') onError(failure);
   }, [loadStatus, onReload]);
 
   // Both views offer "install the missing backend" — the Runtimes card as a row

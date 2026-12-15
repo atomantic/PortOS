@@ -49,15 +49,15 @@ describe('MtplxServerCard', () => {
   });
 
   it.each([
-    ['Port', '', { model: 'Example/Qwen-MTP', port: null, tuning: { draftTokens: 4 } }],
-    ['Port', '8011', { model: 'Example/Qwen-MTP', port: 8011, tuning: { draftTokens: 4 } }],
-    ['Checkpoint', 'Example/Other-MTP', { model: 'Example/Other-MTP', port: 8010, tuning: { draftTokens: 4 } }],
+    ['Port', '', { model: 'Example/Qwen-MTP', port: null, tuning: { depth: 4 } }],
+    ['Port', '8011', { model: 'Example/Qwen-MTP', port: 8011, tuning: { depth: 4 } }],
+    ['Checkpoint', 'Example/Other-MTP', { model: 'Example/Other-MTP', port: 8010, tuning: { depth: 4 } }],
   ])('hydrates once when status arrives and preserves the saved field when editing %s', async (field, value, payload) => {
     const onSaveLaunch = vi.fn();
     const onSearchModels = vi.fn().mockResolvedValue({ models: [], error: null });
     const status = {
       installed: true, supported: true, cachedModels: ['Example/Qwen-MTP', 'Example/Other-MTP'],
-      launch: { model: 'Example/Qwen-MTP', port: 8010, tuning: { draftTokens: 4 } },
+      launch: { model: 'Example/Qwen-MTP', port: 8010, tuning: { depth: 4 } },
     };
     const card = (runtimeStatus) => (
       <MemoryRouter>
@@ -74,6 +74,45 @@ describe('MtplxServerCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save configuration/ }));
 
     expect(onSaveLaunch).toHaveBeenCalledWith(payload);
+  });
+
+  it.each(['0', '65536', '8010.5'])('rejects invalid port %s before saving or starting MTPLX', async (value) => {
+    const handlers = await renderCard({ installed: true, running: false, supported: true, cachedModels: ['Example/Qwen-MTP'] });
+    const port = screen.getByLabelText('Port');
+    const save = screen.getByRole('button', { name: /Save configuration/ });
+    const start = screen.getByRole('button', { name: /^Start MTPLX/ });
+
+    expect(port).toHaveAttribute('min', '1');
+    expect(port).toHaveAttribute('max', '65535');
+    fireEvent.change(port, { target: { value } });
+    expect(port).toHaveAttribute('aria-invalid', 'true');
+    expect(port).toHaveAccessibleDescription('Enter a whole number from 1 to 65535.');
+    expect(save).toBeDisabled();
+    expect(start).toBeDisabled();
+    fireEvent.click(save);
+    fireEvent.click(start);
+    expect(handlers.onSaveLaunch).not.toHaveBeenCalled();
+    expect(handlers.onStart).not.toHaveBeenCalled();
+
+    fireEvent.change(port, { target: { value: '65535' } });
+    expect(port).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(save);
+    expect(handlers.onSaveLaunch).toHaveBeenCalledWith({ model: null, port: 65535 });
+  });
+
+  it('distinguishes malformed number input from a cleared port', async () => {
+    await renderCard({ installed: true, running: false, supported: true, cachedModels: ['Example/Qwen-MTP'] });
+    const port = screen.getByLabelText('Port');
+    const save = screen.getByRole('button', { name: /Save configuration/ });
+
+    // A browser may show incomplete input while reporting an empty value.
+    const badInput = vi.spyOn(port.validity, 'badInput', 'get').mockReturnValueOnce(true);
+    fireEvent.input(port);
+    expect(save).toBeDisabled();
+    badInput.mockRestore();
+
+    fireEvent.input(port, { target: { value: '' } });
+    expect(save).toBeEnabled();
   });
 
   it('saves default launch options when left blank', async () => {

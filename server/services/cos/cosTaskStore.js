@@ -150,7 +150,7 @@ export async function addTask(taskData, taskType = 'user', options = {}) {
   }
 }
 
-async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = null, now = Date.now(), suppressDequeue = false, idempotencyKey = null, repoRepairContract = null, expectedSourceTask = null }) {
+async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = null, now = Date.now(), suppressDequeue = false, idempotencyKey = null, repoRepairContract = null, gitConflictTarget = null, expectedSourceTask = null }) {
   validateRequest(cosTaskTypeSchema, taskType);
   if (!raw && taskData.metadata) taskData = { ...taskData, metadata: newAuditMetadata(taskData.metadata) };
   return withStateLock(async () => {
@@ -301,7 +301,9 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
   // Server-owned metadata is never accepted from an intake caller.
   const initialMetadata = { ...(newTask.metadata || {}) };
   delete initialMetadata.repoRepairContract;
+  delete initialMetadata.gitConflictTarget;
   if (repoRepairContract && taskType === 'internal') initialMetadata.repoRepairContract = { ...repoRepairContract, taskId: newTask.id };
+  if (gitConflictTarget && taskType === 'internal') initialMetadata.gitConflictTarget = { ...gitConflictTarget, taskId: newTask.id };
   for (const key of RETIRED_SPAWN_PROOF_KEYS) delete initialMetadata[key];
   newTask = { ...newTask, metadata: initialMetadata };
 
@@ -600,6 +602,10 @@ async function prepareTaskUpdate(current, updates, taskType, { now, suppressDequ
   if (updates.metadata && Object.hasOwn(updates.metadata, 'repoRepairContract')
     && !isDeepStrictEqual(updates.metadata.repoRepairContract, current.metadata?.repoRepairContract)) {
     return { error: 'Checkout repair completion contract is server-owned and immutable' };
+  }
+  if (updates.metadata && Object.hasOwn(updates.metadata, 'gitConflictTarget')
+    && !isDeepStrictEqual(updates.metadata.gitConflictTarget, current.metadata?.gitConflictTarget)) {
+    return { error: 'Git conflict completion target is server-owned and immutable' };
   }
   if (spawnBudgetOperation?.kind === 'reset' && spawnBudgetOperation.requireInactive && isLeaseLive(current.metadata)) {
     return { statusChanged: true, task: current };

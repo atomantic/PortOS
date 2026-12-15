@@ -17,6 +17,7 @@ import toast from '../components/ui/Toast';
 import DownloadPreflightConfirm from '../components/models/DownloadPreflightConfirm.jsx';
 import RetiredTrainingData from '../components/models/RetiredTrainingData';
 import Banner from '../components/ui/Banner';
+import useMounted from '../hooks/useMounted';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { useSingleFlight } from '../hooks/useSingleFlight';
 import { isVideoLoraFamily } from '../lib/runnerFamilies';
@@ -96,16 +97,23 @@ export default function Loras() {
   // preview URL), so splicing the sidecar in would render a malformed card.
   // After an install the list is therefore re-read, but in the background — the
   // spinner only replaces the list for the first load and explicit retries.
-  const refresh = useCallback(({ background = false } = {}) => {
+  const mounted = useMounted();
+  const refreshSeqRef = useRef(0);
+  const refresh = useCallback(async ({ background = false } = {}) => {
+    if (!mounted.current) return;
+    const seq = ++refreshSeqRef.current;
+    const current = () => mounted.current && seq === refreshSeqRef.current;
     setError(null);
     if (!background) setLoading(true);
-    // silent:true — the failure renders as a persistent inline error Banner;
-    // the default toast would say the same thing a second time.
-    listLorasFull({ silent: true })
-      .then(setLoras)
-      .catch((err) => setError(err?.message || 'Failed to load LoRAs'))
-      .finally(() => setLoading(false));
-  }, []);
+    try {
+      const installed = await listLorasFull({ silent: true });
+      if (current()) setLoras(installed);
+    } catch (err) {
+      if (current()) setError(err?.message || 'Failed to load LoRAs');
+    } finally {
+      if (current()) setLoading(false);
+    }
+  }, [mounted]);
 
   const installs = useLoraInstalls({ refresh, setView, discoverView: VIEW_DISCOVER });
   const { hfInstalling, hfProgress, installingVideoKey, lastInstalled, setLastInstalled, authPrompt, setAuthPrompt, downloadConfirm } = installs;
@@ -129,7 +137,7 @@ export default function Loras() {
 
   useEffect(() => {
     let active = true;
-    refresh();
+    void refresh();
     getCivitaiAuth({ silent: true }).then((a) => { if (active) setAuth(a); }).catch(() => {});
     return () => { active = false; };
   }, [refresh]);
@@ -279,7 +287,12 @@ export default function Loras() {
           <h2 className="text-lg font-semibold text-white mb-3">Installed</h2>
           {loading && <PageSkeleton header="none" label="Loading installed LoRAs" layout="grid" cards={6} />}
           {error && (
-            <Banner tone="error" size="md" icon={AlertTriangle} align="center">{error}</Banner>
+            <Banner tone="error" size="md" icon={AlertTriangle} align="center" actions={(
+              <button type="button" onClick={() => refresh({ background: loras.length > 0 })}
+                className="min-h-[44px] rounded border border-port-border px-3 hover:bg-port-border">
+                Retry
+              </button>
+            )}>{error}</Banner>
           )}
           {/* The empty state names the next action rather than pointing at
               "the suggestions above" — discovery is now a view away, not a

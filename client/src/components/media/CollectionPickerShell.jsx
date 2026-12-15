@@ -7,7 +7,8 @@ import toast from '../ui/Toast';
 import { listMediaCollectionSummaries, createMediaCollection } from '../../services/apiImageVideo.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';
 import useClickOutside from '../../hooks/useClickOutside.js';
-import useFocusTrap from '../../hooks/useFocusTrap.js';
+import { useEscLayer } from '../../hooks/useEscLayer.js';
+import useFocusTrap, { useFocusTrapPortalRef } from '../../hooks/useFocusTrap.js';
 import { splitCollectionName } from '../../lib/mediaCollectionList.js';
 import { tokenizeQuery, matchHaystack } from '../../lib/mediaSearch.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
@@ -110,6 +111,12 @@ export default function CollectionPickerShell({
     contentDeps: [collectionsState, query, excludeId],
   });
 
+  const dialogRef = useFocusTrapPortalRef(triggerRef, menuRef);
+  useEscLayer(open, () => {
+    onClose?.();
+    triggerRef.current?.focus();
+  });
+
   // Wait for placement before claiming focus; the loading state already has
   // a stable create field, so resolving the list never strands keyboard focus.
   useFocusTrap(open && Boolean(style), menuRef);
@@ -200,7 +207,7 @@ export default function CollectionPickerShell({
     // An anchored dialog owns focus while open. Keep native list/form
     // controls rather than menu semantics, which promise arrow-key navigation.
     <div
-      ref={menuRef}
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -215,12 +222,8 @@ export default function CollectionPickerShell({
       }}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
-        // Tab bubbles to the document focus trap.
-        if (e.key !== 'Tab') e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose?.();
-        }
+        // Tab and Escape bubble to the shared focus and dismissal layers.
+        if (e.key !== 'Tab' && e.key !== 'Escape') e.stopPropagation();
       }}
     >
       {title && (

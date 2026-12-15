@@ -851,4 +851,21 @@ describe('server-owned checkout repair completion contract', () => {
     expect(await updateTask(task.id, { status: 'in_progress', metadata: { repoRepairContract: contract, totalSpawnCount: 1 } }, 'internal'))
       .toMatchObject({ metadata: { repoRepairContract: contract } });
   });
+
+  it('only accepts the shared conflict target from the server and binds it to the new task', async () => {
+    const target = { version: 1, instanceId: 'example-instance', repoPath: '/example/repo',
+      gitDir: '/example/repo/.git', originFingerprint: 'a'.repeat(64), branch: 'main' };
+    const task = await addTask({ description: 'Resolve shared checkout', targetInstanceId: target.instanceId,
+      metadata: { gitConflictResolution: true } }, 'internal', { gitConflictTarget: target });
+    const binding = { ...target, taskId: task.id };
+    expect((await getTaskById(task.id)).metadata).toMatchObject({
+      gitConflictTarget: binding, targetInstanceId: target.instanceId, gitConflictResolution: true,
+    });
+    const spoof = await addTask({ description: 'Spoof shared checkout target', metadata: { gitConflictTarget: binding } }, 'internal');
+    expect(spoof.metadata).not.toHaveProperty('gitConflictTarget');
+    expect(await updateTask(spoof.id, { metadata: { gitConflictTarget: binding } }, 'internal'))
+      .toMatchObject({ error: expect.stringContaining('server-owned') });
+    expect(await updateTask(task.id, { metadata: { gitConflictTarget: { ...binding, branch: 'other' } } }, 'internal'))
+      .toMatchObject({ error: expect.stringContaining('immutable') });
+  });
 });

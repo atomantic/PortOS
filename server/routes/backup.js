@@ -110,12 +110,12 @@ router.post('/snapshots/:snapshotId/rehearse', asyncHandler(async (req, res) => 
   const run = startRestoreRehearsal(destPath, req.params.snapshotId, {
     source,
     onProgress: frame => {
-      if (!res.destroyed) (stream ??= openSseStream(res)).send(frame);
+      if (!res.destroyed && !res.writableEnded) (stream ??= openSseStream(res)).send(frame);
     },
   });
   onClientDisconnect(req, res, run.cancel);
   const heartbeat = setInterval(() => {
-    if (!res.destroyed && !res.writableEnded) res.write(': heartbeat\n\n');
+    stream?.writeFrame(': heartbeat\n\n');
   }, 15_000).unref();
   try {
     const report = await run.completion;

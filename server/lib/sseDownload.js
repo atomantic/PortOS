@@ -1,22 +1,38 @@
-// Pure SSE response plumbing shared by every streaming route.
-//
-// Pure SSE response plumbing shared by every streaming route: open a stream with write-safe helpers, and notice when the client hangs up. (The HF-repo download driver moved to `services/hfDownloadStream.js`, #4901: it spawns a child process and reads settings; these two helpers don't, and 11 routes use them with no HF involvement.)
+// Shared helpers for writing server-sent events and detecting client disconnects.
 
 import { SSE_HEADERS } from './sseHeaders.js';
 
 /**
- * Open an SSE response and return write-safe helpers: the canonical replacement for per-route `writeHead → send → safeEnd` boilerplate (`send` JSON-encodes one event per frame; both helpers no-op after the response ends).
+ * Open an SSE response. `send` JSON-encodes a data frame, and `writeFrame` sends
+ * preformatted frames such as heartbeat comments. Writes and end are safe
+ * from callbacks outside the request lifecycle.
  *
  * @param {import('http').ServerResponse} res - Express/HTTP response
- * @returns {{ send: (event: object) => void, safeEnd: () => void }}
+ * @returns {{ send: (event: object, name?: string) => void, writeFrame: (frame: string) => void, safeEnd: () => void }}
  */
 export function openSseStream(res) {
   res.writeHead(200, SSE_HEADERS);
-  const send = (event) => {
-    if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+  const writeFrame = (frame) => {
+    if (res.writableEnded || res.destroyed) return;
+    try {
+      res.write(frame);
+    } catch {
+      res.destroy();
+    }
   };
-  const safeEnd = () => { if (!res.writableEnded) res.end(); };
-  return { send, safeEnd };
+  const send = (event, name) => {
+    if (res.writableEnded || res.destroyed) return;
+    writeFrame(`${name ? `event: ${name}\n` : ''}data: ${JSON.stringify(event)}\n\n`);
+  };
+  const safeEnd = () => {
+    if (res.writableEnded || res.destroyed) return;
+    try {
+      res.end();
+    } catch {
+      res.destroy();
+    }
+  };
+  return { send, writeFrame, safeEnd };
 }
 
 /**

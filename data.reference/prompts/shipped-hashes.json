@@ -64,23 +64,28 @@
     "retired": []
   },
   "skills/feature.md": {
-    "current": "99d573ac2ac1a8781124b14ab4d84e23",
+    "current": "b8a933908a6df581ef8a483d2566d867",
     "retired": [
       "14b0910bf84100adcad202c95d2eb9c9",
-      "c9e52e23da6d7203ad6a8979d17c393f"
+      "c9e52e23da6d7203ad6a8979d17c393f",
+      "99d573ac2ac1a8781124b14ab4d84e23"
     ]
   },
   "skills/mobile-responsive.md": {
-    "current": "e06cdb987351cda2e7bd91c5a436e142",
-    "retired": []
+    "current": "84ebfca309f93be33e5486456a7b476e",
+    "retired": [
+      "e06cdb987351cda2e7bd91c5a436e142"
+    ]
   },
   "skills/module-hygiene.md": {
     "current": "a1ebfdf905995d7fccf8d07a60e981af",
     "retired": []
   },
   "skills/refactor.md": {
-    "current": "1ffccf1d4b7729f79b5e129b8465e13b",
-    "retired": []
+    "current": "82ec78023fbf103534f257f29ff638ed",
+    "retired": [
+      "1ffccf1d4b7729f79b5e129b8465e13b"
+    ]
   },
   "skills/security-audit.md": {
     "current": "e09ed760af3a80f75cc5bea503c5601d",

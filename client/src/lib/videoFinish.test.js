@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { isReproducibleTextToVideo, finishTargetForRecord, MIN_RENDER_INPUTS_VERSION } from './videoFinish.js';
 

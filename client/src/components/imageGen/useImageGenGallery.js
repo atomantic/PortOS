@@ -121,7 +121,7 @@ export function useImageGenGallery({ previewParam }) {
 
   const handleRemoveWatermark = async (image) => {
     if (!image?.filename) throw new Error('Missing filename');
-    const variant = await removeImageWatermark(image.filename).catch((error) => {
+    const variant = await removeImageWatermark(image.filename, { silent: true }).catch((error) => {
       toast.error(error.message || 'Failed to remove watermark');
       throw error;
     });

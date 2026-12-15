@@ -4,6 +4,7 @@
 // can handle.
 
 import { runAsk, VALID_MODES as ASK_VALID_MODES } from '../../askService.js';
+import { invalidToolArg } from './shared.js';
 
 // RAG questions answered by askService — phrasings that need cross-domain
 // recall (Brain + Memory + Goals + Calendar + Autobiography). Tight on
@@ -37,7 +38,7 @@ export const ASK_TOOLS = [
     },
     execute: async ({ question, mode = 'ask' } = {}, ctx = {}) => {
       if (typeof question !== 'string' || !question.trim()) {
-        throw new Error('question is required');
+        invalidToolArg('question is required');
       }
       const trimmed = question.trim();
       const validMode = ASK_VALID_MODES.has(mode) ? mode : 'ask';

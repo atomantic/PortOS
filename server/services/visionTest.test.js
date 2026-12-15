@@ -320,6 +320,18 @@ describe('Vision Test Service', () => {
       return describeImageDataUrlDetailed({ dataUrl: DATA_URL, prompt: 'caption this' });
     };
 
+    it.each([
+      { dataUrl: 'invalid', provider: mockProvider, status: 400, code: 'VALIDATION_ERROR' },
+      { dataUrl: DATA_URL, provider: null, status: 404, code: 'PROVIDER_NOT_FOUND' },
+      { dataUrl: DATA_URL, provider: { ...mockProvider, type: 'tui' }, status: 400, code: 'NOT_VISION_CAPABLE' },
+      { dataUrl: DATA_URL, provider: { ...mockProvider, defaultModel: undefined }, status: 400, code: 'MODEL_REQUIRED' },
+    ])('rejects invalid caption requests with $code', async ({ dataUrl, provider, status, code }) => {
+      getProviderById.mockResolvedValue(provider);
+      await expect(describeImageDataUrlDetailed({ dataUrl })).rejects.toMatchObject({ status, code });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    });
+
     it('surfaces finish_reason and usage alongside the text', async () => {
       const out = await callWith(
         { content: 'a calm portrait, soft light' },

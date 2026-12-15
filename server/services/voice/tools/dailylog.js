@@ -6,6 +6,7 @@
 
 import { ServerError } from '../../../lib/errorHandler.js';
 import * as journal from '../../brain/brainJournal.js';
+import { invalidToolArg } from './shared.js';
 
 export const DAILY_LOG_PATH = '/brain/daily-log';
 
@@ -98,7 +99,7 @@ export const DAILYLOG_TOOLS = [
       required: ['text'],
     },
     execute: async ({ text, date }) => {
-      if (!text || !text.trim()) throw new Error('text is required');
+      if (typeof text !== 'string' || !text.trim()) invalidToolArg('text is required');
       const target = await journal.resolveDate(date);
       const entry = await journal.appendJournal(target, text.trim(), { source: 'voice' });
       return {

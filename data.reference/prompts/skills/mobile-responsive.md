@@ -9,21 +9,22 @@
 You are making UI components responsive or fixing mobile layout issues.
 
 ### 1. Understand the Current State
-- Check existing Tailwind breakpoint usage in the component and its parents
-- Identify which elements need to reflow, resize, or hide on smaller screens
-- Test the current layout at common breakpoints: 375px (mobile), 768px (tablet), 1024px (desktop)
+- Check how the component responds to both viewport width and the width allocated by its parent
+- Identify which elements need to reflow, resize, or hide in narrow layouts
+- Test phone and desktop viewports, including a narrow widget or drawer inside a wide viewport
 
 ### 2. Tailwind-First Approach
-- Use Tailwind responsive prefixes: `sm:`, `md:`, `lg:`, `xl:`
-- Mobile-first design: base styles are mobile, add complexity at larger breakpoints
+- Use Tailwind container queries for PortOS dashboard widget layout. Put `@container` on the widget's own root and use variants like `@sm:` and `@md:` on descendants.
+- For layout outside widgets, follow the target repository's breakpoint conventions and check embedded layouts.
+- Start with styles that fit narrow widths, then add columns or side-by-side panels as space allows.
 - Use `flex` and `grid` for layout — avoid fixed widths
 - Use `w-full`, `max-w-*`, and `min-w-0` to prevent overflow
 - Use `truncate` or `line-clamp-*` for text that might overflow on mobile
 
 ### 3. Common Responsive Patterns
-- **Navigation**: Collapse to hamburger menu or bottom nav on mobile
+- **Sub-navigation**: Use `TabPills` with `mobileCompact` when tabs outgrow phones
 - **Tables**: Horizontal scroll wrapper (`overflow-x-auto`) or card layout on mobile
-- **Side panels**: Stack vertically on mobile (`flex-col md:flex-row`)
+- **Side panels**: Stack vertically at narrow widths and align side by side when space allows
 - **Forms**: Full-width inputs on mobile, multi-column on desktop
 - **Modals/Dialogs**: Full-screen on mobile, centered overlay on desktop
 
@@ -44,15 +45,10 @@ Use prefix: `style(scope): description` or `fix(scope): description` for layout 
 
 ## Example: Successful Mobile Responsive Task
 
-**Task**: "Make the settings page responsive for mobile devices"
+**Task**: "Make a dashboard widget reflow when its grid cell narrows and keep its tabs accessible on phones"
 
-**What the agent did**:
-1. Read `client/src/pages/Settings.jsx` — found fixed-width sidebar and content area
-2. Changed layout from `flex-row` to `flex-col md:flex-row`
-3. Made sidebar full-width on mobile with horizontal scroll for tabs
-4. Converted settings grid from `grid-cols-3` to `grid-cols-1 md:grid-cols-2 lg:grid-cols-3`
-5. Added `overflow-x-auto` to data tables
-6. Ensured all touch targets met 44px minimum
-7. Committed: `style(settings): make settings page responsive for mobile and tablet`
-
-**Why it succeeded**: Mobile-first approach, used Tailwind utilities, maintained design tokens, considered touch targets.
+1. Put `@container` on the widget root so its layout responds to its own width.
+2. Used `grid-cols-1 @sm:grid-cols-2` on the child grid and `min-w-0` on cells that could overflow.
+3. Enabled `mobileCompact` on the widget's `TabPills`.
+4. Checked narrow and wide widget layouts in a desktop viewport, then verified tab selection at a phone viewport width.
+5. Committed as `fix(dashboard): reflow widget content at narrow widths`.

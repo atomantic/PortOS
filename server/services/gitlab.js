@@ -1,4 +1,5 @@
 import { spawn } from '../lib/childProcess.js';
+import { captureCliOutput } from '../lib/runCliBounded.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { GLAB_JSON_ARGS, withGlabJson } from '../lib/glabArgs.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
@@ -25,8 +26,7 @@ const DEFAULT_EXEC_GLAB_TIMEOUT_MS = 60000;
 export function execGlab(args, cwd, timeoutMs = DEFAULT_EXEC_GLAB_TIMEOUT_MS, { env = null, rejectOnError = false } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn('glab', args, { cwd, shell: false, env: withSpawnCwdEnv(env || process.env, cwd) });
-    let stdout = '';
-    let stderr = '';
+    const readOutput = captureCliOutput(child);
     let settled = false;
     // One settle path so the timer is always cleared and can't re-settle after `close`.
     const done = (value, error = null) => {
@@ -42,11 +42,11 @@ export function execGlab(args, cwd, timeoutMs = DEFAULT_EXEC_GLAB_TIMEOUT_MS, { 
       console.error(`❌ execGlab: 'glab ${args.join(' ')}' timed out after ${timeoutMs}ms`);
       done(null, new Error(`glab command timed out after ${timeoutMs}ms`));
     }, timeoutMs);
-    child.stdout.on('data', (d) => { stdout += d.toString(); });
-    child.stderr.on('data', (d) => { stderr += d.toString(); });
     child.on('close', (code) => {
-      if (code === 0) done(stdout.trim());
-      else done(null, new Error(stderr.trim() || `glab exited with code ${code}`));
+      const { stdout, stderr, stdoutTruncated } = readOutput();
+      if (code !== 0) done(null, new Error(stderr.trim() || `glab exited with code ${code}`));
+      else if (stdoutTruncated) done(null, new Error('glab stdout exceeded the CLI output limit'));
+      else done(stdout.trim());
     });
     child.on('error', (err) => done(null, new Error(`glab not available: ${err.message}`)));
   });

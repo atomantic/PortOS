@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import RealShotSheetPanel from './ShotSheetPanel.jsx';
 
@@ -21,7 +21,7 @@ const boardFor = (over = {}) => ({
     ],
     ...over,
   },
-  locked: false, editSceneLocal: vi.fn(), saveScene: vi.fn(), editProjectLocal: vi.fn(), saveProjectFields: vi.fn(), onEditShot: vi.fn(),
+  locked: false, editSceneLocal: vi.fn(), saveScene: vi.fn().mockResolvedValue(true), editProjectLocal: vi.fn(), saveProjectFields: vi.fn(), onEditShot: vi.fn(),
 });
 
 const openPanel = () => fireEvent.click(screen.getByText('Shot sheet'));
@@ -116,23 +116,49 @@ describe('ShotSheetPanel', () => {
   });
 
   // Catches Mark all done dropping a shot's plan, re-saving shots already done, or ticking shots a filter hides.
-  it('marks every listed shot done in one tap, keeping each plan', () => {
+  it('marks every listed shot done in one tap, keeping each plan', async () => {
     const board = boardFor();
     board.project.scenes.push({ sceneId: 'c', label: 'Shot 3', startSec: 4, endSec: 6, shotSheet: { checked: true } });
     const { rerender } = render(<ShotSheetPanel board={board} />);
     openPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Mark all done' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark all done' })).toBeEnabled());
     expect(board.saveScene.mock.calls).toEqual([
-      ['a', { shotSheet: { cameraId: 'vhs', holder: 'Ben', emotion: 'Focused', checked: true } }],
+      ['a', { shotSheet: { checked: true } }],
       ['b', { shotSheet: { checked: true } }],
     ]);
     board.saveScene.mockClear();
     fireEvent.change(screen.getByLabelText('Filter by camera'), { target: { value: 'vhs' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark 1 shown done' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mark 1 shown done' })); });
     expect(board.saveScene.mock.calls.map(([sceneId]) => sceneId)).toEqual(['a']);
     board.project.scenes.forEach((scene) => { scene.shotSheet = { ...scene.shotSheet, checked: true }; });
     rerender(<ShotSheetPanel board={{ ...board, project: { ...board.project } }} />);
     expect(screen.queryByRole('button', { name: /Mark .*done/ })).not.toBeInTheDocument();
+  });
+
+  it('serializes bulk saves and leaves a failed row eligible for retry', async () => {
+    const board = boardFor();
+    const first = Promise.withResolvers();
+    board.saveScene.mockReturnValueOnce(first.promise);
+    const { rerender } = render(<ShotSheetPanel board={board} />);
+    openPanel();
+    const mark = screen.getByRole('button', { name: 'Mark all done' });
+    fireEvent.click(mark);
+    fireEvent.click(mark);
+    expect(mark).toBeDisabled();
+    expect(screen.getByLabelText('Value to set')).toBeDisabled();
+    expect(screen.getByLabelText('Shot 1 emotion')).toBeDisabled();
+    expect(board.saveScene.mock.calls).toEqual([['a', { shotSheet: { checked: true } }]]);
+    await act(async () => first.resolve(false));
+    expect(board.saveScene.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
+    expect(board.editSceneLocal).not.toHaveBeenCalled();
+
+    // The board consumes the server response for B, while A has no saved change.
+    const [a, b] = board.project.scenes;
+    rerender(<ShotSheetPanel board={{ ...board, project: { ...board.project, scenes: [a, { ...b, shotSheet: { checked: true } }] } }} />);
+    expect(screen.getByText(/1 of 2 shots done/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mark all done' })); });
+    expect(board.saveScene.mock.calls.map(([id]) => id)).toEqual(['a', 'b', 'a']);
   });
 
   // Catches a column losing its pick list.
@@ -166,6 +192,21 @@ describe('ShotSheetPanel', () => {
     expect(screen.queryByRole('button', { name: 'Open Shot 1' })).not.toBeInTheDocument();
     fireEvent.click(observer);
     expect(screen.getByRole('button', { name: 'Open Shot 1' })).toBeInTheDocument();
+  });
+
+  it('renders distinct stretches that share a start time', () => {
+    const board = boardFor();
+    board.project.scenes[1].startSec = 0;
+    const consoleError = vi.spyOn(console, 'error');
+    try {
+      render(<ShotSheetPanel board={board} />);
+      openPanel();
+      const camera = within(screen.getByRole('group', { name: 'Camera' }));
+      expect(camera.getAllByRole('button')).toHaveLength(2);
+      expect(consoleError.mock.calls.flat().join(' ')).not.toContain('same key');
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   // Catches ruler marks drifting from the bars' shared time scale.
@@ -202,7 +243,7 @@ describe('ShotSheetPanel', () => {
   });
 
   // Catches a bulk set reaching shots outside the list, overwriting the director's values, or not saving.
-  it('sets a column across the listed shots, leaving set values unless told otherwise', () => {
+  it('sets a column across the listed shots, leaving set values unless told otherwise', async () => {
     const board = boardFor();
     board.project.scenes[0].shotSheet.location = 'Street';
     render(<ShotSheetPanel board={board} />);
@@ -210,7 +251,8 @@ describe('ShotSheetPanel', () => {
     fireEvent.change(screen.getByLabelText('Value to set'), { target: { value: 'Mall' } });
     fireEvent.click(screen.getByRole('button', { name: 'Set on 1 listed shot' }));
     expect(board.saveScene).toHaveBeenCalledTimes(1);
-    expect(board.saveScene).toHaveBeenCalledWith('b', { shotSheet: { location: 'Mall' } });
+    expect(board.saveScene).toHaveBeenCalledWith('b', { shotSheetFields: { location: 'Mall' } });
+    await waitFor(() => expect(screen.getByLabelText('Value to set')).toHaveValue(''));
   });
 
   // Catches a shot's medium not following its camera, or the match not saving both the plan and the layer.

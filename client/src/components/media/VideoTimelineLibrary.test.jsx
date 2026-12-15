@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import VideoTimelineLibrary from './VideoTimelineLibrary';
 
 const tracks = [
@@ -24,6 +24,8 @@ function renderLibrary() {
           musicTracks: tracks,
           clipQuery: '',
           clips: { items: [] },
+          imageQuery: '',
+          stills: { items: [] },
           musicStatus: { loadFailure: null, pending: false },
         }}
         playheadRef={{ current: 3 }}
@@ -39,6 +41,24 @@ function renderLibrary() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Timeline audio library', () => {
+  it('pairs each library tab with the active panel when selected', () => {
+    renderLibrary();
+    const tabs = within(screen.getByRole('tablist', { name: 'Clip library' }));
+    for (const [name, content] of [
+      ['Audio', 'Morning Walk'],
+      ['Clips', 'No clips. Generate some on the Video page.'],
+      ['Stills', 'No images. Generate some on the Image page.'],
+    ]) {
+      fireEvent.click(tabs.getByRole('tab', { name }));
+      const tab = tabs.getByRole('tab', { name, selected: true });
+      const panel = screen.getByRole('tabpanel', { name });
+      expect(tab).toHaveAttribute('aria-controls', panel.id);
+      expect(panel).toHaveAttribute('aria-labelledby', tab.id);
+      expect(within(panel).getByText(content)).toBeInTheDocument();
+      expect(screen.getAllByRole('tabpanel')).toEqual([panel]);
+    }
+  });
+
   it('shows track metadata and auditions either row on the same audio element', () => {
     const { audio, container, play, pause } = renderLibrary();
     expect(screen.getByText('Morning Walk').parentElement).toHaveAttribute('title', tracks[0].filename);

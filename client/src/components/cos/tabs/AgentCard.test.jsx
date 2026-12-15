@@ -647,6 +647,40 @@ describe('AgentCard finish action', () => {
     );
   });
 
+  it('ignores held and composing Enter and shares one send lock between BTW and Finish', async () => {
+    const send = Promise.withResolvers();
+    sendCosAgentBtw.mockReturnValueOnce(send.promise);
+    const runningAgent = {
+      ...agent,
+      status: 'running',
+      completedAt: null,
+      metadata: { ...agent.metadata, executionMode: 'tui', tuiKind: 'claude' },
+    };
+    render(<MemoryRouter><AgentCard agent={runningAgent} /></MemoryRouter>);
+
+    const input = screen.getByRole('textbox', { name: 'Additional context for the agent' });
+    const btw = screen.getByRole('button', { name: 'BTW' });
+    const finish = screen.getByRole('button', { name: 'Finish work and write sentinel' });
+    fireEvent.change(input, { target: { value: 'Additional context' } });
+    for (const key of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(input, { key: 'Enter', ...key });
+      expect(fireEvent.keyDown(finish, { key: 'Enter', ...key })).toBe(false);
+    }
+    expect(sendCosAgentBtw).not.toHaveBeenCalled();
+
+    act(() => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.click(btw);
+      fireEvent.click(finish);
+    });
+    expect(btw).toBeDisabled();
+    expect(finish).toBeDisabled();
+    expect(sendCosAgentBtw).toHaveBeenCalledExactlyOnceWith(runningAgent.id, 'Additional context', { silent: true });
+    await act(async () => send.resolve({ success: true }));
+    expect(finish).toBeEnabled();
+    expect(input).toHaveValue('');
+  });
+
   it('does not show the finish action for inactive cards', () => {
     render(
       <MemoryRouter>
@@ -1183,12 +1217,20 @@ describe('AgentCard goal fidelity', () => {
   });
 
   it('queues an isolated investigation with the original prompt and app, then links to the task', async () => {
-    getCosAgentPrompt.mockResolvedValue({ prompt: 'Resolve issue #123 acceptance criteria' });
+    const originalPrompt = Promise.withResolvers();
+    getCosAgentPrompt.mockReturnValueOnce(originalPrompt.promise);
     addCosTask.mockResolvedValue({ id: 'task-investigation', approvalRequired: false });
     render(<MemoryRouter><AgentCard agent={{ ...withReview({ verdict: 'rethink', missing: ['Example gap'] }),
       metadata: { ...agent.metadata, taskApp: 'example-app' } }} completed /></MemoryRouter>);
-    await userEvent.click(screen.getByRole('button', { name: 'Investigate findings' }));
-    await waitFor(() => expect(addCosTask).toHaveBeenCalledWith(expect.objectContaining({
+    const investigate = screen.getByRole('button', { name: 'Investigate findings' });
+    act(() => {
+      fireEvent.click(investigate);
+      fireEvent.click(investigate);
+    });
+    expect(investigate).toBeDisabled();
+    expect(getCosAgentPrompt).toHaveBeenCalledTimes(1);
+    await act(async () => originalPrompt.resolve({ prompt: 'Resolve issue #123 acceptance criteria' }));
+    await waitFor(() => expect(addCosTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       app: 'example-app', type: 'user', isInvestigation: true,
       prompt: expect.stringContaining('Resolve issue #123 acceptance criteria'),
     }), { silent: true }));

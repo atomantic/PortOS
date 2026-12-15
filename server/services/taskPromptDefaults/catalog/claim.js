@@ -97,7 +97,7 @@ function claimImplement(forge) {
   const cli = forge === 'github' ? 'gh' : 'glab';
   return `## Phase 4 — Implement
 
-Write code, tests and docs following the repository's AGENTS.md / CLAUDE.md.${jira ? ' Observe its route error handling, functional style, Zod validation, Tailwind tokens and reactive UI conventions.' : ''} Run relevant tests as you go.${jira ? '' : '\n\n' + claimSliceRule(pr)}
+Write code, tests and docs following the repository's AGENTS.md / CLAUDE.md.${jira ? ' Observe its route error handling, functional style, validation, Tailwind tokens and reactive UI conventions. In PortOS, define request schemas with `server/lib/schema/` in the corresponding `server/lib/*Validation.js` module.' : ''} Run relevant tests as you go.${jira ? '' : '\n\n' + claimSliceRule(pr)}
 
 **Roll discovered backbone work INTO this ${pr}** — include supporting helpers, refactors and tests. Only defer genuinely-large adjacent work.${jira ? '' : ` File it with \`${cli} issue create\`, include \`Related to #<num>\` and follow the shared Issue Filing Labels contract above.`}
 

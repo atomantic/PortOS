@@ -11,6 +11,9 @@ import AgentResultLine, { SecurityScanEvidence } from '../AgentResultLine';
 import DeliveryStatus from '../DeliveryStatus';
 import AuditSourceEvidence from '../AuditSourceEvidence';
 import { isSafeHref } from '../../../lib/isSafeHref.js';
+import { preventAccidentalEnter } from '../../../lib/a11yKeyboard.js';
+import useMounted from '../../../hooks/useMounted';
+import { useSingleFlight } from '../../../hooks/useSingleFlight';
 import { formatDateTime } from '../../../lib/formatters';
 import { AgentProgress, AgentRuntimeStatus } from './AgentRuntimeStatus';
 import AgentMemoriesUsed from './AgentMemoriesUsed';
@@ -103,8 +106,9 @@ function InvestigateFindingsButton({ agent }) {
   const [task, setTask] = useState(null);
   const [error, setError] = useState(null);
 
-  const investigate = async () => {
-    if (pending || task) return;
+  const mounted = useMounted();
+  const investigate = useSingleFlight(async () => {
+    if (task) return;
     setPending(true);
     setError(null);
     await getCosAgentPrompt(agent.id, { silent: true }).then(async ({ prompt }) => {
@@ -125,9 +129,13 @@ function InvestigateFindingsButton({ agent }) {
         ].join('\n\n'),
       }, { silent: true });
       if (!created?.id) throw new Error('No investigation task was returned');
-      setTask(created);
-    }).catch(err => setError(err.message)).finally(() => setPending(false));
-  };
+      if (mounted.current) setTask(created);
+    }).catch(err => {
+      if (mounted.current) setError(err.message);
+    }).finally(() => {
+      if (mounted.current) setPending(false);
+    });
+  });
 
   return (
     <div className="mt-2 text-xs">
@@ -136,7 +144,7 @@ function InvestigateFindingsButton({ agent }) {
           {task.approvalRequired ? 'Investigation awaiting approval' : 'View queued investigation'}
         </Link>
       ) : (
-        <button type="button" onClick={investigate} disabled={pending}
+        <button type="button" onClick={investigate} onKeyDown={preventAccidentalEnter} disabled={pending}
           className="px-2 py-1 rounded border border-port-border text-port-accent disabled:opacity-50">
           {pending ? 'Queuing investigation…' : 'Investigate findings'}
         </button>
