@@ -29,7 +29,8 @@
  * The pure mappers (video-id parse, day-label resolution, candidate mapping) are
  * exported and unit-tested against saved DOM-shaped fixtures — no browser or DB.
  */
-import { dataPath, ensureDir, atomicWrite, tryReadFile, safeJSONParse, sleep } from '../lib/fileUtils.js';
+import { dataPath, sleep } from '../lib/fileUtils.js';
+import { createPeriodicSyncRunner } from '../lib/periodicSync/periodicSyncRunner.js';
 import { todayInTimezone, localDayRangeUtc } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { getSettings } from './settings.js';
@@ -230,26 +231,6 @@ export async function getYoutubeConfig() {
   };
 }
 
-function stateFilePath() {
-  return dataPath('youtube', STATE_FILE);
-}
-
-// Machine-local last-run status. NOT federated — it references the local browser
-// profile and machine-local activity rows.
-export async function readSyncState() {
-  const raw = await tryReadFile(stateFilePath());
-  const parsed = raw ? safeJSONParse(raw, null, { allowArray: false }) : null;
-  return {
-    lastRunAt: parsed?.lastRunAt || null,
-    lastResult: parsed?.lastResult || null,
-  };
-}
-
-async function writeSyncState(state) {
-  await ensureDir(dataPath('youtube'));
-  await atomicWrite(stateFilePath(), JSON.stringify(state, null, 2));
-}
-
 // ---------------------------------------------------------------------------
 // Browser helpers (side-effecting — CDP). Never throw to the caller: a scrape
 // failure returns a status report the UI renders (mirrors message lastSyncStatus).
@@ -316,24 +297,22 @@ export async function checkSetup() {
 // (scheduler / explicit endpoint), so failures return a status report, not throw.
 // ---------------------------------------------------------------------------
 
-// Re-entrancy guard: a manual "Sync now" overlapping a scheduler tick would
-// scrape the same page twice (deduped, but wasteful). Concurrent callers share
-// the in-flight pass.
-let syncInFlight = null;
-export async function runSync() {
-  if (syncInFlight) return syncInFlight;
-  syncInFlight = withYoutubeTab(doRunSync).finally(() => { syncInFlight = null; });
-  return syncInFlight;
-}
+// History and playlist sync share the same managed browser tab.
+export const { getStatus, readSyncState, runSync } = createPeriodicSyncRunner({
+  statePath: () => dataPath('youtube', STATE_FILE),
+  sync: doRunSync,
+  withLock: withYoutubeTab,
+  loadStatus: async () => ({ config: await getYoutubeConfig() }),
+});
 
-async function doRunSync() {
+async function doRunSync({ saveResult }) {
   const started = Date.now();
   const { page, status } = await ensureHistoryPage();
   if (!page) {
     const result = status === 'no-browser'
       ? { ok: false, status, error: 'Managed browser is not running', remediation: NO_BROWSER_REMEDIATION }
       : { ok: false, status: 'auth-required', needsAuth: true, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION };
-    await writeSyncState({ lastRunAt: new Date().toISOString(), lastResult: result });
+    await saveResult(result);
     console.log(`📺 YouTube sync: ${result.error}`);
     return result;
   }
@@ -341,13 +320,13 @@ async function doRunSync() {
   const extracted = await evaluateOnPage(page, buildExtractionScript()).catch(() => null);
   if (!extracted || !Array.isArray(extracted.entries)) {
     const result = { ok: false, status: 'extraction-failed', error: 'Could not extract history entries — the page layout may have changed (selectors need repair)' };
-    await writeSyncState({ lastRunAt: new Date().toISOString(), lastResult: result });
+    await saveResult(result);
     console.error(`📺 YouTube sync: extraction failed — selectors may need repair`);
     return result;
   }
   if (extracted.signedOut) {
     const result = { ok: false, status: 'auth-required', needsAuth: true, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION };
-    await writeSyncState({ lastRunAt: new Date().toISOString(), lastResult: result });
+    await saveResult(result);
     console.log(`📺 YouTube sync: signed out of YouTube`);
     return result;
   }
@@ -380,13 +359,7 @@ async function doRunSync() {
     skipped: recordResult.skipped,
     durationMs: Date.now() - started,
   };
-  await writeSyncState({ lastRunAt: new Date().toISOString(), lastResult: result });
+  await saveResult(result);
   console.log(`📺 YouTube sync: scanned ${result.scanned}, recorded ${result.recorded} watch(es)${persistFailed ? ' — PERSIST FAILED' : ''} in ${result.durationMs}ms`);
   return result;
-}
-
-// Status for the settings UI: config + last-run state (no scrape).
-export async function getStatus() {
-  const [config, state] = await Promise.all([getYoutubeConfig(), readSyncState()]);
-  return { config, state };
 }
