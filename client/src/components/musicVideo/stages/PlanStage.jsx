@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from '../../../lib/router/index.js';
+import useMounted from '../../../hooks/useMounted.js';
 import { CheckCircle2, ListMusic, Loader2, RotateCcw } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import toast from '../../ui/Toast';
@@ -43,13 +44,9 @@ export default function PlanStage({ board }) {
   const timingSong = useMemo(() => storyboardFitSong(project), [project]);
   // A board edit syncs the shots on the server before it answers: read them again.
   const syncOn = project.storyboardSync === true;
-  const mountedRef = useRef(true);
+  const mountedRef = useMounted();
   const projectIdRef = useRef(project.id);
   projectIdRef.current = project.id;
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
   const boardSeen = useRef(null);
   useEffect(() => {
     boardSeen.current = null;
