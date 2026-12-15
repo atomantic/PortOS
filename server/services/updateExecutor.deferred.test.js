@@ -12,6 +12,35 @@ import { requestManualUpdate } from '../../scripts/manual-update-recovery.mjs';
 
 vi.mock('./updateChecker.js', () => ({ recordUpdateResult: vi.fn(async () => {}), getCurrentVersion: vi.fn(async () => '0.0.0') }));
 
+const traceDirectory = root => join(root, 'update-trace');
+
+// Project the fixture supervisor's per-attempt trace onto allowlisted values:
+// whether the update child closed, its exit status, signal and terminal record,
+// and the typed code of a refusal thrown before or around the launch.
+function projectUpdateChild(raw) {
+  if (raw === null || raw === 'unreadable') return raw;
+  let traced;
+  try { traced = JSON.parse(raw); } catch { return 'unreadable'; }
+  if (traced?.spawned !== true) return 'unreadable';
+  if (!('code' in traced)) return { closed: false };
+  return {
+    closed: true,
+    exitCode: Number.isInteger(traced.code) && traced.code >= 0 && traced.code <= 255 ? traced.code : null,
+    signal: /^SIG[A-Z0-9]{1,16}$/.test(traced.signal ?? '') ? traced.signal : null,
+    terminal: [true, false, 'missing', 'unreadable'].includes(traced.terminal) ? traced.terminal : null,
+  };
+}
+
+async function supervisorTrace(root, attempt) {
+  const read = name => readFile(join(traceDirectory(root), `${attempt}.${name}`), 'utf8')
+    .catch(error => error.code === 'ENOENT' ? null : 'unreadable');
+  const error = await read('supervisor-error');
+  return {
+    updateChild: projectUpdateChild(await read('update-child')),
+    supervisorError: error === null || error === 'uncoded' || /^[A-Z][A-Z0-9_]{0,63}$/.test(error) ? error : 'unreadable',
+  };
+}
+
 // Match the detached attempt by its PID. The automatic waiter has a separate
 // control directory and can leave its own exit record while the manual run settles.
 async function completionEvidence(root, admission, launch, outcome) {
@@ -41,9 +70,9 @@ async function completionEvidence(root, admission, launch, outcome) {
       if (!/^[0-9]{1,3}$/.test(exit) || Number(exit) > 255) throw new Error('No valid detached exit status');
       return Number(exit);
     }, { timeout: 10000 }).catch(() => null);
-    return { completion, admissionTerminal, supervisorExitStatus };
+    return { completion, admissionTerminal, supervisorExitStatus, supervisorTrace: await supervisorTrace(root, attempt) };
   }
-  return { completion, admissionTerminal: null, supervisorExitStatus: null };
+  return { completion, admissionTerminal: null, supervisorExitStatus: null, supervisorTrace: null };
 }
 
 describe.skipIf(process.platform === 'win32')('service launch through the real detached supervisor', () => {
@@ -74,7 +103,8 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
       if (update.started) fixtureCompletions.push(update.completion);
       return update;
     };
-    installUpdateTestSupervisor(root);
+    mkdirSync(traceDirectory(fixtureRoot));
+    installUpdateTestSupervisor(root, { attemptTraceDir: traceDirectory(fixtureRoot) });
   });
 
   afterEach(async () => {
@@ -150,6 +180,7 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
         completion: { success: false, uncertain: false, failedStep: 'starting', errorCode: 'UPDATE_INTERRUPTION_REQUIRED' },
         admissionTerminal: { success: false, interrupted: false },
         supervisorExitStatus: 1,
+        supervisorTrace: { updateChild: null, supervisorError: 'UPDATE_INTERRUPTION_REQUIRED' },
       });
       expect(existsSync(join(root, 'consent-applied'))).toBe(false);
       expect(Object.keys(admission.deferredUpdate.get().result)).toHaveLength(4);
@@ -207,10 +238,12 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
       completion: { success: false, uncertain: false, failedStep: 'starting', errorCode: null },
       admissionTerminal: { success: false, interrupted: false },
       supervisorExitStatus: 19,
+      supervisorTrace: { updateChild: { closed: true, exitCode: 19, signal: null, terminal: 'missing' }, supervisorError: null },
     });
     expect(await completionEvidence(root, admission, { supervisorPid: null }, outcome)).toMatchObject({
       admissionTerminal: null,
       supervisorExitStatus: null,
+      supervisorTrace: null,
     });
     const unrelatedAdmission = {
       deferredUpdate: { get: () => ({ result: { id: 'another-attempt', success: true } }) },
