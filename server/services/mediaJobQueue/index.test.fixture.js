@@ -132,6 +132,8 @@ export const stubs = {
   cancelSharingCopy: vi.fn(() => true),
   renderComposition: vi.fn(async () => ({})),
   cancelComposition: vi.fn(),
+  bounceDaw: vi.fn(() => new Promise(() => {})),
+  cancelDaw: vi.fn(() => true),
   renderSuperCollider: vi.fn(() => new Promise(() => {})),
   cancelSuperCollider: vi.fn(() => true),
 };
@@ -165,6 +167,10 @@ vi.mock('../htmlComposition/index.js', () => ({
   cancel: (...args) => stubs.cancelComposition(...args),
 }));
 
+vi.mock('../dawSessions/bounce.js', () => ({
+  bounceDaw: (...args) => stubs.bounceDaw(...args),
+  cancel: (...args) => stubs.cancelDaw(...args),
+}));
 vi.mock('../superColliderRender.js', () => ({
   renderSuperCollider: (...args) => stubs.renderSuperCollider(...args),
   cancel: (...args) => stubs.cancelSuperCollider(...args),

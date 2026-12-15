@@ -41,7 +41,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { PATHS } from '../../lib/fileUtils.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
 import { probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
-import { importUploadedTrack } from '../pipeline/musicLibrary.js';
+import { importUploadedTrack, statMusicTrack } from '../pipeline/musicLibrary.js';
 import { getProject, updateProject } from './projects.js';
 import { CLEARED_VOCAL_STEM } from './projectsLogic.js';
 import { requireProject } from './requireProject.js';
@@ -138,16 +138,31 @@ export async function attachVocalStem(projectId, { tempPath, originalName, sourc
         await unlink(join(PATHS.music, filename)).catch(() => {});
         throw songChanged();
       }
-      return updateProject(projectId, {
-        vocalStemFilename: filename,
-        vocalStemMasterFilename: basename(masterPath),
-        vocalStemDerived: derived === true,
-        performanceConditioningSource: 'vocal-stem',
-      });
+      return attachStemFilename(projectId, filename, masterPath, derived);
     });
   } finally {
     await unlink(tempPath).catch(() => {});
   }
+}
+
+const attachStemFilename = (projectId, filename, masterPath, derived) => updateProject(projectId, {
+  vocalStemFilename: filename,
+  vocalStemMasterFilename: basename(masterPath),
+  vocalStemDerived: derived,
+  performanceConditioningSource: 'vocal-stem',
+});
+
+/** Attach a Demucs output already published in the shared music library. */
+export async function attachLibraryVocalStem(projectId, { filename, sourcePath }) {
+  const { resolveMasterAudioPath } = await import('./masterAudioPath.js');
+  return withBackupAssetPublication(async () => {
+    if (!await statMusicTrack(filename)) {
+      throw new ServerError('The separated vocal stem is missing. Run Separate vocals again.', { status: 404, code: 'MUSIC_VIDEO_VOCAL_STEM_MISSING' });
+    }
+    const masterPath = await resolveMasterAudioPath(await requireProject(projectId));
+    if (basename(sourcePath) !== basename(masterPath)) throw songChanged();
+    return attachStemFilename(projectId, filename, masterPath, true);
+  });
 }
 
 /**

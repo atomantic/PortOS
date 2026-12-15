@@ -3,7 +3,10 @@
 import { assertSafeFilename, isSafeFilename } from './fileUtils.js';
 
 
-export const SUPPORTED_AUDIO_EXTENSIONS = Object.freeze(['.mp3', '.wav', '.m4a', '.ogg', '.flac']);
+export const MUSIC_AUDIO_DEMUXERS = Object.freeze({
+  '.mp3': 'mp3', '.wav': 'wav', '.m4a': 'mov', '.ogg': 'ogg', '.flac': 'flac',
+});
+export const SUPPORTED_AUDIO_EXTENSIONS = Object.freeze(Object.keys(MUSIC_AUDIO_DEMUXERS));
 
 /**
  * Validate a stored music filename — same pattern as the rest of the codebase.

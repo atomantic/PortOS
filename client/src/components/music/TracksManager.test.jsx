@@ -42,6 +42,8 @@ vi.mock('../../services/apiTracks.js', async (importOriginal) => ({
   uploadTrackAudio: vi.fn(),
   attachTrackAudio: vi.fn(),
   listMusicLibrary: vi.fn(),
+  listTrackStems: vi.fn(),
+  separateTrackStems: vi.fn(),
   selectTrackRender: vi.fn(),
   deleteTrackRender: vi.fn(),
   TRACK_TITLE_MAX: 200,
@@ -61,6 +63,8 @@ import {
   updateTrack,
   uploadTrackAudio,
   listMusicLibrary,
+  listTrackStems,
+  separateTrackStems,
 } from '../../services/apiTracks.js';
 import { listAlbums } from '../../services/apiAlbums.js';
 import { listMusicVideoMidiSources } from '../../services/apiMusicVideo.js';
@@ -638,5 +642,49 @@ describe('<TracksManager> music library picker', () => {
 
     expect(await screen.findByText('The music library is empty — upload a track first.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+
+describe('<TracksManager> stems', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('starts the chosen split, shows live progress, and offers each stem for playback, download and saving', async () => {
+    const stream = { close: vi.fn() };
+    const eventSource = vi.fn(function EventSource() { return stream; });
+    vi.stubGlobal('EventSource', eventSource);
+    listTracks.mockResolvedValue([TRACK]);
+    listAlbums.mockResolvedValue([]);
+    listMusicVideoMidiSources.mockResolvedValue([]);
+    listTrackStems.mockResolvedValue({ modes: {}, active: [], renderId: 'active-take' });
+    separateTrackStems.mockResolvedValue({ jobId: 'stem-job' });
+    createTrack.mockResolvedValue({ id: 'track-stem', title: 'Example Song - Vocals', audioFilename: 'vocals.wav' });
+    renderAt(TRACK.id);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Stems' }));
+    const split = await screen.findByLabelText('Split mode');
+    expect(within(split).getAllByRole('option')).toHaveLength(3);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Separate stems' })).toBeEnabled());
+    fireEvent.change(split, { target: { value: '6-stem' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Separate stems' }));
+    expect(separateTrackStems).toHaveBeenCalledWith(TRACK.id, { mode: '6-stem', renderId: 'active-take' }, { silent: true });
+    await waitFor(() => expect(eventSource).toHaveBeenCalledWith('/api/tracks/stems/separate/stem-job/events'));
+    act(() => stream.onmessage({ data: JSON.stringify({ type: 'progress', stage: 'separating', percent: 40 }) }));
+    expect(await screen.findByRole('progressbar', { name: 'Stem separation progress' })).toHaveAttribute('value', '40');
+
+    const stems = Object.fromEntries(['vocals', 'drums', 'bass', 'guitar', 'piano', 'other'].map((name) => [name, `${name}.wav`]));
+    act(() => stream.onmessage({ data: JSON.stringify({ type: 'complete', mode: '6-stem', stems }) }));
+    for (const [name, filename] of Object.entries(stems)) {
+      expect(await screen.findByLabelText(`Audition ${name}`)).toHaveAttribute('src', `/data/music/${filename}`);
+      expect(screen.getByRole('link', { name: `Download ${name}` })).toHaveAttribute('download', filename);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save vocals as a track' }));
+    expect(createTrack).toHaveBeenCalledWith({
+      title: 'Example Song - Vocals', audioFilename: 'vocals.wav', artist: '', artistId: '',
+    }, { silent: true });
+    expect(await screen.findByRole('button', { name: 'Example Song - Vocals' })).toBeVisible();
   });
 });

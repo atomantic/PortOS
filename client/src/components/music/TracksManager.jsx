@@ -30,6 +30,7 @@ import ArtistPicker from './ArtistPicker';
 import MusicGenPanel from './MusicGenPanel';
 import ChiptunePanel from './ChiptunePanel';
 import TrackWaveformHost from './TrackWaveformHost';
+import TrackStems from './TrackStems';
 import TrackRenderCard from './TrackRenderCard';
 import TrackRenderModal from './TrackRenderModal';
 import { currentCodeLanguage, savedCodeSongPath } from './studio/savedCodeSong.js';
@@ -805,6 +806,14 @@ export default function TracksManager() {
                       ))}
                     </div>
                   )}
+
+                  {persisted && activeFilename ? (
+                    <TrackStems
+                      key={JSON.stringify([persisted.id, activeFilename])}
+                      track={persisted}
+                      onSaved={upsertLocal}
+                    />
+                  ) : null}
 
                   {libraryOpen ? (
                     <div className="mt-1 border border-port-border rounded-lg bg-port-bg max-h-48 overflow-y-auto">

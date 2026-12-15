@@ -6,6 +6,7 @@ import { assertSafeMusicFilename } from './musicFilename.js';
 import { YOUTUBE_VIDEO_URL_RE, YOUTUBE_URL_INVALID_MESSAGE } from './youtubeUrl.js';
 import { SUNO_SONG_URL_RE, SUNO_URL_INVALID_MESSAGE } from './sunoSong.js';
 import { PAINTED_CANVAS_LIMITS } from './paintedCanvas.js';
+import { STEM_MODES } from './music/demucsStemModes.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
 import { MUSCRIPTOR_MODELS } from './muscriptorModels.js';
 
@@ -187,3 +188,9 @@ export const trackTranscribeMidiSchema = z.object({
   model: z.enum(MUSCRIPTOR_MODELS).optional(),
   renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional(),
 }).strict();
+
+const stemRenderId = z.string().min(1).max(tracks.RENDER_ID_MAX).regex(/^[A-Za-z0-9_-]+$/).optional();
+
+export const trackStemsQuerySchema = z.strictObject({ renderId: stemRenderId });
+
+export const trackStemSeparationSchema = trackStemsQuerySchema.extend({ mode: z.enum(STEM_MODES) });

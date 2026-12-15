@@ -418,6 +418,7 @@ describe('mediaJobQueue per-kind runtime wiring', () => {
     { kind: 'html-composition', params: { directory: 'compositions/example' }, entry: 'renderComposition', bus: 'video', verb: 'Generating', window: WINDOWS.IMAGE },
     { kind: 'image', params: {}, entry: 'generateImage', bus: 'image', verb: 'Generating', window: WINDOWS.IMAGE },
     { kind: 'audio', params: {}, entry: 'generateAudio', bus: 'audio', verb: 'Generating', window: WINDOWS.AUDIO },
+    { kind: 'daw-bounce', params: {}, entry: 'bounceDaw', bus: 'audio', verb: 'Bouncing', window: WINDOWS.IMAGE },
     { kind: 'supercollider', params: {}, entry: 'renderSuperCollider', bus: 'audio', verb: 'Generating', window: WINDOWS.IMAGE },
   ];
   const busFor = (name) => ({
@@ -474,7 +475,9 @@ describe('mediaJobQueue per-kind runtime wiring', () => {
       check(jobId, ['started', 'progress', 'progress', 'completed']);
       expect(wire(jobId)[1][1]).toMatchObject({ totalSteps: 4, etaMs: 200 });
       const write = vi.fn();
-      mediaJobQueue.attachSseClient(jobId, { write, writeHead: vi.fn(), end: vi.fn(), on: vi.fn() });
+      const response = { write, writeHead: vi.fn(), end: vi.fn(), on: vi.fn() };
+      if (kind === 'daw-bounce') expect(mediaJobQueue.attachSseClient(jobId, response)).toBe(false);
+      expect(mediaJobQueue.attachSseClient(jobId, response, { kind })).toBe(true);
       const frame = JSON.parse(write.mock.calls.at(-1)[0].slice('data: '.length));
       expect(frame.type).toBe('complete');
       expect(wire(jobId).at(-1)[1]).toEqual(frame.result);

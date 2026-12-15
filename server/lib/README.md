@@ -33,6 +33,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `conceptExplorer/` | Concept Explorer vocabulary, lineage tags, tree indexing, and request schemas. Orchestration lives in `server/services/conceptExplorer/`. |
 | `continuity/` | Shot continuity bindings shared by the editor and audit services. |
 | `cos/` | Chief of Staff validation, issue context, persistence projections, federation policy, and tool contracts. Orchestration lives in `server/services/cos/`. |
+| `daw/` | DAW session validation and offline audio filter planning. |
 | `decisionClassifiers/` | Leaf path constants shared between navigation and the decision-classifier engine registry without pulling engine metadata into the client shell. |
 | `digitalTwin/` | Digital Twin analysis input limit and the joins the analyzers send, shared by request schemas, services and the client counters. Schemas stay flat in `digitalTwin*Validation.js`. `digitalTwin/moduleSummaries.test.js` enforces its headers. |
 | `dockerContainment/` | Docker containment settings schema and browser-safe validation rules shared with the settings editor. |
@@ -66,6 +67,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `lifecycle/` | Process lifecycle registries such as graceful-shutdown hook registration. |
 | `maintenance/` | Maintenance reservation state transitions. |
 | `mediaModels/` | Shipped media-model catalog defaults, metadata, and upgrades. |
+| `music/` | Shared music helpers, including Demucs stem modes, model plans, and output names. |
 | `pi/` | Pi provider endpoint extension. |
 | `realtime/` | Realtime client and server transport, event emitters, and wire protocol. |
 | `schema/` | Shared schema primitives and JSON Schema conversion. |

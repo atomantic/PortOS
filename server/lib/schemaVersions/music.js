@@ -16,3 +16,6 @@ export const MUSIC_SCHEMA_VERSIONS = Object.freeze({
   // Music video project body (LWW whole); v65 = optional harmonic analysis and multi-resolution waveform peaks.
   musicVideoProjects: 65,
 });
+
+// Machine-local formats are deliberately absent from peer schema metadata.
+export const LOCAL_MUSIC_SCHEMA_VERSIONS = Object.freeze({ dawSessions: 1 });

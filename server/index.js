@@ -214,6 +214,7 @@ const universeBuilderRoutes = createLazyRouter(() => import('./routes/universeBu
 const authorsRoutes = createLazyRouter(() => import('./routes/authors.js'));
 const artistsRoutes = createLazyRouter(() => import('./routes/artists.js'));
 const albumsRoutes = createLazyRouter(() => import('./routes/albums.js'));
+const dawRoutes = createLazyRouter(() => import('./routes/daw.js'));
 const tracksRoutes = createLazyRouter(() => import('./routes/tracks.js'));
 const musicRoutes = createLazyRouter(() => import('./routes/music.js'));
 const superColliderRoutes = createLazyRouter(() => import('./routes/superCollider.js'));
@@ -506,6 +507,7 @@ app.use('/api/authors', authorsRoutes);
 app.use('/api/artists', artistsRoutes);
 app.use('/api/albums', albumsRoutes);
 app.use('/api/tracks', tracksRoutes);
+app.use('/api/daw', dawRoutes);
 app.use('/api/music/supercollider', superColliderRoutes);
 app.use('/api/docker-containment', dockerContainmentRoutes);
 app.use('/api/music', musicRoutes);

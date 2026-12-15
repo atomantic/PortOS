@@ -163,6 +163,13 @@ const MEDIA_JOB_RUNTIME = Object.freeze({
     invoke: (mod, request) => mod.generateAudio(request),
   },
   // Window and verb inherited from the old default arms (see html-composition).
+  'daw-bounce': {
+    events: audioGenEvents,
+    verb: 'Bouncing',
+    watchdogMs: flatWatchdog(WATCHDOG_IMAGE_MS),
+    modules: { default: () => loadMediaRuntimeModule('dawBounce') },
+    invoke: (mod, request) => mod.bounceDaw(request),
+  },
   supercollider: {
     events: audioGenEvents,
     verb: 'Generating',

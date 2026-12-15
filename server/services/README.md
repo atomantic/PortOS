@@ -23,6 +23,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `usage/` | Usage accounting, reconciliation, backfill, retention, and fleet billing. |
 | `agent/`, `cos/` | CoS agent lifecycle, spawning state and the Chief-of-Staff task/tool services. |
 | `music/` | Reference audio analysis for the music studio. |
+| `stemSeparation/` | Shared Demucs stem jobs, locked runtime provisioning, and the content-addressed stem cache. |
 | `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `film/`, `videoTimeline/` | Media generation and music-video render pipelines. |
 | `pipeline/`, `storyboards/`, `writersRoom/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |
 | `catalog/`, `catalogDB/`, `catalogIdentity/`, `universeBuilder/` | Creative catalog, ingredients and universe records. |
@@ -31,6 +32,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `agentTuiSpawning/` | Agent PTY lifecycle, invocation configuration, output spooling, and completion sentinels. |
 | `trackAudioIntel/` | Local per-render audio measurements, file freshness, manual tempo and section edits, and Synth reference evidence. |
 | `albums/`, `artists/`, `authors/`, `tracks/` | Record logic and persistence for music and author catalogs. |
+| `dawSessions/` | Local DAW arrangements, storage backends, and imports from the music library. |
 | `autonomousJobs/` | Autonomous job handlers, state, and run notes. |
 | `blenderModels/` | Blender model generation, baking, review views, and records. |
 | `blenderWorkspace/` | Blender workspace workers, source trees, and job containment. |
