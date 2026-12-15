@@ -1,11 +1,11 @@
 import TakeMediaImage from '../TakeMediaImage.jsx';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { Activity, Ban, Bookmark, Check, Film, FolderInput, Image as ImageIcon, Library, Pencil, Search, Star, Trash2, Undo2 } from '../../icons';
 import { findCapturedMakingOfItem } from '../MakingOfCaptureContext.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
-import TabPills from '../../ui/TabPills.jsx';
+import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import toast from '../../ui/Toast.jsx';
 import { DeleteConfirm, applyPoolDelete, filterPool, poolKey, settlePoolDelete, usedLabel } from '../scene/SceneTakePicker.jsx';
@@ -48,6 +48,7 @@ const ACTION = 'inline-flex min-h-[44px] items-center gap-1 rounded border borde
  */
 export default function AssetsStage({ board }) {
   const { project, takes, onEditShot, onCaptureMakingOf } = board;
+  const tabPrefix = useId();
   const projectId = project.id;
   const shotNumbers = numberShots(project.scenes);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -204,150 +205,152 @@ export default function AssetsStage({ board }) {
   return (
     <div className="space-y-2">
       <TabPills activeTab={tab} onChange={(id) => { setParams({ kind: id === 'clips' ? 'clips' : null, asset: null }); setShown(PAGE); setConfirmDelete(null); }}
-        variant="pills" size="sm"
+        variant="pills" size="sm" ariaLabel="Asset types" controlsIdPrefix={tabPrefix}
         tabs={[{ id: 'stills', label: 'Stills', icon: ImageIcon, count: kindCounts.stills }, { id: 'clips', label: 'Clips', icon: Film, count: kindCounts.clips }]} />
-      <label htmlFor="mv-assets-search" className="flex items-center gap-2 rounded border border-port-border bg-port-bg px-2">
-        <Search size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />
-        <span className="sr-only">Search prompts or shot number</span>
-        <input id="mv-assets-search" type="search" value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }}
-          placeholder="Search prompts or shot #" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-none pointer-fine:sm:min-h-[32px]" />
-      </label>
-      <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
-        {FILTERS.map((entry) => (
-          <button key={entry.id} type="button" aria-pressed={filter === entry.id}
-            onClick={() => { setFilter(entry.id); setShown(PAGE); setConfirmDelete(null); }}
-            className={`${CHIP} ${filter === entry.id ? 'border-port-accent text-port-accent' : 'border-port-border'} ${entry.id === 'bad' ? 'text-port-error' : ''}`}>
-            {entry.label} {formatCount(filterCounts[entry.id], { fallback: '0' })}
-          </button>
-        ))}
-      </div>
-      {picked && (
-        <div className="space-y-2 rounded border border-port-border p-2">
-          {kind === 'video'
-            ? <video key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />
-            : <img src={takeImageUrl(picked)} alt="" className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />}
-          <p className="text-[11px] text-port-text-muted">
-            {[pickedShot ? `Made for shot ${pickedShot}` : 'On the floor', usedLabel(picked, shotNumbers)].filter(Boolean).join(' · ')}
-          </p>
-          {picked.prompt && <p className="line-clamp-3 text-[11px] text-port-text-muted">{picked.prompt}</p>}
-          <div className="flex flex-wrap gap-2">
-            {pickedShot && onEditShot && (
-              <button type="button" onClick={() => onEditShot(picked.sceneId)} className={ACTION}>
-                <Pencil size={14} aria-hidden="true" />Open shot {pickedShot}
-              </button>
-            )}
-            <button type="button" disabled={working} onClick={() => toggleMark('ingredient')} aria-pressed={picked.mark === 'ingredient'}
-              title="Good, not placed yet: keep it as an ingredient" className={`${ACTION} ${picked.mark === 'ingredient' ? 'border-port-warning text-port-warning' : ''}`}>
-              <Star size={14} aria-hidden="true" />Ingredient
+      <div role="tabpanel" id={tabPanelId(tabPrefix, tab)} aria-labelledby={tabButtonId(tabPrefix, tab)} className="space-y-2">
+        <label htmlFor="mv-assets-search" className="flex items-center gap-2 rounded border border-port-border bg-port-bg px-2">
+          <Search size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />
+          <span className="sr-only">Search prompts or shot number</span>
+          <input id="mv-assets-search" type="search" value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }}
+            placeholder="Search prompts or shot #" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-none pointer-fine:sm:min-h-[32px]" />
+        </label>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
+          {FILTERS.map((entry) => (
+            <button key={entry.id} type="button" aria-pressed={filter === entry.id}
+              onClick={() => { setFilter(entry.id); setShown(PAGE); setConfirmDelete(null); }}
+              className={`${CHIP} ${filter === entry.id ? 'border-port-accent text-port-accent' : 'border-port-border'} ${entry.id === 'bad' ? 'text-port-error' : ''}`}>
+              {entry.label} {formatCount(filterCounts[entry.id], { fallback: '0' })}
             </button>
-            <button type="button" disabled={working} onClick={(e) => toggleMark('bad', { keepInUse: e.shiftKey || e.altKey })} aria-pressed={picked.mark === 'bad'}
-              title="Failed or unusable: clean it up later (Shift+click to keep in use)" className={`${ACTION} ${picked.mark === 'bad' ? 'border-port-error text-port-error' : ''}`}>
-              <Ban size={14} aria-hidden="true" />Bad
-            </button>
-            {inUse(picked) && picked.mark !== 'bad' && (
-              <button type="button" disabled={working} onClick={() => toggleMark('bad', { keepInUse: true })}
-                title="Mark bad, keep in use without moving selections" className={`${ACTION} text-xs text-port-text-muted hover:text-port-text`}>
-                Mark bad, keep in use
-              </button>
-            )}
-            {onCaptureMakingOf && (() => {
-              const captured = findCapturedMakingOfItem(project.makingOfStory, picked.kind, picked.assetId);
-              return (
-                <button type="button" disabled={working} aria-pressed={Boolean(captured)}
-                  onClick={() => onCaptureMakingOf({
-                    kind: picked.kind === 'video' ? 'video' : 'image',
-                    assetId: picked.assetId,
-                    sceneId: picked.sceneId || null,
-                    label: pickedShot ? `Shot ${pickedShot} ${noun}` : (picked.prompt || '').slice(0, 80) || picked.assetId,
-                    role: picked.mark === 'bad' ? 'fail' : inUse(picked) ? 'final' : 'process',
-                  })}
-                  className={`${ACTION} ${captured ? 'border-port-accent text-port-accent' : ''}`}>
-                  <Bookmark size={14} aria-hidden="true" />{captured ? 'In Making of' : 'Making of'}
+          ))}
+        </div>
+        {picked && (
+          <div className="space-y-2 rounded border border-port-border p-2">
+            {kind === 'video'
+              ? <video key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />
+              : <img src={takeImageUrl(picked)} alt="" className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />}
+            <p className="text-[11px] text-port-text-muted">
+              {[pickedShot ? `Made for shot ${pickedShot}` : 'On the floor', usedLabel(picked, shotNumbers)].filter(Boolean).join(' · ')}
+            </p>
+            {picked.prompt && <p className="line-clamp-3 text-[11px] text-port-text-muted">{picked.prompt}</p>}
+            <div className="flex flex-wrap gap-2">
+              {pickedShot && onEditShot && (
+                <button type="button" onClick={() => onEditShot(picked.sceneId)} className={ACTION}>
+                  <Pencil size={14} aria-hidden="true" />Open shot {pickedShot}
                 </button>
-              );
-            })()}
-            {!inUse(picked) && (
-              <button type="button" disabled={working} onClick={() => setConfirmDelete('picked')} className={ACTION}>
-                <Trash2 size={14} aria-hidden="true" />Delete
+              )}
+              <button type="button" disabled={working} onClick={() => toggleMark('ingredient')} aria-pressed={picked.mark === 'ingredient'}
+                title="Good, not placed yet: keep it as an ingredient" className={`${ACTION} ${picked.mark === 'ingredient' ? 'border-port-warning text-port-warning' : ''}`}>
+                <Star size={14} aria-hidden="true" />Ingredient
               </button>
+              <button type="button" disabled={working} onClick={(e) => toggleMark('bad', { keepInUse: e.shiftKey || e.altKey })} aria-pressed={picked.mark === 'bad'}
+                title="Failed or unusable: clean it up later (Shift+click to keep in use)" className={`${ACTION} ${picked.mark === 'bad' ? 'border-port-error text-port-error' : ''}`}>
+                <Ban size={14} aria-hidden="true" />Bad
+              </button>
+              {inUse(picked) && picked.mark !== 'bad' && (
+                <button type="button" disabled={working} onClick={() => toggleMark('bad', { keepInUse: true })}
+                  title="Mark bad, keep in use without moving selections" className={`${ACTION} text-xs text-port-text-muted hover:text-port-text`}>
+                  Mark bad, keep in use
+                </button>
+              )}
+              {onCaptureMakingOf && (() => {
+                const captured = findCapturedMakingOfItem(project.makingOfStory, picked.kind, picked.assetId);
+                return (
+                  <button type="button" disabled={working} aria-pressed={Boolean(captured)}
+                    onClick={() => onCaptureMakingOf({
+                      kind: picked.kind === 'video' ? 'video' : 'image',
+                      assetId: picked.assetId,
+                      sceneId: picked.sceneId || null,
+                      label: pickedShot ? `Shot ${pickedShot} ${noun}` : (picked.prompt || '').slice(0, 80) || picked.assetId,
+                      role: picked.mark === 'bad' ? 'fail' : inUse(picked) ? 'final' : 'process',
+                    })}
+                    className={`${ACTION} ${captured ? 'border-port-accent text-port-accent' : ''}`}>
+                    <Bookmark size={14} aria-hidden="true" />{captured ? 'In Making of' : 'Making of'}
+                  </button>
+                );
+              })()}
+              {!inUse(picked) && (
+                <button type="button" disabled={working} onClick={() => setConfirmDelete('picked')} className={ACTION}>
+                  <Trash2 size={14} aria-hidden="true" />Delete
+                </button>
+              )}
+            </div>
+            {confirmDelete === 'picked' && (
+              <DeleteConfirm count={1} noun={noun} working={working} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
             )}
           </div>
-          {confirmDelete === 'picked' && (
-            <DeleteConfirm count={1} noun={noun} working={working} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
-          )}
-        </div>
-      )}
-      {badHere.length > 0 && (confirmDelete === 'bad'
-        ? <DeleteConfirm count={badHere.length} noun={noun} working={working} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
-        : (
-          <button type="button" disabled={working} onClick={() => setConfirmDelete('bad')}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded border border-port-error text-xs text-port-error disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
-            <Trash2 size={14} aria-hidden="true" />Delete {formatCount(badHere.length)} bad
-          </button>
-        ))}
-      {importing ? (
-        <div className="flex flex-wrap items-center gap-2 rounded border border-port-border p-2 text-xs">
-          <label htmlFor="mv-assets-import" className="shrink-0">Add media from</label>
-          <select id="mv-assets-import" value={importing.fromId} disabled={!importing.projects || working}
-            onChange={(e) => setImporting((prev) => ({ ...prev, fromId: e.target.value }))}
-            className="min-h-[44px] min-w-0 flex-1 basis-48 rounded border border-port-border bg-port-bg px-2 text-sm pointer-fine:sm:min-h-[32px]">
-            <option value="">{importing.projects ? 'Pick a video' : 'Loading videos…'}</option>
-            {(importing.projects || []).map((p) => <option key={p.id} value={p.id}>{p.name || 'Untitled'}{p.version > 1 ? ` (v${p.version})` : ''}</option>)}
-          </select>
-          <button type="button" disabled={!importing.fromId || working} onClick={runImport}
-            className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
-            {working && <Activity size={14} className="animate-spin" />}Add
-          </button>
-          <button type="button" disabled={working} onClick={() => setImporting(null)} className={ACTION}>Cancel</button>
-        </div>
-      ) : librarySearch ? (
-        <LibraryAdd projectId={projectId} onCancel={() => setLibrarySearch(false)}
-          onAdded={(result) => { updatePool(result.items || [], RECONCILE_PENDING); setLibrarySearch(false); setImported(`Added ${formatCount(result.added, { fallback: '0' })} from the media library.`); }} />
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => { setImported(null); openImport(); }} className={ACTION}>
-            <FolderInput size={14} aria-hidden="true" />Add media from another video
-          </button>
-          <button type="button" onClick={() => { setImported(null); setLibrarySearch(true); }} className={ACTION}>
-            <Library size={14} aria-hidden="true" />Add from the media library
-          </button>
-        </div>
-      )}
-      {imported && <p role="status" className="text-xs text-port-success">{imported}</p>}
-      {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
-      {poolError && <ListLoadError what="the assets" error={poolError} onRetry={refetch} />}
-      {loading && <p className="flex items-center gap-2 text-xs text-port-text-muted"><Activity size={14} className="animate-spin" />Gathering every still and clip made for this video…</p>}
-      {pool && !poolError && items.length === 0 && (
-        <p className="text-xs text-port-text-muted">{query && !matches ? 'Searching prompts…' : `No ${noun}s here.`}</p>
-      )}
-      <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" aria-label={tab === 'clips' ? 'Clips' : 'Stills'}>
-        {items.slice(0, shown).map((item) => {
-          const number = item.sceneId ? shotNumbers.get(item.sceneId) : null;
-          const selected = picked?.assetId === item.assetId;
-          const used = usedLabel(item, shotNumbers);
-          return (
-            <li key={item.assetId}>
-              <button type="button" onClick={() => setParams({ asset: selected ? null : item.assetId })} aria-pressed={selected}
-                aria-label={`${noun}${number ? ` from shot ${number}` : ' on the floor'}${used ? `, ${used.toLowerCase()}` : ''}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
-                className={`relative block w-full overflow-hidden rounded border ${selected ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'} ${item.mark === 'bad' ? 'opacity-50' : ''}`}>
-                <TakeMediaImage take={item} alt="" loading="lazy" className="block aspect-video w-full bg-black object-cover" />
-                <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{number ? `#${number}` : 'Floor'}</span>
-                {item.mark && (
-                  <span className={`port-media-overlay-strong absolute right-1 top-1 rounded px-0.5 ${item.mark === 'bad' ? 'text-port-error' : 'text-port-warning'}`}>
-                    {item.mark === 'bad' ? <Ban size={11} aria-label="bad" /> : <Star size={11} aria-label="ingredient" />}
-                  </span>
-                )}
-                {item.pendingDelete && <span className="port-media-overlay-strong absolute bottom-6 left-1 rounded px-1 text-[10px] leading-tight text-port-warning">Delete pending</span>}
-                {inUse(item) && <span className="port-media-overlay-strong absolute bottom-1 left-1 rounded px-1 text-[10px] leading-tight">In use</span>}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {items.length > shown && (
-        <InfiniteScrollFooter hasMore loading={false} error={null} onLoadMore={showMore}
-          label={`Show more (${formatCount(items.length - shown)} left)`} />
-      )}
+        )}
+        {badHere.length > 0 && (confirmDelete === 'bad'
+          ? <DeleteConfirm count={badHere.length} noun={noun} working={working} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
+          : (
+            <button type="button" disabled={working} onClick={() => setConfirmDelete('bad')}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded border border-port-error text-xs text-port-error disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+              <Trash2 size={14} aria-hidden="true" />Delete {formatCount(badHere.length)} bad
+            </button>
+          ))}
+        {importing ? (
+          <div className="flex flex-wrap items-center gap-2 rounded border border-port-border p-2 text-xs">
+            <label htmlFor="mv-assets-import" className="shrink-0">Add media from</label>
+            <select id="mv-assets-import" value={importing.fromId} disabled={!importing.projects || working}
+              onChange={(e) => setImporting((prev) => ({ ...prev, fromId: e.target.value }))}
+              className="min-h-[44px] min-w-0 flex-1 basis-48 rounded border border-port-border bg-port-bg px-2 text-sm pointer-fine:sm:min-h-[32px]">
+              <option value="">{importing.projects ? 'Pick a video' : 'Loading videos…'}</option>
+              {(importing.projects || []).map((p) => <option key={p.id} value={p.id}>{p.name || 'Untitled'}{p.version > 1 ? ` (v${p.version})` : ''}</option>)}
+            </select>
+            <button type="button" disabled={!importing.fromId || working} onClick={runImport}
+              className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+              {working && <Activity size={14} className="animate-spin" />}Add
+            </button>
+            <button type="button" disabled={working} onClick={() => setImporting(null)} className={ACTION}>Cancel</button>
+          </div>
+        ) : librarySearch ? (
+          <LibraryAdd projectId={projectId} onCancel={() => setLibrarySearch(false)}
+            onAdded={(result) => { updatePool(result.items || [], RECONCILE_PENDING); setLibrarySearch(false); setImported(`Added ${formatCount(result.added, { fallback: '0' })} from the media library.`); }} />
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => { setImported(null); openImport(); }} className={ACTION}>
+              <FolderInput size={14} aria-hidden="true" />Add media from another video
+            </button>
+            <button type="button" onClick={() => { setImported(null); setLibrarySearch(true); }} className={ACTION}>
+              <Library size={14} aria-hidden="true" />Add from the media library
+            </button>
+          </div>
+        )}
+        {imported && <p role="status" className="text-xs text-port-success">{imported}</p>}
+        {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
+        {poolError && <ListLoadError what="the assets" error={poolError} onRetry={refetch} />}
+        {loading && <p className="flex items-center gap-2 text-xs text-port-text-muted"><Activity size={14} className="animate-spin" />Gathering every still and clip made for this video…</p>}
+        {pool && !poolError && items.length === 0 && (
+          <p className="text-xs text-port-text-muted">{query && !matches ? 'Searching prompts…' : `No ${noun}s here.`}</p>
+        )}
+        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" aria-label={tab === 'clips' ? 'Clips' : 'Stills'}>
+          {items.slice(0, shown).map((item) => {
+            const number = item.sceneId ? shotNumbers.get(item.sceneId) : null;
+            const selected = picked?.assetId === item.assetId;
+            const used = usedLabel(item, shotNumbers);
+            return (
+              <li key={item.assetId}>
+                <button type="button" onClick={() => setParams({ asset: selected ? null : item.assetId })} aria-pressed={selected}
+                  aria-label={`${noun}${number ? ` from shot ${number}` : ' on the floor'}${used ? `, ${used.toLowerCase()}` : ''}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
+                  className={`relative block w-full overflow-hidden rounded border ${selected ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'} ${item.mark === 'bad' ? 'opacity-50' : ''}`}>
+                  <TakeMediaImage take={item} alt="" loading="lazy" className="block aspect-video w-full bg-black object-cover" />
+                  <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{number ? `#${number}` : 'Floor'}</span>
+                  {item.mark && (
+                    <span className={`port-media-overlay-strong absolute right-1 top-1 rounded px-0.5 ${item.mark === 'bad' ? 'text-port-error' : 'text-port-warning'}`}>
+                      {item.mark === 'bad' ? <Ban size={11} aria-label="bad" /> : <Star size={11} aria-label="ingredient" />}
+                    </span>
+                  )}
+                  {item.pendingDelete && <span className="port-media-overlay-strong absolute bottom-6 left-1 rounded px-1 text-[10px] leading-tight text-port-warning">Delete pending</span>}
+                  {inUse(item) && <span className="port-media-overlay-strong absolute bottom-1 left-1 rounded px-1 text-[10px] leading-tight">In use</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {items.length > shown && (
+          <InfiniteScrollFooter hasMore loading={false} error={null} onLoadMore={showMore}
+            label={`Show more (${formatCount(items.length - shown)} left)`} />
+        )}
+      </div>
     </div>
   );
 }

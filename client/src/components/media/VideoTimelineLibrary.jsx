@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Film, Image as ImageIcon, Music } from '../icons';
 import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
-import TabPills from '../ui/TabPills';
+import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
 import toast from '../ui/Toast';
 import { assetUrl } from '../../lib/videoTimelineModel';
 import ListLoadError from '../ui/ListLoadError';
@@ -14,6 +14,7 @@ const LIBRARY_TABS = [
 
 
 export default function VideoTimelineLibrary({ library, playheadRef, total }) {
+  const tabPrefix = useId();
   const {
     libraryTab, setLibraryTab, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
     usedClipIds, musicTracks, musicStatus, retryMusic,
@@ -100,74 +101,85 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
         activeTab={libraryTab}
         onChange={changeLibraryTab}
         ariaLabel="Clip library"
+        controlsIdPrefix={tabPrefix}
         className="mb-2"
       />
 
-      {libraryTab === 'clips' && (
-        <>
-          <label htmlFor="timeline-clip-search" className="sr-only">Search clips</label>
-          <input
-            id="timeline-clip-search"
-            value={clipQuery}
-            onChange={event => setClipQuery(event.target.value)}
-            placeholder="Search clips…"
-            className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded"
-          />
-          {clips.error && catalogNotice({ loadFailure: "Couldn't load your clips.", pending: clips.loading, retry: clips.retry })}
-          {clips.items.length > 0 ? (
-            <div className="grid grid-cols-1 gap-2">
-              {clips.items.map(({ data: clip }) => (
-                <div key={clip.id} className={usedClipIds.has(clip.id) ? 'ring-1 ring-port-accent/40 rounded-md' : ''}>
-                  <LibraryTile clip={clip} onAdd={addClip} />
-                </div>
-              ))}
-            </div>
-          ) : !clips.error && (
-            <div className="text-xs text-gray-500 px-1 py-4">
-              {clips.loading ? 'Loading clips…' : clipQuery.trim() ? 'No clips match your search.' : 'No clips. Generate some on the Video page.'}
-            </div>
-          )}
-          {clips.hasMore && !clips.error && (
-            <button type="button" onClick={clips.loadMore} disabled={clips.loading} className="min-h-[44px] text-port-accent disabled:opacity-50">
-              Show more ({clips.total - clips.items.length} remaining)
-            </button>
-          )}
-        </>
-      )}
-
-      {libraryTab === 'stills' && <div>
-        <label htmlFor="timeline-image-search" className="sr-only">Search images</label>
-        <input id="timeline-image-search" value={imageQuery} onChange={event => setImageQuery(event.target.value)} placeholder="Search images…" className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded" />
-        {stills.error && <ListLoadError what="images" error={stills.error} onRetry={stills.retry} />}
-      </div>}
-      {libraryTab === 'stills' && (stills.items.length === 0 ? (
-        <div className="text-xs text-gray-500 px-1 py-4">No images. Generate some on the Image page.</div>
-      ) : (
-        <div className="grid grid-cols-1 gap-2">
-          {stills.items.map((image) => (
-            <StillTile key={image.filename} image={image} onAddStill={addStill} onAddOverlay={addOverlayAtPlayhead} />
-          ))}
-        </div>
-      ))}
-      {libraryTab === 'stills' && stills.hasMore && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}
-
-      {libraryTab === 'audio' && <audio ref={audioRef} preload="none" onEnded={stopAudition} />}
-      {libraryTab === 'audio' && catalogNotice({ ...musicStatus, retry: retryMusic })}
-      {libraryTab === 'audio' && (musicTracks.length === 0 ? (
-        !musicStatus.loadFailure && <div className="text-xs text-gray-500 px-1 py-4">No audio in the shared music library.</div>
-      ) : (
-        <div className="grid grid-cols-1 gap-1.5">
-          {musicTracks.map((track) => (
-            <AudioRow
-              key={track.filename}
-              track={track}
-              isPlaying={playingFilename === track.filename}
-              onToggleAudition={toggleAudition}
-              onAdd={addBedAtPlayhead}
+      <div role="tabpanel" id={tabPanelId(tabPrefix, libraryTab)} aria-labelledby={tabButtonId(tabPrefix, libraryTab)}>
+        {libraryTab === 'clips' && (
+          <>
+            <label htmlFor="timeline-clip-search" className="sr-only">Search clips</label>
+            <input
+              id="timeline-clip-search"
+              value={clipQuery}
+              onChange={event => setClipQuery(event.target.value)}
+              placeholder="Search clips…"
+              className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded"
             />
-          ))}
-        </div>
-      ))}
+            {clips.error && catalogNotice({ loadFailure: "Couldn't load your clips.", pending: clips.loading, retry: clips.retry })}
+            {clips.items.length > 0 ? (
+              <div className="grid grid-cols-1 gap-2">
+                {clips.items.map(({ data: clip }) => (
+                  <div key={clip.id} className={usedClipIds.has(clip.id) ? 'ring-1 ring-port-accent/40 rounded-md' : ''}>
+                    <LibraryTile clip={clip} onAdd={addClip} />
+                  </div>
+                ))}
+              </div>
+            ) : !clips.error && (
+              <div className="text-xs text-gray-500 px-1 py-4">
+                {clips.loading ? 'Loading clips…' : clipQuery.trim() ? 'No clips match your search.' : 'No clips. Generate some on the Video page.'}
+              </div>
+            )}
+            {clips.hasMore && !clips.error && (
+              <button type="button" onClick={clips.loadMore} disabled={clips.loading} className="min-h-[44px] text-port-accent disabled:opacity-50">
+                Show more ({clips.total - clips.items.length} remaining)
+              </button>
+            )}
+          </>
+        )}
+
+        {libraryTab === 'stills' && (
+          <>
+            <div>
+              <label htmlFor="timeline-image-search" className="sr-only">Search images</label>
+              <input id="timeline-image-search" value={imageQuery} onChange={event => setImageQuery(event.target.value)} placeholder="Search images…" className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded" />
+              {stills.error && <ListLoadError what="images" error={stills.error} onRetry={stills.retry} />}
+            </div>
+            {stills.items.length === 0 ? (
+              <div className="text-xs text-gray-500 px-1 py-4">No images. Generate some on the Image page.</div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2">
+                {stills.items.map((image) => (
+                  <StillTile key={image.filename} image={image} onAddStill={addStill} onAddOverlay={addOverlayAtPlayhead} />
+                ))}
+              </div>
+            )}
+            {stills.hasMore && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}
+          </>
+        )}
+
+        {libraryTab === 'audio' && (
+          <>
+            <audio ref={audioRef} preload="none" onEnded={stopAudition} />
+            {catalogNotice({ ...musicStatus, retry: retryMusic })}
+            {musicTracks.length === 0 ? (
+              !musicStatus.loadFailure && <div className="text-xs text-gray-500 px-1 py-4">No audio in the shared music library.</div>
+            ) : (
+              <div className="grid grid-cols-1 gap-1.5">
+                {musicTracks.map((track) => (
+                  <AudioRow
+                    key={track.filename}
+                    track={track}
+                    isPlaying={playingFilename === track.filename}
+                    onToggleAudition={toggleAudition}
+                    onAdd={addBedAtPlayhead}
+                  />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

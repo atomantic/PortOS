@@ -1,8 +1,9 @@
+import { useId } from 'react';
 import { Outlet, useMatch, useNavigate } from '../lib/router/index.js';
 import { Box, Boxes } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { tabButtonId, tabPanelId } from '../components/ui/TabPills';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 
@@ -13,7 +14,9 @@ const TABS = buildPageNavTabs(getPageNavTabs('3d'), {
 
 export default function Media3DWorkspace() {
   const navigate = useNavigate();
+  const tabPrefix = useId();
   const threejs = useMatch('/3d/threejs/*');
+  const activeTab = threejs ? 'threejs' : 'meshes';
 
   return (
     <PageLayout
@@ -21,13 +24,19 @@ export default function Media3DWorkspace() {
       navigation={(
         <TabPills
           tabs={TABS}
-          activeTab={threejs ? 'threejs' : 'meshes'}
+          activeTab={activeTab}
           onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
           ariaLabel="3D sections"
+          controlsIdPrefix={tabPrefix}
           mobileCompact
         />
       )}
       bodyClassName={threejs ? 'overflow-auto p-4' : ''}
+      bodyProps={{
+        role: 'tabpanel',
+        id: tabPanelId(tabPrefix, activeTab),
+        'aria-labelledby': tabButtonId(tabPrefix, activeTab),
+      }}
     >
       <Outlet />
     </PageLayout>
