@@ -47,17 +47,17 @@ const isDormant = (ageDays) => ageDays == null || ageDays >= DORMANT_AFTER_DAYS;
 
 /**
  * Tier learned from usage, or null when the install has fewer than MIN_EVIDENCE_DAYS distinct active days.
- * A dormant optional area is P3 whatever its older score; a core area never learns below P2.
+ * Optional areas can learn P3 after 30 days without visits. Other non-platform areas need a full empty window.
  */
-export function learnedTier({ score, lastActiveAgeDays: lastActive, optional, evidenceDays }) {
+export function learnedTier({ score, lastActiveAgeDays: lastActive, optional, platformEssential, evidenceDays }) {
   if (!(evidenceDays >= MIN_EVIDENCE_DAYS)) return null;
-  if (optional && isDormant(lastActive)) return 'P3';
+  if (!platformEssential && (lastActive === null || (optional && isDormant(lastActive)))) return 'P3';
   if (score >= P0_SCORE_THRESHOLD) return 'P0';
   if (score >= P1_SCORE_THRESHOLD) return 'P1';
   return 'P2';
 }
 
-/** `featureEnabled === false` marks an optional area whose instance feature is off; core areas leave it undefined. */
+/** `featureEnabled === false` marks an optional area whose instance feature is off; always-installed areas leave it undefined. */
 export function resolveTier({ pinned, featureEnabled, lastActiveAgeDays: lastActive, learned }) {
   if (FEATURE_PRIORITY_TIERS.includes(pinned)) return { tier: pinned, source: 'pinned' };
   if (featureEnabled === false && isDormant(lastActive)) return { tier: 'P3', source: 'feature-off' };

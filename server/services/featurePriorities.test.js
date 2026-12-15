@@ -99,13 +99,20 @@ describe('resolveAuditPriorityScope', () => {
     expect(JSON.stringify(scope)).not.toMatch(/\d{4}-\d{2}-\d{2}|activeDays|lastActive|evidence|pinned|learned|feature-off|"source"|"tier"|"areaId"/);
   });
 
-  it('marks the security, privacy and data integrity lanes exempt, folded task ids included', async () => {
+  it('keeps a learned P3 area in scope for security, privacy and data integrity', async () => {
+    await seedBrainDays(16);
     for (const taskType of ['security', 'privacy', 'data-integrity-safety', 'data-safety', 'data-integrity', 'upgrade-rehearsal']) {
       const scope = await resolveAuditPriorityScope(PORTOS, taskType);
       expect(scope.exempt, taskType).toBe(true);
-      expect(scope.p3, taskType).toContainEqual(entry('openclaw'));
+      expect(scope.p3, taskType).toContainEqual(entry('persistent-mind'));
+      const prompt = auditQualityInstructions(taskType, PORTOS, { priorityScope: scope });
+      expect(prompt, taskType).toContain('P3 areas stay fully in scope for this lane');
     }
-    expect((await resolveAuditPriorityScope(PORTOS, 'ui-runtime-bugs')).exempt).toBe(false);
+    const scope = await resolveAuditPriorityScope(PORTOS, 'ui-runtime-bugs');
+    expect(scope.exempt).toBe(false);
+    expect(scope.p3).toContainEqual(entry('persistent-mind'));
+    expect(auditQualityInstructions('ui-runtime-bugs', PORTOS, { priorityScope: scope }))
+      .toContain('remove every path matching these globs from the step 1 inventory');
   });
 
   it('hands out copies, so a caller cannot edit the catalog through the scope', async () => {

@@ -40,8 +40,15 @@ distinct days with focused visits during the past 90 days, giving recent
 activity more weight. It defaults unpinned areas to P1 until it has 14 distinct
 active days across the install, with inactive, disabled optional features
 eligible for P3 sooner. Once learning starts, optional areas with no visit in
-the past 30 days move to P3. Core areas can learn as low as P2. Select a tier
-to pin it above the automatic rules, then select **Auto** to clear the pin.
+the past 30 days move to P3. Other areas outside the essential platform
+can learn P3 after a full 90-day window without a visit. Dashboard, settings,
+system resources, apps and developer tools, Chief of Staff, sync, and shell
+keep a learned floor of P2. Select a tier to pin it above the automatic rules,
+then select **Auto** to clear the pin.
+
+Persistent Mind and Local LLM Runtimes have their own rows. Visits to Mind,
+Runtimes, and Playground count toward those rows after the update. Existing
+visit totals and pins stay with their original areas.
 
 For another managed app, open **Edit App → Workflow → Audit priorities**.
 Add a name, one or more repository-relative path globs, a tier, and an

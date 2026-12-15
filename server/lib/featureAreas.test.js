@@ -36,6 +36,9 @@ describe('areaForNavPath', () => {
     ['/sync', 'sync'], ['/peers', 'sync'], ['/instances', 'sync'],
     ['/system/resources', 'system'], ['/system-resources/queues', 'system'],
     ['/import', 'system'], ['/importer', 'story-studio'],
+    ['/cos/tasks', 'cos'], ['/cos/mind?panel=tools', 'persistent-mind'],
+    ['/models/llms-runtimes', 'local-llm-runtimes'], ['/models/llms/runtimes', 'local-llm-runtimes'],
+    ['/local-llm/playground', 'local-llm-runtimes'], ['/devtools/quota-burn', 'models-ai'],
   ])('maps %s to %s', (path, owner) => {
     expect(areaForNavPath(path)?.id).toBe(owner);
   });

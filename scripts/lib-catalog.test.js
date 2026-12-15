@@ -185,7 +185,8 @@ describe('repository discovery from the CLI', () => {
 
   it.each([
     ['server/services/xSaved.js', 'x — X'],
-    ['server/services/persistent/persistentMindAdapter.js', 'cos — Chief of Staff'],
+    ['server/services/persistent/persistentMindAdapter.js', 'persistent-mind — Persistent Mind'],
+    ['server/routes/localLlmRuntimes.js', 'local-llm-runtimes — Local LLM Runtimes'],
   ])('prints the owner of %s', (file, owner) => {
     const result = run('--area', file);
     expect(result.status, result.stderr).toBe(0);
@@ -220,7 +221,7 @@ describe('repository discovery from the CLI', () => {
   it('reports area ownership counts for tracked directories', () => {
     const result = run('--area', 'server/services/persistent');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toMatch(/cos — Chief of Staff: \d+ files/);
+    expect(result.stdout).toMatch(/persistent-mind — Persistent Mind: \d+ files/);
   });
 
   it('lists feature areas and suggests matching ids for unknown terms', () => {

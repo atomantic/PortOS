@@ -147,7 +147,13 @@ export function buildFeaturePriorities({ usageRows = [], pins = {}, enabledByFea
     const lastActive = lastActiveAgeDays(days, now);
     const optional = isOptionalFeatureArea(entry);
     const featureEnabled = optional ? enabledByFeature[entry.instanceFeatureId] : undefined;
-    const learned = learnedTier({ score: scoreActiveDays(days, now), lastActiveAgeDays: lastActive, optional, evidenceDays });
+    const learned = learnedTier({
+      score: scoreActiveDays(days, now),
+      lastActiveAgeDays: lastActive,
+      optional,
+      platformEssential: entry.platformEssential,
+      evidenceDays,
+    });
     const { tier, source } = resolveTier({ pinned: pins[entry.id], featureEnabled, lastActiveAgeDays: lastActive, learned });
     return {
       areaId: entry.id,
