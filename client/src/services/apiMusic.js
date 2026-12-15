@@ -150,3 +150,9 @@ export const getSunoCapabilities = (options) => request('/music/suno/capabilitie
 export const listSunoLibrary = (data, options) => request('/music/suno/library', { method: 'POST', ...options, body: JSON.stringify(data) });
 export const lookupSunoSong = (id, options) => request('/music/suno/song', { method: 'POST', ...options, body: JSON.stringify({ id }) });
 export const generateSunoSong = (data, options) => request('/music/suno/generate', { method: 'POST', ...options, body: JSON.stringify(data) });
+
+/** Bounded 48 kHz mono WAV for a Synth library sample. */
+export const fetchSynthLibrarySample = ({ filename, sha256 }, options = {}) => request(
+  `/music/code/samples/${encodeURIComponent(filename)}${sha256 ? '?' + new URLSearchParams({ sha256 }) : ''}`,
+  { responseType: 'arraybuffer', silent: true, ...options },
+);

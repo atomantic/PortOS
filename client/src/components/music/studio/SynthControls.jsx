@@ -87,6 +87,27 @@ function Presets({ draft, update, note }) {
   </div>;
 }
 
+export function VocoderModulator({ score, sourceLane, disabled, onRoute }) {
+  const [target, setTarget] = useState('');
+  const lanes = score.tracks.filter(({ name }) => name !== sourceLane);
+  if (!lanes.length) return <p>Add another lane to carry the vocoder sound.</p>;
+  return <div className="flex flex-wrap items-end gap-2">
+    <label className="min-w-0">Vocoder carrier
+      <select className={FIELD_CLASS + ' max-w-full'} value={target} onChange={(event) => setTarget(event.target.value)}>
+        <option value="">Choose a carrier layer</option>
+        {lanes.flatMap(({ name, layers }) => layers.map((_, index) => {
+          const key = JSON.stringify({ track: name, layer: index });
+          return <option key={key} value={key}>{name} · Layer {index + 1}</option>;
+        }))}
+      </select>
+    </label>
+    <button type="button" className={GHOST_BTN} disabled={disabled || !target} onClick={() => onRoute(JSON.parse(target))}>
+      Use as Vocoder Modulator
+    </button>
+    <p className="w-full">Applies the sample and mutes this layer in the direct mix. Hold notes on both lanes to hear the vocoder.</p>
+  </div>;
+}
+
 export function SoundRack({ draft, update, note, layer, score }) {
   const routes = draft.routes ?? [];
   const replace = (i, change) => update({ routes: routes.map((r, j) => i === j ? { ...r, ...change } : r) });
