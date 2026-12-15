@@ -162,15 +162,14 @@ router.get('/agents/completed', asyncHandler(async (req, res) => {
 // The queue owns the action mutation; this endpoint feeds the Agents tab with
 // the same live/archive predicate and count without loading every date bucket.
 //
-// The scalar badge and the paged list answer from the completion-order
-// eligibility projection and hydrate only the rows they return; the unpaged
-// form is the one that also reconciles the durable references and reports the
-// archives it could not read.
+// The scalar badge and unfiltered pages use the completion-order eligibility
+// projection. Search reads eligible metadata to count matches. The unpaged form
+// also reconciles durable references and reports archives it could not read.
 router.get('/agents/feedback/pending', asyncHandler(async (req, res) => {
-  const { limit, cursor, countOnly } = validateRequest(cosAgentPendingFeedbackQuerySchema, req.query);
+  const { limit, cursor, countOnly, q } = validateRequest(cosAgentPendingFeedbackQuerySchema, req.query);
   if (countOnly) return res.json({ count: await getPendingAgentFeedbackCount() });
   if (limit) {
-    const page = await getPendingAgentFeedbackPage({ limit, cursor });
+    const page = await getPendingAgentFeedbackPage({ limit, cursor, q });
     return res.json({ ...page, items: toAgentListItems(page.items) });
   }
   const pending = await getPendingAgentFeedback({ includeUnavailable: true });

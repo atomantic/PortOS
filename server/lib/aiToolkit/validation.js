@@ -328,7 +328,8 @@ export const providerUsageLimitBodySchema = z.object({
 export const runsListQuerySchema = z.object({
   limit: z.string().optional(),
   offset: z.string().optional(),
-  source: z.string().optional()
+  source: z.string().optional(),
+  status: z.enum(['all', 'success', 'running', 'failed']).default('all'),
 });
 export const runsBulkDeleteQuerySchema = z.object({ filter: z.string().optional() });
 

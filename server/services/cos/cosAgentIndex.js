@@ -16,6 +16,7 @@ import { existsSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { AGENTS_DIR, withStateLock } from './cosState.js';
 import { atomicWrite, ensureDir, safeJSONParse, tryReadFileStrict } from '../../lib/fileUtils.js';
+import { agentMatchesHistorySearch } from '../../lib/cos/cosAgentListProjection.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { repairCodexTaskSummary } from '../codexSummaryRepair.js';
 import {
@@ -557,6 +558,36 @@ export async function selectArchivedCompletions({ dates, taskIds, app, includeIn
   return selected.sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
 }
 
+const completionKey = (day, completedAt, id) => `${day}|${completedAt || ''}|${id}`;
+const newestFirst = (a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0);
+
+// Search visits every indexed day to count matches across the cursor. Keep
+// descriptions out of the durable ordering projection and retain only a page.
+async function searchCompletedAgentPage(idx, liveById, query, limit, cursor) {
+  const liveByDay = Map.groupBy(liveById.values(), agent =>
+    idx.get(agent.id) || (agent.completedAt || agent.startedAt || '1970-01-01').slice(0, 10));
+  const archiveDays = new Set(idx.values());
+  const days = [...new Set([...archiveDays, ...liveByDay.keys()])].sort().reverse();
+  const selected = [];
+  let total = 0;
+  for (const day of days) {
+    const archived = archiveDays.has(day) ? await getAgentsByDate(day, { repairSummaries: false }) : [];
+    const candidates = archived.filter(agent => idx.get(agent.id) === day && !liveById.has(agent.id));
+    const matches = [...candidates, ...(liveByDay.get(day) ?? [])]
+      .filter(agent => agent.status === 'completed' && agentMatchesHistorySearch(agent, query));
+    total += matches.length;
+    if (selected.length > limit) continue;
+    const pageEntries = matches.map(agent => ({ agent, key: completionKey(day, agent.completedAt, agent.id) }))
+      .filter(entry => !cursor || entry.key < cursor).sort(newestFirst);
+    selected.push(...pageEntries.slice(0, limit + 1 - selected.length));
+  }
+  return {
+    items: selected.slice(0, limit).map(entry => entry.agent),
+    total,
+    nextCursor: selected.length > limit ? selected[limit - 1].key : null,
+  };
+}
+
 /**
  * One bounded page of completed runs, newest first.
  *
@@ -576,13 +607,15 @@ export async function selectArchivedCompletions({ dates, taskIds, app, includeIn
  * report reader — so an archive directory missing from it is repaired by the
  * date-bucket migration, not discovered here.
  */
-export async function getCompletedAgentPage({ liveAgents = [], limit = 25, cursor } = {}) {
+export async function getCompletedAgentPage({ liveAgents = [], limit = 25, cursor, q } = {}) {
   const idx = await loadAgentIndex();
-  const order = await loadCompletionOrderIndex();
   const live = liveAgents.filter(agent => agent.status === 'completed');
   const liveById = new Map(live.map(agent => [agent.id, agent]));
+  const query = q?.trim().toLowerCase();
+  if (query) return searchCompletedAgentPage(idx, liveById, query, limit, cursor);
+
+  const order = await loadCompletionOrderIndex();
   const dayOf = agent => (agent.completedAt || agent.startedAt || '1970-01-01').slice(0, 10);
-  const keyOf = (day, completedAt, id) => `${day}|${completedAt || ''}|${id}`;
   const cursorDay = cursor ? cursor.slice(0, 10) : null;
 
   // Group every candidate by archive day WITHOUT touching disk. A day owning an
@@ -599,16 +632,15 @@ export async function getCompletedAgentPage({ liveAgents = [], limit = 25, curso
     const projected = order.get(agentId);
     if (!projected) { dayBucket(day).unprojected = true; continue; }
     if (!projected.completed) continue;
-    dayBucket(day).entries.set(agentId, { id: agentId, day, key: keyOf(day, projected.completedAt, agentId) });
+    dayBucket(day).entries.set(agentId, { id: agentId, day, key: completionKey(day, projected.completedAt, agentId) });
   }
   for (const agent of live) {
     const day = idx.get(agent.id) || dayOf(agent);
-    dayBucket(day).entries.set(agent.id, { id: agent.id, day, agent, key: keyOf(day, agent.completedAt, agent.id) });
+    dayBucket(day).entries.set(agent.id, { id: agent.id, day, agent, key: completionKey(day, agent.completedAt, agent.id) });
   }
 
   const total = new Set([...idx.keys(), ...live.map(agent => agent.id)]).size;
   const days = [...byDay.keys()].sort().reverse();
-  const newestFirst = (a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0);
 
   const hydrateDay = async (day, bucket) => {
     bucket.unprojected = false;
@@ -618,7 +650,7 @@ export async function getCompletedAgentPage({ liveAgents = [], limit = 25, curso
       const existing = bucket.entries.get(agent.id);
       if (existing) { existing.agent ||= agent; continue; }
       if (agent.status !== 'completed' || !idx.has(agent.id)) continue;
-      bucket.entries.set(agent.id, { id: agent.id, day, agent, key: keyOf(day, agent.completedAt, agent.id) });
+      bucket.entries.set(agent.id, { id: agent.id, day, agent, key: completionKey(day, agent.completedAt, agent.id) });
     }
     await recordArchivedCompletions(learned);
   };

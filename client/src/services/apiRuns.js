@@ -5,8 +5,11 @@
 import { request } from './apiCore.js';
 
 // Runs
-export const getRuns = (limit = 50, offset = 0, source = 'all', options) =>
-  request(`/runs?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}&source=${encodeURIComponent(source)}`, options);
+export const getRuns = (limit = 50, offset = 0, source = 'all', { status, ...options } = {}) => {
+  const query = `limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}&source=${encodeURIComponent(source)}`;
+  const statusParam = status && status !== 'all' ? `&status=${encodeURIComponent(status)}` : '';
+  return request(`/runs?${query}${statusParam}`, options);
+};
 export const createRun = (data, options) => request('/runs', {
   method: 'POST',
   body: JSON.stringify(data),

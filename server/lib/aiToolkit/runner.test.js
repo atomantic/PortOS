@@ -2585,6 +2585,22 @@ describe('AI Toolkit run history listing (#16557)', () => {
     expect(metadataReads()).toBe(before);
   });
 
+  it('filters source and status before counting and applying the offset', async () => {
+    const { seed, runner } = await setup();
+    await seed('failed-old', { source: undefined, success: false, startTime: minute(1) });
+    await seed('failed-new', { success: false, startTime: minute(3) });
+    await seed('failed-other-source', { source: 'cos-agent', success: false, startTime: minute(4) });
+    await seed('success', { startTime: minute(5) });
+    await seed('active', { success: null, startTime: minute(6) });
+
+    expect(await runner.listRuns(1, 1, 'devtools', 'failed'))
+      .toMatchObject({ total: 2, runs: [{ id: 'failed-old' }] });
+    expect(await runner.listRuns(1, 0, 'all', 'running'))
+      .toMatchObject({ total: 1, runs: [{ id: 'active' }] });
+    expect(await runner.listRuns(1, 0, 'all', 'success'))
+      .toMatchObject({ total: 1, runs: [{ id: 'success' }] });
+  });
+
   it('reflects records finalized, patched, deleted or created since the last listing', async () => {
     const { runsDir, seed, runner } = await setup();
     await seed('finished', { startTime: minute(1) });

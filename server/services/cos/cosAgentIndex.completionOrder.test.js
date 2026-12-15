@@ -121,6 +121,29 @@ describe('bounded paging over a busy archive day (#7968)', () => {
     expect(io.dayScans).toBe(0);
   });
 
+  it('finds archived matches older than the first page and counts them across the search cursor', async () => {
+    await seedBusyDay();
+    const older = recordAt(DAY_SIZE - 55);
+    older.metadata.taskDescription = 'x'.repeat(2200) + ' Unique target';
+    await writeArchive(older);
+    const legacy = recordAt(DAY_SIZE - 51);
+    delete legacy.status;
+    legacy.metadata.providerId = 'unique-target';
+    legacy.metadata.model = 'Unique target';
+    await writeArchive(legacy);
+    const index = await import('./cosAgentIndex.js');
+
+    const normal = await index.getCompletedAgentPage();
+    expect(normal.items.map(agent => agent.id)).not.toContain(older.id);
+    const liveAgents = [{ ...legacy, status: 'completed' }];
+    const first = await index.getCompletedAgentPage({ q: ' UNIQUE TARGET ', limit: 1, liveAgents });
+    expect(first).toMatchObject({ items: [{ id: legacy.id }], total: 2, nextCursor: expect.any(String) });
+    const next = await index.getCompletedAgentPage({ q: 'unique target', limit: 1, liveAgents, cursor: first.nextCursor });
+    expect(next).toMatchObject({ items: [{ id: older.id }], total: 2, nextCursor: null });
+    expect(await index.getCompletedAgentPage({ q: 'unique-target' }))
+      .toMatchObject({ items: [{ id: legacy.id }], total: 1, nextCursor: null });
+  });
+
   it('refills a page past an archive that went missing, without skipping or duplicating a row', async () => {
     await seedBusyDay();
     // Erase two records inside the first page's window — the projection still

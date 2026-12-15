@@ -1006,9 +1006,12 @@ export const cosAgentQuerySchema = z.object({
   lines: z.coerce.number().int().positive().max(10000).optional(),
 });
 
+const agentHistorySearch = z.string().trim().max(200).optional();
+
 // Bounded completed history, including state records not yet archived.
 export const cosAgentCompletedQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
+  q: agentHistorySearch,
   cursor: z.string().max(512).regex(/^\d{4}-\d{2}-\d{2}\|[^|]*\|[^|]+$/).optional(),
 });
 
@@ -1023,6 +1026,7 @@ export const cosAgentListQuerySchema = z.object({ active: z.literal('1').optiona
 
 export const cosAgentPendingFeedbackQuerySchema = z.object({
   countOnly: z.literal('1').optional(),
+  q: agentHistorySearch,
   limit: z.coerce.number().int().min(1).max(100).optional(),
   cursor: z.string().max(512).optional(),
 });
