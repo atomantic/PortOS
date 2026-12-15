@@ -11,6 +11,8 @@ import {
   masterTone, SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_DRUMS, SONG_SYNTH_LIMITS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_WAVES,
 } from './songSynthLanguage.js';
 
+import { normalizeSynthSample } from './songSynthSample.js';
+
 const SOUNDS = new Set([...SONG_SYNTH_WAVES, ...SONG_SYNTH_DRUMS]);
 const SIGNAL_SHAPES = new Set(['sine', 'saw', 'tri', 'square', 'rand']);
 const ROUTE_SOURCES = new Set(['envelope', 'velocity', 'lfo', 'key', 'pressure']);
@@ -194,7 +196,12 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
       if (routes === null) return reject(`Track "${name}" has an unusable modulation route.`);
       const echo = cleanEcho(rawLayer?.echo);
       if (echo === null) return reject(`Track "${name}" has an unusable echo setting.`);
-      layers.push({ bus, notes, ...(routes ? { routes } : {}), ...(echo ? { echo } : {}) });
+      let sample;
+      if (rawLayer.sample !== undefined) {
+        try { sample = normalizeSynthSample(rawLayer.sample); }
+        catch (error) { return reject(`Track "${name}": ${error.message}`); }
+      }
+      layers.push({ bus, notes, ...(sample && { sample }), ...(routes ? { routes } : {}), ...(echo ? { echo } : {}) });
     }
     const windows = cleanWindows(rawTrack.windows);
     tracks.push({ name, ...(within(rawTrack.intensity, 0, 1) ? { intensity: rawTrack.intensity } : {}), ...(windows ? { windows } : {}), layers });

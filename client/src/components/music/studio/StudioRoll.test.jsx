@@ -3,6 +3,12 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
 import StudioRoll from './StudioRoll';
+import { listMusicLibrary } from '../../../services/apiTracks';
+
+vi.mock('../../../services/apiTracks', async (importOriginal) => ({
+  ...(await importOriginal()),
+  listMusicLibrary: vi.fn(),
+}));
 
 afterEach(cleanup);
 
@@ -145,4 +151,27 @@ it('writes editable Chimera lyrics and a timed melody to a portable sample', () 
   fireEvent.click(screen.getByText('Apply to song'));
   const sample = load(onChange.mock.calls[0][0]).tracks[0].layers[0].sample;
   expect(sample).toMatchObject({ origin: 'chimera', phrase: { lyrics: 'Come home', melody: '52@.5 50', bpm: 96 } });
+});
+
+it('searches for a library stem and saves it as the selected carrier layer’s vocoder source', async () => {
+  const source = 'export default song({bpm:120,bars:1},{voice:note("c4"),carrier:stack(note("e4"),note("g4"))});';
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code).engineScore;
+  const onChange = vi.fn();
+  listMusicLibrary.mockResolvedValue({ tracks: [
+    { filename: 'master.mp3', title: 'Sunrise' },
+    { filename: 'vocal stem.wav', label: 'Sunrise Vocal', durationSec: 183 },
+  ] });
+  render(<StudioRoll score={load(source)} source={source} onChange={onChange} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Pick from Library' }));
+  fireEvent.change(await screen.findByLabelText('Search tracks and stems'), { target: { value: 'vocal' } });
+  expect(screen.queryByRole('option', { name: /master.mp3/ })).toBeNull();
+  expect(screen.getByRole('option', { name: /Sunrise Vocal.*3:03/ })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Library audio'), { target: { value: 'vocal stem.wav' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use library sample' }));
+  fireEvent.change(screen.getByLabelText('Vocoder carrier'), { target: { value: JSON.stringify({ track: 'carrier', layer: 1 }) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use as Vocoder Modulator' }));
+  const [voice, carrier] = load(onChange.mock.calls[0][0]).tracks;
+  expect(voice.layers[0]).toMatchObject({ sample: { origin: 'library', filename: 'vocal stem.wav' }, bus: { volume: 0 } });
+  expect(carrier.layers[0].bus.vocodeBy).toBeUndefined();
+  expect(carrier.layers[1].bus.vocodeBy).toBe('voice');
 });

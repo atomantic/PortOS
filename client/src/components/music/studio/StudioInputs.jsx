@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { barIndex, barTime } from './scoreLanes';
 import { importSample, sampleAudio } from './sampleBank';
+import { isSynthLibraryFilename } from '../../../../../server/lib/songSynth/songSynthSample.js';
+import { formatDurationSec } from '../../../lib/formatters';
+import { listMusicLibrary } from '../../../services/apiTracks';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { Parameters } from './SynthControls';
@@ -53,10 +56,90 @@ function VocalPhrase({ phrase, change }) {
   </div>;
 }
 
-export function Sampler({ sample, update, bpm }) {
+function LibrarySamplePreview({ filename }) {
+  const mounted = useMounted();
+  const [preview, setPreview] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const blob = await sampleAudio({ origin: 'library', filename });
+      if (mounted.current) setPreview(URL.createObjectURL(blob));
+    } catch (err) {
+      if (mounted.current) setError(err.message);
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  };
+  if (preview) return <audio aria-label="Library sample preview" className="max-w-full" controls src={preview} />;
+  return <div>
+    <button type="button" className={GHOST_BTN} disabled={loading} onClick={load}>{loading ? 'Loading preview…' : 'Preview sample'}</button>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+function LibrarySamplePicker({ onPick }) {
+  const [library, setLibrary] = useState(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [search, setSearch] = useState('');
+  const [filename, setFilename] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    listMusicLibrary({ silent: true, signal: controller.signal }).then(({ tracks }) => {
+      if (!controller.signal.aborted) setLibrary(tracks.filter((file) => isSynthLibraryFilename(file.filename)));
+    }).catch((err) => { if (!controller.signal.aborted) setError(err.message); });
+    return () => controller.abort();
+  }, [retry]);
+
+  if (error) return <div role="alert">
+    <p>{error}</p>
+    <button type="button" className={GHOST_BTN} onClick={() => { setError(''); setRetry((value) => value + 1); }}>Retry library</button>
+  </div>;
+  if (library === null) return <p role="status">Loading music library…</p>;
+  if (!library.length) return <p>No audio files in the music library. Upload a track or stem in Tracks.</p>;
+  const query = search.trim().toLowerCase();
+  const matches = library.filter((file) => [file.filename, file.label, file.title, file.artist].some((item) => item?.toLowerCase().includes(query)));
+  const visible = matches.slice(0, 100);
+  const selected = visible.find((file) => file.filename === filename);
+  return <div className="grid min-w-0 gap-2">
+    <label>Search tracks and stems
+      <input type="search" className={FIELD_CLASS + ' w-full min-w-0'} value={search} onChange={(event) => setSearch(event.target.value)} />
+    </label>
+    {!matches.length && <p>No audio matches your search.</p>}
+    {matches.length > visible.length && <p>Showing {visible.length} of {matches.length} files. Refine your search to see more.</p>}
+    {!!visible.length && <label>Library audio
+      <select className={FIELD_CLASS + ' w-full min-w-0'} value={selected?.filename ?? ''} onChange={(event) => setFilename(event.target.value)}>
+        <option value="">Choose a track or stem</option>
+        {visible.map((file) => <option key={file.filename} value={file.filename}>
+          {[file.title || file.label, file.filename, Number.isFinite(file.durationSec) && formatDurationSec(file.durationSec)].filter(Boolean).join(' · ')}
+        </option>)}
+      </select>
+    </label>}
+    {selected && <div className="flex flex-wrap gap-2">
+      <button type="button" className={GHOST_BTN} onClick={() => onPick({
+        origin: 'library', filename: selected.filename, label: (selected.title || selected.label || selected.filename).slice(0, 255),
+      })}>Use library sample</button>
+      <LibrarySamplePreview key={selected.filename} filename={selected.filename} />
+    </div>}
+  </div>;
+}
+
+function sampleName(sample) {
+  if (!sample) return 'no sample';
+  if (sample.origin === 'chimera') return 'Chimera voice';
+  if (sample.origin === 'library') return sample.label || sample.filename;
+  return sample.origin + ' ' + sample.id.slice(0, 10);
+}
+
+export function Sampler({ sample, update, bpm, vocoder }) {
   const recorder = useRef(null);
   const mounted = useMounted();
   const [recording, setRecording] = useState(false);
+  const [pickingLibrary, setPickingLibrary] = useState(false);
   useEffect(() => {
     if (!recording) return undefined;
     // Leave a little room for container padding in a two-minute sample.
@@ -65,7 +148,7 @@ export function Sampler({ sample, update, bpm }) {
     }, 119000);
     return () => clearTimeout(timeout);
   }, [recording]);
-  const set = (id, origin) => update({ table: undefined, sample: { id, origin, root: 60, start: 0, end: 1, stretch: 1, grain: 0 } });
+  const set = (descriptor) => update({ table: undefined, sample: { root: 60, start: 0, end: 1, stretch: 1, grain: 0, ...descriptor } });
   useEffect(() => () => { recorder.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
   const capture = async () => {
     if (recorder.current) {
@@ -86,7 +169,7 @@ export function Sampler({ sample, update, bpm }) {
         setRecording(false);
         try {
           const id = await importSample(new Blob(parts, { type: media.mimeType }));
-          if (mounted.current) set(id, 'recording');
+          if (mounted.current) set({ id, origin: 'recording' });
         } catch (err) { toast.error(err.message); }
       };
       media.onerror = () => {
@@ -102,7 +185,11 @@ export function Sampler({ sample, update, bpm }) {
     }
   };
   return <details className="space-y-2">
-    <summary className="cursor-pointer py-2">Sampler · {sample?.origin === 'chimera' ? 'Chimera voice' : sample ? sample.origin + ' ' + sample.id.slice(0, 10) : 'no sample'}</summary>
+    <summary className="cursor-pointer break-all py-2">Sampler · {sampleName(sample)}</summary>
+    <button type="button" className={GHOST_BTN} aria-expanded={pickingLibrary} onClick={() => setPickingLibrary((value) => !value)}>
+      {pickingLibrary ? 'Close library picker' : 'Pick from Library'}
+    </button>
+    {pickingLibrary && <LibrarySamplePicker onPick={(descriptor) => { set(descriptor); setPickingLibrary(false); }} />}
     <p>Chimera sings on the PortOS host. The score keeps the lyrics and notes for up to 60 seconds per phrase. Choose this lane as a vocoder source for a robotic voice.</p>
     {sample?.origin === 'chimera'
       ? <VocalPhrase phrase={sample.phrase} change={(fields) => update({ sample: { ...sample, phrase: { ...sample.phrase, ...fields } } })} />
@@ -111,9 +198,10 @@ export function Sampler({ sample, update, bpm }) {
         Use Chimera voice
       </button>}
     <p>Imports and recordings stay in this browser. Use up to two minutes of audio. Rendered takes include the sound.</p>
-    <ImportSample onReady={(id) => set(id, 'import')} />
+    <ImportSample onReady={(id) => set({ id, origin: 'import' })} />
     {navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder && <button type="button" className={GHOST_BTN} onClick={capture}>{recording ? 'Stop recording' : 'Record microphone'}</button>}
     {sample && <>
+      {sample.origin === 'library' && vocoder}
       <p>Start and end are fractions of the clip. Root is MIDI pitch. Grain sets the window in seconds. Stretch changes duration.</p>
       <Parameters prefix="Sample " specs={sampleSpecs} values={sample} inherited={{ root: 60, end: 1, stretch: 1 }} onChange={(v) => update({ sample: v })} />
       <label><input type="checkbox" checked={!!sample.reverse} onChange={(e) => update({ sample: { ...sample, reverse: e.target.checked } })} /> Reverse</label>
@@ -121,9 +209,10 @@ export function Sampler({ sample, update, bpm }) {
         <button type="button" className={GHOST_BTN} onClick={async () => {
           try {
             const blob = await sampleAudio(sample);
-            downloadBlob(blob, (sample.id ?? 'chimera') + '.' + (blob.type.split('/')[1]?.split(';')[0] || 'audio'));
+            const name = sample.origin === 'library' ? sample.filename.replace(/\.[^.]+$/, '') : sample.id ?? 'chimera';
+            downloadBlob(blob, name + '.' + (blob.type.split('/')[1]?.split(';')[0] || 'audio'));
           } catch (error) { toast.error(error.message); }
-        }}>Export original</button>
+        }}>{sample.origin === 'library' ? 'Export sample WAV' : 'Export original'}</button>
         <button type="button" className={GHOST_BTN} onClick={() => update({ sample: undefined })}>Detach sample</button>
       </div>
     </>}
