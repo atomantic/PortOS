@@ -36,12 +36,12 @@ const formatResetCountdown = (date) => {
   return `in ${days}d${hours ? ` ${hours}h` : ''}`;
 };
 
-export const formatResetsAt = (resetsAt) => {
+export const formatResetsAt = (resetsAt, timeZone) => {
   if (!resetsAt || !/^\d{4}-\d{2}-\d{2}T/.test(resetsAt)) return resetsAt;
   const d = new Date(resetsAt);
   if (Number.isNaN(d.getTime())) return resetsAt;
   // biome-ignore lint/plugin/lint-use-shared-number-formatters: This local reset timestamp omits the year and weekday.
-  const local = d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const local = d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short' });
   const relative = formatResetCountdown(d);
   return relative ? `${local} (${relative})` : local;
 };
@@ -79,7 +79,7 @@ export function readingAttribution(limit, { showSource = true } = {}) {
   return dated ? `read ${timeAgo(readMs)} on ${who}` : `read on ${who}`;
 }
 
-export default function UsageMeter({ limit, showSource = true }) {
+export default function UsageMeter({ limit, resetTimeZone, showSource = true }) {
   const used = limit.percentUsed ?? 0;
   const remaining = limit.percentRemaining;
   const attribution = readingAttribution(limit, { showSource });
@@ -110,7 +110,7 @@ export default function UsageMeter({ limit, showSource = true }) {
         </span>
         {limit.resetsAt && (
           <span className="flex min-w-0 text-[9px] sm:text-xs text-gray-500 items-start sm:justify-end gap-1 sm:text-right leading-tight">
-            <Clock size={11} className="shrink-0" /> resets {formatResetsAt(limit.resetsAt)}
+            <Clock size={11} className="shrink-0" /> resets {formatResetsAt(limit.resetsAt, resetTimeZone)}
           </span>
         )}
       </div>

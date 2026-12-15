@@ -6,7 +6,7 @@ import ProviderQuotaBody from './ProviderQuotaBody';
 // One subscription-quota card per enabled provider family. Providers with no
 // queryable usage surface (supported: false) render a muted note, never an
 // error; a supported adapter that failed transiently shows a soft warning.
-export default function ProviderQuotaCard({ quota, onRefresh, refreshing, disabled, refreshError, passiveError, imageReadError }) {
+export default function ProviderQuotaCard({ quota, resetTimeZone, onRefresh, refreshing, disabled, refreshError, passiveError, imageReadError }) {
   const issueText = (issue) => {
     if (!issue?.error || issue.quotaStatus === 'expired') return null;
     if (issue.quotaStatus === 'limit_reached') {
@@ -71,7 +71,7 @@ export default function ProviderQuotaCard({ quota, onRefresh, refreshing, disabl
         </div>
       ) : (
         <>
-          <ProviderQuotaBody quota={bodyQuota} showActivity={false} showNote={false} showSource={false} />
+          <ProviderQuotaBody quota={bodyQuota} resetTimeZone={resetTimeZone} showActivity={false} showNote={false} showSource={false} />
           {quota.routingOverridden && <p className="mt-2 text-xs text-gray-500">Model routing may bypass this quota.</p>}
         </>
       )}

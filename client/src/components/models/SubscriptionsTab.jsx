@@ -18,6 +18,7 @@ import { CellValue, rowCells } from '../usage/SubscriptionSavingsCard';
 import { useQuotaUpdates } from '../../hooks/useQuotaUpdates';
 import useLatestRequest from '../../hooks/useLatestRequest.js';
 import useListResource from '../../hooks/useListResource';
+import useUserTimezone from '../../hooks/useUserTimezone.js';
 import useUrlParams from '../../hooks/useUrlParams';
 import { USAGE_PERIOD_OPTIONS, resolveUsagePeriod, DEFAULT_USAGE_PERIOD } from '../../lib/usagePeriods';
 
@@ -138,7 +139,7 @@ export const resolvePlanTier = (row, quota) => {
   return scraped && scraped !== 'unknown' ? scraped : null;
 };
 
-function SubscriptionRow({ row, savingsRow, quota, draft, busy, onDraft, onSave, onToggle }) {
+function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, onDraft, onSave, onToggle }) {
   const patch = buildRowPatch(row, draft);
   const toggleable = row.providers.length > 0;
   const shownTier = resolvePlanTier(row, quota);
@@ -223,7 +224,7 @@ function SubscriptionRow({ row, savingsRow, quota, draft, busy, onDraft, onSave,
 
       <div className="border-t border-port-border pt-2">
         {quota
-          ? <ProviderQuotaBody quota={quota} showActivity={false} showNote={false} />
+          ? <ProviderQuotaBody quota={quota} resetTimeZone={resetTimeZone} showActivity={false} showNote={false} />
           : <p className="text-xs text-gray-500">No subscription quota reading available.</p>}
       </div>
     </div>
@@ -231,6 +232,7 @@ function SubscriptionRow({ row, savingsRow, quota, draft, busy, onDraft, onSave,
 }
 
 export default function SubscriptionsTab() {
+  const resetTimeZone = useUserTimezone();
   const [searchParams, updateParams] = useUrlParams();
   const period = resolveUsagePeriod(searchParams.get('period'));
 
@@ -403,6 +405,7 @@ export default function SubscriptionsTab() {
               row={row}
               savingsRow={savingsByFamily.get(row.family)}
               quota={quotaByFamily.get(row.family)}
+              resetTimeZone={resetTimeZone}
               draft={drafts[row.family]}
               busy={busyFamily === row.family}
               onDraft={onDraft}

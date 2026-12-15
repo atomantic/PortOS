@@ -32,7 +32,7 @@ export function StatTile({ label, value, detail }) {
   );
 }
 
-export default function ProviderQuotaBody({ quota, showActivity = true, showNote = true, showSource = true }) {
+export default function ProviderQuotaBody({ quota, resetTimeZone, showActivity = true, showNote = true, showSource = true }) {
   const [selectedPeriod, setSelectedPeriod] = useState(null);
 
   const hasPeriods = Boolean(
@@ -120,7 +120,7 @@ export default function ProviderQuotaBody({ quota, showActivity = true, showNote
       {quota.limits?.length > 0 && (
         <div>
           {quota.limits.map((limit) => (
-            <UsageMeter key={limit.key} limit={limit} showSource={showSource} />
+            <UsageMeter key={limit.key} limit={limit} resetTimeZone={resetTimeZone} showSource={showSource} />
           ))}
         </div>
       )}
