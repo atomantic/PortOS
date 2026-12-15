@@ -13,8 +13,8 @@
  * A transcription is a machine guess, so every line says it came from one.
  */
 
-import { detectChordWindows } from '../midiChords.js';
-import { keyFromChroma } from '../chromaKeyEstimate.js';
+import { detectChordWindows } from '../harmony/midiChords.js';
+import { keyFromChroma } from '../harmony/chromaKeyEstimate.js';
 import { midiNoteName, pitchClass } from '../pitchNames.js';
 
 // General MIDI program families, program / 8.

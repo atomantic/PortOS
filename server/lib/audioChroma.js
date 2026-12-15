@@ -1,7 +1,7 @@
 /** Estimate a global key and one-second chord windows from pitched FFT peaks in mono PCM. */
 import { fftInPlace, fftPlan, hannWindow } from './audioBeatDsp.js';
-import { keyFromChroma } from './chromaKeyEstimate.js';
-import { nameChord } from './midiChords.js';
+import { keyFromChroma } from './harmony/chromaKeyEstimate.js';
+import { nameChord } from './harmony/midiChords.js';
 
 const SIZE = 4096;
 
