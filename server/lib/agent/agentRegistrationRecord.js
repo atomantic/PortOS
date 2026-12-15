@@ -31,38 +31,10 @@ export function resolveExecutionMode({ spawnHeadless, useRunner }) {
   return useRunner ? 'runner-tui' : 'tui';
 }
 
-/** The `registerAgent` payload for one spawn. See the module note above. */
-export function buildAgentRegistration({
-  task,
-  provider,
-  instanceId,
-  workspacePath,
-  sourceWorkspace,
-  repoIssueUrl,
-  primaryCheckoutBaseline,
-  auditSourceEvidence = null,
-  worktreeInfo,
-  explicitWorktree,
-  jiraBranchName,
-  providerEndpoint,
-  localPromptBudget,
-  leanMode,
-  prOpenedBy,
-  mergesOwnPr = false,
-  claimFlowTask,
-  privacyFactsIncluded = false,
-  selectedModel,
-  effort = null,
-  modelSelection,
-  runId,
-  dispatchUseRunner,
-  executionMode,
-  publicReviewPosture,
-  resolvedAppName,
-  injectedMemories = [],
+function worktreeProvenance({
+  task, workspacePath, sourceWorkspace, repoIssueUrl, primaryCheckoutBaseline, auditSourceEvidence = null, worktreeInfo,
 }) {
   return {
-    instanceId,
     workspacePath,
     sourceWorkspace,
     // Branch-jack baseline: the primary checkout's branch + HEAD when this worktree agent started. finalizeAgent re-reads
@@ -82,10 +54,12 @@ export function buildAgentRegistration({
     isWorktree: !!worktreeInfo,
     isPersistentWorktree: !!worktreeInfo?.isPersistentWorktree,
     isRecovery: isTruthyMeta(task.metadata?.isRecovery),
-    recoveryOrigin: processAuditRecoveryOriginSchema.safeParse(task.metadata?.recoveryOrigin).data || null,
-    taskDescription: task.description,
-    taskType: task.taskType,
-    priority: task.priority,
+    recoveryOrigin: processAuditRecoveryOriginSchema.safeParse(task.metadata?.recoveryOrigin).data || null
+  };
+}
+
+function providerProvenance({ provider, providerEndpoint, localPromptBudget, leanMode, prOpenedBy, selectedModel, effort = null, modelSelection }) {
+  return {
     providerId: provider.id,
     // Immutable, non-secret route provenance. Individual fields, never the provider record (envVars, endpoints, args and
     // credentials are execution details that must not be persisted or rendered).
@@ -127,54 +101,54 @@ export function buildAgentRegistration({
     ...(modelSelection.downgradedFromDefault && {
       modelDowngradedFromDefault: true,
       modelConfiguredDefault: modelSelection.configuredDefault
-    }),
-    runId,
-    phase: 'initializing',
-    useRunner: dispatchUseRunner,
-    executionMode,
-    // The public-review posture this run executes under (null for an ordinary task). Projected beside `executionMode` so
-    // the card can explain why it has no "Open Shell" link (a public-review stage is forced headless unless it is the
-    // sandboxed-actions stage on a TUI provider with an attachable recipe).
-    publicReviewPosture,
+    })
+  };
+}
+
+function taskProvenance({ task, privacyFactsIncluded = false, resolvedAppName }) {
+  const metadata = task.metadata ?? {};
+  return {
     // The run this one TOOK OVER (stamped by `resolveTaskResumePatch` on Resume/Relaunch). The predecessor is retired as a
     // HANDOFF (`lib/agent/agentOutcome.js`); this lets the card say what it is continuing.
-    resumedFromAgentId: task.metadata?.resumedFromAgentId || null,
+    resumedFromAgentId: metadata.resumedFromAgentId || null,
     // Preserve privacy after the task becomes an archived agent.
-    machineLocal: privacyFactsIncluded || isTruthyMeta(task.metadata?.machineLocal),
-    taskAnalysisType: task.metadata?.analysisType || null,
-    taskReviewType: task.metadata?.reviewType || null,
-    taskApp: task.metadata?.app || null,
+    machineLocal: privacyFactsIncluded || isTruthyMeta(metadata.machineLocal),
+    taskAnalysisType: metadata.analysisType || null,
+    taskReviewType: metadata.reviewType || null,
+    taskApp: metadata.app || null,
     // Marks an explicit "Run Now" trigger so the perpetual drain-on-completion refill (`perpetualRefillPlan`) continues a
     // MANUAL drain in the on-demand lane. `isTruthyMeta` accepts the boolean and the string `"true"` that
     // rows stored before #16407 and peers on older versions hold.
-    taskOnDemand: isTruthyMeta(task.metadata?.onDemand),
+    taskOnDemand: isTruthyMeta(metadata.onDemand),
     // WHO asked: a human Run keeps draining, an automated origin such as a quota burn is one unit and stops.
-    taskOnDemandOrigin: task.metadata?.onDemandOrigin || null,
+    taskOnDemandOrigin: metadata.onDemandOrigin || null,
     // The single PR a pr-reviewer run was narrowed to; without it `perpetualRefillPlan`'s untargeted re-issue would widen a
     // per-row click into a sweep of every open PR.
-    taskTargetPullRequest: task.metadata?.targetPullRequest || null,
+    taskTargetPullRequest: metadata.targetPullRequest || null,
     // LI hand-off provenance: lets `recordTaskCompletion` attribute the run's outcome back to the proposal's domain.
-    taskLiProposal: task.metadata?.liProposal || null,
+    taskLiProposal: metadata.liProposal || null,
     // Quota-burn provenance: the runner dispatches the NEXT job in the burn plan on `agent:completed` and must tell a burn
     // run from the agent record alone. Spread from the ONE block definition (`lib/quotaBurnOrigin.js`) so no field is
     // persisted but unprojected. Values are coerced: rows stored before #16407 and peers on older versions hold every scalar as a string.
     ...quotaBurnAgentMetadata(task.metadata),
-    ...(task.metadata?.auditDepth === 'deep' ? { taskAuditDepth: 'deep', ...(task.metadata.auditWorkflow ? { auditWorkflow: task.metadata.auditWorkflow } : {}) } : {}),
+    ...(metadata.auditDepth === 'deep' ? { taskAuditDepth: 'deep', ...(metadata.auditWorkflow ? { auditWorkflow: metadata.auditWorkflow } : {}) } : {}),
     // `declaresNoCommitCriterion` reads this, and taskLearning's backfill re-processes the ARCHIVED agent shape through the
     // same predicate; without it an archived tracker-filing run looks like a committing task and its stale
     // `validationPassed: false` survives the sanitizer. `?? null`, not `|| null`: `false` is the load-bearing value.
-    worktreeChangesExpected: task.metadata?.worktreeChangesExpected ?? null,
+    worktreeChangesExpected: metadata.worktreeChangesExpected ?? null,
     taskAppName: resolvedAppName,
-    selfImprovementType: task.metadata?.selfImprovementType || null,
-    jobId: task.metadata?.jobId || null,
-    jiraTicketId: task.metadata?.jiraTicketId || null,
-    jiraTicketUrl: task.metadata?.jiraTicketUrl || null,
-    jiraBranch: task.metadata?.jiraBranch || null,
-    jiraInstanceId: task.metadata?.jiraInstanceId || null,
-    jiraCreatePR: task.metadata?.jiraCreatePR ?? null,
-    configOpenPR: isTruthyMeta(task.metadata?.openPR),
-    // Which memories steered this run's prompt ([{ id, version, relevance, preview }]); empty when none, absent on older records.
-    injectedMemories,
+    selfImprovementType: metadata.selfImprovementType || null,
+    jobId: metadata.jobId || null,
+    jiraTicketId: metadata.jiraTicketId || null,
+    jiraTicketUrl: metadata.jiraTicketUrl || null,
+    jiraBranch: metadata.jiraBranch || null,
+    jiraInstanceId: metadata.jiraInstanceId || null,
+    jiraCreatePR: metadata.jiraCreatePR ?? null
+  };
+}
+
+function prDispositionMeta({ task, claimFlowTask, mergesOwnPr = false, workspacePath, worktreeInfo }) {
+  return {
     // Claim prompts own their external claim/<item> worktree and forge lifecycle even though CoS keeps configOpenPR/
     // configUseWorktree off (no nested worktree); kept distinct so diagnostics don't mistake it for a commit-only handoff.
     configClaimFlow: claimFlowTask,
@@ -206,7 +180,36 @@ export function buildAgentRegistration({
     // land, snapshotted so a later task edit reads as a changed target.
     recoveryMergeTarget: repositoryCleanupMergeTarget(task),
     reconcileAssignment: reconcileAssignmentForTask(task),
-    configSimplify: isTruthyMeta(task.metadata?.simplify),
+    configSimplify: isTruthyMeta(task.metadata?.simplify)
+  };
+}
+
+/** The registerAgent payload records the provenance captured at spawn. */
+export function buildAgentRegistration(input) {
+  const {
+    task, instanceId, runId, dispatchUseRunner, executionMode, publicReviewPosture,
+    injectedMemories = [], worktreeInfo, explicitWorktree, jiraBranchName, claimFlowTask,
+  } = input;
+  return {
+    instanceId,
+    ...worktreeProvenance(input),
+    taskDescription: task.description,
+    taskType: task.taskType,
+    priority: task.priority,
+    ...providerProvenance(input),
+    runId,
+    phase: 'initializing',
+    useRunner: dispatchUseRunner,
+    executionMode,
+    // The public-review posture this run executes under (null for an ordinary task). Projected beside `executionMode` so
+    // the card can explain why it has no "Open Shell" link (a public-review stage is forced headless unless it is the
+    // sandboxed-actions stage on a TUI provider with an attachable recipe).
+    publicReviewPosture,
+    ...taskProvenance(input),
+    configOpenPR: isTruthyMeta(task.metadata?.openPR),
+    // Which memories steered this run's prompt ([{ id, version, relevance, preview }]); empty when none, absent on older records.
+    injectedMemories,
+    ...prDispositionMeta(input),
     configReviewLoop: isTruthyMeta(task.metadata?.reviewLoop),
     configReviewers: normalizeReviewers(task.metadata),
     configUseWorktree: !!worktreeInfo,

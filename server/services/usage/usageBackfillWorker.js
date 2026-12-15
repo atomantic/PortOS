@@ -146,7 +146,7 @@ export async function scanHistoricalUsage({
   onProgress = () => {}
 }) {
   // This function runs inside a worker thread, which gets its own empty copy
-  // of usageReconciler.js's module-level claim ledger — seed it from the main
+  // of the usageClaims.js ledger — seed it from the main
   // thread's ledger so a message the live completion path already billed is
   // not billed again here. The caller merges this scan's final ledger state
   // back into the main thread's ledger once this resolves (see `home`'s

@@ -480,6 +480,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/ActionQueuePreview*',
       'server/services/{taskLearning,taskPromptDefaults,autonomousJobs,agent,agentTuiSpawning,branchReconcile,worktree,scheduledHandlers,skills}/**',
       'server/services/{prDo,prProbe,prRemediation,prReviewer,prView,prWatcher}*',
+      'server/services/prReviewer/**',
       'server/services/{task,autonomous,branch,claim,review,worktree,merge,release,swarm,investigation,workItems,humanAction,deepAudit,auditFindings,perpetualWork}*',
       'client/src/pages/{ChiefOfStaff,Agents,AgentsPage,FeatureAgent,Review,PersistentMind}*',
       'client/src/components/cos/!(tabs)',

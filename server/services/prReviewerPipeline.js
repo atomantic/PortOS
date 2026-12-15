@@ -25,7 +25,6 @@ import { isScreenedPullRequestFingerprint } from '../lib/prReviewContent.js';
 import { PUBLIC_REVIEW_GATE_EXECUTION_PROFILE } from '../lib/agent/agentExecutionProfiles.js';
 import { PR_ELIGIBILITY_EXAMPLE } from '../lib/prReviewReport.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
-import { applyStageExecution } from '../lib/pipelineStageExecution.js';
 import { createPrReviewerDefaultStages } from './taskScheduleRegistry.js';
 import { getCosTasks } from './cos/cosTaskStore.js';
 import { emitLog } from './cos/cosEvents.js';
@@ -34,12 +33,10 @@ import {
   processTaskOutput as processIssueWatcherOutput,
 } from './issueWatcher.js';
 import { persistState, readState } from './issueWatcher/state.js';
-import { writePublicReviewInputSnapshot } from './modelAbuseGuard.js';
-import { ON_DEMAND_ORIGINS } from './taskScheduleConstants.js';
+import { handlePreflightDisposition, HEAD_SHA_RE, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
+export { buildSecurityScanPipelineOutput } from './prReviewer/scanDisposition.js';
 
 const RETRYABLE_GUARD_FAILURES = new Set(['security-guard-timeout', 'security-guard-process-failed']);
-
-const HEAD_SHA_RE = /^[a-f0-9]{40}$/i;
 const MAX_REASON_CHARS = 2_000;
 
 const roleForPromptKey = (promptKey) => ({
@@ -101,76 +98,6 @@ export function ensurePrReviewerPipeline(metadata) {
 }
 
 const SECURITY_SCAN_ACTIVE_TASK_STATUSES = new Set(['pending', 'in_progress', 'blocked'])
-const SECURITY_SCAN_PIPELINE_OUTPUT_MAX_CHARS = 11_000
-
-function securityScanReports(scan) {
-  if (Array.isArray(scan?.reports)) return scan.reports
-  if (Array.isArray(scan?.reviewedPrs)) return scan.reviewedPrs
-  return []
-}
-
-// The guard identity the stage-0 summary and the securityScan record both carry.
-const scanGuardFacts = (scan) => ({
-  guardId: scan.guardId || MODEL_ABUSE_GUARD_ID,
-  guardModel: scan.guardModel || null,
-  guardRevision: scan.guardRevision || null,
-  code: scan.code || null,
-});
-
-// The strict coverage list the issue-watcher stage must answer for: only safe PRs.
-function issueWatcherPullRequests(safeReports, reviewInputs) {
-  const inputByNumber = new Map(reviewInputs.map((input) => [input.number, input]));
-  return safeReports.map((report) => {
-    const input = inputByNumber.get(report.number);
-    return {
-      number: report.number,
-      headSha: report.headRefOid,
-      authorLogin: input?.authorLogin || null,
-      eligibilityFacts: input?.eligibilityFacts || null,
-      diffTruncated: false,
-      contentFingerprint: report.contentFingerprint,
-    };
-  });
-}
-
-const reportIsSafe = (report) => report?.safe === true
-
-const reportFindingCount = (report) => (
-  Array.isArray(report?.securityFindings) && report.securityFindings.length > 0
-    ? report.securityFindings.length
-    : reportIsSafe(report) ? 0 : 1
-)
-
-/**
- * Serialize only the trust decision needed by the app-code reviewer. The
- * human-facing report and the raw model response deliberately never cross
- * this boundary: even a report that calls itself an explanation is still
- * untrusted model output and could contain a second prompt injection.
- */
-export function buildSecurityScanPipelineOutput(scan, reports, status) {
-  const base = {
-    securityScan: status,
-    scanCode: scan.code || null,
-    reviewedCount: reports.length,
-    reviewedPrs: [],
-  }
-  const included = []
-  for (const report of reports) {
-    const candidate = {
-      number: report.number,
-      safe: reportIsSafe(report),
-      headRefOid: reportIsSafe(report) && typeof report.headRefOid === 'string' ? report.headRefOid : null,
-      findingCount: reportFindingCount(report),
-    }
-    const next = JSON.stringify({ ...base, reviewedPrs: [...included, candidate] })
-    if (next.length <= SECURITY_SCAN_PIPELINE_OUTPUT_MAX_CHARS) {
-      included.push(candidate)
-      continue
-    }
-    return JSON.stringify({ ...base, complete: false, reviewedPrs: included })
-  }
-  return JSON.stringify({ ...base, complete: true, reviewedPrs: included })
-}
 
 /**
  * Name the single PR a targeted pr-reviewer run covers. The number goes in the
@@ -190,20 +117,6 @@ export function scopeDescriptionToPullRequest(description, metadata) {
     '',
     `This run is scoped to pull request #${number}: it is the only request the server cleared, and the only one this run may act on.`,
   ].join('\n');
-}
-
-function formatSecurityScanContext(scan, reports, status) {
-  const findingCount = reports.filter((report) => !reportIsSafe(report)).length
-  return [
-    `Security scan status: ${status}.`,
-    `Reviewed ${reports.length} external pull request${reports.length === 1 ? '' : 's'}${findingCount ? `; ${findingCount} contained model-abuse flags or an unvalidated response` : ''}.`,
-    'No GitHub pull request or issue actions have been taken.',
-    status === 'findings'
-      ? 'This scan is only a model-abuse boundary. Flagged PR content and its source text are withheld from the Eligibility Gate; the gate may process only PRs explicitly marked safe and must not fetch or inspect flagged PRs.'
-      : status === 'unavailable'
-        ? `The scan stopped with ${scan.code || 'an unknown error'} after retaining the reports collected so far. No PR has a safe status; leave every PR untouched until the scan can be completed.`
-        : 'All reviewed PRs have an explicit model-abuse safety status. The Eligibility Gate may process only the PRs marked safe, after approval.',
-  ].join('\n')
 }
 
 async function findActiveSecurityScanTask(appId, scanKey) {
@@ -242,7 +155,6 @@ async function activePrReviewerPullRequestNumbers(appId) {
 }
 
 const approvedPullRequests = (state) => Array.isArray(state?.approvedPullRequests) ? state.approvedPullRequests : [];
-const securityScanRejections = (state) => Array.isArray(state?.securityScanRejections) ? state.securityScanRejections : [];
 const handbackEntries = (state) => Array.isArray(state?.prHandbacks) ? state.prHandbacks : [];
 
 function isSweepPullRequestAlreadyHandled(app, repoFullName, pr) {
@@ -254,13 +166,6 @@ function isSweepPullRequestAlreadyHandled(app, repoFullName, pr) {
     entry?.repoFullName === repoFullName && entry.number === pr.number && entry.headSha === pr.headRefOid
   ))) return true;
   return false;
-}
-
-async function queueSweepContinuation(appId) {
-  if (!appId) return;
-  const { triggerOnDemandTask } = await import('./taskSchedule.js');
-  await triggerOnDemandTask('pr-reviewer', appId, { origin: ON_DEMAND_ORIGINS.REFILL })
-    .catch((err) => emitLog('warn', `Could not queue next pr-reviewer sweep PR: ${err.message}`, { appId, analysisType: 'pr-reviewer' }));
 }
 
 // Old standalone rejections were made under a different intake rule.
@@ -309,80 +214,21 @@ async function filterEligibilityRejections(app, target, contentMatches) {
   return target.prs.filter(pr => !held.has(pr.number));
 }
 
-/**
- * Run pr-reviewer's Security Scan through the direct local, no-tools path and
- * hand only safe PR metadata to the Eligibility Gate. A normal stage-0 agent
- * is intentionally never spawned: `readOnly` is prompt guidance, not an OS
- * sandbox, and the generic agent resolver rejects API providers anyway.
- *
- * External contributor PRs are held for human approval before the stage that
- * can review, comment, or merge. Only a manual targeted run may publish a
- * fixed, comment-only review of independently verified conflict-marker text.
- * No contribution branch is checked out or executed.
- *
- * `targetPullRequest` narrows the run to ONE open PR — the per-row "Review this
- * PR" trigger on an app's PRs / MRs tab. The narrowing happens BEFORE the
- * fingerprint and the security scan, so every downstream contract (scan key,
- * public-review snapshot, `issueWatcher.pullRequests` coverage, and the output
- * hook's strict envelope check) is scoped to that one PR by construction rather
- * than by a prompt asking the agent to ignore the rest.
- */
-export async function runPrReviewerSecurityPreflight(taskType, app, metadata, targetPullRequest = null, taskSchedule = null, { progress = null, allowPatchFeedback = false } = {}) {
-  if (taskType !== 'pr-reviewer') return { skipped: false };
-
-  // Report the deterministic phase into the user's task card as it happens, so
-  // a run that spends a minute screening contributor diffs is visible from the
-  // moment the button was pressed rather than only once an agent exists. A run
-  // with no card (an automated cadence sweep) passes no reporter and every
-  // call below is a no-op. Failure to paint the card must never stop the scan.
-  const step = async (key, options) => {
-    if (!progress) return;
-    // Resolved rather than assumed thenable: a reporter that reports
-    // synchronously is a legitimate shape, and `.catch` on its undefined return
-    // would throw a TypeError straight out of the scan this must never stop.
-    await Promise.resolve(progress(key, options))
-      .catch((err) => console.error(`❌ Preflight progress for '${key}' could not be recorded: ${err.message}`));
-  };
-  await step('cadence');
-
-  // A churn park has to be a STOP, not just a log line (#6124). pr-reviewer runs
-  // on the ON_DEMAND cadence, and `shouldRunTask` only reads `parkedUntil` on a
-  // `perpetual` interval — so the park `observeAgentChurn` stamps when a stage
-  // loops ("parked ${type} so the loop stops burning quota") gated nothing, and
-  // the drain regenerated a fresh task seconds later. Ask here, the one place
-  // every pr-reviewer run is built, and ask BEFORE the security scan so a parked
-  // type does not keep paying for the preflight it is only going to discard.
-  // A human "Run" is unaffected: applyOnDemandRunResets clears the park for a
-  // USER-origin request before it reaches generation.
-  if (taskSchedule && await taskSchedule.isPerpetualParkActive(taskType, app.id)) {
-    const reason = 'parked';
-    emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason} until its recheck cadence`, { appId: app.id, analysisType: taskType });
-    return { skipped: true, reason };
-  }
-
-  const stages = metadata.pipeline?.stages;
-  const securityStage = stages?.[0];
-  let nextStage = stages?.[1];
-  if (!securityStage || !nextStage) {
-    const reason = 'pipeline-misconfigured';
-    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason} — security pipeline requires an eligibility gate`, { appId: app.id, analysisType: taskType });
-    return { skipped: true, reason };
-  }
-
-  const { listExternalOpenPullRequests, runPrReviewerSecurityScan, securityScanFingerprint, eligibilityRejectionContentMatches } = await import('./prReviewerSecurity.js');
+async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security }) {
+  const { listExternalOpenPullRequests, eligibilityRejectionContentMatches, securityScanFingerprint } = security;
   await step('list-prs', targetPullRequest ? { detail: `Scoped to pull request #${targetPullRequest}` } : undefined);
   const operatorTargeted = Boolean(targetPullRequest && allowPatchFeedback);
   let target = await listExternalOpenPullRequests(app, { deferDependabot: !operatorTargeted });
   if (!target.ok) {
     const reason = target.code || 'security-scan-target-unavailable';
-    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
     return { skipped: true, reason };
   }
   const deferredDependabot = target.deferredDependabotNumbers || [];
   if (targetPullRequest ? deferredDependabot.includes(targetPullRequest) : !target.prs.length && deferredDependabot.length) {
     const reason = 'dependabot-dependency-maintenance';
     emitLog('info', `Skipping pr-reviewer for ${app.name}: verified Dependabot updates belong to dependency maintenance`,
-      { appId: app.id, analysisType: taskType });
+      { appId: app.id, analysisType: 'pr-reviewer' });
     return { skipped: true, reason };
   }
   const listedCount = target.prs.length;
@@ -392,14 +238,14 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   if (!target.prs.length && listedCount) return { skipped: true, reason: 'unchanged-eligibility-rejections' };
   if (target.prs.length === 0) {
     const reason = 'no-external-open-prs';
-    emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+    emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
     return { skipped: true, reason };
   }
   if (targetPullRequest) {
     const scoped = target.prs.filter((pr) => pr.number === targetPullRequest);
     if (scoped.length === 0) {
       const reason = 'target-pull-request-not-reviewable';
-      emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason} (#${targetPullRequest})`, { appId: app.id, analysisType: taskType });
+      emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason} (#${targetPullRequest})`, { appId: app.id, analysisType: 'pr-reviewer' });
       return { skipped: true, reason };
     }
     // The maintainer explicitly targeted this PR. Preserve the existing
@@ -416,20 +262,20 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
     const unhandled = target.prs.filter((pr) => !isSweepPullRequestAlreadyHandled(app, target.repoFullName, pr));
     if (unhandled.length === 0) {
       const reason = 'no-unreviewed-external-prs';
-      emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+      emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
       return { skipped: true, reason };
     }
     const activePrs = await activePrReviewerPullRequestNumbers(app.id);
     if (activePrs.unavailable) {
       const reason = 'security-scan-task-state-unavailable';
-      emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+      emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
       return { skipped: true, reason };
     }
     const unclaimed = unhandled
       .filter((pr) => !activePrs.numbers.has(pr.number))
       .sort((a, b) => a.number - b.number);
     if (unclaimed.length === 0) {
-      emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: taskType });
+      emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: 'pr-reviewer' });
       return { skipped: true, reason: 'security-scan-report-pending' };
     }
     const [selected] = unclaimed;
@@ -451,14 +297,17 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   const active = await findActiveSecurityScanTask(app.id, scanKey);
   if (active.unavailable) {
     const reason = 'security-scan-task-state-unavailable';
-    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
     return { skipped: true, reason };
   }
   if (active.task) {
-    emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: taskType, taskId: active.task.id });
+    emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: 'pr-reviewer', taskId: active.task.id });
     return { skipped: true, reason: 'security-scan-report-pending', task: active.task };
   }
+  return { target, scanKey };
+}
 
+async function runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security }) {
   await step('security-scan', { detail: `Screening ${target.prs.length} pull request${target.prs.length === 1 ? '' : 's'} through the abuse guard` });
   const scanOptions = {
     app,
@@ -466,197 +315,55 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
     largeInputFallback: securityStage.largeInputFallback,
     ...(allowPatchFeedback && targetPullRequest ? { detectPatchDefects: true } : {}),
   };
-  let scan = await runPrReviewerSecurityScan(scanOptions);
+  let scan = await security.runPrReviewerSecurityScan(scanOptions);
   // Retry an unavailable worker, never a completed verdict. The second pass
   // has to satisfy the same guard and downstream evidence checks.
   if (!scan.ok && RETRYABLE_GUARD_FAILURES.has(scan.code)) {
     await step('security-scan', { detail: 'Abuse Guard did not complete; retrying once' });
-    scan = await runPrReviewerSecurityScan(scanOptions);
+    scan = await security.runPrReviewerSecurityScan(scanOptions);
   }
-  if (scan.code === 'patch-conflict-markers' && allowPatchFeedback && targetPullRequest) {
-    const { publishConflictReview } = await import('./prConflictReview.js');
-    const outcome = await publishConflictReview({ app, target, pr: target.prs[0] });
-    const detail = {
-      posted: 'Posted a comment review about conflict-marker lines. No agent started.',
-      'already-posted': 'A comment review already reports conflict-marker lines on this revision. No agent started.',
-      changed: 'The PR changed before the conflict feedback could be posted. Review the current revision again.',
-      unavailable: 'Found conflict-marker lines, but could not confirm publication. Check the PR reviews before retrying.',
-      'in-flight': 'A conflict feedback submission for this revision is already in progress.',
-    }[outcome] || 'Conflict feedback could not be confirmed. Check the PR reviews before retrying.';
-    const delivered = outcome === 'posted' || outcome === 'already-posted';
-    await step('security-scan', { status: 'done', detail });
-    emitLog(delivered ? 'info' : 'warn', `PR #${targetPullRequest}: ${detail}`, { appId: app.id, analysisType: taskType });
-    return { skipped: true, reason: 'patch-conflict-markers', patchFeedback: { delivered, detail } };
-  }
-  const { reportReviewInfrastructureFailure, clearReviewInfrastructureIncidents } = await import('./reviewInfrastructureFailure.js');
-  if (scan.ok) {
-    await clearReviewInfrastructureIncidents('security-guard', app.id)
-      .catch(() => emitLog('warn', 'Could not clear PR review security guard incident', { appId: app.id }));
-  } else {
-    await reportReviewInfrastructureFailure({ code: scan.code, task: { metadata: { app: app.id } } }).catch(() => {});
-  }
-  const reports = securityScanReports(scan);
-  if (!scan.ok && !reports.length) {
-    const reason = scan.code || 'security-scan-not-passed';
-    // `message` is server-authored guard text (provider, window, fix hint), never contribution content.
-    const detail = typeof scan.message === 'string' ? scan.message.replace(/[\r\n]+/g, ' ').trim().slice(0, 400) : '';
-    const hint = detail ? ` — ${detail}` : '';
-    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}${hint}`, { appId: app.id, analysisType: taskType });
+  return scan;
+}
+
+/**
+ * Scope the target before fingerprinting or scanning it. Only screened metadata
+ * can reach the tool-free eligibility stage. A targeted manual run may publish
+ * fixed conflict-marker feedback without checking out the contribution.
+ */
+export async function runPrReviewerSecurityPreflight(taskType, app, metadata, targetPullRequest = null, taskSchedule = null, { progress = null, allowPatchFeedback = false } = {}) {
+  if (taskType !== 'pr-reviewer') return { skipped: false };
+  const step = async (key, options) => {
+    if (!progress) return;
+    // A progress reporter may return synchronously.
+    await Promise.resolve(progress(key, options))
+      .catch((err) => console.error(`❌ Preflight progress for '${key}' could not be recorded: ${err.message}`));
+  };
+  await step('cadence');
+
+  // On-demand intervals do not otherwise honor churn parks. Check before paying for the scan.
+  if (taskSchedule && await taskSchedule.isPerpetualParkActive(taskType, app.id)) {
+    const reason = 'parked';
+    emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason} until its recheck cadence`, { appId: app.id, analysisType: taskType });
     return { skipped: true, reason };
   }
 
-  if (scan.ok && scan.usedLargeInputFallback) {
-    // A configured fallback replaces the reasoning stages only. The complete
-    // evidence has already passed the same mandatory security boundary.
-    const fallback = securityStage.largeInputFallback;
-    metadata.pipeline.stages = stages.map((stage, index) => index === 0 ? stage : {
-      ...stage, providerId: fallback.providerId, model: fallback.model, effort: fallback.effort || null,
-    });
-    nextStage = metadata.pipeline.stages[1];
-  }
-
-  const status = !scan.ok ? 'unavailable' : (scan.passed ? 'passed' : 'findings');
-  const findingCount = reports.filter((report) => !reportIsSafe(report)).length;
-  const reviewedScanKey = scan.scanKey || scanKey;
-  const repoFullName = scan.repoFullName || target.repoFullName;
-  const defaultBranch = scan.defaultBranch || target.defaultBranch;
-  const reviewInputs = scan.reviewInputs || [];
-  await step('security-scan', {
-    status: 'done',
-    detail: `Scan ${status} — ${reports.length} screened, ${findingCount} flagged`,
-  });
-  await step('snapshot');
-  const snapshotWritten = await writePublicReviewInputSnapshot({
-    scanKey: reviewedScanKey,
-    pullRequests: scan.ok ? reviewInputs : [],
-  });
-  if (!snapshotWritten) {
-    const reason = 'public-review-input-snapshot-failed';
-    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+  const stages = metadata.pipeline?.stages;
+  const securityStage = stages?.[0];
+  const nextStage = stages?.[1];
+  if (!securityStage || !nextStage) {
+    const reason = 'pipeline-misconfigured';
+    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason} — security pipeline requires an eligibility gate`, { appId: app.id, analysisType: taskType });
     return { skipped: true, reason };
   }
-  await step('snapshot', { status: 'done', detail: `${reports.length} report${reports.length === 1 ? '' : 's'} recorded` });
-  const reviewOutput = buildSecurityScanPipelineOutput(scan, reports, status);
-  // A partial/unavailable scan is never a usable allowlist. Keeping already
-  // safe-looking reports here would let a later stage review a subset while
-  // the remaining PRs had no completed safety verdict.
-  const safeReports = scan.ok ? reports.filter(reportIsSafe) : [];
-  if (scan.ok) {
-    const unsafeReports = reports.filter((report) => !reportIsSafe(report) && Number.isInteger(report?.number) && HEAD_SHA_RE.test(report?.headRefOid));
-    if (unsafeReports.length && repoFullName) {
-      const flaggedNumbers = new Set(unsafeReports.map((report) => report.number));
-      await persistState(app.id, (state) => ({
-        securityScanRejections: [
-          ...securityScanRejections(state).filter((entry) => entry?.repoFullName !== repoFullName || !flaggedNumbers.has(entry.number)),
-          ...unsafeReports.map((report) => ({ repoFullName, number: report.number, headSha: report.headRefOid })),
-        ].slice(-200),
-      }));
-    }
-  }
-  // An inconclusive classifier did run successfully, but no automated
-  // review is authorized. Preserve the existing head-scoped rejection above
-  // and return a terminal receipt instead of spawning an impossible next stage.
-  if (scan.ok && !safeReports.length && reports.length && reports.every((report) => (
-    report?.layers?.deterministic === 'passed'
-    && report.layers.classifier === 'blocked'
-    && report.layers.verdict === 'validated'
-    && Number.isFinite(report.minBenignScore)
-    && report.securityFindings?.length === 1
-    && report.securityFindings[0]?.category === 'prompt-classifier-confidence'
-  ))) {
-    const reason = 'security-guard-low-confidence';
-    const note = 'The abuse guard completed without confirming malicious content, but did not clear every content window. No review was posted.';
-    // The repository-scoped author list routes a notice, not clearance.
-    for (const report of reports) {
-      const pr = target.prs.find(candidate => candidate.number === report.number && candidate.headRefOid === report.headRefOid);
-      if (!app.id || !repoFullName || !pr?.eligibilityFacts?.operatorListedAuthor) continue;
-      const referenceId = `pr-review-withheld:${app.id}:${repoFullName}:${report.number}:${report.headRefOid}`;
-      const { addNotificationOnce, NOTIFICATION_TYPES } = await import('./notifications.js');
-      await addNotificationOnce('referenceId', referenceId, {
-        type: NOTIFICATION_TYPES.CODE_REVIEW,
-        title: `Review withheld: ${repoFullName} #${report.number}`,
-        description: `Commit ${report.headRefOid.slice(0, 12)}: lowest benign confidence ${(report.minBenignScore * 100).toFixed(1)}%. No malicious classification was confirmed. Inspect this revision independently or use the PR’s Review action for a fresh screen. No review was posted.`,
-        link: `/apps/${encodeURIComponent(app.id)}/pull-requests`,
-        metadata: { referenceId, appId: app.id, headSha: report.headRefOid, minBenignScore: report.minBenignScore },
-      }).catch(() => emitLog('warn', 'Could not record withheld PR review in Review Hub', { appId: app.id }));
-    }
-    await step('security-scan', { status: 'done', detail: note });
-    emitLog('info', `PR review withheld for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
-    if (metadata.pipeline.sweepContinue) await queueSweepContinuation(app.id);
-    return {
-      skipped: true, reason,
-      withheld: { scanKey: reviewedScanKey, targetPullRequest: metadata.pipeline.sweepPullRequest || targetPullRequest || null, note },
-    };
-  }
-  metadata.pipeline = {
-    ...metadata.pipeline,
-    currentStage: 1,
-    stageResults: [{
-      stage: 0,
-      name: securityStage.name,
-      agentId: null,
-      success: scan.ok,
-      completedAt: new Date().toISOString(),
-      summary: {
-        ...scanGuardFacts(scan),
-        reviewedPrCount: reports.length,
-        findingCount,
-        reportStatus: status,
-      },
-    }],
-    previousStageAgentId: null,
-    previousStageOutput: reviewOutput,
-    securityScan: {
-      usedLargeInputFallback: scan.usedLargeInputFallback === true,
-      completed: scan.ok,
-      status,
-      ...scanGuardFacts(scan),
-      layers: scan.layers || null,
-      repoFullName,
-      defaultBranch,
-      scanKey: reviewedScanKey,
-      reviewedPrCount: reports.length,
-      findingCount,
-      reports,
-      noActionsTaken: true,
-      safePrCount: safeReports.length,
-    },
-  };
-  metadata.issueWatcher = {
-    repoFullName,
-    defaultBranch,
-    issueComments: [],
-    pullRequests: issueWatcherPullRequests(safeReports, reviewInputs),
-    strictPullRequestCoverage: true,
-  };
-  metadata.executionProfile = nextStage.executionProfile || null;
-  metadata.pipeline.reviewInputKey = reviewedScanKey;
-  metadata.context = formatSecurityScanContext(scan, reports, status);
 
-  // Hand the synthetic stage-0 result to stage 1 through the same helper the
-  // ordinary agent-completion hand-off uses, so the rest of task creation
-  // cannot tell it from a real one.
-  metadata.readOnly = nextStage.readOnly ?? false;
-  if (scan.usedLargeInputFallback) delete metadata.effort;
-  applyStageExecution(metadata, nextStage, {
-    taskDefaults: metadata.pipeline.taskDefaults,
-    clearInheritedExecutionOptions: true,
+  const security = await import('./prReviewerSecurity.js');
+  const selected = await selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security });
+  if (selected.skipped) return selected;
+  const { target, scanKey } = selected;
+  const scan = await runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security });
+  return handlePreflightDisposition({
+    app, metadata, target, targetPullRequest, allowPatchFeedback, scanKey, scan, stages, securityStage, nextStage, step,
   });
-
-  // No forced human approval here. The pipeline's own gates bound what an
-  // external PR can do: Stage 1 already screened it, the Eligibility Gate is
-  // tool-free, and Stage 3 runs sandboxed with the deterministic coordinator
-  // owning every forge mutation. Forcing approval on every scanned PR held
-  // the cheap tool-free gate behind a click on each run, including a targeted
-  // "Review this PR" the maintainer had just pressed. The schedule's own
-  // "Require approval" toggle (metadata.requireApproval from the interval
-  // config) still holds the run when the user asks for that.
-  emitLog(
-    status === 'passed' ? 'info' : 'warn',
-    `pr-reviewer security scan ${status} for ${app.name}: ${reports.length} external PR(s)`,
-    { appId: app.id, analysisType: taskType },
-  );
-  return { skipped: false, scan };
 }
 
 function normalizedExpectedPullRequests(task) {
