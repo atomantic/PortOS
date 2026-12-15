@@ -33,7 +33,7 @@ export async function listProviders() {
 
 /**
  * The provider records with each one's `models` narrowed to what this install is
- * ENTITLED to run (`lib/aiToolkit/internal/modelAccess.js`, `docs/MODEL_ACCESS.md`).
+ * ENTITLED to run (`lib/aiToolkit/internal/modelAccess.js`, `docs/AI_PROVIDERS.md#model-access`).
  *
  * SELECTING versus EXECUTING: a caller OFFERING a choice (picker, task-model
  * allowlist, model menus, comparison inventory) must use this one. A caller

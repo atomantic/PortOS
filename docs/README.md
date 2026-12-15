@@ -5,7 +5,7 @@ Start with the [quick start](../README.md) and [product surface map](features/pr
 ## Use PortOS
 
 - [Install and configure PortOS](SETUP.md) covers first launch, private Tailscale access, HTTPS, and AI providers.
-- [AI providers](AI_PROVIDERS.md) explains how harnesses, services, models, and presets fit together. See [model access](MODEL_ACCESS.md) for scoping provider catalogs, [model tiers](MODEL_TIERS.md) for tier routing, and [Prompt Manager](features/prompt-manager.md) for reusable templates.
+- [AI providers](AI_PROVIDERS.md) explains how harnesses, services, models, and presets fit together. See [model access](AI_PROVIDERS.md#model-access) for scoping provider catalogs, [model tiers](AI_PROVIDERS.md#model-tiers) for tier routing, and [Prompt Manager](features/prompt-manager.md) for reusable templates.
 - [Quota Burn](QUOTA-BURN.md) explains automated consumption of expiring subscription CLI quotas.
 - [Digital Twin](features/digital-twin.md), [Brain](features/brain-system.md), [Privacy Center](features/privacy-center.md), and [operational goals](GOALS_OPERATIONAL.md) cover personal context, capture, privacy, and briefings.
 - [Voice Mode](features/voice.md) covers voice setup, the call console, realtime calls, and FaceTime Audio.
@@ -31,6 +31,11 @@ Enable GSD project planning, [OpenClaw Operator Chat](features/openclaw-operator
 
 [Google Workspace access](features/google-workspace-access.md) covers connecting Google Workspace accounts.
 
+## Product direction
+
+- [Project goals](../GOALS.md) describe the mission and strategic priorities.
+- [Product requirements](../PRD.md) define the runtime and acceptance contract.
+
 ## Operate an install
 
 - [Troubleshooting](TROUBLESHOOTING.md) covers startup and runtime failures. Run `npm run doctor` to check installation prerequisites. See [Windows console flashing](WINDOWS_CONSOLE.md) and the [iTerm2 Shell view](ITERM.md) for platform-specific guidance.
@@ -38,7 +43,7 @@ Enable GSD project planning, [OpenClaw Operator Chat](features/openclaw-operator
 - [Back up and restore](BACKUP.md) covers PostgreSQL and filesystem recovery.
 - [Self-update](SELF_UPDATE.md) explains updates for upstream and forked installs.
 - [Storage](STORAGE.md) and [port assignments](PORTS.md) describe the local deployment.
-- [Local LLM runtimes](features/local-llm-runtimes.md) covers MTPLX, vLLM, SGLang and llama-server, alongside [Slotstream](features/slotstream.md), [Splash](features/splash.md), [mkserve](features/mkserve.md), [oMLX](features/omlx.md), and [Claude on Ollama](features/claude-ollama.md). See [dedicated host setup](features/fleet-llm-host.md) for private fleet inference.
+- [Local LLM runtimes](features/local-llm-runtimes.md) covers MTPLX, vLLM, SGLang and llama-server, including Slotstream, Splash, mkserve, oMLX, and Claude Ollama. See [dedicated host setup](features/fleet-llm-host.md) for private fleet inference.
 - [App Wizard](features/app-wizard.md) registers or creates a managed app and explains its [update lifecycle](features/app-wizard.md#update-a-managed-app). See [managed-app forge accounts](MANAGED_APP_FORGE_ACCOUNTS.md) to configure a separate GitHub identity or [managed-app visitors](features/managed-visitors.md) to set up scoped visitor access. A managed app that reads untrusted social content uses the [managed untrusted-content API](MANAGED_UNTRUSTED_API.md) for screened analysis, actor presets, reply classification and repository scans.
 - [Agent skills](features/agent-skills.md) and [Agent Tools (MCP)](features/agent-context.md) cover discovery, editing, curation, and context access.
 - [Self-improvement audits](features/self-improvement-audits.md) explains scheduled checks and Deep mode. The [development watchdog](features/development-watchdog.md), [Autofixer](features/autofixer.md), and [autonomous job reliability](features/autonomous-job-reliability.md) cover maintainer scans, crash recovery, and durable jobs.

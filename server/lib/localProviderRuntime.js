@@ -113,7 +113,7 @@ export const LOCAL_RUNTIMES = Object.freeze({
     // Dedicated loopback port — never 11434, which is a PortOS-managed Ollama.
     defaultBaseUrl: opencodeLocalBaseUrl('slotstream'),
     manageUrl: LOCAL_RUNTIME_MANAGE_URLS.slotstream,
-    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/slotstream.md',
+    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/local-llm-runtimes.md#slotstream-on-apple-silicon',
     modelsHint: 'A start never fetches weights — add a checkpoint on {page}, then start Slotstream there.',
     servesOneModel: true,
     standbyWhenStopped: true,
@@ -138,7 +138,7 @@ export const LOCAL_RUNTIMES = Object.freeze({
     command: 'mkserve',
     defaultBaseUrl: opencodeLocalBaseUrl('mkserve'),
     manageUrl: LOCAL_RUNTIME_MANAGE_URLS.mkserve,
-    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/mkserve.md',
+    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/local-llm-runtimes.md#mkserve-optional-local-inkling-engine',
     modelsHint: 'Install and start mkserve on {page}; it serves one fixed model.',
     servesOneModel: true,
     standbyWhenStopped: true,
