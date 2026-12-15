@@ -4,7 +4,7 @@ import { join as joinPath, relative as relativePath } from 'path';
 import { symlinkSync } from 'fs';
 import { tmpdir as osTmpDir } from 'os';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, statSync, mkdirSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -394,6 +394,77 @@ describe('applyStandardization — preserve existing ecosystem.config.cjs', () =
     );
 
     expect(readFileSync(join(dir, '.env'), 'utf-8')).not.toContain('PORT=5261');
+  });
+});
+
+describe('applyStandardization — atomic writes and file permissions', () => {
+  let dir = null;
+  afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = null; });
+
+  const GENERATED_CONTENT = `// PM2 Ecosystem Configuration\n// ${PORTOS_ECOSYSTEM_MARKER}\n\nmodule.exports = { apps: [{ name: 'app', script: 'x.js' }] };\n`;
+
+  const makePlan = (strayPorts = [], { createEcosystem = true } = {}) => ({
+    currentState: { hasGit: false },
+    proposedChanges: { ecosystemContent: GENERATED_CONTENT, createEcosystem, strayPorts }
+  });
+
+  it('preserves existing .env POSIX permissions (0o600) when stripping stray ports', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'std-env-mode-'));
+    const envPath = join(dir, '.env');
+    writeFileSync(envPath, 'PORT=5261\nSECRET=keep\n');
+    chmodSync(envPath, 0o600);
+
+    const result = await applyStandardization(
+      dir,
+      makePlan([{ action: 'remove', file: '.env', variable: 'PORT' }]),
+      { skipBackup: true }
+    );
+
+    expect(readFileSync(envPath, 'utf-8')).toBe('SECRET=keep\n');
+    expect(result.filesModified).toContain('.env (removed PORT)');
+    if (process.platform !== 'win32') {
+      expect(statSync(envPath).mode & 0o777).toBe(0o600);
+    }
+    expect(readdirSync(dir).some((name) => name.endsWith('.tmp'))).toBe(false);
+  });
+
+  it('rewrites vite.config.js atomically when commenting out a stray port', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'std-vite-'));
+    const vitePath = join(dir, 'vite.config.js');
+    writeFileSync(vitePath, 'export default {\n  server: {\n    port: 5173,\n  },\n};\n');
+    chmodSync(vitePath, 0o640);
+
+    const result = await applyStandardization(
+      dir,
+      makePlan([{ action: 'remove', file: 'vite.config.js', variable: 'port' }]),
+      { skipBackup: true }
+    );
+
+    expect(readFileSync(vitePath, 'utf-8')).toContain('/* \n    port: 5173, */ // Moved to PM2 ecosystem.config.cjs');
+    expect(result.filesModified).toContain('vite.config.js (commented out port)');
+    if (process.platform !== 'win32') {
+      expect(statSync(vitePath).mode & 0o777).toBe(0o640);
+    }
+    expect(readdirSync(dir).some((name) => name.endsWith('.tmp'))).toBe(false);
+  });
+
+  it('does not unlink ecosystem.config.js if writing ecosystem.config.cjs throws', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'std-eco-fail-'));
+    const oldEcoPath = join(dir, 'ecosystem.config.js');
+    const newEcoPath = join(dir, 'ecosystem.config.cjs');
+    writeFileSync(oldEcoPath, 'module.exports = { apps: [{ name: "legacy" }] };\n');
+    // Make ecosystem.config.cjs a directory so atomicWrite fails during rename
+    mkdirSync(newEcoPath);
+
+    await expect(
+      applyStandardization(dir, makePlan([], { createEcosystem: true }), {
+        skipBackup: true,
+        overwriteEcosystem: true
+      })
+    ).rejects.toThrow();
+
+    expect(existsSync(oldEcoPath)).toBe(true);
+    expect(readdirSync(dir).some((name) => name.endsWith('.tmp'))).toBe(false);
   });
 });
 
