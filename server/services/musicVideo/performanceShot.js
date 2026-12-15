@@ -33,8 +33,8 @@ import { assertShotActionContract } from '../../lib/musicVideo/musicVideoActionC
  */
 
 import { createHash, randomUUID } from 'crypto';
-import { createReadStream, existsSync } from 'fs';
-import { unlink } from 'fs/promises';
+import { createReadStream } from 'fs';
+import { access, unlink } from 'fs/promises';
 import { basename, join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
@@ -135,7 +135,7 @@ function legacyMasterLookup(project, masterPath) {
     const seen = new Set([masterPath]);
     for (const render of Array.isArray(track?.renders) ? track.renders : []) {
       const path = render?.audioFilename ? safeUnder(PATHS.music, render.audioFilename) : null;
-      if (!path || seen.has(path) || !existsSync(path)) continue;
+      if (!path || seen.has(path) || !await access(path).then(() => true, () => false)) continue;
       seen.add(path);
       candidates.push({ path, sha256: null });
     }
