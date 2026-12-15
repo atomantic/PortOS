@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { AlertTriangle, Braces, Cpu, Plug, SlidersHorizontal } from '../icons';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
+import useMounted from '../../hooks/useMounted';
+import useSingleFlight from '../../hooks/useSingleFlight';
 import { deriveProviderPreset, updateProvider, createProvider } from '../../services/apiProviders.js';
 import { mergeModelLists, generationControlsFor } from '../../lib/providers/providerModels';
 import { mergeObservedContextWindows, withRuntimeContextWindow } from '../../lib/providers/providerContextWindows';
@@ -42,15 +44,18 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
   // the service, so the banner says so up front. A legacy record the server
   // reports convertible gets the one-click conversion here.
   const isDerived = provider?.presetKind === 'derived';
+  const mounted = useMounted();
+  const mutateProvider = useSingleFlight((mutate) => mutate(), () => provider?.id);
   const [converting, setConverting] = useState(false);
-  const convertToDerived = async () => {
+  const convertToDerived = () => mutateProvider(async () => {
     setConverting(true);
     const derived = await deriveProviderPreset(provider.id).catch(() => null);
+    if (!mounted.current) return;
     setConverting(false);
     if (!derived) return;
     toast.success(`Now derived from service "${derived.serviceId}"`);
     onSave();
-  };
+  });
 
   const [newEnvKey, setNewEnvKey] = useState('');
   const [newEnvValue, setNewEnvValue] = useState('');
@@ -135,7 +140,7 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
     } catch {
       return; // The request helper toasted it; the form stays open with the edits.
     }
-    onSave();
+    if (mounted.current) onSave();
   });
 
   const isDirty = JSON.stringify(formData) !== JSON.stringify(initialForm)
@@ -162,7 +167,7 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
     }
     const data = buildProviderPayload({ provider, formData, modelsText, showsNumCtx, generationControls, createsModePair, tuiArgs });
     if (editingHarnessContext) data.harnessContext = harnessContextPayload(harnessTarget, harnessContext);
-    save(data);
+    void mutateProvider(() => save(data));
   };
 
   return (
@@ -270,7 +275,7 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || converting}
               className="px-6 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50"
             >
               {provider ? 'Save' : 'Create'}

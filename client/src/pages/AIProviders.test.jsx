@@ -386,6 +386,49 @@ describe('AIProviders page load error handling', () => {
   });
 });
 
+it('drops repeated provider toggles and deletes and releases the lock after rejection', async () => {
+  vi.clearAllMocks();
+  api.getProviderStatuses.mockResolvedValue({ providers: {} });
+  api.getProviderRuntimes.mockResolvedValue({ runtimes: {} });
+  api.getProviderReadiness.mockResolvedValue({ readiness: {} });
+  api.getProviders.mockResolvedValue({
+    providers: [
+      { id: 'example', name: 'Example', type: 'api', enabled: true, endpoint: 'https://example.invalid', models: ['example-model'] },
+    ],
+    activeProvider: null,
+  });
+  const toggleRequest = Promise.withResolvers();
+  const deleteRequest = Promise.withResolvers();
+  api.updateProvider.mockReturnValueOnce(toggleRequest.promise);
+  api.deleteProvider.mockReturnValueOnce(deleteRequest.promise);
+  await renderPage();
+
+  const toggle = await screen.findByRole('button', { name: 'Disable' });
+  act(() => {
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+  });
+  expect(api.updateProvider).toHaveBeenCalledExactlyOnceWith('example', { enabled: false });
+  await act(async () => toggleRequest.reject(new Error('offline')));
+  expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled();
+
+  const confirmDelete = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete provider' }));
+  };
+  confirmDelete();
+  confirmDelete();
+  expect(api.deleteProvider).toHaveBeenCalledExactlyOnceWith('example');
+  await act(async () => deleteRequest.reject(new Error('offline')));
+  expect(screen.getByRole('heading', { name: 'Example' })).toBeInTheDocument();
+
+  api.deleteProvider.mockResolvedValueOnce({});
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete provider' })));
+  expect(api.deleteProvider).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('heading', { name: 'Example' })).not.toBeInTheDocument();
+});
+
 describe('handleAddSample error handling', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -413,9 +456,12 @@ describe('handleAddSample error handling', () => {
     const addButton = await screen.findByRole('button', { name: 'Add' });
 
     await withFailedSampleRequest(status, body, async () => {
-      await act(async () => { fireEvent.click(addButton); });
+      await act(async () => {
+        fireEvent.click(addButton);
+        fireEvent.click(addButton);
+      });
 
-      expect(api.createProvider).toHaveBeenCalledWith(expect.objectContaining({ id: 'sample-1' }), { silent: true });
+      expect(api.createProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'sample-1' }), { silent: true });
       expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
       expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
     });
