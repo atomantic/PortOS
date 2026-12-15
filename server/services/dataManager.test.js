@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdir, rm, writeFile } from 'fs/promises';
+import { chmod, mkdir, rm, stat, writeFile } from 'fs/promises';
 import { execFile as realExecFile } from 'child_process';
 import { promisify } from 'util';
 import { join } from 'path';
@@ -127,5 +127,35 @@ describe('archiveCategory settings OAuth exclusions (#22044)', () => {
     expect(entries).toContain('settings/preferences.json');
     expect(entries.some(e => e.includes('runway-creative.oauth.enc'))).toBe(false);
     expect(entries.some(e => e.includes('suno-mcp.oauth.enc'))).toBe(false);
+  });
+});
+
+describe('archiveCategory archive permissions (#23355)', () => {
+  beforeEach(() => {
+    execFile.mockReset();
+    rmGuarded.mockClear();
+  });
+
+  it('writes category archives with 0o600 permissions and tightens backup dir to 0o700 on POSIX', async () => {
+    if (process.platform === 'win32') return;
+
+    const categoryDir = join(testDataRoot, 'privacy');
+    const backupDir = join(testDataRoot, 'backup');
+    await mkdir(categoryDir, { recursive: true });
+    await mkdir(backupDir, { recursive: true });
+    await chmod(backupDir, 0o755);
+    await writeFile(join(categoryDir, 'vault.json'), '{"secret":true}\n', { mode: 0o600 });
+
+    execFile.mockImplementation((command, args, options, callback) => {
+      realExecFile(command, args, options, callback);
+    });
+
+    const result = await archiveCategory('privacy');
+    const archiveName = result.archivePath.split('/').pop();
+    const archiveStat = await stat(join(backupDir, archiveName));
+    const backupDirStat = await stat(backupDir);
+
+    expect(archiveStat.mode & 0o777).toBe(0o600);
+    expect(backupDirStat.mode & 0o777).toBe(0o700);
   });
 });

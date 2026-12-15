@@ -1,4 +1,4 @@
-import { readdir, stat, lstat, statfs, mkdtemp, open, link, readFile } from 'fs/promises';
+import { readdir, stat, lstat, statfs, mkdtemp, open, link, readFile, chmod } from 'fs/promises';
 import { join, relative, resolve, isAbsolute } from 'path';
 import { existsSync } from 'fs';
 import { randomUUID } from 'crypto';
@@ -414,7 +414,7 @@ async function archiveCategoryUncached(categoryKey, options) {
   }
 
   const backupDir = join(DATA_DIR, 'backup');
-  await ensureDir(backupDir);
+  await ensureDir(backupDir, { mode: 0o700 });
 
   // Reserve scratch before selecting inputs: even a fixed clock cannot make
   // separate requests share their file list or partially written archive.
@@ -465,6 +465,7 @@ async function archiveCategoryUncached(categoryKey, options) {
     // Windows requires write access for FlushFileBuffers; r+ preserves existing bytes.
     const archiveFile = await open(stagedArchive, 'r+');
     try { await archiveFile.sync(); } finally { await archiveFile.close(); }
+    if (process.platform !== 'win32') await chmod(stagedArchive, 0o600);
     await link(stagedArchive, archivePath);
     // Node does not expose directory fsync on Windows.
     if (process.platform !== 'win32') {
