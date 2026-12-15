@@ -1,7 +1,8 @@
 // @vitest-environment node
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openStreamResponse, readStreamFrames } from './streamResponse.js';
+import { openStreamResponse, readStreamFrames } from './apiCore.js';
+import { streamVoiceAvatar, streamVoiceAvatarIdle } from './apiVoiceAvatar.js';
 
 const encode = (text) => new TextEncoder().encode(text);
 
@@ -130,5 +131,52 @@ describe('readStreamFrames', () => {
     });
     expect(onFrame).not.toHaveBeenCalled();
     expect(response.body.locked).toBe(false);
+  });
+});
+
+describe('voice avatar streams', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('posts WAV bytes with session credentials and reads complete frames across chunks', async () => {
+    const { response } = respond(['{"frame":', '1}\r\n\n{"frame":2}\n{"frame":']);
+    const fetchMock = vi.fn().mockResolvedValue(response);
+    vi.stubGlobal('fetch', fetchMock);
+    const onFrame = vi.fn();
+    const signal = new AbortController().signal;
+    const body = new Blob(['wav'], { type: 'audio/wav' });
+
+    await streamVoiceAvatar(body, { onFrame, signal });
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/voice/avatar/frames', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'audio/wav' }, body, signal,
+    });
+    expect(onFrame.mock.calls).toEqual([[{ frame: 1 }], [{ frame: 2 }]]);
+    expect(response.body.locked).toBe(false);
+  });
+
+  it('cancels an oversized pending idle frame and releases the reader', async () => {
+    const { response, cancel } = respond(['x'.repeat(256_001)], { keepOpen: true });
+    const fetchMock = vi.fn().mockResolvedValue(response);
+    vi.stubGlobal('fetch', fetchMock);
+    const onFrame = vi.fn();
+
+    await expect(streamVoiceAvatarIdle({ stage: 'listening', onFrame })).rejects.toThrow('size limit');
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/voice/avatar/idle', expect.objectContaining({
+      method: 'POST', body: '{"stage":"listening"}',
+    }));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(response.body.locked).toBe(false);
+  });
+
+  it('maps a network failure and preserves a caller cancellation', async () => {
+    const networkFailure = new TypeError('Failed to fetch');
+    const controller = new AbortController();
+    controller.abort(new Error('Superseded'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(networkFailure).mockRejectedValueOnce(controller.signal.reason));
+
+    await expect(streamVoiceAvatarIdle({})).rejects.toMatchObject({ code: 'SERVER_UNREACHABLE', cause: networkFailure });
+    await expect(streamVoiceAvatarIdle({ signal: controller.signal })).rejects.toBe(controller.signal.reason);
   });
 });

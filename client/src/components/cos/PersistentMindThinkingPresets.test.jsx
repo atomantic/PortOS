@@ -10,10 +10,12 @@ const api = vi.hoisted(() => ({
 const localLlm = vi.hoisted(() => ({ getToolUseModels: vi.fn() }));
 const moa = vi.hoisted(() => ({ listMoaPresets: vi.fn() }));
 
-vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
+vi.mock('../../services/apiProviders.js', () => ({
+  getProviders: api.getProviders,
+  ...moa,
+}));
 vi.mock('../../services/apiAgents.js', () => ({ updateCosConfig: api.updateCosConfig }));
 vi.mock('../../services/apiLocalLlm', () => localLlm);
-vi.mock('../../services/apiMoaPresets.js', () => moa);
 
 import PersistentMindThinkingPresets from './PersistentMindThinkingPresets.jsx';
 

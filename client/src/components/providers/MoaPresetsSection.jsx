@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import { Layers, Plus, Trash2 } from '../icons';
-import { createMoaPreset, deleteMoaPreset, listMoaPresets, updateMoaPreset } from '../../services/apiMoaPresets';
+import { createMoaPreset, deleteMoaPreset, listMoaPresets, updateMoaPreset } from '../../services/apiProviders';
 import { filterSelectableModels } from '../../lib/providers/providerModels';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { formatCount } from '../../lib/formatters';

@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   deleteModelPersonalityResult: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
-vi.mock('../../../services/apiModelPersonality.js', () => ({
+vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getModelPersonalityHistory: api.getModelPersonalityHistory,
   getModelPersonalitySettings: api.getModelPersonalitySettings,
   deleteModelPersonalityResult: api.deleteModelPersonalityResult,

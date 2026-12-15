@@ -1,6 +1,6 @@
 import ScoreLink from '../music/studio/ScoreLink';
 import { animationCues } from '../music/studio/scoreStarters';
-import * as filmApi from '../../services/apiCodeAnimationFilm.js';
+import * as filmApi from '../../services/apiCodeAnimation.js';
 import { parseJsonText } from '../../lib/parseJsonText';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import BrailleSpinner from '../BrailleSpinner';

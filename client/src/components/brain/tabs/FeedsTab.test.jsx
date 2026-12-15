@@ -13,7 +13,7 @@ const watchApi = vi.hoisted(() => ({
   saveSourceWatch: vi.fn(),
   removeSourceWatch: vi.fn(),
 }));
-vi.mock('../../../services/apiSourceWatches.js', () => watchApi);
+vi.mock('../../../services/apiBrain.js', () => watchApi);
 vi.mock('../../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };

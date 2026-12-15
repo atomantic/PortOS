@@ -133,7 +133,7 @@ describe('downloadBackupSnapshot', () => {
     const error = new Error('network unavailable');
     fetch.mockRejectedValue(error);
 
-    await expect(downloadBackupSnapshot('offline')).rejects.toBe(error);
+    await expect(downloadBackupSnapshot('offline')).rejects.toMatchObject({ code: 'SERVER_UNREACHABLE', cause: error });
     expect(abort).toHaveBeenCalledOnce();
   });
 

@@ -14,7 +14,7 @@ import {
   syncYoutube,
   getYoutubePlaylists,
   syncYoutubePlaylists,
-} from '../../../services/apiYoutube.js';
+} from '../../../services/apiTimeline.js';
 
 const NEEDS_OPERATOR_NOTE = 'Setup check needs an operator session, or a local connection when no password is set.';
 

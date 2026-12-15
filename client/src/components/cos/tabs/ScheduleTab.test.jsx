@@ -20,7 +20,7 @@ const apiLocalLlm = vi.hoisted(() => ({ getToolUseModels: vi.fn() }));
 vi.mock('../../../services/apiLocalLlm', () => ({ ...apiLocalLlm, getLocalLlmStatus: api.getLocalLlmStatus }));
 
 vi.mock('../../ui/Toast', () => ({ default: toast }));
-vi.mock('../../../services/apiCodeReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
+vi.mock('../../../services/apiReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosSchedule: api.getCosSchedule,
   triggerCosOnDemandTask: api.triggerCosOnDemandTask,

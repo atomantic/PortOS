@@ -11,7 +11,7 @@ vi.mock('../../../services/apiAgents.js', async (importOriginal) => ({
   ...await importOriginal(),
   getCosLearningDashboard: api.getCosLearningDashboard,
 }));
-vi.mock('../../../services/apiCodeReview.js', () => ({ getReviewerVerdictStats: api.getReviewerVerdictStats }));
+vi.mock('../../../services/apiReview.js', () => ({ getReviewerVerdictStats: api.getReviewerVerdictStats }));
 vi.mock('../../../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
   onSocketReconnect: () => () => {},

@@ -17,8 +17,7 @@ import Modal from './Modal';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from './ListLoadError';
 import useListResource from '../../hooks/useListResource';
-import { getProcessesList } from '../../services/apiCommands.js';
-import { getProcessLogs } from '../../services/apiLogs.js';
+import { getProcessesList, getProcessLogs } from '../../services/apiCommands.js';
 import { copyToClipboard } from '../../lib/clipboard';
 
 // Keep the default tailLines (200) present here so the controlled <select>

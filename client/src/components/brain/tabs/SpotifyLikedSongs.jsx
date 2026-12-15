@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, Music, RefreshCw } from '../../icons';
 import { formatDateTime } from '../../../lib/formatters';
-import { getSpotifyLikedSongs, syncSpotifyLikedSongs } from '../../../services/apiSpotify.js';
+import { getSpotifyLikedSongs, syncSpotifyLikedSongs } from '../../../services/apiTimeline.js';
 
 const PAGE_SIZE = 50;
 const buttonClass = 'rounded-lg border border-port-border px-3 py-2 text-sm hover:bg-port-bg disabled:opacity-50';

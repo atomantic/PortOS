@@ -4,7 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import { copyToClipboard } from '../../lib/clipboard';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
-import { draftVoiceDesign, saveVoiceDesign, deleteVoiceDesign } from '../../services/apiVoiceDesigns';
+import { draftVoiceDesign, saveVoiceDesign, deleteVoiceDesign } from '../../services/apiCatalog';
 import MusicVideoLlmPicker from '../musicVideo/MusicVideoLlmPicker';
 import SentPromptPanel from '../media/SentPromptPanel';
 import InlineConfirmRow from '../ui/InlineConfirmRow';

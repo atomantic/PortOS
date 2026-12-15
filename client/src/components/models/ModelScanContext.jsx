@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
-import { getModelScans, runModelScan } from '../../services/apiModelScans.js';
+import { getModelScans, runModelScan } from '../../services/apiLocalLlm.js';
 
 /**
  * Security scans of Hugging Face models for every badge under one provider: one

@@ -389,6 +389,7 @@ describe('client ↔ server API route parity', () => {
     ['request options without a method', 'apiProbe.js', "request(`/probe/${id}`, { headers: { method: 'DELETE' } })"],
     ['API verb', 'pages/Probe.jsx', 'api.get(`/probe/${id}`)'],
     ['direct fetch', 'pages/Probe.jsx', 'fetch(`/api/probe/${id}`)'],
+    ['raw fetch', 'apiProbe.js', 'rawFetch(`/probe/${id}`)'],
     ['API_BASE fetch', 'apiProbe.js', 'fetch(`${API_BASE}/probe/${id}`)'],
     ['EventSource', 'pages/Probe.jsx', 'new EventSource(`/api/probe/${id}`, options)'],
   ])('reports an uncalled DELETE next to a GET reached by %s', (_name, file, call) => {
@@ -406,6 +407,7 @@ describe('client ↔ server API route parity', () => {
     ['request(`/probe/${id}`, opts)', 'apiProbe.js', 'GET'],
     ['request(`/probe/${id}`, { ...options })', 'apiProbe.js', null],
     ["fetch(`/api/probe/${id}`, { method })", 'apiProbe.js', null],
+    ["rawFetch(`/probe/${id}`, { method: 'POST' })", 'apiProbe.js', 'POST'],
     ["request(`/probe/${id}`, { method: 'GET', ...options })", 'apiProbe.js', 'GET'],
     ["request(`/probe/${id}`, { method: 'DELETE', ...options })", 'apiProbe.js', 'DELETE'],
     ["request(`/probe/${id}`, { ...options, 'method': 'delete' })", 'apiProbe.js', 'DELETE'],

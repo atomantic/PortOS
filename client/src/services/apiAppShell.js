@@ -105,3 +105,25 @@ export const acknowledgeGettingStarted = (presentationId, options) => request('/
 export const recordRecoveryCoverage = (kind, options) => request('/settings/onboarding/recovery-coverage', {
   method: 'PUT', body: JSON.stringify({ kind }), ...options,
 });
+
+// Resolved feature tiers, pin updates and focused-visit reporting.
+export const postFeatureVisit = (path, options) =>
+  request('/feature-priorities/visit', { method: 'POST', body: JSON.stringify({ path }), ...options, silent: true, hostControlOptional: true });
+
+// The resolved tier per feature area. Callers own the load-failure UI, so they pass `{ silent: true }`.
+export const getFeaturePriorities = (options) => request('/feature-priorities', options);
+
+// `tier: null` clears the pin. The response is only `{ areaId, tier }`; a cleared pin's effective tier comes from a fresh `getFeaturePriorities`.
+export const setFeaturePriorityPin = (areaId, tier, options) =>
+  request(`/feature-priorities/${encodeURIComponent(areaId)}`, { method: 'PUT', body: JSON.stringify({ tier }), ...options });
+
+// Command palette manifest and action dispatch.
+export const getPaletteManifest = ({ actionsOnly, ...options } = {}) =>
+  request(actionsOnly ? '/palette/manifest?actionsOnly=1' : '/palette/manifest', options);
+
+export const runPaletteAction = (id, args = {}, options = {}) =>
+  request(`/palette/action/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    body: JSON.stringify({ args }),
+    ...options,
+  });

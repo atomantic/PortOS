@@ -238,3 +238,20 @@ export const saveExecutionOptionSelection = (id, model, executionOptions, option
   rememberExecutionSelection(selection);
   return selection;
 });
+
+// Mixture-of-agents presets and their current member eligibility.
+export const listMoaPresets = (options = {}) => request('/moa-presets', options);
+export const createMoaPreset = (data, options = {}) => request('/moa-presets', {
+  method: 'POST', body: JSON.stringify(data), ...options,
+});
+export const updateMoaPreset = (id, data, options = {}) => request(`/moa-presets/${encodeURIComponent(id)}`, {
+  method: 'PUT', body: JSON.stringify(data), ...options,
+});
+export const deleteMoaPreset = (id, options = {}) => request(`/moa-presets/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
+
+// Selectable inventory and PortOS model comparisons.
+export const getModelComparison = (anchor, options) => {
+  const query = new URLSearchParams({ view: 'summary' });
+  if (anchor) query.set('anchor', anchor);
+  return request(`/providers/comparison?${query}`, options);
+};

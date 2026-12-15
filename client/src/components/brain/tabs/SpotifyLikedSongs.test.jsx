@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SpotifyLikedSongs from './SpotifyLikedSongs.jsx';
 
 const api = vi.hoisted(() => ({ getSpotifyLikedSongs: vi.fn(), syncSpotifyLikedSongs: vi.fn() }));
-vi.mock('../../../services/apiSpotify.js', () => api);
+vi.mock('../../../services/apiTimeline.js', () => api);
 const connected = { hasCredentials: true, hasTokens: true, scope: 'playlist-read-private user-library-read' };
 
 beforeEach(() => {

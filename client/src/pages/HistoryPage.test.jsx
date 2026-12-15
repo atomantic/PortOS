@@ -17,7 +17,7 @@ vi.mock('../services/apiCore.js', async (importOriginal) => ({
   request: api.ledgerRequest,
 }));
 
-vi.mock('../services/apiHistory.js', async (importOriginal) => ({
+vi.mock('../services/apiRuns.js', async (importOriginal) => ({
   ...await importOriginal(),
   getHistory: api.getHistory,
   getHistoryStats: api.getHistoryStats,

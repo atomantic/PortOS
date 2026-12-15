@@ -11,7 +11,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { safeParseJSON } from '../lib/genUtils';
-import { openStreamResponse, readStreamFrames } from '../services/streamResponse.js';
+import { openStreamResponse, readStreamFrames } from '../services/apiCore.js';
 
 /**
  * Frame contract (matches the server emitters in pythonSetup.js /

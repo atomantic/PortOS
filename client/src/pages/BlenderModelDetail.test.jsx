@@ -31,10 +31,10 @@ vi.mock('../services/apiBlenderModels.js', () => ({
   blenderModelBuildFileUrl: (id, buildId, name) => `/api/blender-models/${id}/builds/${buildId}/files/${name}`,
   blenderModelAssetUrl: (id) => `/api/blender-models/${id}/asset`,
 }));
-vi.mock('../services/apiCodeAnimationFilm.js', () => ({ createShowcaseFilm: vi.fn() }));
+vi.mock('../services/apiCodeAnimation.js', () => ({ createShowcaseFilm: vi.fn() }));
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => []), getMoodBoard: vi.fn() }));
 import * as api from '../services/apiBlenderModels.js';
-import { createShowcaseFilm } from '../services/apiCodeAnimationFilm.js';
+import { createShowcaseFilm } from '../services/apiCodeAnimation.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 import toast from '../components/ui/Toast';
 import BlenderModelDetail from './BlenderModelDetail';

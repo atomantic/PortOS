@@ -19,7 +19,7 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getCosLearningDashboard: api.getCosLearningDashboard,
   resetCosTaskTypeLearning: api.resetCosTaskTypeLearning,
 }));
-vi.mock('../../../services/apiCodeReview.js', () => ({ getReviewerVerdictStats: api.getReviewerVerdictStats }));
+vi.mock('../../../services/apiReview.js', () => ({ getReviewerVerdictStats: api.getReviewerVerdictStats }));
 vi.mock('../../ui/Toast', () => ({ default: toast }));
 
 const dashboard = {};

@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CatalogIdentityPanel from './CatalogIdentityPanel';
 import { getSelfInstance } from '../../services/apiSystem';
 import { getCatalogIngredientDetails, listCatalogIngredients } from '../../services/apiCatalog';
-import * as api from '../../services/apiCatalogIdentity';
+import * as api from '../../services/apiCatalog';
 
 const { handlers } = vi.hoisted(() => ({ handlers: new Map() }));
 vi.mock('../../services/socket', () => ({ default: { on: (event, handler) => handlers.set(event, handler), off: (event) => handlers.delete(event) } }));
 vi.mock('../../services/apiSystem', () => ({ getSelfInstance: vi.fn() }));
-vi.mock('../../services/apiCatalog', () => ({ getCatalogIngredientDetails: vi.fn(), listCatalogIngredients: vi.fn() }));
-vi.mock('../../services/apiCatalogIdentity', () => ({
+vi.mock('../../services/apiCatalog', () => ({
+  getCatalogIngredientDetails: vi.fn(), listCatalogIngredients: vi.fn(),
   listCatalogIdentities: vi.fn(), getCatalogIdentity: vi.fn(), previewCatalogIdentity: vi.fn(), createCatalogIdentity: vi.fn(),
   importCatalogIdentity: vi.fn(), acceptCatalogIdentity: vi.fn(), advanceCatalogIdentity: vi.fn(), abortCatalogIdentity: vi.fn(), recoverCatalogIdentity: vi.fn(),
 }));

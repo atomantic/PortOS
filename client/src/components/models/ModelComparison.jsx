@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { CartesianGrid, LabelList, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from '../ui/charts';
-import { getModelComparison } from '../../services/apiModelComparison';
+import { getModelComparison } from '../../services/apiProviders';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage';
 import { formatCount, formatUsd, formatPercent, timeAgo } from '../../lib/formatters';
 import ComparisonResearch from './ComparisonResearch';

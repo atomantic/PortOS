@@ -13,9 +13,11 @@ import {
   detachCatalogIngredientMedia,
   restoreCatalogIngredientRevision,
   uploadCatalogIngredientMediaFile,
+  getCatalogIdentity,
+  acceptCatalogIdentity,
+  abortCatalogIdentity,
 } from '../services/apiCatalog';
 import toast from '../components/ui/Toast';
-import { getCatalogIdentity, acceptCatalogIdentity, abortCatalogIdentity } from '../services/apiCatalogIdentity';
 
 installCatalogIngredientHooks();
 

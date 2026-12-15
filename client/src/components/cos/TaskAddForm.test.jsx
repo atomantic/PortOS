@@ -51,7 +51,7 @@ vi.mock('../../services/apiAgents.js', () => ({
   addCosTask: api.addCosTask,
   getOrchestrationProfiles: api.getOrchestrationProfiles,
 }));
-vi.mock('../../services/apiCodeReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
+vi.mock('../../services/apiReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
 vi.mock('../../services/apiProviders.js', () => ({
   getProviders: api.getProviders,
   getCodexModels: api.getCodexModels,

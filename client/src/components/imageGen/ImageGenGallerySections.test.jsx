@@ -4,11 +4,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { verifyImageNow } from '../../services/apiImageVerifier';
+import { verifyImageNow } from '../../services/apiMedia';
 import toast from '../ui/Toast';
 import ImageGenGallerySections from './ImageGenGallerySections';
 
-vi.mock('../../services/apiImageVerifier', () => ({ verifyImageNow: vi.fn() }));
+vi.mock('../../services/apiMedia', () => ({ verifyImageNow: vi.fn() }));
 vi.mock('../media/MediaCard', () => ({ default: () => null }));
 vi.mock('../ui/Toast', () => ({
   default: { warning: vi.fn(), success: vi.fn() },

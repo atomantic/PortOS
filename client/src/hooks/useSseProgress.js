@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { openStreamResponse, readStreamFrames } from '../services/streamResponse.js';
+import { openStreamResponse, readStreamFrames } from '../services/apiCore.js';
 
 // Both cancel spellings are terminal. Every emitter normalizes on `canceled`
 // (single l); `cancelled` stays tolerated defensively so a stream from an

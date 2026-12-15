@@ -3,8 +3,8 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import ProjectVoiceOver from './ProjectVoiceOver.jsx';
-import { renderVoiceOverLines } from '../../services/apiProjectVoiceOver.js';
-vi.mock('../../services/apiProjectVoiceOver.js', () => ({ renderVoiceOverLines: vi.fn(), previewVoiceOverMix: vi.fn() }));
+import { renderVoiceOverLines } from '../../services/apiPipelineAudio.js';
+vi.mock('../../services/apiPipelineAudio.js', () => ({ renderVoiceOverLines: vi.fn(), previewVoiceOverMix: vi.fn() }));
 vi.mock('./VoicePicker.jsx', () => ({ default: ({ onChange }) => <button type="button" onClick={() => onChange('piper:example')}>Choose example voice</button> }));
 
 it('places a suggested line on a downbeat and shows a missing engine beside its saved line', async () => {

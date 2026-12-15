@@ -13,7 +13,7 @@ import {
   discoverModelPerformanceModels,
   getModelPerformanceBenchmarks,
   runModelPerformanceBenchmark,
-} from '../../services/apiModelPerformance';
+} from '../../services/apiLocalLlm';
 import { formatCount, formatUsd } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';

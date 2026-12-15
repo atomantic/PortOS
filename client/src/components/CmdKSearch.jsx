@@ -13,7 +13,7 @@ import { useScrollLock } from '../hooks/useScrollLock';
 import { search } from '../services/apiCore.js';
 import { getCosStatus, pauseCos, resumeCos } from '../services/apiAgents.js';
 import { getAuthStatus, logoutWithPassword } from '../services/apiAuth.js';
-import { getPaletteManifest, runPaletteAction } from '../services/apiPalette.js';
+import { getPaletteManifest, runPaletteAction } from '../services/apiAppShell.js';
 import { getDashboardLayouts, setActiveDashboardLayout } from '../services/apiDashboard.js';
 import { listCatalogIngredients } from '../services/apiCatalog.js';
 import toast from './ui/Toast';

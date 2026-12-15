@@ -17,7 +17,7 @@ const api = vi.hoisted(() => ({
   createSlashdoTask: vi.fn()
 }));
 
-vi.mock('../../services/apiCodeReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
+vi.mock('../../services/apiReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 vi.mock('../../services/apiApps.js', () => ({
   getAppWorkItems: api.getAppWorkItems,

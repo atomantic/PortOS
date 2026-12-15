@@ -1,6 +1,6 @@
 /** Read binary export attachments, their filenames and the PDF substitution summary. */
 
-import { createServerUnreachableError, throwApiError } from './apiCore.js';
+import { throwApiError } from './apiCore.js';
 
 // Plain string scan (no regex literal): the route-parity scanner's comment
 // stripper mis-tracks a quote inside a regex literal. Keeps every character of a
@@ -56,8 +56,8 @@ export async function readExportDownload(response, fallbackName) {
   return { blob, filename, textSubstitutions, ...(warnings ? { printWarnings: readPrintWarnings(warnings) } : {}) };
 }
 
-export async function fetchExportDownload(url, fallbackName) {
-  const response = await fetch(url).catch(() => { throw createServerUnreachableError(); });
+export async function fetchExportDownload(responsePromise, fallbackName) {
+  const response = await responsePromise;
   if (!response.ok) await throwApiError(response);
   return readExportDownload(response, fallbackName);
 }

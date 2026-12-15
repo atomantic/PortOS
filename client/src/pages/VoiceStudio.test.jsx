@@ -5,8 +5,8 @@ import VoiceStudio from './VoiceStudio';
 import useContainerWidth from '../hooks/useContainerWidth';
 vi.mock('../hooks/useContainerWidth', () => ({ default: vi.fn(() => [{ current: null }, 390]) }));
 import * as api from '../services/apiVoice';
-import { getVoiceDesign } from '../services/apiVoiceDesigns';
-vi.mock('../services/apiVoiceDesigns', () => ({ getVoiceDesign: vi.fn() }));
+import { getVoiceDesign } from '../services/apiCatalog';
+vi.mock('../services/apiCatalog', () => ({ getVoiceDesign: vi.fn() }));
 import { getUniverse } from '../services/apiUniverseBuilder';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../services/apiVoice', () => ({

@@ -183,7 +183,7 @@ export const videoGenStatus = (models, overrides = {}) => ({
   ...overrides,
 });
 
-vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
+vi.mock('../services/apiMedia.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
 vi.mock('../services/apiSystem.js', () => ({
   patchSettingsSlice: vi.fn(async () => ({})),
   getSettings: vi.fn(async () => state.settings ?? ({ imageGen: { grok: { enabled: false } } })),

@@ -3,9 +3,9 @@ import { expect, it, vi } from 'vitest';
 import { CodeReviewDefaultsProvider, useCodeReviewDefaults } from './useCodeReviewDefaults';
 import { reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../lib/reviewerModels';
 import ReviewerPicker from '../components/cos/ReviewerPicker';
-import { getCodeReviewDefaults } from '../services/apiCodeReview.js';
+import { getCodeReviewDefaults } from '../services/apiReview.js';
 
-vi.mock('../services/apiCodeReview.js', () => ({
+vi.mock('../services/apiReview.js', () => ({
   getCodeReviewDefaults: vi.fn(),
 }));
 

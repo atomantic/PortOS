@@ -3,7 +3,7 @@
  * via `patchSettingsSlice`.
  */
 
-import { request, API_BASE, throwApiError } from './apiCore.js';
+import { request, API_BASE, rawFetch, throwApiError } from './apiCore.js';
 import { downloadBlob } from '../lib/downloadBlob.js';
 
 const enc = encodeURIComponent;
@@ -419,9 +419,7 @@ export async function downloadBackupSnapshot(snapshotId, source) {
 
   try {
     const query = source ? `?source=${encodeURIComponent(source)}` : '';
-    const response = await fetch(`${API_BASE}/backup/snapshots/${encodeURIComponent(snapshotId)}/download${query}`, {
-      credentials: 'same-origin',
-    });
+    const response = await rawFetch(`/backup/snapshots/${encodeURIComponent(snapshotId)}/download${query}`);
     if (!response.ok) {
       // The catch below closes the handle before propagating the API error, so
       // the picker doesn't leave a 0-byte file behind.

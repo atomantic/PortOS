@@ -1,5 +1,9 @@
 const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedMedia: vi.fn() }));
-vi.mock('../services/apiMedia', () => batchApi);
+vi.mock('../services/apiMedia', () => ({
+  ...batchApi,
+  getMediaUsages: vi.fn().mockResolvedValue({ items: {} }),
+  verifyImageNow: (...args) => mockVerifyImageNow(...args),
+}));
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -27,7 +31,6 @@ vi.mock('../services/apiPeerSync.js', () => ({
 }));
 
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
-vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn().mockResolvedValue({ items: {} }) }));
 vi.mock('../services/apiInstances.js', () => ({ getInstances: vi.fn().mockResolvedValue({ peers: [] }) }));
 
 vi.mock('../services/apiImageVideo', () => ({
@@ -59,9 +62,6 @@ vi.mock('../services/apiImageVideo', () => ({
 
 vi.mock('../components/ui/Toast');
 
-vi.mock('../services/apiImageVerifier', () => ({
-  verifyImageNow: (...args) => mockVerifyImageNow(...args),
-}));
 
 const mockUpdateAnnotation = vi.fn();
 

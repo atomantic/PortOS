@@ -17,7 +17,7 @@ import {
   syncSpotify,
   getSpotifyPlaylists,
   syncSpotifyPlaylists,
-} from '../../../services/apiSpotify.js';
+} from '../../../services/apiTimeline.js';
 
 // Brain → Spotify (#2152). Opt-in, machine-local ingestion of Spotify
 // listening history (recently-played) into the activity timeline. OFF by

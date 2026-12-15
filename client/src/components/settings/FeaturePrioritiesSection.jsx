@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { INSTANCE_FEATURES_CHANGED } from '../../constants/events.js';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import BrailleSpinner from '../BrailleSpinner';
-import { getFeaturePriorities, setFeaturePriorityPin } from '../../services/apiFeaturePriorities.js';
+import { getFeaturePriorities, setFeaturePriorityPin } from '../../services/apiAppShell.js';
 import useMounted from '../../hooks/useMounted.js';
 import { formatDateNumeric } from '../../lib/formatters.js';
 

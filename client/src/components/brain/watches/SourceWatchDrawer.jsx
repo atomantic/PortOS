@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import Drawer from '../../Drawer.jsx';
 import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
 import { formatDateTime } from '../../../lib/formatters.js';
-import { previewSourceWatch, removeSourceWatch, saveSourceWatch } from '../../../services/apiSourceWatches.js';
+import { previewSourceWatch, removeSourceWatch, saveSourceWatch } from '../../../services/apiBrain.js';
 import { watchStatus } from './SourceWatchButton.jsx';
 
 const field = 'block w-full rounded-md border border-port-border bg-port-bg p-2 text-sm';

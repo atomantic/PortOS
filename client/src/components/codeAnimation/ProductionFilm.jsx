@@ -4,10 +4,15 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
-import { getCodeAnimationProject } from '../../services/apiCodeAnimation';
 import { listTracks } from '../../services/apiTracks.js';
 import { uploadFile } from '../../services/apiMedia.js';
-import { codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm } from '../../services/apiCodeAnimationFilm.js';
+import {
+  getCodeAnimationProject,
+  codeAnimationFilmApi,
+  promoteFilm,
+  attachAudio,
+  patchFilm,
+} from '../../services/apiCodeAnimation.js';
 import BlenderFilmPanel from '../musicVideo/BlenderFilmPanel.jsx';
 import FilmLivePreview from '../musicVideo/blender/FilmLivePreview.jsx';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';

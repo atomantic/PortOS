@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted.js';
 import { Link } from '../../lib/router/index.js';
 import { uuidv4 } from '../../lib/uuid.js';
-import { renderVoiceOverLines, previewVoiceOverMix } from '../../services/apiProjectVoiceOver.js';
+import { renderVoiceOverLines, previewVoiceOverMix } from '../../services/apiPipelineAudio.js';
 import VoicePicker from './VoicePicker.jsx';
 
 const VOICED_TEXT_LIMIT = 2000;

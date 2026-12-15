@@ -9,7 +9,7 @@ import toast from '../components/ui/Toast';
 import { formatCount } from '../lib/formatters.js';
 import { trackRequest } from './actionFeedback.js';
 
-export const API_BASE = '/api'; // exported for sub-modules that use fetch() directly
+export const API_BASE = '/api';
 
 // Stable ID for the PortOS baseline app (mirrors server PORTOS_APP_ID). Defined
 // in the dependency-free lib/appIdentity.js and re-exported here so callers that
@@ -107,17 +107,28 @@ export function singleFlightRead(endpoint, start, options = {}) {
   return pending.then((value) => (value && typeof value === 'object' ? structuredClone(value) : value));
 }
 
-export function createServerUnreachableError() {
-  return Object.assign(new Error('Server unreachable — check your connection and try again'), {
+export function createServerUnreachableError(cause) {
+  return Object.assign(new Error('Server unreachable — check your connection and try again', { cause }), {
     code: 'SERVER_UNREACHABLE',
   });
+}
+
+function mapFetchFailure(error, signal) {
+  if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'SERVER_UNREACHABLE') throw error;
+  throw createServerUnreachableError(error);
+}
+
+// Leave HTTP responses intact for callers that read the body, headers or a
+// feature-specific status. Browser authentication uses the same-origin cookie.
+export function rawFetch(endpoint, options = {}) {
+  return fetch(`${API_BASE}${endpoint}`, { credentials: 'same-origin', ...options })
+    .catch((error) => mapFetchFailure(error, options.signal));
 }
 
 async function performRequest(endpoint, options = {}) {
   // `hostControlOptional` marks a background read whose caller renders its own
   // "needs operator authority" state, so a host-control refusal does not toast.
   const { silent, responseType, hostControlOptional, ...fetchOptions } = options;
-  const url = `${API_BASE}${endpoint}`;
   // Skip the JSON content-type header for FormData bodies — the browser must
   // set `multipart/form-data; boundary=…` itself, and any pre-supplied value
   // (including ours) suppresses the auto-boundary and breaks the upload.
@@ -131,43 +142,32 @@ async function performRequest(endpoint, options = {}) {
     }
   };
 
-  const response = await fetch(url, config).catch((err) => {
-    // The caller cancelled its own read (unmount, superseded query): rethrow
-    // the abort untouched so it neither toasts nor looks like an outage.
-    if (config.signal?.aborted) throw err;
-    return null;
-  });
-  if (!response) {
-    const err = createServerUnreachableError();
-    if (!silent) toast.error(err.message);
-    err.toasted = !silent;
-    throw err;
-  }
-
-  if (!response.ok) {
-    try {
-      await throwApiError(response);
-    } catch (err) {
-      // A host-control refusal (server: lib/hostControlRoutes.js) surfaces even
-      // from a silent caller: the operator pressed a button that ran nothing,
-      // and only this message says why. A `hostControlOptional` read was not a
-      // button press and shows the refusal itself.
-      if (err.code === 'HOST_CONTROL_FORBIDDEN') {
-        if (!hostControlOptional) toast.error(err.message);
-        err.toasted = !hostControlOptional;
-      } else if (!silent) {
-        // The user has seen it, so a caller that ignores the rejection is not a
-        // defect to report (lib/clientErrorReporter.js).
-        err.toasted = true;
-        // Platform unavailability is a warning, not an error
-        if (err.code === 'PLATFORM_UNAVAILABLE') {
-          toast(err.message, { icon: '⚠️' });
-        } else if (err.code !== 'AUTH_REQUIRED') {
-          toast.error(err.message);
-        }
+  let response;
+  try {
+    response = await rawFetch(endpoint, config);
+    if (!response.ok) await throwApiError(response);
+  } catch (err) {
+    // Cancellation belongs to the caller and has no toast.
+    if (config.signal?.aborted || err?.name === 'AbortError') throw err;
+    // A host-control refusal (server: lib/hostControlRoutes.js) surfaces even
+    // from a silent caller: the operator pressed a button that ran nothing,
+    // and only this message says why. A `hostControlOptional` read was not a
+    // button press and shows the refusal itself.
+    if (err.code === 'HOST_CONTROL_FORBIDDEN') {
+      if (!hostControlOptional) toast.error(err.message);
+      err.toasted = !hostControlOptional;
+    } else if (!silent) {
+      // The user has seen it, so a caller that ignores the rejection is not a
+      // defect to report (lib/clientErrorReporter.js).
+      err.toasted = true;
+      // Platform unavailability is a warning, not an error
+      if (err.code === 'PLATFORM_UNAVAILABLE') {
+        toast(err.message, { icon: '⚠️' });
+      } else if (err.code !== 'AUTH_REQUIRED') {
+        toast.error(err.message);
       }
-      throw err;
     }
+    throw err;
   }
 
   // Handle 204 No Content
@@ -241,4 +241,69 @@ export function isServerUnreachable(err) {
   if (err.status === 502 || err.status === 503 || err.status === 504) return true;
   const msg = typeof err === 'string' ? err : err.message || '';
   return /server unreachable|failed to fetch|networkerror|load failed|econnrefused|net::err/i.test(msg);
+}
+
+export async function openStreamResponse(fetchPromise, signal) {
+  const response = await fetchPromise.catch((error) => mapFetchFailure(error, signal));
+  if (!response.ok) await throwStreamApiError(response);
+  if (typeof response.body?.getReader !== 'function') throw new Error('This browser cannot read a streamed response');
+  return response;
+}
+
+function consumeSseFrame(frame, onFrame) {
+  let event = 'message';
+  const dataLines = [];
+  for (const line of frame.split(/\r?\n/)) {
+    if (line.startsWith('event:')) event = line.slice(6).trim() || 'message';
+    else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+  }
+  if (dataLines.length) return onFrame({ event, data: dataLines.join('\n') });
+}
+
+function consumeNdjsonFrame(data, onFrame) {
+  if (data.trim()) return onFrame({ event: 'message', data });
+}
+
+// Returns true when the caller stops on a frame and false on EOF.
+export async function readStreamFrames(response, { format, fatal = false, maxPendingLength = Infinity, allowUnterminatedFrame = true, onFrame }) {
+  const decoder = new TextDecoder('utf-8', { fatal });
+  const reader = response.body.getReader();
+  const separator = format === 'sse' ? /\r?\n\r?\n/ : /\r?\n/;
+  const consume = format === 'sse' ? consumeSseFrame : consumeNdjsonFrame;
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      try {
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      } catch (cause) {
+        throw Object.assign(new Error('Stream contained invalid UTF-8', { cause }), { code: 'INVALID_STREAM_UTF8' });
+      }
+      const frames = buffer.split(separator);
+      buffer = frames.pop() ?? '';
+      if (done && allowUnterminatedFrame) frames.push(buffer);
+      for (const frame of frames) {
+        if (consume(frame, onFrame) === true) return true;
+      }
+      if (done) return false;
+      if (buffer.length > maxPendingLength) throw new Error('Stream frame exceeded its size limit');
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock?.();
+  }
+}
+
+// NDJSON callbacks receive decoded JSON values. The shared frame reader owns
+// decoder state, cancellation and releasing the reader. Avatar frames are
+// newline-delimited, so a partial record at EOF is discarded.
+export async function readNdjsonStream(response, onEvent, { maxPendingLength } = {}) {
+  if (!response.ok) await throwApiError(response);
+  if (!response.body) return;
+  await readStreamFrames(response, {
+    format: 'ndjson',
+    maxPendingLength,
+    allowUnterminatedFrame: false,
+    onFrame: ({ data }) => { onEvent(JSON.parse(data)); },
+  });
 }

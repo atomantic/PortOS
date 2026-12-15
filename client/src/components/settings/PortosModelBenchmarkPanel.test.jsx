@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PortosModelBenchmarkPanel from './PortosModelBenchmarkPanel';
-import * as api from '../../services/apiModelPerformance';
+import * as api from '../../services/apiLocalLlm';
 import toast from '../ui/Toast';
 
-vi.mock('../../services/apiModelPerformance', () => ({
+vi.mock('../../services/apiLocalLlm', () => ({
   getModelPerformanceBenchmarks: vi.fn(),
   discoverModelPerformanceModels: vi.fn(),
   runModelPerformanceBenchmark: vi.fn(),

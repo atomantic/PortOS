@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { musicVideoFilmApi } from './apiMusicVideo.js';
-import { codeAnimationFilmApi } from './apiCodeAnimationFilm.js';
+import { codeAnimationFilmApi } from './apiCodeAnimation.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API_REEXPORT = /\bexport\s+\*\s+(?:as\s+\w+\s+)?from\s+['"]\.\/api[A-Za-z0-9_]+(?:\.js)?['"]/g;

@@ -14,8 +14,7 @@
  * `cancelSlotstreamModelDownload`, so weights are managed in-app rather than from a terminal.
  */
 
-import { request, API_BASE } from './apiCore.js';
-import { openStreamResponse, readStreamFrames } from './streamResponse.js';
+import { request, rawFetch, openStreamResponse, readStreamFrames } from './apiCore.js';
 
 // Local LLM backends (Ollama / LM Studio) — status, model management, migrate.
 // Installed models per backend come back inside getLocalLlmStatus().
@@ -406,12 +405,12 @@ export const compareLocalLlmModels = (payload, options) =>
 // the EventSource-based useSseProgress hook here: that's GET-only and this
 // request carries a prompt body.
 export async function streamLocalLlmTest(payload, { signal, onToken } = {}) {
-  const response = await openStreamResponse(fetch(`${API_BASE}/local-llm/test/stream`, {
+  const response = await openStreamResponse(rawFetch('/local-llm/test/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
     signal,
-  }));
+  }), signal);
   let result = null;
   await readStreamFrames(response, {
     format: 'ndjson',
@@ -582,3 +581,26 @@ export const startCodingTrials = (presets, options, passes = 1) =>
   request('/local-llm/coding-trials', { ...options, method: 'POST', body: JSON.stringify({ presets, passes }) });
 export const cancelCodingTrials = (id, options) =>
   request('/local-llm/coding-trials/cancel', { ...options, method: 'POST', body: JSON.stringify({ id }) });
+
+// Explicit model discovery and task benchmarks.
+export const getModelPerformanceBenchmarks = (options) => request('/models/performance/task-benchmark', options);
+
+export const discoverModelPerformanceModels = (providerId, options) => request('/models/performance/task-benchmark/discover', {
+  method: 'POST', body: JSON.stringify({ providerId }), ...options,
+});
+
+export const runModelPerformanceBenchmark = (selection, options) => request('/models/performance/task-benchmark/run', {
+  method: 'POST', body: JSON.stringify(selection), ...options,
+});
+
+// Saved model scan results and explicit scan requests.
+export const getModelScans = (options) => request('/local-llm/model-scans', options);
+
+export const getModelScan = (key, options) => request(`/local-llm/model-scans/detail?key=${encodeURIComponent(key)}`, options);
+
+// `target` is `{ backend, modelId }` (a local-LLM install id) or `{ repo, quant?, file? }`.
+export const runModelScan = (target, options = {}) => request('/local-llm/model-scans', {
+  method: 'POST',
+  body: JSON.stringify(target),
+  ...options,
+});

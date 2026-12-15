@@ -15,7 +15,7 @@ const { socket, api, toast } = vi.hoisted(() => {
   };
 });
 vi.mock('../../services/socket', () => ({ default: socket }));
-vi.mock('../../services/apiModelScans.js', () => api);
+vi.mock('../../services/apiLocalLlm.js', () => api);
 vi.mock('../ui/Toast', () => ({ default: toast }));
 
 import ModelScanBadge from './ModelScanBadge.jsx';

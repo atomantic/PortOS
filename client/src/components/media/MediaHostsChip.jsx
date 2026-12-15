@@ -3,7 +3,7 @@ import { Server, Crown } from '../icons';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { refreshMediaHolders } from '../../hooks/useMediaHolders';
-import { makeMediaPrimary } from '../../services/apiMediaHolders.js';
+import { makeMediaPrimary } from '../../services/apiMedia.js';
 
 const CHIP = 'px-1.5 py-0.5 rounded inline-flex items-center gap-0.5';
 function hostName({ name, instanceId, self }) {

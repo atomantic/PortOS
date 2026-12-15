@@ -10,7 +10,7 @@ import {
   backfillCosLearning,
   resetCosTaskTypeLearning,
 } from '../../../services/apiAgents.js';
-import { getReviewerVerdictStats } from '../../../services/apiCodeReview.js';
+import { getReviewerVerdictStats } from '../../../services/apiReview.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import BrailleSpinner from '../../BrailleSpinner';
 import useLatestRequest from '../../../hooks/useLatestRequest';

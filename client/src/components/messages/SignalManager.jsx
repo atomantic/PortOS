@@ -5,7 +5,7 @@ import {
   blockSignalConversation,
   purgeSignalConversation,
   setSignalBlocklist,
-} from '../../services/apiSignal.js';
+} from '../../services/apiMessages.js';
 import toast from '../ui/Toast';
 import { pluralize } from '../../lib/textUtils';
 
