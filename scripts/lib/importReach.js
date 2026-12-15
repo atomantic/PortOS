@@ -229,6 +229,21 @@ export function formatReachSummary(report, { limit = 3 } = {}) {
 }
 
 /**
+ * Test files matching `isTest` that reach any of `sources` through static
+ * or dynamic import edges in `graph`. Reuses the cached edge and reverse maps.
+ */
+export function dynamicReachTests({ graph, sources, isTest = serverRunnerTestPredicate(), filter = null }) {
+  const { edges, uninspected } = importEdges(graph, filter);
+  const { dynamicReverse } = cachedReverseEdges(edges);
+  const reached = new Set();
+  for (const source of sources) {
+    if (!edges.has(source) && !dynamicReverse.has(source)) continue;
+    for (const test of reachFrom(dynamicReverse, source, isTest)) reached.add(test);
+  }
+  return { reached, uninspected };
+}
+
+/**
  * Reach of `sources` over a module graph. A collection passes its own
  * `graph` (`createModuleGraph`) so the planner tokenizes each file once;
  * otherwise the tracked files of `cwd` (or the given `files`) are read

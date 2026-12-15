@@ -207,7 +207,7 @@ it('resolves local client imports of present untracked modules and still fails c
   }
 });
 
-it('sizes server related shards for uncertain closures and explicit files before npm ci (#22653)', () => {
+it('sizes server related shards from diff-dependent reach rather than cold uncertainty (#22653, #23360)', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-server-reach-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const write = (path, source) => {
@@ -215,19 +215,20 @@ it('sizes server related shards for uncertain closures and explicit files before
     writeFileSync(join(root, path), source);
   };
   const source = 'server/services/sizingTarget.js';
+  const sharedData = 'server/services/sharedConfig.json';
   const direct = 'server/routes/direct.test.js';
   const explicit = 'server/routes/explicit.test.js';
   const db = 'server/routes/explicit.db.test.js';
   const unknown = Array.from({ length: MAX_TARGETED_TEST_FILES - 1 }, (_, i) => `server/routes/uncertain${i}.test.js`);
   const changedFiles = [source, explicit, db];
   const unitEnv = { PORTOS_CI_BROWSER_OWNER: 'unit' };
-  const inspect = () => {
+  const inspect = (files = changedFiles) => {
     const output = join(root, 'impact-output');
     writeFileSync(output, '');
     execFileSync(process.execPath, [join(import.meta.dirname, '..', 'ci-test-plan.js')], {
       cwd: root,
       env: {
-        ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false', CI_CHANGED_FILES: JSON.stringify(changedFiles),
+        ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false', CI_CHANGED_FILES: JSON.stringify(files),
         GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '',
       },
     });
@@ -240,6 +241,7 @@ it('sizes server related shards for uncertain closures and explicit files before
   try {
     git('init', '-q');
     write(source, 'export const target = 1;\n');
+    write(sharedData, '{"ok":true}\n');
     write(direct, "import '../services/sizingTarget.js';\n");
     write(explicit, 'export const explicit = true;\n');
     write(db, 'export const db = true;\n');
@@ -247,7 +249,11 @@ it('sizes server related shards for uncertain closures and explicit files before
     write('server/package-lock.json', JSON.stringify({
       lockfileVersion: 3, packages: { '': {}, 'node_modules/vitest': { version: '5.0.0', integrity: 'sha512-fixture' } },
     }));
-    write('server/routes/uncertain.js', 'export const load = (specifier) => import(specifier);\n');
+    write('server/routes/uncertain.js', [
+      "import { readFileSync } from 'node:fs';",
+      "import { join } from 'node:path';",
+      'export const load = (specifier, name) => [import(specifier), readFileSync(join(import.meta.dirname, name), "utf8")];',
+    ].join('\n'));
     for (const file of unknown) write(file, "import './uncertain.js';\n");
     git('add', '--all');
 
@@ -256,26 +262,38 @@ it('sizes server related shards for uncertain closures and explicit files before
     expect(inputs.serverReach.selected).toBe(1);
     expect(importOnly.shards.server).toEqual([1]);
 
-    const broad = inspect();
+    // Unrelated cold openReads / dynamic imports do not inflate shard count.
+    const narrow = inspect();
     const matrix = shardIndexes('full', FULL_SUITE_SHARDS.server);
-    expect(broad.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [source] });
-    expect(broad.plan.suite_reasons.server).toContain(`cold related selection of at least ${MAX_TARGETED_TEST_FILES + 1} suites`);
-    expect(broad.server_shards).toEqual(matrix);
+    expect(narrow.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [source] });
+    expect(narrow.server_shards).toEqual([1]);
+    expect(narrow.plan.suite_reasons.server).not.toMatch(/sharded/);
 
-    // The launcher runs after setup, with installed package metadata.
+    // The launcher runs after setup, with installed package metadata, and still fails closed when cold.
     write('server/node_modules/vitest/package.json', '{"version":"5.0.0"}\n');
     const select = (shard = null) => planTestMemo({
-      scope: 'server', mode: 'related', repoRoot: root, repoSources: broad.plan.server_sources,
-      repoFiles: serverTestSelectors(broad.plan.server_files, unitEnv), memoDir: null, env: unitEnv, shard,
+      scope: 'server', mode: 'related', repoRoot: root, repoSources: narrow.plan.server_sources,
+      repoFiles: serverTestSelectors(narrow.plan.server_files, unitEnv), memoDir: null, env: unitEnv, shard,
     }).selected;
     expect(select().sort()).toEqual([direct, explicit, ...unknown].sort());
     expect(matrix.flatMap((index) => select({ index, count: matrix.length })).sort()).toEqual(select());
 
+    // Diff-dependent reach > 125 (both non-JS inputs and disjoint import+explicit union) fans out to 4 shards.
     rmSync(join(root, 'server/node_modules'), { recursive: true });
-    write('server/routes/uncertain.js', 'export const load = () => null;\n');
-    const narrow = inspect();
-    expect(narrow.plan.server_mode).toBe('related');
-    expect(narrow.server_shards).toEqual([1]);
+    write('server/routes/uncertain.js', [
+      "import { readFileSync } from 'node:fs';",
+      "export const cfg = readFileSync(new URL('../services/sharedConfig.json', import.meta.url), 'utf8');",
+    ].join('\n'));
+    const dataHub = inspect([sharedData, explicit, direct]);
+    expect(dataHub.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [sharedData] });
+    expect(dataHub.plan.suite_reasons.server).toContain(`related selection of at least ${MAX_TARGETED_TEST_FILES + 1} suites`);
+    expect(dataHub.server_shards).toEqual(matrix);
+
+    write('server/routes/uncertain.js', "export { target } from '../services/sizingTarget.js';\n");
+    const unionFanOut = inspect();
+    expect(unionFanOut.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [source] });
+    expect(unionFanOut.plan.suite_reasons.server).toContain(`related selection of at least ${MAX_TARGETED_TEST_FILES + 1} suites`);
+    expect(unionFanOut.server_shards).toEqual(matrix);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

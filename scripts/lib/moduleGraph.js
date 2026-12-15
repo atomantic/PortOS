@@ -232,5 +232,9 @@ export function createModuleGraph(files, readText) {
     }
   };
 
-  return { files, known, specifiersOf, staticDependencies, testDependencies, closure, suiteClosure };
+  const readTextSafely = (file) => {
+    try { return read(file); } catch { return null; }
+  };
+
+  return { files, known, readText: readTextSafely, specifiersOf, staticDependencies, testDependencies, closure, suiteClosure };
 }

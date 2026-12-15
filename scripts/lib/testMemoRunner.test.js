@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   LOCAL_PRUNE_INTERVAL_MS, MEMO_UNRECORDED_LINE_LIMIT, VITEST_PROJECT_NAMES,
-  listRepositoryFiles, clearVitestDependencies, createToolVersionResolver, fileResultsFromReport, findVitestDependenciesFile, memoSummaryLine, memoUnrecordedLines, passedTestFiles, planTestMemo, prepareMemoRun, pruneTestMemo, readVitestDependencies,
+  countServerRelatedTests, listRepositoryFiles, clearVitestDependencies, createToolVersionResolver, fileResultsFromReport, findVitestDependenciesFile, memoSummaryLine, memoUnrecordedLines, passedTestFiles, planTestMemo, prepareMemoRun, pruneTestMemo, readVitestDependencies,
   SERVER_HEAVY_SHARD_OWNERS, recordTestMemo as recordObservedTestMemo, seedVitestDependencies, serverShardSlice, vitestDependenciesPath, vitestShardHashInput, vitestShardRange, vitestShardSlice, writeSelectionFile,
 } from './testMemoRunner.js';
 import { isClientBrowserSuite } from './importReach.js';
@@ -25,7 +25,7 @@ import { computeTestMemoKeys } from './testMemo/analyzer.js';
 import { createFactsCache } from './testMemo/factsCache.js';
 import { createDiskFs } from './testMemo.js';
 import { readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
-import { FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
+import { FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, shardIndexes } from './ciPlanOutput.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
 import { browserProfileAcceptedVerdicts, browserTestProfileArgs } from './browserTestProfiles.js';
 import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
@@ -1418,4 +1418,46 @@ describe('planTestMemo and recordTestMemo', () => {
     }).get(serverSuite).floor;
     expect(serverFloor, serverFloor.reason).toMatchObject({ memoizable: true, key: expect.any(String), reasons: [] });
   });
+
+  it('counts server related tests by diff-dependent reach without cold open-read inflation (#23360)', () => {
+    root = mkdtempSync(join(tmpdir(), 'portos-count-related-'));
+    const data = 'server/lib/config.json';
+    const leaf = 'server/lib/leaf.js';
+    const unimported = 'server/lib/unimported.js';
+    const files = {
+      ...FILES,
+      [data]: '{"ok":true}\n',
+      [leaf]: 'export const leaf = 1;\n',
+      [unimported]: 'export const orphan = 1;\n',
+      'server/lib/leaf.test.js': "import { it } from 'vitest';\nimport './leaf.js';\n",
+      'server/lib/mockOnly.test.js': "import { vi } from 'vitest';\nvi.mock('./leaf.js', () => ({ leaf: 2 }));\n",
+      'server/lib/dataReader.js': "import { readFileSync } from 'node:fs';\nexport const cfg = readFileSync(new URL('./config.json', import.meta.url), 'utf8');\n",
+      'server/lib/dataUser.test.js': "import './dataReader.js';\n",
+      'server/lib/openRead.test.js': [
+        "import { readFileSync } from 'node:fs';",
+        "import { join } from 'node:path';",
+        'export const read = (name) => readFileSync(join(import.meta.dirname, "sub", name), "utf8");',
+        'export const load = (spec) => import(spec);',
+      ].join('\n'),
+      'server/lib/explicit.db.test.js': "import { it } from 'vitest';\n",
+    };
+    writeRepo(root, files);
+
+    const trackedFiles = Object.keys(files);
+    for (const extra of [{}, { trackedFiles }]) {
+      expect(countServerRelatedTests({ sources: ['server/lib/__nonexistent__.js'], files: [] }, root, 126, extra)).toBe(0);
+      expect(countServerRelatedTests({ sources: [unimported], files: [] }, root, 126, extra)).toBe(0);
+      expect(countServerRelatedTests({ sources: [leaf], files: [] }, root, 126, extra)).toBe(2);
+      expect(countServerRelatedTests({ sources: [data], files: [] }, root, 126, extra)).toBe(1);
+      expect(countServerRelatedTests({ sources: [data], files: ['server/lib/explicit.db.test.js', 'server/lib/c.test.js'] }, root, 126, extra)).toBe(2);
+      expect(countServerRelatedTests({ sources: [leaf], files: [] }, root, 1, extra)).toBe(1);
+    }
+
+    // Real repository verification: nonexistent=0, leaf=1, non-JS hub and JS hub both cap at 126.
+    const cap = MAX_TARGETED_TEST_FILES + 1;
+    expect(countServerRelatedTests({ sources: ['server/routes/__nonexistent_leaf__.js'], files: [] }, repoRootDir, cap)).toBe(0);
+    expect(countServerRelatedTests({ sources: ['server/routes/agentActivity.js'], files: [] }, repoRootDir, cap)).toBe(1);
+    expect(countServerRelatedTests({ sources: ['server/lib/http/mimeTypes.json'], files: [] }, repoRootDir, cap)).toBe(cap);
+    expect(countServerRelatedTests({ sources: ['server/lib/jsonIo.js'], files: [] }, repoRootDir, cap)).toBe(cap);
+  }, 60_000);
 });
