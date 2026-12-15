@@ -103,8 +103,14 @@ function chatExamples(plan, outcome, llmValue) {
   const comparable = comparableValue(plan, llmValue);
   if (!comparable) return [];
   const premises = new Map(plan.decisions.map((decision) => [decision.id, decision.premise]));
+  const accountId = typeof plan.accountId === 'string' && plan.accountId ? plan.accountId : null;
   return outcome.results
-    .map((entry) => ({ decisionId: entry.id, premise: premises.get(entry.id), label: comparable[entry.id] }))
+    .map((entry) => ({
+      decisionId: entry.id,
+      premise: premises.get(entry.id),
+      label: comparable[entry.id],
+      ...(accountId ? { accountId } : {}),
+    }))
     .filter((example) => example.label !== undefined && example.label !== null);
 }
 
@@ -208,6 +214,7 @@ const premiseOf = (item) => (typeof item.premise === 'function' ? item.premise()
 
 const itemPlan = (item) => ({
   decisions: item.decisionIds.map((id) => ({ id, premise: premiseOf(item) })),
+  ...(typeof item.accountId === 'string' && item.accountId ? { accountId: item.accountId } : {}),
 });
 
 const batchRows = (items) => (Array.isArray(items)

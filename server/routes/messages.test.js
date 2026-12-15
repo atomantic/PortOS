@@ -6,6 +6,7 @@ import messagesRoutes from './messages.js';
 
 vi.mock('../services/humanActivity.js', () => ({ deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/tribe.js', () => ({ deleteAutoTouchpoints: vi.fn().mockResolvedValue({ touchpoints: 0, auditRows: 0 }) }));
+vi.mock('../services/decisionExamples.js', () => ({ purgeMessageDecisionCorpora: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/messageEvaluator.js', () => ({ evaluateMessages: vi.fn(), generateReplyBody: vi.fn() }));
 import { evaluateMessages, generateReplyBody } from '../services/messageEvaluator.js';
 import { ServerError, errorEvents } from '../lib/errorHandler.js';
@@ -72,6 +73,7 @@ import * as messageSync from '../services/messageSync.js';
 import * as messageDrafts from '../services/messageDrafts.js';
 import * as humanActivity from '../services/humanActivity.js';
 import * as tribe from '../services/tribe.js';
+import * as decisionExamples from '../services/decisionExamples.js';
 import * as messageSender from '../services/messageSender.js';
 import * as messagePlaywrightSync from '../services/messagePlaywrightSync.js';
 import * as messageTokenExtractor from '../services/messageTokenExtractor.js';
@@ -235,7 +237,8 @@ describe('Messages Routes', () => {
   });
 
   describe('DELETE /api/messages/accounts/:id', () => {
-    it('should delete an account', async () => {
+    it('should delete an account and pass remainingAccountCount to corpus purge', async () => {
+      messageAccounts.listAccounts.mockResolvedValue([{ id: VALID_UUID }, { id: VALID_UUID_2 }]);
       messageAccounts.deleteAccount.mockResolvedValue(true);
       messageSync.deleteCache.mockResolvedValue();
       messageDrafts.deleteDraftsByAccountId.mockResolvedValue();
@@ -248,6 +251,17 @@ describe('Messages Routes', () => {
       expect(messageDrafts.deleteDraftsByAccountId).toHaveBeenCalledWith(VALID_UUID);
       expect(humanActivity.deleteEvents).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(tribe.deleteAutoTouchpoints).toHaveBeenCalledWith({ accountId: VALID_UUID });
+      expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 1 });
+    });
+
+    it('passes remainingAccountCount 0 when deleting the last account', async () => {
+      messageAccounts.listAccounts.mockResolvedValue([{ id: VALID_UUID }]);
+      messageAccounts.deleteAccount.mockResolvedValue(true);
+
+      const response = await request(app).delete(`/api/messages/accounts/${VALID_UUID}`);
+
+      expect(response.status).toBe(204);
+      expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 0 });
     });
 
     it('should return 400 for invalid UUID', async () => {
@@ -258,6 +272,7 @@ describe('Messages Routes', () => {
     });
 
     it('cleans up historical orphan data even when the account is absent', async () => {
+      messageAccounts.listAccounts.mockResolvedValue([]);
       messageAccounts.updateAccount.mockResolvedValue(null);
       messageAccounts.deleteAccount.mockResolvedValue(false);
 
@@ -266,6 +281,7 @@ describe('Messages Routes', () => {
       expect(response.status).toBe(204);
       expect(messageSync.deleteCache).toHaveBeenCalledWith(VALID_UUID);
       expect(messageDrafts.deleteDraftsByAccountId).toHaveBeenCalledWith(VALID_UUID);
+      expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 0 });
     });
   });
 
