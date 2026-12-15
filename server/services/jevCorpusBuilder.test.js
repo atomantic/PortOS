@@ -7,7 +7,7 @@
  * to disk despite a refusal.
  */
 
-import { mkdtemp, mkdir, writeFile, readdir, rm } from 'fs/promises';
+import { mkdtemp, mkdir, writeFile, readdir, rm, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -93,6 +93,10 @@ describe('buildScopeAdherenceCorpus', () => {
 
     const written = await readdir(result.corpusDir);
     expect(written.sort()).toEqual(['gold.jsonl', 'manifest.json', 'train.jsonl']);
+    if (process.platform !== 'win32') {
+      expect((await stat(result.corpusDir)).mode & 0o777).toBe(0o700);
+      for (const name of written) expect((await stat(join(result.corpusDir, name))).mode & 0o777).toBe(0o600);
+    }
   });
 
   // `null` and `[]` must not collapse: a repository that has merged nothing is

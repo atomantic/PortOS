@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
 const { JOURNAL_DIR } = await vi.hoisted(async () => {
@@ -57,6 +57,15 @@ beforeEach(() => {
 afterAll(() => rmSync(JOURNAL_DIR, { recursive: true, force: true }));
 
 describe('journal extraction refuses what it cannot ground', () => {
+  it.skipIf(process.platform === 'win32')('stores the journal and its directory with private POSIX permissions', async () => {
+    chmodSync(JOURNAL_DIR, 0o755);
+    await recordPersistentMindJournalOperations({ mindId: MIND, operations: [
+      { op: 'append', kind: 'decision', statement: 'Keep this private.', sourceSequences: [12] },
+    ] });
+    expect(statSync(JOURNAL).mode & 0o777).toBe(0o600);
+    expect(statSync(JOURNAL_DIR).mode & 0o777).toBe(0o700);
+  });
+
   it('stores a sourced operation and discards an unsourced or out-of-range sibling in the same batch', async () => {
     // The regression: a model that emits a plausible statement with no citation
     // (or a citation from a range it was never shown) writes a fact into the

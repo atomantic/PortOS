@@ -53,8 +53,8 @@ export async function renderProfileBenchmark(profileId, { signal } = {}) {
     renders.push({ line, result, filename: `${String(index + 1).padStart(2, '0')}-${line.key}.wav` });
   }
   return withBackupAssetPublication(async () => {
-    await mkdir(directory, { recursive: true });
-    await Promise.all(renders.map(({ filename, result }) => writeFile(join(directory, filename), result.wav)));
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await Promise.all(renders.map(({ filename, result }) => writeFile(join(directory, filename), result.wav, { mode: 0o600 })));
     return saveProfileBenchmark(profile, {
       profileRevision: profile.version,
       renderedAt: new Date().toISOString(),

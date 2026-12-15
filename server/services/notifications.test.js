@@ -36,10 +36,18 @@ import {
   PRIORITY_LEVELS,
   notificationEvents
 } from './notifications.js'
-import { atomicWrite, readJSONFile } from '../lib/fileUtils.js'
+import { atomicWrite, ensureDir, readJSONFile } from '../lib/fileUtils.js'
 import { adaptNotification } from './reviewActionAdapters.js'
 
 describe('notifications', () => {
+  it('requests private permissions for the notification store', async () => {
+    await addNotification({ type: NOTIFICATION_TYPES.BRIEFING_READY, title: 'Private reminder' });
+    expect(ensureDir).toHaveBeenCalledWith('/mock/data', { mode: 0o700 });
+    expect(atomicWrite).toHaveBeenCalledWith('/mock/data/notifications.json', expect.any(Object), {
+      mode: 0o600, dirMode: 0o700,
+    });
+  });
+
   const baseNotifications = {
     version: 1,
     notifications: [

@@ -7,7 +7,7 @@
  * assets under the backed-up voice-profile directory; no seed ships.
  */
 import { randomUUID, createHash } from 'node:crypto';
-import { mkdir, writeFile, copyFile, rm } from 'node:fs/promises';
+import { mkdir, writeFile, copyFile, chmod, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { withTransaction } from '../../lib/db.js';
@@ -40,9 +40,9 @@ export async function createStudioVoice({ label, instructions, text, seed = 42, 
     createdAt: now, updatedAt: now,
   });
   return withBackupAssetPublication(async () => {
-    await mkdir(join(directory, 'source'), { recursive: true });
+    await mkdir(join(directory, 'source'), { recursive: true, mode: 0o700 });
     try {
-      await writeFile(join(directory, 'source', filename), result.wav);
+      await writeFile(join(directory, 'source', filename), result.wav, { mode: 0o600 });
       return await persistVoiceProfile(profile);
     } catch (error) {
       await rm(directory, { recursive: true, force: true });
@@ -73,8 +73,11 @@ export async function assignStudioVoice(profileId, { universeId, characterId, en
     benchmark: null, createdAt: now, updatedAt: now,
   });
   const save = async () => {
-    for (const asset of source.sourceAssets) await copyFile(
-      join(profileArtifactDirectory(source.id), 'source', asset.filename), join(directory, 'source', asset.filename));
+    for (const asset of source.sourceAssets) {
+      const destination = join(directory, 'source', asset.filename);
+      await copyFile(join(profileArtifactDirectory(source.id), 'source', asset.filename), destination);
+      await chmod(destination, 0o600);
+    }
     return withTransaction(async client => {
       // Serializes same-character assignments, including when no binding exists yet.
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [JSON.stringify([universeId, characterId])]);
@@ -85,7 +88,7 @@ export async function assignStudioVoice(profileId, { universeId, characterId, en
     });
   };
   return withBackupAssetPublication(async () => {
-    await mkdir(join(directory, 'source'), { recursive: true });
+    await mkdir(join(directory, 'source'), { recursive: true, mode: 0o700 });
     try {
       return await save();
     } catch (error) {

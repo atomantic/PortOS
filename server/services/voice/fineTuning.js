@@ -188,7 +188,7 @@ const persistJob = (jobState) => {
       if (jobState.withdrawn) return;
       return withBackupAssetPublication(() => {
         // Withdrawal may have started while this write awaited admission.
-        if (!jobState.withdrawn) return atomicWrite(jobRecordPath(jobState.profileId, jobState.id), record);
+        if (!jobState.withdrawn) return atomicWrite(jobRecordPath(jobState.profileId, jobState.id), record, { mode: 0o600, dirMode: 0o700 });
       });
     })
     .catch((err) => console.error(`❌ Failed to persist fine-tune job ${jobState.id}: ${err.message}`));
@@ -379,9 +379,9 @@ async function launchFineTuningJob({ profile, validation, python, trainingAdapte
   const jobId = randomUUID();
   const profileDir = profileArtifactDirectory(profile.id);
   const outputDir = join(profileDir, 'fine-tune', jobId);
-  await mkdir(outputDir, { recursive: true });
+  await mkdir(outputDir, { recursive: true, mode: 0o700 });
   const datasetManifest = join(outputDir, DATASET_MANIFEST_FILE);
-  await atomicWrite(datasetManifest, dataset);
+  await atomicWrite(datasetManifest, dataset, { mode: 0o600, dirMode: 0o700 });
 
   const jobState = {
     id: jobId,

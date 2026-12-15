@@ -19,7 +19,7 @@ const REVIEW_DIR = join(PATHS.calendar, 'daily-reviews');
 const reviewQueue = createKeyCachedQueue();
 
 async function loadReview(date) {
-  await ensureDir(REVIEW_DIR);
+  await ensureDir(REVIEW_DIR, { mode: 0o700 });
   const review = await readJSONFile(join(REVIEW_DIR, `${date}.json`), null, { strict: true });
   if (!review) return null;
   // Provider event IDs are arbitrary strings, including object prototype names.
@@ -31,7 +31,7 @@ async function loadReview(date) {
 }
 
 async function saveReview(date, data) {
-  await atomicWrite(join(REVIEW_DIR, `${date}.json`), data);
+  await atomicWrite(join(REVIEW_DIR, `${date}.json`), data, { mode: 0o600, dirMode: 0o700 });
 }
 
 export const DAILY_REVIEW_PAGE_SIZE = 200;

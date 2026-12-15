@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { access, mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { access, mkdtemp, rm, mkdir, writeFile, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as setWatchdog, clearTimeout as clearWatchdog } from 'node:timers';
@@ -233,6 +233,10 @@ describe('fineTuning', () => {
       reference_audio: join(voiceProfilesRoot, PROFILE.id, 'source', 'sample.wav'),
       samples: [{ audio: join(voiceProfilesRoot, PROFILE.id, 'source', 'sample.wav'), text: 'Training transcription sample.' }],
     });
+    if (process.platform !== 'win32') {
+      expect((await stat(argValue('--dataset-manifest'))).mode & 0o777).toBe(0o600);
+      expect((await stat(join(voiceProfilesRoot, PROFILE.id, 'fine-tune', startRes.jobId))).mode & 0o777).toBe(0o700);
+    }
     child.emitFrames(
       { stage: 'training', step: 20, total_steps: 100, loss: 1.2, progress: 20 },
       checkpointFrame(startRes.jobId, 20),

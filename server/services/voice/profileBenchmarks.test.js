@@ -39,12 +39,13 @@ describe('voice profile benchmarks', () => {
 
     expect(getProfileForSynthesis).toHaveBeenCalledWith(PROFILE.id, 'studio');
     expect(profileArtifactDirectory).toHaveBeenCalledWith(PROFILE.id);
-    expect(mkdir).toHaveBeenCalledWith(join('/tmp', PROFILE.id, 'benchmarks', 'v2'), { recursive: true });
+    expect(mkdir).toHaveBeenCalledWith(join('/tmp', PROFILE.id, 'benchmarks', 'v2'), { recursive: true, mode: 0o700 });
     expect(synthesize).toHaveBeenCalledTimes(VOICE_PROFILE_BENCHMARK_LINES.length);
     expect(synthesize).toHaveBeenNthCalledWith(1, expect.stringContaining('Example Character'), {
       profileId: PROFILE.id, route: 'studio', signal: undefined,
     });
     expect(writeFile).toHaveBeenCalledTimes(VOICE_PROFILE_BENCHMARK_LINES.length);
+    expect(writeFile).toHaveBeenCalledWith(expect.any(String), expect.any(Buffer), { mode: 0o600 });
     expect(result.benchmark).toMatchObject({
       profileRevision: 2,
       mastering: PROFILE.mastering,

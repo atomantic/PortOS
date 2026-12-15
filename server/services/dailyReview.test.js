@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -104,6 +104,12 @@ describe('daily review pagination', () => {
 });
 
 describe('calendar confirmation persistence workflow', () => {
+  it.skipIf(process.platform === 'win32')('stores daily review records and their directory with private POSIX permissions', async () => {
+    await review.confirmEvent(date, input);
+    expect((await stat(reviewPath)).mode & 0o777).toBe(0o600);
+    expect((await stat(dirname(reviewPath))).mode & 0o777).toBe(0o700);
+  });
+
   it('replays a lost response, edits and moves one owned entry, then skips without removing manual progress', async () => {
     const first = await review.confirmEvent(date, input);
     const replay = await review.confirmEvent(date, input);
