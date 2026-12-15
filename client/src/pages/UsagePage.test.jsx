@@ -11,6 +11,7 @@ import { MemoryRouter } from '../lib/router/index.js';
 const api = vi.hoisted(() => ({
   getClaudeCodeModelUsage: vi.fn(() => Promise.resolve({ filesScanned: 0, models: [], totals: {} })),
   getProviderUsage: vi.fn(),
+  getSettings: vi.fn(async () => ({})),
   getUsage: vi.fn(),
   getUsageBackfillStatus: vi.fn(),
   getUsageTips: vi.fn(() => Promise.resolve({ tips: [] })),
@@ -22,6 +23,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../services/apiSystem.js', () => ({
   getClaudeCodeModelUsage: api.getClaudeCodeModelUsage,
   getProviderUsage: api.getProviderUsage,
+  getSettings: api.getSettings,
   getUsage: api.getUsage,
   getUsageBackfillStatus: api.getUsageBackfillStatus,
   getUsageTips: api.getUsageTips,
@@ -1340,6 +1342,27 @@ describe('UsagePage provider reset times', () => {
     expect(reset).toBeInTheDocument();
     expect(reset.className.split(/\s+/)).not.toContain('hidden');
     expect(reset.textContent).not.toContain(resetsAt);
+  });
+
+  it('uses the configured reset zone when the browser defaults to UTC', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-15T18:53:00Z'));
+    const originalFormat = Date.prototype.toLocaleString;
+    vi.spyOn(Date.prototype, 'toLocaleString').mockImplementation(function (_locales, options) {
+      return originalFormat.call(this, 'en-US', { timeZone: 'UTC', ...options });
+    });
+    api.getSettings.mockResolvedValueOnce({ timezone: 'America/Los_Angeles' });
+    api.getProviderUsage.mockResolvedValue({
+      providers: [{
+        family: 'claude', label: 'Claude', supported: true, activity: [],
+        fetchedAt: '2026-12-15T18:53:00Z',
+        limits: [{ key: 'week', label: 'Weekly', percentUsed: 100, percentRemaining: 0,
+          resetsAt: '2026-12-15T21:00:00.000Z', timezone: 'UTC' }]
+      }]
+    });
+
+    render(<MemoryRouter><UsagePage /></MemoryRouter>);
+
+    expect(await screen.findByText(/resets Dec 15, 1:00 PM PST \(in 2h\)/)).toBeInTheDocument();
   });
 
   it('gives the Grok weekly reset its own full-width row on the cramped mobile card', async () => {

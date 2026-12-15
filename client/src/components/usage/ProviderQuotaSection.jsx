@@ -5,6 +5,7 @@ import PageSkeleton from '../ui/PageSkeleton';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useMounted from '../../hooks/useMounted';
 import { useQuotaUpdates } from '../../hooks/useQuotaUpdates';
+import useUserTimezone from '../../hooks/useUserTimezone.js';
 import ProviderQuotaCard from './ProviderQuotaCard';
 import { expireQuotaWindows, groupQuotaCards, nextQuotaReset } from '../../lib/quotaCards';
 import { initialQuotaState, startQuotaRead, finishQuotaRead, invalidatePeers } from '../../lib/quotaSectionState';
@@ -47,6 +48,7 @@ export function arrangeQuotaCells(quotas) {
 // grok). Self-contained fetch/loading/error state so it always renders above
 // the PortOS-internal metrics.
 export function ProviderQuotaSection({ billingRevision }) {
+  const resetTimeZone = useUserTimezone();
   const mountedRef = useMounted();
   const [state, setState] = useState(initialQuotaState);
   // Events and promise completions can share a render batch. Advance the
@@ -159,6 +161,7 @@ export function ProviderQuotaSection({ billingRevision }) {
                 <ProviderQuotaCard
                   key={quota.groupKey}
                   quota={quota}
+                  resetTimeZone={resetTimeZone}
                   onRefresh={refreshFamily}
                   refreshing={refreshingFamilies.has(quota.family)}
                   disabled={loading}
