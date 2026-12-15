@@ -2,8 +2,9 @@
 
 import { createHash } from 'node:crypto';
 import { readFile, realpath, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { DONE_SENTINEL_NAME, doneSentinelName } from '../../lib/agent/agentSentinel.js';
 import { execGit } from '../../lib/execGit.js';
 import { isSafeGitRef } from '../../lib/gitArgs.js';
 import { redactRemoteUrlCredentials } from '../../lib/gitRemote.js';
@@ -68,7 +69,7 @@ export function isGitConflictResolutionTask(task) {
     && (isTruthyMeta(task.metadata?.gitConflictResolution) || !!task.metadata?.gitConflictTarget);
 }
 
-async function alignedCheckout(target) {
+async function alignedCheckout(target, workspacePath, agentId) {
   const { repoPath, gitDir, originFingerprint, branch } = target;
   const expected = { repoPath, gitDir, originFingerprint };
   if (!isDeepStrictEqual(await checkoutIdentity(repoPath), expected)) return false;
@@ -81,11 +82,17 @@ async function alignedCheckout(target) {
   const [tip] = remote.split('\t');
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tip) || remote !== `${tip}\t${ref}`) return false;
   if (!isDeepStrictEqual(await checkoutIdentity(repoPath), expected)) return false;
+  // Managed repositories may show the resolver's own untracked completion file.
+  // A tracked file at that path or any other untracked file is still evidence of dirt.
+  const name = doneSentinelName(agentId);
+  const workspace = workspacePath ? await realpath(workspacePath).catch(() => null) : null;
+  const ownSentinel = workspace && name !== DONE_SENTINEL_NAME
+    ? `? ${relative(repoPath, join(workspace, name)).split(sep).join('/')}` : null;
   const status = await git(repoPath, ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--branch',
     '--untracked-files=all', '--ignore-submodules=none']);
   const rows = status.split('\0').filter(Boolean);
   return rows.includes(`# branch.head ${branch}`) && rows.includes(`# branch.oid ${tip}`)
-    && rows.every(row => row.startsWith('# '))
+    && rows.every(row => row.startsWith('# ') || row === ownSentinel)
     && !(await readdir(gitDir)).some(marker => operationMarkers.has(marker));
 }
 
@@ -98,13 +105,18 @@ export async function verifyGitConflictCompletion(task, agentId) {
     import('../cos/cosTaskStore.js'), import('../cos/cosAgentLifecycle.js'), import('../instanceIdentity.js'),
   ]);
   if (await getInstanceId() !== target.instanceId) return false;
-  const ownsDispatch = async () => {
+  const readDispatchOwner = async () => {
     const [live, owner] = await Promise.all([getTaskById(task.id), getAgentRecord(agentId)]);
     return live?.status === 'in_progress' && live.metadata?.claimedBy === target.instanceId
       && owner?.id === agentId && owner.status === 'running' && owner.metadata?.instanceId === target.instanceId
       && matchesCompletionTaskDispatch(owner, task) && matchesCompletionTaskDispatch(owner, live)
       && isDeepStrictEqual(live.metadata.gitConflictTarget, target)
-      && isDeepStrictEqual(owner.metadata.completionTaskDispatch.gitConflictTarget, target);
+      && isDeepStrictEqual(owner.metadata.completionTaskDispatch.gitConflictTarget, target) ? owner : null;
   };
-  return await ownsDispatch() && await alignedCheckout(target) && await ownsDispatch();
+  const owner = await readDispatchOwner();
+  if (!owner) return false;
+  const workspacePath = owner.metadata.workspacePath;
+  if (!await alignedCheckout(target, workspacePath, agentId)) return false;
+  const current = await readDispatchOwner();
+  return !!current && current.metadata.workspacePath === workspacePath;
 }

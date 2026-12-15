@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it as vitestIt, vi } from 'vitest';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   committedDuringRun, execGit, getAgentRecord, getTaskById,
@@ -7,6 +7,7 @@ import {
 } from './agentFinalization.test.fixture.js';
 import { ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../../lib/gitTestRepo.js';
+import { doneSentinelName } from '../../lib/agent/agentSentinel.js';
 import { ensureLatest } from '../git/sync.js';
 import { bindCompletionTaskDispatch } from './agentCompletionTaskHandoff.js';
 import { captureGitConflictTarget } from './gitConflictCompletion.js';
@@ -83,6 +84,21 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared checkout conflict delivery', () 
         taskOutcome: { status }, taskUpdate: { status: 'completed' } });
     }
 
+    const sentinel = doneSentinelName(agent.id);
+    await writeFile(join(repo, sentinel), 'Resolver report');
+    // A similarly named file in the target is only the resolver's signal if
+    // the server registered that workspace for this run.
+    await expectUnfinished();
+    agent.metadata = { ...agent.metadata, isWorktree: false, workspacePath: repo };
+    ctx.workspacePath = repo;
+    expect(await settle()).toMatchObject({ validationPassed: true, deliverySuccess: true });
+    await git('add', '--', sentinel);
+    await expectUnfinished();
+    await git('restore', '--staged', '--', sentinel);
+    await unlink(join(repo, sentinel));
+    agent.metadata = { ...agent.metadata, isWorktree: true, workspacePath: worktree };
+    ctx.workspacePath = worktree;
+
     getTaskById.mockResolvedValueOnce({ ...task, metadata: { ...task.metadata, lastSpawnedAt: 'new-owner' } });
     await expectUnfinished('no-action-needed');
     await git('switch', '--detach');
@@ -106,5 +122,5 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared checkout conflict delivery', () 
 
     expect(committedDuringRun).not.toHaveBeenCalled();
     expect(await readFile(join(worktree, 'scratch.txt'), 'utf8')).toBe('Keep this worktree intact');
-  }, 30000);
+  }, 45000);
 });
