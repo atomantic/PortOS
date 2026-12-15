@@ -51,6 +51,19 @@ describe('genomeValidation', () => {
   });
 
   describe('genomeSaveMarkerSchema', () => {
+    it.each([
+      ['http://example.test', true],
+      ['https://example.test', true],
+      ['javascript:placeholder', false],
+      ['data:,placeholder', false],
+    ])('requires HTTP(S) for marker references (%s)', (url, valid) => {
+      const result = genomeSaveMarkerSchema.safeParse({
+        rsid: 'rs1234', name: 'Test Marker', category: 'metabolism', references: [url],
+      });
+      expect(result.success).toBe(valid);
+      if (!result.success) expect(result.error.issues[0].path).toEqual(['references', 0]);
+    });
+
     it('accepts a minimal marker with required fields', () => {
       const r = genomeSaveMarkerSchema.safeParse({
         rsid: 'rs1234',

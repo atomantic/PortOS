@@ -5,6 +5,7 @@
  */
 
 import { z } from './schema/index.js';
+import { httpUrlSchema } from './sharedSchemas.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 
 const socialPlatformSchema = z.enum([
@@ -17,7 +18,7 @@ export const socialAccountSchema = z.object({
   platform: socialPlatformSchema,
   username: z.string().min(1).max(200),
   displayName: z.string().max(200).optional(),
-  url: z.string().url().optional(),
+  url: httpUrlSchema.optional(),
   bio: z.string().max(2000).optional().default(''),
   contentTypes: z.array(z.string().max(50)).optional().default([]),
   ingestionEnabled: z.boolean().optional().default(false),

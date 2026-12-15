@@ -1267,6 +1267,18 @@ describe('AgentCard goal fidelity', () => {
       .toHaveAttribute('href', '/cos/tasks?task=cos-9&source=internal');
   });
 
+  it.each(['javascript:placeholder', 'data:,placeholder'])('renders the issue label without a link for %s', (url) => {
+    render(
+      <MemoryRouter>
+        <AgentCard agent={withReview({
+          verdict: 'rethink',
+          followUp: { issue: { number: 42, url } },
+        })} completed />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('Filed as #42').closest('a')).toBeNull();
+  });
+
   it('says an existing issue already tracks the finding rather than implying it filed one', () => {
     render(
       <MemoryRouter>

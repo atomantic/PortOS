@@ -37,6 +37,7 @@ import {
 import { getSocialAccountOrgLinks, createPrivacyOrg } from '../../../services/apiPrivacy.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
+import { isSafeHref } from '../../../lib/isSafeHref.js';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useListResource from '../../../hooks/useListResource';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
@@ -512,7 +513,7 @@ export default function AccountsTab() {
                     {account.bio && (
                       <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">{account.bio}</p>
                     )}
-                    {account.url && (
+                    {isSafeHref(account.url) ? (
                       <a
                         href={account.url}
                         target="_blank"
@@ -522,6 +523,8 @@ export default function AccountsTab() {
                         {account.url.replace(/^https?:\/\//, '')}
                         <ExternalLink className="w-3 h-3" />
                       </a>
+                    ) : account.url && (
+                      <span className="text-xs text-gray-400 mt-0.5 block break-all">{account.url}</span>
                     )}
                     {/* Org-registry cross-link (#2147) */}
                     <div className="mt-1">

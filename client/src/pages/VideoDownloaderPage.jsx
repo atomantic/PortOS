@@ -13,6 +13,7 @@ import useListResource from '../hooks/useListResource';
 import { listVideoDownloads, deleteVideoDownload } from '../services/apiVideoDownload.js';
 import { cancelVideoPendingDelete } from '../services/apiImageVideo.js';
 import usePendingDeletePeerNames from '../hooks/usePendingDeletePeerNames.js';
+import { isSafeHref } from '../lib/isSafeHref.js';
 import { timeAgo, formatTimecode } from '../lib/formatters';
 import { mediaDeleteOutcome } from '../lib/mediaDeleteOutcome';
 import { copyToClipboard } from '../lib/clipboard';
@@ -202,7 +203,7 @@ export default function VideoDownloaderPage() {
                       </button>
                     </div>
                   )}
-                  {d.sourceUrl && (
+                  {isSafeHref(d.sourceUrl) ? (
                     <a
                       href={d.sourceUrl}
                       target="_blank"
@@ -213,6 +214,8 @@ export default function VideoDownloaderPage() {
                       <ExternalLink size={11} className="shrink-0" />
                       <span className="truncate">{d.sourceUrl}</span>
                     </a>
+                  ) : d.sourceUrl && (
+                    <span className="text-[11px] text-gray-400 block mt-0.5 truncate" title={d.sourceUrl}>{d.sourceUrl}</span>
                   )}
                 </div>
                 <div className="shrink-0">

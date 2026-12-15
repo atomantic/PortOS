@@ -265,6 +265,8 @@ export const llmSchema = z.object({
   model: z.string().trim().max(200).nullable().optional(),
 }).optional();
 
+export const httpUrlSchema = z.string().url().regex(/^https?:\/\//i, 'Expected an HTTP or HTTPS URL');
+
 export const nonEmptyString = z.string().min(1);
 export const optionalString = z.string().optional();
 export const nullishString = z.string().nullish();

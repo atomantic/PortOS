@@ -36,6 +36,16 @@ describe('/api/digital-twin/social-accounts', () => {
     expect((await request(app).get(BASE)).body.accounts).toHaveLength(before);
   });
 
+  it('rejects a non-HTTP profile URL on update and preserves the existing URL', async () => {
+    const { body: created } = await request(app).post(BASE).send({
+      platform: 'other', username: 'test-profile', url: 'http://example.test/profile',
+    });
+    const updated = await request(app).put(`${BASE}/${created.id}`).send({ url: 'data:,placeholder' });
+    expect(updated.status).toBe(400);
+    expect(updated.body.code).toBe('VALIDATION_ERROR');
+    expect((await request(app).get(`${BASE}/${created.id}`)).body.url).toBe('http://example.test/profile');
+  });
+
   it('filters the list by platform or category from the query string', async () => {
     await request(app).post(BASE).send({ platform: 'linkedin', username: 'pro-user' });
     const byPlatform = await request(app).get(`${BASE}?platform=linkedin`);

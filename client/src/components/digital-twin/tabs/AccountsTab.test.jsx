@@ -99,6 +99,16 @@ describe('AccountsTab', () => {
     expect(screen.getByText('@octocat')).toBeInTheDocument();
   });
 
+  it.each(['javascript:placeholder', 'data:,placeholder'])('renders profile URL %s as text', async (url) => {
+    getSocialAccounts.mockResolvedValueOnce({
+      accounts: [MOCK_ACCOUNTS.accounts[0], { ...MOCK_ACCOUNTS.accounts[1], url }],
+    });
+    render(<AccountsTab />);
+
+    expect((await screen.findByText(url)).closest('a')).toBeNull();
+    expect(screen.getByRole('link', { name: 'github.com/octocat' })).toHaveAttribute('href', MOCK_ACCOUNTS.accounts[0].url);
+  });
+
   it('omits ingestionEnabled when creating a new account and does not render switch', async () => {
     const user = userEvent.setup();
     render(<AccountsTab />);
