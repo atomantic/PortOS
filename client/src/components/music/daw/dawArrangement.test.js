@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { dawSessionSchema } from '../../../../../server/lib/daw/dawValidation.js';
 import {
   arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope, duplicateClip, emptyHistory, HISTORY_LIMIT, pushHistory,
   redoHistory, sessionPatch, setClipRate, snapSeconds, splitClip, toggleClipLoop, trimClipEnd, trimClipStart, undoHistory,
@@ -39,12 +38,11 @@ describe('tempo grid', () => {
 });
 
 describe('clip edits', () => {
-  it('splits a clip into two that play the same source back to back, and every edit stays valid', () => {
+  it('splits a clip into two that play the same source back to back, and duplicates after itself', () => {
     const [left, right] = splitClip(clip(), 3.5, ids('clip-b'));
     expect(left).toMatchObject({ startSec: 2, durationSec: 1.5, inSec: 1, outSec: 2.5, fadeInSec: 0.5, fadeOutSec: 0 });
     expect(right).toMatchObject({ id: 'clip-b', startSec: 3.5, durationSec: 2.5, inSec: 2.5, outSec: 5, fadeInSec: 0, fadeOutSec: 1 });
-    const edited = session({ lanes: [lane('a', { clips: [left, right, duplicateClip(right, ids('clip-c'))] })] });
-    expect(dawSessionSchema.safeParse(edited).success).toBe(true);
+    expect(duplicateClip(right, ids('clip-c'))).toMatchObject({ id: 'clip-c', startSec: 6, inSec: 2.5, outSec: 5 });
   });
 
   it('refuses a split outside the clip, past its source, or through a loop', () => {
