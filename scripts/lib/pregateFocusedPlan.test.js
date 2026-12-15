@@ -547,8 +547,8 @@ describe('focused CLI selection', () => {
     expect(focused.stdout).toContain('Planning against origin/development');
     expect(focused.stdout).not.toContain('fixture-planner');
     const gitCommands = focused.stdout.split('\n').filter(line => line.startsWith('fixture-git '));
-    expect(gitCommands).toHaveLength(dirty ? 7 : 5);
-    expect(gitCommands.filter(cmd => cmd === 'fixture-git grep')).toHaveLength(1);
+    expect(gitCommands).toHaveLength(dirty ? 8 : 5);
+    expect(gitCommands.filter(cmd => cmd === 'fixture-git grep')).toHaveLength(dirty ? 2 : 1);
     expect(gitCommands).not.toContain('fixture-git check-attr');
     expect(gitCommands.filter(cmd => cmd === 'fixture-git write-tree')).toHaveLength(dirty ? 1 : 0);
     git('add', '-A');
@@ -604,6 +604,94 @@ describe('focused CLI selection', () => {
     expect(result.status, result.stderr).toBe(0);
     const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
     expect(selected.sort()).toEqual([direct, indirect, 'server/lib/moduleSummaries.test.js', modified, untrackedConsumer].sort());
+    expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
+  });
+
+  it.each([false, true])('keeps git grep prefiltering active for index targets and hop-2 barrel importers (grep failure: %s)', (grepFailure) => {
+    prepareGuardFixture();
+    rmSync(join(fixture.root, 'server/lib/helper.js'));
+    mkdirSync(join(fixture.root, 'server/lib/barrel/sub'), { recursive: true });
+    mkdirSync(join(fixture.root, 'server/lib/reexport'), { recursive: true });
+    const dirConsumer = 'server/lib/dirConsumer.test.js';
+    const dotConsumer = 'server/lib/barrel/dotConsumer.test.js';
+    const dotDotConsumer = 'server/lib/barrel/sub/dotDotConsumer.test.js';
+    const viaBarrel = 'server/lib/viaBarrel.test.js';
+    write('server/lib/barrel/index.js', 'export const barrel = 1;\n');
+    write(dirConsumer, "import { barrel } from './barrel';\n");
+    write(dotConsumer, "import { barrel } from '.';\n");
+    write(dotDotConsumer, 'import { barrel } from "..";\n');
+    write('server/lib/leaf.js', 'export const leaf = 1;\n');
+    write('server/lib/reexport/index.js', "export { leaf } from '../leaf.js';\n");
+    write(viaBarrel, "import { leaf } from './reexport';\n");
+    write('server/lib/unrelated.test.js', 'export {};\n');
+    git('add', '--all');
+    git('commit', '-qm', 'index grep fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    write('server/lib/barrel/index.js', 'export const barrel = 2;\n');
+    write('server/lib/leaf.js', 'export const leaf = 2;\n');
+    const preload = `
+      import childProcess from 'node:child_process';
+      import fsPromises from 'node:fs/promises';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      const { readFile } = fsPromises;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'git' && args[0] === 'grep' && ${grepFailure}) return { status: 128 };
+        return spawnSync(command, args, ...options);
+      };
+      fsPromises.readFile = (path, ...args) => {
+        if (path.endsWith('unrelated.test.js')) console.log('fixture-unrelated-read');
+        return readFile(path, ...args);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = spawnSync(process.execPath, [
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', fixture.base, '--skip-lint',
+    ], { cwd: fixture.root, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
+    expect(selected.sort()).toEqual([dirConsumer, dotConsumer, dotDotConsumer, 'server/lib/moduleSummaries.test.js', viaBarrel].sort());
+    expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
+  });
+
+  it.each([false, true])('prefilters textReaders via git grep while keeping dirty readers (grep failure: %s)', (grepFailure) => {
+    prepareGuardFixture();
+    rmSync(join(fixture.root, 'server/lib/helper.js'));
+    const fullReader = 'server/lib/readsFull.test.js';
+    const baseReader = 'server/lib/readsBase.test.js';
+    const dirtyReader = 'server/lib/dirtyReader.test.js';
+    write('docs/settings.json', '{"v":1}\n');
+    write(fullReader, "readFileSync('docs/settings.json');\n");
+    write(baseReader, "readFileSync('settings.json');\n");
+    write(dirtyReader, 'export {};\n');
+    write('server/lib/unrelated.test.js', 'export {};\n');
+    git('add', '--all');
+    git('commit', '-qm', 'text reader grep fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    write('docs/settings.json', '{"v":2}\n');
+    write(dirtyReader, "readFileSync('settings.json');\n");
+    const preload = `
+      import childProcess from 'node:child_process';
+      import fsPromises from 'node:fs/promises';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      const { readFile } = fsPromises;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'git' && args[0] === 'grep' && ${grepFailure}) return { status: 128 };
+        return spawnSync(command, args, ...options);
+      };
+      fsPromises.readFile = (path, ...args) => {
+        if (path.endsWith('unrelated.test.js')) console.log('fixture-unrelated-read');
+        return readFile(path, ...args);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = spawnSync(process.execPath, [
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', fixture.base, '--skip-lint',
+    ], { cwd: fixture.root, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
+    expect(selected.sort()).toEqual([baseReader, dirtyReader, fullReader, 'server/lib/moduleSummaries.test.js'].sort());
     expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
   });
 

@@ -143,6 +143,8 @@ async function rankByBreakage(source, tests, importKeys, readText, ownerRank = (
   return [...tests].sort(compare);
 }
 
+const BARE_INDEX_NEEDLES = ["'.'", '"."', '`.`', "'..'", '".."', '`..`'];
+
 /**
  * Text a file must contain to import `target`: its base name, or for a directory
  * index (`dir/index.js`) the directory name or a bare `'.'`/`'..'` specifier,
@@ -155,12 +157,20 @@ function importNeedles(target) {
   return [escapeRegExp(name), ...(dir ? [escapeRegExp(dir)] : []), '[\'"`]\\.{1,2}[\'"`]'];
 }
 
-function grepCandidates(targets, files, workingTreeFiles) {
+function grepImportNeedles(target) {
+  const name = baseName(target);
+  if (!name || name.includes('\n')) return null;
+  if (name !== 'index') return [name];
+  const dir = target.split('/').slice(-2, -1)[0];
+  if (dir?.includes('\n')) return null;
+  return [name, ...(dir ? [dir] : []), ...BARE_INDEX_NEEDLES];
+}
+
+function grepByNeedles(needles, files, workingTreeFiles) {
   if (!files.length) return files;
-  const names = [...new Set(targets.map(baseName))];
-  // Bare directory imports can resolve to index files without spelling their names.
-  if (names.some(name => !name || name === 'index' || name.includes('\n'))) return files;
-  const args = names.flatMap(name => ['-e', name]);
+  const unique = [...new Set(needles)];
+  if (!unique.length || unique.some(needle => !needle || needle.includes('\n'))) return files;
+  const args = unique.flatMap(needle => ['-e', needle]);
   const testOnly = files.every(file => TEST_FILE.test(file));
   const pathspecs = [...new Set(files.map(file => `*${testOnly ? '.test' : ''}${file.slice(file.lastIndexOf('.'))}`))];
   const result = spawnSync('git', ['grep', '-F', '-l', '-z', '--no-textconv', ...args, '--', ...pathspecs], {
@@ -171,6 +181,21 @@ function grepCandidates(targets, files, workingTreeFiles) {
   // including untracked files, then retain the planner's own candidate inventory.
   const matches = new Set([...result.stdout.split('\0'), ...workingTreeFiles]);
   return files.filter(file => matches.has(file));
+}
+
+function grepCandidates(targets, files, workingTreeFiles) {
+  const needles = [];
+  for (const target of targets) {
+    const targetNeedles = grepImportNeedles(target);
+    if (!targetNeedles) return files;
+    needles.push(...targetNeedles);
+  }
+  return grepByNeedles(needles, files, workingTreeFiles);
+}
+
+function grepTextCandidates(changed, files, workingTreeFiles) {
+  const needles = changed.map(path => path.slice(path.lastIndexOf('/') + 1));
+  return grepByNeedles(needles, files, workingTreeFiles);
 }
 
 /**
@@ -218,7 +243,7 @@ async function referrersOf(targets, files, readText, prefilter) {
  *
  * @returns {Map<string, string[]>} changed file -> ranked, de-duplicated readers
  */
-async function textReaders(changed, files, readText) {
+async function textReaders(changed, files, readText, prefilter) {
   const quoted = name => new RegExp(`['"\`](?:\\.{0,2}/)?${escapeRegExp(name)}['"\`]`);
   const spells = new Map();
   for (const path of changed) {
@@ -226,7 +251,7 @@ async function textReaders(changed, files, readText) {
     const byName = quoted(path.slice(path.lastIndexOf('/') + 1));
     spells.set(path, { byPath, byName, root: !path.includes('/'), full: new Set(), name: new Set() });
   }
-  await scanTexts(files, readText, (file, text) => {
+  await scanTexts(prefilter ? prefilter(changed, files) : files, readText, (file, text) => {
     for (const entry of spells.values()) {
       if (entry.byPath.test(text)) entry.full.add(file);
       else if (entry.byName.test(text)) entry.name.add(file);
@@ -308,6 +333,9 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
   const prefilter = readText === readRepoText && workingTreeFiles
     ? (targets, files) => grepCandidates(targets, files, workingTreeFiles)
     : null;
+  const textPrefilter = readText === readRepoText && workingTreeFiles
+    ? (targets, files) => grepTextCandidates(targets, files, workingTreeFiles)
+    : null;
   if (changedSources.length) {
     // Direct test references and intermediary modules share one read pass.
     const changed = new Set(changedSources);
@@ -347,7 +375,7 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
   // can name changed paths without reading them.
   if (changedData.length) {
     const candidates = candidateTests().filter(test => !HEAVY_SUITES.has(test) && !isGateToolingTest(test));
-    const found = await textReaders(changedData, candidates, readWithTestMemo);
+    const found = await textReaders(changedData, candidates, readWithTestMemo, textPrefilter);
     for (const [source, tests] of found) addCapped(source, tests, 'text');
   }
   // A structural guard check runs only inside its runner (#16996): the Vitest configs
