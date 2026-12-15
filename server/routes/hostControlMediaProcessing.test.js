@@ -15,6 +15,7 @@ const effects = vi.hoisted(() => ({
   startYoutubeImport: vi.fn(async () => ({ jobId: 'yt-1' })),
   startReferenceAudioImport: vi.fn(async () => ({ jobId: 'ref-1' })),
   startMidiTranscription: vi.fn(async () => ({ jobId: 'midi-1', model: 'medium' })),
+  startTrackMidiTranscription: vi.fn(async () => ({ jobId: 'midi-2', model: 'medium' })),
   startVocalSeparation: vi.fn(async () => ({ jobId: 'vocal-1' })),
   startLyricAlign: vi.fn(async () => ({ jobId: 'align-1' })),
   startLyricVerify: vi.fn(async () => ({ jobId: 'verify-1' })),
@@ -61,6 +62,11 @@ vi.mock('../services/trackSunoImport.js', () => ({
 vi.mock('../services/tracks/index.js', async () => ({
   ...await import('../services/tracks/logic.js'),
   getTrack: vi.fn(async (id) => ({ id })),
+}));
+
+vi.mock('../services/trackAudioIntel/midi.js', () => ({
+  startTrackMidiTranscription: effects.startTrackMidiTranscription,
+  getTrackMidi: vi.fn(async () => ({ midiTranscription: null, jobId: null })),
 }));
 
 vi.mock('../services/roundReferenceAudioImport.js', () => ({
@@ -154,6 +160,7 @@ const routes = [
   ['/api/rounds/reference-audio/import', { url: 'https://example.com/audio.mp3', roundId: '00000000-0000-4000-8000-000000000001', referenceId: 'ref-1' }, effects.startReferenceAudioImport],
   ['/api/rounds/reference-audio/transcribe-midi', { filename: 'audio.wav' }, effects.startMidiTranscription],
   ['/api/music-video/proj-1/transcribe-midi', {}, effects.startMidiTranscription],
+  ['/api/tracks/track-1/transcribe-midi', {}, effects.startTrackMidiTranscription],
   ['/api/music-video/proj-1/vocal-stem/separate', {}, effects.startVocalSeparation],
   ['/api/music-video/proj-1/lyrics/align', {}, effects.startLyricAlign],
   ['/api/music-video/proj-1/lyrics/verify', {}, effects.startLyricVerify],

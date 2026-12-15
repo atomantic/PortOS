@@ -32,6 +32,8 @@ class TranscriptionModel:
 '''.replace('SCENARIO', {
         'empty': 'return b"", None',
         'failure': 'raise RuntimeError("fixture transcription failed")',
+        'odd-grid': 'return bytes.fromhex("4d546864000000060000000100604d54726b0000000400ff2f00"), [[0.5, 1], [float("nan"), 2], [1.0, True]]',
+        'no-grid': 'return bytes.fromhex("4d546864000000060000000100604d54726b0000000400ff2f00"), object()',
     }.get(scenario, 'return bytes.fromhex("4d546864000000060000000100604d54726b0000000400ff2f00"), {"bpm": 120}')))
     (root / 'soundfile.py').write_text('''
 class LibsndfileError(Exception): pass
@@ -61,12 +63,18 @@ describe.skipIf(!python)('MuScriptor transcription CLI', () => {
     expect(result.status).toBe(0);
     expect(result.output).toBe('4d546864000000060000000100604d54726b0000000400ff2f00');
     expect(JSON.parse(result.stdout.trim().replace(/^RESULT:/, ''))).toEqual({
-      output: result.path, model: 'small', bytes: 26,
+      output: result.path, model: 'small', bytes: 26, beatGrid: { bpm: 120 },
     });
     expect(result.stderr.trim().split(/\r?\n/)).toEqual([
       'STAGE:import-runtime', 'STAGE:download-model:small',
       'STAGE:transcribe:input.wav', 'STAGE:write-midi', 'STAGE:done',
     ]);
+  });
+
+  it('keeps finite beat-grid values and reports an unknown grid as null', () => {
+    const payload = (scenario) => JSON.parse(run(scenario).stdout.trim().replace(/^RESULT:/, ''));
+    expect(payload('odd-grid').beatGrid).toEqual([[0.5, 1], [2], [1]]);
+    expect(payload('no-grid').beatGrid).toBeNull();
   });
 
   it('does not publish an empty MIDI result even when the API returns a tuple', () => {

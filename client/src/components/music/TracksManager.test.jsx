@@ -28,6 +28,7 @@ vi.mock('./TrackRenderCard', () => ({ default: ({ render: item, onRemix, onSendT
   </>
 ) }));
 vi.mock('./TrackRenderModal', () => ({ default: () => null }));
+vi.mock('./TrackMidiPanel', () => ({ default: ({ trackId }) => <div data-testid="track-midi">{trackId}</div> }));
 vi.mock('../songs/MidiVisualization.jsx', () => ({
   default: ({ url, model }) => <div data-testid="midi-viz" data-url={url} data-model={model} />,
 }));

@@ -52,6 +52,9 @@ async function load({ trackId, audioFilename, path }) {
   return { backend, audioSha256, cached: row?.audioSha256 === audioSha256 ? row : null };
 }
 
+/** The library audio behind a track's active take (or `renderId`), or a 404. */
+export const resolveTrackAudio = resolveAudio;
+
 export async function getTrackIntel(trackId, renderId) {
   return (await load(await resolveAudio(trackId, renderId))).cached;
 }
@@ -86,16 +89,17 @@ async function measure(audio, state) {
   };
 }
 
-async function changeTrackIntel(trackId, { renderId, edit, refresh } = {}) {
-  const audio = await resolveAudio(trackId, renderId);
+async function changeTrackIntel(trackId, { renderId, edit, refresh, fields, audio: resolved } = {}) {
+  const audio = resolved ?? await resolveAudio(trackId, renderId);
   const key = JSON.stringify([trackId, audio.audioFilename]);
   const change = () => queue(key, async () => {
     const state = await load(audio);
     const current = state.cached;
     const fresh = current?.audioAnalysis?.version === ANALYSIS_VERSION && !refresh;
-    if (fresh && !edit) return current;
+    if (fresh && !edit && !fields) return current;
     const record = fresh ? current : await measure(audio, state);
-    const saved = await state.backend.save(edit ? { ...record, audioAnalysis: edit(record.audioAnalysis) } : record);
+    const edited = edit ? { ...record, audioAnalysis: edit(record.audioAnalysis) } : record;
+    const saved = await state.backend.save(fields ? { ...edited, ...fields } : edited);
     emitRecordInvalidated('track', trackId);
     return saved;
   });
@@ -108,4 +112,12 @@ export const setManualTempo = (trackId, renderId, tempo) => changeTrackIntel(tra
 });
 export const setSections = (trackId, renderId, sections) => changeTrackIntel(trackId, {
   renderId, edit: analysis => ({ ...analysis, sections: applyEditedSections(sections, analysis.sections, analysis.durationSec) }),
+});
+
+/**
+ * Record the MIDI transcription of an already-resolved take. Measures the
+ * take first when it has no analysis yet, so every cached row keeps one.
+ */
+export const setTrackMidiTranscription = (audio, midiTranscription) => changeTrackIntel(audio.trackId, {
+  audio, fields: { midiTranscription },
 });

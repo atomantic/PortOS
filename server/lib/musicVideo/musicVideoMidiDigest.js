@@ -14,14 +14,11 @@
  */
 
 import { detectChordWindows } from '../harmony/midiChords.js';
-import { keyFromChroma } from '../harmony/chromaKeyEstimate.js';
-import { midiNoteName, pitchClass } from '../pitchNames.js';
+import { GM_FAMILIES, LOW_MIDI, gmFamily, guessKey, midiTrackRole } from '../harmony/midiDigest.js';
+import { midiNoteName } from '../pitchNames.js';
 
-// General MIDI program families, program / 8.
-const GM_FAMILIES = ['piano', 'chromatic percussion', 'organ', 'guitar', 'bass', 'strings', 'ensemble', 'brass',
-  'reed', 'pipe', 'synth lead', 'synth pad', 'synth effects', 'ethnic', 'percussive', 'sound effects'];
-// Below C3 a pitched part reads as the low end.
-const LOW_MIDI = 48;
+// The key and part-role helpers live in the shared MIDI digest; re-exported for existing callers.
+export { guessKey, midiTrackRole };
 // A part with fewer notes is transcription noise, not an entrance.
 const MIN_PART_NOTES = 4;
 const MAX_LISTED = 4;
@@ -39,25 +36,12 @@ const quantile = (values, q) => {
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
 };
 
-function guessKey(notes) {
-  const histogram = new Array(12).fill(0);
-  for (const n of notes) histogram[pitchClass(n.midi)] += n.durationSec;
-  const result = keyFromChroma(histogram);
-  return result ? `${result.key} ${result.mode}` : null;
-}
-
-function partRole(track, notes) {
-  const name = String(track.name || '');
-  if (track.drums || /drum|perc|kit/i.test(name)) return 'drums';
-  if (/bass/i.test(name) || (track.program != null && Math.floor(track.program / 8) === 4)) return 'bass';
-  return median(notes.map((n) => n.midi)) < LOW_MIDI ? 'bass' : 'pitched';
-}
-
 function partLabel(track, role) {
   const name = String(track.name || '').trim();
   if (name) return name.slice(0, 40).toLowerCase();
   if (role !== 'pitched') return role;
-  return track.program != null ? GM_FAMILIES[Math.floor(track.program / 8)] : 'melodic part';
+  const family = gmFamily(track.program);
+  return family != null ? GM_FAMILIES[family] : 'melodic part';
 }
 
 /**
@@ -75,7 +59,7 @@ export function buildMidiDigest(parsed) {
   const tracks = new Map((parsed.tracks || []).map((t) => [t.index, t]));
   const parts = [...byTrack.entries()].map(([index, list]) => {
     const track = tracks.get(index) || { index };
-    const role = partRole(track, list);
+    const role = midiTrackRole(track, list);
     const midis = list.map((n) => n.midi);
     return {
       track: index, role, label: partLabel(track, role), noteCount: list.length,

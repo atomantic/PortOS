@@ -169,7 +169,8 @@ export function cancelMidiTranscription(jobId) {
  * Kick off an audio → MIDI transcription. Returns `{ jobId, model }`
  * immediately; the sidecar runs detached and streams progress over SSE.
  * Terminal frames: `{ type: 'complete', filename, model, ...extra }` (where
- * `extra` is whatever the optional `onComplete` callback returns — the music
+ * `extra` is whatever the optional `onComplete({ filename, model, beatGrid })`
+ * callback returns (`beatGrid` is the sidecar's raw grid or null) — the music
  * video route uses it to persist the pointer on the project and hand the
  * updated record to the client), `{ type: 'error', error }`, or
  * `{ type: 'canceled' }`; `onSettled(frame)` receives whichever one ends the job. Throws (before returning a jobId) when the
@@ -270,7 +271,7 @@ export async function startMidiTranscription({ audioPath, outputName = 'transcri
       // file its copy missed, nor copies a file whose row was just declined.
       const { filename, extra } = await withBackupAssetPublication(async () => {
         const imported = await importFileToDir(tempOut, `${outputName}.mid`, destDir);
-        const result = (await onComplete?.({ filename: imported.filename, model: resolvedModel })) || {};
+        const result = (await onComplete?.({ filename: imported.filename, model: resolvedModel, beatGrid: parsed.beatGrid ?? null })) || {};
         if (result.discarded) await unlink(join(destDir, imported.filename)).catch(() => {});
         return { filename: imported.filename, extra: result };
       });
