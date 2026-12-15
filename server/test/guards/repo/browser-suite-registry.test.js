@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BROWSER_SUITES } from '../../../../scripts/lib/browserSuites.js';
+import { BROWSER_SUITES, HARDWARE_BROWSER_SUITES } from '../../../../scripts/lib/browserSuites.js';
 import { BROWSER_FIDELITY_ONLY_FILES, BROWSER_FIDELITY_TESTS, localPerformanceTagViolations } from '../../../../scripts/lib/browserTestProfiles.js';
 import { readText, REPO_ROOT as root, workingTreeFiles } from '../../../../scripts/lib/guardCorpus.js';
 
@@ -16,7 +16,7 @@ describe('cross-workspace browser suite registry', () => {
     // A bare resolveTestChrome( with skipIf runs unguarded in the unit job (#16799).
     // `.db.test.js` suites are owned by the DB job (scripts/lib/dbTestFiles.js), not this registry.
     const gated = paths.filter((file) => { const source = readText(join(root, file)); return source.includes('browserSuiteCanRun(') || (!file.endsWith('.db.test.js') && source.includes('resolveTestChrome(')); }).sort();
-    expect(gated).toEqual([...BROWSER_SUITES].sort());
+    expect(gated).toEqual([...BROWSER_SUITES, ...HARDWARE_BROWSER_SUITES].sort());
   });
 
   it('keeps the source tags bound to the manifest and the short render/export/cancel cases untagged', () => {
