@@ -53,12 +53,11 @@ describe('Settings lazy tabs', () => {
     expect(screen.queryByTestId('settings-general')).toBeNull();
   });
 
-  it.each(IDS)('%s renders after a tab click from General', async (id) => {
+  it.each(IDS)('%s renders after a navigation link click from General', async (id) => {
     renderAt('/settings/general');
     expect(await screen.findByTestId('settings-general')).toBeTruthy();
     const { label } = TABS.find((t) => t.id === id);
-    // The grouped header renders the tab list twice (desktop pills and phone select); either entry navigates.
-    fireEvent.click(screen.getAllByRole('tab', { name: label })[0]);
+    fireEvent.click(screen.getByRole('link', { name: label }));
     expect(await screen.findByTestId(`settings-${id}`)).toBeTruthy();
   });
 });
