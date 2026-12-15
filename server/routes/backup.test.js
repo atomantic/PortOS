@@ -772,6 +772,52 @@ describe('backup restore operator authority (#8772)', () => {
       expect(cancel.body).toEqual({ cancelRequested: true });
       expect(cancelRestoreRehearsal).toHaveBeenCalledWith('snap-1', runId);
     });
+
+    it('waits for progress before sending heartbeats and cancels when a heartbeat write throws', async () => {
+      const started = Promise.withResolvers();
+      const completion = Promise.withResolvers();
+      const heartbeat = vi.fn(() => { throw new Error('Socket closed'); });
+      const cancel = vi.fn(() => completion.resolve({ status: 'canceled' }));
+      getSettings.mockResolvedValue({ backup: { destPath: '/example-backups' } });
+      startRestoreRehearsal.mockImplementationOnce((_, __, { onProgress }) => {
+        started.resolve(onProgress);
+        return { completion: completion.promise, cancel };
+      });
+      const app = express();
+      app.use((_req, res, next) => {
+        const write = res.write.bind(res);
+        res.write = (frame) => frame.startsWith(':') ? heartbeat() : write(frame);
+        next();
+      });
+      app.use('/api/backup', backupRoutes);
+      const server = await startLoopbackServer(app);
+      const client = new AbortController();
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        const pendingResponse = fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+          method: 'POST',
+          signal: client.signal,
+        });
+        // Capture a possible early connection failure while waiting for progress.
+        const onProgress = await Promise.race([
+          started.promise,
+          pendingResponse.then(() => { throw new Error('Response arrived before progress'); }),
+        ]);
+        vi.advanceTimersByTime(15_000);
+        expect(heartbeat).not.toHaveBeenCalled();
+        onProgress({ type: 'progress', runId, stage: 'preflight' });
+        const response = await pendingResponse;
+        expect(response.headers.get('content-type')).toContain('text/event-stream');
+        expect(() => vi.advanceTimersByTime(15_000)).not.toThrow();
+        expect(heartbeat).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+      } finally {
+        client.abort();
+        completion.resolve({ status: 'canceled' });
+        vi.useRealTimers();
+        await closeLoopbackServer(server);
+      }
+    });
   });
 
   it.each([
