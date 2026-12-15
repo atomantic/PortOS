@@ -121,13 +121,22 @@ const refreshRuntimeModels = (req, kind, started = null, waitFor = null) => {
   })
 }
 
+const normalizeOperation = (operation) => {
+  if (!operation) return null
+  if (typeof operation === 'string') return { id: null, action: operation, message: '' }
+  if (typeof operation === 'object' && !Array.isArray(operation)) return operation
+  return null
+}
+
 // A runtime summary is available to ordinary readers. Host logs can include
 // local paths and are only collected for an operator.
 const statusRoute = (runtime) => asyncHandler(async (req, res) => {
   const { status: readStatus, background } = runtimeAdapters[runtime]
   const status = await readStatus({ includeLogs: requestHasHostControl(req) })
   res.json(background ? {
-    ...status, operation: bundleOperations.get(runtime)?.operation ?? null, lastError: bundleErrors.get(runtime) ?? null,
+    ...status,
+    operation: bundleOperations.get(runtime)?.operation ?? normalizeOperation(status?.operation),
+    lastError: bundleErrors.get(runtime) ?? null,
   } : status)
 })
 
