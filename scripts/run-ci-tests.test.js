@@ -1033,11 +1033,18 @@ describe('ci.yml shard wiring', () => {
       expect(step).toContain('PORTOS_CI_PREPLANNED_RUN: ${{ runner.temp }}/portos-db-run.json');
     }
     const liveRestore = 'fromJSON(needs.impact.outputs.plan).db_live_restore';
-    const dbGate = `if: fromJSON(steps.db-plan.outputs.remaining) > 0 || ${liveRestore}\n`;
+    const remaining = 'fromJSON(steps.db-plan.outputs.remaining) > 0';
+    const remainingTests = `if: ${remaining}\n`;
+    const dbGate = `${remaining} || ${liveRestore}\n`;
     const cacheAction = 'uses: ./.github/actions/vitest-cache';
     expect(cache).toContain(cacheAction);
     expect(body.indexOf(cacheAction)).toBe(body.lastIndexOf(cacheAction));
-    for (const step of [cache, provision, tools, run]) expect(step).toContain(dbGate);
+    expect(cache).toContain(`if: ${dbGate}`);
+    expect(provision).toContain(remainingTests);
+    expect(provision).not.toContain(liveRestore);
+    expect(tools).toContain(`if: ${dbGate}`);
+    expect(run).toContain(remainingTests);
+    expect(run).not.toContain(liveRestore);
     expect(restore).toContain(`if: ${liveRestore}\n`);
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
     expect(save).toContain("if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'");
