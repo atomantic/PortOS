@@ -20,6 +20,7 @@ import * as logic from './projectsLogic.js';
 const store = createProjectDbStore({
   table: 'creative_director_projects',
   kind: 'creativeDirectorProject',
+  continuityKind: 'creative-director',
   idPrefix: 'cd',
   logEmoji: '🎬',
   logLabel: 'Creative Director',

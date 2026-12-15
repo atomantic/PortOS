@@ -19,6 +19,8 @@ import { store } from './storeFacade.js';
 import { emitRecordDeleted } from '../sharing/recordEvents.js';
 import { unlinkCollectionsForUniverse } from '../mediaCollections.js';
 import { clearPendingSheetSlotsForUniverse } from '../universeCharacterSheetSlot.js';
+import { isFileBackend } from '../../lib/pgFileFacade.js';
+import { query } from '../../lib/db.js';
 import { isStr } from '../../lib/textUtils.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 
@@ -225,6 +227,12 @@ export async function pruneTombstonedUniverses(beforeMs) {
         if (!fresh?.deleted) return false; // un-deleted between snapshot and queue
         const t = Date.parse(fresh.deletedAt || '');
         if (!Number.isFinite(t) || t >= beforeMs) return false;
+        if (!isFileBackend()) {
+          const { deleteContinuityScope } = await import('../continuityAudit/scopeLifecycle.js');
+          const { deleteVoiceProfilesForUniverse } = await import('../voice/profiles.js');
+          await deleteContinuityScope({ kind: 'universe', id }, query);
+          await deleteVoiceProfilesForUniverse(id);
+        }
         await s.deleteRecord(id);
         await deleteSyncBaseHash('universe', id);
         return true;
