@@ -527,7 +527,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/{aiToolkit,provider}/**',
       'server/services/{provider,aiProvider,ai,harness,model,ollama,lmStudio,llama,vllm,sglang,mtplx,slotstream,quota,codex,claude,subscription,embeddings,fleet,moa}*',
       'server/services/local!(Memory*)',
-      'server/services/{localLlm,ollama,provider,quotaBurn,usage}/**',
+      'server/services/{lmStudio,localLlm,ollama,provider,quotaBurn,usage}/**',
       'client/src/pages/{Models,AIProviders,Local,Quota,Usage}*',
       'client/src/components/models/!(Jev*|LayaMlx*|DecisionClassifiers*)',
       'client/src/components/{providers,localLlm,quotaBurn,usage}/**',
