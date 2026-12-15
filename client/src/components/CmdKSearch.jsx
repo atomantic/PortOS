@@ -667,7 +667,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
                 type="button"
                 aria-label="Close command palette"
                 onClick={close}
-                className="inline-flex size-11 shrink-0 items-center justify-center rounded border border-port-border text-gray-400 hover:text-white"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-port-border text-gray-400 hover:text-white"
               >
                 <X size={18} aria-hidden="true" />
               </button>
