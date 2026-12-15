@@ -25,7 +25,7 @@
  */
 import { join } from 'path';
 import { existsSync } from 'fs';
-import { lstat } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { PATHS, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
@@ -365,6 +365,13 @@ async function collectHolders({ strict = false } = {}) {
   return { self, registered, remote, releases: store.releases };
 }
 
+async function localFilenames(dir) {
+  return new Set(await readdir(dir).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }));
+}
+
 /**
  * Every item another machine holds, keyed `<kind>:<filename>`: `{ kind,
  * filename, cardKeys, primaryInstanceId, holders: [{ instanceId, name, self, primary, releasePending }] }`.
@@ -372,14 +379,22 @@ async function collectHolders({ strict = false } = {}) {
  */
 export async function listMediaHolders() {
   const { self, registered, remote, releases } = await collectHolders();
-  const remoteKeys = [...remote.keys()];
-  const [imagePrimaryEntries, history] = await Promise.all([
-    mapWithConcurrency(remoteKeys.filter((key) => key.startsWith('image:')), IMAGE_PRIMARY_READ_CONCURRENCY, async (key) => {
-      const primary = await readImagePrimary(key.slice('image:'.length));
-      return [key, primary?.primaryInstanceId ?? null];
-    }),
-    remoteKeys.some((key) => key.startsWith('video:')) ? loadHistory().catch(() => []) : [],
+  if (!remote.size) return { self, items: {} };
+  const imageKeys = [];
+  let hasVideos = false;
+  for (const key of remote.keys()) {
+    if (key.startsWith('image:')) imageKeys.push(key);
+    else hasVideos = true;
+  }
+  const [imageFiles, videoFiles, history] = await Promise.all([
+    imageKeys.length ? localFilenames(PATHS.images) : null,
+    hasVideos ? localFilenames(PATHS.videos) : null,
+    hasVideos ? loadHistory().catch(() => []) : [],
   ]);
+  const imagePrimaryEntries = await mapWithConcurrency(imageKeys, IMAGE_PRIMARY_READ_CONCURRENCY, async (key) => {
+    const primary = await readImagePrimary(key.slice('image:'.length), imageFiles);
+    return [key, primary?.primaryInstanceId ?? null];
+  });
   const imagePrimary = new Map(imagePrimaryEntries);
   const videoPrimary = new Map();
   const videoIds = new Map();
@@ -402,7 +417,8 @@ export async function listMediaHolders() {
     const kind = key.slice(0, key.indexOf(':'));
     const filename = key.slice(kind.length + 1);
     const primaryInstanceId = (kind === 'video' ? videoPrimary.get(filename) : imagePrimary.get(key)) ?? null;
-    const ids = [...(holdsHere(kind, filename) ? [self] : []), ...instanceIds];
+    const files = kind === 'image' ? imageFiles : videoFiles;
+    const ids = [...(files.has(filename) ? [self] : []), ...instanceIds];
     const pending = pendingByKey.get(key) ?? new Set();
     items[key] = {
       kind,

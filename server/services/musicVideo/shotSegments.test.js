@@ -33,12 +33,13 @@ vi.mock('./projects.js', async original => {
   return { ...store, getProject: vi.fn(async id => id === fixture.project?.id ? fixture.project : store.getProject(id)) };
 });
 
-const { planShotSegments, renderMissingSegments, renderSegment, segmentConcurrency, stitchSegments, pruneSegments, listFilmLooks, deleteFilmLook, buildRenderPreview, segmentRendering, cleanupShotSegments, getSegmentCleanup, startShotRender, shotSegmentDir, assertSegmentCleanupIdle, cancelShotRender } = await import('./shotSegments.js');
+const { planShotSegments, renderMissingSegments, renderSegment, segmentConcurrency, stitchSegments, pruneSegments, listFilmLooks, deleteFilmLook, buildRenderPreview, segmentRendering, cleanupShotSegments, getSegmentCleanup, getShotRenderStatus, startShotRender, shotSegmentDir, assertSegmentCleanupIdle, cancelShotRender } = await import('./shotSegments.js');
 const { buildMusicVideoFfmpegArgs } = await import('./renderFfmpegArgs.js');
 const { assertRenderCleanupIdle } = await import('./renderCleanupActivity.js');
 const { musicVideoEvents } = await import('./events.js');
 const { applyFilmLookFinish } = await import('./filmLookFinish.js');
 const { planMusicVideoRender } = await import('./renderPlan.js');
+const { removeProjectSegments } = await import('./shotSegmentPaths.js');
 const { createProject, updateProject } = await import('./projects.js');
 
 afterAll(cleanupTempDataRoots);
@@ -358,6 +359,24 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
       expect(existsSync(after.segments[0].path)).toBe(true);
       expect(existsSync(before.segments[1].path)).toBe(outcome !== 'rendered');
       expect(existsSync(after.segments[1].path)).toBe(outcome === 'rendered');
+      const status = await getShotRenderStatus(id);
+      expect(status).toMatchObject({
+        ready: outcome === 'rendered' ? 3 : 2,
+        total: 3,
+        shots: [
+          { sceneId: 'a', state: 'rendered', files: [basename(after.segments[0].path)] },
+          { sceneId: 'b', state: outcome === 'canceled' ? 'stale' : outcome },
+          { sceneId: 'c', state: 'rendered' },
+        ],
+      });
+      if (outcome === 'failed') {
+        // Retain the fixture's project record to observe the state after its cache is removed.
+        await removeProjectSegments(id);
+        expect(await getShotRenderStatus(id)).toMatchObject({
+          ready: 0,
+          shots: [{ state: 'stale' }, { state: 'stale', files: [] }, { state: 'stale' }],
+        });
+      }
     } finally {
       release.a(); release.b();
       await vi.waitFor(() => { assertSegmentCleanupIdle(id); assertRenderCleanupIdle(id); });

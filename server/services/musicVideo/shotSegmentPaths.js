@@ -19,10 +19,17 @@ export const shotSegmentDir = (projectId) => join(PATHS.data, SHOT_SEGMENT_DIR, 
 // Shots whose completed renders still await segment pruning, per project (shotSegments.js cleanupAfterShot).
 export const pendingShotCleanup = new Map();
 
+// Last render failure, keyed by project and shot. A retry or project deletion clears it.
+export const shotFailures = new Map();
+
 /** Remove a project's whole segment cache (the project was deleted). */
 export const removeProjectSegments = (projectId) => {
+  const dir = shotSegmentDir(projectId);
   pendingShotCleanup.delete(projectId);
-  return rm(shotSegmentDir(projectId), { recursive: true, force: true });
+  for (const key of shotFailures.keys()) {
+    if (key.startsWith(`${projectId}:`)) shotFailures.delete(key);
+  }
+  return rm(dir, { recursive: true, force: true });
 };
 
 /** Boot sweep: partial files from renders a restart interrupted. */
