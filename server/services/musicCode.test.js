@@ -73,13 +73,40 @@ describe('musicCode PortOS Synth prompt', () => {
     expect(sentPrompt).not.toContain('nothing is sung');
   });
 
-  it('shows the exact revision sent with measurements and visual edits', async () => {
+  it.each(['creation', 'revision'])('shows the exact %s rules and brief sent to the provider', async (mode) => {
     const current = 'export default song({bpm:90,bars:4},{keys:note("c4")});\n// @synth-studio {"patches":[{"track":"keys","layer":0,"voice":{"blend":0.4}}]}';
     const guidance = 'A · -18 LUFS · -3.5 dBTP estimated. Soften oscillator two.';
-    const input = { language: 'synth', description: 'Gentle keys', current, guidance };
+    const input = {
+      language: 'synth',
+      description: 'Match the unmetered keys from the supplied score',
+      ...(mode === 'revision' ? { current } : {}),
+      guidance,
+      durationSec: 12,
+    };
     const { sentPrompt, promptAdditions } = previewMusicCodePrompt(input);
+    const rules = promptAdditions.find((addition) => addition.id === 'code-rules').text;
+    expect(sentPrompt).toContain(input.description);
+    expect(sentPrompt).toContain('exactly 12 seconds');
+    expect(sentPrompt).toContain('Use the supplied score and any measured mix report. Never claim to have listened.');
+    expect(sentPrompt).not.toMatch(/complete language|anything else fails to compile|Compose real music|Shape intro, build, peak/);
+    expect(rules).not.toMatch(/complete language|anything else fails to compile|Compose real music/);
+    for (const wording of [
+      'Use the inline reference as a portable guide.',
+      'If you already have workspace tools, you may inspect',
+      'server/lib/songSynth/',
+      'Use the existing compiler and Studio validator to verify additional syntax or behavior',
+      'If you lack workspace tools, stick to the inline guide and avoid guessing.',
+      "prioritize the source's timing, tuning, dynamics, timbres and rests",
+      'add percussion or quantization only when the source or request calls for it',
+      'compare measured onsets, pitch and levels',
+      'Only reuse local sample IDs already in the score.',
+      'Keep existing visual edits on revision.',
+    ]) {
+      expect(rules).toContain(wording);
+      expect(sentPrompt).toContain(wording);
+    }
     expect(promptAdditions).toContainEqual(expect.objectContaining({ id: 'guidance', text: guidance }));
-    expect(sentPrompt).toContain(current);
+    if (mode === 'revision') expect(sentPrompt).toContain(current);
     expect(sentPrompt).toContain(guidance);
     const edited = current.replace('0.4', '0.2');
     resolveProviderAndModel.mockResolvedValueOnce({ provider: { id: 'composer' }, selectedModel: 'test' });
@@ -88,7 +115,7 @@ describe('musicCode PortOS Synth prompt', () => {
     expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({ prompt: sentPrompt }));
   });
 
-  it('sends the whole language reference and a compile error only when one is sent', () => {
+  it('sends the inline guide and includes compile feedback only for Synth', () => {
     const { sentPrompt, promptAdditions } = previewMusicCodePrompt({
       language: 'synth',
       description: 'a slow build',
@@ -104,8 +131,11 @@ describe('musicCode PortOS Synth prompt', () => {
 
     // Only the score language takes a compile error; the others ignore one.
     for (const language of ['strudel', 'tonejs', 'supercollider']) {
-      const other = previewMusicCodePrompt({ language, description: 'a slow build', compileError: 'Line 2: unknown sound' });
+      const other = previewMusicCodePrompt({ language, description: 'a slow build', durationSec: 12, compileError: 'Line 2: unknown sound' });
       expect(other.sentPrompt).not.toContain('Line 2');
+      expect(other.sentPrompt).not.toContain('server/lib/songSynth/');
+      expect(other.sentPrompt).toContain('Compose real music:');
+      expect(other.sentPrompt).toContain('Shape intro, build, peak and ending to fit that length');
       expect(other.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
     }
   });
