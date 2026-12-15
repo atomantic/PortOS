@@ -32,9 +32,9 @@ vi.mock('../instances.js', async importOriginal => {
   const { mockNoPeers } = await import('../../lib/mockPathsDataRoot.js');
   return mockNoPeers(await importOriginal());
 });
-vi.mock('../sharing/peerSync.js', async importOriginal => {
+vi.mock('../sharing/peerSync.js', async () => {
   const { mockNoPeerSync } = await import('../../lib/mockPathsDataRoot.js');
-  return mockNoPeerSync(await importOriginal());
+  return mockNoPeerSync();
 });
 
 const health = await checkHealth();
