@@ -80,6 +80,7 @@ jobs:
       # The DB job's `services:` image cannot run a script, so it reads the
       # reference docker-compose.yml pins through this job's output.
       db_image: ${{ steps.db-image.outputs.image }}
+      db_major: ${{ steps.db-image.outputs.major }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,7 +126,9 @@ jobs:
 
       - name: Resolve the pinned database image
         id: db-image
-        run: echo "image=$(node scripts/lib/dbImage.js)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "image=$(node scripts/lib/dbImage.js)" >> "$GITHUB_OUTPUT"
+          echo "major=$(node scripts/lib/dbImage.js --major)" >> "$GITHUB_OUTPUT"
 
       - name: Select affected test surfaces
         id: plan
@@ -519,7 +522,7 @@ jobs:
           workspace: server
 
       - name: Provision test database (portos_test)
-        if: fromJSON(steps.db-plan.outputs.remaining) > 0 || fromJSON(needs.impact.outputs.plan).db_live_restore
+        if: fromJSON(steps.db-plan.outputs.remaining) > 0
         run: npm run setup:db:test --prefix server
 
       # pg_dump must match the service major. The step timeout backs up the
@@ -529,7 +532,7 @@ jobs:
         timeout-minutes: 9
         uses: ./.github/actions/db-tools
         with:
-          pg-major: '17'
+          pg-major: ${{ needs.impact.outputs.db_major }}
 
       # A real pg_dump from the service's pinned image, checked by
       # inspectDatabaseDump, prepared by prepareDatabaseReplay and replayed into
@@ -548,7 +551,7 @@ jobs:
       # `⏱ db full suite` duration line itself.
       - name: Run DB-backed tests (portos_test)
         id: db-tests
-        if: fromJSON(steps.db-plan.outputs.remaining) > 0 || fromJSON(needs.impact.outputs.plan).db_live_restore
+        if: fromJSON(steps.db-plan.outputs.remaining) > 0
         env:
           PGDATABASE: portos_test
           PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
@@ -969,11 +972,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        id: supercollider-node
+      - uses: ./.github/actions/setup-node-server
         with:
-          node-version: 26.x
-          package-manager-cache: false
+          save-cache: 'true'
 
       - name: Verify the native Docker host
         run: |
@@ -991,17 +992,6 @@ jobs:
           mkdir -p "$task_data_root"
           touch "$task_data_root/.portos-disposable-root"
           printf 'PORTOS_DATA_ROOT=%s\n' "$task_data_root" >> "$GITHUB_ENV"
-
-      - name: Restore script-free server dependencies
-        id: supercollider-dependencies
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: server/node_modules
-          key: supercollider-server-ignore-scripts-${{ matrix.arch }}-${{ steps.supercollider-node.outputs.node-version }}-${{ hashFiles('server/package-lock.json', 'server/.npmrc') }}
-
-      - name: Install server dependencies without lifecycle scripts
-        if: steps.supercollider-dependencies.outputs.cache-hit != 'true'
-        run: npm ci --ignore-scripts --prefix server
 
       - name: Create a docker-container BuildKit builder
         run: docker buildx create --name portos-buildx --driver docker-container --use --bootstrap
@@ -1086,14 +1076,6 @@ jobs:
           for (const line of lines.filter(Boolean)) console.log(line);
           NODE
 
-      # Only successful runs on the default branch publish these caches.
-      - name: Save script-free server dependencies
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.supercollider-dependencies.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: server/node_modules
-          key: ${{ steps.supercollider-dependencies.outputs.cache-primary-key }}
-
       - name: Save SuperCollider build layers
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.supercollider-layers.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1165,7 +1147,7 @@ jobs:
     # native jobs were gated on its diff (native_gated). A manual cold smoke
     # run also omits browser fidelity and cannot certify full coverage.
     if: always() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke')
-    needs: [impact, gate]
+    needs: [impact, server, client, client-build, lint, database, browser, windows-server, node-minimum, linux-containment, docker-containment-live, macos-native, supercollider-live]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1177,8 +1159,7 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
 
-      # Same reporter, one input: a cancelled aggregate gate must not read as a
-      # red complete suite on the release path either.
+      # Same independent fan-in as CI Gate; this check can finish alongside it.
       - name: Require the aggregate gate to have passed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1188,7 +1169,19 @@ jobs:
           # its job, this check is what lets release.yml skip re-running the
           # complete suite (scripts/verify-ci-status.js).
           CI_GATE_REQUIRE_SUCCESS: 'true'
-          CI_GATE_RESULT_GATE: ${{ needs.gate.result }}
+          CI_GATE_RESULT_IMPACT: ${{ needs.impact.result }}
+          CI_GATE_RESULT_SERVER: ${{ needs.server.result }}
+          CI_GATE_RESULT_CLIENT: ${{ needs.client.result }}
+          CI_GATE_RESULT_CLIENT_BUILD: ${{ needs.client-build.result }}
+          CI_GATE_RESULT_LINT: ${{ needs.lint.result }}
+          CI_GATE_RESULT_DATABASE: ${{ needs.database.result }}
+          CI_GATE_RESULT_BROWSER: ${{ needs.browser.result }}
+          CI_GATE_RESULT_WINDOWS_SERVER: ${{ needs.windows-server.result }}
+          CI_GATE_RESULT_NODE_MINIMUM: ${{ needs.node-minimum.result }}
+          CI_GATE_RESULT_LINUX_CONTAINMENT: ${{ needs.linux-containment.result }}
+          CI_GATE_RESULT_DOCKER_CONTAINMENT_LIVE: ${{ needs.docker-containment-live.result }}
+          CI_GATE_RESULT_MACOS_NATIVE: ${{ needs.macos-native.result }}
+          CI_GATE_RESULT_SUPERCOLLIDER_LIVE: ${{ needs.supercollider-live.result }}
         run: node scripts/ci-gate-report.js
 
   publish-merged-memo:
