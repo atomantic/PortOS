@@ -16,16 +16,10 @@ import { ERROR_CATEGORIES } from '../../lib/aiToolkit/errorDetection.js';
 import { createAIToolkit } from '../../lib/aiToolkit/index.js';
 import { attachLlmActivityHooks } from '../systemActivityNotify.js';
 import { runPreRouteSequence, gateStepsForSmokeBoot } from '../bootstrapSequence.js';
-import { bindLocalLlmIo, ensureBackendProvider, getBackend as getLocalLlmBackend } from '../localLlm.js';
-import { ensureRunning as ensureOllamaRunning } from '../ollamaManager.js';
-import { ensureProviderReadyForExecution } from '../provider/providerExecutionReadiness.js';
-import { recordSession } from '../usage/usage.js';
-import { recordCompletedRunUsage } from '../usage/usageReconciler.js';
 import { setAIToolkit as setProvidersToolkit } from '../provider/providers.js';
 import { setAIToolkit as setProviderStatusToolkit } from '../provider/providerStatus.js';
 import { setAIToolkit as setRunnerToolkit, executeCliRun as executeCliRunFixed, serializeRunDeletion } from '../runner.js';
 import { setAIToolkit as setPromptsToolkit } from '../promptService.js';
-import { executeTuiRun as executeTuiRunFixed } from '../tuiPromptRunner.js';
 import { initTaskLearning } from '../taskLearning.js';
 import { onProvidersSaved as onProvidersSavedForGraph } from '../provider/providerGraph.js';
 import { rememberProviderBillingClasses } from '../provider/providerBillingClasses.js';
@@ -53,26 +47,34 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
   // these. Loaded lazily so the registrar's loaders stay off the boot closure.
   (await import('../bootHooks.js')).registerBootHooks();
   bindMaintenanceIo(io);
-  bindLocalLlmIo(io);
   // Lifecycle hooks shared between AI Toolkit and PortOS runner shim
   const aiToolkitHooks = attachLlmActivityHooks({
     trackRunOutput: (path, prompt) => trackPrivateRunOutput(path, prompt, withRuntimeFileTurn),
-    ensureProviderReady: (provider) => ensureProviderReadyForExecution(provider),
+    ensureProviderReady: async (provider) => {
+      const { ensureProviderReadyForExecution } = await import('../provider/providerExecutionReadiness.js');
+      return ensureProviderReadyForExecution(provider);
+    },
     // Same-service key rotation before the provider bench + fallback chain
     // (#17384). Deferred: the graph store loads only when a run reaches it.
     openCredentialSession: (provider, model) => import('../provider/credentialPoolRuntime.js')
       .then(({ openCredentialSession }) => openCredentialSession(provider, model)),
     onRunCreated: (metadata) => {
-      recordSession(metadata.providerId, metadata.providerName, metadata.model).catch(err => {
-        logBootstrapFailure('❌ Failed to record usage session', err);
-      });
+      import('../usage/usage.js')
+        .then(({ recordSession }) => recordSession(metadata.providerId, metadata.providerName, metadata.model))
+        .catch(err => logBootstrapFailure('❌ Failed to record usage session', err));
     },
     onRunCompleted: (metadata, output) => {
       // Reads the provider CLI's own transcript for real token counts (including
       // the prompt-cache tiers that dominate cost), falling back to the
       // prompt-length/stdout estimate when none is found. Owns its own error
       // handling — a usage-accounting failure must not fail the run.
-      return recordCompletedRunUsage(metadata, output);
+      return import('../usage/usageReconciler.js').then(
+        ({ recordCompletedRunUsage }) => recordCompletedRunUsage(metadata, output),
+        err => {
+          maintenance.markCurrentUnsettled();
+          logBootstrapFailure('❌ Failed to load run usage reconciliation', err);
+        }
+      );
     },
     onRunFailed: (metadata, error) => {
       const errorMessage = error?.message ?? String(error);
@@ -221,13 +223,16 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
     // user asks for it.
     ensureLocalLlmBackend: () => {
       if (readPortosEnvValue('PORTOS_FLEET_LLM_ENABLED') === '1') return;
-      const activeLocalLlmBackend = getLocalLlmBackend();
-      ensureBackendProvider(activeLocalLlmBackend).catch((err) =>
-        logBootstrapFailure('⚠️ Failed to enable local LLM backend provider', err));
-      if (activeLocalLlmBackend === 'ollama') {
-        ensureOllamaRunning({ preferPersistent: true }).catch((err) =>
-          logBootstrapFailure('⚠️ Failed to start Ollama for active local LLM backend', err));
-      }
+      import('../localLlm.js').then(({ getBackend, ensureBackendProvider }) => {
+        const backend = getBackend();
+        ensureBackendProvider(backend).catch(err =>
+          logBootstrapFailure('⚠️ Failed to enable local LLM backend provider', err));
+        if (backend === 'ollama') {
+          import('../ollamaManager.js')
+            .then(({ ensureRunning }) => ensureRunning({ preferPersistent: true }))
+            .catch(err => logBootstrapFailure('⚠️ Failed to start Ollama for active local LLM backend', err));
+        }
+      }).catch(err => logBootstrapFailure('⚠️ Failed to initialize local LLM backend', err));
     },
 
     // Register PortOS's CLI + TUI runners through the toolkit's declared extension
@@ -253,7 +258,10 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
       // served; a delete shares finalizeRunRecord's per-run turn.
       aiToolkit.services.runner.deleteRun = serializeRunDeletion(aiToolkit.services.runner.deleteRun.bind(aiToolkit.services.runner));
       aiToolkit.services.runner.setCliRunner(executeCliRunFixed);
-      aiToolkit.services.runner.setTuiRunner(executeTuiRunFixed);
+      aiToolkit.services.runner.setTuiRunner(async options => {
+        const { executeTuiRun } = await import('../tuiPromptRunner.js');
+        return executeTuiRun(options);
+      });
     },
 
     // Auto-fixer for error recovery.

@@ -123,7 +123,7 @@ vi.mock('../lib/atomicWriteTempSweep.js', () => ({ sweepAtomicWriteTemps: vi.fn(
 
 vi.mock('./maintenanceControl.js', () => ({ bindMaintenanceIo: noop }));
 vi.mock('./localLlm.js', () => ({
-  bindLocalLlmIo: noop, ensureBackendProvider: steps.initLocalProvider, getBackend: () => 'ollama',
+  ensureBackendProvider: steps.initLocalProvider, getBackend: () => 'ollama',
 }));
 vi.mock('./ollamaManager.js', () => ({ ensureRunning: asyncNoop }));
 vi.mock('./provider/providerExecutionReadiness.js', () => ({ ensureProviderReadyForExecution: asyncNoop }));
@@ -385,8 +385,17 @@ describe('pre-route bootstrap', () => {
     expect(steps.loadUsage).toHaveBeenCalledBefore(steps.createToolkit);
     expect(aiToolkit.services.providers.getAllProviders).toHaveBeenCalledOnce();
     expect(aiToolkit.services.runner.setCliRunner).toHaveBeenCalledExactlyOnceWith(providerCalls.executeCliRun);
-    expect(aiToolkit.services.runner.setTuiRunner).toHaveBeenCalledExactlyOnceWith(providerCalls.executeTuiRun);
-    expect(aiToolkit.services.runner.setTuiRunner).toHaveBeenCalledBefore(steps.initSpawner);
+    const { setTuiRunner } = aiToolkit.services.runner;
+    expect(setTuiRunner).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+    expect(setTuiRunner).toHaveBeenCalledBefore(steps.initSpawner);
+    expect(providerCalls.executeTuiRun).not.toHaveBeenCalled();
+
+    const [[executeTuiRun]] = setTuiRunner.mock.calls;
+    const options = { runId: 'fixture-run', prompt: 'fixture prompt' };
+    const result = { success: true };
+    providerCalls.executeTuiRun.mockResolvedValueOnce(result);
+    await expect(executeTuiRun(options)).resolves.toBe(result);
+    expect(providerCalls.executeTuiRun).toHaveBeenCalledExactlyOnceWith(options);
   });
 
   it.each([
