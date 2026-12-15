@@ -173,6 +173,10 @@ export default function MindTab() {
   const visibilityLoadedRef = useRef(false);
   const missedVisibilityRef = useRef(false);
   const runtimeMountedRef = useMounted();
+  const submittingRef = useRef(false);
+  const annotationSubmittingRef = useRef(false);
+  const messageImagesUploadingRef = useRef(false);
+  const removingMessageImageIdsRef = useRef(new Set());
   const messageDraftIdRef = useRef(null);
   const messageDraftImagesRef = useRef(null);
   // `undefined` = the in-flight draft has not frozen a route yet; `null` = it
@@ -454,7 +458,8 @@ export default function MindTab() {
   const submitMessage = async (event) => {
     event.preventDefault();
     const trimmed = messageText.trim();
-    if ((!trimmed && messageImages.length === 0) || submitting || messageImagesUploading || !Number.isInteger(mind?.limits?.message) || messageText.length > mind.limits.message) return;
+    if (submittingRef.current || submitting || messageImagesUploadingRef.current || messageImagesUploading) return;
+    if ((!trimmed && messageImages.length === 0) || !Number.isInteger(mind?.limits?.message) || messageText.length > mind.limits.message) return;
     // A selection whose preset has since disappeared is refused here rather
     // than sent without it: falling through to the home profile would answer on
     // exactly the model the user was deliberately stepping away from.
@@ -482,6 +487,7 @@ export default function MindTab() {
         : null;
     }
     const thinkingPreset = messageDraftPresetRef.current;
+    submittingRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -506,6 +512,7 @@ export default function MindTab() {
     } catch (error) {
       setSubmitError(error?.message || 'The input was not accepted');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -513,9 +520,11 @@ export default function MindTab() {
   const submitAnnotation = async (event) => {
     event.preventDefault();
     const trimmed = annotationText.trim();
-    if (!selectedEventId || !trimmed || annotationSubmitting || !Number.isInteger(mind?.limits?.annotation) || annotationText.length > mind.limits.annotation) return;
+    if (annotationSubmittingRef.current || annotationSubmitting) return;
+    if (!selectedEventId || !trimmed || !Number.isInteger(mind?.limits?.annotation) || annotationText.length > mind.limits.annotation) return;
     const id = annotationDraftIdRef.current || mintId('annotation');
     annotationDraftIdRef.current = id;
+    annotationSubmittingRef.current = true;
     setAnnotationSubmitting(true);
     setAnnotationError(null);
     try {
@@ -527,6 +536,7 @@ export default function MindTab() {
     } catch (error) {
       setAnnotationError(error?.message || 'The annotation was not accepted');
     } finally {
+      annotationSubmittingRef.current = false;
       setAnnotationSubmitting(false);
     }
   };
@@ -545,52 +555,72 @@ export default function MindTab() {
     setMessageText(next);
   };
 
-  const changeMessageImages = (next) => {
+  const changeMessageImages = (update) => {
     if (submitError) {
       resetMessageDraft();
       setSubmitError(null);
     }
-    setMessageImages(next);
+    setMessageImages(update);
   };
 
   const uploadMessageImages = async (files) => {
+    if (!runtimeMountedRef.current || messageImagesUploadingRef.current || messageImagesUploading || submittingRef.current) return;
     const selected = Array.from(files || []);
     const room = MAX_MESSAGE_IMAGES - messageImages.length;
     if (room <= 0 || selected.length === 0) return;
     const uploads = selected.slice(0, room);
+    messageImagesUploadingRef.current = true;
     setMessageImagesUploading(true);
     setMessageImageError(selected.length > room ? `Only ${room} more image${room === 1 ? '' : 's'} can be attached.` : null);
     const accepted = [];
-    for (const file of uploads) {
-      const validationError = validateImageFile(file, MAX_MESSAGE_IMAGE_BYTES);
-      if (validationError) {
-        setMessageImageError(validationError);
-        continue;
+    try {
+      for (const file of uploads) {
+        const validationError = validateImageFile(file, MAX_MESSAGE_IMAGE_BYTES);
+        if (validationError) {
+          setMessageImageError(validationError);
+          continue;
+        }
+        try {
+          const data = await readFileAsBase64(file);
+          if (!runtimeMountedRef.current) return;
+          const attachment = await uploadPersistentMindAttachment({ filename: file.name, data }, { silent: true });
+          if (!runtimeMountedRef.current) return;
+          if (attachment?.attachmentId) accepted.push(attachment);
+        } catch (error) {
+          if (!runtimeMountedRef.current) return;
+          setMessageImageError(error?.message || `Could not upload ${file.name}`);
+        }
       }
-      try {
-        const data = await readFileAsBase64(file);
-        const attachment = await uploadPersistentMindAttachment({ filename: file.name, data }, { silent: true });
-        if (attachment?.attachmentId) accepted.push(attachment);
-      } catch (error) {
-        setMessageImageError(error?.message || `Could not upload ${file.name}`);
-      }
+      if (accepted.length > 0) changeMessageImages((current) => [...current, ...accepted].slice(0, MAX_MESSAGE_IMAGES));
+    } finally {
+      messageImagesUploadingRef.current = false;
+      if (runtimeMountedRef.current) setMessageImagesUploading(false);
     }
-    if (accepted.length > 0) changeMessageImages([...messageImages, ...accepted].slice(0, MAX_MESSAGE_IMAGES));
-    setMessageImagesUploading(false);
   };
 
   const removeMessageImage = async (image) => {
+    const { attachmentId, originalName } = image;
+    const removingIds = removingMessageImageIdsRef.current;
+    if (removingIds.has(attachmentId)) return;
+    removingIds.add(attachmentId);
     try {
-      await deletePersistentMindAttachment(image.attachmentId, { silent: true });
-      changeMessageImages(messageImages.filter((candidate) => candidate.attachmentId !== image.attachmentId));
+      await deletePersistentMindAttachment(attachmentId, { silent: true });
+      if (!runtimeMountedRef.current) return;
+      changeMessageImages((current) => current.filter((candidate) => candidate.attachmentId !== attachmentId));
       setMessageImageError(null);
     } catch (error) {
-      setMessageImageError(error?.message || `Could not remove ${image.originalName}`);
+      if (runtimeMountedRef.current) setMessageImageError(error?.message || `Could not remove ${originalName}`);
+    } finally {
+      removingIds.delete(attachmentId);
     }
   };
 
   const handleMessageKeyDown = (event) => {
     if (event.key !== 'Enter' || event.altKey || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.repeat) {
+      event.preventDefault();
+      return;
+    }
     void submitMessage(event);
   };
 
@@ -724,7 +754,7 @@ export default function MindTab() {
   // fingerprint covers the selection, so reusing one id across two routes is a
   // different request wearing the same idempotency key.
   const selectPreset = (presetId) => {
-    if (submitting) return;
+    if (submittingRef.current || submitting) return;
     resetMessageDraft();
     setSubmitError(null);
     setMindParam('preset', presetId || null);

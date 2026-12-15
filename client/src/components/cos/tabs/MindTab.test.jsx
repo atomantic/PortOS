@@ -417,6 +417,19 @@ describe('MindTab', () => {
     }, { silent: true }));
   });
 
+  it('sends one request when the note button is activated twice before React commits', async () => {
+    renderTab('/cos/mind?event=mind-message%3Amessage-1');
+    fireEvent.change(await screen.findByLabelText('Add a note'), { target: { value: 'New note.' } });
+    const addNote = screen.getByRole('button', { name: 'Add note' });
+
+    await act(async () => {
+      fireEvent.click(addNote);
+      fireEvent.click(addNote);
+    });
+
+    expect(api.addPersistentMindAnnotation).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['/cos/mind', '/cos/mind?panel=tools'])('shows loading while the history read is pending on %s', async (path) => {
     api.getPersistentMind.mockReturnValueOnce(new Promise(() => {}));
     renderTab(path);
@@ -813,7 +826,7 @@ describe('MindTab', () => {
     expect(screen.queryByText('Local draft.')).not.toBeInTheDocument();
   });
 
-  it('sends on Enter while preserving a newline for Option+Enter and Shift+Enter', async () => {
+  it('sends on Enter, ignores key repeat, and preserves newlines for Option+Enter and Shift+Enter', async () => {
     const user = userEvent.setup();
     renderTab();
     await screen.findByText('Review the next bounded slice.');
@@ -830,6 +843,11 @@ describe('MindTab', () => {
     expect(shiftEnter.defaultPrevented).toBe(false);
     expect(api.sendPersistentMindMessage).not.toHaveBeenCalled();
 
+    const repeatEnter = createEvent.keyDown(message, { key: 'Enter', repeat: true });
+    fireEvent(message, repeatEnter);
+    expect(repeatEnter.defaultPrevented).toBe(true);
+    expect(api.sendPersistentMindMessage).not.toHaveBeenCalled();
+
     await user.clear(message);
     await user.type(message, 'First line\nSecond line');
     expect(message).toHaveValue('First line\nSecond line');
@@ -838,6 +856,22 @@ describe('MindTab', () => {
       { id: expect.stringMatching(/^message-/), text: 'First line\nSecond line' },
       { silent: true },
     ));
+  });
+
+  it.each(['Enter', 'click'])('sends one message when %s is followed by Enter before React commits', async (first) => {
+    renderTab();
+    await screen.findByText('Review the next bounded slice.');
+    const message = screen.getByLabelText('Message');
+    fireEvent.change(message, { target: { value: 'One message.' } });
+    const send = screen.getByRole('button', { name: 'Send message' });
+
+    await act(async () => {
+      if (first === 'click') fireEvent.click(send);
+      else fireEvent.keyDown(message, { key: 'Enter' });
+      fireEvent.keyDown(message, { key: 'Enter' });
+    });
+
+    expect(api.sendPersistentMindMessage).toHaveBeenCalledTimes(1);
   });
 
   it('uploads supported images, permits an image-only message, and deletes a removed upload', async () => {
@@ -865,6 +899,83 @@ describe('MindTab', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Remove diagram.png' })).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Remove diagram.png' }));
     await waitFor(() => expect(api.deletePersistentMindAttachment).toHaveBeenCalledWith('attachment-1', { silent: true }));
+  });
+
+  it('removes different images concurrently and ignores duplicate removal clicks', async () => {
+    const user = userEvent.setup();
+    const firstDelete = Promise.withResolvers();
+    const secondDelete = Promise.withResolvers();
+    api.uploadPersistentMindAttachment.mockImplementation(async ({ filename }) => ({
+      attachmentId: filename, path: `/api/screenshots/mind-${filename}`, originalName: filename, mimeType: 'image/png',
+    }));
+    api.deletePersistentMindAttachment.mockImplementation((id) => (
+      id === 'first.png' ? firstDelete.promise : secondDelete.promise
+    ));
+    renderTab();
+    await screen.findByText('Review the next bounded slice.');
+
+    await user.upload(screen.getByLabelText('Attach images'), [
+      new File(['png'], 'first.png', { type: 'image/png' }),
+      new File(['png'], 'second.png', { type: 'image/png' }),
+    ]);
+    const first = await screen.findByRole('button', { name: 'Remove first.png' });
+    const second = screen.getByRole('button', { name: 'Remove second.png' });
+    await user.click(first);
+    await user.click(first);
+    await user.click(second);
+    await act(async () => firstDelete.resolve({ success: true }));
+    expect(first).not.toBeInTheDocument();
+    expect(second).toBeInTheDocument();
+    await act(async () => secondDelete.resolve({ success: true }));
+    expect(screen.queryByRole('list', { name: 'Attached images' })).not.toBeInTheDocument();
+    expect(api.deletePersistentMindAttachment.mock.calls.map(([id]) => id)).toEqual(['first.png', 'second.png']);
+  });
+
+  it('appends a new upload without restoring an image removed during the upload', async () => {
+    const user = userEvent.setup();
+    const removal = Promise.withResolvers();
+    const upload = Promise.withResolvers();
+    api.deletePersistentMindAttachment.mockReturnValueOnce(removal.promise);
+    renderTab();
+    await screen.findByText('Review the next bounded slice.');
+    const picker = screen.getByLabelText('Attach images');
+    await user.upload(picker, new File(['png'], 'diagram.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Remove diagram.png' }));
+
+    api.uploadPersistentMindAttachment.mockReturnValueOnce(upload.promise);
+    await user.upload(picker, new File(['png'], 'new.png', { type: 'image/png' }));
+    await waitFor(() => expect(api.uploadPersistentMindAttachment).toHaveBeenCalledTimes(2));
+    await act(async () => removal.resolve({ success: true }));
+    await act(async () => upload.resolve({
+      attachmentId: 'new-image', path: '/api/screenshots/mind-new.png', originalName: 'new.png', mimeType: 'image/png',
+    }));
+
+    expect(screen.getByRole('button', { name: 'Remove new.png' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove diagram.png' })).not.toBeInTheDocument();
+  });
+
+  it('stops an in-flight image upload batch when the tab unmounts', async () => {
+    const user = userEvent.setup();
+    const upload = Promise.withResolvers();
+    api.uploadPersistentMindAttachment.mockReturnValue(upload.promise);
+    const { unmount } = renderTab();
+    await screen.findByText('Review the next bounded slice.');
+
+    await user.upload(screen.getByLabelText('Attach images'), [
+      new File(['png'], 'first.png', { type: 'image/png' }),
+      new File(['png'], 'second.png', { type: 'image/png' }),
+    ]);
+    await waitFor(() => expect(api.uploadPersistentMindAttachment).toHaveBeenCalledTimes(1));
+    unmount();
+    await act(async () => upload.resolve({ attachmentId: 'first' }));
+
+    // Drain pending FileReader work before checking that the second upload never starts.
+    const reader = new FileReader();
+    const read = Promise.withResolvers();
+    reader.onloadend = read.resolve;
+    reader.readAsDataURL(new File(['png'], 'barrier.png', { type: 'image/png' }));
+    await read.promise;
+    expect(api.uploadPersistentMindAttachment).toHaveBeenCalledTimes(1);
   });
 
   it('renders safe accepted image metadata and disables the image picker when unsupported', async () => {
