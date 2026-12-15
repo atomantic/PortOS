@@ -75,7 +75,7 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Rebuildable cache: the per-account message cache and sync cursor are re-fetched from the provider; an unreadable cache reads as empty."
   },
   {
-    "key": "musicVideo/shotSegments.js :: join ( dir , LOOKS_FILE )",
+    "key": "musicVideo/shotFilmLookStore.js :: join ( dir , LOOKS_FILE )",
     "reason": "Rebuildable cache: looks.json only lists film looks rendered into the shot-segment cache; an unreadable list reads as empty and the next render re-adds the current look, so a failed read loses no authored data."
   },
   {
