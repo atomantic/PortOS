@@ -370,6 +370,19 @@ describe('sendPlaywright', () => {
     expect(options.timeout).toBeGreaterThan(20000);
   });
 
+  it('ignores spoofed Outlook and Teams tabs for send and detail refresh', async () => {
+    listCdpPages.mockReset().mockResolvedValue([
+      { id: 's1', type: 'page', url: 'https://outlook.office.com.attacker.test/mail/', webSocketDebuggerUrl: 'ws://s1' },
+      { id: 's2', type: 'page', url: 'https://attacker.test/outlook.office.com/mail/', webSocketDebuggerUrl: 'ws://s2' },
+      { id: 's3', type: 'page', url: 'http://outlook.office.com/mail/', webSocketDebuggerUrl: 'ws://s3' },
+      { id: 's4', type: 'page', url: 'https://teams.microsoft.com.attacker.test/v2/', webSocketDebuggerUrl: 'ws://s4' },
+    ]);
+    expect(await sendPlaywright(outlook, draft())).toMatchObject({ success: false, code: 'PROVIDER_TAB_UNAVAILABLE' });
+    expect(await sendPlaywright(teams, draft({ to: ['alice@example.com'] }))).toMatchObject({ success: false, code: 'PROVIDER_TAB_UNAVAILABLE' });
+    expect(await refreshMessageDetail(outlook, { id: 'm1', subject: 'Hi' })).toMatchObject({ error: 'no-browser' });
+    expect(evaluateOnPage).not.toHaveBeenCalled();
+  });
+
   it('answers a cached Outlook message by its provider row id and sends to its sender', async () => {
     scriptBrowser({ fill: { ok: true, subjectOk: true, bodyOk: true, to: ['bob@example.com'], cc: [] } });
     const replyTarget = { providerRowId: 'row-1', subject: 'Example', from: { name: 'Bob Example', email: 'bob@example.com' } };

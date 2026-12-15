@@ -12,6 +12,7 @@ import { getPages, evaluateOnPage } from './messagePlaywrightSync.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
 
 const TOKEN_VALIDATION_TIMEOUT_MS = 15000;
 
@@ -24,10 +25,10 @@ const EXPIRY_BUFFER_MS = 5 * 60 * 1000;
 // Provider configs
 const PROVIDERS = {
   outlook: {
-    tabPattern: 'outlook.office.com',
+    tabHost: 'outlook.office.com',
     extractMethod: 'network',
-    // OWA sends requests to multiple domains — match broadly
-    networkPatterns: ['outlook.office.com', 'outlook.office365.com', 'substrate.office.com'],
+    // OWA sends requests to multiple first-party domains
+    networkHosts: ['outlook.office.com', 'outlook.office365.com', 'substrate.office.com'],
     triggerScript: `(async function() {
       const listbox = document.querySelector("[role='listbox']");
       if (listbox) {
@@ -40,7 +41,7 @@ const PROVIDERS = {
     })()`
   },
   teams: {
-    tabPattern: 'teams.microsoft.com',
+    tabHost: 'teams.microsoft.com',
     extractMethod: 'localStorage',
     // MSAL stores tokens keyed by resource; prefer Graph API token for broadest access
     localStorageResource: 'graph.microsoft.com'
@@ -51,7 +52,7 @@ const PROVIDERS = {
  * Connect to a tab's CDP WebSocket and intercept bearer tokens from network requests.
  * Used for Outlook where OWA makes frequent API calls.
  */
-async function extractTokenFromNetwork(page, networkPatterns, timeoutMs = 20000) {
+async function extractTokenFromNetwork(page, networkHosts, timeoutMs = 20000) {
   const wsUrl = page.webSocketDebuggerUrl;
   if (!wsUrl) return null;
 
@@ -80,7 +81,7 @@ async function extractTokenFromNetwork(page, networkPatterns, timeoutMs = 20000)
         const url = request.url || '';
         const authHeader = request.headers?.Authorization || request.headers?.authorization || '';
 
-        if (authHeader.startsWith('Bearer ') && networkPatterns.some(p => url.includes(p))) {
+        if (authHeader.startsWith('Bearer ') && matchesHttpsOriginHost(url, networkHosts)) {
           const token = authHeader.slice(7);
           clearTimeout(timer);
           ws.send(JSON.stringify({ id: msgId++, method: 'Network.disable', params: {} }));
@@ -172,7 +173,7 @@ export async function getToken(provider) {
   }
 
   const pages = await getPages().catch(() => []);
-  const page = pages.find(p => p.url?.includes(config.tabPattern));
+  const page = pages.find(p => matchesHttpsOriginHost(p.url, config.tabHost));
 
   if (!page) {
     return { error: 'no-tab', message: `No ${provider} tab found in CDP browser. Open ${provider} first.`, provider };
@@ -191,7 +192,7 @@ export async function getToken(provider) {
   } else {
     // Outlook: intercept from network requests
     await triggerPageRequest(page, config.triggerScript);
-    token = await extractTokenFromNetwork(page, config.networkPatterns);
+    token = await extractTokenFromNetwork(page, config.networkHosts);
   }
 
   if (!token) {

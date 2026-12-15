@@ -18,6 +18,7 @@ import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { scrubEphemeralSecretsDeep } from '../lib/secretText.js';
+import { matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
 import { execPm2, listProcessesStrict } from './pm2.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 
@@ -323,8 +324,9 @@ export async function listCdpPages({ strict = false } = {}) {
 }
 
 export async function findOrOpenPage(targetUrl) {
+  const target = new URL(targetUrl);
   const pages = await listCdpPages();
-  const existing = pages.find(p => p.url?.includes(new URL(targetUrl).hostname));
+  const existing = pages.find(p => matchesTargetOrigin(p.url, target));
   if (existing) return existing;
   const response = await cdpRequest(`/json/new?${encodeURIComponent(targetUrl)}`, { method: 'PUT' });
   if (!response.ok) return null;
