@@ -192,7 +192,14 @@ export async function runQwen3Child(pythonPath, args, { timeoutMs, signal, input
     const collectStdout = (chunk) => { stdout = (stdout + chunk.toString()).slice(-stdoutLimit); };
     const collectStderr = (chunk) => { stderr = (stderr + chunk.toString()).slice(-8192); };
     const onInputError = () => { inputFailed = true; };
-    const onError = (error) => { childError ??= error; };
+    const onError = (error) => {
+      childError ??= error;
+      if (!child.pid) {
+        child.off('error', onError);
+        child.stdin?.off('error', onInputError);
+        finish(null);
+      }
+    };
     const onAbort = () => stop('abort');
 
     const finish = (code) => {
