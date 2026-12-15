@@ -34,7 +34,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
@@ -169,6 +169,51 @@ export function hasMemoEntries(dir) {
   return memoDirs(dir).some(root => listDir(join(root, 'entries')).length > 0);
 }
 
+const validFactsEntry = (entry) => Boolean(entry) && typeof entry === 'object'
+  && Array.isArray(entry.lookups) && Boolean(entry.facts) && typeof entry.facts === 'object';
+
+function readFactsStore(path, now) {
+  const parsed = readJson(path);
+  if (typeof parsed?.version !== 'string' || !parsed.version
+    || !parsed.entries || typeof parsed.entries !== 'object' || Array.isArray(parsed.entries)) {
+    return null;
+  }
+  const entries = Object.create(null);
+  let newest = -Infinity;
+  let count = 0;
+  for (const [key, entry] of Object.entries(parsed.entries)) {
+    if (!validFactsEntry(entry)) continue;
+    const usedAt = stamp(entry, 'usedAt');
+    if (usedAt === null || now - usedAt > MAX_ENTRY_AGE_MS) continue;
+    entries[key] = entry;
+    count += 1;
+    if (usedAt > newest) newest = usedAt;
+  }
+  return { version: parsed.version, entries, newest, count };
+}
+
+function mergeFactsFile(targetPath, sourcePath, now) {
+  const source = readFactsStore(sourcePath, now);
+  if (!source || source.count === 0) return;
+  const target = readFactsStore(targetPath, now);
+  if (!target) {
+    writeJsonAtomic(targetPath, { version: source.version, entries: source.entries });
+    return;
+  }
+  if (target.version === source.version) {
+    const entries = Object.assign(Object.create(null), target.entries);
+    for (const [key, entry] of Object.entries(source.entries)) {
+      const existing = entries[key];
+      if (!existing || stamp(entry, 'usedAt') > stamp(existing, 'usedAt')) entries[key] = entry;
+    }
+    writeJsonAtomic(targetPath, { version: target.version, entries });
+    return;
+  }
+  if (source.newest > target.newest) {
+    writeJsonAtomic(targetPath, { version: source.version, entries: source.entries });
+  }
+}
+
 /**
  * Fold `sourceDir`'s store into `targetDir`. A matrix shard only records the
  * tests in its slice, so a job that restores one shard's lineage would see
@@ -178,8 +223,10 @@ export function hasMemoEntries(dir) {
  * the target's is missing or older; unreadable or foreign files are skipped,
  * and expired entries are left behind (they are misses anyway, and copying
  * them would only grow the cache). A workspace's parsed-facts file
- * (`testMemo/factsCache.js`) is copied when the target has none, so the
- * merged store's planner starts warm. Returns the counts copied.
+ * (`testMemo/factsCache.js`) is merged across shards: valid, unexpired entries
+ * from matching versions are unioned keeping the newer `usedAt`, and when
+ * versions differ the store with the strictly newer latest `usedAt` wins.
+ * Returns the counts copied.
  */
 export function mergeMemoStore(targetDir, sourceDir, { now = Date.now() } = {}) {
   const copied = { entries: 0, records: 0 };
@@ -209,9 +256,8 @@ export function mergeMemoStore(targetDir, sourceDir, { now = Date.now() } = {}) 
     }
   }
   for (const name of listDir(join(sourceDir, 'facts'))) {
-    if (!/^[\w-]+\.json$/.test(name) || existsSync(join(targetDir, 'facts', name))) continue;
-    mkdirSync(join(targetDir, 'facts'), { recursive: true });
-    copyFileSync(join(sourceDir, 'facts', name), join(targetDir, 'facts', name));
+    if (!/^[\w-]+\.json$/.test(name)) continue;
+    mergeFactsFile(join(targetDir, 'facts', name), join(sourceDir, 'facts', name), now);
   }
   return copied;
 }
