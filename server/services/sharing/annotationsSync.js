@@ -26,6 +26,11 @@ let pendingTimer = null;
 let retryTimer = null;
 let retryAttempt = 0;
 let installed = false;
+// Single-flight lock for `runFlush()` plus a dirty flag so edits arriving while
+// a slow bucket write is in progress coalesce into one follow-up flush instead
+// of overlapping and letting an older pass clobber newer annotations.
+let inflightFlush = null;
+let pendingRerun = false;
 // Unsubscribe from mediaAnnotations. `onLocalAnnotationChange` returns it;
 // discarding it left the listener attached across shutdown and test reset.
 let unsubscribeLocalChange = null;
@@ -129,6 +134,7 @@ export function shutdownAnnotationsSync() {
     unsubscribeLocalChange = null;
   }
   installed = false;
+  pendingRerun = false;
   if (pendingTimer) clearTimeout(pendingTimer);
   pendingTimer = null;
   clearRetry();
@@ -137,6 +143,7 @@ export function shutdownAnnotationsSync() {
 /** Test hook — same teardown as process shutdown, so resets cannot leak the listener. */
 export function __resetAnnotationsSyncForTests() {
   shutdownAnnotationsSync();
+  inflightFlush = null;
 }
 
 /** Test hook — reset the per-bucket manifest-keys cache between cases. */
@@ -305,13 +312,34 @@ function scheduleRetry() {
 }
 
 function runFlush() {
-  return flushAll().then((ok) => {
-    if (ok) clearRetry();
-    else scheduleRetry();
-  }).catch((err) => {
-    console.error(`⚠️ sharing.annotations: flushAll failed: ${err.message}`);
-    scheduleRetry();
-  });
+  if (inflightFlush) {
+    pendingRerun = true;
+    return inflightFlush;
+  }
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+  const run = flushAll()
+    .then((ok) => {
+      if (!installed || pendingRerun) return;
+      if (ok) clearRetry();
+      else scheduleRetry();
+    })
+    .catch((err) => {
+      console.error(`⚠️ sharing.annotations: flushAll failed: ${err.message}`);
+      if (!installed || pendingRerun) return;
+      scheduleRetry();
+    })
+    .finally(() => {
+      if (inflightFlush === run) inflightFlush = null;
+      if (pendingRerun && installed) {
+        pendingRerun = false;
+        void runFlush();
+      }
+    });
+  inflightFlush = run;
+  return run;
 }
 
 function scheduleFlush() {
