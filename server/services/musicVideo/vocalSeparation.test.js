@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
@@ -9,15 +9,21 @@ import {
   attachVocalSeparationSseClient, cancelVocalSeparation, getActiveVocalSeparationJobId, startVocalSeparation,
 } from './vocalSeparation.js';
 
+vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: (work) => work() }));
 vi.mock('./projects.js', () => ({ getProject: vi.fn() }));
-vi.mock('./demucsRuntime.js', async (importOriginal) => {
+vi.mock('../stemSeparation/demucsRuntime.js', async (importOriginal) => {
   const actual = await importOriginal();
   const plan = actual._demucsRuntimePlan({ platform: 'linux', arch: 'x64' });
   return { ...actual, ensureDemucsRuntime: (options) => actual.ensureDemucsRuntime({ ...options, plan }) };
 });
 
 const projectId = 'project';
-const audioPath = join(tmpdir(), 'example-song.wav');
+let audioPath;
+let dataRoot;
+vi.mock('../../lib/paths.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, PATHS: { ...actual.PATHS, get data() { return dataRoot; }, get music() { return join(dataRoot, 'music'); } } };
+});
 const project = { id: projectId, name: 'Example Video', trackId: 'song' };
 const updated = { ...project, vocalStemFilename: 'vocals.wav' };
 const success = { success: true };
@@ -42,8 +48,8 @@ function dependencies(run) {
   return {
     getProject: vi.fn(async () => project),
     resolveMaster: vi.fn(async () => audioPath),
-    attachVocalStem: vi.fn(async (_id, { tempPath }) => {
-      expect(existsSync(tempPath)).toBe(true);
+    attachLibraryVocalStem: vi.fn(async (_id, { filename }) => {
+      expect(existsSync(join(dataRoot, 'music', filename))).toBe(true);
       return updated;
     }),
     resolveBasePython: async () => 'python3.11',
@@ -52,13 +58,18 @@ function dependencies(run) {
   };
 }
 
-function writeVocals(args) {
-  return writeFile(join(args[args.indexOf('-o') + 1], 'vocals.wav'), 'fixture');
+async function writeVocals(args) {
+  const out = args[args.indexOf('-o') + 1];
+  await mkdir(out, { recursive: true });
+  await Promise.all(['vocals.wav', 'no_vocals.wav'].map((file) => writeFile(join(out, file), 'fixture')));
 }
 
 let dir;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'portos-vocal-test-'));
+  dataRoot = join(dir, 'data');
+  audioPath = join(dir, 'example-song.wav');
+  await writeFile(audioPath, 'source fixture');
   vi.stubEnv('PORTOS_DEMUCS_VENV_DIR', dir);
 });
 
@@ -86,8 +97,8 @@ describe('vocal-separation lifecycle', () => {
     const devices = deps.run.mock.calls.filter(([, args]) => args.includes('demucs'))
       .map(([, args]) => args[args.indexOf('-d') + 1]);
     expect(devices).toEqual([expect.stringMatching(/^(cuda|mps)$/), 'cpu']);
-    expect(deps.attachVocalStem).toHaveBeenCalledExactlyOnceWith(projectId, {
-      tempPath: expect.stringMatching(/vocals\.wav$/), originalName: 'Example-Video-vocals.wav', sourcePath: audioPath,
+    expect(deps.attachLibraryVocalStem).toHaveBeenCalledExactlyOnceWith(projectId, {
+      filename: expect.stringMatching(/vocals\.wav$/), sourcePath: audioPath,
     });
     expect(getActiveVocalSeparationJobId(projectId)).toBeNull();
     expect(cancelVocalSeparation(jobId)).toBe(CANCEL_ALREADY_TERMINAL);
@@ -110,7 +121,7 @@ describe('vocal-separation lifecycle', () => {
       await expect(terminal).resolves.toEqual({ type: 'canceled' });
       expect(signal.aborted).toBe(true);
       expect(getActiveVocalSeparationJobId(projectId)).toBeNull();
-      expect(deps.attachVocalStem).not.toHaveBeenCalled();
+      expect(deps.attachLibraryVocalStem).not.toHaveBeenCalled();
     } finally {
       closed.resolve({ success: false, error: 'cancelled' });
     }
@@ -125,7 +136,7 @@ describe('vocal-separation lifecycle', () => {
     const { jobId } = await startVocalSeparation(projectId, { deps });
 
     await expect(nextTerminalFrame(jobId)).resolves.toMatchObject({ type: 'error', code: 'MUSIC_VIDEO_AUDIO_CHANGED' });
-    expect(deps.attachVocalStem).not.toHaveBeenCalled();
+    expect(deps.attachLibraryVocalStem).not.toHaveBeenCalled();
     expect(getActiveVocalSeparationJobId(projectId)).toBeNull();
   });
 });
