@@ -1,7 +1,7 @@
 import { join } from 'path';
 import { stat } from 'fs/promises';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import EventEmitter from 'events';
+import { appsEvents } from './socket/appsEvents.js';
 import { atomicWrite, ensureDir, readJSONFile, pathExists, PATHS } from '../lib/fileUtils.js';
 import {
   containsPortosRootToken,
@@ -95,8 +95,8 @@ async function buildPortosApp() {
   };
 }
 
-// Event emitter for apps changes
-export const appsEvents = new EventEmitter();
+// Re-exported for backwards compatibility; leaf emitter lives in appsEvents.js.
+export { appsEvents };
 
 // Every apps.json read-modify-write runs under this mutex. Without it, two
 // writers that both missed the cache (or that interleave across an await such

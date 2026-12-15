@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'fs/promises';
 import { join } from 'path';
-import EventEmitter from 'events';
+import { digitalTwinEvents } from './digitalTwinEvents.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { digitalTwinMetaSchema } from '../../lib/digitalTwinSchemas.js';
 import { safeJSONParse, atomicWrite, tryReadFileStrict, unreadableStoreError } from '../../lib/fileUtils.js';
@@ -10,8 +10,8 @@ import { DIGITAL_TWIN_DIR, generateId, ensureSoulDir } from './digital-twin-help
 
 export const META_FILE = join(DIGITAL_TWIN_DIR, 'meta.json');
 
-// Event emitter for digital twin data changes
-export const digitalTwinEvents = new EventEmitter();
+// Re-exported for backwards compatibility; leaf emitter lives in digitalTwinEvents.js.
+export { digitalTwinEvents };
 
 export const CACHE_TTL_MS = 5000;
 

@@ -8,20 +8,19 @@
 
 import { SOCKET_MEDIA_MAX_BYTES } from '../lib/socketPayloadLimits.js';
 import { FABLE_LOOM_PLAY_TEXT_MAX_LENGTH, hostedPlaybackUpdateSchema, hostedSpeechDoneSchema, hostedTextTurnSchema } from '../lib/fableLoom/fableLoomValidation.js';
-import {
-  _getInternalSession,
-  abortHostedTurn,
-  acknowledgeHostedSpeech,
-  endHostedSession,
-  processHostedUtterance,
-  releaseHostedSpeechOutput,
-  sanitizeHostedSession,
-  startHostedListening,
-  switchHostedEpisode,
-  updateHostedSession,
-  verifyHostedHostToken,
-  verifyHostedToken,
-} from '../services/fableLoom/hostedSession.js';
+// Lazy-loaded on first `/fableloom-hosted` client connection so the FableLoom
+// hosted-session service graph stays out of the server boot closure.
+let hostedSessionMod = null;
+let hostedSessionPromise = null;
+const loadHostedSession = () => (hostedSessionPromise ??= import('../services/fableLoom/hostedSession.js')
+  .then((mod) => {
+    hostedSessionMod = mod;
+    return mod;
+  })
+  .catch((err) => {
+    hostedSessionPromise = null;
+    throw err;
+  }));
 
 // Guest mic payload caps. This socket is authenticated by a single-use QR token
 // from a guest device, not by the install's one trusted user, so the root trust
@@ -77,7 +76,9 @@ export function registerFableLoomHostedNamespace(io) {
         return next(new Error('SESSION_ID_REQUIRED'));
       }
 
-      const session = _getInternalSession(sessionId);
+      const hostedSession = await loadHostedSession();
+
+      const session = hostedSession._getInternalSession(sessionId);
       if (!session || session.status !== 'active') {
         return next(new Error('HOSTED_SESSION_NOT_FOUND_OR_EXPIRED'));
       }
@@ -90,8 +91,8 @@ export function registerFableLoomHostedNamespace(io) {
       // secrets (#8357) — each role verifies against its own token so the
       // audience token can never authenticate a `role: 'host'` connection.
       const tokenValid = role === 'host'
-        ? verifyHostedHostToken(sessionId, token)
-        : verifyHostedToken(sessionId, token);
+        ? hostedSession.verifyHostedHostToken(sessionId, token)
+        : hostedSession.verifyHostedToken(sessionId, token);
       if (!token || !tokenValid) {
         return next(new Error('HOSTED_SESSION_UNAUTHORIZED'));
       }
@@ -104,12 +105,12 @@ export function registerFableLoomHostedNamespace(io) {
     }
   });
 
-  ns.on('connection', (socket) => {
+  const attachHostedConnection = (socket, hostedSession) => {
     const { hostedSessionId: sessionId, hostedRole: role } = socket;
     const room = `session:${sessionId}`;
     socket.join(room);
 
-    const session = _getInternalSession(sessionId);
+    const session = hostedSession._getInternalSession(sessionId);
     if (!session) {
       socket.disconnect(true);
       return;
@@ -126,7 +127,7 @@ export function registerFableLoomHostedNamespace(io) {
           // The old socket's disconnect handler runs after audienceSocketId points at
           // the new device, so the listening turn must be aborted here.
           if (session.turnPhase === 'listening') {
-            abortHostedTurn(sessionId, { reason: 'audience_replaced', io });
+            hostedSession.abortHostedTurn(sessionId, { reason: 'audience_replaced', io });
           }
           oldSocket.disconnect(true);
         }
@@ -135,7 +136,7 @@ export function registerFableLoomHostedNamespace(io) {
     }
 
     // Emit initial sync snapshot to newly connected client
-    socket.emit('hosted:session:sync', sanitizeHostedSession(session));
+    socket.emit('hosted:session:sync', hostedSession.sanitizeHostedSession(session));
 
     // Broadcast peer connection status to the room
     ns.to(room).emit('hosted:peer:status', {
@@ -162,7 +163,7 @@ export function registerFableLoomHostedNamespace(io) {
     // `ended` without touching `turnPhase`, so a closure gated on that snapshot
     // reads `listening` forever. `_getInternalSession` re-evaluates the TTL and
     // returns null for a dead session.
-    const liveSession = () => _getInternalSession(sessionId);
+    const liveSession = () => hostedSession._getInternalSession(sessionId);
 
     // --- Host actions ---
     socket.on('hosted:playback:update', async (data) => {
@@ -178,7 +179,7 @@ export function registerFableLoomHostedNamespace(io) {
         }
         // updateHostedSession broadcasts hosted:session:sync (playbackPhase,
         // activeHoldIndex, currentNodeId), which is the only room update needed.
-        await updateHostedSession(sessionId, {
+        await hostedSession.updateHostedSession(sessionId, {
           playbackPhase: parsed.data.phase,
           activeHoldIndex: parsed.data.activeHoldIndex,
           currentNodeId: parsed.data.nodeId,
@@ -192,7 +193,7 @@ export function registerFableLoomHostedNamespace(io) {
       if (socket.hostedRole !== 'host') return;
       try {
         // The hosted:session:sync broadcast inside updateHostedSession carries audioTarget.
-        await updateHostedSession(sessionId, { audioTarget: data?.target }, { io });
+        await hostedSession.updateHostedSession(sessionId, { audioTarget: data?.target }, { io });
       } catch (err) {
         socket.emit('hosted:error', { code: 'TARGET_UPDATE_FAILED', message: err.message });
       }
@@ -212,7 +213,7 @@ export function registerFableLoomHostedNamespace(io) {
         return;
       }
       try {
-        await switchHostedEpisode(sessionId, episodeId, { io });
+        await hostedSession.switchHostedEpisode(sessionId, episodeId, { io });
       } catch (err) {
         socket.emit('hosted:error', { code: err.code || 'EPISODE_SWITCH_FAILED', message: err.message });
       }
@@ -220,7 +221,7 @@ export function registerFableLoomHostedNamespace(io) {
 
     socket.on('hosted:session:end', () => {
       if (socket.hostedRole !== 'host') return;
-      endHostedSession(sessionId, { reason: 'host_ended', io });
+      hostedSession.endHostedSession(sessionId, { reason: 'host_ended', io });
     });
 
     // --- Audience actions ---
@@ -228,7 +229,7 @@ export function registerFableLoomHostedNamespace(io) {
       if (socket.hostedRole !== 'audience') return;
       resetMicBuffer();
       try {
-        await startHostedListening(sessionId, { io });
+        await hostedSession.startHostedListening(sessionId, { io });
       } catch (err) {
         socket.emit('hosted:error', { code: err.code || 'MIC_START_FAILED', message: err.message });
       }
@@ -252,7 +253,7 @@ export function registerFableLoomHostedNamespace(io) {
           code: 'UTTERANCE_TOO_LARGE',
           message: `audio too large (over ${MAX_UTTERANCE_BYTES} bytes)`,
         });
-        abortHostedTurn(sessionId, { reason: 'mic_overflow', io });
+        hostedSession.abortHostedTurn(sessionId, { reason: 'mic_overflow', io });
         return;
       }
 
@@ -275,7 +276,7 @@ export function registerFableLoomHostedNamespace(io) {
             code: complete === AUDIO_TOO_LARGE ? 'UTTERANCE_TOO_LARGE' : 'INVALID_AUDIO_FRAME',
             message: 'audio must be a binary buffer within the utterance limit',
           });
-          abortHostedTurn(sessionId, { reason: 'invalid_audio', io });
+          hostedSession.abortHostedTurn(sessionId, { reason: 'invalid_audio', io });
           return;
         }
         finalAudio = complete;
@@ -287,12 +288,12 @@ export function registerFableLoomHostedNamespace(io) {
       // A truncated buffer would hand the LLM half a sentence with no signal,
       // so an overflowed turn is refused outright; the error already went out.
       if (overflowed) {
-        abortHostedTurn(sessionId, { reason: 'mic_overflow', io });
+        hostedSession.abortHostedTurn(sessionId, { reason: 'mic_overflow', io });
         return;
       }
 
       try {
-        await processHostedUtterance(sessionId, { audioBuffer: finalAudio, io });
+        await hostedSession.processHostedUtterance(sessionId, { audioBuffer: finalAudio, io });
       } catch (err) {
         if (!err?.hostedReported) socket.emit('hosted:error', { code: err.code || 'UTTERANCE_FAILED', message: err.message });
       }
@@ -321,8 +322,8 @@ export function registerFableLoomHostedNamespace(io) {
           socket.emit('hosted:error', { code: 'TURN_IN_PROGRESS', message: 'A turn is already in progress' });
           return;
         }
-        if (live.turnPhase === 'idle') await startHostedListening(sessionId, { io });
-        await processHostedUtterance(sessionId, { textMessage: parsed.data.text, io });
+        if (live.turnPhase === 'idle') await hostedSession.startHostedListening(sessionId, { io });
+        await hostedSession.processHostedUtterance(sessionId, { textMessage: parsed.data.text, io });
       } catch (err) {
         if (!err?.hostedReported) socket.emit('hosted:error', { code: err.code || 'TEXT_FAILED', message: err.message });
       }
@@ -333,7 +334,7 @@ export function registerFableLoomHostedNamespace(io) {
       if (!parsed.success) return undefined;
       // Role and socket id come from the authenticated connection, never from
       // the payload, so the other device cannot finish this turn's playback.
-      return acknowledgeHostedSpeech(sessionId, {
+      return hostedSession.acknowledgeHostedSpeech(sessionId, {
         turnId: parsed.data.turnId,
         status: parsed.data.status,
         role: socket.hostedRole,
@@ -345,18 +346,18 @@ export function registerFableLoomHostedNamespace(io) {
     });
 
     socket.on('hosted:turn:abort', () => {
-      abortHostedTurn(sessionId, { reason: 'client_aborted', io });
+      hostedSession.abortHostedTurn(sessionId, { reason: 'client_aborted', io });
     });
 
     // --- Disconnect lifecycle ---
     socket.on('disconnect', () => {
-      releaseHostedSpeechOutput(sessionId, socket.id, { io });
+      hostedSession.releaseHostedSpeechOutput(sessionId, socket.id, { io });
       if (socket.hostedRole === 'host' && session.hostSocketId === socket.id) {
         session.hostSocketId = null;
       } else if (socket.hostedRole === 'audience' && session.audienceSocketId === socket.id) {
         session.audienceSocketId = null;
         if (session.turnPhase === 'listening') {
-          abortHostedTurn(sessionId, { reason: 'audience_disconnected', io });
+          hostedSession.abortHostedTurn(sessionId, { reason: 'audience_disconnected', io });
         }
       }
       ns.to(room).emit('hosted:peer:status', {
@@ -366,6 +367,22 @@ export function registerFableLoomHostedNamespace(io) {
       });
       socket.removeAllListeners();
     });
+  };
+
+  ns.on('connection', (socket) => {
+    // Handshake middleware populates `hostedSessionMod` before connection fires;
+    // keep the fast path synchronous so listeners attach before client frames
+    // arrive, with an async fallback for callers invoking connection directly.
+    if (hostedSessionMod) {
+      attachHostedConnection(socket, hostedSessionMod);
+      return;
+    }
+    return loadHostedSession()
+      .then((mod) => attachHostedConnection(socket, mod))
+      .catch((err) => {
+        console.error(`❌ Failed to load FableLoom hosted session service: ${err?.message || err}`);
+        socket.disconnect?.(true);
+      });
   });
 
   return ns;

@@ -35,7 +35,7 @@ import * as facetimeBridge from './facetimeBridge.js';
 import { getVoiceConfig } from './config.js';
 import { getLocalMinutes, isWithinQuietHours } from './proactiveSpeech.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
-import { EventEmitter } from 'events';
+import { callStateEvents } from './callStateEvents.js';
 
 export const PROBE_INTERVAL_MS = 2_000;
 // A caller who has said nothing for this long has walked away or hung up
@@ -74,8 +74,8 @@ let listener = null;
 // wants to show an active-call chip regardless of which tab is carrying the
 // audio. `listener` above stays a single slot owned by the attached host
 // (it also drives that socket's opening-line delivery); this is a plain
-// multi-subscriber event, mirroring `notificationEvents` in notifications.js.
-export const callStateEvents = new EventEmitter();
+// multi-subscriber event, mirroring `notificationEvents` in notificationEvents.js.
+export { callStateEvents };
 
 // Injectable so the state machine can be driven with stubs and fake timers
 // instead of a real helper and a real call.

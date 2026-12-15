@@ -5,15 +5,15 @@
  */
 import { errorEvents, sanitizeContext, socketErrorFields } from '../../lib/errorHandler.js';
 import { sourceWatchEvents } from '../../lib/sourceWatchEvents.js';
-import { appsEvents } from '../apps.js';
-import { BRAIN_ENTITY_TYPES, brainEvents } from '../brain/brainStorage.js';
+import { appsEvents } from './appsEvents.js';
+import { BRAIN_ENTITY_TYPES, brainEvents } from '../brain/brainEvents.js';
 import { codeAnimationEvents } from '../codeAnimation/events.js';
 import { cosEvents } from '../cos/cosEvents.js';
-import { digitalTwinEvents } from '../digitalTwin/digital-twin-meta.js';
+import { digitalTwinEvents } from '../digitalTwin/digitalTwinEvents.js';
 import { fableLoomRunEvents } from '../fableLoom/runEvents.js';
-import { loopEvents } from '../loops.js';
-import { notificationEvents } from '../notifications.js';
-import { reviewEvents } from '../review.js';
+import { loopEvents } from './loopEvents.js';
+import { notificationEvents } from './notificationEvents.js';
+import { reviewEvents } from '../reviewEvents.js';
 import { recordEvents } from '../sharing/recordEvents.js';
 import { emitToOperators } from '../socketIo.js';
 

@@ -30,7 +30,7 @@
  * gate; brain is intentionally ungated there).
  */
 import { join } from 'path';
-import EventEmitter from 'events';
+import { BRAIN_ENTITY_TYPES, brainEvents } from '../brainEvents.js';
 import { v4 as uuidv4 } from '../../../lib/uuid.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { createFileWorkFence } from '../../../lib/fileWriteQueue.js';
@@ -42,21 +42,7 @@ import { isLiveBrainRecord, isTombstone } from './liveRecord.js';
 
 const DATA_DIR = PATHS.brain;
 
-// The entity stores that participate in peer sync (records with IDs).
-// Canonical list — sync, tombstone GC, origin backfill, and the per-type
-// collectionStore construction below all derive from it so adding a type can't
-// silently drop out of one of those paths. (Boot-time migrations keep their own
-// frozen copy by necessity — migrations run before the service layer is wired
-// up — see scripts/migrations/080-*.js and 200-*.js.)
-//
-// `journals` (the Daily Log) and `inbox` were added in migration 081; both are
-// `{ id: record }` stores exactly like the others (journals keyed by date,
-// inbox by uuid), so the delta log, anti-entropy reconcile, tombstone GC, and
-// originInstanceId backfill all cover them with no per-type branching.
-export const BRAIN_ENTITY_TYPES = Object.freeze([
-  'people', 'projects', 'ideas', 'admin', 'memories', 'links', 'buckets',
-  'journals', 'inbox', 'songs', 'threads',
-]);
+export { BRAIN_ENTITY_TYPES, brainEvents };
 
 // The type-level storage-layout version. Bumped by a migration that changes the
 // on-disk layout; distinct from any per-record field-shape version (brain
@@ -112,8 +98,6 @@ export const makeTombstone = (updatedAt, originInstanceId) => ({
   originInstanceId: originInstanceId ?? 'unknown',
   deletedAt: updatedAt,
 });
-// Event emitter for brain data changes
-export const brainEvents = new EventEmitter();
 
 /**
  * Announce a persisted entity-store change that did NOT emit the usual

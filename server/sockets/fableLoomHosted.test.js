@@ -404,7 +404,7 @@ describe('fableLoomHosted Socket.IO namespace', () => {
         ended: false,
       });
       audience = makeSocket({ role: 'audience', sessionId: session.id });
-      connectionHandler(audience);
+      await connectionHandler(audience);
       roomEvents.length = 0;
     });
 
