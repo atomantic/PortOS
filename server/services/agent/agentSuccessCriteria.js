@@ -21,6 +21,7 @@ import { verifyRunMergedPr } from './agentPrVerification.js';
 import { dispatchTaskOutputHookOnce, resolveProgrammaticIoVerdict } from './agentOutputHookDispatch.js';
 import { resolveDeliveryRecoveryUpdate } from './agentDeliveryRecovery.js';
 import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
+import { isGitConflictResolutionTask, verifyGitConflictCompletion } from './gitConflictCompletion.js';
 
 const COMMIT_PROBE_UNAVAILABLE = Symbol('commit-probe-unavailable');
 // The probe counted and found no commit: an observation, not a verdict. Only a reported `no-action-needed` agrees with it.
@@ -75,6 +76,8 @@ export async function evaluateSuccessCriteria(input) {
  */
 async function evaluateCriterion({ agentId = null, task, terminatedByUser, workspacePath, startedAt = null, success = false, hookResult = null, branchProvenEmpty = false, emptyBranchInconclusiveEvidence = null, claimDisposition = null, mergedReviewFollowUp = null, retirementCompletion = null, runtimeContinuation = null, prWatcherTargetsSettled = null }) {
   if (terminatedByUser) return null;
+  if (isGitConflictResolutionTask(task)) return success
+    && await verifyGitConflictCompletion(task, agentId).catch(() => false);
   if (isUpdateRepoRepairTask(task)) return success
     && await verifyUpdateRepoRepairCompletion(task, agentId, workspacePath).catch(() => false);
   if (isCleanupOnlyRecovery(task)) return (retirementCompletion || await verifyCleanupCompletion(task))?.status === 'verified';
@@ -407,7 +410,10 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
     });
 
   let validationPassed = criterion;
-  let validationFailure = null;
+  let validationFailure = criterion === false && verdict.success && isGitConflictResolutionTask(preHookTask)
+    && !['blocked', 'incomplete'].includes(reportedTaskOutcome?.status)
+    ? { status: 'incomplete', reason: 'PortOS could not verify that the assigned shared checkout is clean and aligned with its upstream.' }
+    : null;
   // A reported no-change result is accepted when the commit probe's "none" (or an undeclared criterion) is the only thing
   // against it and the server holds no evidence of a change. The learning record then carries the agent's report, not a
   // failed probe verdict. Contrary evidence still fails it: a branch with commits or a PR (`changeEvidenced`), an
