@@ -19,7 +19,7 @@ vi.mock('../services/settings.js', () => ({
   settingsEvents: new EventEmitter(),
   getSettings: vi.fn(async () => ({})),
 }));
-vi.mock('../lib/setupScriptRunner.js', async (importOriginal) => ({
+vi.mock('../lib/setupScript/setupScriptRunner.js', async (importOriginal) => ({
   ...await importOriginal(),
   stopSetupScript: vi.fn(),
   spawnSetupScript: vi.fn(env => {
@@ -98,7 +98,7 @@ vi.mock('../services/videoGen/displayPower.js', () => ({}));
 import musicRoutes from './music.js';
 import videoRoutes from './videoGen.js';
 import superColliderRoutes from './superCollider.js';
-import { spawnSetupScript } from '../lib/setupScriptRunner.js';
+import { spawnSetupScript } from '../lib/setupScript/setupScriptRunner.js';
 import { isEngineHealthy, isEnginePlatformSupported } from '../services/pipeline/musicGen.js';
 import { checkByovRuntimeReadiness, isByovRuntimeInstalled } from '../services/videoGen/runtimes.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../services/superColliderRuntime.js';
