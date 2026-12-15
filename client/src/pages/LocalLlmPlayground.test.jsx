@@ -241,8 +241,8 @@ describe('LocalLlmPlayground', () => {
     const run = Promise.withResolvers();
     request.mockReturnValueOnce(run.promise);
     renderPlayground(`/local-llm/playground?mode=${mode}`);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh models' })).toBeEnabled());
     const start = screen.getByRole('button', { name: label });
+    await waitFor(() => expect(start).toBeEnabled());
     act(() => {
       fireEvent.click(start);
       fireEvent.click(start);

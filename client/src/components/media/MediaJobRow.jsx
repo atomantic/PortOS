@@ -185,11 +185,11 @@ function TopazJobSection({ job, canCancel }) {
           {job.result?.topazUncertain && <>
             <p>Topaz processing or charges may continue. Check the existing request before starting another.</p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => checkTopaz()} disabled={checkingTopaz} className="rounded border border-port-border px-2 py-1 disabled:opacity-50">{checkingTopaz ? 'Checking…' : 'Check Topaz status'}</button>
-              <button type="button" onClick={() => checkTopaz(true)} disabled={checkingTopaz} className="rounded border border-port-border px-2 py-1 disabled:opacity-50">Request Topaz cancellation</button>
+              <button type="button" onClick={() => checkTopaz()} disabled={checkingTopaz} className="pointer-coarse:min-h-11 rounded border border-port-border px-2 py-1 disabled:opacity-50">{checkingTopaz ? 'Checking…' : 'Check Topaz status'}</button>
+              <button type="button" onClick={() => checkTopaz(true)} disabled={checkingTopaz} className="pointer-coarse:min-h-11 rounded border border-port-border px-2 py-1 disabled:opacity-50">Request Topaz cancellation</button>
             </div>
           </>}
-          {job.result?.topazRecoveryAvailable && <button type="button" onClick={recoverTopaz} disabled={checkingTopaz} className="rounded border border-port-border px-2 py-1 disabled:opacity-50">Retrieve Topaz result</button>}
+          {job.result?.topazRecoveryAvailable && <button type="button" onClick={recoverTopaz} disabled={checkingTopaz} className="pointer-coarse:min-h-11 rounded border border-port-border px-2 py-1 disabled:opacity-50">Retrieve Topaz result</button>}
           {(topazStatus || job.result?.topazProviderStatus) && <p role="status">{topazStatus || `Topaz status: ${job.result.topazProviderStatus}`}</p>}
         </div>
       )}
@@ -285,9 +285,10 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           )}
           {canRunNow && (
             <button
+              type="button"
               onClick={() => runJobAction(onRunNow)}
               disabled={acting}
-              className="flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-warning hover:border-port-warning/50 disabled:opacity-50"
+              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-warning hover:border-port-warning/50 disabled:opacity-50"
               title="Run now — start in parallel with currently-running jobs (bypasses the configured codex parallel limit for this one job)"
             >
               <Zap className="w-3 h-3" />
@@ -296,6 +297,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           )}
           {canCancel && !job.cancelRequested && (
             <button
+              type="button"
               onClick={() => runJobAction(onCancel)}
               disabled={acting}
               className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs hover:bg-port-error/20 hover:text-port-error disabled:opacity-50"
@@ -307,20 +309,23 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           )}
           {canEdit && (
             <button
+              type="button"
               disabled={acting}
               onClick={() => setEditing((s) => !s)}
               className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border rounded text-xs ${editing ? 'border-port-accent/60 text-port-accent' : 'border-port-border text-gray-500 hover:text-gray-300 hover:border-port-border'} disabled:opacity-50`}
               title="Edit prompt / config, then retry"
               aria-label="Edit and retry"
+              aria-expanded={editing}
             >
               <Pencil className="w-3 h-3" />
             </button>
           )}
           {canRetry && (
             <button
+              type="button"
               disabled={acting}
               onClick={() => submitRetry(null)}
-              className="flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50 disabled:opacity-50"
+              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50 disabled:opacity-50"
               title="Re-queue this job with the same params"
             >
               <RotateCw className="w-3 h-3" />
@@ -338,6 +343,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
               />
             ) : (
               <button
+                type="button"
                 onClick={() => requestDelete(job.id)}
                 className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-500 hover:text-port-error hover:border-port-error/50"
                 title="Remove this row from the history"
@@ -364,7 +370,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
             <>
               <span className="text-port-warning">Waiting for the GPU reservation</span>
               <button type="button" disabled={bypassingGpu} onClick={allowDuringQuietHours}
-                className="rounded border border-port-border px-2 py-1 hover:border-port-warning disabled:opacity-50">
+                className="pointer-coarse:min-h-11 rounded border border-port-border px-2 py-1 hover:border-port-warning disabled:opacity-50">
                 Allow this job
               </button>
             </>
