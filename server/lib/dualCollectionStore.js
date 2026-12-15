@@ -171,6 +171,7 @@ export function createDualCollectionStore({
       ...(idPattern ? { idPattern } : {}),
     });
     const listRaw = async () => {
+      if (!sanitizer) return cs.loadAll();
       const ids = await cs.listIds();
       const records = await Promise.all(ids.map((id) => cs.loadOneRaw(id)));
       return records.filter((r) => r != null);
@@ -286,7 +287,14 @@ export function createDualCollectionStore({
     prepare: async () => { await getBackend(); },
     reset,
 
+    assertId: assertValidId,
+
     // Reads
+    readRaw: async (id, ...args) => {
+      assertValidId?.(id);
+      return (await getBackend()).readRaw(id, ...args);
+    },
+    listRaw: async (...args) => (await getBackend()).listRaw(...args),
     listIds: async (...args) => (await getBackend()).listIds(...args),
     loadOne,
     loadOneRaw,

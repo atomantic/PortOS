@@ -9,104 +9,52 @@
 
 import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
-import { createCollectionStore } from '../../lib/collectionStore.js';
-import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
-import { createPgFileFacade, resolvePgBackend, POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
+import { createDualCollectionStore, createMemoizedDualStore } from '../../lib/dualCollectionStore.js';
+import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 import { sanitizeStoryboard, summarizeStoryboard } from '../../lib/storyboardRecord.js';
-import { isValidStoryboardId, STORYBOARD_ID_PATTERN } from '../../lib/storyboardVocabulary.js';
-
-const TYPE_SCHEMA_VERSION = 1;
-
-function assertId(id) {
-  if (!isValidStoryboardId(id)) throw new Error(`storyboards: invalid record id "${id}"`);
-}
+import { STORYBOARD_ID_PATTERN } from '../../lib/storyboardVocabulary.js';
 
 function summarizeRows(rows) {
   return rows.map(sanitizeStoryboard).filter((board) => board && !board.deleted).map(summarizeStoryboard);
 }
 
-function makeFileBackend() {
-  const collection = createCollectionStore({
-    dir: join(PATHS.data, 'storyboards'),
-    type: 'storyboards',
-    schemaVersion: TYPE_SCHEMA_VERSION,
-    idPattern: STORYBOARD_ID_PATTERN,
-  });
-  return {
-    name: 'file',
-    readRaw: (id) => collection.loadOneRaw(id),
-    listRaw: () => collection.loadAll(),
-    listSummaries: async () => summarizeRows(await collection.loadAll()),
+const { get: store } = createMemoizedDualStore(() => join(PATHS.data, 'storyboards'), (dir) => createDualCollectionStore({
+  dir,
+  type: 'storyboards',
+  schemaVersion: 1,
+  idPattern: STORYBOARD_ID_PATTERN,
+  requirement: `Storyboards require PostgreSQL — ${POSTGRES_SETUP_HINT}`,
+  loadDb: () => import('./db.js'),
+  extendFileBackend: ({ listRaw }) => ({
+    listIds: async () => (await listRaw()).filter((r) => typeof r.id === 'string').map((r) => r.id),
+    listSummaries: async () => summarizeRows(await listRaw()),
     listSummaryPage: async ({ limit, offset }) => {
-      const live = (await collection.loadAll()).filter((r) => r && r.deleted !== true)
+      const live = (await listRaw()).filter((r) => r.deleted !== true)
         .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || String(a.id).localeCompare(String(b.id)));
-      const items = summarizeRows(live.slice(offset, offset + limit));
-      return { items, total: live.length };
+      return { items: summarizeRows(live.slice(offset, offset + limit)), total: live.length };
     },
-    writeRaw: (id, record) => collection.saveOneNow(id, record),
-    deleteRaw: (id) => collection.deleteOneNow(id),
-    // `deleted` lives inside each record on the file layout, so the live and
-    // tombstone id scans read them all (dev/test only; Postgres projects ids).
-    listLiveIds: async () => (await collection.loadAll()).filter((r) => r && r.deleted !== true).map((r) => r.id),
-    listIds: async () => (await collection.loadAll()).filter((r) => r && typeof r.id === 'string').map((r) => r.id),
-    listTombstoneIdsBefore: async (beforeMs) => (await collection.loadAll())
-      .filter((r) => r?.deleted && typeof r.id === 'string' && Date.parse(r.deletedAt || '') < beforeMs)
-      .map((r) => r.id),
-  };
-}
-
-const facade = createPgFileFacade({
-  makeFile: makeFileBackend,
-  makePg: () => resolvePgBackend({
-    requirement: `Storyboards require PostgreSQL — ${POSTGRES_SETUP_HINT}`,
-    loadDb: () => import('./db.js'),
-    makePg: (db) => ({
-      name: 'postgres',
-      readRaw: db.readRaw,
-      listRaw: db.listRaw,
-      listSummaries: db.listSummaries,
-      listSummaryPage: db.listSummaryPage,
-      writeRaw: db.writeRaw,
-      deleteRaw: db.deleteRaw,
-      listIds: db.listIds,
-      listLiveIds: db.listLiveIds,
-      listTombstoneIdsBefore: db.listTombstoneIdsBefore,
-    }),
   }),
-});
+  extendPgBackend: (db) => ({
+    listSummaries: db.listSummaries,
+    listSummaryPage: db.listSummaryPage,
+    listLiveIds: db.listLiveIds,
+    listTombstoneIdsBefore: db.listTombstoneIdsBefore,
+  }),
+  delegateMethods: ['listSummaries', 'listSummaryPage', 'listLiveIds', 'listTombstoneIdsBefore'],
+}));
 
-const queueRecordWrite = createRecordWriteQueue(assertId);
+export const readRaw = async (id) => store().readRaw(id);
+export const listRaw = async () => store().listRaw();
+export const writeRaw = async (id, record) => store().saveOneNow(id, record);
+export const deleteRaw = async (id) => store().deleteOneNow(id);
+export const queueStoryboardWrite = (id, fn) => store().queueRecordWrite(id, fn);
 
-export const readRaw = async (id) => {
-  assertId(id);
-  return (await facade.getBackend()).readRaw(id);
-};
+/** All records, including tombstones, for the tombstone sweep. */
+export const listIds = async () => store().listIds();
+export const listLiveIds = async () => store().listLiveIds();
+export const listTombstoneIdsBefore = async (beforeMs) => store().listTombstoneIdsBefore(beforeMs);
 
-export const listRaw = async () => (await facade.getBackend()).listRaw();
-
-export const listSummaries = async () => (await facade.getBackend()).listSummaries();
+export const listSummaries = async () => store().listSummaries();
 
 /** `{ items, total }` for one live page; PostgreSQL bounds it in SQL (#17475). */
-export const listSummaryPage = async (page) => (await facade.getBackend()).listSummaryPage(page);
-
-export const writeRaw = async (id, record) => {
-  assertId(id);
-  return (await facade.getBackend()).writeRaw(id, record);
-};
-
-export const deleteRaw = async (id) => {
-  assertId(id);
-  return (await facade.getBackend()).deleteRaw(id);
-};
-
-/** Every board id (live AND tombstones) — the tombstone sweep's id source. */
-export const listIds = async () => (await facade.getBackend()).listIds();
-
-/** Live board ids only — id-only projection, no JSONB bodies. */
-export const listLiveIds = async () => (await facade.getBackend()).listLiveIds();
-
-/** Tombstoned board ids deleted before `beforeMs` — the GC candidate scan. */
-export const listTombstoneIdsBefore = async (beforeMs) => (await facade.getBackend()).listTombstoneIdsBefore(beforeMs);
-
-export const queueStoryboardWrite = (id, fn) => queueRecordWrite(id, fn);
-
+export const listSummaryPage = async (page) => store().listSummaryPage(page);
