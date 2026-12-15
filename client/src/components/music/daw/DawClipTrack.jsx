@@ -152,7 +152,7 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
                 >
                   <span className="block truncate px-2 pt-0.5 text-[10px] font-medium text-white drop-shadow">{clip.label}</span>
                   {source?.status === 'loading' && <span className="block px-2 text-[10px] text-gray-300">Loading audio…</span>}
-                  {source?.status === 'error' && <span className="block px-2 text-[10px] text-port-error">{source.error}</span>}
+                  {source?.status === 'error' && <span role="status" className="block px-2 text-[10px] text-port-error">{source.error}</span>}
                 </button>
                 <span aria-hidden="true" className={`${EDGE} left-0`} onPointerDown={begin(stored, 'start')} />
                 <span aria-hidden="true" className={`${EDGE} right-0`} onPointerDown={begin(stored, 'end')} />

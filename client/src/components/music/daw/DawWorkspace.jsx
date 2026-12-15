@@ -197,8 +197,8 @@ export default function DawWorkspace({ sessionId }) {
           <input id={`${prefix}-zoom`} type="range" min={4} max={200} step={1} value={pxPerSec} onChange={(event) => setPxPerSec(Number(event.target.value))} className="h-8 w-full" />
         </div>
         <div className="flex items-center gap-1">
-          <button type="button" className={SMALL_BTN} disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo"><Undo2 className="h-4 w-4" /></button>
-          <button type="button" className={SMALL_BTN} disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo"><Undo2 className="h-4 w-4 -scale-x-100" /></button>
+          <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo"><Undo2 className="h-4 w-4" /></button>
+          <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo"><Undo2 className="h-4 w-4 -scale-x-100" /></button>
         </div>
         <span role="status" className={`self-center text-xs ${daw.save.status === 'error' ? 'text-port-error' : 'text-gray-400'}`} title={daw.save.error}>
           {daw.save.status === 'saving' && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}

@@ -47,25 +47,31 @@ export default function useDawEngine(session, { createEngine = createDawEngine, 
 
   const filenames = useMemo(() => [...new Set((session?.lanes ?? []).flatMap((lane) => lane.clips.map((clip) => clip.audioFilename)))], [session]);
 
+  const engineRef = useRef(null);
+  engineRef.current = engine;
+
+  // Results are keyed by filename, so only a load for an engine that has since closed is stale.
+  const loadSource = useCallback((filename) => {
+    if (!engine || requestedRef.current.has(filename)) return;
+    requestedRef.current.add(filename);
+    const current = () => engineRef.current === engine;
+    setSources((prev) => ({ ...prev, [filename]: { status: 'loading' } }));
+    Promise.resolve()
+      .then(() => fetchAudio(trackAudioUrl(filename)))
+      .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`HTTP ${response.status}`))))
+      .then((bytes) => engine.decode(bytes))
+      .then((buffer) => { if (current()) putBuffer(filename, buffer); })
+      .catch((err) => {
+        if (!current() || err?.code === 'DAW_ENGINE_CLOSED') return;
+        // A failed file is retried the next time the arrangement asks for it.
+        requestedRef.current.delete(filename);
+        setSources((prev) => ({ ...prev, [filename]: { status: 'error', error: err?.message || 'Could not load audio' } }));
+      });
+  }, [engine, fetchAudio, putBuffer]);
+
   useEffect(() => {
-    if (!engine) return;
-    for (const filename of filenames) {
-      if (requestedRef.current.has(filename)) continue;
-      requestedRef.current.add(filename);
-      setSources((prev) => ({ ...prev, [filename]: { status: 'loading' } }));
-      Promise.resolve()
-        .then(() => fetchAudio(trackAudioUrl(filename)))
-        .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`HTTP ${response.status}`))))
-        .then((bytes) => engine.decode(bytes))
-        .then((buffer) => putBuffer(filename, buffer))
-        .catch((err) => {
-          if (err?.code === 'DAW_ENGINE_CLOSED') return;
-          // A failed file is retried the next time the arrangement asks for it.
-          requestedRef.current.delete(filename);
-          setSources((prev) => ({ ...prev, [filename]: { status: 'error', error: err?.message || 'Could not load audio' } }));
-        });
-    }
-  }, [engine, filenames, fetchAudio, putBuffer]);
+    for (const filename of filenames) loadSource(filename);
+  }, [filenames, loadSource]);
 
   const controls = useMemo(() => engine && ({
     ...engine,
