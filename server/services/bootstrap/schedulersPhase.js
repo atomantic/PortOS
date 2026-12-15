@@ -26,6 +26,7 @@ import { startImageCleanTmpGc } from '../imageCleanTmpGc.js';
 import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
+import { startContinuityReportFrameGc } from '../continuityAudit/reportFrameGc.js';
 import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
 import { registerPostReminderSchedule } from '../meatspace/meatspacePostReminder.js';
@@ -171,4 +172,5 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // image drops after 7 days, other screenshots after 30 unless a live CoS task
   // still references them (issue #8461). Fails closed on an unreadable task store.
   startScreenshotsGc();
+  startContinuityReportFrameGc();
 }

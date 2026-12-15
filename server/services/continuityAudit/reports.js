@@ -49,3 +49,11 @@ export async function getContinuityReport({ assetId, shot, jobId }) {
     WHERE asset_id = $1 ORDER BY created_at DESC, job_id DESC LIMIT 1`, [assetId]);
   return result.rows[0] ? continuityReportSchema.parse(result.rows[0].data) : null;
 }
+
+export async function listContinuityReportFrames() {
+  const { rows } = await query(`
+    SELECT DISTINCT frame->>'filename' AS filename
+    FROM continuity_reports, jsonb_array_elements(data->'frames') AS frame
+  `);
+  return new Set(rows.map(({ filename }) => filename));
+}

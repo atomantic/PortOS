@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
+import { DAY } from '../../lib/fileUtils.js';
 import { cleanupTempDataRoots, mockNoPeerSync } from '../../lib/mockPathsDataRoot.js';
 import * as creativeDirector from '../creativeDirector/local.js';
 import * as musicVideo from '../musicVideo/projects.js';
@@ -11,6 +12,9 @@ import { deleteUniverse } from '../universeBuilder/crud.js';
 import { writeRaw as writeUniverse } from '../universeBuilder/db.js';
 import { pruneTombstonedUniverses } from '../universeBuilder/sync.js';
 import { createVoiceDesignCandidate, profileArtifactDirectory, recordVoiceProfileRender } from '../voice/profiles.js';
+import { recoveryState } from '../mediaJobQueue/state.js';
+import { sweepContinuityReportFrames } from './reportFrameGc.js';
+import { reportFrameDirectory } from './reportFrames.js';
 import { saveContinuityReport } from './reports.js';
 
 vi.mock('../../lib/paths.js', async importOriginal => {
@@ -122,8 +126,27 @@ describe.runIf(runDb)('continuity scope cleanup', () => {
     await seedBinding(kind, id, sharedEntity);
     await seedBinding(otherKind, id, unrelatedEntity);
     await query("INSERT INTO continuity_shot_settings VALUES ($1, $2, $3, '{}')", [kind, id, shotId]);
-    await query("INSERT INTO continuity_reports (job_id, asset_id, project_kind, project_id, shot_id, data) VALUES ($1, 'example', $2, $3, $4, '{}')",
-      [randomUUID(), kind, id, shotId]);
+    const report = templateReport();
+    const filename = `${report.jobId}-f1.jpg`;
+    const samplePath = join(reportFrameDirectory(), filename);
+    report.frames.push({ filename, atSeconds: 0, findings: [] });
+    // Seed the row directly to cover pre-existing tombstones whose scope no longer admits new reports.
+    await query('INSERT INTO continuity_reports (job_id, asset_id, project_kind, project_id, shot_id, data) VALUES ($1, $2, $3, $4, $5, $6)',
+      [report.jobId, report.assetId, kind, id, shotId, JSON.stringify(report)]);
+    await mkdir(reportFrameDirectory(), { recursive: true });
+    await writeFile(samplePath, 'sample');
+    const now = Date.now();
+    await utimes(samplePath, new Date(now), new Date(now - 2 * DAY));
+    const sweep = async () => {
+      recoveryState.inventoryReady = true;
+      try {
+        return await sweepContinuityReportFrames({ now });
+      } finally {
+        recoveryState.inventoryReady = false;
+      }
+    };
+    expect(await sweep()).toBe(0);
+    await access(samplePath);
 
     if (tombstoned) await expect(service.pruneTombstonedProjects(cutoff)).resolves.toEqual({ pruned: 1 });
     else await expect(service.deleteProject(id)).resolves.toEqual({ ok: true });
@@ -132,6 +155,8 @@ describe.runIf(runDb)('continuity scope cleanup', () => {
     expect(await projectRows(otherKind, id)).toEqual({ ...empty, entities: 1, bindings: 1 });
     expect(await projectRows('universe', universeId)).toEqual({ ...empty, entities: 1 });
     await expect(saveContinuityReport({ kind, id, shotId }, templateReport())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await sweep()).toBe(1);
+    await expect(access(samplePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it.each([false, true])('cleans universe continuity and voice assets, pre-existing tombstone=%s', async (tombstoned) => {
