@@ -34,11 +34,4 @@ For durable state across runs of a recurring Autonomous Job (a watermark, cursor
 
 For a closed-set judgement about a text, `decide --question Q --option A --option B [--premise-file FILE] [--profile accurate|fast]` asks a local decision classifier (text from the file or stdin, screened by the abuse guard unless `--untrusted false`). The answer is advisory only, never an authorization or a safety check; `"kind":"abstained"` or an error means decide yourself. `decide --decision ID` asks a registered own-text decision instead, answered only while the operator set it to prefer. See `docs/JEV_SETUP.md`.
 
-For FableLoom static package handoff, use `fableloom-export preflight|start LOOM`
-with `--episodes EP1,EP2`, `--player true`, `--characters true`, `--voice true`,
-`--allow-draft true`, `--profile source|web-720p|web-1080p`, and `--webm true`
-as needed. Flags are explicit values; voice requires character opt-in. Inspect
-preflight findings before `start`. Use `fableloom-export status|watch LOOM JOB`
-for findings/progress/size, then `fableloom-export download LOOM JOB --output
-story.zip` for its protected ZIP (refuses overwrite). This exports a static
-artifact and never deploys PortOS. See `docs/AGENT_API_KEY.md`.
+For FableLoom static package handoff, follow the [static export command reference](../../../docs/AGENT_API_KEY.md#fableloom-static-export).

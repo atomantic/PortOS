@@ -193,7 +193,7 @@ export async function assertEidoverseWorldUpdateReady(app, options) {
         'unsupported-save': 'Inspect the save markers and recover interrupted or unrecognized files before rehearsal.',
       }[rehearsal.status] ?? 'Back up WORLDS_DIR and use the reviewed migration procedure.');
       throw new ServerError(
-        `Eidoverse update paused: ${describeFindings(blocked)}. ${guidance} See docs/EIDOVERSE_WORLD_UPGRADE.md.`,
+        `Eidoverse update paused: ${describeFindings(blocked)}. ${guidance} See docs/features/eidoverse.md#updating-eidoverse-with-older-world-saves.`,
         {
           status: 409,
           code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED',

@@ -5,15 +5,15 @@ description: PortOS conventions for filing GitHub issues and capturing deferred 
 
 # Filing issues and capturing deferred work
 
-- **Revalidate before claiming** under the root [Revalidate issues before claiming](../../../AGENTS.md) rule. Also recheck after selecting an epic child and before implementation if the base or issue changed, and record the disposition in the run summary.
+- **Revalidate before claiming** under the root [Revalidate issues before claiming](../../../AGENTS.md#security-model) rule. Also recheck after selecting an epic child and before implementation if the base or issue changed, and record the disposition in the run summary.
 
-- **Apply the platform support boundary before filing or claiming browser work** per the root [Platform support and issue triage](../../../AGENTS.md) section and [the support and triage policy](../../../CONTRIBUTING.md#platform-support-and-issue-triage), including its required report evidence fields.
+- **Apply the platform support boundary before filing or claiming browser work** per the root [Don't leave trash on the floor](../../../AGENTS.md#dont-leave-trash-on-the-floor) section and [the support and triage policy](../../../CONTRIBUTING.md#platform-support-and-issue-triage), including its required report evidence fields.
 
 - **Check [the audit ledger](../../../docs/internal/AUDIT_LEDGER.md) before filing a structural proposal**, and add a row when you measure one and decide against it.
 
 - **A deadline miss seen only under local load is not a test defect.** If a test timed out while other worktrees' suites or gates were running, re-run it alone first (no sibling gate, `PORTOS_TEST_MEMO=off`, `--retry=0`). File it only when it fails there or in hosted CI, cite that run, and write the acceptance against that environment, not "the full macOS suite". Unfiltered local runs already queue for a shared slot ([PREGATE](../../../docs/internal/PREGATE.md#shared-local-test-slots)), so a miss that survives a quiet re-run is real.
 
-- **Severity is never a deferral reason**: follow the root [Resolve every accepted finding](../../../AGENTS.md) rule.
+- **Severity is never a deferral reason**: follow the root [Don't leave trash on the floor](../../../AGENTS.md#dont-leave-trash-on-the-floor) rule.
 
 - **Capture deferred work before finishing.** If during a task you identify a refactor, cleanup, abstraction, or enhancement that you decide *not* to do (out of scope, risk, time), file it as a GitHub issue with enough specificity that it can be picked up cold — file paths, line numbers, why it was skipped. Examples: code-review findings rated "skip for this PR," `/simplify` items deferred for scope, "we should also do X but later." Don't end a session with these living only in chat — they evaporate.
 

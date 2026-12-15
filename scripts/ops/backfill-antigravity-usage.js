@@ -2,12 +2,10 @@
 /**
  * Dry-run, or stopped-server, wrapper around the Antigravity usage repair.
  *
- * While PortOS is running, use Reconcile now on the Usage page. That path
- * writes the server's in-memory ledger, so the next save cannot drop the rows.
- * This script prints the same plan and, with --apply, calls that same repair
- * only when this process is the one that owns the local usage ledger. Stop PortOS
- * first. A running server keeps the ledger in memory and will overwrite a
- * file this process saved.
+ * While PortOS is running, use Reconcile now on the Usage page so the
+ * server applies the repair itself. This script prints the repair plan by
+ * default. Stop PortOS before using --apply, which writes to the active
+ * install's PostgreSQL usage ledger.
  *
  *   node scripts/ops/backfill-antigravity-usage.js
  *   node scripts/ops/backfill-antigravity-usage.js --home /path/to/home --data /path/to/data

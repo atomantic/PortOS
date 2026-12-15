@@ -46,7 +46,7 @@ Privacy Vault records, credentials, secrets, authentication material, federation
 
 ## Context tools and budgets
 
-All context tools carry MCP `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, and `openWorldHint: false`. Their advertised JSON Schemas are generated from the same Zod schemas that validate runtime calls and outputs.
+All context tools carry MCP `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, and `openWorldHint: false`. Their advertised JSON Schemas are generated from the same [PortOS schemas](../../server/lib/schema/) that validate runtime calls and outputs.
 
 | Tool | Purpose |
 |---|---|
