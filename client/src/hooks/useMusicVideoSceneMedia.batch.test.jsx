@@ -45,7 +45,7 @@ describe('useMusicVideoSceneMedia clip batch (#10153)', () => {
     generateVideo.mockImplementation(() => Promise.resolve({ status: 'queued', jobId: `job-${n++}` }));
     const { result } = renderMedia();
     expect(result.current.planMissingVideos().pending).toHaveLength(9);
-    act(() => result.current.generateMissingVideos());
+    act(() => { result.current.generateMissingVideos(); result.current.generateMissingVideos(); });
     await flush();
     expect(generateVideo).toHaveBeenCalledTimes(9);
     expect(result.current.videoBatch.state).toMatchObject({ total: 9, done: 0, failed: 0 });
@@ -62,14 +62,14 @@ describe('useMusicVideoSceneMedia clip batch (#10153)', () => {
     generateVideo.mockImplementation(() => Promise.resolve({ status: 'queued', jobId: 'job' }));
     const tiered = { settings: { backend: 'fal', falResolution: '768P' }, audioReactiveSelected: false, videoBlockedReason: '' };
     const { result } = renderHook(() => useMusicVideoSceneMedia({ project, videoSettings: tiered, applyScenePatch: vi.fn() }));
-    act(() => result.current.generateMissingVideos());
+    act(() => { result.current.generateMissingVideos(); });
     await flush();
     expect(generateVideo).toHaveBeenCalledTimes(9);
     for (const [body] of generateVideo.mock.calls) expect(body).toMatchObject({ tier: 'draft', falResolution: '512P' });
 
     generateVideo.mockClear();
     const local = renderMedia();
-    act(() => local.result.current.generateMissingVideos());
+    act(() => { local.result.current.generateMissingVideos(); });
     await flush();
     expect(generateVideo.mock.calls.length).toBeGreaterThan(0);
     for (const [body] of generateVideo.mock.calls) expect(body.tier).toBeUndefined();
@@ -90,7 +90,7 @@ describe('useMusicVideoSceneMedia clip batch (#10153)', () => {
     const { result } = renderHook(() => useMusicVideoSceneMedia({
       project: matchingProject, videoSettings: ltxSettings, applyScenePatch: vi.fn(),
     }));
-    act(() => result.current.generateMissingVideos());
+    act(() => { result.current.generateMissingVideos(); });
     await flush();
     fire('video-gen:completed', { generationId: 'ltx-job' });
     await act(() => result.current.generateSceneVideo(scene, {
@@ -108,7 +108,7 @@ describe('useMusicVideoSceneMedia clip batch (#10153)', () => {
     let n = 0;
     generateVideo.mockImplementation(() => Promise.resolve({ status: 'queued', jobId: `job-${n++}` }));
     const { result } = renderMedia();
-    act(() => result.current.generateMissingVideos());
+    act(() => { result.current.generateMissingVideos(); });
     await flush();
     fire('video-gen:completed', { generationId: 'job-0' });
     act(() => result.current.videoBatch.cancel());

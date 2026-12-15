@@ -1,3 +1,4 @@
+import useSingleFlight from '../hooks/useSingleFlight.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import { Suspense, useEffect, useLayoutEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
@@ -214,14 +215,14 @@ export default function MusicVideo() {
     setRenameDraft(selected.name || '');
     setRenamingId(selected.id);
   };
-  const commitRename = () => {
+  const commitRename = useSingleFlight(() => {
     const name = renameDraft.trim();
     if (!selected || !name || name === selected.name) { setRenamingId(null); return; }
     const projectId = selected.id;
-    updateMusicVideoProject(projectId, { name })
-      .then((saved) => { patchProject(projectId, { name: saved?.name ?? name, updatedAt: saved?.updatedAt }); setRenamingId(null); })
+    return updateMusicVideoProject(projectId, { name })
+      .then((saved) => { patchProject(projectId, { name: saved?.name ?? name, updatedAt: saved?.updatedAt }); setRenamingId((id) => id === projectId ? null : id); })
       .catch(() => {});
-  };
+  }, () => selected?.id);
   // Holds the id being renamed so the form closes itself when another project opens.
   const [renamingId, setRenamingId] = useState(null);
   const renaming = !!selected && renamingId === selected.id;
@@ -483,8 +484,7 @@ export default function MusicVideo() {
 
   const trackName = useCallback((id) => tracks.find((t) => t.id === id)?.title || id || '—', [tracks]);
 
-  const handleCreate = (e) => {
-    e.preventDefault();
+  const handleCreate = useSingleFlight(() => {
     if (!form.name.trim()) return;
     // An audio import in flight hasn't set form.trackId yet — creating now
     // would make a track-less project, and the import's later completion
@@ -494,10 +494,9 @@ export default function MusicVideo() {
       toast.error('Finish or cancel the in-progress audio import before creating the project');
       return;
     }
-    if (creating) return;
     setCreating(true);
     // Only the ids go up: the server snapshots the universe/board style and track metadata into the concept.
-    createMusicVideoProject({
+    return createMusicVideoProject({
       name: form.name.trim(),
       mediaMode: form.mediaMode || 'code-images-video',
       mode: form.mode,
@@ -515,7 +514,7 @@ export default function MusicVideo() {
       })
       .catch((err) => toast.error(err?.message || 'Failed to create project'))
       .finally(() => setCreating(false));
-  };
+  });
 
   const pendingDeletes = useRef(new Set());
   const [removingIds, setRemovingIds] = useState(() => new Set());
@@ -577,14 +576,14 @@ export default function MusicVideo() {
     finishRemoval,
   };
 
-  const handleClone = (optionsOrTarget = {}, maybeOptions = {}, songRevision = false) => {
+  const handleClone = useSingleFlight((optionsOrTarget = {}, maybeOptions = {}, songRevision = false) => {
     const isTarget = optionsOrTarget && typeof optionsOrTarget.id === 'string';
     const target = isTarget ? optionsOrTarget : selected;
     const options = isTarget ? maybeOptions : (optionsOrTarget || {});
 
-    if (!target || cloningId) return;
+    if (!target) return;
     setCloningId(target.id);
-    cloneMusicVideoProject(target.id, options, { silent: true })
+    return cloneMusicVideoProject(target.id, options, { silent: true })
       .then((project) => {
         openProject(project);
         navigate(`/music-video/${project.id}${songRevision === true ? "/setup" : ""}`);
@@ -592,7 +591,7 @@ export default function MusicVideo() {
       })
       .catch((err) => toast.error(err?.message || 'Failed to clone project'))
       .finally(() => setCloningId(null));
-  };
+  });
 
   return (
     // Below md the whole page scrolls (title bar and project header with it), so the step gets the screen.

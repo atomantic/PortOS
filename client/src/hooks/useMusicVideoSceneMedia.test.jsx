@@ -96,9 +96,33 @@ describe('useMusicVideoSceneMedia in-flight restore and failure chip (#10154)', 
     await waitFor(() => expect(result.current.genScenes.s1).toBe(true));
     expect(result.current.genVideoScenes.s2).toBe(true);
 
-    act(() => { result.current.generateMissingFrames(); });
+    act(() => { result.current.generateMissingFrames(); result.current.generateMissingFrames(); });
     await waitFor(() => expect(renderMusicVideoSceneFrame).toHaveBeenCalledTimes(1));
     expect(renderMusicVideoSceneFrame.mock.calls[0]).toEqual(['p1', 's2', { slot: 'start' }, { silent: true }]);
+  });
+
+  it('skips a shot started manually in the same tick as a frame batch', async () => {
+    getMusicVideoSceneJobs.mockResolvedValue({ jobs: [] });
+    const { result } = setup();
+    await act(async () => {
+      const manual = result.current.generateFrame(project.scenes[0]);
+      await Promise.all([manual, result.current.generateMissingFrames()]);
+    });
+    expect(renderMusicVideoSceneFrame.mock.calls.map(([, sceneId]) => sceneId)).toEqual(['s1', 's2']);
+    expect(result.current.frameBatch.state.total).toBe(1);
+  });
+
+  it('reports a failed native continuation once', async () => {
+    toastError.mockClear();
+    getMusicVideoSceneJobs.mockResolvedValue({ jobs: [] });
+    generateVideo.mockImplementationOnce(async (_body, { silent } = {}) => {
+      if (!silent) toast.error('Continuation unavailable');
+      throw new Error('Continuation unavailable');
+    });
+    const videoSettings = { settings: { backend: 'local' }, activeModel: { runtime: 'ltx25' } };
+    const { result } = renderHook(() => useMusicVideoSceneMedia({ project, videoSettings }));
+    await act(() => result.current.continueSceneVideo({ ...project.scenes[0], referenceImageId: 'f.png', videoHistoryId: 'clip-a' }));
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('Continuation unavailable');
   });
 
   it('a failed lookup leaves the board usable (no restored spinners, no throw)', async () => {

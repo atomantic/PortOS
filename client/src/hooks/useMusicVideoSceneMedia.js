@@ -16,6 +16,7 @@ import { generateVideo } from '../services/apiImageVideo.js';
 import useMusicVideoGreyboxPlaces from './useMusicVideoGreyboxPlaces.js';
 import useSceneBatch from './useSceneBatch.js';
 import useSceneRenderLifecycle from './useSceneRenderLifecycle.js';
+import useSingleFlight from './useSingleFlight.js';
 import { useVisibilityEvent } from './useVisibilityEvent.js';
 import { isLtx2FamilyRuntime } from '../lib/runnerFamilies';
 import { isLayeredComposition, isSelfDrawnLayer, sceneVisualLayer } from '../lib/musicVideoLayers.js';
@@ -284,7 +285,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
       ...(replaceSelection ? { select: true } : {}),
       ...(thenClip ? { thenClip } : {}),
     }, { silent: true })
-      .then((res) => {
+      .then(async (res) => {
         const stillRunning = res?.status === 'queued' || res?.status === 'running';
         if (stillRunning) {
           // async lane: correlate the job so its terminal event clears the spinner.
@@ -298,7 +299,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
         const filename = res?.filename;
         if (filename) {
           const castInputs = res.castInputs;
-          addMusicVideoSceneTake(projectId, scene.sceneId, {
+          await addMusicVideoSceneTake(projectId, scene.sceneId, {
             kind: spec.kind, assetId: filename, source: 'generated', ...(castInputs ? { castInputs } : {}),
             ...(replaceSelection ? { replaceSelection: true, expectedSelection: spec.selectionOf(scene) } : {}),
           }, { silent: true })
@@ -400,7 +401,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     }
     if (videoBlockedReason) { toast.error(videoBlockedReason); return; }
     const renderKey = videoLane.startScene(scene.sceneId, { label: 'local' });
-    generateVideo({
+    return generateVideo({
       prompt: authoredShotPrompt(scene),
       backend: 'local',
       modelId: effectiveModelId || undefined,
@@ -409,7 +410,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
       extendFromVideoId: scene.videoHistoryId,
       sourceImageFile: scene.referenceImageId,
       musicVideo: JSON.stringify({ projectId: project.id, sceneId: scene.sceneId, compose: true, catalogBasis: project.castAndSets?.catalogCheckin?.basis }),
-    })
+    }, { silent: true })
       .then((res) => trackVideoJob(res, scene.sceneId, renderKey))
       .catch((err) => handleVideoError(err, scene.sceneId, renderKey, 'Shot continuation failed'));
   };
@@ -420,16 +421,16 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
   const layered = isLayeredComposition(project);
   const frameScenes = scenes.filter((scene) => !isSelfDrawnLayer(sceneVisualLayer(scene, { layered })));
   const footageScenes = scenes.filter((scene) => sceneVisualLayer(scene, { layered }) === 'footage');
-  const planMissingFrames = () => frameScenes.filter((scene) =>
-    !scene.referenceImageId && !genScenes[scene.sceneId] && musicVideoFrameModelInput(project, scene).prompt);
+  const planMissingFrames = (isInFlight = (id) => genScenes[id]) => frameScenes.filter((scene) =>
+    !scene.referenceImageId && !isInFlight(scene.sceneId) && musicVideoFrameModelInput(project, scene).prompt);
 
   // The clips a Videos batch would submit: a footage scene with a frame, no clip
   // and nothing in flight. A scene still waiting for its frame never blocks the
   // others (#10153). Performance shots the current lane cannot lip-sync are
   // dropped here and reported once (#8977).
-  const planMissingVideos = () => {
+  const planMissingVideos = (isInFlight = (id) => genVideoScenes[id]) => {
     const candidates = footageScenes.filter((scene) =>
-      scene.referenceImageId && !scene.videoHistoryId && !genVideoScenes[scene.sceneId] && authoredShotPrompt(scene));
+      scene.referenceImageId && !scene.videoHistoryId && !isInFlight(scene.sceneId) && authoredShotPrompt(scene));
     const { settings, audioReactiveSelected } = videoSettings;
     const lipSyncBlocked = performanceBlockedReason(audioReactiveSelected ? 'local' : settings.backend);
     const pending = lipSyncBlocked ? candidates.filter((scene) => !isPerformanceScene(scene)) : candidates;
@@ -440,23 +441,23 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
   // "N of M done", and cancel what is left on request (useSceneBatch).
   const runBatch = (batch, pending, generate) => {
     batch.begin(pending.length);
-    pending.forEach((scene) => generate(scene, { onJob: batch.register }).then((res) => {
+    return Promise.all(pending.map((scene) => generate(scene, { onJob: batch.register }).then((res) => {
       if (!res.ok) batch.kickoffFailed();
       else if (!res.jobId) batch.completedWithoutJob();
-    }));
+    })));
   };
 
-  const generateMissingFrames = () => {
-    const pending = planMissingFrames();
+  const generateMissingFrames = useSingleFlight(() => {
+    const pending = planMissingFrames(frameLane.isSceneInFlight);
     if (pending.length === 0) {
       toast.info('Every scene already has a reference frame');
       return;
     }
-    runBatch(frameBatch, pending, generateFrame);
-  };
+    return runBatch(frameBatch, pending, generateFrame);
+  });
 
-  const generateMissingVideos = () => {
-    const { pending, skipped, lipSyncBlocked } = planMissingVideos();
+  const generateMissingVideos = useSingleFlight(() => {
+    const { pending, skipped, lipSyncBlocked } = planMissingVideos(videoLane.isSceneInFlight);
     if (skipped > 0) toast.info(`Skipped ${skipped} performance shot${skipped === 1 ? '' : 's'}: ${lipSyncBlocked}`);
     if (pending.length === 0) {
       if (skipped > 0) return;
@@ -467,8 +468,8 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     }
     // #16136: a batch renders drafts on a model with resolution tiers; an untiered lane renders as before.
     const draftTier = (scene) => (sceneRenderTierPlan(videoSettings.settings.backend, { scene, scenes: project?.scenes, videoSettings: videoSettings.settings }) ? { tier: 'draft' } : {});
-    runBatch(videoBatch, pending, (scene, options) => generateSceneVideo(scene, { ...options, ...draftTier(scene) }));
-  };
+    return runBatch(videoBatch, pending, (scene, options) => generateSceneVideo(scene, { ...options, ...draftTier(scene) }));
+  });
 
   return {
     genScenes,

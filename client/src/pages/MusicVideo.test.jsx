@@ -684,7 +684,9 @@ describe('MusicVideo version title', () => {
     expect(screen.queryByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name })).toBeNull();
     updateMusicVideoProject.mockImplementationOnce(async (_id, patch) => ({ ...PROJECT_WITH_CLIP, ...patch }));
     fireEvent.change(screen.getByLabelText('Project title'), { target: { value: 'Title Renamed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    await act(async () => { fireEvent.click(save); fireEvent.click(save); });
+    expect(updateMusicVideoProject).toHaveBeenCalledTimes(1);
     await screen.findByText('Title Renamed', { selector: 'h2' });
   });
 });
@@ -1388,8 +1390,9 @@ describe('MusicVideo main page project cards', () => {
     const forkBtn = within(card).getByRole('button', { name: /Fork/i });
     await act(async () => {
       fireEvent.click(forkBtn);
+      fireEvent.click(forkBtn);
     });
-    expect(cloneMusicVideoProject).toHaveBeenCalledWith(PROJECT_WITH_CLIP.id, {}, { silent: true });
+    expect(cloneMusicVideoProject).toHaveBeenCalledExactlyOnceWith(PROJECT_WITH_CLIP.id, {}, { silent: true });
   });
 
   it('handles deleting a project directly from its card with confirmation', async () => {
@@ -1615,7 +1618,10 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
       }
       const submitButton = within(dialog).getByRole('button', { name: submit });
       expect(submitButton).toBeEnabled();
-      await act(async () => fireEvent.click(submitButton));
+      await act(async () => {
+        fireEvent.click(submitButton);
+        if (!autonomous) fireEvent.click(submitButton);
+      });
 
       expect(start).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('loc').textContent).toBe(`/music-video/${project.id}`);
