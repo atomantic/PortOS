@@ -33,7 +33,7 @@ it('pins every managed GitHub merge attempt and delegates cleanup without checko
       'hosting provider reports the exact PR as MERGED',
       'Do not checkout or pull the default branch in the primary workspace',
       'PortOS cleans up the managed worktree and branch automatically after completion',
-      'do not report a cleanup hold or create checkout archives',
+      'Report any checkout hold or pending reason in the completion sentinel',
     ];
     const positions = proofOrder.map(marker => text.indexOf(marker, text.indexOf('**Managed-worktree')));
     expect(positions.every(at => at >= 0)).toBe(true);
@@ -117,7 +117,7 @@ describe.skipIf(process.platform === 'win32')('managed merge shell preservation 
 
 it('the shared cleanup contract delegates post-merge worktree cleanup to PortOS without checkout archives or cleanup holds', () => {
   expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).toContain('Once the PR is confirmed MERGED (or when no code changes were needed), PortOS cleans up the managed worktree and branch automatically after completion');
-  expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).toContain('Report normal completion in your completion sentinel; do not report a cleanup hold or create checkout archives.');
+  expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).toContain('Report any checkout hold or pending reason in the completion sentinel. Do not create checkout archives.');
   expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).not.toContain('/api/cos/schedule/branch-reconcile/checkouts/review');
   expect(MANAGED_WORKTREE_CLEANUP_CONTRACT).not.toContain('/api/cos/schedule/branch-reconcile/checkouts/retire');
 });
@@ -127,5 +127,5 @@ it('completion merges preserve the checkout for the PortOS cleanup owner', () =>
   expect(text).not.toContain('--delete-branch');
   expect(text).toContain('--match-head-commit <verified-head>');
   expect(text).toContain('Once the PR is confirmed MERGED (or when no code changes were needed), PortOS cleans up the managed worktree and branch automatically after completion');
-  expect(text).toContain('do not report a cleanup hold or create checkout archives');
+  expect(text).toContain('Report any checkout hold or pending reason in the completion sentinel');
 });

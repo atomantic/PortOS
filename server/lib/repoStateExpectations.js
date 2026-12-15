@@ -100,6 +100,7 @@ export function resolveRepoStateExpectation({
  * @param {boolean|null} [observed.branchMerged]
  * @param {string|null} [observed.prState] - upper-cased `MERGED` / `OPEN` / `CLOSED`
  * @param {string|null} [observed.branchName]
+ * @param {{status: string, reason?: string}} [observed.worktreeCleanup] - recorded outcome or completion stage
  * @returns {Array<{code: string, message: string}>}
  */
 export function classifyRepoStateIssues(expectation, observed = {}) {
@@ -110,9 +111,11 @@ export function classifyRepoStateIssues(expectation, observed = {}) {
   const issues = [];
 
   if (observed.worktreePresent === true) {
+    const { status, reason } = observed.worktreeCleanup || {};
+    const state = status && status !== 'done' && status !== 'verified' ? ` (cleanup ${status}${reason ? `: ${reason}` : ''})` : '';
     issues.push({
       code: REPO_STATE_ISSUES.WORKTREE_PRESENT,
-      message: `Worktree for ${branch} still exists after cleanup reported success`,
+      message: `Worktree for ${branch} still exists${state}`,
     });
   }
   if (branchShouldBeGone && observed.localBranchPresent === true) {

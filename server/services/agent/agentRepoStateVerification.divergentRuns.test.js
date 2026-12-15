@@ -748,7 +748,8 @@ describe('verifyAgentRepoState — divergent runs', () => {
     listWorktrees.mockResolvedValue([{ ...RELEASE, branch: `refs/heads/${BRANCH}` }]);
     findPullRequestForBranch.mockResolvedValue({ status: 'found', url: 'https://github.com/example/repo/pull/1', detail: 'MERGED' });
 
-    const result = await run();
+    const state = agentState({ completionCleanup: { stages: { worktree: { status: 'held', reason: 'checkout-retirement-pending' } } } });
+    const result = await run({ agentState: state });
 
     expect(result.verified).toBe(false);
     expect(result.issues.map(i => i.code)).toEqual([
@@ -768,6 +769,7 @@ describe('verifyAgentRepoState — divergent runs', () => {
     expect(payload.useWorktree).toBe(false);
     // Remediation must be actionable without re-diagnosing, and must forbid
     // deleting unmerged work or touching a sibling agent's branch.
+    expect(payload.context).toContain(`Worktree for ${BRANCH} still exists (cleanup held: checkout-retirement-pending)`);
     expect(payload.context).toContain(`Keep the retained worktree ${WORKTREE}`);
     expect(payload.context).not.toContain('/api/cos/schedule/branch-reconcile/checkouts/review');
     expect(payload.context).not.toContain('[REVIEW_RETIREMENT]');

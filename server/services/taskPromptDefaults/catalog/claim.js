@@ -1,7 +1,6 @@
 import { claimTrust, claimOwnership } from './claimForgePolicy.js';
 import { JIRA_CLAIM } from './claimJira.js';
 import {
-  CONTRIBUTOR_RELEASE_GH,
   CONTRIBUTOR_RELEASE_GLAB,
   REQUIRED_REVIEW_PUBLICATION_RULE,
   buildGithubRequiredCiWait,
@@ -39,9 +38,9 @@ DEFAULT_BRANCH="\${DEFAULT_BRANCH:-main}"
 `;
   const base = github ? 'main' : '"${DEFAULT_BRANCH}"';
   const upstream = github ? 'origin/main' : '"origin/${DEFAULT_BRANCH}"';
-  const mark = github ? `gh issue edit "\${NUM}" --add-assignee @me 2>/dev/null
-gh issue edit "\${NUM}" --add-label in-progress 2>/dev/null
-${CONTRIBUTOR_RELEASE_GH}` : `ME="$(glab api user 2>/dev/null | sed -n 's/.*"username":"\\([^"]*\\)".*/\\1/p')"
+  const mark = github
+    ? `node "{portosRoot}/scripts/github-claim-markers.js" "$GH_HOST" "$REPO" "\${NUM}" || exit 1`
+    : `ME="$(glab api user 2>/dev/null | sed -n 's/.*"username":"\\([^"]*\\)".*/\\1/p')"
 glab issue update "\${NUM}" --assignee "\${ME:-@me}" 2>/dev/null
 glab issue update "\${NUM}" --label in-progress 2>/dev/null
 ${CONTRIBUTOR_RELEASE_GLAB}`;
@@ -61,14 +60,13 @@ git worktree add --no-track -b "claim/issue-\${NUM}" "\${WORKTREE}" ${upstream}
 \`\`\`
 On collision never force or reuse the branch. Follow the selection exit.
 
-Repeat the binding and require bound:true before running any command in the worktree. Follow the linker output. Set markers best-effort and remove each invitation independently.
+Repeat the binding and require bound:true before running any command in the worktree. Follow the linker output.${github ? ' Require a successful marker check before Phase 3.' : ' Set markers best-effort and remove each invitation independently.'}
 \`\`\`bash
 node "{portosRoot}/scripts/link-worktree-deps.js" "{repoPath}" "\${WORKTREE}" --claim
-${mark}
-cd "\${WORKTREE}"
+${github ? `cd "\${WORKTREE}" || exit 1\n${mark}` : `${mark}\ncd "\${WORKTREE}"`}
 \`\`\`
 
-Do not restore contributor-invitation labels when releasing a claim. Preserve the checkout, branch and markers for an open PR/MR.`;
+${github ? 'On marker failure, yield before editing or pushing. Report the exact issue and reason to the coordinator or follow the selection exit. Preserve checkout, local work, tracker state and competing delivery. A shared login and markers cannot lock across installs.\n\n' : ''}Do not restore contributor-invitation labels when releasing a claim. Preserve the checkout, branch and markers for an open PR/MR.`;
 }
 
 
