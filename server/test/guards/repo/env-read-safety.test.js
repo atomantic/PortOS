@@ -114,7 +114,8 @@ require('node:module').syncBuiltinESMExports();
     const result = run(process.execPath, [setup()]);
     expect(result.stdout).toContain('mode: docker');
     expect(result.stderr).toContain('Docker not found');
-    expect(commands()).toBe('docker\n');
+    // setup-db tries `docker compose up -d db` first, then diagnoses via `docker --version`.
+    expect(commands()).toBe('docker\ndocker\n');
     const config = run(process.execPath, pm2Args());
     expect(config.status, config.stderr).toBe(0);
     expect(JSON.parse(config.stdout)).toMatchObject({

@@ -206,7 +206,13 @@ async function runSmoke() {
   // goes through process.exit, so one synchronous 'exit' hook removes the root.
   process.on('exit', () => {
     if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    if (root) rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    if (root) {
+      try {
+        rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+      } catch {
+        // Best-effort cleanup: EBUSY immediately after SIGKILL must not mask the smoke exit code.
+      }
+    }
   });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => {

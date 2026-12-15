@@ -334,7 +334,7 @@ describe('Postgres settings resolution', () => {
     expect(resolvePgPort(rootWithEnv('PGPORT_DOCKER=5999\n'))).toBe(15432);
   });
 
-  it('replaces empty shell settings and clears libpq routing before the doctor pool loads', async () => {
+  it('probes via direct pg.Client without mutating process.env or monkey-patching console', async () => {
     const saved = {
       PGHOST: 'db.example.com',
       PGUSER: 'doctor_user',
@@ -343,31 +343,88 @@ describe('Postgres settings resolution', () => {
     };
     const savedLines = Object.entries(saved).map(([key, value]) => `${key}=${value}`);
     const root = rootWithEnv(['PGMODE=docker', 'PGPORT_DOCKER=5999', ...savedLines].join('\n'));
-    const expected = { ...saved, PGPORT: '5999' };
-    for (const key of Object.keys(expected)) process.env[key] = '';
+    for (const key of Object.keys(saved)) process.env[key] = '';
     for (const key of routingKeys) process.env[key] = 'inherited';
+    const envBefore = { ...process.env };
+    const { warn, error } = console;
 
-    let poolEnv;
-    vi.doMock('../server/lib/db.js', () => {
-      poolEnv = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
-      return {
-        checkHealth: async () => ({ connected: true, hasSchema: true }),
-        query: async () => {},
-        close: async () => {},
-      };
-    });
-    try {
-      const postgres = defaultProbes({ root }).find((probe) => probe.name === 'postgres');
-      await expect(postgres.run()).resolves.toEqual({
-        available: true,
-        detail: 'connected on docker :5999, schema present',
-      });
-      expect(poolEnv).toMatchObject(expected);
-      for (const key of routingKeys) expect(poolEnv[key]).toBeUndefined();
-    } finally {
-      await closeProbeResources();
-      vi.doUnmock('../server/lib/db.js');
+    const clients = [];
+    class FakeClient {
+      constructor(config) {
+        this.config = config;
+        this.ended = false;
+        clients.push(this);
+      }
+      async connect() {}
+      async query(sql) {
+        if (sql.includes('information_schema')) {
+          return { rows: [{ has_memories: true, has_links: true, has_sync: true }] };
+        }
+        return { rows: [{ vector: '[1]' }] };
+      }
+      async end() { this.ended = true; }
     }
+
+    const probes = defaultProbes({ root, loadPg: () => ({ Client: FakeClient }) });
+    const postgres = probes.find((probe) => probe.name === 'postgres');
+    const pgvector = probes.find((probe) => probe.name === 'postgres:pgvector');
+    await expect(postgres.run()).resolves.toEqual({
+      available: true,
+      detail: 'connected on docker :5999, schema present',
+    });
+    await expect(pgvector.run()).resolves.toEqual({
+      available: true,
+      detail: 'extension installed',
+    });
+
+    expect(clients).toHaveLength(1);
+    expect(clients[0].config).toEqual({
+      host: saved.PGHOST,
+      port: 5999,
+      user: saved.PGUSER,
+      database: saved.PGDATABASE,
+      password: saved.PGPASSWORD,
+      connectionTimeoutMillis: 5_000,
+      query_timeout: 5_000,
+    });
+    expect(clients[0].ended).toBe(true);
+    expect(process.env).toEqual(envBefore);
+    expect(console.warn).toBe(warn);
+    expect(console.error).toBe(error);
+  });
+
+  it('scopes DB probes per defaultProbes({ root }) instance and closes on failure', async () => {
+    const rootA = rootWithEnv('PGMODE=docker\nPGPORT_DOCKER=5991\n');
+    const rootB = rootWithEnv('PGMODE=native\nPGPORT=5434\n');
+    const configs = [];
+    let endCount = 0;
+    const loadPg = () => ({
+      Client: class {
+        constructor(config) { configs.push(config); }
+        async connect() { throw new Error('ECONNREFUSED'); }
+        async end() { endCount++; }
+      },
+    });
+
+    const probeA = defaultProbes({ root: rootA, loadPg }).find((p) => p.name === 'postgres');
+    const probeB = defaultProbes({ root: rootB, loadPg }).find((p) => p.name === 'postgres');
+    await expect(probeA.run()).resolves.toMatchObject({ available: false, detail: 'unreachable on docker :5991 — run: npm run setup:db' });
+    await expect(probeB.run()).resolves.toMatchObject({ available: false, detail: 'unreachable on system :5434 — run: npm run setup:db' });
+    expect(configs.map((c) => c.port)).toEqual([5991, 5434]);
+    expect(endCount).toBe(2);
+  });
+
+  it('reports depsMissing when pg cannot be resolved from root', async () => {
+    const root = rootWithEnv('');
+    const probes = defaultProbes({ root });
+    await expect(probes.find((p) => p.name === 'postgres').run()).resolves.toEqual({
+      available: false,
+      detail: 'not checked — server dependencies missing; run: npm run install:all',
+    });
+    await expect(probes.find((p) => p.name === 'postgres:pgvector').run()).resolves.toEqual({
+      available: false,
+      detail: 'not checked — server dependencies missing; run: npm run install:all',
+    });
   });
 
   it('names the host class only — never a host, user, or password', () => {
