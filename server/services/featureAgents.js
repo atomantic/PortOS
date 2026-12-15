@@ -21,6 +21,7 @@ import { REVIEWER_OVERRIDE_KEYS } from '../lib/reviewerVocabulary.js';
 import { resolveManualTaskRunShape } from '../lib/prDisposition.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
+import { isInQuietHours, nextQuietHoursEnd, quietHoursCoverWeek } from '../lib/agent/featureAgentQuietHours.js';
 import { getAppById } from './apps.js';
 import { isRepo } from './git/status.js';
 import { parseCronToNextRun } from './eventScheduler.js';
@@ -51,7 +52,7 @@ async function writeData(data) {
   for (const id of nextCronByAgent.keys()) {
     if (!data.agents.some(agent => agent.id === id && agent.schedule?.mode === 'cron')) nextCronByAgent.delete(id);
   }
-  armFeatureAgentWake(data.agents);
+  await rearmFeatureAgentWake(data.agents);
 }
 
 /**
@@ -83,6 +84,13 @@ export function sanitizeFeatureAgentReview(raw) {
 
 const withSanitizedReview = (input) => ('review' in input ? { ...input, review: sanitizeFeatureAgentReview(input.review) } : input);
 
+async function scheduleWithTimezone(schedule) {
+  if (!schedule.timezone && (schedule.mode === 'cron' || schedule.quietHours?.length)) {
+    return { ...schedule, timezone: await getUserTimezone() };
+  }
+  return schedule;
+}
+
 /**
  * Create a new feature agent
  */
@@ -92,11 +100,10 @@ export async function createFeatureAgent({ startOnCreate, ...rawInput }) {
     const data = await readData();
     const id = `fa-${uuidv4().slice(0, 8)}`;
     const now = new Date().toISOString();
-
     const agent = {
       id,
       ...input,
-      ...(input.schedule?.mode === 'cron' ? { schedule: { ...input.schedule, timezone: await getUserTimezone() } } : {}),
+      ...(input.schedule && { schedule: await scheduleWithTimezone(input.schedule) }),
       status: 'draft',
       lastRunAt: null,
       runCount: 0,
@@ -144,10 +151,12 @@ export async function updateFeatureAgent(id, rawUpdates) {
     }
 
     merged.updatedAt = new Date().toISOString();
+    if (merged.schedule) merged.schedule = await scheduleWithTimezone(merged.schedule);
     if (merged.schedule?.mode === 'cron') {
       const enteringCron = existing.schedule?.mode !== 'cron';
-      if (enteringCron) merged.schedule.timezone = await getUserTimezone();
-      if (enteringCron || merged.schedule.cronExpression !== existing.schedule?.cronExpression
+      // Editing quiet hours must not replay cron slots skipped under the old configuration.
+      const quietHoursChanged = JSON.stringify(merged.schedule.quietHours ?? []) !== JSON.stringify(existing.schedule?.quietHours ?? []);
+      if (enteringCron || quietHoursChanged || merged.schedule.cronExpression !== existing.schedule?.cronExpression
         || (existing.autonomyLevel === 'standby' && merged.autonomyLevel !== 'standby')) {
         merged.cronStartAt = merged.updatedAt;
       }
@@ -349,10 +358,11 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
       return { reason: 'Feature agent already has a run in progress', agent, taskId: agent.currentAgentId };
     }
 
-    // A config edit between discovery and queuing can move a cron slot.
-    if (!force && agent.schedule?.mode === 'cron') {
-      const due = nextFeatureAgentRunAt(agent);
-      if (due === null || due > Date.now()) return { reason: 'Feature Agent is not due', agent };
+    const fallbackTimezone = force ? undefined : await quietHoursFallbackTimezone([agent]);
+    const reason = force ? null : scheduledDispatchRefusal(agent, Date.now(), fallbackTimezone);
+    if (reason) {
+      await rearmFeatureAgentWake(data.agents);
+      return { reason, agent, deferred: true };
     }
     const runShape = await featureAgentRunShape(agent.appId).catch(err => {
       if (!['FEATURE_AGENT_REPOSITORY_REQUIRED', 'FEATURE_AGENT_WORKTREE_REQUIRED'].includes(err.code)) throw err;
@@ -364,6 +374,12 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
       metadata: { ...task.metadata, ...runShape, ...sanitizeFeatureAgentReview(agent.review), app: agent.appId, featureAgentWorkspace: 'task', noChangeSuccess: true }
     };
     const { addTask } = await import('./cos/cosTaskStore.js');
+    // Worktree checks may cross a quiet-hours boundary while this lock is held.
+    const latestReason = !force && scheduledDispatchRefusal(agent, Date.now(), fallbackTimezone);
+    if (latestReason) {
+      await rearmFeatureAgentWake(data.agents);
+      return { reason: latestReason, agent, deferred: true };
+    }
     const persisted = await addTask(queuedTask, 'internal', { raw: true, suppressDequeue: true });
     if (!persisted?.id) return { reason: 'Feature agent run was not queued', agent };
     if (persisted.duplicate && persisted.metadata?.featureAgentId !== agent.id) {
@@ -448,26 +464,61 @@ export async function queueFeatureAgentReplacement(task, pausedRun) {
 // exact rule and anchor so the CoS admission loop doesn't keep recomputing it.
 const nextCronByAgent = new Map();
 
-function nextFeatureAgentRunAt(agent) {
+function quietHoursFallbackTimezone(agents) {
+  if (agents.some(({ schedule }) => schedule?.quietHours?.length && !schedule.timezone)) return getUserTimezone();
+  return undefined;
+}
+
+function scheduledDispatchRefusal(agent, now, fallbackTimezone) {
+  const { quietHours, timezone = fallbackTimezone, mode } = agent.schedule ?? {};
+  if (isInQuietHours(quietHours, now, timezone)) return 'Feature Agent is in quiet hours';
+  // A config edit between discovery and queuing can change the eligible time.
+  if (mode === 'cron' || quietHours?.length) {
+    const due = nextFeatureAgentRunAt(agent, now, fallbackTimezone);
+    if (due === null || due > now) return 'Feature Agent is not due';
+  }
+  return null;
+}
+
+function nextEligibleCronSlot(cronExpression, anchor, timezone, quietHours) {
+  if (quietHoursCoverWeek(quietHours)) return null;
+  // Keep the scheduler's normal search horizon and DST handling even when
+  // many consecutive occurrences are quiet.
+  const isEligible = quietHours?.length ? instant => !isInQuietHours(quietHours, instant, timezone) : undefined;
+  return parseCronToNextRun(cronExpression, new Date(anchor), timezone, null, isEligible)?.getTime() ?? null;
+}
+
+function nextFeatureAgentRunAt(agent, now, fallbackTimezone) {
   if (agent.status !== 'active' || agent.autonomyLevel === 'standby' || agent.currentAgentId) return null;
-  const mode = agent.schedule?.mode || 'continuous';
+  const { mode: scheduledMode, quietHours, timezone = fallbackTimezone } = agent.schedule ?? {};
+  const mode = scheduledMode || 'continuous';
   if (mode === 'cron') {
     const start = Date.parse(agent.cronStartAt);
     if (!Number.isFinite(start)) return null;
-    // A cron agent waits for its first slot, coalesces missed slots into one
-    // eligible run, and skips times that pass while that agent is already busy.
+    // A cron agent waits for its first slot, coalesces missed eligible slots into
+    // one run, and skips slots that pass while it is busy or in quiet hours.
     const anchor = Math.max(start, Date.parse(agent.lastRunAt) || 0);
-    const { cronExpression, timezone } = agent.schedule;
+    const { cronExpression } = agent.schedule;
+    const quietSignature = JSON.stringify(quietHours);
     const cached = nextCronByAgent.get(agent.id);
-    if (cached?.anchor === anchor && cached.cronExpression === cronExpression && cached.timezone === timezone) return cached.next;
-    const next = parseCronToNextRun(cronExpression, new Date(anchor), timezone)?.getTime() ?? null;
-    nextCronByAgent.set(agent.id, { anchor, cronExpression, timezone, next });
+    const matches = cached?.anchor === anchor && cached.cronExpression === cronExpression
+      && cached.timezone === timezone && cached.quietSignature === quietSignature;
+    let next = matches ? cached.next : nextEligibleCronSlot(cronExpression, anchor, timezone, quietHours);
+    if (next !== null && next <= now && isInQuietHours(quietHours, now, timezone)) {
+      const end = nextQuietHoursEnd(quietHours, now, timezone);
+      // The cron cursor is exclusive. Keep a slot right at the end of quiet hours.
+      next = end === null ? null : nextEligibleCronSlot(cronExpression, end - 1, timezone, quietHours);
+    }
+    nextCronByAgent.set(agent.id, { anchor, cronExpression, timezone, quietSignature, next });
     return next;
   }
   const delay = mode === 'continuous' ? (agent.schedule?.pauseBetweenRunsMs || 60000)
     : mode === 'interval' ? (agent.schedule?.intervalMs || 3600000) : null;
   if (delay === null) return null;
-  return agent.lastRunAt ? Date.parse(agent.lastRunAt) + delay : 0;
+  const due = agent.lastRunAt ? Date.parse(agent.lastRunAt) + delay : 0;
+  if (!Number.isFinite(due)) return null;
+  const candidate = Math.max(due, now);
+  return isInQuietHours(quietHours, candidate, timezone) ? nextQuietHoursEnd(quietHours, candidate, timezone) : due;
 }
 
 let scheduleRunning = false;
@@ -476,7 +527,7 @@ let nextRunDeadline = null;
 
 export async function startFeatureAgentSchedule() {
   scheduleRunning = true;
-  return withLock(async () => armFeatureAgentWake((await readData()).agents));
+  return withLock(async () => rearmFeatureAgentWake((await readData()).agents));
 }
 
 export function stopFeatureAgentSchedule() {
@@ -486,15 +537,20 @@ export function stopFeatureAgentSchedule() {
   nextRunDeadline = null;
 }
 
-function armFeatureAgentWake(agents) {
+async function rearmFeatureAgentWake(agents) {
   if (!scheduleRunning) return;
+  const fallbackTimezone = await quietHoursFallbackTimezone(agents);
   const now = Date.now();
+  armFeatureAgentWake(agents.map(agent => nextFeatureAgentRunAt(agent, now, fallbackTimezone)), now);
+}
+
+function armFeatureAgentWake(deadlines, now) {
+  if (!scheduleRunning) return;
   // Keep an expired timer until its callback gets a chance to wake CoS.
   if (nextRunTimer && nextRunDeadline <= now) return;
-  const deadline = agents.reduce((earliest, agent) => {
-    const due = nextFeatureAgentRunAt(agent);
-    return due !== null && due > now ? Math.min(earliest, due) : earliest;
-  }, Infinity);
+  const deadline = deadlines.reduce((earliest, due) => (
+    due !== null && due > now ? Math.min(earliest, due) : earliest
+  ), Infinity);
   if (nextRunTimer && nextRunDeadline === deadline) return;
   clearTimeout(nextRunTimer);
   nextRunTimer = null;
@@ -508,7 +564,7 @@ function armFeatureAgentWake(agents) {
     if (Date.now() >= deadline) cosEvents.emit('cos:dequeue-requested');
     // Do not rearm for an already-due agent when blocked by capacity or pause.
     // The existing CoS capacity/resume events will pick it up.
-    withLock(async () => armFeatureAgentWake((await readData()).agents))
+    withLock(async () => rearmFeatureAgentWake((await readData()).agents))
       .catch(err => console.warn(`⚠️ Could not rearm the Feature Agent schedule: ${err.message}`));
   }, Math.min(deadline - now, 2 ** 31 - 1));
   nextRunTimer.unref?.();
@@ -518,11 +574,16 @@ function armFeatureAgentWake(agents) {
  * Get feature agents that are due for their next run based on schedule
  */
 export async function getDueFeatureAgents() {
-  const { agents } = await readData();
-  const now = Date.now();
-  return agents.filter(agent => {
-    const due = nextFeatureAgentRunAt(agent);
-    return due !== null && due <= now;
+  return withLock(async () => {
+    const { agents } = await readData();
+    const fallbackTimezone = await quietHoursFallbackTimezone(agents);
+    const now = Date.now();
+    const deadlines = agents.map(agent => nextFeatureAgentRunAt(agent, now, fallbackTimezone));
+    const dueAgents = agents.filter((_, index) => deadlines[index] !== null && deadlines[index] <= now);
+    // A capacity wake may reach an overdue agent only after quiet hours begin.
+    // Re-arm its next eligible time even if its earlier timer already fired.
+    if (agents.some(({ schedule }) => schedule?.quietHours?.length)) armFeatureAgentWake(deadlines, now);
+    return dueAgents;
   });
 }
 
@@ -577,8 +638,10 @@ async function recordRunCompletion(id, runData, { id: agentId, taskId, metadata 
     );
 
     cosEvents.emit(`${EVT}:run-complete`, { id, runId, name: agent.name, status: runData.status });
-    const due = nextFeatureAgentRunAt(agent);
-    if (due !== null && due <= Date.now()) requestFeatureAgentDequeue(agent);
+    const fallbackTimezone = await quietHoursFallbackTimezone([agent]);
+    const now = Date.now();
+    const due = nextFeatureAgentRunAt(agent, now, fallbackTimezone);
+    if (due !== null && due <= now) requestFeatureAgentDequeue(agent);
     return agent;
   });
 }

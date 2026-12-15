@@ -12,17 +12,22 @@ import AgentJobProviderFields from '../cos/AgentJobProviderFields';
 import CronSchedulePicker from '../CronSchedulePicker';
 import { DEFAULT_CRON, findCronExpressionError } from '../../lib/cronHelpers';
 import ReviewerPolicySection from '../cos/tabs/schedule/ReviewerPolicySection';
+import QuietHoursFields, { quietWindowError } from './QuietHoursFields';
 
 const DEFAULT_SCHEDULE = { mode: 'cron', cronExpression: DEFAULT_CRON };
 const LEGACY_SCHEDULE = { mode: 'continuous', intervalMs: 3600000, pauseBetweenRunsMs: 60000 };
 
 function configValues(agent) {
+  const schedule = agent ? agent.schedule || LEGACY_SCHEDULE : DEFAULT_SCHEDULE;
   return {
     name: agent?.name || '',
     description: agent?.description || '',
     persona: agent?.persona || '',
     appId: agent?.appId || '',
-    schedule: agent ? agent.schedule || LEGACY_SCHEDULE : DEFAULT_SCHEDULE,
+    schedule: {
+      ...schedule,
+      quietHours: schedule.quietHours?.map((window, id) => ({ ...window, id })),
+    },
     goals: agent?.goals || [],
     constraints: agent?.constraints || [],
     providerId: agent?.providerId || '',
@@ -71,6 +76,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
   const usingCron = form.schedule.mode === 'cron';
   const canKeepLegacy = !isCreate && saved.schedule.mode !== 'cron';
   const scheduleError = usingCron ? findCronExpressionError(form.schedule.cronExpression) : null;
+  const invalidQuietHours = form.schedule.quietHours?.some(quietWindowError);
   const remoteChanged = !sameJsonShape(remote, saved);
 
   useEffect(() => {
@@ -95,10 +101,15 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
   };
 
   const handleSubmit = useSingleFlight(async () => {
-    if (scheduleError) return;
+    if (scheduleError || invalidQuietHours) return;
     setSaving(true);
 
-    const { mode, cronExpression, ...legacyTiming } = form.schedule;
+    const { mode, cronExpression, quietHours, timezone: _timezone, ...legacyTiming } = form.schedule;
+    const quietSchedule = quietHours === undefined ? {} : {
+      quietHours: quietHours.map(({ start, end, daysOfWeek }) => (
+        daysOfWeek && daysOfWeek.length < 7 ? { start, end, daysOfWeek } : { start, end }
+      )),
+    };
     const payload = {
       ...form,
       autonomyLevel: form.autonomyLevel === 'standby'
@@ -107,8 +118,8 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
           ? saved.autonomyLevel
           : 'assistant'),
       schedule: usingCron
-        ? { mode, cronExpression: cronExpression.trim() }
-        : { mode, ...legacyTiming },
+        ? { mode, cronExpression: cronExpression.trim(), ...quietSchedule }
+        : { mode, ...legacyTiming, ...quietSchedule },
       goals: toItems(form.goals),
       constraints: toItems(form.constraints),
       providerId: form.providerId || null,
@@ -217,6 +228,8 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
             </p>
           </div>
         )}
+        <QuietHoursFields windows={form.schedule.quietHours ?? []} timezone={form.schedule.timezone}
+          inputClass={inputCls} onChange={windows => set('schedule.quietHours', windows)} />
       </div>
 
       {/* Goals & Constraints */}
@@ -254,7 +267,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
       <div className="flex justify-end">
         <button
           type="submit"
-          disabled={saving || !!scheduleError}
+          disabled={saving || !!scheduleError || invalidQuietHours}
           className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50"
         >
           <Save size={16} />

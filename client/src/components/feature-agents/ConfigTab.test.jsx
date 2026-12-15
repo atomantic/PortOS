@@ -199,3 +199,63 @@ describe('Feature agent calendar schedule', () => {
     expect(screen.getByLabelText('Time of day')).toHaveValue('07:00');
   });
 });
+
+describe('Feature agent quiet hours', () => {
+  const apps = [{ id: 'app-example', name: 'Example App' }];
+  const agent = { id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: apps[0].id };
+  const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add quiet window' }));
+
+  it('creates a calendar agent with the edited window and selected weekdays', async () => {
+    render(<ConfigTab isCreate apps={apps} />);
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: agent.name } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: agent.description } });
+    fireEvent.change(screen.getByLabelText('App'), { target: { value: agent.appId } });
+    add();
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: '21:15' } });
+    fireEvent.change(screen.getByLabelText('End'), { target: { value: '06:30' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sun' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create & start agent' }));
+    await waitFor(() => expect(api.createFeatureAgent).toHaveBeenCalledWith(expect.objectContaining({
+      schedule: expect.objectContaining({ mode: 'cron', quietHours: [
+        { start: '21:15', end: '06:30', daysOfWeek: [1, 2, 3, 4, 5] },
+      ] }),
+    })));
+  });
+
+  it('validates the window in a legacy schedule and saves removal of the last window', async () => {
+    const schedule = {
+      mode: 'interval', intervalMs: 3600000, timezone: 'America/Los_Angeles',
+      quietHours: [{ start: '09:00', end: '11:00', daysOfWeek: [1] }],
+    };
+    api.updateFeatureAgent.mockResolvedValue({ id: agent.id });
+    render(<ConfigTab agent={{ ...agent, schedule }} apps={apps} />);
+    const save = screen.getByRole('button', { name: 'Save Config' });
+    expect(screen.getByText(/Times use America\/Los_Angeles/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('End'), { target: { value: '09:00' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Start and end times must differ.');
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('End'), { target: { value: '12:00' } });
+    fireEvent.click(screen.getByLabelText('Mon'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Select at least one day.');
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove quiet window 1' }));
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith(agent.id, expect.objectContaining({
+      schedule: { mode: 'interval', intervalMs: 3600000, quietHours: [] },
+    })));
+  });
+
+  it('caps additions at ten and omits weekdays for every-day windows', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: agent.id });
+    render(<ConfigTab agent={{ ...agent, schedule: { mode: 'continuous' } }} apps={apps} />);
+    for (let count = 0; count < 10; count += 1) add();
+    expect(screen.getByRole('button', { name: 'Add quiet window' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith(agent.id, expect.objectContaining({
+      schedule: { mode: 'continuous', quietHours: Array(10).fill({ start: '22:00', end: '07:00' }) },
+    })));
+  });
+});

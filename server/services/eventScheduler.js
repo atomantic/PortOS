@@ -110,9 +110,10 @@ function matchesSkippedMinute(instant, local, timezone, hourExpr, minuteExpr) {
  * @param {number} options.stepMs - Signed minute step; positive walks forward,
  *   negative walks backward
  * @param {Date|null} options.until - Optional exclusive forward search bound
+ * @param {(instant: number) => boolean} [options.isEligible] - Optional filter for matching instants
  * @returns {Date|null} - Matching execution time, or null if invalid/no match
  */
-function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until = null } = {}) {
+function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until = null, isEligible } = {}) {
   if (!Number.isFinite(stepMs) || stepMs === 0) {
     throw new Error(`Cron walk requires a non-zero step: ${stepMs}`)
   }
@@ -173,13 +174,10 @@ function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until
     const hourMatches = dateMatches && matchesCronField(hour, hourExpr, 0)
     const instant = cursor.getTime()
 
-    if (hourMatches && matchesCronField(minute, minuteExpr, 0)) {
-      if (!fixedLocalTime || firstWallTimeOccurrence(instant, localWallTime(local), timezone) === instant) {
-        return cursor
-      }
-    } else if (fixedLocalTime && dateMatches && matchesSkippedMinute(instant, local, timezone, hourExpr, minuteExpr)) {
-      return cursor
-    }
+    const matched = hourMatches && matchesCronField(minute, minuteExpr, 0)
+      ? !fixedLocalTime || firstWallTimeOccurrence(instant, localWallTime(local), timezone) === instant
+      : fixedLocalTime && dateMatches && matchesSkippedMinute(instant, local, timezone, hourExpr, minuteExpr)
+    if (matched && (!isEligible || isEligible(instant))) return cursor
 
     let advance = 1
     if (!hourMatches) {
@@ -214,10 +212,11 @@ function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until
  * @param {Date} from - Starting point (default: now)
  * @param {string} timezone - IANA timezone for matching (default: 'UTC')
  * @param {Date|null} until - Optional exclusive search bound
+ * @param {(instant: number) => boolean} [isEligible] - Optional filter for matching instants
  * @returns {Date|null} - Next execution time (UTC), or null if invalid/no match
  */
-function parseCronToNextRun(cronExpr, from = new Date(), timezone = 'UTC', until = null) {
-  return walkCron(cronExpr, from, timezone, { stepMs: MINUTE_MS, until })
+function parseCronToNextRun(cronExpr, from = new Date(), timezone = 'UTC', until = null, isEligible) {
+  return walkCron(cronExpr, from, timezone, { stepMs: MINUTE_MS, until, isEligible })
 }
 
 /**
