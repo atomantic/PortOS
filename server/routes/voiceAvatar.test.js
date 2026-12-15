@@ -100,6 +100,29 @@ it('cancels a running idle render when its stream client disconnects', async () 
   }
 });
 
+it('cancels rendering when a frame write throws and drops subsequent frames', async () => {
+  const frame = { index: 0, timeMs: 0, jpeg: 'fixture' };
+  const write = vi.fn(() => { throw new Error('Socket closed'); });
+  const observedAbort = vi.fn();
+  const writeFailureApp = express();
+  writeFailureApp.use(express.json());
+  writeFailureApp.use((_req, res, next) => {
+    res.write = write;
+    next();
+  });
+  writeFailureApp.use(base, router);
+  writeFailureApp.use(errorMiddleware);
+  renderAvatarIdle.mockImplementationOnce(async ({ onFrame, signal }) => {
+    onFrame(frame);
+    observedAbort(signal.aborted);
+    onFrame({ ...frame, index: 1 });
+  });
+
+  await expect(request(writeFailureApp).post(base + '/idle').send({ stage: 'idle' })).rejects.toThrow();
+  expect(observedAbort).toHaveBeenCalledWith(true);
+  expect(write).toHaveBeenCalledExactlyOnceWith(JSON.stringify(frame) + '\n');
+});
+
 it('propagates pre-header stream errors as JSON and closes cleanly on mid-stream errors', async () => {
   renderAvatarIdle.mockRejectedValueOnce(avatarError('Start AvatarForcing before animating.', 503));
   const preHeader = await request(app).post(base + '/idle').send({ stage: 'idle' });

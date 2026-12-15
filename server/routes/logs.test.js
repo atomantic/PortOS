@@ -2,13 +2,15 @@ import { EventEmitter } from 'events';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
-import { request } from '../lib/testHelper.js';
+import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
 
 const makeLogProcess = () => {
   const child = new EventEmitter();
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
   child.kill = vi.fn();
+  child.exitCode = null;
+  child.signalCode = null;
   return child;
 };
 
@@ -29,8 +31,9 @@ import * as appProcessStatus from '../services/appProcessStatus.js';
 import * as pm2Service from '../services/pm2.js';
 import logsRoutes from './logs.js';
 
-const createApp = () => {
+const createApp = (middleware) => {
   const app = express();
+  if (middleware) app.use(middleware);
   app.use('/api/logs', logsRoutes);
   app.use(errorMiddleware);
   return app;
@@ -170,6 +173,46 @@ describe('log routes PM2_HOME resolution', () => {
       ['stderr', 'stderr tail'],
       ['close', 1],
     ]);
+    expect(pm2Service.spawnPm2.mock.results[0].value.kill).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('escalates after a stream disconnect (write throws: %s)', async (throwOnWrite) => {
+    const child = makeLogProcess();
+    const terminated = Promise.withResolvers();
+    child.kill.mockImplementationOnce(terminated.resolve);
+    pm2Service.spawnPm2.mockReturnValueOnce(child);
+    const app = createApp((_req, res, next) => {
+      const write = res.write.bind(res);
+      res.write = (frame) => {
+        if (throwOnWrite && frame.startsWith('event: stdout')) throw new Error('Socket closed');
+        return write(frame);
+      };
+      next();
+    });
+    const server = await startLoopbackServer(app);
+    const client = new AbortController();
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/logs/example-api?follow=true`, {
+        signal: client.signal,
+      });
+      expect(response.status).toBe(200);
+      expect(child.kill).not.toHaveBeenCalled();
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      if (throwOnWrite) {
+        expect(() => child.stdout.emit('data', Buffer.from('last line\n'))).not.toThrow();
+      } else {
+        client.abort();
+      }
+      await terminated.promise;
+      expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
+      vi.advanceTimersByTime(8000);
+      expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+    } finally {
+      client.abort();
+      vi.useRealTimers();
+      await closeLoopbackServer(server);
+    }
   });
 
   it('rejects lines query parameter > 5000 with 400', async () => {
