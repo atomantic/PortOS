@@ -4,7 +4,7 @@
 
 import { captureThought } from '../../brain/brain.js';
 import { getInboxLog, listInboxEntries } from '../../brain/brainStorage.js';
-import { clampLimit } from './shared.js';
+import { clampLimit, invalidToolArg } from './shared.js';
 
 // Expanded to cover natural capture verbs — "remember", "note", "save",
 // "jot", "file" — without which moving brain_capture out of the always-on
@@ -30,9 +30,9 @@ export const BRAIN_TOOLS = [
       required: ['text'],
     },
     execute: async ({ text }) => {
-      if (!text || typeof text !== 'string') throw new Error('text is required');
+      if (!text || typeof text !== 'string') invalidToolArg('text is required');
       const trimmed = text.trim();
-      if (!trimmed) throw new Error('text must not be empty');
+      if (!trimmed) invalidToolArg('text must not be empty');
       // captureThought returns { inboxLog, message } — the inbox record id
       // lives inside inboxLog; returning `entry.id` was `undefined`.
       const { inboxLog } = await captureThought(trimmed);
@@ -65,11 +65,11 @@ export const BRAIN_TOOLS = [
       required: ['query'],
     },
     execute: async ({ query, limit = 5 }) => {
-      if (!query || typeof query !== 'string') throw new Error('query is required');
+      if (!query || typeof query !== 'string') invalidToolArg('query is required');
       const q = query.trim().toLowerCase();
       // `String.includes('')` matches everything, so an all-whitespace query
       // would return unrelated entries — reject instead of surprising the user.
-      if (!q) throw new Error('query must not be empty');
+      if (!q) invalidToolArg('query must not be empty');
       const max = clampLimit(limit, 5, 10);
       // Load a reasonable window — the brain inbox is small enough that an
       // in-memory filter is fine and avoids a second storage pass for ranking.

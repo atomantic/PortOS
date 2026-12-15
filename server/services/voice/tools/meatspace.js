@@ -5,6 +5,7 @@
 import { logDrink, getAlcoholSummary } from '../../meatspace/meatspaceAlcohol.js';
 import { logNicotine, getNicotineSummary } from '../../meatspace/meatspaceNicotine.js';
 import { addBodyEntry, addWorkout } from '../../meatspace/meatspaceHealth.js';
+import { invalidToolArg } from './shared.js';
 
 // `run`/`ran` were dropped — they collide with common command phrasing
 // ("run the pipeline", "I ran the report") and would expose the workout tool
@@ -62,22 +63,22 @@ export const MEATSPACE_TOOLS = [
       required: ['name'],
     },
     execute: async ({ name, count = 1, oz, abv }) => {
-      if (!name || typeof name !== 'string') throw new Error('name is required');
+      if (!name || typeof name !== 'string') invalidToolArg('name is required');
       const trimmedName = name.trim();
-      if (!trimmedName) throw new Error('name must not be empty');
+      if (!trimmedName) invalidToolArg('name must not be empty');
       // Tool args come from an LLM — guard against negative/NaN counts, absurd
       // serving sizes (gallons), and impossible ABV (>100%) before persistence.
       if (!Number.isFinite(count) || count <= 0 || count > 50) {
-        throw new Error('count must be a positive number (≤50)');
+        invalidToolArg('count must be a positive number (≤50)');
       }
       const preset = resolveDrinkPreset(trimmedName);
       const resolvedOz = oz ?? preset.oz;
       const resolvedAbv = abv ?? preset.abv;
       if (!Number.isFinite(resolvedOz) || resolvedOz <= 0 || resolvedOz > 128) {
-        throw new Error('oz must be a positive number (≤128)');
+        invalidToolArg('oz must be a positive number (≤128)');
       }
       if (!Number.isFinite(resolvedAbv) || resolvedAbv < 0 || resolvedAbv > 100) {
-        throw new Error('abv must be between 0 and 100');
+        invalidToolArg('abv must be between 0 and 100');
       }
       const result = await logDrink({
         name: trimmedName,
@@ -107,16 +108,16 @@ export const MEATSPACE_TOOLS = [
       required: ['product'],
     },
     execute: async ({ product, count = 1, mgPerUnit }) => {
-      if (!product || typeof product !== 'string') throw new Error('product is required');
+      if (!product || typeof product !== 'string') invalidToolArg('product is required');
       const trimmedProduct = product.trim();
-      if (!trimmedProduct) throw new Error('product must not be empty');
+      if (!trimmedProduct) invalidToolArg('product must not be empty');
       if (!Number.isFinite(count) || count <= 0 || count > 100) {
-        throw new Error('count must be a positive number (≤100)');
+        invalidToolArg('count must be a positive number (≤100)');
       }
       const preset = resolveNicotinePreset(trimmedProduct);
       const resolvedMg = mgPerUnit ?? preset.mgPerUnit;
       if (!Number.isFinite(resolvedMg) || resolvedMg < 0 || resolvedMg > 200) {
-        throw new Error('mgPerUnit must be between 0 and 200');
+        invalidToolArg('mgPerUnit must be between 0 and 200');
       }
       const result = await logNicotine({
         product: trimmedProduct,
@@ -168,18 +169,18 @@ export const MEATSPACE_TOOLS = [
     },
     execute: async ({ weight, unit = 'lb', date }) => {
       if (typeof weight !== 'number' || !Number.isFinite(weight) || weight <= 0) {
-        throw new Error('weight must be a positive number');
+        invalidToolArg('weight must be a positive number');
       }
       // Validate unit explicitly — tool args come from an LLM, so "kgs"
       // or "pounds" would otherwise silently be treated as lb and corrupt
       // the body-weight log.
       if (unit !== 'lb' && unit !== 'kg') {
-        throw new Error('unit must be either "lb" or "kg"');
+        invalidToolArg('unit must be either "lb" or "kg"');
       }
       const weightLb = unit === 'kg' ? weight * 2.2046226218 : weight;
       // Upper guard catches STT mis-transcriptions ("eighty" → "1800") before
       // they silently corrupt body-weight history.
-      if (weightLb > 800) throw new Error(`weight ${weight}${unit} is out of realistic range`);
+      if (weightLb > 800) invalidToolArg(`weight ${weight}${unit} is out of realistic range`);
       const entry = await addBodyEntry({ date, weight: weightLb });
       return {
         ok: true,
@@ -205,17 +206,17 @@ export const MEATSPACE_TOOLS = [
       required: ['type'],
     },
     execute: async ({ type, durationMinutes, intensity, notes, date } = {}) => {
-      if (typeof type !== 'string' || !type.trim()) throw new Error('type is required');
+      if (typeof type !== 'string' || !type.trim()) invalidToolArg('type is required');
       let resolvedDuration;
       if (durationMinutes !== undefined && durationMinutes !== null && durationMinutes !== '') {
         const parsed = Number(durationMinutes);
         if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1440) {
-          throw new Error('durationMinutes must be a positive number (≤1440)');
+          invalidToolArg('durationMinutes must be a positive number (≤1440)');
         }
         resolvedDuration = parsed;
       }
       if (intensity !== undefined && intensity !== null && !['light', 'moderate', 'vigorous'].includes(intensity)) {
-        throw new Error('intensity must be light, moderate, or vigorous');
+        invalidToolArg('intensity must be light, moderate, or vigorous');
       }
       const entry = await addWorkout({
         date,
