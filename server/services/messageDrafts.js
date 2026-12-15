@@ -84,6 +84,21 @@ export async function initializeMessageDrafts() {
   await queueWrite(loadDrafts);
 }
 
+// Serialize live restore through queueWrite and refuse while any outbound send
+// holds an in-flight lease in activeAttempts (finishDraftSend would otherwise
+// clobber the restored file or fail with 409 DRAFT_STATE_CONFLICT).
+export function withLiveRestore(restore) {
+  return queueWrite(async () => {
+    if (activeAttempts.size > 0) {
+      throw new ServerError('Wait for in-flight message draft sends to finish before restoring message drafts.', {
+        status: 409,
+        code: 'MESSAGE_DRAFTS_RESTORE_BUSY',
+      });
+    }
+    return restore();
+  });
+}
+
 export async function listDrafts(filters = {}) {
   let drafts = await queueWrite(loadDrafts);
   if (filters.accountId) drafts = drafts.filter(d => d.accountId === filters.accountId);

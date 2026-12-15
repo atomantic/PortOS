@@ -18,6 +18,10 @@ import { _healthRestoreDrainingForTests, ingestHealthData, withLiveHealthRestore
 import { meatspaceEvents } from './meatspace/meatspaceEvents.js';
 import { appendMindEvent, readPersistentMindHistory } from './agent/agentRunEventLog.js';
 import { buildRunEvent } from '../lib/agent/agentRunEvents.js';
+import * as messageDrafts from './messageDrafts.js';
+import { mutateVideoHistory } from './videoGen/history.js';
+import * as autobiography from './autobiography.js';
+import { queueAutobiographyConfigWrite, queueAutobiographyStoriesWrite } from './autobiographyFileQueues.js';
 
 const machineLocalCredentialRestoreExcludes = [
   '--exclude=/[cC][aA][lL][eE][nN][dD][aA][rR]/[gG][oO][oO][gG][lL][eE]-[aA][uU][tT][hH]',
@@ -758,6 +762,146 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       proc.emit('close', 0);
 
       await expect(pending).rejects.toThrow(/media index rebuild: ECONNREFUSED\)/);
+    });
+  });
+
+  describe('message drafts restore ownership boundary (#23356)', () => {
+    async function seedAndClaimDraft() {
+      const created = await messageDrafts.createDraft({ accountId: 'acct-1', to: ['a@example.com'], subject: 'hi', body: 'hello' });
+      await messageDrafts.approveDraft(created.id);
+      return messageDrafts.claimDraftForSend(created.id);
+    }
+
+    it.each([undefined, 'messages', 'messages/', 'messages/drafts.json'])('fails fast with 409 for scope %s while an outbound draft send is active', async (subdirFilter) => {
+      const claimed = await seedAndClaimDraft();
+      withLiveHealthRestore.mockClear();
+      try {
+        await expect(restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter })).rejects.toMatchObject({
+          status: 409,
+          code: 'MESSAGE_DRAFTS_RESTORE_BUSY',
+        });
+        expect(spawn).not.toHaveBeenCalled();
+        expect(withLiveHealthRestore).not.toHaveBeenCalled();
+        await expect(withLiveSettingsRestore(() => 'released')).resolves.toBe('released');
+      } finally {
+        await messageDrafts.finishDraftSend(claimed.id, claimed.sendAttemptId, true);
+        messageDrafts.releaseDraftSend(claimed.id, claimed.sendAttemptId);
+      }
+
+      await runRestore('/dest', 'snap-1', { dryRun: false, subdirFilter: 'messages/drafts.json' });
+      expect(spawn).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { dryRun: true },
+      { dryRun: true, subdirFilter: 'messages/drafts.json' },
+      { dryRun: false, subdirFilter: 'messages/accounts.json' },
+      { dryRun: false, subdirFilter: 'images' },
+    ])('allows preview or unaffected scope %j while an outbound draft send is active', async (options) => {
+      const claimed = await seedAndClaimDraft();
+      try {
+        await runRestore('/dest', 'snap-1', options);
+        expect(spawn).toHaveBeenCalledTimes(1);
+      } finally {
+        await messageDrafts.finishDraftSend(claimed.id, claimed.sendAttemptId, false);
+        messageDrafts.releaseDraftSend(claimed.id, claimed.sendAttemptId);
+      }
+    });
+  });
+
+  describe('post-owner video tombstone reconciliation (#23356)', () => {
+    it('runs video tombstone clearance inside the snapshot cut after video-history queue releases', async () => {
+      const { backupSnapshotCutPending } = await import('../lib/backupSnapshotBoundary.js');
+      const historyPath = join(testDataRoot(), 'video-history.json');
+      await fs.writeFile(historyPath, JSON.stringify([{ id: 'restored-clip', filename: 'clip.mp4' }]));
+      const events = [];
+      clearRestoredMediaTombstones
+        .mockImplementationOnce(async (options) => {
+          events.push({ images: options?.images ?? true, cutHeld: backupSnapshotCutPending() });
+          await mutateVideoHistory(rows => [...rows, { id: 'post-owner-stamp' }], { stampOrigin: false });
+          return { videos: ['restored-clip'], images: [] };
+        })
+        .mockImplementationOnce(async (options) => {
+          events.push({ images: options?.images ?? true, cutHeld: backupSnapshotCutPending() });
+          return { videos: [], images: [] };
+        });
+
+      await runRestore('/dest', 'snap-1', { dryRun: false, subdirFilter: 'video-history.json' });
+
+      expect(events).toEqual([
+        { images: false, cutHeld: true },
+        { images: true, cutHeld: false },
+      ]);
+      expect(JSON.parse(await fs.readFile(historyPath, 'utf8')).map(r => r.id)).toEqual([
+        'restored-clip',
+        'post-owner-stamp',
+      ]);
+    });
+  });
+
+  describe('autobiography and notification canonical lock order (#23356)', () => {
+    it('does not deadlock when sendStoryPrompt resets exhausted prompts while full live restore runs', async () => {
+      const autobioDir = join(PATHS.digitalTwin, 'autobiography');
+      await fs.mkdir(autobioDir, { recursive: true });
+      const allPromptIds = autobiography.getThemes()
+        .filter(t => t.promptCount > 0)
+        .flatMap(t => Array.from({ length: t.promptCount }, (_, i) => `${t.id}-${i}`));
+      await fs.writeFile(join(autobioDir, 'stories.json'), JSON.stringify({
+        version: 1, stories: [], usedPrompts: allPromptIds, deletedStories: [],
+      }));
+      await fs.writeFile(join(autobioDir, 'config.json'), JSON.stringify({
+        intervalHours: 24, enabled: true, lastPromptAt: null, lastPromptId: null,
+        reminder: { enabled: false, time: '09:00' },
+      }));
+
+      // Hold config -> stories -> notifications via sendStoryPrompt overlapping a full restore.
+      const enteredConfig = Promise.withResolvers();
+      const releaseConfig = Promise.withResolvers();
+      const preHold = queueAutobiographyConfigWrite(async () => {
+        enteredConfig.resolve();
+        await releaseConfig.promise;
+      });
+      await enteredConfig.promise;
+
+      const proc = fakeProc();
+      spawn.mockReturnValueOnce(proc);
+      const restore = restoreSnapshot('/dest', 'snap-1', { dryRun: false });
+      const promptSend = autobiography.sendStoryPrompt();
+
+      releaseConfig.resolve();
+      await preHold;
+      await flush();
+      proc.emit('close', 0);
+
+      await expect(restore).resolves.toMatchObject({ dryRun: false });
+      await expect(promptSend).resolves.toMatchObject({ prompted: true });
+    });
+
+    it('keeps autobiography config unblocked when restoring only stories.json', async () => {
+      const autobioDir = join(PATHS.digitalTwin, 'autobiography');
+      await fs.mkdir(autobioDir, { recursive: true });
+      await fs.writeFile(join(autobioDir, 'config.json'), JSON.stringify({ intervalHours: 24, enabled: true }));
+
+      const proc = fakeProc();
+      spawn.mockReturnValueOnce(proc);
+      const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter: 'digital-twin/autobiography/stories.json' });
+      await flush();
+      try {
+        await expect(autobiography.updateConfig({ intervalHours: 12 })).resolves.toMatchObject({ intervalHours: 12 });
+        let configRan = false;
+        await queueAutobiographyConfigWrite(() => { configRan = true; });
+        expect(configRan).toBe(true);
+        let storiesRan = false;
+        const queuedStory = queueAutobiographyStoriesWrite(() => { storiesRan = true; });
+        await new Promise(resolve => setImmediate(resolve));
+        expect(storiesRan).toBe(false);
+        proc.emit('close', 0);
+        await Promise.all([pending, queuedStory]);
+        expect(storiesRan).toBe(true);
+      } finally {
+        proc.emit('close', 0);
+        await pending.catch(() => {});
+      }
     });
   });
 });
