@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
 import { MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
 import { cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../services/superColliderRuntime.js';
@@ -27,7 +28,7 @@ vi.mock('../services/superColliderRender.js', async (importOriginal) => ({
 }));
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: JSON_BODY_LIMIT }));
 app.use('/api/music/supercollider', router);
 app.use(errorMiddleware);
 

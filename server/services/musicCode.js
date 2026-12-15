@@ -221,7 +221,7 @@ function extractCode(text) {
  * Ask the chosen provider to write the piece as code. `current` (the code in
  * the editor) turns the call into a revision of it.
  */
-export async function writeMusicCode({ language = 'strudel', providerId, model, effort, localOnly = false, ...brief } = {}) {
+export async function writeMusicCode({ language = 'strudel', providerId, model, effort, localOnly = false, allowSourceDownload = false, ...brief } = {}) {
   assertWritableLanguage(language);
   if (localOnly && (!providerId || !model)) {
     throw new ServerError('A pinned local model is required.', { status: 409, code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
@@ -251,14 +251,15 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
   if (!code) {
     throw new ServerError('The AI returned no code. Try rerunning or picking a stronger model.', { status: 502, code: 'MUSIC_CODE_EMPTY' });
   }
-  if (code.length > MUSIC_CODE_MAX) {
+  const exceedsEditorLimit = code.length > MUSIC_CODE_MAX;
+  if (exceedsEditorLimit && !allowSourceDownload) {
     throw new ServerError(`The AI returned more than ${MUSIC_CODE_MAX} characters of code. Try rerunning or asking for a shorter piece.`, {
       status: 502, code: 'MUSIC_CODE_TOO_LONG',
     });
   }
   const ranModel = run.model ?? selectedModel ?? null;
   console.log(`🎹 Wrote ${language} music code via ${provider.id}/${ranModel || 'default'} (${code.length} chars)`);
-  return { language, code, llm: { provider: run.provider?.id || provider.id, model: ranModel } };
+  return { language, code, ...(exceedsEditorLimit ? { exceedsEditorLimit } : {}), llm: { provider: run.provider?.id || provider.id, model: ranModel } };
 }
 
 // Large uploads stay on disk. Only the Synth worker's exact PCM layout

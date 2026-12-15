@@ -41,7 +41,10 @@ A source checksum mismatch stops the build.
 
 1. Pick **SuperCollider** in the Music Designer Code engine and enter
    or generate the source. Its last expression must be a pattern such
-   as `Pbind` or `Ppar`.
+   as `Pbind` or `Ppar`. In Music → Code, give a new track an optional title
+   before saving its first take. Code writing does not start a render or create
+   a library entry. If the result exceeds the editor's source limit, download
+   the complete generated source instead; the current draft is unchanged.
 2. Select 4–120 whole seconds and choose **Render preview**. Track
    progress or cancel from the media queue. The wrapper seeds the
    interpreter, scores at 120 BPM and renders 48 kHz stereo.

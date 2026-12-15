@@ -348,7 +348,7 @@ router.post('/lyrics', asyncHandler(async (req, res) => {
 // the central host-control gate requires operator authority.
 router.post('/code', asyncHandler(async (req, res) => {
   const body = validateRequest(codeSchema, req.body ?? {});
-  res.json(await writeMusicCode(body));
+  res.json(await writeMusicCode({ ...body, allowSourceDownload: true }));
 }));
 
 // POST /api/music/code/preview — the prompt /code would send; no provider work.

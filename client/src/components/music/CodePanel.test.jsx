@@ -4,7 +4,9 @@ import CodePanel from './CodePanel';
 import {
   writeMusicCode, previewMusicCode, getSuperColliderStatus, renderSuperCollider,
 } from '../../services/apiMusic.js';
+import { getRuns, getRunOutput } from '../../services/apiRuns.js';
 import { renderTrackCode, listCodeSongs, getTrack } from '../../services/apiTracks.js';
+import { downloadBlob } from '../../lib/downloadBlob.js';
 import * as codePalette from './codePalette';
 import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import toast, { Toaster } from '../ui/Toast';
@@ -18,6 +20,8 @@ vi.mock('../../services/apiMusic.js', () => ({
   cancelSuperColliderRender: vi.fn(),
   superColliderRenderEventsUrl: (id) => `/events/${id}`,
 }));
+vi.mock('../../services/apiRuns.js', () => ({ getRuns: vi.fn(), getRunOutput: vi.fn() }));
+vi.mock('../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
   saveSuperColliderTake: vi.fn(),
@@ -221,6 +225,52 @@ describe('<CodePanel>', () => {
       expect.objectContaining({ language: 'tonejs' }),
       { silent: true },
     ));
+  });
+
+  it('shows a refused SuperCollider result in place, then loads a successful retry', async () => {
+    getSuperColliderStatus.mockResolvedValue({ ready: true });
+    const source = 'Pbind(\\dur, 1)';
+    const message = 'The AI returned more than 20000 characters of code.';
+    writeMusicCode.mockRejectedValueOnce(new Error(message)).mockResolvedValueOnce({ code: source });
+    renderPanel({ initialLanguage: 'supercollider', layout: 'studio' });
+    await screen.findByText('Render preview');
+
+    const write = screen.getByRole('button', { name: 'Write the code' });
+    fireEvent.click(write);
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByLabelText('SuperCollider code')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Render preview' })).toBeDisabled();
+
+    fireEvent.click(write);
+    await waitFor(() => expect(screen.getByLabelText('SuperCollider code')).toHaveValue(source));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Render preview' })).toBeEnabled();
+    expect(renderSuperCollider).not.toHaveBeenCalled();
+  });
+
+  it('lets the user download a long response without replacing the current draft', async () => {
+    const code = 'complete generated source';
+    writeMusicCode.mockResolvedValueOnce({ code, exceedsEditorLimit: true });
+    await mountReady();
+    fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: CODE } });
+    fireEvent.click(screen.getByRole('button', { name: 'Write from scratch' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Download generated source' }));
+    expect(downloadBlob).toHaveBeenCalledWith(code, 'generated-track.js', 'text/plain');
+    expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
+  });
+
+  it('recovers a completed run from server history after the editor remounts', async () => {
+    const extracted = 'generated source retained on the server';
+    const initial = renderPanel({ layout: 'studio' });
+    initial.unmount();
+    getRuns.mockResolvedValueOnce({ runs: [{ id: 'running' }, { id: 'saved-run', success: true }] });
+    getRunOutput.mockResolvedValueOnce(extracted);
+    renderPanel({ layout: 'studio' });
+    fireEvent.click(screen.getByRole('button', { name: 'Download latest completed music-code run' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(extracted, 'latest-music-code-run.txt', 'text/plain'));
+    expect(getRuns).toHaveBeenCalledWith(20, 0, 'music-code', { silent: true });
+    expect(getRunOutput).toHaveBeenCalledWith('saved-run', { silent: true });
+    expect(writeMusicCode).not.toHaveBeenCalled();
   });
 
   it('writes code from the description with the chosen provider, then revises the edited code', async () => {
@@ -1042,12 +1092,12 @@ describe('strudelFrame controller', () => {
     fireEvent.change(screen.getByLabelText('Code language'), { target: { value: 'tonejs' } });
     expect(screen.getByLabelText(/Tone\.js code/i)).toBeTruthy();
 
-    // New track opens the starter template in PortOS Synth, on no saved track.
+    // New track remains in the selected language and clears the saved identity.
     fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
     fireEvent.click(await screen.findByRole('option', { name: /New track/ }));
-    expect(screen.getByLabelText('Code language')).toHaveValue('synth');
-    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_TEMPLATE);
-    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: '', trackId: null }, 'synth');
+    expect(screen.getByLabelText('Code language')).toHaveValue('tonejs');
+    expect(screen.getByLabelText(/Tone\.js code/i)).toHaveValue('');
+    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: '', trackId: null }, 'tonejs');
     await act(async () => { toast.dismiss(); });
   });
 

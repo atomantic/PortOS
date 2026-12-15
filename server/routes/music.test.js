@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
 import { MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
 
 // Mock the music-gen service's engine registry and readiness probes. Generation
@@ -197,7 +198,7 @@ import musicRoutes from './music.js';
 
 function makeApp() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use('/api/music', musicRoutes);
   app.use(errorMiddleware);
   return app;
@@ -444,6 +445,14 @@ describe('music routes', () => {
       expect(prompt).not.toContain('Strudel');
     });
 
+    it('returns a rich SuperCollider score intact above the previous 64,000-character ceiling', async () => {
+      const score = `/*${' short motif'.repeat(6000)} */\nPbind(\\dur, 1)`;
+      promptRunner.runPromptThroughProvider.mockResolvedValue({ text: score });
+      const r = await request(app).post('/api/music/code').send({ language: 'supercollider', description: 'Developing ambient score' });
+      expect(r.status).toBe(200);
+      expect(r.body.code).toBe(score);
+    });
+
     it('writes SuperCollider code with its own prompt contract and rejects unknown languages', async () => {
       promptRunner.runPromptThroughProvider.mockResolvedValue({ text: '```supercollider\nSynthDef(\\\\pad, { Out.ar(0, SinOsc.ar(220)!2) }).add;\n```', model: 'fake-model' });
       const r = await request(app).post('/api/music/code').send({
@@ -502,16 +511,18 @@ describe('music routes', () => {
       expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
     });
 
-    it('refuses an empty or oversize LLM reply with a 502', async () => {
+    it('refuses an empty reply, but returns oversized source without truncation for download', async () => {
       promptRunner.runPromptThroughProvider.mockResolvedValueOnce({ text: '```js\n\n```' });
       const empty = await request(app).post('/api/music/code').send({ description: 'x' });
       expect(empty.status).toBe(502);
       expect(empty.body.code).toBe('MUSIC_CODE_EMPTY');
 
-      promptRunner.runPromptThroughProvider.mockResolvedValueOnce({ text: 'x'.repeat(MUSIC_CODE_MAX + 1) });
+      const text = 'x'.repeat(MUSIC_CODE_MAX + 1);
+      promptRunner.runPromptThroughProvider.mockResolvedValueOnce({ text });
       const long = await request(app).post('/api/music/code').send({ description: 'x' });
-      expect(long.status).toBe(502);
-      expect(long.body.code).toBe('MUSIC_CODE_TOO_LONG');
+      expect(long.status).toBe(200);
+      expect(long.body.exceedsEditorLimit).toBe(true);
+      expect(long.body.code).toBe(text);
     });
   });
 
