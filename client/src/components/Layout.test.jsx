@@ -78,7 +78,7 @@ vi.mock('../services/socket', () => ({
 
 // --- API: every sidebar fetch resolves empty so the dynamic sections stay bare
 //     and the single rows are the only top-level leaves under test. ---
-// Instance features gate sidebar rows (MeatSpace / POST / DataDog / JIRA / GSD / OpenClaw). Default every
+// Instance features gate sidebar rows (MeatSpace / POST / DataDog / JIRA / GSD). Default every
 // feature ON so these tests see the full sidebar; the gating itself is covered
 // by 'Layout — instance feature gating' below.
 const allFeaturesOn = () => [
@@ -87,7 +87,6 @@ const allFeaturesOn = () => [
   { id: 'jira', label: 'JIRA', enabled: true },
   { id: 'eidoverse', label: 'Eidoverse Worlds', enabled: true },
   { id: 'gsd', label: 'GSD', enabled: true },
-  { id: 'openclaw', label: 'OpenClaw', enabled: true },
   { id: 'health', label: 'Health tracking', enabled: true },
 ];
 const featureMock = vi.hoisted(() => ({ features: null }));
@@ -306,7 +305,7 @@ describe('Layout — manifest-derived sidebar structure', () => {
       '/settings/backup', '/settings/credentials', '/settings/database', '/settings/features',
       '/settings/security', '/settings/sharing', '/settings/software',
       '/settings/telegram', '/settings/voice', '/settings/mortalloom',
-      '/openclaw', '/prompts', '/ai/presets', '/ai/harnesses', '/ai/services'
+      '/prompts', '/ai/presets', '/ai/harnesses', '/ai/services'
     ];
     for (const p of settingsPaths) {
       expect(NAV_PRESENTATION[p], `missing destination icon for settings path ${p}`).toBeDefined();
@@ -505,17 +504,17 @@ describe('Layout — instance feature gating', () => {
     expect(screen.queryByRole('link', { name: 'Eidoverse' })).toBeNull();
   });
 
-  it('shows and hides a saved OpenClaw destination with its instance feature flag', async () => {
-    localStorage.setItem(PINNED_KEY, JSON.stringify(['/openclaw']));
-    await renderLayout('/openclaw');
-    expect(within(pinnedSection()).getByRole('link', { name: 'OpenClaw' })).toHaveAttribute('href', '/openclaw');
+  it('shows and hides a saved feature-gated Settings destination with its instance feature flag', async () => {
+    localStorage.setItem(PINNED_KEY, JSON.stringify(['/settings/mortalloom']));
+    await renderLayout('/settings/mortalloom');
+    expect(within(pinnedSection()).getByRole('link', { name: 'MortalLoom' })).toHaveAttribute('href', '/settings/mortalloom');
 
     featureMock.features = allFeaturesOn()
-      .map((feature) => feature.id === 'openclaw' ? { ...feature, enabled: false } : feature);
+      .map((feature) => feature.id === 'health' ? { ...feature, enabled: false } : feature);
     act(() => window.dispatchEvent(new CustomEvent(INSTANCE_FEATURES_CHANGED, {
       detail: { features: featureMock.features },
     })));
-    expect(screen.queryByRole('link', { name: 'OpenClaw' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'MortalLoom' })).toBeNull();
   });
 
   it('drops the whole POST section when POST is off', async () => {

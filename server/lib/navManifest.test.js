@@ -209,7 +209,7 @@ describe('nav contract — generated section child navigation', () => {
     expect(getSectionNavGroups('Settings').map(({ label, tabs }) => [label, tabs.map((tab) => tab.label)])).toEqual([
       ['Access', ['API Access', 'Credentials', 'Security', 'Sharing']],
       ['Agents', ['AI Assignments', 'Autofixer', 'Orchestration Profiles', 'Prompts']],
-      ['Integrations', ['MortalLoom', 'OpenClaw', 'Telegram', 'Voice']],
+      ['Integrations', ['MortalLoom', 'Telegram', 'Voice']],
       ['System', ['Backup', 'Database', 'Features', 'General', 'Software']],
     ]);
     expect(getSectionNavTabs('Settings').every((tab) => tab.navGroup)).toBe(true);

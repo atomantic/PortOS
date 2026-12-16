@@ -15,11 +15,10 @@ import ShellSessionTabs from '../components/shell/ShellSessionTabs';
 import ShellProviderLauncher from '../components/shell/ShellProviderLauncher';
 import InfoTooltip from '../components/ui/InfoTooltip';
 import Kbd from '../components/ui/Kbd';
-import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { useLocation } from '../lib/router/index.js';
 import ShellSourceSwitch from '../components/shell/ShellSourceSwitch';
 import ItermShellView from '../components/shell/ItermShellView';
-import { visibleQuickCommands } from '../components/shell/quickCommands';
+import { QUICK_COMMANDS } from '../components/shell/quickCommands';
 
 // `/shell` + `/shell/:sessionId` are PortOS PTY shells; `/shell/iterm` +
 // `/shell/iterm/:itermSessionId` are the iTerm2 view (#8114). Two separate
@@ -41,7 +40,6 @@ export default function Shell() {
 }
 
 function PortosShellView() {
-  const { isFeatureEnabled } = useInstanceFeatures();
   // Fullscreen promotes the terminal to a fixed overlay above the sidebar, hiding
   // the stacked toolbars so the TUI gets the whole viewport — the key mobile win
   // where the header/tabs/quick-commands otherwise eat most of the screen.
@@ -254,7 +252,7 @@ function PortosShellView() {
               onOpen={loadProviders}
               onLaunch={launchProvider}
             />
-            {visibleQuickCommands(isFeatureEnabled).map(({ label, command }) => (
+            {QUICK_COMMANDS.map(({ label, command }) => (
               <button
                 key={label}
                 onClick={() => sendCommand(command)}

@@ -75,6 +75,7 @@ export const CATEGORIES = {
   // Data Manager → Retired feature data, which also drops the feature's tables, so these rows offer no Purge.
   'agents': { label: 'Agents (retired)', description: 'Data from the removed Social Agents (Moltbook, Moltworld) feature, including platform account credentials. Delete it under Retired feature data.', archivable: false, deletable: false, retiredFeature: 'social-agents' },
   'beeper': { label: 'Beeper (retired)', description: 'Attachment mirror from the removed Beeper integration. Delete it, with the Beeper database tables, under Retired feature data.', archivable: true, deletable: false, retiredFeature: 'beeper' },
+  'openclaw': { label: 'OpenClaw (retired)', description: 'Runtime address and auth token from the removed OpenClaw integration. Delete it under Retired feature data.', archivable: false, deletable: false, retiredFeature: 'openclaw' },
   'ask-conversations': { label: 'Ask Conversations', description: 'Saved Ask chat transcripts', archivable: true, deletable: false },
   'audio': { label: 'Audio', description: 'Rendered voice-over lines referenced by pipeline issues', archivable: true, deletable: false },
   'autofixer': { label: 'Autofixer', description: 'Autofixer run data', archivable: true, deletable: true, purgeScope: 'category' },
@@ -186,7 +187,6 @@ export const CATEGORIES = {
   'model-tests': { label: 'Model Capability Tests', description: 'Throwaway agent sandboxes from the capability test suite — recreated per run, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
   'models': { label: '3D Models', description: 'Uploaded GLB layouts referenced by catalog places — retain the authored source files', archivable: true, deletable: false },
   'music': { label: 'Music', description: 'Uploaded and generated background tracks', archivable: true, deletable: false },
-  'openclaw': { label: 'OpenClaw', description: 'OpenClaw integration config', archivable: false, deletable: false },
   'peer-execution': { label: 'Peer Execution Recovery', description: 'Machine-local launch evidence and completion receipts required to reconcile authorized peer maintenance — preserve unresolved operations', archivable: false, deletable: false },
   'pipeline-comparative-rank': { label: 'Comparative Rank', description: 'Cached comparative issue rankings — re-running them costs LLM calls', archivable: true, deletable: false },
   'pipeline-editorial': { label: 'Editorial Analysis', description: 'Cached editorial analyses — re-running them costs LLM calls', archivable: true, deletable: false },

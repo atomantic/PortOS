@@ -142,16 +142,6 @@ export const FEATURE_AREAS = Object.freeze([
     ],
   }),
   area({
-    id: 'openclaw', label: 'OpenClaw', instanceFeatureId: 'openclaw',
-    codeGlobs: [
-      'server/routes/openclaw*',
-      'server/integrations/openclaw/**',
-      'client/src/pages/OpenClaw*',
-      'client/src/hooks/useOpenClaw*',
-      'client/src/services/apiOpenClaw.js',
-    ],
-  }),
-  area({
     id: 'health', label: 'Health (MeatSpace)', instanceFeatureId: 'health',
     codeGlobs: [
       'server/lib/{meatspace,appleHealth,genome,curatedGenome}*',

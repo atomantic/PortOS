@@ -56,7 +56,7 @@ Help the user live a long, healthy life. MeatSpace tracks physical health data â
 
 ### 12. Personal Productivity & Life Management
 
-Calendar integration, life goal tracking, and communication management transform PortOS from a developer tool into a complete personal operating system. Google Calendar sync with chronotype-aware scheduling ensures the user's human time is optimized alongside their digital systems. Goal tracking with AI-powered check-ins keeps long-term ambitions on track with calendar-booked work sessions. Email management with AI categorization, Digital Twin voice drafting, and a review-before-send outbox reduces email overhead while maintaining authentic communication. Voice agent, Telegram bot, and OpenClaw (operator chat) extend the interface across modalities so the user can act on PortOS data from any context.
+Calendar integration, life goal tracking, and communication management transform PortOS from a developer tool into a complete personal operating system. Google Calendar sync with chronotype-aware scheduling ensures the user's human time is optimized alongside their digital systems. Goal tracking with AI-powered check-ins keeps long-term ambitions on track with calendar-booked work sessions. Email management with AI categorization, Digital Twin voice drafting, and a review-before-send outbox reduces email overhead while maintaining authentic communication. Voice agent and Telegram bot extend the interface across modalities so the user can act on PortOS data from any context.
 
 ### 13. Cognitive Training & Lifelong Learning
 

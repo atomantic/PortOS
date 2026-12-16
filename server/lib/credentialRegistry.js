@@ -240,17 +240,6 @@ export const CREDENTIALS = Object.freeze([
     feature: 'health',
   }),
   Object.freeze({
-    id: 'openclaw',
-    label: 'OpenClaw',
-    unlocks: 'Operator chat with a configured OpenClaw runtime.',
-    tier: 'none',
-    getUrl: null,
-    envVars: Object.freeze(['OPENCLAW_AUTH_TOKEN', 'OPENCLAW_BASE_URL']),
-    settingsPath: null,
-    configurePath: '/openclaw',
-    feature: 'openclaw',
-  }),
-  Object.freeze({
     id: 'cursor',
     label: 'Cursor',
     unlocks: 'cursor-agent CLI coding agents.',

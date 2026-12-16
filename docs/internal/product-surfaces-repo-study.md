@@ -10,7 +10,7 @@ for current destination names and paths.
 | External Repository Domain | Target PortOS Product Surface(s) | Primary Lens & Considerations |
 |---|---|---|
 | **3D Scenes, WebGL, Game Engines** | **Create → 3D & Sprites** (`/3d`, `/sprites`, `/game`) or **Main → Eidoverse Worlds** (`/eidoverse`) | Visual asset pipeline, procedural geometry, Three.js shaders, low-poly rendering, and install-local PortOS world projection. |
-| **Chatbots, Conversational LLMs, Assistants** | **Chief of Staff → Persistent Mind** (`/cos/mind`) or **Settings → Voice** (`/settings/voice`) or **Settings → OpenClaw** (`/openclaw`) | Context memory, MCP tool calling, speech-to-text/text-to-speech integration, barge-in support. |
+| **Chatbots, Conversational LLMs, Assistants** | **Chief of Staff → Persistent Mind** (`/cos/mind`) or **Settings → Voice** (`/settings/voice`) | Context memory, MCP tool calling, speech-to-text/text-to-speech integration, barge-in support. |
 | **Note-Taking, Markdown Wikis, Second Brains** | **Brain → Inbox & Notes** (`/brain/*`) or **Brain → Wiki** (`/wiki/*`) or **Brain → Rapid Reader** (`/rapid-reader`) | Knowledge graphs, AI thought classification, RSVP speed-reading, Obsidian sync. |
 | **Writing Tools, Fiction Generators, Storyboarding** | **Create → Writers Room** (`/writers-room`), **Story Builder** (`/story-builder`), or **FableLoom** (`/fableloom`) | Prose editing, chapter versioning, interactive branching graphs, character consistency. |
 | **Comic & Series Pipelines, Script Analysis** | **Create → Series Pipeline** (`/pipeline`) or **Importer** (`/importer`) | Editorial linting, continuity bibles, voice fingerprinting, ePub/PDF compilation. |

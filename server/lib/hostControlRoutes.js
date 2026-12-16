@@ -186,7 +186,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/github/automations/rules',
   'GET /api/github/audit-changes',
   'GET /api/github/audit/:accountId',
-  // Jira and OpenClaw use stored credentials and return private records.
+  // Jira uses stored credentials and returns private records.
   'GET /api/jira/instances',
   'GET /api/jira/instances/:id/projects',
   'GET /api/jira/instances/:instanceId/tickets/:ticketId',
@@ -200,9 +200,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/jira/instances/:instanceId/projects/:projectKey/epics',
   'GET /api/jira/reports',
   'GET /api/jira/reports/:appId/:date',
-  'GET /api/openclaw/status',
-  'GET /api/openclaw/sessions',
-  'GET /api/openclaw/sessions/:id/messages',
   // Host probes and private storage inventory. Match exact paths before categories.
   'GET /api/database/status',
   'GET /api/database/maintenance/status',

@@ -16,7 +16,6 @@ const respond = (status, body) => ({
 
 const callers = {
   streamAskTurn: async () => (await import('./apiAsk.js')).streamAskTurn({ question: 'q' }, { onEvent: vi.fn() }),
-  streamOpenClawMessage: async () => (await import('./apiOpenClaw.js')).streamOpenClawMessage('s1', { message: 'hi' }),
   installAudioModel: async () => (await import('./apiMusic.js')).installAudioModel({ engine: 'musicgen', repo: 'example/model' }),
   streamLocalLlmTest: async () => (await import('./apiLocalLlm.js')).streamLocalLlmTest({ prompt: 'hi' }),
   installLoraFromHuggingfaceStream: async () => (await import('./apiImageVideo.js')).installLoraFromHuggingfaceStream({ url: 'https://example.com/model' }),
@@ -45,7 +44,7 @@ describe.each(Object.entries(callers))('%s non-OK responses', (_name, call) => {
   });
 });
 
-describe.each(['streamAskTurn', 'streamOpenClawMessage'])('%s validation detail', (name) => {
+describe.each(['streamAskTurn'])('%s validation detail', (name) => {
   beforeEach(() => vi.resetModules());
   afterEach(() => vi.unstubAllGlobals());
 

@@ -187,8 +187,8 @@ describe('GET /api/feature-priorities', () => {
     expect(body.minEvidenceDays).toBe(14);
     expect(body.evidenceDays).toBe(0);
     expect(area(body, 'brain')).toMatchObject({ tier: 'P1', source: 'default', activeDays30: 0, lastActiveDay: null, instanceFeatureId: null });
-    // OpenClaw ships disabled, so with no visit in 30 days it is dormant.
-    expect(area(body, 'openclaw')).toMatchObject({ tier: 'P3', source: 'feature-off', instanceFeatureId: 'openclaw' });
+    // GSD ships disabled, so with no visit in 30 days it is dormant.
+    expect(area(body, 'gsd')).toMatchObject({ tier: 'P3', source: 'feature-off', instanceFeatureId: 'gsd' });
     expect(Object.keys(area(body, 'brain')).sort())
       .toEqual(['activeDays30', 'areaId', 'instanceFeatureId', 'label', 'lastActiveDay', 'source', 'tier']);
   });

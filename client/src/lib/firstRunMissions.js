@@ -52,7 +52,7 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     description: 'Hand a task to the Chief of Staff agent queue.',
     to: '/cos/tasks',
     icon: 'ListChecks',
-    features: Object.freeze(['openclaw']),
+    features: Object.freeze([]),
   }),
 ]);
 

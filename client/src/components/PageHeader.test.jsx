@@ -52,7 +52,7 @@ describe('PageHeader', () => {
     expect(screen.getByText('12 links')).toBeTruthy();
   });
 
-  // AIProviders/PromptManager/OpenClaw moved their page-action rows into this
+  // AIProviders/PromptManager moved their page-action rows into this
   // slot (#5653) precisely so the buttons stay on the title row instead of
   // consuming a second band of vertical space above the fold.
   it('keeps the actions inside the bar, on the title row', () => {

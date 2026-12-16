@@ -110,7 +110,7 @@ See [GOALS.md](./GOALS.md#core-goals) for the core goals and objectives.
 | ID | Requirement | Priority | Acceptance Criteria |
 |---|---|---|---|
 | FR-33 | The system MUST support a voice agent with TTS and STT (Whisper) for spoken interaction. | Must | A spoken query is transcribed, processed, and answered with synthesized speech in one round trip. |
-| FR-34 | The system MUST support Telegram and OpenClaw (operator chat) as additional interaction surfaces over the same agent/task backend. | Must | A command issued via Telegram produces the same class of result (task created, question answered) as the equivalent web-UI action. |
+| FR-34 | The system MUST support Telegram as an additional interaction surface over the same agent/task backend. | Must | A command issued via Telegram produces the same class of result (task created, question answered) as the equivalent web-UI action. |
 | FR-35 | The system MUST provide an account-based inbox for connected Gmail, Outlook, and Teams accounts, with triage and a review-before-send email outbox. | Must | Messages from configured accounts appear in the Inbox; an AI-drafted email stays in the outbox until the user approves it, by a click on the draft or by a schedule or standing rule they configured. |
 
 | FR-36 | The system SHOULD support multi-account social posting (X/Twitter) with a draft-review workflow. | Should | A prepared post stays a draft until the user approves it, by a click on the draft or by a schedule or standing rule they configured, and then goes to the correct configured account; a configured schedule is not asked for again when it fires. |

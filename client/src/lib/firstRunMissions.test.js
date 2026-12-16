@@ -23,7 +23,7 @@ describe('firstRunMissions data', () => {
 
   it('only names known Settings → Features ids, never auto-detected integrations', () => {
     const ids = FIRST_RUN_MISSIONS.flatMap((m) => m.features);
-    expect(ids.sort()).toEqual(['gsd', 'health', 'openclaw']);
+    expect(ids.sort()).toEqual(['gsd', 'health']);
     expect(ids).not.toContain('datadog');
     expect(ids).not.toContain('jira');
     expect(ids).not.toContain('eidoverse');
