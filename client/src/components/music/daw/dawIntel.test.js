@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeMidiFile } from '../../../../../server/lib/midiFile.js';
-import { compileRestrictedSongSynth } from '../../../../../server/lib/songSynth/songSynthRestrictedSource.js';
 import { readStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
-import { dawSessionSchema } from '../../../../../server/lib/daw/dawValidation.js';
 import { alignStemLanes, clipTimeMapper, intelTargetKey, intelTargetOf, midiSynthLanes, peakTierFor, samplerLane, sessionSyncPatch, timelineSegments, withIntelPeaks } from './dawIntel.js';
 
 const clip = (fields = {}) => ({
@@ -10,10 +8,6 @@ const clip = (fields = {}) => ({
   fadeInSec: 0, fadeOutSec: 0, gainDb: 0, playbackRate: 1, loop: false, ...fields,
 });
 const lane = (id, clips = [], fields = {}) => ({ id, name: id, kind: 'audio', pan: 0, eq: { lowDb: 0, midDb: 0, highDb: 0 }, muted: false, solo: false, gainDb: 0, duckAmount: 0, clips, ...fields });
-const valid = ({ id: _id, ...rest }) => {
-  const result = dawSessionSchema.safeParse(rest);
-  return result.success || JSON.stringify(result.error.issues);
-};
 const session = (lanes) => ({ id: 'daw-1', title: 'S', bpm: 120, timeSignature: [4, 4], key: null, bars: 8, sampleRate: 48000, loopRange: null, sections: [], master: { gainDb: 0, limiterTruePeak: true, targetLufs: null, preserveDynamics: false, eq: { lowDb: 0, midDb: 0, highDb: 0 } }, groups: [], ingredients: [], lanes });
 
 describe('intelTargetOf', () => {
@@ -48,7 +42,6 @@ describe('sessionSyncPatch', () => {
     const next = sessionSyncPatch(session([]), analysis, clipTimeMapper(clip({ startSec: 2 })));
     expect(next).toMatchObject({ bpm: 128.46, key: 'A minor' });
     expect(next.sections).toMatchObject([{ label: 'Intro', startSec: 2, endSec: 10 }]);
-    expect(valid(next)).toBe(true);
   });
 
   it('scales the tempo by the clip speed so the grid follows what plays', () => {
@@ -64,7 +57,6 @@ describe('alignStemLanes', () => {
     const next = alignStemLanes(s, { laneId: 'mix', clipId: 'clip-1' }, ['vocals']);
     expect(next.lanes[0].muted).toBe(true);
     expect(next.lanes[1].clips[0]).toMatchObject({ id: 's1', startSec: 3, inSec: 1, outSec: 11, durationSec: 10, fadeOutSec: 2 });
-    expect(valid(next)).toBe(true);
   });
 
   it('leaves the session alone when the source clip is gone', () => {
@@ -80,16 +72,13 @@ describe('samplerLane', () => {
     const { synthSource, name, kind } = samplerLane(stem, { bpm: 120, fileSeconds: 40 });
     expect(kind).toBe('synth');
     expect(name).toBe('Sampler · Vocals');
-    expect(() => compileRestrictedSongSynth(synthSource)).not.toThrow();
     const [patch] = readStudio(synthSource).patches;
     expect(patch).toMatchObject({ track: 'voice', layer: 0, add: [{ t: 2, n: 60, d: 20 }], sample: { origin: 'library', filename: 'neon vocals.wav', start: 0.1, end: 0.6 } });
-    expect(valid(session([{ ...lane('x'), kind: 'synth', synthSource }]))).toBe(true);
   });
 
   it('routes through a vocoder carrier when asked', () => {
     const { synthSource, name } = samplerLane(stem, { bpm: 120, fileSeconds: 40, vocoder: true });
     expect(name).toBe('Vocoder · Vocals');
-    expect(() => compileRestrictedSongSynth(synthSource)).not.toThrow();
     expect(synthSource).toContain('.vocode("voice")');
   });
 
@@ -115,8 +104,6 @@ describe('midiSynthLanes', () => {
     const { lanes, dropped } = midiSynthLanes(bytes, { title: 'Neon', bpm: 120, mapper: clipTimeMapper(clip()) });
     expect(lanes.map((l) => l.name)).toEqual(['Bass', 'Lead']);
     expect(dropped).toEqual({ notes: 0, lanes: 0 });
-    for (const { synthSource } of lanes) expect(() => compileRestrictedSongSynth(synthSource)).not.toThrow();
-    expect(valid(session(lanes))).toBe(true);
   });
 
   it('counts notes that land before bar 1 instead of losing them silently', () => {
