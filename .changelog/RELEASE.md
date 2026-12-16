@@ -1,33 +1,48 @@
-# Release v6.1.0 - Choir and Console
+# Release v6.2.0 - The Cutting Room
 
-Released: 2026-12-15
+Released: 2026-12-16
 
 ## Highlights
 
-- Write editable sung phrases in Synth's Piano roll with the optional local Chimera voice, and carry them from live playback into exports.
-- Shape and perform your mix with live group controls, sidechain ducking, and stereo room and hall effects.
+- Arrange, record, mix, and export music on one timeline in the new **Music → DAW**.
+- Break down a reference clip in **Music Video → Board**, or build a searchable library of footage you can use offline in **Media → Archive**.
 
 ## Added
 
-- Edit lyrics, pitches, timing, voice, tempo, and vibrato for Chimera phrases in **Piano roll → Sampler**. [Chimera setup](https://github.com/atomantic/PortOS/blob/v6.1.0/docs/features/portos-synth.md#optional-chimera-vocals)
-- Copy a direct link to a saved Synth take or reopen it from **Tracks → Remix**.
-- Combine named remix mappings and punch-ins with beat- or bar-timed echoes, audition and export mix groups, and edit source phrases and MIDI against score sections.
-- Map live remix controls to mix groups, choose a sidechain source for each group, and shape layers with a second EQ band, stereo delay, and a pulse waveform on the second oscillator.
+- Build DAW sessions from library takes, recordings, uploads, Synth, SuperCollider, or generated audio, with clip editing, undo, and live Synth playback.
+- Mix in the DAW with EQ, buses, and loudness-matched take comparisons, then export the full mix or aligned stems as WAV, FLAC, or MP3.
+- Analyze a library take for tempo, key, chords, sections, and waveform detail, then sync the session or open a Music Video project with the analysis already available.
+- Split a track into stems, sample them in Synth, or transcribe a take to MIDI and turn it into editable Synth parts.
+- Align and edit lyrics against playback in Tracks and the DAW, then export timed lyrics or subtitles as LRC, SRT, or VTT.
+- Send a DAW loop to Suno as a private draft and bring the result back as a tempo-matched lane.
+- Use audio from a library take or a YouTube reference to guide a Synth score, and import or export MIDI in Synth.
+- Monitor synchronized SuperCollider parts, render individual parts, and group or filter library tracks by code engine.
+- Analyze gallery videos locally for hard cuts, audio excerpts, and cut-to-beat clues, then add selected ranges to a storyboard panel’s notes.
+- Browse and sync Public Footage in the local archive, save clips for offline playback, or copy them to the Media Gallery for reuse.
+- Search and page through CoS agent and run history, and set quiet hours per feature agent.
+- Set Audit feature priorities in Settings or find them through command search.
+- Use trusted-contributor rules to triage external issues before they enter the work queue.
 
 ## Changed
 
-- Write Synth scores up to 64,000 characters and scan long mixes for true peaks faster, with loudness measurements for individual sections.
-- Add motion and octave shimmer to stereo room and hall reverb, and play custom wavetables with less aliasing at high pitches.
-- Give coding agents a way to verify which score features the installed Synth supports and guide reference-based scores toward the source's timing, tuning, and dynamics.
+- Open common media lightbox actions from a shared footer, with secondary actions in an overflow menu.
+- Load media collections, render status, and local runtime readiness with fewer repeated checks.
+- Keep SuperCollider monitoring duration independent of saved take length and display provider quota resets in your configured time zone.
+- Limit access to private integration, Digital Twin, voice, and fleet data to authorized operators where required.
 
 ## Fixed
 
-- Keep reverb shimmer in tune when summed to mono, remove DC offset from asymmetric saturation, and preserve sidechain timing from muted tracks in exports.
-- Use the iOS playback session for Synth and fade live audio smoothly when pausing or resuming.
-- Show which note or expression lane needs correction when Synth rejects a curve.
-- Refresh open Tabletop games when another tab or a render updates their art.
-- Retry a transient Prompt Guard worker failure once and notify eligible reviewers when a pull request review is held.
+- Keep a track picker selection made as it opens, retain generated scores through reloads, and preserve unsubmitted Mind delegation drafts.
+- Preserve Runway Creative prompts in image and video history, import matching media when the provider omits the status, and remove button text from Gemini render errors.
+- Recover interrupted Music Video retimes and song revisions, keep newer Plan edits during refresh, and prevent duplicate renders and lost shot-sheet edits.
+- Keep video outputs staged until backup admission succeeds and release runtime install reservations when the request disconnects.
+- Surface failed submissions and expired links, honor disabled features in dashboard and goal actions, and keep VideoGen actions from running twice.
+- Improve keyboard focus in stacked dialogs, screen reader navigation across tabs and alerts, and touch targets for media, model, and command controls.
+- Save MTPLX launch tuning and Slotstream model settings, preserve Local LLM deep links, and avoid reporting failed runtime setup as successful.
+- Complete voice consent withdrawal and remove associated personal records when accounts or their parent records are erased.
+- Keep saved X posts and their sync progress together so interrupted imports resume consistently.
+- Verify CoS claim and conflict recovery before reporting success, and explain when a managed checkout stays held.
 
 ## Full Changelog
 
-[Compare v6.0.0 and v6.1.0](https://github.com/atomantic/PortOS/compare/v6.0.0...v6.1.0)
+[Compare v6.1.0 and v6.2.0](https://github.com/atomantic/PortOS/compare/v6.1.0...v6.2.0)
