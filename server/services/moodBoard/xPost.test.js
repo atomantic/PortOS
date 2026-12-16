@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MAX_ITEMS_PER_BOARD } from './logic.js';
 
 const store = {
   getBoard: vi.fn(),
@@ -47,6 +48,27 @@ beforeEach(() => {
 });
 
 describe('importXPost', () => {
+  it('returns already present without downloading or writing when the photo is pinned', async () => {
+    const board = { id: 'mb-1', items: [{ source: `${CANONICAL}#0` }] };
+    store.getBoard.mockResolvedValue(board);
+    net.fetchPublicText.mockResolvedValue(JSON.stringify({ photos: [{ url: 'https://pbs.twimg.com/a.jpg' }] }));
+
+    await expect(importXPost(board.id, { url: POST_URL })).resolves.toEqual({ board, added: 0, alreadyPresent: true });
+    expect(net.fetchPublicBinary).not.toHaveBeenCalled();
+    expect(store.appendImportedItems).not.toHaveBeenCalled();
+    expect(emitRecordUpdated).not.toHaveBeenCalled();
+  });
+
+  it('reports a full board separately when a new photo cannot fit', async () => {
+    const items = Array.from({ length: MAX_ITEMS_PER_BOARD }, (_, index) => ({ source: `ref:${index}` }));
+    store.getBoard.mockResolvedValue({ id: 'mb-1', items });
+    net.fetchPublicText.mockResolvedValue(JSON.stringify({ photos: [{ url: 'https://pbs.twimg.com/a.jpg' }] }));
+
+    await expect(importXPost('mb-1', { url: POST_URL })).rejects.toMatchObject({ status: 400, code: 'BOARD_FULL' });
+    expect(net.fetchPublicBinary).not.toHaveBeenCalled();
+    expect(store.appendImportedItems).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-X URL before touching the store', async () => {
     await expect(importXPost('mb-1', { url: 'https://example.com/x' })).rejects.toMatchObject({ status: 400 });
     expect(store.getBoard).not.toHaveBeenCalled();

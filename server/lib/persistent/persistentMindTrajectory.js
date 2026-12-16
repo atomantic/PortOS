@@ -95,10 +95,7 @@ export const PERSISTENT_MIND_TRAJECTORY_LIMITS = Object.freeze({
   maxStoredRollups: 100,
   maxProjectedTurns: 100,
   maxProjectedInputs: 200,
-  // A turn is capped at one summary call, one journal extraction and
-  // MAX_TOOL_PROVIDER_ROUNDS provider rounds, so this holds every receipt a
-  // healthy turn can produce with room for the denied/failed attempts a
-  // contested one adds.
+  // Bound the UI projection, not the number of calls a productive wake may make.
   maxProjectedCallsPerTurn: 13,
 });
 
@@ -826,7 +823,6 @@ export const PERSISTENT_MIND_CALL_RECEIPT_LIMITS = Object.freeze({
   // bounds are kept equal and the stored receipt matches the built one.
   reasonChars: 200,
   displayChars: 300,
-  maxRound: 64,
 });
 
 // Distinct from `bounded` above, which yields '' for a missing rollup field.
@@ -864,7 +860,7 @@ const usageSchema = z.object({
 export const persistentMindCallReceiptSchema = z.object({
   schemaVersion: z.literal(1),
   purpose: z.enum(PERSISTENT_MIND_CALL_PURPOSES),
-  round: z.number().int().nonnegative().max(PERSISTENT_MIND_CALL_RECEIPT_LIMITS.maxRound).nullable(),
+  round: z.number().int().nonnegative().nullable(),
   turnId: z.string().min(1).max(PERSISTENT_MIND_CALL_RECEIPT_LIMITS.idChars),
   runId: z.string().min(1).max(PERSISTENT_MIND_CALL_RECEIPT_LIMITS.idChars).nullable(),
   providerId: z.string().min(1).max(PERSISTENT_MIND_CALL_RECEIPT_LIMITS.idChars).nullable(),

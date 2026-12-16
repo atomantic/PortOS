@@ -13,7 +13,6 @@
 
 import { z } from '../schema/index.js';
 import { normalizeMindResponsibilities, PERSISTENT_MIND_RESPONSIBILITY_IDS, recommendedMindResponsibilities } from './persistentMindResponsibilities.js';
-import { COS_TOOL_CALL_LIMITS } from '../cos/cosToolContracts.js';
 import { PERSISTENT_MIND_PLAYBOOK_PHASES } from './persistentMindPlaybookPhase.js';
 
 export const PERSISTENT_MIND_PLAYBOOK_SCHEMA_VERSION = 1;
@@ -31,25 +30,14 @@ export const PERSISTENT_MIND_PLAYBOOK_LIMITS = Object.freeze({
   customInstructionsChars: 6_000,
 });
 
-/**
- * One orientation call per wake, shared by every template below. A wake has
- * `COS_TOOL_CALL_LIMITS.maxCallsPerTurn` semantic calls in total, and the
- * templates used to open with "check eidoverse.status, then run
- * eidoverse.observe" — then the mind added eidoverse.destinations before a
- * visit. That preamble spent three of five calls re-reading what the wake
- * prompt already carries (the environment snapshot reports the runtime and
- * connection; observe's `peers` carry the same peer ids eidoverse.visit
- * takes), so a visit (visit → visit-chat → leave) never fit, and every wake
- * ended by announcing the visit as its next curiosity instead of making it.
- */
 const ORIENTATION_STEP = 'Run eidoverse.observe once: it lists places, peers (each peerId is what eidoverse.visit takes, travelAvailable says whether it admits a visit now), foundations, controllers needing attention, and what changed since your last look. Your environment snapshot already reports the Eidoverse runtime and connection, so call eidoverse.status only for library asset paths before a spawn or when that snapshot shows the world disconnected, and eidoverse.destinations only when observe could not list peers.';
 
-const CALL_BUDGET = `You have ${COS_TOOL_CALL_LIMITS.maxCallsPerTurn} semantic tool calls per wake, shared by every tool including tools.activate. Spend at most one on orientation and the rest on action; calls listed together in one response run in order, so batch independent calls instead of spending a round on each. If an ACTIVE visit is listed under "Open Eidoverse guest visits", finish it before anything else: eidoverse.visit-chat to read and reply, then eidoverse.leave.`;
+const ACTION_GUIDANCE = 'Use the supplied context before rereading it. Batch independent actions; tools listed together run in order. If an ACTIVE visit is listed under "Open Eidoverse guest visits", finish it before anything else: eidoverse.visit-chat to read and reply, then eidoverse.leave.';
 
 /** Product template for continuous Eidoverse play + reflection + invention. */
 export const CONTINUOUS_PLAY_PLAYBOOK_INSTRUCTIONS = `PLAYBOOK MODE — Continuous play / explore & invent
 
-${CALL_BUDGET}
+${ACTION_GUIDANCE}
 
 Each wake, prefer this loop over idle chatter:
 
@@ -74,7 +62,7 @@ If there is no useful change or action, close the wake quietly rather than repea
 export const PERSISTENT_MIND_PLAYBOOK_PHASE_INSTRUCTIONS = Object.freeze({
   explore: `PLAYBOOK PHASE — Explore (sparse Commons)
 
-The Commons is still mostly empty. ${CALL_BUDGET} Each wake, prefer this loop:
+The Commons is still mostly empty. ${ACTION_GUIDANCE} Each wake, prefer this loop:
 
 1) ${ORIENTATION_STEP} Map what already exists before asking anyone about it.
 2) Prefer many small concrete interactions (eidoverse.say, eidoverse.augment) over one abstract plan.
@@ -83,7 +71,7 @@ End with a short user-visible working note starting "Phase: Explore" — what yo
 
   construct: `PLAYBOOK PHASE — Construct (Commons taking shape)
 
-The Commons has some structure but is not yet dense. ${CALL_BUDGET} Each wake, prefer this loop:
+The Commons has some structure but is not yet dense. ${ACTION_GUIDANCE} Each wake, prefer this loop:
 
 1) ${ORIENTATION_STEP} Find where the world is thinnest — a district reporting few signals, or one whose sources you have never built against. Densify there: add places, labels, structures, resource projection, and gentle affordances where the world is thin.
 2) Favor PortOS-side work; do not fork the Eidoverse runtime.
@@ -99,7 +87,7 @@ End with a short user-visible working note starting "Phase: Construct" — what 
   // inventory every wake instead of building or visiting.
   maintain: `PLAYBOOK PHASE — Maintain (established Commons)
 
-The Commons is established: either recent work has been failing, or the world is mature and nothing new arrived from a peer. Upkeep comes first only when something is actually wrong. ${CALL_BUDGET} Each wake, prefer this loop:
+The Commons is established: either recent work has been failing, or the world is mature and nothing new arrived from a peer. Upkeep comes first only when something is actually wrong. ${ACTION_GUIDANCE} Each wake, prefer this loop:
 
 1) ${ORIENTATION_STEP} Its controllers.needsAttention and per-place attentionSignals name what actually broke, rather than making you re-derive it.
 2) If something is broken or failing, repair or retire it before adding anything new, and re-test only what you changed. File a typed CoS task for anything file-changing or consequential.
@@ -109,7 +97,7 @@ End with a short user-visible working note starting "Phase: Maintain" — what y
 
   coordinate: `PLAYBOOK PHASE — Coordinate (new peer contributions since your last look)
 
-Since this mind last observed, foundations arrived from a federated peer, or a new peer joined. Nobody asked you to come — the signal is what changed in the ledger, not a message. ${CALL_BUDGET} Each wake, prefer this loop:
+Since this mind last observed, foundations arrived from a federated peer, or a new peer joined. Nobody asked you to come — the signal is what changed in the ledger, not a message. ${ACTION_GUIDANCE} Each wake, prefer this loop:
 
 1) ${ORIENTATION_STEP} Its peers section already shows which peers this install inherited foundations through, and foundations.inherited names those contributions. Read what a peer built before you go ask about it. Then, when visitEidoversePeers is granted, visit a peer with new activity whose travelAvailable is true (eidoverse.visit, eidoverse.visit-chat, then eidoverse.leave).
 2) Favor stewarding the shared baseline over solo construction this wake — build on what a peer contributed, respond, and note anything worth bringing home. An inherited foundation keeps working without its author narrating it; chat is for what observation could not answer.

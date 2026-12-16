@@ -45,6 +45,7 @@ const FETCH_TIMEOUT_MS = 15_000;
 const JSON_HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; PortOS/1.0)', Accept: 'application/json' };
 const checksInFlight = new Map();
 const postLocks = new Map();
+const mindBoardLocks = new Map();
 const listeners = new Set();
 
 /** Subscribe to `(accountId)` after any saved-post change; returns an unsubscribe. */
@@ -751,17 +752,23 @@ const ACTION_RUNNERS = {
       buildXSavedStylePrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, videoId, pendingVideoId, studyId, note }), PORTOS_APP_ID, { studyId });
     return { taskId, studyId };
   },
-  'add-to-mood-board': async ({ row, input }) => {
+  'add-to-mood-board': async ({ row, input, actor }) => {
     const moodBoards = await import('./moodBoard/index.js');
     let boardId = input.boardId;
     let created = false;
     if (!boardId) {
-      const board = await moodBoards.createBoard({ name: input.boardName, description: '' });
+      const name = input.boardName;
+      const target = async () => {
+        const existing = actor === 'mind' ? (await moodBoards.listBoardNames()).find(board => board.name.trim().toLowerCase() === name.toLowerCase()) : null;
+        if (existing) return existing;
+        created = true;
+        return moodBoards.createBoard({ name, description: '' });
+      };
+      const board = actor === 'mind' ? await withLock(mindBoardLocks, name.toLowerCase(), target) : await target();
       boardId = board.id;
-      created = true;
     }
-    const { added } = await moodBoards.importXPost(boardId, { url: row.source_url });
-    return { boardId, added, created };
+    const { added, alreadyPresent } = await moodBoards.importXPost(boardId, { url: row.source_url });
+    return { boardId, added, created, ...(alreadyPresent && { alreadyPresent: true }) };
   },
   'research-software': async ({ row, accountId, note }) => {
     const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
@@ -814,7 +821,7 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
     }
     let failure = null;
     try {
-      entry.ref = await ACTION_RUNNERS[input.action]({ row, accountId, input, note: entry.note });
+      entry.ref = await ACTION_RUNNERS[input.action]({ row, accountId, input, actor, note: entry.note });
       entry.status = SETTLED_LATER.has(input.action) ? 'pending' : 'done';
     } catch (error) {
       failure = error;

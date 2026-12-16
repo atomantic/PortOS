@@ -30,6 +30,8 @@ vi.mock('./cos/cosTaskStore.js', () => cos);
 vi.mock('./untrustedContent.js', () => ({ screenUntrustedContent: vi.fn(async () => ({ ok: true, safe: true })) }));
 const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn(), getVideoDownloadOutcome: vi.fn(async () => ({ outcome: 'running' })) }));
 vi.mock('./videoDownload.js', () => downloads);
+const moodBoards = vi.hoisted(() => ({ listBoardNames: vi.fn(), createBoard: vi.fn(), importXPost: vi.fn() }));
+vi.mock('./moodBoard/index.js', async importOriginal => ({ ...await importOriginal(), ...moodBoards }));
 const videoHistory = vi.hoisted(() => ({ getHistoryItem: vi.fn() }));
 vi.mock('./videoGen/history.js', () => videoHistory);
 
@@ -698,6 +700,19 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(quote.body.signals.quotedPost.externalVideo).toEqual(external.body.signals.externalVideo);
     expect((await request(app).post(`${base}/603/actions`).send({ action: 'download-video' })).status).toBe(400);
     expect(downloads.startVideoDownload).toHaveBeenCalledTimes(2);
+  });
+
+  it('reuses a named Mind mood board for multiple saved posts', async () => {
+    moodBoards.listBoardNames.mockResolvedValue([{ id: 'mb-existing', name: 'Optical effects' }]);
+    moodBoards.importXPost.mockResolvedValue({ added: 1 });
+    for (const remoteId of ['70401', '70402']) {
+      await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+      const { result } = await xSaved.runSavedPostAction(accountId, remoteId,
+        { action: 'add-to-mood-board', boardName: 'optical effects' }, { actor: 'mind' });
+      expect(result).toMatchObject({ status: 'done', ref: { boardId: 'mb-existing', added: 1, created: false } });
+    }
+    expect(moodBoards.createBoard).not.toHaveBeenCalled();
+    expect(moodBoards.importXPost).toHaveBeenCalledTimes(2);
   });
 
   it('skips agent software research on a video-only post without spending its investigation slot', async () => {
