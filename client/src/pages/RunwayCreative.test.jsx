@@ -29,18 +29,23 @@ describe('Media Gen Runway Creative', () => {
       models: { models: { image: [], video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
       generate: task, task: { status: 'ready' }, import: { key: 'video:upload-example' },
     })[path.split('/').at(-1)]);
-    page();
+    const { unmount } = page();
     fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: 'The empty platform' } });
     const generate = screen.getByRole('button', { name: 'Generate with Runway credits' });
     fireEvent.click(generate);
     await screen.findByText('Submitted to Runway.');
     expect(generate).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'A different scene' } });
+    unmount();
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check status' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save to Media History' }));
     expect(await screen.findByRole('link', { name: 'Open result' })).toHaveAttribute('href', '/media/history?preview=video%3Aupload-example');
     const submits = api.mock.calls.filter(([path]) => path.endsWith('/generate'));
     expect(submits).toHaveLength(1);
+    const submittedImport = api.mock.calls.find(([path]) => path.endsWith('/import'));
+    expect(JSON.parse(submittedImport[1].body)).toEqual({ ...task, prompt: 'The empty platform' });
     expect(JSON.parse(submits[0][1].body)).toEqual({ kind: 'video', model: 'gen-4.5', prompt: 'The empty platform' });
   });
 

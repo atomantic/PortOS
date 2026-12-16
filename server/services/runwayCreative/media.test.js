@@ -18,6 +18,14 @@ const tool = (name, properties) => ({ name, inputSchema: { type: 'object', prope
 const video = { kind: 'video', model: 'gen-4.5', prompt: 'An empty station' };
 const task = { kind: 'video', id: 'test-video-task' };
 
+function taskClient() {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/video-gen/runway-creative', runwayCreative);
+  app.use(errorMiddleware);
+  return (action, fields) => request(app).post(`/api/video-gen/runway-creative/${action}`).send({ ...task, ...fields });
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.close.mockResolvedValue();
@@ -64,34 +72,51 @@ describe('Runway Creative Media Gen', () => {
     expect(await importRunwayCreativeTask(task)).toEqual({ key: 'video:upload-123' });
     expect(mocks.download).toHaveBeenCalledWith(url, expect.objectContaining({ blockPrivate: true }));
     expect(mocks.download.mock.calls[0][1].headers).toBeUndefined();
-    expect(mocks.saveVideo).toHaveBeenCalledWith(buffer, 'Runway Creative');
+    expect(mocks.saveVideo).toHaveBeenCalledWith(buffer, 'Runway Creative', undefined);
   });
 
   it('checks and imports a completed Creative video without a separate status field', async () => {
-    const app = express();
-    app.use(express.json());
-    app.use('/api/video-gen/runway-creative', runwayCreative);
-    app.use(errorMiddleware);
-    const post = (action) => request(app).post(`/api/video-gen/runway-creative/${action}`).send(task);
+    const post = taskClient();
     const url = 'https://media.cloudfront.net/video.mp4';
     mocks.call.mockResolvedValue({ structuredContent: {
-      kind: 'video', taskId: task.id, url, previewUrl: 'https://media.cloudfront.net/thumbnail.jpg',
+      kind: 'video', taskId: task.id, url, prompt: video.prompt, previewUrl: 'https://media.cloudfront.net/thumbnail.jpg',
     } });
     mocks.download.mockResolvedValue({ buffer: Buffer.from('synthetic') });
     mocks.saveVideo.mockResolvedValue({ id: 'saved-video' });
     expect(await post('task')).toMatchObject({ status: 200, body: { status: 'ready' } });
     expect(mocks.download).not.toHaveBeenCalled();
     expect(await post('import')).toMatchObject({ status: 200, body: { key: 'video:saved-video' } });
+    expect(mocks.saveVideo).toHaveBeenCalledExactlyOnceWith(Buffer.from('synthetic'), 'Runway Creative', video.prompt);
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(url, expect.objectContaining({ blockPrivate: true }));
+    expect(mocks.call.mock.calls).toEqual([['get_task', { id: task.id }], ['get_task', { id: task.id }]]);
+  });
+
+  it('falls back to the submitted prompt only when the provider omits valid text', async () => {
+    const send = taskClient();
+    const post = fields => send('import', fields);
+    expect((await post({ prompt: 'x'.repeat(1001) })).status).toBe(400);
+    expect((await post({ url: 'https://media.runwayml.com/unrelated.mp4' })).status).toBe(400);
+    expect(mocks.call).not.toHaveBeenCalled();
+    const buffer = Buffer.from('synthetic');
+    const finished = { status: 'SUCCEEDED', kind: task.kind, taskId: task.id, url: 'https://media.runwayml.com/file.mp4' };
+    mocks.download.mockResolvedValue({ buffer });
+    mocks.saveVideo.mockResolvedValue({ id: 'saved-video' });
+    mocks.call.mockResolvedValueOnce({ structuredContent: { task: { ...finished, prompt: { url: finished.url } } } });
+    expect((await post({ prompt: video.prompt })).status).toBe(200);
+    expect(mocks.saveVideo).toHaveBeenLastCalledWith(buffer, 'Runway Creative', video.prompt);
+    mocks.call.mockResolvedValueOnce({ structuredContent: { task: { ...finished, promptText: 'Original\nshot' } } });
+    expect((await post({ prompt: 'Next draft' })).status).toBe(200);
+    expect(mocks.saveVideo).toHaveBeenLastCalledWith(buffer, 'Runway Creative', 'Original\nshot');
     expect(mocks.call.mock.calls).toEqual([['get_task', { id: task.id }], ['get_task', { id: task.id }]]);
   });
 
   it('imports a matching Creative image without a separate status field', async () => {
     const image = { id: 'test-image-task', kind: 'image' };
-    mocks.call.mockResolvedValue({ structuredContent: { kind: image.kind, taskId: image.id, url: 'https://media.runwayml.com/image.png' } });
+    mocks.call.mockResolvedValue({ structuredContent: { kind: image.kind, taskId: image.id, prompt: 'Morning sun', url: 'https://media.runwayml.com/image.png' } });
     mocks.download.mockResolvedValue({ buffer: Buffer.from('synthetic') });
     mocks.saveImage.mockResolvedValue({ filename: 'saved.png' });
     expect(await importRunwayCreativeTask(image)).toEqual({ key: 'image:saved.png' });
+    expect(mocks.saveImage).toHaveBeenCalledExactlyOnceWith(Buffer.from('synthetic').toString('base64'), null, 'Morning sun');
   });
 
   it.each([
