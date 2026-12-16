@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawn } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { browserExecutablePath } from '../../lib/browserConfig.js';
+import { browserExecutablePath, testChromeRenderArgs } from '../../lib/browserConfig.js';
 import { isVitestRunner } from '../../lib/runtimeEnv.js';
 import { PREVIEW_HOST_RESOLVER_SOCKETS, previewIsolationPlan } from '../../lib/generatedPreviewSandbox.js';
 import { createCdpPipeTransport } from './cdpPipe.js';
@@ -323,7 +323,7 @@ export async function launchCompositionBrowser({
     if ((isolation === 'required' || isolation === 'os') && !plan.supported) throw isolationUnavailable(plan.reason);
     const command = plan ? plan.command : executable;
     const args = plan ? plan.args : [
-      '--headless=new', ...sandboxArgs(), '--remote-debugging-pipe',
+      '--headless=new', ...sandboxArgs(), ...testChromeRenderArgs(), '--remote-debugging-pipe',
       `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
       '--mute-audio', '--disable-background-networking', '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', 'about:blank',

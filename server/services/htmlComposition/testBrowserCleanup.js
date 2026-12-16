@@ -4,6 +4,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { recordTempRootOwner } from '../../lib/mockPathsDataRoot.js';
+import { testChromeRenderArgs } from '../../lib/browserConfig.js';
 import { drainBrowserProcessGroup } from './browserProcessGroup.js';
 
 // These owned browsers render on explicit seek(t), not wall/display time.
@@ -13,7 +14,7 @@ import { drainBrowserProcessGroup } from './browserProcessGroup.js';
 // through the developer's real speakers.
 export function _testChromeCaptureArgs(profile) {
   return [
-    '--headless=new', '--mute-audio', '--no-sandbox', '--no-first-run', '--disable-background-networking',
+    '--headless=new', ...testChromeRenderArgs(), '--mute-audio', '--no-sandbox', '--no-first-run', '--disable-background-networking',
     '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding', '--disable-frame-rate-limit',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
