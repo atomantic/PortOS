@@ -211,7 +211,7 @@ describe('MusicVideo music library load state (#12040)', () => {
 });
 
 describe('MusicVideo project header', () => {
-  it('keeps only the picker beside the page title inside a project; fork and delete live in Project settings', async () => {
+  it('keeps only the picker by the title and hides Delete for active projects', async () => {
     await openProject(PROJECT_WITH_CLIP);
     expect(screen.queryByRole('button', { name: /New project/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Autonomous/i })).toBeNull();
@@ -219,7 +219,7 @@ describe('MusicVideo project header', () => {
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Fork/ })).toBeNull();
     await openSettings('Project');
-    expect(screen.getByRole('button', { name: 'Delete project' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Fork v2' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Fork for video generation' })).toBeTruthy();
   });
@@ -405,7 +405,7 @@ describe('MusicVideo project versions', () => {
 describe('MusicVideo YouTube audio import (#1945)', () => {
   it('asks for confirmation before deleting a project and allows cancelling or confirming', async () => {
     deleteMusicVideoProject.mockResolvedValue({});
-    await openProject(PROJECT_NO_CLIP, 'setup');
+    await openProject({ ...PROJECT_NO_CLIP, libraryArchived: true }, 'setup');
     await openSettings('Project');
 
     fireEvent.click(screen.getByTitle('Delete project'));

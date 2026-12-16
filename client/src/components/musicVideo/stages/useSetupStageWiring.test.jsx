@@ -349,8 +349,8 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/music-video/mv-2'));
   });
 
-  it('blocks deleting the selected project while its import is in flight', async () => {
-    await openProject(PROJECT_NO_CLIP, 'setup');
+  it('blocks deleting an archived project while its import is in flight', async () => {
+    await openProject({ ...PROJECT_NO_CLIP, libraryArchived: true }, 'setup');
     const editInput = screen.getAllByPlaceholderText(/Paste a YouTube or Suno link/i)
       .find((el) => el.id !== 'mv-yt-create');
     fireEvent.change(editInput, { target: { value: 'https://youtu.be/xyz' } });

@@ -143,6 +143,16 @@ describe('projectsFile backend', () => {
 });
 
 describe('projectsFile federation (#1770)', () => {
+  it('excludes archived names only when requested, and includes restored projects again', async () => {
+    const p = await file.createProject({ name: 'Example' });
+    const names = [{ id: p.id, name: 'Example' }];
+    await file.updateProject(p.id, { libraryArchived: true });
+    expect(await file.listProjectNames()).toEqual(names);
+    expect(await file.listProjectNames({ excludeArchived: true })).toEqual([]);
+    await file.updateProject(p.id, { libraryArchived: false });
+    expect(await file.listProjectNames({ excludeArchived: true })).toEqual(names);
+  });
+
   it('listProjectIds returns live ids, or all when includeDeleted', async () => {
     const a = await file.createProject({ name: 'A' });
     const b = await file.createProject({ name: 'B' });

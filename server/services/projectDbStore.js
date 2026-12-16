@@ -156,8 +156,10 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
   }
 
   // Live `{ id, name }` rows without loading the JSONB bodies (sidebar nav).
-  async function listProjectNames() {
-    const result = await query(`SELECT id, name FROM ${table} WHERE deleted = FALSE ORDER BY created_at ASC`);
+  async function listProjectNames({ excludeArchived = false } = {}) {
+    const archiveColumn = pageHeaderFields.libraryArchived;
+    const activeOnly = excludeArchived && archiveColumn ? ` AND ${archiveColumn} = FALSE` : '';
+    const result = await query(`SELECT id, name FROM ${table} WHERE deleted = FALSE${activeOnly} ORDER BY created_at ASC`);
     return result.rows.map(({ id, name }) => ({ id, name: name ?? null }));
   }
 
@@ -193,8 +195,9 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return project;
   }
 
-  async function deleteProject(id) {
+  async function deleteProject(id, { validate } = {}) {
     const { result } = await withLockedProject(id, async (current, client) => {
+      validate?.(current);
       if (continuityKind) {
         const { deleteContinuityScope } = await import('./continuityAudit/scopeLifecycle.js');
         await deleteContinuityScope({ kind: continuityKind, id }, client.query.bind(client));

@@ -11,9 +11,11 @@ Open **Project settings → Project → Library status** to choose **Complete**,
 a project Complete still requires an attached final render.
 
 Use **Archive project** in the same tab to hide just that version from All,
-Completed, and In Progress. Find it in the library’s **Archive** filter, open
-it, and choose **Restore to library** to bring it back with its status intact.
-Archive keeps the project, media and progress; it does not cancel running jobs.
+Completed, In Progress, and the main navigation’s Music Video submenu.
+Find it in the library’s **Archive** filter. Choose **Restore to library** to
+bring it back with its status intact. **Delete** is available only after
+archiving, and still asks for confirmation. Archiving itself keeps the
+project, media and progress; it does not cancel running jobs.
 
 ## Analyze a video reference
 

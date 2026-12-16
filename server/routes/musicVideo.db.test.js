@@ -120,6 +120,8 @@ describe.skipIf(!runDb)('PostgreSQL Music Video completion summaries', () => {
     const older = await seed('01', { libraryArchived: true });
     await mark(scrap, 'complete');
     const archive = archived => request(app).put(`/api/music-video/${scrap}/library-archive`).send({ archived });
+    const remove = () => request(app).delete(`/api/music-video/${scrap}`);
+    expect(await remove()).toMatchObject({ status: 409, body: { code: 'MUSIC_VIDEO_ARCHIVE_REQUIRED' } });
     const moved = await archive(true);
     expect(moved.status).toBe(200);
     expect(moved.body).toMatchObject({
@@ -130,9 +132,20 @@ describe.skipIf(!runDb)('PostgreSQL Music Video completion summaries', () => {
     expect(await page('in-progress')).toMatchObject({ total: 0, items: [] });
     expect(await page('archived')).toMatchObject({ total: 2, nextCursor: '1', items: [{ id: scrap, libraryArchived: true }] });
     expect(await page('archived', '1')).toMatchObject({ total: 2, nextCursor: null, items: [{ id: older }] });
+    const navIds = async () => {
+      const response = await request(app).get('/api/music-video/names');
+      expect(response.status).toBe(200);
+      return response.body.map(({ id }) => id);
+    };
+    expect(await navIds()).toEqual([root]);
     const restored = await archive(false);
     expect(restored.status).toBe(200);
     expect(await page('completed')).toMatchObject({ total: 2, items: [{ id: scrap, libraryArchived: false, isCompleted: true }] });
+    expect(await page('archived')).toMatchObject({ total: 1, items: [{ id: older }] });
+    expect(await navIds()).toEqual([root, scrap]);
+    expect((await remove()).status).toBe(409);
+    expect((await archive(true)).status).toBe(200);
+    expect((await remove()).status).toBe(200);
     expect(await page('archived')).toMatchObject({ total: 1, items: [{ id: older }] });
   });
 
