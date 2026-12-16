@@ -15,7 +15,7 @@ const fakeAudio = () => {
     currentTime: 0,
     destination: {},
     audioWorklet: { addModule: vi.fn(async () => {}) },
-    createAnalyser: () => ({ connect: vi.fn(), fftSize: 0 }),
+    createAnalyser: () => ({ connect: vi.fn(), disconnect: vi.fn(), fftSize: 0 }),
     resume: vi.fn(async () => { context.state = 'running'; }),
     suspend: vi.fn(async () => { context.state = 'suspended'; }),
     close: vi.fn(async () => { context.state = 'closed'; }),
@@ -24,7 +24,7 @@ const fakeAudio = () => {
   const WorkletNodeCtor = vi.fn(function WorkletNodeStub() {
     const port = { postMessage: vi.fn(), onmessage: null };
     ports.push(port);
-    return { port, connect: vi.fn() };
+    return { port, connect: vi.fn(), disconnect: vi.fn() };
   });
   return { context, ports, AudioContextCtor, WorkletNodeCtor };
 };
@@ -233,6 +233,83 @@ it('exports a group with both members even when the monitor is muted', async () 
   const stem = Buffer.from(await session.stem(['kick', 'lead']));
   for (const name of ['kick', 'lead']) expect(stem.equals(Buffer.from(await session.stem(name)))).toBe(false);
   expect(() => session.stem(['lead', 'missing'])).toThrow(/Select a lane/);
+});
+
+describe('Synth on a host clock (DAW lanes)', () => {
+  it('plays into the host strip, stays silent until cued, and never closes the host context', async () => {
+    const audio = fakeAudio();
+    const destination = { name: 'lane strip' };
+    const analysers = [];
+    audio.context.createAnalyser = () => {
+      const analyser = { connect: vi.fn(), disconnect: vi.fn(), fftSize: 0 };
+      analysers.push(analyser);
+      return analyser;
+    };
+    const session = createSynthSession({ WorkletNodeCtor: audio.WorkletNodeCtor, hostContext: audio.context, destination });
+    const validated = validateSynthScore(compiled());
+    await session.prepare(validated);
+
+    expect(audio.AudioContextCtor).not.toHaveBeenCalled();
+    expect(audio.context.resume).not.toHaveBeenCalled();
+    expect(analysers[0].connect).toHaveBeenCalledWith(destination);
+    const [port] = audio.ports;
+    expect(port.postMessage.mock.calls.map(([msg]) => msg)).toEqual([
+      { type: 'clear' },
+      { type: 'load', score: validated.engineScore, intensity: 1, levels: [] },
+    ]);
+    session.cue(1.5, 10.03, 12.53);
+    session.clearCues();
+    expect(port.postMessage.mock.calls.slice(-2).map(([msg]) => msg)).toEqual([
+      { type: 'cue', position: 1.5, at: 10.03, end: 12.53 },
+      { type: 'clear' },
+    ]);
+
+    session.stop();
+    expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'close' });
+    expect(audio.WorkletNodeCtor.mock.results[0].value.disconnect).toHaveBeenCalled();
+    expect(audio.context.close).not.toHaveBeenCalled();
+    await expect(session.prepare(validated)).rejects.toThrow(/closed/);
+  });
+
+  it('sounds only inside cued passes, starting on their sample and joining a late cue where it has reached', async () => {
+    const port = { postMessage: vi.fn() };
+    const processor = await createProcessor(port, 1000);
+    port.onmessage({ data: { type: 'clear' } });
+    port.onmessage({ data: { type: 'load', score: validateSynthScore(compiled()).engineScore } });
+    const seeks = [];
+    processor.engine = {
+      seek: (seconds) => seeks.push(seconds),
+      process(left, right, n) {
+        left.fill(1, 0, n);
+        right.fill(1, 0, n);
+      },
+      position: () => 0,
+      loops: () => 0,
+      trackPeaks: new Float32Array(2),
+    };
+    const block = (time) => {
+      vi.stubGlobal('currentTime', time);
+      const stereo = [new Float32Array(128), new Float32Array(128)];
+      expect(processor.process([], [stereo])).toBe(true);
+      return stereo[0];
+    };
+    const sounding = (left) => [left.indexOf(1), left.lastIndexOf(1) + 1];
+
+    expect(sounding(block(0))).toEqual([-1, 0]);
+    port.onmessage({ data: { type: 'cue', position: 2, at: 0.178, end: 0.228 } });
+    // The cue lands 50 frames into the block at 128 ms and stops 50 frames later, as a clip started at 178 ms would.
+    expect(sounding(block(0.128))).toEqual([50, 100]);
+    expect(seeks).toEqual([2]);
+
+    port.onmessage({ data: { type: 'cue', position: 5, at: 0.3, end: 1 } });
+    expect(sounding(block(0.356))).toEqual([0, 128]);
+    expect(seeks[1]).toBeCloseTo(5.056);
+    port.onmessage({ data: { type: 'clear' } });
+    expect(sounding(block(0.484))).toEqual([-1, 0]);
+
+    port.onmessage({ data: { type: 'close' } });
+    expect(processor.process([], [[new Float32Array(128), new Float32Array(128)]])).toBe(false);
+  });
 });
 
 describe('Synth pause handoff', () => {

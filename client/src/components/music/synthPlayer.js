@@ -6,7 +6,10 @@
  * any local samples or generated vocals first. Saving a take renders the score offline in a worker instead of
  * recording the speakers, so a 60-second take is ready in a few seconds.
  *
- * `createSynthSession()` is the session the score stage drives.
+ * `createSynthSession()` is the session the score stage drives. Given a
+ * `{ hostContext, destination }` it instead plays on that host's AudioContext
+ * (the DAW's), into `destination`, without claiming the output session or
+ * closing the context; the host then times it with `prepare`/`cue`/`clearCues`.
  */
 
 import workletUrl from './synthWorklet.js?worker&url';
@@ -88,8 +91,10 @@ export async function renderSynthPeaks(engineScore, buckets) {
 export function createSynthSession({
   AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext,
   WorkletNodeCtor = globalThis.AudioWorkletNode,
+  hostContext = null,
+  destination = null,
 } = {}) {
-  let context = null;
+  let context = hostContext;
   let node = null;
   let analyserNode = null;
   let moduleReady = null;
@@ -106,8 +111,11 @@ export function createSynthSession({
   let range = null;
   let silent = new Set();
   let releaseOutput = null;
+  // A host session cannot be revived once it has let go of its node.
+  let closed = false;
   // Web Audio's default iOS session can run the clock while the speaker is muted.
-  const claimOutput = () => (releaseOutput ??= acquireAudioSession('playback'));
+  // A host context belongs to the host, which owns the output session.
+  const claimOutput = () => (hostContext ? null : (releaseOutput ??= acquireAudioSession('playback')));
   const dropOutput = (claim = releaseOutput) => {
     if (claim !== releaseOutput) return;
     releaseOutput = null;
@@ -139,8 +147,9 @@ export function createSynthSession({
   };
 
   const ensureNode = async () => {
-    if (!AudioContextCtor || !WorkletNodeCtor) throw new Error('This browser cannot run the PortOS Synth engine (no AudioWorklet).');
-    if (!context || context.state === 'closed') {
+    if ((!hostContext && !AudioContextCtor) || !WorkletNodeCtor) throw new Error('This browser cannot run the PortOS Synth engine (no AudioWorklet).');
+    if (hostContext && (closed || hostContext.state === 'closed')) throw new Error('The audio context this Synth lane played on was closed.');
+    if (!hostContext && (!context || context.state === 'closed')) {
       context = new AudioContextCtor({ latencyHint: 'interactive' });
       node = null;
       moduleReady = null;
@@ -150,9 +159,11 @@ export function createSynthSession({
       moduleReady = ctx.audioWorklet.addModule(workletUrl);
     }
     await moduleReady;
-    if (context !== ctx) throw new Error('Playback was stopped before it started.');
+    if (context !== ctx || closed) throw new Error('Playback was stopped before it started.');
     if (!node) {
       node = new WorkletNodeCtor(ctx, 'portos-song-synth', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      // On a host clock the engine is silent until the host cues a pass.
+      if (hostContext) node.port.postMessage({ type: 'clear' });
       node.port.onmessage = (event) => {
         const msg = event.data || {};
         if (event.target && event.target !== node?.port) return;
@@ -169,8 +180,8 @@ export function createSynthSession({
       if (analyserNode) {
         analyserNode.fftSize = 2048;
         node.connect(analyserNode);
-        analyserNode.connect(ctx.destination);
-      } else node.connect(ctx.destination);
+        analyserNode.connect(destination ?? ctx.destination);
+      } else node.connect(destination ?? ctx.destination);
     }
     return { ctx, active: node };
   };
@@ -258,7 +269,23 @@ export function createSynthSession({
     send({ type: 'seek', seconds: next });
   };
 
+  // A host session lets go of its node and leaves the host's context running.
+  const detach = () => {
+    closed = true;
+    send({ type: 'close' });
+    node?.disconnect();
+    analyserNode?.disconnect();
+    node = null;
+    analyserNode = null;
+    playing = false;
+    paused = false;
+  };
+
   const stop = () => {
+    if (hostContext) {
+      detach();
+      return;
+    }
     cancelFade();
     heldAt = position();
     playing = false;
@@ -282,7 +309,18 @@ export function createSynthSession({
     return renderSynthWav(loaded.engineScore, { seconds: secs, intensity, levels: Object.fromEntries(levels), onProgress });
   };
 
+  /** Host clock: load a score without sounding it, or swap it in place while a pass plays. */
+  const prepare = async (validated) => {
+    loaded = validated;
+    const { active } = await ensureNode();
+    active.port.postMessage({ type: 'load', score: validated.engineScore, intensity, levels: monitorLevels() });
+  };
+
   return {
+    prepare,
+    // Host clock: sound the score from `position` at audio time `at` until audio time `end`.
+    cue: (position, at, end) => send({ type: 'cue', position, at, end }),
+    clearCues: () => send({ type: 'clear' }),
     play,
     update,
     load,

@@ -19,8 +19,11 @@ the [DAW API](../API.md#local-daw-sessions) stores them.
 
 - **Add lane › From Tracks** lays a track take on a new audio lane at bar 1.
 - **Add lane › PortOS Synth** adds a lane of Synth code, starting with a short
-  part at the session tempo. Edit it in the lane inspector. A change is rendered
-  when you leave the editor or press ⌘/Ctrl+Enter.
+  part at the session tempo. Edit it in the lane inspector. A change applies
+  when you leave the editor or press ⌘/Ctrl+Enter. The inspector's **Synth
+  studio** drawer opens the Code tab's live remix, section, piano-roll and
+  automation editors on the lane. Their edits rewrite the lane's code, and
+  each one is one undo step.
 - Drag a clip to move it and drag its edges to trim it. The small handles at
   its top corners set the fade-in and fade-out. Moves and trims snap to the
   grid chosen in **Snap** (bar, beat, 1/4 beat, or off). Fades do not snap.
@@ -39,10 +42,17 @@ level, pan and three EQ bands (120 Hz shelf, 1 kHz peak, 6 kHz shelf). These
 use the same mute, solo, pan and EQ rules as the server bounce. Sidechain
 ducking is heard only in a bounce.
 
-A Synth lane is rendered by the server's bounce renderer (`POST /api/daw/synth-render`)
-and plays as one pass from bar 1, so what you hear is what a bounce exports.
-One Synth render runs at a time; render errors appear in the lane inspector
-with the line the compiler stopped at.
+A Synth lane plays as one pass from bar 1. Its code compiles in the browser,
+in the Code tab's sandboxed frame, and plays live through an AudioWorklet on the
+DAW's clock. Each pass starts and stops on the same samples as the audio clips,
+through play, pause, seek and loop. A committed edit swaps in at the same place
+in the bar without stopping the transport. A failed edit leaves the last version
+playing and shows the compile error in the lane inspector.
+
+The server's bounce renderer (`POST /api/daw/synth-render`) also renders the lane
+so the bounce matches it. That render plays as a clip until the browser compile
+is ready, and in a browser without AudioWorklet. One Synth render runs at a time.
+Render errors appear in the lane inspector with the line the compiler stopped at.
 
 ### Mixer
 
@@ -55,6 +65,10 @@ The **Mixer** panel below the timeline holds the master strip and the mix buses.
   master.
 - **Duck under** in the lane inspector ducks a lane under another lane (for
   example a pad under the vocal), by the chosen amount.
+- **Output track:** the track the session was opened from or last bounced to.
+  **Listen & compare** loads its takes, or a local reference, into two slots.
+  It shows their loudness, true peak and differences, and switches between
+  them at matched loudness from the playhead.
 
 ## Bounce and export
 
