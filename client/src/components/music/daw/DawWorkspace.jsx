@@ -16,13 +16,16 @@ import useKeyCapture from '../../../hooks/useKeyCapture';
 import LoadFailedState from '../../ui/LoadFailedState';
 import StudioDeck from '../studio/StudioDeck';
 import { importDawTrack } from '../../../services/apiDaw.js';
+import { createTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 import {
-  SNAP_MODES, arrangementSeconds, duplicateClip, mapClip, mapLane, setClipFades, setClipRate, splitClip, toggleClipLoop,
+  SNAP_MODES, arrangementSeconds, duplicateClip, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop,
 } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
 import { CommitNumber, CommitSlider, CommitText, CommitTextarea } from './DawFields';
-import { newLane, synthStarter } from './dawLaneStarters.js';
+import { newLane, SUPERCOLLIDER_STARTER, synthStarter } from './dawLaneStarters.js';
+import { AiLanePanel, SuperColliderLanePanel } from './DawGeneratedLane';
+import DawRecordUpload from './DawRecordUpload';
 import DawBounceDialog from './DawBounceDialog';
 import DawMixerDrawer from './DawMixerDrawer';
 import DawAddLaneModal from './DawAddLaneModal';
@@ -89,7 +92,8 @@ function SynthLaneEditor({ lane, source, onChange, onRerender }) {
   );
 }
 
-function LaneInspector({ lane, lanes, source, onEdit, onRerender }) {
+function LaneInspector({ session, lane, source, onEdit, onRerender, onPlaceTake }) {
+  const { lanes } = session;
   const change = (fields) => onEdit((session) => mapLane(session, lane.id, () => fields));
   const band = (key, label) => (
     <CommitSlider label={`${lane.name} ${label}`} value={lane.eq[key]} min={-24} max={12} step={0.5}
@@ -126,6 +130,8 @@ function LaneInspector({ lane, lanes, source, onEdit, onRerender }) {
         )}
       </div>
       {lane.kind === 'synth' && !lane.clips.length && <SynthLaneEditor lane={lane} source={source} onChange={change} onRerender={onRerender} />}
+      {lane.kind === 'supercollider' && <SuperColliderLanePanel session={session} lane={lane} onChange={change} onPlaceTake={onPlaceTake} />}
+      {lane.kind === 'ai' && <AiLanePanel session={session} lane={lane} onPlaceTake={onPlaceTake} />}
     </section>
   );
 }
@@ -163,26 +169,73 @@ export default function DawWorkspace({ sessionId }) {
 
   const importTake = async (take) => {
     await daw.flush();
-    daw.replace(await importDawTrack(sessionId, take, { silent: true }));
+    const next = await importDawTrack(sessionId, take, { silent: true });
+    daw.replace(next);
+    return next;
+  };
+  // New audio becomes a library track first, so the take keeps its own record.
+  const importAudio = async (file, { title, startSec }) => {
+    const track = await createTrack({ title: title.slice(0, 200) }, { silent: true });
+    const form = new FormData();
+    form.append('track', file);
+    await uploadTrackAudio(track.id, form, { silent: true });
+    const next = await importTake({ trackId: track.id });
+    const added = next.lanes.at(-1);
+    if (startSec > 0 && added?.clips[0]) {
+      edit((current) => mapClip(current, added.id, added.clips[0].id, (clip) => moveClip(clip, startSec)));
+    }
+    if (added) setSelection({ laneId: added.id, clipId: null });
   };
 
   const addLane = (lane) => {
     edit((current) => ({ ...current, lanes: [...current.lanes, lane] }));
     setSelection({ laneId: lane.id, clipId: null });
   };
+  const laneFull = (session?.lanes.length ?? 0) >= 32;
   const laneEngines = [{
+    id: 'record',
+    label: 'Record or upload',
+    render: ({ busy, add }) => (
+      <DawRecordUpload busy={busy || laneFull} add={add} decode={(bytes) => engine.decode(bytes)} playhead={() => engine?.position() ?? 0} onAudio={importAudio} />
+    ),
+  }, {
     id: 'synth',
     label: 'PortOS Synth',
     render: ({ busy, add }) => (
       <div className="space-y-2 text-sm text-gray-300">
         <p>A PortOS Synth part written as code, rendered on the session clock. It starts with a short part at {session.bpm} BPM that you can edit in the lane inspector.</p>
-        <button type="button" className={PRIMARY_BTN} disabled={busy || session.lanes.length >= 32}
+        <button type="button" className={PRIMARY_BTN} disabled={busy || laneFull}
           onClick={() => add(async () => addLane(newLane('synth', 'Synth', { synthSource: synthStarter(session.bpm) })))}>
           <Plus className="h-4 w-4" /> Add Synth lane
         </button>
       </div>
     ),
+  }, {
+    id: 'supercollider',
+    label: 'SuperCollider',
+    render: ({ busy, add }) => (
+      <div className="space-y-2 text-sm text-gray-300">
+        <p>SuperCollider code rendered in the contained runtime at the session tempo. Each render is saved as a take and placed on the lane. Set up the runtime once from the Code tab.</p>
+        <button type="button" className={PRIMARY_BTN} disabled={busy || laneFull}
+          onClick={() => add(async () => addLane(newLane('supercollider', 'SuperCollider', { scSource: SUPERCOLLIDER_STARTER })))}>
+          <Plus className="h-4 w-4" /> Add SuperCollider lane
+        </button>
+      </div>
+    ),
+  }, {
+    id: 'ai',
+    label: 'AI generator',
+    render: ({ busy, add }) => (
+      <div className="space-y-2 text-sm text-gray-300">
+        <p>A lane filled by a local music generator (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3 and others). Write a prompt in the lane inspector and generate. Every generation is kept as a take you can swap back in.</p>
+        <button type="button" className={PRIMARY_BTN} disabled={busy || laneFull}
+          onClick={() => add(async () => addLane(newLane('ai', 'AI Gen')))}>
+          <Plus className="h-4 w-4" /> Add AI lane
+        </button>
+      </div>
+    ),
   }];
+  const placeTake = (laneId) => (take) => importTake({ ...take, laneId });
 
   useKeyCapture({
     enabled: !!session,
@@ -295,7 +348,8 @@ export default function DawWorkspace({ sessionId }) {
       {clip ? (
         <ClipInspector lane={lane} clip={clip} onSplit={splitSelected} onEdit={edit} onSelect={setSelection} />
       ) : lane ? (
-        <LaneInspector lane={lane} lanes={session.lanes} source={sources[synthBufferKey(lane.id)]} onEdit={edit} onRerender={() => rerenderSynth(lane.id)} />
+        <LaneInspector session={session} lane={lane} source={sources[synthBufferKey(lane.id)]} onEdit={edit}
+          onRerender={() => rerenderSynth(lane.id)} onPlaceTake={placeTake(lane.id)} />
       ) : null}
 
       <DawMixerDrawer session={session} onEdit={edit} />
