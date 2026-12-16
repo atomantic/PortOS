@@ -60,15 +60,18 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
         }, { key: preview.assets[0].key, encoded: image.toString('base64') });
         await page.waitForFunction(() => globalThis.portosComposition);
       };
+      const readPreviewPixel = (time) => page.evaluate(async t => {
+        await globalThis.portosComposition.seek(t);
+        const canvas = document.getElementById('stage');
+        // Reading the render canvas repeatedly can change Chrome's drawing backend.
+        const sampler = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+        sampler.drawImage(canvas, canvas.width / 2, canvas.height / 2, 1, 1, 0, 0, 1, 1);
+        return [...sampler.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      }, time);
       await loadPreview(project);
       const pixels = [];
       for (const t of [0.25, 0.5, 0.75, 1.25]) {
-        const sample = `(async () => {
-          await portosComposition.seek(${t});
-          const canvas = document.getElementById('stage');
-          return [...canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data].slice(0, 3);
-        })()`;
-        const live = await page.evaluate(sample);
+        const live = await readPreviewPixel(t);
         const offset = (Math.round((t - 0.25) * 24) * 64 * 36 + 18 * 64 + 32) * 3;
         const rendered = [...renderedFrames.subarray(offset, offset + 3)];
         expect(rendered).toHaveLength(3);
@@ -82,11 +85,7 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
       expect(pixels[2][1]).toBeGreaterThan(pixels[2][2] + 40);
       // A developed still is exactly the no-effect picture at the same song time.
       await loadPreview({ ...project, scenes: project.scenes.map(scene => ({ ...scene, imageEffect: null })) });
-      const held = await page.evaluate(async () => {
-        await globalThis.portosComposition.seek(1.25);
-        const canvas = document.getElementById('stage');
-        return [...canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data].slice(0, 3);
-      });
+      const held = await readPreviewPixel(1.25);
       expect(held).toEqual(pixels[3]);
     } finally {
       await page.close();
