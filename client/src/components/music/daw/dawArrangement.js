@@ -16,9 +16,15 @@ export const SNAP_MODES = [
   { id: 'sixteenth', label: '1/4 beat' },
   { id: 'off', label: 'Off' },
 ];
-export const LANE_KIND_LABELS = { audio: 'Audio', synth: 'Synth', supercollider: 'SuperCollider', midi: 'MIDI', lyrics: 'Lyrics' };
+export const LANE_KIND_LABELS = { audio: 'Audio', synth: 'Synth', supercollider: 'SuperCollider', ai: 'AI Gen', midi: 'MIDI', lyrics: 'Lyrics' };
 
 export const newDawId = (prefix) => `${prefix}-${uuidv4()}`;
+
+/** A track's active take: the one a generator or an upload just made. */
+export const activeRenderId = (track) => track?.renders?.findLast((render) => render.audioFilename === track.audioFilename)?.id ?? null;
+
+/** The DAW's handoff address for one track take. */
+export const dawTakePath = (trackId, renderId) => `/music/daw/new?${new URLSearchParams({ trackId, ...(renderId ? { renderId } : {}) })}`;
 export const dbToGain = (db) => 10 ** (db / 20);
 const round = (seconds) => Math.round(seconds * DAW_SAMPLE_RATE) / DAW_SAMPLE_RATE;
 

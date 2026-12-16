@@ -48,6 +48,7 @@ import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultMo
 import { safeReadStorage, safeRemoveStorage, safeWriteStorage } from '../../lib/safeStorage.js';
 import { createTrack, getTrack, updateTrack } from '../../services/apiTracks.js';
 import { describeMusic, generateLyrics } from '../../services/apiMusic.js';
+import { activeRenderId, dawTakePath } from './daw/dawArrangement.js';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 
 const STEPS = [
@@ -113,6 +114,7 @@ export default function MusicDesigner() {
   const [describeSent, setDescribeSent] = useState(null);
   const [lyricsSent, setLyricsSent] = useState(null);
   const [title, setTitle] = useState('');
+  const [openInDaw, setOpenInDaw] = useState(false);
   const [trackId, setTrackId] = useState('');
   const [draftLoading, setDraftLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -380,7 +382,8 @@ export default function MusicDesigner() {
     setLyricsSent(typeof res.sentPrompt === 'string' ? { sentPrompt: res.sentPrompt, additions: res.promptAdditions || [] } : null);
   };
 
-  const openTrack = (track) => navigate(`/music/tracks/${encodeURIComponent(track.id)}`);
+  // A finished take opens its track, or the DAW with it when the user chose that.
+  const openTrack = (track) => navigate(openInDaw ? dawTakePath(track.id, activeRenderId(track)) : `/music/tracks/${encodeURIComponent(track.id)}`);
 
   const busy = describing || writing;
   const draftReady = !draftLoading && !loadError;
@@ -708,6 +711,12 @@ export default function MusicDesigner() {
               className={FIELD_CLASS}
             />
           </label>
+          {renderEngine !== 'suno' && (
+            <label className="flex min-h-9 items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={openInDaw} onChange={(event) => setOpenInDaw(event.target.checked)} />
+              Open the take in the DAW when it is ready
+            </label>
+          )}
           {renderEngine === 'suno' && (
             <SunoMcpPanel key={sessionRef.current} title={title} prompt={description} lyrics={lyrics} disabled={busy || !draftReady} />
           )}

@@ -54,6 +54,7 @@ import {
   TRACK_PROMPT_MAX,
 } from '../../services/apiTracks.js';
 import { listAlbums } from '../../services/apiAlbums.js';
+import { dawTakePath } from './daw/dawArrangement.js';
 
 // Cap audio uploads to match the server's MUSIC_UPLOAD_MAX_BYTES (50MB).
 const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
@@ -454,7 +455,7 @@ export default function TracksManager() {
 
   const openRenderInDaw = (render) => {
     if (!persisted?.id || !render?.id) return;
-    navigate(`/music/daw/new?trackId=${encodeURIComponent(persisted.id)}&renderId=${encodeURIComponent(render.id)}`);
+    navigate(dawTakePath(persisted.id, render.id));
   };
 
   const deleteRender = async (render) => {

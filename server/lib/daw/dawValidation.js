@@ -51,7 +51,7 @@ const group = z.strictObject({ ...strip, gainDb: level });
 const synthSource = z.string().max(LOCAL_SYNTH_MAX_SOURCE_BYTES)
   .refine((source) => Buffer.byteLength(source) <= LOCAL_SYNTH_MAX_SOURCE_BYTES, 'Synth source is too large');
 const lane = z.strictObject({
-  ...strip, kind: z.enum(['audio', 'synth', 'supercollider', 'midi', 'lyrics']), color: color.optional(),
+  ...strip, kind: z.enum(['audio', 'synth', 'supercollider', 'ai', 'midi', 'lyrics']), color: color.optional(),
   groupId: id.nullish(), gainDb: z.number().min(-60).max(12).default(0),
   duckByLaneId: id.nullish(), duckAmount: z.number().min(0).max(1).default(0),
   clips: records(clip, 128).default([]),
@@ -103,10 +103,14 @@ export const dawSessionSchema = createFields.refine(hasValidDawRouting, 'Invalid
 export const dawCreateSchema = createFields;
 export const dawPatchSchema = sessionFields.partial().refine((patch) => Object.keys(patch).length > 0, 'Provide a session field to update');
 
+// `laneId` places one take as the only clip of an existing lane (a generated lane's
+// new take) instead of adding a lane, keeping that lane's kind, source and strip.
 export const dawImportSchema = z.strictObject({
   trackId, renderId: id.optional(),
   stems: z.array(z.strictObject({ audioFilename: filename, stemRole: id, sourceRenderId: id.optional() })).min(1).max(32).optional(),
-}).refine((value) => !value.renderId || !value.stems, 'Choose a take or a set of stems');
+  laneId: id.optional(),
+}).refine((value) => !value.renderId || !value.stems, 'Choose a take or a set of stems')
+  .refine((value) => !value.laneId || !value.stems, 'Place one take, not stems, on an existing lane');
 
 export const dawBounceSchema = z.strictObject({
   range: range.optional(),
