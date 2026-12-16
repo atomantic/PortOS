@@ -12,18 +12,39 @@ the [DAW API](../API.md#local-daw-sessions) stores them.
 - **Open in DAW** on a track take (Music › Tracks) goes to `/music/daw/new`
   with that take. From there, create a session around it or add it as a lane
   of an existing session.
-- **Open in DAW** in the Code tab (PortOS Synth) creates a session whose first
-  lane holds the editor's code, at the tempo its `song({ bpm })` header names.
+- **Open in DAW** in the Code tab (PortOS Synth or SuperCollider) creates a
+  session whose first lane holds the editor's code. A Synth session uses the
+  tempo its `song({ bpm })` header names.
+- In Music › Generate, check **Open the take in the DAW when it is ready** on
+  the Render step to go to `/music/daw/new` with the finished take instead of
+  its track.
 
 ## Arranging
 
 - **Add lane › From Tracks** lays a track take on a new audio lane at bar 1.
+- **Add lane › Record or upload** saves an audio file, or a microphone
+  recording, to the music library as a new track and lays it on a new lane. An
+  upload starts at bar 1. A recording starts where the playhead was when
+  recording began. Formats the library does not store, such as a browser
+  recording, are saved as WAV.
 - **Add lane › PortOS Synth** adds a lane of Synth code, starting with a short
   part at the session tempo. Edit it in the lane inspector. A change applies
   when you leave the editor or press ⌘/Ctrl+Enter. The inspector's **Synth
   studio** drawer opens the Code tab's live remix, section, piano-roll and
   automation editors on the lane. Their edits rewrite the lane's code, and
   each one is one undo step.
+- **Add lane › SuperCollider** adds a lane of SuperCollider code. In the lane
+  inspector, set a length and choose **Render**. The contained SuperCollider
+  runtime renders it at the session tempo (40–240 BPM). Set up the runtime once
+  from Music › Code › SuperCollider.
+- **Add lane › AI generator** adds a lane filled by a local music generator
+  (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3 and the other engines the
+  Tracks generator offers). Write a prompt in the lane inspector and generate.
+  For Chiptune or a drawn waveform, make the take in Music › Tracks and add it
+  with **From Tracks**.
+- A SuperCollider or AI lane keeps its takes on its own track, named after the
+  session and lane. Each new take replaces the lane's clip at bar 1. **Takes**
+  in the lane inspector swaps an earlier take back in.
 - Drag a clip to move it and drag its edges to trim it. The small handles at
   its top corners set the fade-in and fade-out. Moves and trims snap to the
   grid chosen in **Snap** (bar, beat, 1/4 beat, or off). Fades do not snap.

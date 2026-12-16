@@ -28,8 +28,12 @@ vi.mock('../../services/apiSystem.js', () => ({
 // the wizard's hand-off (prompt = the enriched description, lyrics = possibly
 // empty) is directly assertable without the engine-list fetch.
 vi.mock('./MusicGenPanel', () => ({
-  default: ({ title, prompt, lyrics }) => (
-    <div data-testid="gen-panel" data-title={title} data-prompt={prompt} data-lyrics={lyrics} />
+  default: ({ title, prompt, lyrics, onGenerated }) => (
+    <div data-testid="gen-panel" data-title={title} data-prompt={prompt} data-lyrics={lyrics}>
+      <button type="button" onClick={() => onGenerated({ id: 'track-draft', audioFilename: 'take-2.wav', renders: [
+        { id: 'render-1', audioFilename: 'take-1.wav' }, { id: 'render-2', audioFilename: 'take-2.wav' },
+      ] })}>Finish generation</button>
+    </div>
   ),
 }));
 
@@ -78,6 +82,7 @@ const renderAt = (path, switchTo) => render(
       <Route path="/music/:tab" element={<><LocationDisplay /><MusicDesigner /></>} />
       <Route path="/music/:tab/:id" element={<><LocationDisplay /><MusicDesigner /></>} />
       <Route path="/music/tracks/:id" element={<LocationDisplay />} />
+      <Route path="/music/daw/new" element={<LocationDisplay />} />
     </Routes>
   </MemoryRouter>,
 );
@@ -377,6 +382,18 @@ describe('<MusicDesigner>', () => {
   });
 
   describe('the render engine', () => {
+    it('opens a finished take in its track, or in the DAW when asked', async () => {
+      const first = renderAt('/music/generate/render?trackId=track-draft');
+      fireEvent.click(await screen.findByRole('button', { name: 'Finish generation' }));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/tracks\/track-draft$/));
+      first.unmount();
+
+      renderAt('/music/generate/render?trackId=track-draft');
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Open the take in the DAW when it is ready' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Finish generation' }));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/new?trackId=track-draft&renderId=render-2'));
+    });
+
     it('swaps to the drawn-waveform engine and keeps it across step navigation', async () => {
       getTrack.mockResolvedValue({
         id: 'track-saved', title: 'Named Track', concept: 'x', prompt: 'Glassy tidal ambient.', lyrics: '',

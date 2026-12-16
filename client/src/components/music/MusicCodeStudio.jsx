@@ -21,7 +21,7 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS } from './designerStyles';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack } from '../../services/apiTracks.js';
 import { loadSavedCodeSong, savedCodeSongPath } from './studio/savedCodeSong.js';
-import OpenCodeInDaw from './daw/OpenCodeInDaw';
+import OpenCodeInDaw, { DAW_CODE_LANGUAGES } from './daw/OpenCodeInDaw';
 
 const DRAFT_KEY = 'music-code-studio';
 // The tab's own record, so trying an idea here never replaces the code a
@@ -124,8 +124,8 @@ export default function MusicCodeStudio() {
             Copy track link
           </button>
         )}
-        codeActions={({ code, language: editorLanguage, hasCode, locked }) => editorLanguage === 'synth' && hasCode && (
-          <OpenCodeInDaw code={code} title={songTitle.trim() || codeSongTitle(brief)} disabled={locked} />
+        codeActions={({ code, language: editorLanguage, hasCode, locked }) => DAW_CODE_LANGUAGES.includes(editorLanguage) && hasCode && (
+          <OpenCodeInDaw code={code} language={editorLanguage} title={songTitle.trim() || codeSongTitle(brief)} disabled={locked} />
         )}
         starter={scoreStarter(state?.synthStarter)}
         midiTrack={state?.midiTrack?.trackId ? state.midiTrack : null}

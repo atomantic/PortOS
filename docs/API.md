@@ -146,7 +146,10 @@ library by basename.
 
 Import with `{ trackId }` for the active take, `{ trackId, renderId }` for
 a specific take, or `{ trackId, stems: [{ audioFilename, stemRole, sourceRenderId? }] }`
-for files already in the library.
+for files already in the library. Add `laneId` (with a single take, not stems) to place
+the take as the only clip of that existing lane instead of adding a lane. The
+lane keeps its kind, code and strip. This is how a SuperCollider or AI lane
+places a new take.
 
 Bounce options include `format` (`wav`, `flac`, or `mp3`), `range` with start
 and end seconds, `laneIds`, and `scope` (`mix` or `stems`). The full mix runs

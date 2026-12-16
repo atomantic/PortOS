@@ -10,7 +10,7 @@ const panel = vi.hoisted(() => ({ props: null, code: '', language: 'synth' }));
 
 vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn() }));
 vi.mock('./CodePanel', () => ({
-  supportsCodeLanguage: (language) => ['synth', 'walzer', 'tonejs'].includes(language),
+  supportsCodeLanguage: (language) => ['synth', 'walzer', 'tonejs', 'supercollider'].includes(language),
   default: (props) => {
     panel.props = props;
     return (
@@ -195,6 +195,18 @@ describe('<MusicCodeStudio>', () => {
       title: 'Night bass', bpm: 96,
       lanes: [expect.objectContaining({ kind: 'synth', name: 'Night bass', synthSource: panel.code, clips: [] })],
     }, { silent: true });
+  });
+
+  it('opens SuperCollider code as a lane the DAW renders', async () => {
+    panel.code = 'Pbind(\\degree, Pseq([0, 2], inf))';
+    panel.language = 'supercollider';
+    createDawSession.mockResolvedValue({ id: 'daw-2' });
+    renderAt('/music/code/supercollider');
+    fireEvent.click(screen.getByRole('button', { name: 'Open in DAW' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-2'));
+    expect(createDawSession.mock.calls[0][0]).toMatchObject({
+      bpm: 120, lanes: [expect.objectContaining({ kind: 'supercollider', scSource: panel.code, clips: [] })],
+    });
   });
 
   it('offers no DAW handoff for code the DAW cannot render', () => {

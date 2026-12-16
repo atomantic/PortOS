@@ -7,7 +7,8 @@ import {
   bounceDawSession, createDawSession, getDawSession, importDawTrack, listDawSessions, patchDawSession, renderDawSynth,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
-import { getTrack } from '../../../services/apiTracks.js';
+import { createTrack, getTrack, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
+import { renderSuperCollider } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
 
@@ -22,6 +23,19 @@ vi.mock('../../../hooks/useSseProgress', () => ({
 }));
 vi.mock('../../../services/apiTracks.js', () => ({
   getTrack: vi.fn(), listTracks: vi.fn(async () => []), listMusicLibrary: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
+  createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(), TRACK_PROMPT_MAX: 8000,
+}));
+vi.mock('../../../services/apiMusic.js', () => ({
+  renderSuperCollider: vi.fn(), cancelSuperColliderRender: vi.fn(async () => ({})),
+  superColliderRenderEventsUrl: (jobId) => `/api/music/supercollider/renders/${jobId}/events`,
+}));
+// The generator panel has its own suite; here it stands in for a finished generation.
+vi.mock('../MusicGenPanel', () => ({
+  default: ({ prompt, onGenerated }) => (
+    <button type="button" onClick={() => onGenerated({ id: 'track-ai', audioFilename: 'keys-2.wav', renders: [
+      { id: 'take-1', audioFilename: 'keys-1.wav' }, { id: 'take-2', audioFilename: 'keys-2.wav' },
+    ] })}>Generate {prompt}</button>
+  ),
 }));
 
 // The sandboxed compile frame never runs in jsdom; each test decides what the browser compile returns.
@@ -267,5 +281,90 @@ describe('<DawStudio>', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
+  });
+
+  it('renders a SuperCollider lane at the session tempo and places the take on that lane', async () => {
+    getDawSession.mockResolvedValue(session());
+    renderSuperCollider.mockResolvedValue({ jobId: 'sc-job-1' });
+    createTrack.mockResolvedValue({ id: 'track-sc' });
+    saveSuperColliderTake.mockResolvedValue({ filename: 'sc.wav', track: { id: 'track-sc', renders: [{ id: 'sc-take', audioFilename: 'sc.wav' }] } });
+    getTrack.mockResolvedValue({ id: 'track-sc', renders: [{ id: 'sc-take', audioFilename: 'sc.wav', engine: 'supercollider', createdAt: '2026-12-01T00:00:00.000Z' }] });
+    importDawTrack.mockImplementation(async (_id, { laneId }) => {
+      const current = patchDawSession.mock.calls.at(-1)[1];
+      return { ...session(), lanes: current.lanes.map((lane) => (lane.id === laneId ? { ...lane, clips: [{
+        id: 'clip-sc', label: 'SC', audioFilename: 'sc.wav', sourceTrackId: 'track-sc', sourceRenderId: 'sc-take',
+        startSec: 0, durationSec: 8, inSec: 0, outSec: 8, fadeInSec: 0, fadeOutSec: 0, gainDb: 0, playbackRate: 1, loop: false,
+      }] } : lane)) };
+    });
+    useSseProgress.mockImplementation((url) => (url?.includes('/supercollider/')
+      ? { latest: { type: 'complete', result: {} }, closed: true } : { latest: null, closed: false }));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'SuperCollider' }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add SuperCollider lane' }));
+    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[1]?.kind).toBe('supercollider'), { timeout: 2000 });
+    const laneId = patchDawSession.mock.calls.at(-1)[1].lanes[1].id;
+
+    fireEvent.change(within(inspector).getByLabelText('Length (s)'), { target: { value: '8' } });
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Render' }));
+    await waitFor(() => expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-sc', renderId: 'sc-take', laneId }, { silent: true }));
+    expect(renderSuperCollider).toHaveBeenCalledWith({ code: expect.stringContaining('SynthDef'), durationSec: 8, tempoBpm: 120 }, { silent: true });
+    expect(createTrack).toHaveBeenCalledWith({ title: 'Night drive · SuperCollider' }, { silent: true });
+    expect(saveSuperColliderTake).toHaveBeenCalledWith('track-sc', { jobId: 'sc-job-1', title: 'SuperCollider' }, { silent: true });
+    expect(await within(inspector).findByText('On the lane')).toBeInTheDocument();
+    expect(within(inspector).getByRole('link', { name: 'Open track' })).toHaveAttribute('href', '/music/tracks/track-sc');
+  });
+
+  it('places each AI generation on its lane and swaps an earlier take back in', async () => {
+    getDawSession.mockResolvedValue(session());
+    getTrack.mockResolvedValue({ id: 'track-ai', renders: [{ id: 'take-1', audioFilename: 'keys-1.wav' }, { id: 'take-2', audioFilename: 'keys-2.wav' }] });
+    importDawTrack.mockImplementation(async (_id, { renderId, laneId }) => {
+      const current = patchDawSession.mock.calls.at(-1)[1];
+      return { ...session(), lanes: current.lanes.map((lane) => (lane.id === laneId ? { ...lane, clips: [{
+        id: `clip-${renderId}`, label: 'Keys', audioFilename: `keys-${renderId.at(-1)}.wav`, sourceTrackId: 'track-ai', sourceRenderId: renderId,
+        startSec: 0, durationSec: 8, inSec: 0, outSec: 8, fadeInSec: 0, fadeOutSec: 0, gainDb: 0, playbackRate: 1, loop: false,
+      }] } : lane)) };
+    });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'AI generator' }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add AI lane' }));
+    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[1]?.kind).toBe('ai'), { timeout: 2000 });
+    const laneId = patchDawSession.mock.calls.at(-1)[1].lanes[1].id;
+
+    fireEvent.change(within(inspector).getByLabelText('Prompt'), { target: { value: 'warm keys' } });
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Generate warm keys' }));
+    await waitFor(() => expect(importDawTrack).toHaveBeenLastCalledWith(SESSION_ID, { trackId: 'track-ai', renderId: 'take-2', laneId }, { silent: true }));
+
+    const earlier = (await within(inspector).findByText(/keys-1\.wav/)).closest('li');
+    fireEvent.click(within(earlier).getByRole('button', { name: 'Use' }));
+    await waitFor(() => expect(importDawTrack).toHaveBeenLastCalledWith(SESSION_ID, { trackId: 'track-ai', renderId: 'take-1', laneId }, { silent: true }));
+  });
+
+  it('uploads audio as a library track and saves a browser format as WAV first', async () => {
+    getDawSession.mockResolvedValue(session());
+    createTrack.mockResolvedValue({ id: 'track-up' });
+    uploadTrackAudio.mockResolvedValue({});
+    importDawTrack.mockResolvedValue(session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'Record or upload' }))[0]);
+    const input = screen.getByLabelText(/Choose audio file/);
+
+    fireEvent.change(input, { target: { files: [new File(['RIFF'], 'Guitar take.wav', { type: 'audio/wav' })] } });
+    await waitFor(() => expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-up' }, { silent: true }));
+    expect(createTrack).toHaveBeenCalledWith({ title: 'Guitar take' }, { silent: true });
+    expect(uploadTrackAudio.mock.calls[0][1].get('track').name).toBe('Guitar take.wav');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'Record or upload' }))[0]);
+    fireEvent.change(screen.getByLabelText(/Choose audio file/), { target: { files: [new File(['x'], 'memo.webm', { type: 'audio/webm' })] } });
+    await waitFor(() => expect(uploadTrackAudio).toHaveBeenCalledTimes(2));
+    const converted = uploadTrackAudio.mock.calls[1][1].get('track');
+    expect(converted.name).toBe('memo.wav');
+    expect(converted.type).toBe('audio/wav');
+    expect(engine.current.decode).toHaveBeenCalled();
   });
 });
