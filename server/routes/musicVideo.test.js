@@ -933,7 +933,7 @@ describe('musicVideo routes', () => {
   it('DELETE /:id soft-deletes', async () => {
     const r = await request(app).delete('/api/music-video/mv-1');
     expect(r.status).toBe(200);
-    expect(svc.deleteProject).toHaveBeenCalledWith('mv-1');
+    expect(svc.deleteProject).toHaveBeenCalledWith('mv-1', { requireArchived: true });
   });
 
   describe('POST /:id/analyze', () => {

@@ -32,7 +32,7 @@ export default function ProjectManageActions({ project, cloning, onFork, confirm
       >
         <Clapperboard size={15} aria-hidden="true" /> Fork
       </button>
-      <div className="ml-auto">
+      {project.libraryArchived === true && <div className="ml-auto">
         {confirmingDelete ? (
           <ConfirmButtonPair
             prompt="Delete?"
@@ -53,7 +53,7 @@ export default function ProjectManageActions({ project, cloning, onFork, confirm
             <Trash2 size={15} aria-hidden="true" /> Delete
           </button>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

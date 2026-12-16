@@ -139,7 +139,7 @@ export default function MusicVideoProjectCard({
           </button>
         </div>
 
-        {isConfirmingDelete ? (
+        {project.libraryArchived === true && (isConfirmingDelete ? (
           <ConfirmButtonPair
             prompt="Delete?"
             confirmText="Delete"
@@ -158,7 +158,7 @@ export default function MusicVideoProjectCard({
           >
             <Trash2 size={13} aria-hidden="true" />
           </button>
-        )}
+        ))}
       </div>
     </div>
   );

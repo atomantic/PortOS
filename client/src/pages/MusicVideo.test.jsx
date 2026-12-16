@@ -91,6 +91,7 @@ describe('MusicVideo project status filter', () => {
     getMusicVideoProject.mockImplementation(async id => id === scrap.id ? scrap : active);
     renderMV();
     await screen.findByRole('heading', { name: active.name });
+    expect(screen.queryByRole('button', { name: `Delete project ${active.name}` })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(screen.queryByRole('heading', { name: scrap.name })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
@@ -523,10 +524,18 @@ describe('MusicVideo main page project cards', () => {
     expect(cloneMusicVideoProject).toHaveBeenCalledExactlyOnceWith(PROJECT_WITH_CLIP.id, {}, { silent: true });
   });
 
-  it('handles deleting a project directly from its card with confirmation', async () => {
-    deleteMusicVideoProject.mockResolvedValueOnce({ ok: true });
-    listMusicVideoProjects.mockResolvedValueOnce([PROJECT_WITH_CLIP]);
+  const openArchive = (projects) => {
+    listMusicVideoProjectSummaries.mockImplementation(async ({ statusFilter }) => {
+      const items = statusFilter === 'archived' ? projects : [];
+      return { items, total: items.length, nextCursor: null };
+    });
     renderMV();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+  };
+
+  it('handles deleting an archived project from its card with confirmation', async () => {
+    deleteMusicVideoProject.mockResolvedValueOnce({ ok: true });
+    openArchive([{ ...PROJECT_WITH_CLIP, libraryArchived: true }]);
 
     const card = await screen.findByTestId(`mv-project-card-${PROJECT_WITH_CLIP.id}`);
 
@@ -542,9 +551,9 @@ describe('MusicVideo main page project cards', () => {
   });
 
   describe('deleting from the project grid keeps the reader in place', () => {
-    const A = { ...PROJECT_WITH_CLIP, id: 'mv-a', name: 'Alpha Video', createdAt: '2026-10-03T00:00:00.000Z' };
-    const B = { ...PROJECT_NO_CLIP, id: 'mv-b', name: 'Bravo Video', createdAt: '2026-10-02T00:00:00.000Z' };
-    const C = { ...PROJECT_WITH_CLIP, id: 'mv-c', name: 'Charlie Video', createdAt: '2026-10-01T00:00:00.000Z' };
+    const A = { ...PROJECT_WITH_CLIP, id: 'mv-a', name: 'Alpha Video', libraryArchived: true, createdAt: '2026-10-03T00:00:00.000Z' };
+    const B = { ...PROJECT_NO_CLIP, id: 'mv-b', name: 'Bravo Video', libraryArchived: true, createdAt: '2026-10-02T00:00:00.000Z' };
+    const C = { ...PROJECT_WITH_CLIP, id: 'mv-c', name: 'Charlie Video', libraryArchived: true, createdAt: '2026-10-01T00:00:00.000Z' };
     const confirmDeleteOf = async (project) => {
       const card = await screen.findByTestId(`mv-project-card-${project.id}`);
       fireEvent.click(within(card).getByRole('button', { name: `Delete project ${project.name}` }));
@@ -554,9 +563,12 @@ describe('MusicVideo main page project cards', () => {
     };
 
     it('collapses the card, then moves focus to the next surviving card without scrolling', async () => {
-      deleteMusicVideoProject.mockResolvedValueOnce({ ok: true });
-      listMusicVideoProjects.mockResolvedValueOnce([A, B, C]);
-      renderMV();
+      const projects = [A, B, C];
+      deleteMusicVideoProject.mockImplementationOnce(async (id) => {
+        projects.splice(projects.findIndex(project => project.id === id), 1);
+        return { ok: true };
+      });
+      openArchive(projects);
       const grid = await screen.findByTestId('mv-project-grid');
       const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus');
       await confirmDeleteOf(B);
@@ -569,9 +581,12 @@ describe('MusicVideo main page project cards', () => {
     });
 
     it('falls back to the previous card for the last one and to the grid when none remain', async () => {
-      deleteMusicVideoProject.mockResolvedValue({ ok: true });
-      listMusicVideoProjects.mockResolvedValueOnce([A, B]);
-      renderMV();
+      const projects = [A, B];
+      deleteMusicVideoProject.mockImplementation(async (id) => {
+        projects.splice(projects.findIndex(project => project.id === id), 1);
+        return { ok: true };
+      });
+      openArchive(projects);
       const grid = await screen.findByTestId('mv-project-grid');
       await confirmDeleteOf(B);
       await waitFor(() => expect(screen.queryByTestId('mv-project-card-mv-b')).toBeNull());
@@ -584,8 +599,7 @@ describe('MusicVideo main page project cards', () => {
 
     it('keeps the card and its delete action when the delete fails', async () => {
       deleteMusicVideoProject.mockRejectedValueOnce(new Error('Disk busy'));
-      listMusicVideoProjects.mockResolvedValueOnce([A, B]);
-      renderMV();
+      openArchive([A, B]);
       await confirmDeleteOf(A);
       await waitFor(() => expect(deleteMusicVideoProject).toHaveBeenCalledTimes(1));
       const card = screen.getByTestId('mv-project-card-mv-a');

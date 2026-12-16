@@ -116,7 +116,7 @@ router.get('/catalog-completion', asyncHandler(async (req, res) => {
 
 // Sidebar sub-nav rows; registered before /:id so "names" is not read as an id.
 router.get('/names', asyncHandler(async (_req, res) => {
-  res.json(await listProjectNames());
+  res.json(await listProjectNames({ excludeArchived: true }));
 }));
 
 // Newest MIDI transcription per linked track for the Tracks page read-through.
@@ -215,7 +215,7 @@ router.put('/:id/library-archive', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  await deleteProject(req.params.id);
+  await deleteProject(req.params.id, { requireArchived: true });
   res.json({ ok: true });
 }));
 

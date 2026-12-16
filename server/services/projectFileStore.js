@@ -95,8 +95,9 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     return (includeDeleted ? all : all.filter((project) => !project.deleted)).map((project) => project.id);
   }
 
-  async function listProjectNames() {
-    return (await listProjects()).map(({ id, name }) => ({ id, name: name ?? null }));
+  async function listProjectNames({ excludeArchived = false } = {}) {
+    return (await listProjects()).filter(project => !excludeArchived || project.libraryArchived !== true)
+      .map(({ id, name }) => ({ id, name: name ?? null }));
   }
 
   async function createProject(input, buildOptions = {}) {
@@ -119,8 +120,9 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     return persisted[idx];
   }
 
-  async function deleteProject(id) {
+  async function deleteProject(id, { validate } = {}) {
     const { all, idx } = await loadAllAndIndex(id);
+    validate?.(all[idx]);
     const now = new Date().toISOString();
     all[idx] = { ...all[idx], deleted: true, deletedAt: now, updatedAt: now };
     await saveAll(all);

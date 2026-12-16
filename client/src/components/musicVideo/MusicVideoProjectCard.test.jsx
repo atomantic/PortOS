@@ -187,7 +187,7 @@ describe('MusicVideoProjectCard', () => {
 
     const { rerender } = render(
       <MusicVideoProjectCard
-        project={BASE_PROJECT}
+        project={{ ...BASE_PROJECT, libraryArchived: true }}
         onClone={onClone}
         onRequestDelete={onRequestDelete}
         isConfirmingDelete={false}
@@ -205,7 +205,7 @@ describe('MusicVideoProjectCard', () => {
     // When confirming delete
     rerender(
       <MusicVideoProjectCard
-        project={BASE_PROJECT}
+        project={{ ...BASE_PROJECT, libraryArchived: true }}
         onClone={onClone}
         onRequestDelete={onRequestDelete}
         isConfirmingDelete={true}

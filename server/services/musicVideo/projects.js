@@ -1,3 +1,4 @@
+import { ServerError } from '../../lib/errorHandler.js';
 import { assertMusicVideoMediaSelections } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 /**
  * Music Video — project store backend dispatcher (#1760, Phase 1).
@@ -90,8 +91,8 @@ export async function listProjects({ stored = false, ...options } = {}) {
 }
 
 /** Live `{ id, name }` rows for the sidebar's Music Video sub-nav. */
-export async function listProjectNames() {
-  return (await selectBackend()).listProjectNames();
+export async function listProjectNames(options) {
+  return (await selectBackend()).listProjectNames(options);
 }
 
 export async function listProjectVersionPage(rootId, options) {
@@ -376,8 +377,14 @@ export async function updateProjectForEdit(id, patch) {
   return { before: edit.before, after: named ? await getProject(id, edit.reads ? { catalogReads: edit.reads } : {}) : edit.after };
 }
 
-export async function deleteProject(id) {
-  const result = await (await selectBackend()).deleteProject(id);
+function requireArchivedProject(project) {
+  if (project.libraryArchived !== true) {
+    throw new ServerError('Move this project to Archive before deleting it.', { status: 409, code: 'MUSIC_VIDEO_ARCHIVE_REQUIRED' });
+  }
+}
+
+export async function deleteProject(id, { requireArchived = false } = {}) {
+  const result = await (await selectBackend()).deleteProject(id, requireArchived ? { validate: requireArchivedProject } : undefined);
   musicVideoEvents.emit('project-deleted', { projectId: id });
   // Soft-delete tombstone — push the deletion to subscribed peers immediately.
   emitRecordDeleted('musicVideoProject', id);
