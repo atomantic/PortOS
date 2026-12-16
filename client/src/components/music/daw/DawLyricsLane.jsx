@@ -133,7 +133,7 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
                   style={{ left: px(startSec), width }}>
                   <button type="button" className="min-w-0 flex-1 truncate px-1 text-left text-xs hover:bg-port-card" aria-current={index === active ? 'true' : undefined}
                     title={cue.text} onClick={() => onSeek(Math.max(0, startSec))}>{cue.text}</button>
-                  <button type="button" className="shrink-0 px-1 text-gray-400 hover:text-white pointer-coarse:min-w-11" aria-label={`Edit line ${index + 1}`} onClick={() => setEditing(index)}>
+                  <button type="button" className="shrink-0 px-1 text-gray-400 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Edit line ${index + 1}`} onClick={() => setEditing(index)}>
                     <Pencil className="h-3 w-3" />
                   </button>
                 </div>
