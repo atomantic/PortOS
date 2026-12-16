@@ -18,10 +18,12 @@ CLI contract (mirrors the generate_* audio sidecars):
 
 Progress protocol (mirrors the image/video/musicgen sidecars): STAGE:<name>
 [:detail] lines on stderr drive the JS-side progress display; a final
-`RESULT:<json>` line on stdout reports the written path + byte count.
+`RESULT:<json>` line on stdout reports the written path, byte count and the
+beat grid MuScriptor returned (`beatGrid`, JSON or null).
 """
 
 import argparse
+import math
 import os
 import sys
 from importlib.metadata import PackageNotFoundError, version
@@ -159,6 +161,46 @@ def _weights_cached(size):
     return False
 
 
+# Bound the beat grid echoed in RESULT: a long song has a few thousand beats.
+_BEAT_GRID_MAX_VALUES = 20000
+
+
+def _beat_grid_payload(grid):
+    """MuScriptor's beat grid as plain JSON (numbers, lists and string-keyed
+    dicts; tensors and arrays via tolist), or None when it is absent, empty,
+    too large or of an unknown shape. Non-finite numbers are dropped so the
+    RESULT line stays valid JSON."""
+    budget = [_BEAT_GRID_MAX_VALUES]
+
+    def convert(value, depth):
+        if depth > 4 or value is None:
+            return None
+        if hasattr(value, "detach"):
+            value = value.detach().cpu()
+        if hasattr(value, "tolist"):
+            value = value.tolist()
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, (int, float)):
+            budget[0] -= 1
+            if budget[0] < 0:
+                raise OverflowError("beat grid too large")
+            return float(value) if math.isfinite(value) else None
+        if isinstance(value, dict):
+            out = {str(k): convert(v, depth + 1) for k, v in value.items()}
+            out = {k: v for k, v in out.items() if v is not None}
+            return out or None
+        if isinstance(value, (list, tuple)):
+            out = [item for item in (convert(v, depth + 1) for v in value) if item is not None]
+            return out or None
+        return None
+
+    try:
+        return convert(grid, 0)
+    except Exception:  # an unexpected grid shape never fails a finished transcription
+        return None
+
+
 @install_hf_error_handler
 def main():
     if sys.argv[1:] == ["--check-runtime"]:
@@ -200,7 +242,7 @@ def main():
     model = _load_model(TranscriptionModel, args.model)
 
     log_stage("transcribe", os.path.basename(args.audio))
-    midi_bytes, _beat_grid = model.transcribe_and_postprocess(args.audio)
+    midi_bytes, beat_grid = model.transcribe_and_postprocess(args.audio)
     if not midi_bytes:
         print("ERROR: muscriptor returned no MIDI data", file=sys.stderr, flush=True)
         return 1
@@ -216,6 +258,7 @@ def main():
         "output": args.output,
         "model": args.model,
         "bytes": len(midi_bytes),
+        "beatGrid": _beat_grid_payload(beat_grid),
     }
     emit_result(result)
     log_stage("done")
