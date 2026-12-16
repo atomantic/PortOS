@@ -89,6 +89,35 @@ it.skipIf(!ffmpeg || !ffprobe)('seeds from the active take and appends aligned s
   expect((await api('post', `${base}/import-track`, { trackId: track.id, stems: [{ audioFilename: '../fixture.wav', stemRole: 'lead' }] })).status).toBe(400);
 });
 
+it.skipIf(!ffmpeg || !ffprobe)('places a generated take as the only clip of its own lane', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const audioFilename = 'generated.wav';
+  const tone = await runFfmpegProcess({
+    bin: ffmpeg,
+    args: ['-y', '-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=48000:duration=2', join(PATHS.music, audioFilename)],
+  });
+  expect(tone.ok).toBe(true);
+  const track = await createTrack({ title: 'Generated lane', audioFilename });
+  const lane = { id: 'lane-sc', name: 'Texture', kind: 'supercollider', scSource: 'Pbind(\\degree, 0)', clips: [] };
+  const { id } = await create({ title: 'Generated', lanes: [lane, { id: 'lane-ai', name: 'Keys', kind: 'ai', clips: [] }] });
+  const base = `/sessions/${id}`;
+
+  const placed = await api('post', `${base}/import-track`, { trackId: track.id, laneId: 'lane-sc' });
+  expect(placed.status).toBe(200);
+  expect(placed.body.lanes).toHaveLength(2);
+  expect(placed.body.lanes[0]).toMatchObject({
+    id: 'lane-sc', kind: 'supercollider', scSource: lane.scSource,
+    clips: [expect.objectContaining({ audioFilename, sourceTrackId: track.id, startSec: 0, durationSec: 2 })],
+  });
+  // A second take replaces the first rather than stacking clips.
+  const again = await api('post', `${base}/import-track`, { trackId: track.id, laneId: 'lane-sc' });
+  expect(again.body.lanes[0].clips).toHaveLength(1);
+  expect(again.body.lanes[0].clips[0].id).not.toBe(placed.body.lanes[0].clips[0].id);
+
+  expect((await api('post', `${base}/import-track`, { trackId: track.id, laneId: 'lane-missing' })).status).toBe(404);
+  expect((await api('post', `${base}/import-track`, { trackId: track.id, laneId: 'lane-sc', stems: [{ audioFilename, stemRole: 'lead' }] })).status).toBe(400);
+});
+
 it('queues a frozen arrangement, opens its event stream and cancels only DAW jobs', async () => {
   const { id } = await create({ title: 'Bounce original' });
   const base = `/sessions/${id}`;

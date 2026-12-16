@@ -55,7 +55,13 @@ export async function buildTrackLanes({ trackId, renderId, stems }) {
   return lanes;
 }
 
-export async function importDawTrack(id, input) {
+export async function importDawTrack(id, { laneId, ...input }) {
   const lanes = await buildTrackLanes(input);
-  return patchDawSession(id, (session) => ({ lanes: [...session.lanes, ...lanes] }));
+  if (!laneId) return patchDawSession(id, (session) => ({ lanes: [...session.lanes, ...lanes] }));
+  return patchDawSession(id, (session) => {
+    if (!session.lanes.some((lane) => lane.id === laneId)) {
+      throw new ServerError('DAW lane not found', { status: 404, code: 'NOT_FOUND' });
+    }
+    return { lanes: session.lanes.map((lane) => (lane.id === laneId ? { ...lane, clips: lanes[0].clips } : lane)) };
+  });
 }
