@@ -33,7 +33,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `trackAudioIntel/` | Local per-render audio measurements, file freshness, manual tempo and section edits, and Synth reference evidence. |
 | `lyricAlignment/` | File-level lyric forced alignment (MMS_FA CTC, Whisper fallback) shared by Music Video projects and Tracks. |
 | `albums/`, `artists/`, `authors/`, `tracks/` | Record logic and persistence for music and author catalogs. |
-| `dawSessions/` | Local DAW arrangements, storage backends, and imports from the music library. |
+| `dawSessions/` | Local DAW arrangements, storage backends, imports from the music library, and the DAW-to-Suno loop. |
 | `autonomousJobs/` | Autonomous job handlers, state, and run notes. |
 | `blenderModels/` | Blender model generation, baking, review views, and records. |
 | `blenderWorkspace/` | Blender workspace workers, source trees, and job containment. |
@@ -73,6 +73,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `promptSections/` | Prompt sections for agent context, claims, and completion. |
 | `rigging/` | Model skinning, rigging jobs, and animation clip library. |
 | `runwayCreative/`, `sunoMcp/` | Runway and Suno integrations, authentication, and media operations. |
+| `sunoBrowser/` | Suno Create-page steps in the signed-in PortOS Browser, shared by Music Video songs and DAW ingredient uploads. |
 | `scheduledHandlers/` | Handlers registered for scheduled development and creative work. |
 | `skills/` | Skill scanning, curation, draft runs, and usage records. |
 | `socket/` | Socket session authentication and bridges from domain events to clients. |

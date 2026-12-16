@@ -7,18 +7,18 @@
  */
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
-import { ServerError } from '../lib/errorHandler.js';
-import { MUSIC_AUDIO_DEMUXERS } from '../lib/musicFilename.js';
-import { decodeAudioToPcm } from '../lib/audioBeatDsp.js';
-import { normalizeSunoSongId, sunoSongUrl } from '../lib/sunoSong.js';
-import { sunoGenerateSchema } from '../lib/sunoMcpValidation.js';
-import { validateRequest } from '../lib/validateRequest.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { MUSIC_AUDIO_DEMUXERS } from '../../lib/musicFilename.js';
+import { decodeAudioToPcm } from '../../lib/audioBeatDsp.js';
+import { normalizeSunoSongId, sunoSongUrl } from '../../lib/sunoSong.js';
+import { sunoGenerateSchema } from '../../lib/sunoMcpValidation.js';
+import { validateRequest } from '../../lib/validateRequest.js';
 import {
   DAW_SUNO_INGREDIENT_MAX_SEC, DAW_SUNO_INGREDIENT_MIN_SEC, DAW_SUNO_STYLE_MAX, composeDawSunoStyle, dawSunoChips,
-} from '../lib/daw/dawSunoPrompt.js';
-import { getDawSession, patchDawSession } from './dawSessions/index.js';
-import { resolveDawAudio } from './dawSessions/importTrack.js';
-import { getTrack } from './tracks/index.js';
+} from '../../lib/daw/dawSunoPrompt.js';
+import { getDawSession, patchDawSession } from './index.js';
+import { resolveDawAudio } from './importTrack.js';
+import { getTrack } from '../tracks/index.js';
 
 const MAX_INGREDIENTS = 64;
 const MAX_SONG_IDS = 24;
@@ -124,10 +124,10 @@ export async function submitDawSuno(sessionId, input) {
   try {
     let songIds;
     if (input.mode === 'browser-upload') {
-      const { submitSunoIngredientDraft } = await import('./sunoBrowser/ingredientUpload.js');
+      const { submitSunoIngredientDraft } = await import('../sunoBrowser/ingredientUpload.js');
       songIds = await submitSunoIngredientDraft({ audioPath: await resolveDawAudio(ingredient.audioFilename), style, lyrics, title: input.title });
     } else {
-      const { submitSunoSong } = await import('./sunoMcp/music.js');
+      const { submitSunoSong } = await import('../sunoMcp/music.js');
       const { songs } = await submitSunoSong(validateRequest(sunoGenerateSchema, mcpRequest(input, style, lyrics)));
       songIds = songs.map((song) => song.id);
     }

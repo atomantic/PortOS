@@ -5,7 +5,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { dawSessionId } from '../lib/daw/dawValidation.js';
 import { dawIngredientPrepareSchema, dawSunoSubmitSchema } from '../lib/daw/dawSunoValidation.js';
-import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSuno.js';
+import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSessions/suno.js';
 
 const router = Router();
 
