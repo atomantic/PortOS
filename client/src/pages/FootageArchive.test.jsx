@@ -8,6 +8,9 @@ const api = vi.hoisted(() => ({
   searchFootageArchive: vi.fn(),
   replaceFootageArchive: vi.fn(),
   copyFootageToGallery: vi.fn(),
+  getFootageSync: vi.fn(),
+  startFootageSync: vi.fn(),
+  stopFootageSync: vi.fn(),
 }));
 vi.mock('../services/apiMedia.js', () => api);
 
@@ -25,16 +28,22 @@ const renderPage = (path = '/media/archive') => render(
   <MemoryRouter initialEntries={[path]}><FootageArchive /></MemoryRouter>,
 );
 
-beforeEach(() => vi.resetAllMocks());
+vi.mock('../hooks/useSocketEvent.js', () => ({ useSocketEvent: vi.fn() }));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  api.getFootageSync.mockResolvedValue({ sync: null });
+});
 
 it('searches locally with filters and gives metadata-only results no remote preview', async () => {
   api.searchFootageArchive.mockResolvedValue(inventory({ starter: true }));
   const user = userEvent.setup();
   const { container } = renderPage();
   expect(await screen.findByRole('heading', { name: shot.title })).toBeVisible();
-  expect(screen.getByText(/Starter sample only/)).toBeVisible();
+  expect(screen.getByText(/Showing one starter clip/)).toBeVisible();
   expect(container.querySelector('video')).toBeNull();
-  expect(screen.getByRole('link', { name: 'Download from source' })).toHaveAttribute('href', shot.downloadUrl);
+  expect(screen.getByRole('button', { name: 'Save to archive' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Download from source' })).not.toBeInTheDocument();
   await user.type(screen.getByRole('searchbox'), 'factory');
   await user.click(screen.getByRole('button', { name: 'Search' }));
   await user.click(screen.getByRole('checkbox', { name: 'Stored on this instance' }));
@@ -63,4 +72,26 @@ it('links to another page without changing the active search', async () => {
   await waitFor(() => expect(api.searchFootageArchive).toHaveBeenLastCalledWith(
     expect.objectContaining({ q: 'factory', collection: 'Industrial', offset: 24 }), expect.any(Object),
   ));
+});
+
+it('starts a server-side catalog sync and distinguishes partial coverage', async () => {
+  api.searchFootageArchive.mockResolvedValue({ ...inventory(), reportedCount: 3782 });
+  api.startFootageSync.mockResolvedValue({ sync: { status: 'running', phase: 'catalog' } });
+  const user = userEvent.setup();
+  renderPage();
+  expect(await screen.findByText(/The source reports 3,782 clips/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Sync from Public Footage' }));
+  expect(api.startFootageSync).toHaveBeenCalledWith('catalog', undefined, { silent: true });
+  expect(await screen.findByText('Fetching the film index…')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save to archive' })).toBeDisabled();
+});
+
+it('queues a single clip for local storage instead of starting a browser download', async () => {
+  api.searchFootageArchive.mockResolvedValue(inventory({ starter: true }));
+  api.startFootageSync.mockResolvedValue({ sync: { status: 'running', phase: 'videos', done: 0, total: 1 } });
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole('button', { name: 'Save to archive' }));
+  expect(api.startFootageSync).toHaveBeenCalledWith('video', shot.id, { silent: true });
+  expect(await screen.findByText('Saving videos: 0 / 1 checked')).toBeVisible();
 });

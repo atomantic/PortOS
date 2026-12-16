@@ -2,10 +2,23 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { footageManifestSchema, footageSearchSchema, footageShotIdSchema } from '../lib/footageArchive/validation.js';
+import { footageManifestSchema, footageSearchSchema, footageShotIdSchema, footageSyncSchema } from '../lib/footageArchive/validation.js';
 import { exportFootageManifest, localFootagePath, readFootage, replaceFootageManifest, searchFootage } from '../services/footageArchive/catalog.js';
 
+import { assertFootageSyncIdle, cancelFootageSync, getFootageSync, startFootageSync } from '../services/footageArchive/sync.js';
+import { emitToOperatorsOn } from '../services/socketIo.js';
+
 const router = Router();
+
+router.get('/sync', (_req, res) => res.json({ sync: getFootageSync() }));
+
+router.post('/sync', asyncHandler(async (req, res) => {
+  const input = validateRequest(footageSyncSchema, req.body);
+  const io = req.app.get('io');
+  res.status(202).json({ sync: startFootageSync(input, state => emitToOperatorsOn(io, 'footageArchive:sync', state)) });
+}));
+
+router.delete('/sync', (_req, res) => res.json({ sync: cancelFootageSync() }));
 
 router.get('/', asyncHandler(async (req, res) => {
   res.json(await searchFootage(validateRequest(footageSearchSchema, req.query)));
@@ -16,6 +29,7 @@ router.get('/manifest', asyncHandler(async (_req, res) => {
 }));
 
 router.put('/manifest', asyncHandler(async (req, res) => {
+  assertFootageSyncIdle();
   res.json(await replaceFootageManifest(validateRequest(footageManifestSchema, req.body)));
 }));
 
@@ -26,6 +40,13 @@ router.get('/:id', asyncHandler(async (req, res) => {
 router.get('/:id/video', asyncHandler(async (req, res, next) => {
   const file = await localFootagePath(validateRequest(footageShotIdSchema, req.params.id));
   res.type('mp4').set('X-Content-Type-Options', 'nosniff').sendFile(file, error => {
+    if (error) next(error);
+  });
+}));
+
+router.get('/:id/poster', asyncHandler(async (req, res, next) => {
+  const file = await localFootagePath(validateRequest(footageShotIdSchema, req.params.id), 'poster');
+  res.type('jpeg').set('X-Content-Type-Options', 'nosniff').sendFile(file, error => {
     if (error) next(error);
   });
 }));

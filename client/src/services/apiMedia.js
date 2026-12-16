@@ -425,3 +425,11 @@ export const replaceFootageArchive = (manifest, options = {}) =>
 
 export const copyFootageToGallery = (id, options = {}) =>
   request(`/media/archive/${encodeURIComponent(id)}/gallery-copy`, { ...options, method: 'POST' });
+
+export const getFootageSync = (options = {}) => request('/media/archive/sync', options);
+
+export const startFootageSync = (kind, id, options = {}) =>
+  request('/media/archive/sync', { ...options, method: 'POST', body: JSON.stringify({ kind, id }) });
+
+export const stopFootageSync = (options = {}) =>
+  request('/media/archive/sync', { ...options, method: 'DELETE' });
