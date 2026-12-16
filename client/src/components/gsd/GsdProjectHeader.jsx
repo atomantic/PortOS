@@ -2,7 +2,6 @@ import { useNavigate } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import { RefreshCw, Terminal, Play, Settings } from '../icons';
 import { addCosTask } from '../../services/apiAgents.js';
-import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import ProgressBar from '../ui/ProgressBar.jsx';
 
 const STATUS_COLORS = {
@@ -13,7 +12,6 @@ const STATUS_COLORS = {
 
 export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }) {
   const navigate = useNavigate();
-  const { isFeatureEnabled } = useInstanceFeatures();
   const state = project?.state?.frontmatter || {};
   const phases = project?.phases || [];
   const completedPhases = phases.filter(p => p.totalTasks > 0 && p.completedTasks === p.totalTasks && p.verification?.status === 'passed').length;
@@ -26,10 +24,6 @@ export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }
 
   const handleOpenClaude = () => {
     navigate(`/shell?cwd=${encodeURIComponent(repoPath)}&cmd=claude`);
-  };
-
-  const handleOpenOpenClaw = () => {
-    navigate(`/shell?cwd=${encodeURIComponent(repoPath)}&cmd=${encodeURIComponent('openclaw tui')}`);
   };
 
   const handleNewMilestone = async () => {
@@ -113,22 +107,12 @@ export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }
             </button>
           )}
           {repoPath && (
-            <>
-              {isFeatureEnabled('openclaw') && (
-                <button
-                  onClick={handleOpenOpenClaw}
-                  className="px-3 py-1.5 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-400 rounded-lg text-xs flex items-center gap-1 border border-cyan-600/30"
-                >
-                  <Terminal size={14} /> OpenClaw
-                </button>
-              )}
-              <button
-                onClick={handleOpenClaude}
-                className="px-3 py-1.5 bg-port-accent-2/20 hover:bg-port-accent-2/30 text-port-accent-2 rounded-lg text-xs flex items-center gap-1 border border-port-accent-2/30"
-              >
-                <Terminal size={14} /> Claude Code
-              </button>
-            </>
+            <button
+              onClick={handleOpenClaude}
+              className="px-3 py-1.5 bg-port-accent-2/20 hover:bg-port-accent-2/30 text-port-accent-2 rounded-lg text-xs flex items-center gap-1 border border-port-accent-2/30"
+            >
+              <Terminal size={14} /> Claude Code
+            </button>
           )}
           <button
             onClick={onRefresh}

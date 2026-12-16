@@ -17,7 +17,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CREDENTIALS } from '../lib/credentialRegistry.js';
 import { INSTANCE_FEATURES } from '../lib/instanceFeatureRegistry.js';
-import { PATHS, readJSONFile } from '../lib/fileUtils.js';
+import { PATHS } from '../lib/fileUtils.js';
 import { parseEnvContents } from '../lib/portosEnv.js';
 import { getSettings } from './settings.js';
 
@@ -122,13 +122,6 @@ const detectStackerNews = async () => {
     : null;
 };
 
-const detectOpenclaw = async () => {
-  const fileConfig = await readJSONFile(join(PATHS.data, 'openclaw', 'config.json'), {}, { logError: false });
-  return (isPresent(fileConfig.authToken) || isPresent(fileConfig.baseUrl))
-    ? { configured: true, source: 'config' }
-    : null;
-};
-
 const DEFAULT_DETECTORS = Object.freeze({
   huggingface: detectHuggingFaceCli,
   github: detectGitHubCli,
@@ -136,7 +129,6 @@ const DEFAULT_DETECTORS = Object.freeze({
   datadog: detectDatadog,
   spotify: detectSpotify,
   'stacker-news': detectStackerNews,
-  openclaw: detectOpenclaw,
 });
 
 const resolveFromSettingsAndEnv = (entry, { settings, env, envFile }) => {

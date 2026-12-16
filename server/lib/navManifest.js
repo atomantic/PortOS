@@ -430,7 +430,6 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.models.subscriptions', path: '/models/subscriptions', label: 'Subscriptions', section: 'Models', tabId: 'subscriptions', navGroup: 'Operate' },
   { id: 'nav.settings.local-llm-playground', path: '/local-llm/playground', label: 'Playground', section: 'Models', tabId: 'playground', navGroup: 'Evaluate' },
   { id: 'nav.settings.mortalloom', path: '/settings/mortalloom', label: 'MortalLoom', section: 'Settings', tabId: 'mortalloom', navGroup: 'Integrations', feature: 'health' },
-  { id: 'nav.settings.openclaw', path: '/openclaw', label: 'OpenClaw', section: 'Settings', tabId: 'openclaw', navGroup: 'Integrations', feature: 'openclaw' },
   { id: 'nav.settings.orchestration', path: '/settings/orchestration', label: 'Orchestration Profiles', section: 'Settings', tabId: 'orchestration', navGroup: 'Agents' },
   { id: 'nav.settings.security', path: '/settings/security', label: 'Security', section: 'Settings', tabId: 'security', navGroup: 'Access' },
   { id: 'nav.capabilities', path: '/capabilities', label: 'Setup', section: 'Settings' },

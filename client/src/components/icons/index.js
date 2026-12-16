@@ -331,7 +331,6 @@ export const Plane = createIcon(nodes.Plane);
 export const Play = createIcon(nodes.Play);
 export const PlayCircle = CirclePlay;
 export const Plug = createIcon(nodes.Plug);
-export const PlugZap = createIcon(nodes.PlugZap);
 export const Plus = createIcon(nodes.Plus);
 export const Power = createIcon(nodes.Power);
 export const PowerOff = createIcon(nodes.PowerOff);

@@ -11,7 +11,6 @@ import GsdDocumentsPanel from '../../gsd/GsdDocumentsPanel';
 import { addCosTask } from '../../../services/apiAgents.js';
 import { triggerGsdPhaseAction, getGsdProject, getGsdPhases } from '../../../services/apiGSD.js';
 import { getAppDocuments } from '../../../services/apiApps.js';
-import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 
 const STEP_DESCRIPTIONS = {
   map: 'Run the /gsd:map-codebase skill to analyze the codebase structure',
@@ -21,7 +20,6 @@ const STEP_DESCRIPTIONS = {
 
 function GsdSetupGuide({ gsd, appId, repoPath, onRefresh }) {
   const navigate = useNavigate();
-  const { isFeatureEnabled } = useInstanceFeatures();
   const [runningStep, setRunningStep] = useState(null);
 
   // Determine the current step based on what exists
@@ -75,10 +73,6 @@ function GsdSetupGuide({ gsd, appId, repoPath, onRefresh }) {
     navigate(`/shell?cwd=${encodeURIComponent(repoPath)}&cmd=claude`);
   };
 
-  const handleOpenOpenClaw = () => {
-    navigate(`/shell?cwd=${encodeURIComponent(repoPath)}&cmd=${encodeURIComponent('openclaw tui')}`);
-  };
-
   return (
     <div className="max-w-5xl">
       <div className="bg-port-card border border-port-border rounded-lg p-6">
@@ -92,22 +86,12 @@ function GsdSetupGuide({ gsd, appId, repoPath, onRefresh }) {
           </div>
           <div className="flex items-center gap-2">
             {repoPath && (
-              <>
-                {isFeatureEnabled('openclaw') && (
-                  <button
-                    onClick={handleOpenOpenClaw}
-                    className="px-3 py-1.5 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-400 rounded-lg text-xs flex items-center gap-1 border border-cyan-600/30"
-                  >
-                    <Terminal size={14} /> Open OpenClaw
-                  </button>
-                )}
-                <button
-                  onClick={handleOpenClaude}
-                  className="px-3 py-1.5 bg-port-accent-2/20 hover:bg-port-accent-2/30 text-port-accent-2 rounded-lg text-xs flex items-center gap-1 border border-port-accent-2/30"
-                >
-                  <Terminal size={14} /> Open Claude Code
-                </button>
-              </>
+              <button
+                onClick={handleOpenClaude}
+                className="px-3 py-1.5 bg-port-accent-2/20 hover:bg-port-accent-2/30 text-port-accent-2 rounded-lg text-xs flex items-center gap-1 border border-port-accent-2/30"
+              >
+                <Terminal size={14} /> Open Claude Code
+              </button>
             )}
             <button
               onClick={onRefresh}

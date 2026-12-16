@@ -7,7 +7,6 @@ const mock = vi.hoisted(() => ({
   datadogConfigured: false,
   spotifyStatus: { hasCredentials: false, hasTokens: false },
   stackerAccounts: [],
-  openclawConfig: {},
   githubAuth: { authenticated: false, status: 'not-authenticated' },
   getGitHubAuthStatus: vi.fn(),
 }));
@@ -40,14 +39,6 @@ vi.mock('./github/github.js', () => ({
   getGitHubAuthStatus: mock.getGitHubAuthStatus,
 }));
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-    readJSONFile: vi.fn(async () => mock.openclawConfig),
-  };
-});
-
 import { getCredentialInventory } from './credentialInventory.js';
 
 const byId = (credentials, id) => credentials.find((row) => row.id === id);
@@ -62,7 +53,6 @@ describe('credentialInventory', () => {
     mock.datadogConfigured = false;
     mock.spotifyStatus = { hasCredentials: false, hasTokens: false };
     mock.stackerAccounts = [];
-    mock.openclawConfig = {};
     mock.githubAuth = { authenticated: false, status: 'not-authenticated' };
     mock.getGitHubAuthStatus.mockImplementation(async () => mock.githubAuth);
   });

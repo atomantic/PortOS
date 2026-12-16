@@ -138,8 +138,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/instances/peers/tailcat/devices',
     // docs/features/post.md: edit an existing Post memory item.
     'PUT /api/meatspace/post/memory-items/:id',
-    // docs/features/openclaw-operator-chat.md: send a message and collect the complete reply.
-    'POST /api/openclaw/sessions/:id/messages',
     // Manual health records entered through the API or an agent: no page has a form for them, and panels
     // otherwise arrive through the Apple Health and MortalLoom imports. #22716 repaired the blood route as
     // that API contract (flat numeric analytes).

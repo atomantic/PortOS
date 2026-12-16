@@ -24,7 +24,7 @@ Start with the [quick start](../README.md) and [product surface map](features/pr
 
 ### Optional features
 
-Enable GSD project planning, [OpenClaw Operator Chat](features/openclaw-operator-chat.md), and [Docker containment](CONTAINMENT.md) in **Settings → Features**. These features start disabled.
+Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settings → Features**. These features start disabled.
 
 [JIRA](features/jira-sprint-manager.md) and DataDog are disabled on unconfigured installs. Their features can turn on automatically when an integration is configured, or you can set them explicitly in **Settings → Features**.
 

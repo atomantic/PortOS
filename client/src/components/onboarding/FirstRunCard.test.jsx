@@ -30,7 +30,6 @@ import { MissionCard as FirstRunCard } from './FirstRunCard.jsx';
 const FEATURES = [
   { id: 'health', enabled: false },
   { id: 'gsd', enabled: false },
-  { id: 'openclaw', enabled: false },
   { id: 'post', enabled: true },
 ];
 

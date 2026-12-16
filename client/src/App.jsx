@@ -43,7 +43,6 @@ const XPage = lazyWithReload(() => import('./pages/X'));
 const Tribe = lazyWithReload(() => import('./pages/Tribe'));
 const Timeline = lazyWithReload(() => import('./pages/Timeline'));
 const Goals = lazyWithReload(() => import('./pages/Goals'));
-const OpenClawPage = lazyWithReload(() => import('./pages/OpenClaw'));
 const ImageClean = lazyWithReload(() => import('./pages/ImageClean'));
 const QuotaBurn = lazyWithReload(() => import('./pages/QuotaBurn'));
 const VideoDownloaderPage = lazyWithReload(() => import('./pages/VideoDownloaderPage'));
@@ -393,7 +392,6 @@ const routeContent = (
           <Route path="tribe" element={<Tribe />} />
           <Route path="timeline" element={<Timeline />} />
           <Route path="timeline/:date" element={<Timeline />} />
-          <Route path="openclaw" element={<OpenClawPage />} />
           <Route path="devtools/jira" element={<Jira />} />
           <Route path="data" element={<DataManager />} />
           <Route path="character" element={<CharacterSheet />} />

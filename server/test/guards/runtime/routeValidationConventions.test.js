@@ -37,7 +37,6 @@ const ALLOWED_ZOD_IMPORTS = new Set([
   'routes/gsd.js',
   'routes/imessage.js',
   'routes/jira.js',
-  'routes/openclaw.js',
   'routes/rigging.js',
 ]);
 

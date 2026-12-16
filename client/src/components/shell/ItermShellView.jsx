@@ -10,7 +10,7 @@ import TerminalHotKeys from './TerminalHotKeys';
 import ShellSourceSwitch from './ShellSourceSwitch';
 import ItermSessionTabs, { itermLocation } from './ItermSessionTabs';
 import ItermStatusHint from './ItermStatusHint';
-import { visibleQuickCommands } from './quickCommands';
+import { QUICK_COMMANDS } from './quickCommands';
 import Kbd from '../ui/Kbd';
 
 // The Shell page's iTerm2 view (#8114): this Mac's live iTerm2 sessions, shown
@@ -124,7 +124,7 @@ export default function ItermShellView() {
         <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide touch-pan-x">
           <TerminalHotKeys {...hotKeyProps} />
           <div className="w-px h-6 bg-port-border shrink-0" />
-          {visibleQuickCommands(isFeatureEnabled).map(({ label, command }) => (
+          {QUICK_COMMANDS.map(({ label, command }) => (
             <button
               key={label}
               onClick={() => emitInput(`${command}\r`)}

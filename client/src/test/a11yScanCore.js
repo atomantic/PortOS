@@ -58,9 +58,8 @@ import { readText } from '../../../scripts/lib/guardCorpus.js';
 export const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // Shared with the other repo-hygiene guards (see `src/test/trackedFiles.js` for
-// why `.js` is included alongside `.jsx`: the OpenClaw composer's file-input ref
-// lived in `hooks/useOpenClawAttachments.js`, exactly the hole a `.jsx`-only
-// scan leaves open).
+// why `.js` is included alongside `.jsx`: a hook in a `.js` file can own a
+// composer's file-input ref, exactly the hole a `.jsx`-only scan leaves open).
 // Memoized: each call shells out to `git ls-files`, and the rules below ask for
 // the list a dozen times over.
 export let trackedJsxCache = null;

@@ -40,6 +40,14 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['cache/walzer-samples']),
     tables: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'openclaw',
+    label: 'OpenClaw',
+    retiredIn: 'v7.0.0',
+    description: 'The OpenClaw runtime address, auth token and default session settings.',
+    dataDirs: Object.freeze(['openclaw']),
+    tables: Object.freeze([]),
+  }),
 ]);
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));

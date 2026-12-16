@@ -89,12 +89,6 @@ export const INSTANCE_FEATURES = Object.freeze([
     defaultEnabled: false,
   }),
   Object.freeze({
-    id: 'openclaw',
-    label: 'OpenClaw',
-    description: 'Operator chat with a configured OpenClaw runtime.',
-    defaultEnabled: false,
-  }),
-  Object.freeze({
     id: 'health',
     label: 'Health tracking',
     description: 'Personal health tracking, MeatSpace records, and MortalLoom iCloud sync.',

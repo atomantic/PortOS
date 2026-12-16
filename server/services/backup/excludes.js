@@ -22,7 +22,8 @@ const MACHINE_LOCAL_PATHS = Object.freeze([
   { path: 'jira.json', reason: 'Machine-local Jira API token — never export credentials', atomicTemp: true, tempReason: 'Unpublished Jira API token writes' },
   { path: 'datadog.json', reason: 'Machine-local DataDog API and application keys — never export credentials', atomicTemp: true, tempReason: 'Unpublished DataDog credential writes' },
   { path: 'auth-sessions.json', reason: 'Machine-local authentication session hashes — never export active sessions', atomicTemp: true, tempReason: 'Unpublished authentication session writes' },
-  { path: 'openclaw', kind: 'directory', reason: 'Machine-local OpenClaw credentials' },
+  // The retired OpenClaw integration's directory holds its runtime auth token until the user deletes it.
+  { path: 'openclaw', kind: 'directory', reason: 'Machine-local credentials of the retired OpenClaw integration' },
   // Restore keeps the local login even after the Social Agents feature was retired.
   { path: 'agents/accounts.json', reason: 'Machine-local agent platform credentials — never export credentials', atomicTemp: true, tempReason: 'Unpublished agent platform credential writes' },
   { path: 'homebrew-checkpoints', kind: 'directory', reason: 'Machine-local PostgreSQL rollback dump for Homebrew upgrades' },

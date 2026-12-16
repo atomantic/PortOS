@@ -99,7 +99,7 @@ and Eidoverse provides a private spatial workspace.
 
 - [Message security](./messages-security.md) and [Google Workspace access](./google-workspace-access.md)
 - [Voice Mode](./voice.md) and [Eidoverse](./eidoverse.md)
-- [Stacker News](./stacker-news.md) and [OpenClaw operator chat](./openclaw-operator-chat.md)
+- [Stacker News](./stacker-news.md)
 
 ## 7. System Infrastructure, Local Models, & Federation
 

@@ -132,7 +132,6 @@
   "/music/:tab/:id": "full",
   "/objects": "full",
   "/objects/:id/:tab?": "full",
-  "/openclaw": "full",
   "/pipeline": "full",
   "/pipeline/editorial-checks": "full",
   "/pipeline/issues/:issueId/:stage": "full",

@@ -71,8 +71,8 @@ describe('resolveAuditPriorityScope', () => {
     expect(scope.exempt).toBe(false);
     expect(scope.p0).toEqual([]);
     expect(scope.p2).toEqual([]);
-    // OpenClaw ships disabled, so with no visit it is dormant before any evidence exists.
-    expect(scope.p3).toContainEqual(entry('openclaw'));
+    // GSD ships disabled, so with no visit it is dormant before any evidence exists.
+    expect(scope.p3).toContainEqual(entry('gsd'));
     expect(labels(scope.p3)).not.toContain('Brain');
   });
 
@@ -117,9 +117,9 @@ describe('resolveAuditPriorityScope', () => {
 
   it('hands out copies, so a caller cannot edit the catalog through the scope', async () => {
     const scope = await resolveAuditPriorityScope(PORTOS, 'performance-efficiency');
-    const openclaw = scope.p3.find((area) => area.label === 'OpenClaw');
-    openclaw.globs.push('server/**');
-    expect(getFeatureArea('openclaw').codeGlobs).not.toContain('server/**');
+    const gsd = scope.p3.find((area) => area.label === 'GSD');
+    gsd.globs.push('server/**');
+    expect(getFeatureArea('gsd').codeGlobs).not.toContain('server/**');
   });
 
   it('falls back to no scope when the usage store is unavailable, on stdout with a skip marker', async () => {
