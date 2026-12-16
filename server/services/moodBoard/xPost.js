@@ -82,10 +82,10 @@ async function downloadVideo(url, canonicalUrl) {
  * OUTSIDE the board row lock, same as the Pinterest sync.
  *
  * Throws 404 (no board), 400 (not an x.com/twitter.com post URL, or the post
- * has no photos/video attached), or 502 (the post or its media couldn't be
+ * has no photos/video attached, or the board is full), or 502 (the post or its media couldn't be
  * fetched).
  *
- * @returns {Promise<{ board: object, added: number }>}
+ * @returns {Promise<{ board: object, added: number, alreadyPresent?: boolean }>}
  */
 export async function importXPost(boardId, { url }) {
   const { statusId, canonicalUrl } = parseXPostUrl(url);
@@ -115,7 +115,13 @@ export async function importXPost(boardId, { url }) {
 
   const items = Array.isArray(board.items) ? board.items : [];
   const seen = new Set(items.map((it) => it?.source).filter(Boolean));
-  const capacity = Math.max(0, MAX_ITEMS_PER_BOARD - items.length);
+  const allSourcesPresent = images.every((_, index) => seen.has(`${canonicalUrl}#${index}`))
+    && (!video || seen.has(`${canonicalUrl}#video`));
+  if (allSourcesPresent) return { board, added: 0, alreadyPresent: true };
+  const capacity = MAX_ITEMS_PER_BOARD - items.length;
+  if (capacity <= 0) {
+    throw new ServerError(`Board is full (max ${MAX_ITEMS_PER_BOARD} items)`, { status: 400, code: 'BOARD_FULL' });
+  }
 
   await ensureDir(PATHS.images);
   const imported = [];

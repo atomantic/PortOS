@@ -767,8 +767,8 @@ const ACTION_RUNNERS = {
       const board = actor === 'mind' ? await withLock(mindBoardLocks, name.toLowerCase(), target) : await target();
       boardId = board.id;
     }
-    const { added } = await moodBoards.importXPost(boardId, { url: row.source_url });
-    return { boardId, added, created };
+    const { added, alreadyPresent } = await moodBoards.importXPost(boardId, { url: row.source_url });
+    return { boardId, added, created, ...(alreadyPresent && { alreadyPresent: true }) };
   },
   'research-software': async ({ row, accountId, note }) => {
     const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
