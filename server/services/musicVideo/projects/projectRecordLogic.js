@@ -352,6 +352,7 @@ export function cloneProjectRecord(source, {
     ...(source.finishedOutside ? { finishedOutside: null } : {}),
     // The director's completion mark judged the source's video.
     ...(source.completion ? { completion: null } : {}),
+    ...(source.libraryArchived === true ? { libraryArchived: false } : {}),
     // #9010: the source's in-flight render mark is not the clone's.
     renderingOn: null,
     renderPartialFilename: null,
@@ -696,6 +697,7 @@ export function mergeProjectRecord(local, remoteRaw) {
   // Key-presence checks preserve an intentional local empty/null value instead
   // of confusing it with a missing field.
   remote = { ...remote };
+  if (!Object.hasOwn(remote, 'libraryArchived') && Object.hasOwn(local, 'libraryArchived')) remote.libraryArchived = local.libraryArchived;
   // Pre-packet peers can omit the optional field; absence must not erase edits.
   if (!Object.hasOwn(remote, 'festivalPacket') && Object.hasOwn(local, 'festivalPacket')) remote.festivalPacket = local.festivalPacket;
   if (!Object.hasOwn(remote, 'makingOfStory') && Object.hasOwn(local, 'makingOfStory')) remote.makingOfStory = local.makingOfStory;

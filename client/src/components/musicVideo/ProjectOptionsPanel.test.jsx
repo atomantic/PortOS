@@ -5,8 +5,8 @@ import ProjectOptionsPanel from './ProjectOptionsPanel.jsx';
 vi.mock('./VideoRenderSettings.jsx', () => ({ default: () => null }));
 vi.mock('../imageGen/RecordRenderPinRow.jsx', () => ({ default: () => null }));
 vi.mock('./PlateReviewerSetting.jsx', () => ({ default: () => null }));
-vi.mock('../../services/apiMusicVideo.js', () => ({ setMusicVideoFinishedOutside: vi.fn(), setMusicVideoCompletion: vi.fn() }));
-import { setMusicVideoCompletion, setMusicVideoFinishedOutside } from '../../services/apiMusicVideo.js';
+vi.mock('../../services/apiMusicVideo.js', () => ({ setMusicVideoFinishedOutside: vi.fn(), setMusicVideoCompletion: vi.fn(), setMusicVideoLibraryArchive: vi.fn() }));
+import { setMusicVideoCompletion, setMusicVideoFinishedOutside, setMusicVideoLibraryArchive } from '../../services/apiMusicVideo.js';
 
 const open = (project = {}, onSavePolicy = vi.fn(async () => {}), onProjectUpdated = vi.fn()) => {
   render(<ProjectOptionsPanel project={{ id: 'mv1', ...project }} videoSettings={{ changeFramePin: vi.fn() }}
@@ -20,7 +20,7 @@ describe('ProjectOptionsPanel', () => {
     setMusicVideoCompletion.mockResolvedValueOnce(saved);
     const onProjectUpdated = vi.fn();
     open({ status: 'complete', renderHistoryId: 'r1', renderDependencyState: { status: 'stale', reasons: ['x'] } }, undefined, onProjectUpdated);
-    const select = screen.getByLabelText('Status');
+    const select = screen.getByLabelText('Library status');
     expect(select).toHaveValue('auto');
     expect(screen.getByRole('option', { name: 'Automatic (in progress)' })).toBeInTheDocument();
     fireEvent.change(select, { target: { value: 'complete' } });
@@ -31,7 +31,7 @@ describe('ProjectOptionsPanel', () => {
   it('will not mark a project without a final render complete', () => {
     setMusicVideoCompletion.mockClear();
     open({ status: 'draft' });
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'complete' } });
+    fireEvent.change(screen.getByLabelText('Library status'), { target: { value: 'complete' } });
     expect(setMusicVideoCompletion).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('Render the final video first');
   });
@@ -41,12 +41,27 @@ describe('ProjectOptionsPanel', () => {
     setMusicVideoCompletion.mockResolvedValueOnce({ id: 'mv1' });
     const onProjectUpdated = vi.fn();
     open({ status: 'complete', renderHistoryId: 'r1', completion: { state: 'in-progress', markedAt: '2026-01-02T00:00:00.000Z' } }, undefined, onProjectUpdated);
-    const select = screen.getByLabelText('Status');
+    const select = screen.getByLabelText('Library status');
     expect(select).toHaveValue('in-progress');
     expect(screen.getByRole('option', { name: 'Automatic (complete)' })).toBeInTheDocument();
     fireEvent.change(select, { target: { value: 'auto' } });
     expect(setMusicVideoCompletion).toHaveBeenCalledWith('mv1', 'auto');
     await waitFor(() => expect(onProjectUpdated).toHaveBeenCalledWith({ id: 'mv1' }));
+  });
+
+  it.each([
+    [false, 'Archive project', true],
+    [true, 'Restore to library', false],
+  ])('updates archive membership without editing completion (archived=%s)', async (archived, label, next) => {
+    const completion = { state: 'in-progress', markedAt: '2026-01-02' };
+    const saved = { id: 'mv1', completion, libraryArchived: next };
+    const onProjectUpdated = vi.fn();
+    setMusicVideoLibraryArchive.mockResolvedValueOnce(saved);
+    open({ completion, libraryArchived: archived }, undefined, onProjectUpdated);
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(setMusicVideoLibraryArchive).toHaveBeenLastCalledWith('mv1', next);
+    await waitFor(() => expect(onProjectUpdated).toHaveBeenCalledWith(saved));
+    expect(screen.getByLabelText('Library status')).toHaveValue('in-progress');
   });
 
   it('states what the chosen render style means, including that footage mode drops typography', () => {

@@ -700,6 +700,8 @@ export const musicVideoCompletionSchema = z.object({
   state: z.enum(['complete', 'in-progress', 'auto']),
 }).strict();
 
+export const musicVideoLibraryArchiveSchema = z.object({ archived: z.boolean() }).strict();
+
 // Mark a project finished outside PortOS (or clear the marker). The server
 // stamps `markedAt`; the note says where it was made (musicVideoFinishedOutside.js).
 export const musicVideoFinishedOutsideSchema = z.object({
@@ -784,7 +786,7 @@ export const musicVideoSongSceneActionSchema = musicVideoCastAndSetsStartSchema.
 // (an offset the summary page issued) falls back to the first page.
 export const musicVideoProjectListQuerySchema = z.object({
   summary: z.enum(['1', 'true', '0', 'false']).optional(),
-  statusFilter: z.enum(['completed', 'in-progress']).optional(),
+  statusFilter: z.enum(['all', 'completed', 'in-progress', 'archived']).optional(),
   // Case-insensitive name substring, applied before paging so a match on a later page is found.
   q: z.string().max(200).optional(),
   versionRoot: z.string().min(1).max(128).optional(),

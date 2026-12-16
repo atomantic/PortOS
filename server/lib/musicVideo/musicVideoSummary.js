@@ -28,6 +28,13 @@ export const isMusicVideoCompleted = (project) => project?.isCompleted
   ?? musicVideoCompletionOverride(project)
   ?? (project?.status === 'complete' && project.renderDependencyState?.status !== 'stale');
 
+/** The archive is library-only, independent of workflow and render state. */
+export function matchesMusicVideoLibraryFilter(project, filter) {
+  if (!filter) return true;
+  if (project.libraryArchived === true) return filter === 'archived';
+  return filter === 'all' || (filter !== 'archived' && isMusicVideoCompleted(project) === (filter === 'completed'));
+}
+
 /**
  * True when the project's word timings came from the full mix but a vocal
  * stem has since been attached: they are provisional until re-aligned.
@@ -154,6 +161,7 @@ export function summarizeMusicVideoProject(project, readiness) {
   return {
     ...projectPickerHeader(project),
     mode: project.mode || 'director',
+    libraryArchived: project.libraryArchived === true,
     isCompleted: isMusicVideoCompleted(project),
     stage: currentStage(project, readiness, run),
     runStatus: project.autonomousRun?.status || run?.status || null,

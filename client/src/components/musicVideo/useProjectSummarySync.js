@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import socket from '../../services/socket';
 import { getMusicVideoCatalogCompletion, getMusicVideoProject } from '../../services/apiMusicVideo.js';
-import { isMusicVideoCompleted } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
+import { matchesMusicVideoLibraryFilter } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
 
 const CATALOG_BATCH_MS = 50;
 const MAX_INGREDIENTS_PER_READ = 50;
@@ -14,7 +14,8 @@ const MAX_INGREDIENTS_PER_READ = 50;
  * open project and this tab's own writes are skipped; the page follows those.
  */
 export default function useProjectSummarySync({ summaries, selectedId, enabled, statusFilter = null, matches = null }) {
-  const resetOnMembershipChange = statusFilter === 'completed' || statusFilter === 'in-progress';
+  const tracksCompletion = statusFilter === 'completed' || statusFilter === 'in-progress';
+  const resetOnMembershipChange = Boolean(statusFilter);
   const [catalogError, setCatalogError] = useState(null);
   const retryCatalogRef = useRef(null);
   const summarySyncRef = useRef(null);
@@ -45,12 +46,12 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
           const current = summarySyncRef.current;
           const previous = current.items.find((p) => p.id === id);
           if (previous) unlistedMembership.delete(id);
-          if (previous && ((current.resetOnMembershipChange && isMusicVideoCompleted(previous) !== isMusicVideoCompleted(fresh)) || (current.matches && !current.matches(fresh)))) {
+          if (previous && (!matchesMusicVideoLibraryFilter(fresh, current.statusFilter) || (current.matches && !current.matches(fresh)))) {
             current.setItems((items) => items.filter((p) => p.id !== id));
             current.reconcileFirst();
           } else if (previous) current.setItems((prev) => prev.map((p) => (p.id === id ? fresh : p)));
           else if (inflight.get(id)?.checkUnlisted && current.resetOnMembershipChange) {
-            const matches = isMusicVideoCompleted(fresh) === (current.statusFilter === 'completed') && (!current.matches || current.matches(fresh));
+            const matches = matchesMusicVideoLibraryFilter(fresh, current.statusFilter) && (!current.matches || current.matches(fresh));
             if (!unlistedMembership.has(id) || unlistedMembership.get(id) !== matches) current.reconcileFirst();
             unlistedMembership.set(id, matches);
           }
@@ -80,12 +81,12 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
       else readListed(id);
     };
     const onFilm = (data) => {
-      if (summarySyncRef.current.statusFilter == null || data?.kind !== 'state' || !data.projectId || data.projectId === summarySyncRef.current.selectedId) return;
-      if (!summarySyncRef.current.resetOnMembershipChange && !summarySyncRef.current.items.some((project) => project.id === data.projectId)) return;
-      readListed(data.projectId, true);
+      if (!statusFilter || data?.kind !== 'state' || !data.projectId || data.projectId === summarySyncRef.current.selectedId) return;
+      if (!tracksCompletion && !summarySyncRef.current.items.some((project) => project.id === data.projectId)) return;
+      readListed(data.projectId, tracksCompletion);
     };
     const onRun = (data) => {
-      if (!summarySyncRef.current.resetOnMembershipChange || !data?.projectId || data.projectId === summarySyncRef.current.selectedId) return;
+      if ((!tracksCompletion && statusFilter !== 'archived') || !data?.projectId || data.projectId === summarySyncRef.current.selectedId) return;
       if (summarySyncRef.current.items.some((project) => project.id === data.projectId)) readListed(data.projectId);
     };
     const unsubscribe = [
@@ -99,12 +100,12 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
       active = false;
       unsubscribe.forEach(stop => stop());
     };
-  }, [enabled, statusFilter]);
+  }, [enabled, statusFilter, tracksCompletion]);
 
   const { reconcileFirst } = summaries;
   useEffect(() => {
     setCatalogError(null);
-    if (!enabled || !resetOnMembershipChange) return undefined;
+    if (!enabled || !tracksCompletion) return undefined;
     let active = true;
     let timer = null;
     let request = null;
@@ -130,7 +131,7 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
         const leaving = new Set();
         let refresh = false;
         for (const project of affected) {
-          const matches = project.isCompleted === (statusFilter === 'completed') && (!matchesName || matchesName(project));
+          const matches = matchesMusicVideoLibraryFilter(project, statusFilter) && (!matchesName || matchesName(project));
           if (listed.has(project.id)) {
             if (!matches) leaving.add(project.id);
           } else if (!matchesName || matchesName(project)) {
@@ -171,7 +172,7 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
       retryCatalogRef.current = null;
       unsubscribe.forEach(stop => stop());
     };
-  }, [enabled, reconcileFirst, resetOnMembershipChange, statusFilter]);
+  }, [enabled, reconcileFirst, tracksCompletion, statusFilter]);
 
   return { catalogError, retryCatalog: () => retryCatalogRef.current?.() };
 }

@@ -36,7 +36,7 @@ import useMusicVideoJobSlots from '../components/musicVideo/hooks/useMusicVideoJ
 import useProjectSummarySync from '../components/musicVideo/useProjectSummarySync.js';
 import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/musicVideoStages.js';
 import { applyMusicVideoEdit } from '../../../server/lib/musicVideo/musicVideoEditResult.js';
-import { isMusicVideoCompleted } from '../../../server/lib/musicVideo/musicVideoSummary.js';
+import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
 
 // The open-project workspace (and, through it, every stage) is its own chunk, so
 // the project list never downloads it (#16565).
@@ -146,12 +146,12 @@ export default function MusicVideo() {
     return () => clearTimeout(timer);
   }, [trimmedQuery]);
   const fetchSummariesPage = useCallback(
-    ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30 }, { signal, silent: true }),
-    [],
+    ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30, ...(stageOnlyParam ? { statusFilter: 'all' } : {}) }, { signal, silent: true }),
+    [stageOnlyParam],
   );
   const summaries = usePagedCollection(fetchSummariesPage, { enabled: summariesWanted || !!stageOnlyParam });
   const fetchIndexPage = useCallback(
-    ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30, statusFilter: statusFilter === 'all' ? undefined : statusFilter, q: serverQuery || undefined }, { signal, silent: true }),
+    ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30, statusFilter, q: serverQuery || undefined }, { signal, silent: true }),
     [statusFilter, serverQuery],
   );
   const indexSummaries = usePagedCollection(fetchIndexPage, { enabled: !selectedId && !stageOnlyParam });
@@ -282,7 +282,7 @@ export default function MusicVideo() {
   const versionLabels = musicVideoVersionLabels(selectedVersions);
   useEffect(() => {
     if (!stageOnlyParam || !summaries.loaded || summaries.error) return;
-    const newest = sortedProjects[0];
+    const newest = sortedProjects.find(project => project.libraryArchived !== true);
     navigate(newest ? `/music-video/${encodeURIComponent(newest.id)}/${stageOnlyParam}` : "/music-video", { replace: true });
   }, [stageOnlyParam, summaries.loaded, summaries.error, sortedProjects, navigate]);
   // Functional merges keyed on the captured projectId/sceneId so an async result
@@ -350,7 +350,7 @@ export default function MusicVideo() {
       const index = indexRef.current;
       const previous = index.items.find((p) => p.id === data.project.id);
       if (!previous) return;
-      if (!nameMatches(data.project)) {
+      if (!nameMatches(data.project) || !matchesMusicVideoLibraryFilter(data.project, statusFilter)) {
         index.setItems((items) => items.filter((p) => p.id !== data.project.id));
         index.reconcileFirst();
       }
@@ -689,7 +689,7 @@ export default function MusicVideo() {
         {!selected && (loading || !routeProjectId || !!stageOnlyParam) && (
           <div className="space-y-6">
             <div role="group" aria-label="Filter projects by status" className="flex flex-wrap gap-2">
-              {[['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress']].map(([value, label]) => (
+              {[['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress'], ['archived', 'Archive']].map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}
                   className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent text-white' : 'border-port-border hover:bg-port-card'}`}>
                   {label}
@@ -703,7 +703,7 @@ export default function MusicVideo() {
               </div>
             ) : projectsError ? null : (
               <ProjectIndex
-                projects={indexSummaries.items.filter((project) => statusFilter === 'all' || isMusicVideoCompleted(project) === (statusFilter === 'completed'))}
+                projects={indexSummaries.items.filter((project) => matchesMusicVideoLibraryFilter(project, statusFilter))}
                 statusFilter={statusFilter}
                 nameQuery={nameQuery}
                 onNameQueryChange={setNameQuery}

@@ -81,6 +81,26 @@ describe('MusicVideo project load recovery (#9761)', () => {
 });
 
 describe('MusicVideo project status filter', () => {
+  it('shows archived versions only in Archive and notices a restore from another tab', async () => {
+    const active = { ...PROJECT_WITH_CLIP, name: 'Working version' };
+    let scrap = { ...PROJECT_NO_CLIP, rootProjectId: active.id, version: 2, name: 'Scrap version', libraryArchived: true };
+    listMusicVideoProjectSummaries.mockImplementation(async ({ statusFilter }) => {
+      const items = statusFilter === 'archived' ? (scrap.libraryArchived ? [scrap] : []) : [active];
+      return { items, total: items.length, nextCursor: null };
+    });
+    getMusicVideoProject.mockImplementation(async id => id === scrap.id ? scrap : active);
+    renderMV();
+    await screen.findByRole('heading', { name: active.name });
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.queryByRole('heading', { name: scrap.name })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(await screen.findByRole('heading', { name: scrap.name })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: active.name })).not.toBeInTheDocument();
+    scrap = { ...scrap, libraryArchived: false };
+    await pushSocket('music-video:project:changed', { id: scrap.id });
+    expect(await screen.findByText('No archived projects.')).toBeInTheDocument();
+  });
+
   it('moves a Blender project out of Completed when its on-disk film becomes stale', async () => {
     const completed = { ...PROJECT_NO_CLIP, status: 'complete', isCompleted: true, renderHistoryId: 'final', composition: { mode: 'blender' } };
     const stale = { ...completed, isCompleted: false };
@@ -230,7 +250,7 @@ describe('MusicVideo project status filter', () => {
       { ...PROJECT_NO_CLIP, id: 'mv-failed', name: 'Failed', status: 'failed' },
     ];
     listMusicVideoProjectSummaries.mockImplementation(async ({ statusFilter }) => {
-      const items = projects.filter(p => !statusFilter || (p.status === 'complete') === (statusFilter === 'completed'));
+      const items = projects.filter(p => !statusFilter || statusFilter === 'all' || (p.status === 'complete') === (statusFilter === 'completed'));
       return { items, total: items.length, nextCursor: null };
     });
     getMusicVideoProject.mockImplementation(async id => projects.find(p => p.id === id));
@@ -258,7 +278,7 @@ describe('MusicVideo name search spans every page (#16651)', () => {
   const done = { ...PROJECT_NO_CLIP, id: 'mv-done', name: 'Zebra Archive', status: 'complete' };
   const mockServer = () => listMusicVideoProjectSummaries.mockImplementation(async ({ statusFilter, q }) => {
     const items = [alpha, later, done]
-      .filter(p => !statusFilter || (p.status === 'complete') === (statusFilter === 'completed'))
+      .filter(p => !statusFilter || statusFilter === 'all' || (p.status === 'complete') === (statusFilter === 'completed'))
       .filter(p => !q || p.name.toLowerCase().includes(q.toLowerCase()));
     // Without a query only the first page (Alpha) is loaded; the Zebra projects sit on a later page.
     const page = q ? items : items.filter(p => p.id === 'mv-alpha' || p.id === 'mv-done');

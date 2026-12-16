@@ -11,6 +11,7 @@ import {
   musicVideoCompletionSchema,
   musicVideoFromTrackSchema,
   musicVideoFinishedOutsideSchema,
+  musicVideoLibraryArchiveSchema,
   musicVideoPacingRecutSchema,
   musicVideoProjectCloneSchema,
   musicVideoProjectCreateSchema,
@@ -203,6 +204,13 @@ router.put('/:id/completion', asyncHandler(async (req, res) => {
     if (blocker) throw new ServerError(blocker, { status: 409, code: 'MUSIC_VIDEO_NO_FINAL_RENDER' });
   }
   await updateProject(req.params.id, { completion: state === 'auto' ? null : { state, markedAt: new Date().toISOString() } });
+  res.json(await presentProjectForRead(await getProject(req.params.id)));
+}));
+
+// Library organization only: keep the render, progress, and manual completion mark.
+router.put('/:id/library-archive', asyncHandler(async (req, res) => {
+  const { archived } = validateRequest(musicVideoLibraryArchiveSchema, req.body);
+  await updateProject(req.params.id, { libraryArchived: archived });
   res.json(await presentProjectForRead(await getProject(req.params.id)));
 }));
 
