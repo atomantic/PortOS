@@ -12,12 +12,38 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { getTrack } from '../tracks/index.js';
+import { getLyricCues } from '../tracks/lyricCuesStore.js';
 import { updateProject as updateProjectEdit } from './projects/projectBoardEdits.js';
 import { updateProject } from './projects.js';
 import { requireProject } from './requireProject.js';
-import { parseLyricCues } from './timedText.js';
+import { lyricKey, parseLyricCues } from './timedText.js';
 
 export const MAX_LYRIC_CUES = 2000;
+
+// The project's `lyricAlignSource` names the audio a pass ran on, not the engine.
+const PROJECT_ALIGN_SOURCE = { 'mms-fa': 'vocal-stem', whisper: 'master' };
+const sheetKey = (lines) => lines.map((line) => lyricKey(line)).join('\n');
+
+/**
+ * The track's saved aligned cues when they still belong to the project: aligned against the
+ * take that is the project's master audio, and for the same lyric lines the sheet has now.
+ * Null otherwise, and a track with no audio or no saved alignment imports its plain sheet.
+ */
+async function inheritableAlignedCues(track, sheetCues) {
+  if (!track.audioFilename) return null;
+  let stored;
+  try {
+    stored = await getLyricCues(track.id);
+  } catch (err) {
+    // A missing library file is a degraded state, not a failed import; anything else is real.
+    if (err?.code !== 'TRACK_AUDIO_MISSING') throw err;
+    return null;
+  }
+  const cues = stored?.cues;
+  if (!stored || stored.audioFilename !== track.audioFilename || !Array.isArray(cues)) return null;
+  if (!cues.some((cue) => typeof cue.startSec === 'number')) return null;
+  return sheetKey(cues.map((cue) => cue.text)) === sheetKey(sheetCues.map((cue) => cue.text)) ? stored : null;
+}
 
 /**
  * @param {string} projectId
@@ -44,8 +70,17 @@ export async function importTrackLyrics(projectId, { mode = 'replace', edit: ans
   if (cues.length > MAX_LYRIC_CUES) {
     throw new ServerError(`A project holds at most ${MAX_LYRIC_CUES} lyric cues`, { status: 400, code: 'VALIDATION_ERROR' });
   }
-  const patch = { lyricCues: cues, lyricMarkers: markers };
+  // Reuse the track's own alignment instead of re-running MMS_FA/Whisper over the same take.
+  const aligned = await inheritableAlignedCues(track, cues);
+  const patch = {
+    lyricCues: aligned ? aligned.cues : cues,
+    lyricMarkers: markers,
+    ...(aligned ? {
+      lyricTimingMasterFilename: track.audioFilename,
+      ...(PROJECT_ALIGN_SOURCE[aligned.alignmentSource] ? { lyricAlignSource: PROJECT_ALIGN_SOURCE[aligned.alignmentSource] } : {}),
+    } : {}),
+  };
   const updated = await (answerEdit ? updateProjectEdit(project.id, patch) : updateProject(project.id, patch));
-  console.log(`🎼 Imported ${cues.length} track lyric lines (${markers.length} markers) into ${project.id}`);
-  return { ...(answerEdit ? updated : { project: updated }), imported: cues.length, markers: markers.length, skipped: null };
+  console.log(`🎼 Imported ${cues.length} track lyric lines (${markers.length} markers${aligned ? ', pre-aligned' : ''}) into ${project.id}`);
+  return { ...(answerEdit ? updated : { project: updated }), imported: cues.length, markers: markers.length, skipped: null, ...(aligned ? { aligned: true } : {}) };
 }

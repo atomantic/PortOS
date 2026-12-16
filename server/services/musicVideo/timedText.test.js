@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeLyricCues, parseLyricCues } from './timedText.js';
+import { formatLrc, formatSrt, formatVtt, normalizeLyricCues, parseLyricCues } from './timedText.js';
 
 // The lyric importer is a parser with a real input matrix (LRC, SRT, WebVTT,
 // plain text) — each case pins a format rule the route test cannot see.
@@ -110,5 +110,55 @@ describe('lyric cue voice', () => {
   it('imports `A - hello` as a voiced cue and keeps the voice through normalization', () => {
     const { cues } = parseLyricCues('A - hello', 'text');
     expect(normalizeLyricCues(cues)).toEqual([expect.objectContaining({ text: 'hello', voice: 'A' })]);
+  });
+});
+
+describe('timed lyric serializers (#23603)', () => {
+  const cues = [
+    { text: 'First line', startSec: 1.25, endSec: 3.5 },
+    { text: 'Second line', startSec: 4, endSec: 6.75 },
+    { text: 'Third line', startSec: 6.75, endSec: 9 },
+  ];
+  const strip = (list) => list.map(({ text, startSec, endSec }) => ({ text, startSec, endSec }));
+
+  it('round-trips LRC, SRT and VTT through parseLyricCues', () => {
+    expect(strip(parseLyricCues(formatLrc(cues)).cues)).toEqual(cues);
+    expect(strip(parseLyricCues(formatSrt(cues)).cues)).toEqual(cues);
+    expect(strip(parseLyricCues(formatVtt(cues)).cues)).toEqual(cues);
+  });
+
+  it('puts the right header and separators in each format', () => {
+    expect(formatLrc(cues).split('\n')[0]).toBe('[00:01.25]First line');
+    expect(formatSrt(cues)).toContain('1\n00:00:01,250 --> 00:00:03,500\nFirst line');
+    expect(formatVtt(cues).startsWith('WEBVTT\n\n00:00:01.250 --> 00:00:03.500\nFirst line')).toBe(true);
+  });
+
+  it('returns an empty document for no timed cues', () => {
+    const untimed = [{ text: 'No time', startSec: null, endSec: null }];
+    expect(formatLrc([])).toBe('');
+    expect(formatSrt(untimed)).toBe('');
+    expect(formatVtt(undefined)).toBe('WEBVTT\n');
+  });
+
+  it('cuts an overlapping line at the next start and fills a missing end', () => {
+    const messy = [
+      { text: 'B', startSec: 5, endSec: null },
+      { text: 'A', startSec: 1, endSec: 8 },
+      { text: '  ', startSec: 2, endSec: 3 },
+    ];
+    expect(strip(parseLyricCues(formatSrt(messy)).cues)).toEqual([
+      { text: 'A', startSec: 1, endSec: 5 },
+      { text: 'B', startSec: 5, endSec: 8 },
+    ]);
+  });
+
+  it('writes enhanced word stamps that parse back to the same line', () => {
+    const words = [
+      { w: 'Hello', startSec: 1, endSec: 1.4, conf: 'matched' },
+      { w: 'world', startSec: 1.5, endSec: 2, conf: 'matched' },
+    ];
+    const lrc = formatLrc([{ text: 'Hello world', startSec: 1, endSec: 2, words }], { enhancedWordTimestamps: true });
+    expect(lrc).toContain('[00:01.00]<00:01.00>Hello <00:01.50>world');
+    expect(strip(parseLyricCues(lrc).cues)).toEqual([{ text: 'Hello world', startSec: 1, endSec: 2 }]);
   });
 });

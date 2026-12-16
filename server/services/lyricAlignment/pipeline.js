@@ -1,0 +1,225 @@
+/**
+ * File-level lyric forced alignment, independent of any Music Video project.
+ *
+ * Vocal stems use known-text MMS_FA CTC; a full mix falls back to Whisper.
+ * `runLyricAlignment` decodes and runs the model (the slow, cancellable part),
+ * `applyLyricAlignment` turns that raw result into cues on whatever cue list
+ * the caller holds when the run ends (so a project can keep edits made while
+ * the model ran), and `alignLyricsToAudio` composes both for callers with no
+ * persistence of their own. No models load at boot.
+ */
+
+import { mkdtemp, readFile, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { ServerError } from '../../lib/errorHandler.js';
+import { findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import {
+  alignDirectorWords,
+  lyricAlignFfmpegArgs,
+  mergeTranscripts,
+  vocalPcm,
+  wavDurationSec,
+  findSilentWords,
+  extendVoicedWordEnds,
+} from '../musicVideo/lyrics/lyricAlignCore.js';
+import { spreadVocableCues } from '../musicVideo/lyrics/lyricVocables.js';
+
+export async function decodeSourceToWav(sourcePath) {
+  const ffmpeg = await findFfmpeg();
+  if (!ffmpeg) {
+    throw new ServerError('ffmpeg is required to align lyrics to the vocal.', { status: 500, code: 'FFMPEG_MISSING' });
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'lyric-align-'));
+  const outPath = join(dir, 'vocal.wav');
+  try {
+    const result = await runFfmpegProcess({ bin: ffmpeg, args: lyricAlignFfmpegArgs(sourcePath, outPath) });
+    if (!result.ok) {
+      console.error(`❌ Lyric alignment could not decode audio: ${result.reason}`);
+      throw new ServerError('Could not decode the song for lyric alignment.', { status: 422, code: 'LYRIC_ALIGN_DECODE_FAILED' });
+    }
+    return await readFile(outPath);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// Lazy: the runner pulls the download/spawn helpers only an alignment needs.
+async function resolveTranscriber(onDownloadProgress) {
+  const { resolveAlignmentTranscriber } = await import('../musicVideo/lyrics/lyricTranscriber.js');
+  return resolveAlignmentTranscriber({ onDownloadProgress });
+}
+
+function alignmentPrompt(cues) {
+  return (cues || []).map((cue) => cue?.text || '').filter(Boolean).join('\n').slice(0, 800);
+}
+
+// Measure the aligned word span, not an authored cue boundary that may be wider.
+export function compressedWords(words) {
+  // CTC stores milliseconds; compare there so a span of exactly 0.15 s/word
+  // cannot become compressed through floating-point subtraction.
+  return words.length >= 3 && Math.round((words.at(-1).endSec - words[0].startSec) * 1000) < words.length * 150;
+}
+
+// Two accepted repairs can each fit the whole-song pass and still overlap each other.
+// Reverting one can expose another, so repeat until every accepted line fits.
+function revertOverlappingRepairs(words, wholeSongWords, accepted) {
+  let changed;
+  do {
+    changed = false;
+    for (const index of accepted) {
+      const retry = words[index];
+      if (retry[0]?.startSec < words[index - 1]?.at(-1)?.endSec
+        || retry.at(-1)?.endSec > words[index + 1]?.[0]?.startSec) {
+        words[index] = wholeSongWords[index];
+        accepted.delete(index);
+        changed = true;
+      }
+    }
+  } while (changed);
+}
+
+/** Re-align each run of compressed or silent lines in its own window; keep a retry only where it improves the line. */
+async function repairStemLines(cues, wholeSongWords, { alignStemCues, silentCount, checkCancel, songEndSec }) {
+  const words = [...wholeSongWords];
+  const quality = wholeSongWords.map((line) => ({ compressed: compressedWords(line), silent: silentCount(line) }));
+  const suspect = (index) => quality[index].compressed || quality[index].silent > 0;
+  for (let first = 0, end; first < cues.length; first = end) {
+    end = first + 1;
+    if (!suspect(first)) continue;
+    while (end < cues.length && suspect(end)) end++;
+    checkCancel();
+    const startSec = cues[first - 1]?.endSec ?? wholeSongWords[first - 1]?.at(-1)?.endSec ?? 0;
+    const endSec = cues[end]?.startSec ?? wholeSongWords[end]?.[0]?.startSec ?? songEndSec;
+    if (!(endSec > startSec)) continue;
+    const retries = await alignStemCues(cues.slice(first, end), { startSec, endSec }).catch((err) => {
+      if (err.canceled || !['LYRIC_ALIGN_CTC_FAILED', 'LYRIC_ALIGN_CTC_WINDOW_TOO_SHORT'].includes(err.code)) throw err;
+      console.log(`⏭️ Skipped lyric repair for lines ${first + 1}-${end}: ${err.code}`);
+      return null;
+    });
+    checkCancel();
+    if (!retries) continue;
+    const accepted = new Set();
+    for (let index = first; index < end; index++) {
+      const retry = retries[index - first];
+      const { compressed, silent } = quality[index];
+      if (!retry || retry.length !== wholeSongWords[index].length || compressedWords(retry)) continue;
+      const retrySilent = silentCount(retry);
+      if (retrySilent < silent || (compressed && retrySilent <= silent)) {
+        words[index] = retry;
+        accepted.add(index);
+      }
+    }
+    revertOverlappingRepairs(words, wholeSongWords, accepted);
+  }
+  return words;
+}
+
+
+const defaultDeps = () => ({
+  decodeAudio: decodeSourceToWav,
+  resolveTranscriber,
+  forceAlign: async (...args) => (await import('../musicVideo/lyrics/lyricForcedAlign.js')).forceAlignLyrics(...args),
+});
+
+/**
+ * Decode `audioPath` and run the model over `cues` (or just `cue`'s window).
+ * `source` is `'vocal-stem'` (MMS_FA CTC) or `'master'` (Whisper). Returns the
+ * raw result for `applyLyricAlignment`; nothing is persisted.
+ */
+export async function runLyricAlignment({ audioPath, source, cues, cue = null, onProgress = () => {}, isCancelled, deps: depOverrides }) {
+  // An undefined override keeps the default, so a caller can forward only the deps it was given.
+  const deps = { ...defaultDeps(), ...Object.fromEntries(Object.entries(depOverrides || {}).filter(([, value]) => value !== undefined)) };
+  const checkCancel = () => {
+    if (isCancelled?.()) throw Object.assign(new Error('cancelled'), { canceled: true });
+  };
+  const wav = await deps.decodeAudio(audioPath);
+  checkCancel();
+  const windowed = cue
+    && typeof cue.startSec === 'number'
+    && typeof cue.endSec === 'number'
+    && cue.endSec > cue.startSec
+    ? { startSec: cue.startSec, endSec: cue.endSec }
+    : null;
+  const region = windowed || { startSec: 0, endSec: null };
+  const promptCues = windowed ? [cue] : cues;
+  const prompt = alignmentPrompt(promptCues);
+  let forcedWords = null;
+  let stemPcm = null;
+  let recognized = [];
+  let kind;
+  if (source === 'vocal-stem') {
+    onProgress({ stage: 'loading-model' });
+    checkCancel();
+    stemPcm = vocalPcm(wav);
+    const silentCount = (words) => findSilentWords([{ words }], stemPcm).length;
+    // Both explicit cue alignment and automatic repairs use the same runner,
+    // decoded stem, cancellation and progress callbacks. Save only once by the caller.
+    const alignStemCues = (entries, window) => deps.forceAlign(wav, entries, {
+      ...window, onProgress, isCancelled,
+    });
+    forcedWords = await alignStemCues(promptCues, region);
+    if (!cue) {
+      forcedWords = await repairStemLines(cues, forcedWords, { alignStemCues, silentCount, checkCancel, songEndSec: wavDurationSec(wav) });
+    }
+    kind = 'MMS_FA';
+  } else {
+    onProgress({ stage: 'loading-model' });
+    const transcriber = await deps.resolveTranscriber((download) => onProgress({ stage: 'downloading-model', percent: download.percent }));
+    kind = transcriber.kind;
+    try {
+      checkCancel();
+      onProgress({ stage: 'transcribing', current: 1, total: 1, percent: 0 });
+      recognized = mergeTranscripts(await transcriber.transcribe(wav, { ...region, prompt }), [], promptCues.map((entry) => entry.text).join('\n'));
+    } finally {
+      await Promise.resolve(transcriber.release?.()).catch((err) => console.error(`❌ Could not stop the alignment runner: ${err.message}`));
+    }
+    if (!windowed && recognized.length === 0) {
+      throw new ServerError('Speech-to-text heard no words in this audio. Check the song has vocals, then try Align words again.',
+        { status: 422, code: 'LYRIC_ALIGN_EMPTY' });
+    }
+  }
+  checkCancel();
+  return { forcedWords, recognized, stemPcm, kind, source, windowed, durationSec: wavDurationSec(wav) };
+}
+
+/**
+ * Apply a `runLyricAlignment` result to `cues` (the list current when the run
+ * ended). `cueId` re-aligns that line only. Returns `{ cues, silentWords }`.
+ */
+export function applyLyricAlignment(raw, cues, { cueId = null } = {}) {
+  const { forcedWords, recognized, stemPcm, windowed, durationSec } = raw;
+  const align = (entries) => {
+    if (!forcedWords) return alignDirectorWords(entries, recognized).map((entry) => ({ ...entry, suspect: false }));
+    return entries.map((entry, index) => {
+      const words = forcedWords[index];
+      return { ...entry, words, matched: words.length ? words.filter(word => word.conf === 'matched').length / words.length : 0, suspect: compressedWords(words) || words.some(word => word.conf !== 'matched'),
+        startSec: entry.startSec ?? words[0]?.startSec ?? null,
+        endSec: entry.endSec ?? words.at(-1)?.endSec ?? null };
+    });
+  };
+  let nextCues;
+  if (windowed) {
+    const [aligned] = align([cues.find((entry) => entry.id === cueId)]);
+    nextCues = cues.map((entry) => (entry.id === cueId ? { ...entry, ...aligned, id: entry.id } : entry));
+  } else {
+    const aligned = align(cues);
+    nextCues = cueId ? cues.map((entry, index) => (entry.id === cueId ? aligned[index] : entry)) : aligned;
+  }
+  // CTC cannot anchor held oohs/ahs; re-time those runs from the stem energy.
+  if (stemPcm && !cueId) nextCues = spreadVocableCues(nextCues, stemPcm, durationSec);
+  if (stemPcm) {
+    const extended = extendVoicedWordEnds(nextCues, stemPcm);
+    nextCues = nextCues.map((entry, index) => !cueId || entry.id === cueId ? extended[index] : entry);
+  }
+  // Words placed where the vocal stem is silent are flagged on their line, not
+  // refused: the caller needs the timings saved to hear and fix them.
+  const silentWords = stemPcm ? findSilentWords(nextCues, stemPcm) : [];
+  nextCues = nextCues.map((entry) => {
+    const rest = { ...entry };
+    delete rest.silentWords;
+    const indices = silentWords.filter((word) => word.cueId === entry.id).map((word) => word.wordIndex);
+    return indices.length ? { ...rest, silentWords: indices } : rest;
+  });
+  return { cues: nextCues, silentWords };
+}
