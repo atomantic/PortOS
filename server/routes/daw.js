@@ -9,8 +9,10 @@ import { createDawSession, deleteDawSession, getDawSession, listDawSessions, pat
 import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importTrack.js';
 import { renderDawSynthPreview } from '../services/dawSessions/synthPreview.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
+import dawSunoRoutes from './dawSuno.js';
 
 const router = Router();
+router.use(dawSunoRoutes);
 
 router.get('/sessions', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

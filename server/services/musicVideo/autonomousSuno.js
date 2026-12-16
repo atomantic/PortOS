@@ -11,15 +11,16 @@ import { promisify } from 'util';
 import { execFile } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { sunoSongIdsFromHrefs, sunoSongUrl } from '../../lib/musicVideo/musicVideoAutonomous.js';
+import { sunoSongUrl } from '../../lib/musicVideo/musicVideoAutonomous.js';
 import { SUNO_SONG_MENU_SELECTOR, markSunoSongMenu, sunoDownloadDialogSong } from '../../lib/sunoPage.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
 import { sleep as defaultSleep } from '../../lib/fileCore.js';
 import { PUBLISH_STEP_TIMEOUT_MS as T, connectPortosBrowser, loginRequired, serializeBrowserOperation as serialize, step } from './publish/browser.js';
 import { readChosenState, readLegacyChosenState, readFormatSelection } from './sunoControls.js';
+import {
+  SUNO_CREATE_URL, SUNO_LABEL as LABEL, closeSunoBrowser, fillSunoCustomForm, openSunoCreate, pressSunoCreate,
+} from '../sunoBrowser/createForm.js';
 
-const LABEL = 'Suno';
-const SUNO_CREATE_URL = 'https://suno.com/create';
 const SUNO_AUDIO_TIMEOUT_MS = 10 * 60 * 1000;
 // Separate from the export deadline. Suno lists the new rows as soon as it
 // accepts Create; the one Unlock & Download click must not start until the
@@ -36,70 +37,6 @@ const SUNO_SONG_MENU_OPEN_MS = 2000;
 const SUNO_SONG_MENU_CLICKS = 15;
 // Second argument to the render-readiness probe. Tests key off it; the page never sees it as DOM.
 const SUNO_RENDER_PROBE = 'portos-suno-render';
-
-const songLinks = (page, title = null) => page.evaluate((wantedTitle) => [...document.querySelectorAll('a[href*="/song/"]')]
-  // Workspace rows may finish loading after Create. A newly seen href alone
-  // is not evidence that this request produced the song.
-  .filter((a) => wantedTitle === null || a.textContent.trim() === wantedTitle)
-  .map((a) => a.getAttribute('href')), title);
-
-// Observe only this click's bounded network metadata. A Suno POST may be
-// analytics rather than generation: neither its presence nor a 2xx proves
-// acceptance. Never export URLs, headers, bodies, request errors or account data.
-function observeSunoPosts(page) {
-  const posts = new Map();
-  let truncated = false;
-  const request = (req) => {
-    if (req.method() !== 'POST' || !['xhr', 'fetch'].includes(req.resourceType())) return;
-    const host = new URL(req.url()).hostname;
-    if (!['suno.com', 'suno.ai'].some((domain) => host === domain || host.endsWith(`.${domain}`))) return;
-    if (posts.size >= 16) { truncated = true; return; }
-    posts.set(req, { status: null, failed: false });
-  };
-  const response = (res) => {
-    const post = posts.get(res.request());
-    if (post) post.status = res.status();
-  };
-  const failed = (req) => {
-    const post = posts.get(req);
-    if (post) post.failed = true;
-  };
-  page.on('request', request);
-  page.on('response', response);
-  page.on('requestfailed', failed);
-  return {
-    snapshot: () => ({
-      scope: 'suno-fetch-posts',
-      observedPosts: posts.size,
-      httpStatuses: [...new Set([...posts.values()].map((post) => post.status).filter((status) => status !== null))].sort((a, b) => a - b),
-      failedPosts: [...posts.values()].filter((post) => post.failed).length,
-      pendingPosts: [...posts.values()].filter((post) => post.status === null && !post.failed).length,
-      truncated,
-    }),
-    stop: () => {
-      page.off('request', request);
-      page.off('response', response);
-      page.off('requestfailed', failed);
-      posts.clear();
-    },
-  };
-}
-
-async function sunoRefusalSignals(page) {
-  return page.evaluate(() => {
-    const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-    const text = [...document.querySelectorAll('[role="dialog"],[role="alert"]')]
-      .filter(visible).map((el) => el.textContent.toLowerCase()).join(' ');
-    // Return fixed signal names only, never the page's private text.
-    return {
-      inspected: true,
-      captcha: [...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenge"]')].some(visible),
-      credits: /not enough credits|insufficient credits|out of credits/.test(text),
-      signIn: /sign in|log in/.test(text),
-      contentPolicy: /content policy|moderation|copyright/.test(text),
-    };
-  }).catch(() => ({ inspected: false }));
-}
 
 // An older Suno UI may lack one of the Advanced options: skip it, but say so.
 const skipped = (control) => console.log(`⏭️ ${LABEL}: ${control} not found — continuing without it`);
@@ -186,82 +123,12 @@ async function setSunoOptions(page, fields) {
  * the click are excluded, so an older song in the workspace is never mistaken
  * for ours.
  */
-async function submitSunoSong(page, fields, { sleep = defaultSleep, now = Date.now, signal } = {}) {
-  signal?.throwIfAborted();
-  await step(LABEL, 'open the create page', () => page.goto(SUNO_CREATE_URL, { waitUntil: 'domcontentloaded', timeout: T }));
-  await page.locator('textarea').first().waitFor({ state: 'visible', timeout: T }).catch(() => {});
-  // A signed-out visitor is bounced to a sign-in page or sees no create form.
-  const url = typeof page.url === 'function' ? page.url() : '';
-  const hasForm = await page.locator('textarea').count();
-  if (/sign-?in|login|accounts\./i.test(url) || !hasForm) throw loginRequired(LABEL, SUNO_CREATE_URL);
-
-  await step(LABEL, 'switch to custom mode', async () => {
-    // Current Suno calls custom mode Advanced and exposes it as a tab.
-    // Keep the former Custom button for installations seeing the older UI.
-    const advanced = page.getByRole('tab', { name: /^advanced$/i });
-    const custom = page.getByRole('button', { name: /^custom$/i });
-    if (await advanced.count()) await advanced.first().click({ timeout: T });
-    else if (await custom.count()) await custom.first().click({ timeout: T });
-  });
-  await step(LABEL, 'fill the lyrics', async () => {
-    const box = page.locator('[role="textbox"][aria-label="Lyrics editor"],textarea[placeholder*="lyrics" i]').first();
-    // Clear stored lyrics too: a previous form draft must not turn an
-    // instrumental request into a vocal song.
-    await box.fill(fields.instrumental ? '' : fields.lyrics || '', { timeout: T });
-  });
-  await step(LABEL, 'fill the style', async () => {
-    const labelled = page.locator('textarea[aria-label="Styles"]:visible');
-    if (await labelled.count()) {
-      await labelled.first().fill(fields.style, { timeout: T });
-      return;
-    }
-    // Older Advanced forms used an unlabelled Styles box with rotating examples.
-    const advanced = await page.locator('[role="textbox"][aria-label="Lyrics editor"]').count();
-    const legacy = advanced ? page.locator('textarea:not([aria-label]):not([placeholder="Describe the sound you want"])') : page.locator('textarea[placeholder*="style" i]');
-    await legacy.first().fill(fields.style, { timeout: T });
-  });
-  await step(LABEL, 'fill the title', async () => {
-    const title = page.locator('input[placeholder*="title" i]:visible').first();
-    if (await title.count()) await title.fill(fields.title, { timeout: T });
-  });
-  if (fields.instrumental) {
-    await step(LABEL, 'turn instrumental on', async () => {
-      const instrumental = page.getByRole('button', { name: /^instrumental$/i });
-      // Advanced uses an empty lyrics editor for instrumental music.
-      if (await instrumental.count()) await instrumental.first().click({ timeout: T });
-    });
-  }
-
+async function submitSunoSong(page, fields, deps = {}) {
+  deps.signal?.throwIfAborted();
+  await openSunoCreate(page);
+  await fillSunoCustomForm(page, fields);
   await setSunoOptions(page, fields);
-
-  const before = new Set(sunoSongIdsFromHrefs(await songLinks(page)));
-  const observer = observeSunoPosts(page);
-  try {
-    await step(LABEL, 'press Create', async () => {
-      signal?.throwIfAborted();
-      await page.getByRole('button', { name: /^create( song)?$/i }).last().click({ timeout: T });
-    });
-
-    // New rows land at the top of the workspace list once Suno accepts the request.
-    const deadline = now() + 90_000;
-    while (now() < deadline) {
-      await sleep(3000);
-      const fresh = sunoSongIdsFromHrefs(await songLinks(page, fields.title)).filter((id) => !before.has(id));
-      if (fresh.length) return fresh;
-    }
-    const network = observer.snapshot();
-    const refusalSignals = await sunoRefusalSignals(page);
-    const observed = network.observedPosts
-      ? `${network.observedPosts} Suno POST request(s) observed; HTTP statuses: ${network.httpStatuses.join(', ') || 'none'}`
-      : 'no Suno POST request observed';
-    const signals = ['captcha', 'credits', 'signIn', 'contentPolicy'].filter((key) => refusalSignals[key]);
-    const ui = refusalSignals.inspected ? `visible refusal signals: ${signals.join(', ') || 'none'}` : 'refusal inspection unavailable';
-    throw new ServerError(`Suno: no matching song appeared after pressing Create (${observed}; failed: ${network.failedPosts}; pending: ${network.pendingPosts}${network.truncated ? '; sample capped' : ''}; ${ui}). Request metadata does not prove generation acceptance.`, {
-      status: 502, code: 'SUNO_NO_SONG', context: { platform: LABEL, network, refusalSignals },
-    });
-  } finally {
-    observer.stop();
-  }
+  return pressSunoCreate(page, fields.title, deps);
 }
 
 // Container metadata cannot prove audio frames are complete and decodable.
@@ -530,16 +397,6 @@ async function downloadSunoAudio(page, songId, path, {
 // unbounded cleanup wait. Close the tab before disconnecting. Cancellation of
 // an already dispatched browser action is best effort if CDP is unresponsive;
 // we never retry that click, and an aborted operation can never import audio.
-async function closeSunoBrowser(page, browser) {
-  for (const close of [() => page?.close(), () => browser.close()]) {
-    let timer;
-    await Promise.race([
-      Promise.resolve().then(close).catch(() => {}),
-      new Promise(resolve => { timer = setTimeout(resolve, 500); }),
-    ]).finally(() => clearTimeout(timer));
-  }
-}
-
 const BUSY_RENDER_STATUS = new Set(['submitted', 'queued', 'streaming', 'generating', 'running', 'processing']);
 const FAILED_RENDER_STATUS = new Set(['error', 'failed']);
 

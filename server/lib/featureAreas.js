@@ -396,7 +396,9 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'music', label: 'Music',
     navPathPrefixes: ['/music', '/songbook'],
     codeGlobs: [
-      'server/routes/daw.js',
+      'server/routes/daw*',
+      'server/services/dawSuno.js',
+      'server/services/sunoBrowser/**',
       'server/lib/daw/**',
       'server/services/dawSessions/**',
       'client/src/services/apiDaw*',

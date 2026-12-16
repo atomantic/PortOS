@@ -1,0 +1,141 @@
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import DawSunoDrawer, { tempoMatchRate } from './DawSunoDrawer';
+import { bounceDawSession } from '../../../services/apiDaw.js';
+import { prepareDawIngredient, submitDawSuno } from '../../../services/apiDawSuno.js';
+import { analyzeTrack, importTrackFromSuno, separateTrackStems } from '../../../services/apiTracks.js';
+
+vi.mock('../../../services/apiDaw.js', () => ({
+  bounceDawSession: vi.fn(), dawBounceEventsUrl: (jobId) => `/bounce/${jobId}`,
+}));
+vi.mock('../../../services/apiDawSuno.js', () => ({
+  prepareDawIngredient: vi.fn(), submitDawSuno: vi.fn(), listDawSunoSources: vi.fn(async () => ({ songs: [] })),
+}));
+vi.mock('../../../services/apiTracks.js', () => ({
+  analyzeTrack: vi.fn(), importTrackFromSuno: vi.fn(), separateTrackStems: vi.fn(),
+  trackAudioUrl: (name) => `/data/music/${name}`, trackImportEventsUrl: (jobId) => `/import/${jobId}`,
+  trackStemEventsUrl: (jobId) => `/stems/${jobId}`,
+}));
+// Each awaited job stream answers with the terminal frame registered for its URL.
+const frames = vi.hoisted(() => new Map());
+vi.mock('./useJobTerminalFrame', () => ({
+  default: () => ({ waitFor: async (url) => frames.get(url) ?? { type: 'error', error: `no frame for ${url}` }, progress: null }),
+}));
+
+const SONG = '22222222-2222-4222-8222-222222222222';
+const strip = { pan: 0, eq: { lowDb: 0, midDb: 0, highDb: 0 }, muted: false, solo: false, gainDb: 0 };
+const baseSession = (fields = {}) => ({
+  id: 'daw-11111111-2222-4333-8444-555555555555', title: 'Loop sketch', bpm: 96, key: 'A minor', timeSignature: [4, 4],
+  loopRange: { startSec: 4, endSec: 12 }, lanes: [
+    { ...strip, id: 'drums', name: 'Drums', kind: 'audio', clips: [] },
+    { ...strip, id: 'bass', name: 'Bass', kind: 'synth', clips: [] },
+  ], ingredients: [], ...fields,
+});
+const ingredient = (fields = {}) => ({
+  id: 'ingredient-1', audioFilename: 'daw-a.wav', range: { startSec: 4, endSec: 12 }, laneIds: ['drums'],
+  target: 'suno', createdAt: '2026-12-01T00:00:00.000Z', ...fields,
+});
+
+function Harness({ initial, onImportTake = vi.fn(), flush = vi.fn(async () => {}) }) {
+  const [session, setSession] = useState(initial);
+  const edit = (change) => setSession((current) => change(current));
+  const importTake = async (take) => {
+    const next = await onImportTake(take, session);
+    setSession(next);
+    return next;
+  };
+  return (
+    <>
+      <DawSunoDrawer open onClose={() => {}} session={session} flush={flush} onEdit={edit} onImportTake={importTake} />
+      <p data-testid="clip-rates">{session.lanes.flatMap((lane) => lane.clips.map((clip) => `${clip.id}@${clip.playbackRate}`)).join(' ')}</p>
+    </>
+  );
+}
+
+beforeEach(() => frames.clear());
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('tempoMatchRate', () => {
+  it('matches tempos within 15% only', () => {
+    expect(tempoMatchRate(96, 100)).toBe(0.96);
+    expect(tempoMatchRate(120, 100)).toBeNull();
+    expect(tempoMatchRate(120, null)).toBeNull();
+  });
+});
+
+describe('DawSunoDrawer', () => {
+  it('bounces the loop range of the chosen lanes and records the ingredient', async () => {
+    const flush = vi.fn(async () => {});
+    bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
+    frames.set('/bounce/job-1', { type: 'complete', result: { audioFilename: 'daw-a.wav' } });
+    prepareDawIngredient.mockImplementation(async (_id, body) => ingredient({ audioFilename: body.audioFilename, laneIds: body.laneIds }));
+    render(<Harness initial={baseSession()} flush={flush} />);
+    fireEvent.click(screen.getByLabelText('Bass'));
+    fireEvent.click(screen.getByRole('button', { name: /Bounce ingredient/ }));
+    await screen.findByText(/Ingredient ready/);
+    expect(flush).toHaveBeenCalled();
+    expect(bounceDawSession).toHaveBeenCalledWith(expect.any(String), { range: { startSec: 4, endSec: 12 }, laneIds: ['drums'], format: 'wav' }, { silent: true });
+    expect(prepareDawIngredient).toHaveBeenCalledWith(expect.any(String), { audioFilename: 'daw-a.wav', range: { startSec: 4, endSec: 12 }, laneIds: ['drums'] }, { silent: true });
+    expect(screen.getByRole('link', { name: /Download/ })).toHaveAttribute('href', '/data/music/daw-a.wav');
+  });
+
+  it('names a loop outside the upload window and keeps the bounce blocked', () => {
+    render(<Harness initial={baseSession({ loopRange: { startSec: 0, endSec: 3 } })} />);
+    expect(screen.getByText(/Suno takes 6 to 120 s/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Bounce ingredient/ })).toBeDisabled();
+  });
+
+  it('shows the exact style sent, uploads it and reuses the submission key on a retry', async () => {
+    render(<Harness initial={baseSession({ ingredients: [ingredient()] })} />);
+    fireEvent.change(screen.getByLabelText('Style prompt'), { target: { value: 'dusty boom bap' } });
+    fireEvent.click(screen.getByRole('button', { name: /Meter · 4\/4 time/ }));
+    expect(screen.getByRole('status', { name: 'Style sent to Suno' })).toHaveTextContent('dusty boom bap, 96 BPM, key of A minor, built from Drums');
+
+    submitDawSuno.mockRejectedValueOnce(new Error('Suno is showing a CAPTCHA'));
+    fireEvent.click(screen.getByRole('button', { name: /Send to Suno/ }));
+    await screen.findByText(/CAPTCHA/);
+    submitDawSuno.mockResolvedValueOnce({ songs: [{ id: SONG, songUrl: `https://suno.com/song/${SONG}` }], style: 'x', ingredient: ingredient({ songIds: [SONG] }) });
+    fireEvent.click(screen.getByRole('button', { name: /Send to Suno/ }));
+    await screen.findByText(/Suno made 1 private draft/);
+
+    const [[, first], [, second]] = submitDawSuno.mock.calls;
+    expect(first).toMatchObject({ mode: 'browser-upload', ingredientId: 'ingredient-1', stylePrompt: 'dusty boom bap', chipIds: ['tempo', 'key', 'lanes'], title: 'Loop sketch' });
+    expect(second.submissionId).toBe(first.submissionId);
+    expect(screen.getByRole('link', { name: `https://suno.com/song/${SONG}` })).toBeInTheDocument();
+  });
+
+  it('refuses to send an over-limit style', () => {
+    render(<Harness initial={baseSession({ ingredients: [ingredient()] })} />);
+    fireEvent.change(screen.getByLabelText('Style prompt'), { target: { value: 'x'.repeat(995) } });
+    expect(screen.getByRole('button', { name: /Send to Suno/ })).toBeDisabled();
+  });
+
+  it('imports a Suno result as a tempo-matched lane, then splits its vocals', async () => {
+    importTrackFromSuno.mockResolvedValue({ jobId: 'import-1' });
+    frames.set('/import/import-1', { type: 'complete', trackId: 'track-s', track: { title: 'Suno take' } });
+    analyzeTrack.mockResolvedValue({ audioAnalysis: { bpm: 100 } });
+    separateTrackStems.mockResolvedValue({ jobId: 'stems-1', cached: true, stems: { vocals: 'v.wav', instrumental: 'i.wav' } });
+    const onImportTake = vi.fn(async (take, current) => ({
+      ...current,
+      lanes: [...current.lanes, { ...strip, id: `lane-${current.lanes.length}`, name: 'Suno take', kind: 'audio',
+        clips: [{ id: 'clip-s', label: 'Suno take', audioFilename: 's.wav', sourceTrackId: take.trackId, startSec: 0, inSec: 0, outSec: 10, durationSec: 10, playbackRate: 1, fadeInSec: 0, fadeOutSec: 0, loop: false }] }],
+    }));
+    render(<Harness initial={baseSession({ ingredients: [ingredient({ songIds: [SONG] })] })} onImportTake={onImportTake} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Import to lane' })[0]);
+    await screen.findByText(/Matched 100 BPM to 96 BPM/);
+    expect(importTrackFromSuno).toHaveBeenCalledWith(`https://suno.com/song/${SONG}`, { silent: true });
+    expect(onImportTake).toHaveBeenCalledWith({ trackId: 'track-s' }, expect.anything());
+    expect(screen.getByTestId('clip-rates')).toHaveTextContent('clip-s@0.96');
+
+    fireEvent.click(screen.getByRole('button', { name: /Split vocals of “Suno take”/ }));
+    await screen.findByText(/Added vocal and instrumental lanes/);
+    expect(separateTrackStems).toHaveBeenCalledWith('track-s', { mode: 'vocals-2' }, { silent: true });
+    expect(onImportTake).toHaveBeenLastCalledWith({ trackId: 'track-s', stems: [
+      { audioFilename: 'v.wav', stemRole: 'vocals' }, { audioFilename: 'i.wav', stemRole: 'instrumental' },
+    ] }, expect.anything());
+  });
+});

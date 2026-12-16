@@ -89,3 +89,9 @@ The **Mixer** panel below the timeline holds the master strip and the mix buses.
 
 Progress streams from the media queue. **Cancel bounce** stops a queued or
 running bounce.
+
+## Suno
+
+**Suno** in the header opens the DAW-to-Suno drawer: bounce the loop range as
+an audio ingredient, send it to Suno as a private draft, and bring a Suno result
+back as a tempo-matched lane. See [DAW to Suno](suno-mcp.md#daw-to-suno).
