@@ -33,3 +33,47 @@ PortOS connects directly to [Suno's official MCP](https://suno.com/mcp).
 An advertised tool schema must accept every submitted field, including the
 idempotency identifier for generation. If it changes incompatibly, PortOS
 refuses the submission rather than stripping input or trying a different tool.
+
+## DAW to Suno
+
+**Suno** in a DAW session (`/music/daw/:sessionId`) loops a sketch through Suno
+and back.
+
+1. **Audio ingredient.** Set a 6–120 second loop range, choose lanes and
+   **Bounce ingredient** (WAV or MP3). The bounce is the normal DAW bounce of
+   that range. PortOS refuses a silent bounce and records the rest on the
+   session's ingredients, each with a download link.
+2. **Prompt.** Write the style prompt. Tempo, key, meter and the lane names are
+   chips you switch on or off. **Sent to Suno exactly** shows the composed text,
+   built by the same code the server sends with, and its length against Suno's
+   1,000-character style limit. A longer style is refused, not cut. Lyrics are
+   optional; blank lyrics make an upload instrumental.
+3. **Send.** Every send spends Suno credits and makes private drafts in your
+   Suno library.
+   - **Upload the ingredient (PortOS Browser)** opens Suno Create in the PortOS
+     Browser, where you are signed in to Suno. It attaches the ingredient, fills
+     style, lyrics and title, and presses Create. It stops with a named error if
+     Suno shows a CAPTCHA or challenge (`SUNO_CAPTCHA`), asks you to sign in
+     (`SUNO_SIGN_IN_REQUIRED` or `PUBLISH_LOGIN_REQUIRED`), reports too few
+     credits (`SUNO_CREDITS`) or refuses on content policy
+     (`SUNO_CONTENT_POLICY`). It never tries to get past a challenge. If Suno
+     never shows the audio as attached (`SUNO_UPLOAD_NOT_ATTACHED`), finish by
+     hand. Sending the same request again after its drafts were recorded returns
+     those drafts instead of creating more.
+   - **Create, Cover or Extend (Suno MCP)** sends through the connection above.
+     Cover and Extend take a song link, or one of the Suno songs the session's
+     lanes were imported from. MCP sends no audio. An explicit retry of
+     unchanged input reuses the request's idempotency key. The connection still
+     requests no download scope.
+   - **By hand:** download the ingredient, **Copy style & lyrics** and **Open
+     Suno Create**, then upload it yourself. This needs no browser automation.
+4. **Bring a result back.** Each upload's drafts are listed with their
+   suno.com links. **Import to lane** imports a song (or any pasted Suno link)
+   as a track, the same way Music › Tracks imports one, and adds it as a lane.
+   The track keeps the Suno song ID. With **Match the session tempo** on,
+   PortOS measures the song's tempo and sets the clip's playback rate to
+   `session BPM / song BPM` when the two are within 15%. **Split vocals** then
+   separates the imported song into vocal and instrumental lanes.
+
+Publishing stays yours. PortOS never presses Publish or Share, and never changes
+a song's visibility, on either path. Publish a draft on suno.com yourself.

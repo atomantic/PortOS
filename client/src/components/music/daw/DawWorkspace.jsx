@@ -29,6 +29,7 @@ import { AiLanePanel, SuperColliderLanePanel } from './DawGeneratedLane';
 import DawRecordUpload from './DawRecordUpload';
 import DawBounceDialog from './DawBounceDialog';
 import DawMixerDrawer from './DawMixerDrawer';
+import DawSunoDrawer from './DawSunoDrawer';
 import DawAddLaneModal from './DawAddLaneModal';
 import DawSynthStudio from './DawSynthStudio';
 import DawTimeline from './DawTimeline';
@@ -163,6 +164,7 @@ export default function DawWorkspace({ sessionId }) {
   const [pxPerSec, setPxPerSec] = useState(40);
   const [adding, setAdding] = useState(false);
   const [bouncing, setBouncing] = useState(false);
+  const [sunoOpen, setSunoOpen] = useState(false);
   const [positionRevision, setPositionRevision] = useState(0);
 
   // A live lane's length is its compiled score's; otherwise its render's.
@@ -344,6 +346,7 @@ export default function DawWorkspace({ sessionId }) {
         {daw.save.status === 'error' && <button type="button" className={GHOST_BTN} onClick={daw.retrySave}>Retry save</button>}
         <button type="button" className={PRIMARY_BTN} disabled={session.lanes.length >= 32} onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add lane</button>
         <button type="button" className={GHOST_BTN} disabled={!session.lanes.length} onClick={() => setBouncing(true)}><Disc3 className="h-4 w-4" /> Bounce</button>
+        <button type="button" className={GHOST_BTN} onClick={() => setSunoOpen(true)}>Suno</button>
       </header>
 
       <div className="grid gap-3 @4xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -379,6 +382,7 @@ export default function DawWorkspace({ sessionId }) {
         <DawBounceDialog open onClose={() => setBouncing(false)} session={session} flush={daw.flush}
           onSavedToTrack={(trackId) => edit((current) => (current.trackId === trackId ? current : { ...current, trackId }))} />
       )}
+      <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} flush={daw.flush} onEdit={edit} onImportTake={importTake} />
       <iframe {...compiler.frameProps} />
     </div>
   );

@@ -63,6 +63,9 @@ const section = z.strictObject({ id, label: title, ...rangeFields, color: color.
 const ingredient = z.strictObject({
   id, audioFilename: filename, range, laneIds, target: z.enum(['suno', 'ai', 'export']),
   externalSongId: z.string().min(1).max(200).optional(), createdAt: z.string().datetime(),
+  // A Suno upload of this ingredient: the exact style sent, its retry key and the drafts it made.
+  style: z.string().max(1000).optional(), submissionId: z.string().uuid().optional(),
+  songIds: z.array(z.string().uuid()).max(24).optional(),
 });
 
 const sessionFields = z.strictObject({
