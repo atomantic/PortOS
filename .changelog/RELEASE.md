@@ -10,10 +10,10 @@ Released: 2026-12-16
 ## Added
 
 - Build DAW sessions from library takes, recordings, uploads, Synth, SuperCollider, or generated audio, with clip editing, undo, and live Synth playback.
-- Mix in the DAW with EQ, buses, and loudness-matched take comparisons, then export the full mix or aligned stems as WAV, FLAC, or MP3.
+- Mix in the DAW with EQ, buses, and loudness-matched take comparisons, then export the mix with optional aligned lane and bus stems in WAV, FLAC, or MP3.
 - Analyze a library take for tempo, key, chords, sections, and waveform detail, then sync the session or open a Music Video project with the analysis already available.
 - Split a track into stems, sample them in Synth, or transcribe a take to MIDI and turn it into editable Synth parts.
-- Align and edit lyrics against playback in Tracks and the DAW, then export timed lyrics or subtitles as LRC, SRT, or VTT.
+- Align lyrics to a take in Tracks or the DAW, adjust line timing in the DAW, and export timed lyrics or subtitles as LRC, SRT, or VTT.
 - Send a DAW loop to Suno as a private draft and bring the result back as a tempo-matched lane.
 - Use audio from a library take or a YouTube reference to guide a Synth score, and import or export MIDI in Synth.
 - Monitor synchronized SuperCollider parts, render individual parts, and group or filter library tracks by code engine.
@@ -34,8 +34,9 @@ Released: 2026-12-16
 
 - Keep a track picker selection made as it opens, retain generated scores through reloads, and preserve unsubmitted Mind delegation drafts.
 - Preserve Runway Creative prompts in image and video history, import matching media when the provider omits the status, and remove button text from Gemini render errors.
-- Recover interrupted Music Video retimes and song revisions, keep newer Plan edits during refresh, and prevent duplicate renders and lost shot-sheet edits.
-- Keep video outputs staged until backup admission succeeds and release runtime install reservations when the request disconnects.
+- Recover interrupted Music Video retimes and song revisions, preserve newer Board edits during refresh, and prevent duplicate renders and lost shot-sheet edits.
+- Let finished video files wait for an active backup to finish before saving them.
+- Let users retry a runtime install after an interrupted connection.
 - Surface failed submissions and expired links, honor disabled features in dashboard and goal actions, and keep VideoGen actions from running twice.
 - Improve keyboard focus in stacked dialogs, screen reader navigation across tabs and alerts, and touch targets for media, model, and command controls.
 - Save MTPLX launch tuning and Slotstream model settings, preserve Local LLM deep links, and avoid reporting failed runtime setup as successful.
