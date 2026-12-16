@@ -11,6 +11,10 @@ import { saveUploadedGalleryVideoFile } from '../services/videoUpload.js';
 vi.mock('../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-footage-archive-'),
 }));
+vi.mock('node:timers/promises', async importOriginal => ({
+  ...await importOriginal(),
+  setTimeout: async (_delay, _value, { signal } = {}) => signal?.throwIfAborted(),
+}));
 vi.mock('../services/videoUpload.js', () => ({ saveUploadedGalleryVideoFile: vi.fn() }));
 afterAll(cleanupTempDataRoots);
 
@@ -35,6 +39,7 @@ const second = {
 const manifest = { version: 1, source: 'public-footage', shots: [shot, second] };
 const media = () => join(PATHS.data, 'footage-archive', 'media');
 const importFixture = () => request(app).put(`${base}/manifest`).send(manifest);
+
 
 beforeEach(async () => {
   await mkdir(media(), { recursive: true });
@@ -103,4 +108,79 @@ it('copies a local clip into the existing gallery importer with provenance', asy
   expect(res.body).toEqual({ id: 'upload-example' });
   expect(saveUploadedGalleryVideoFile).toHaveBeenCalledWith(join(media(), `${shot.id}.mp4`), shot.title,
     { archiveSource: expect.objectContaining({ id: shot.id, sourceUrl: shot.sourceUrl, credit: shot.credit, rights: shot.rights }) });
+});
+
+it('syncs source metadata and saves a poster and MP4 on the instance, not in the browser', async () => {
+  const transport = globalThis.fetch;
+  const id = 'public-test-187';
+  const jpeg = Buffer.from('ffd8ffe00000000000000000ffd9', 'hex');
+  const mp4 = Buffer.from('000000186674797069736f6d0000020069736f6d6d703431', 'hex');
+  const baseUrl = 'https://publicfootagearchive.com';
+  const binary = (body, mime) => new Response(body, { headers: { 'Content-Type': mime, 'Content-Length': String(body.length) } });
+  const origin = vi.fn(async (url, options) => {
+    if (new URL(url).hostname === '127.0.0.1') return transport(url, options);
+    expect(options.redirect).toBe('error');
+    const clip = { id, length: 4, caption: 'A wave rolls onto a beach', from: 2 };
+    switch (url) {
+      case `${baseUrl}/data/about.json`: return Response.json({ shots: 3782 });
+      case `${baseUrl}/data/films.json`: return Response.json([{ title: 'Ocean', item: 'gov.archives.arc.1234', shots: [clip] }]);
+      case `${baseUrl}/api/shot?in=&id=${id}`: return Response.json({ shot: { ...clip, rights: 'Public domain: a work of the US government' } });
+      case `${baseUrl}/media/${id}.jpg`: return binary(jpeg, 'image/jpeg');
+      case `${baseUrl}/download/${id}`: return binary(mp4, 'video/mp4');
+      default: throw new Error(`Unexpected source request: ${url}`);
+    }
+  });
+  vi.stubGlobal('fetch', origin);
+  const { drainDetachedWrites } = await import('../lib/fileWriteQueue.js');
+  try {
+    await request(app).put(`${base}/manifest`).send({ ...manifest, shots: [] });
+    const started = await request(app).post(`${base}/sync`).send({ kind: 'catalog' });
+    expect(started.status).toBe(202);
+    await drainDetachedWrites();
+    const list = await request(app).get(`${base}?q=beach`);
+    expect(list.body).toMatchObject({ catalogCount: 1, indexedCount: 1, reportedCount: 3782, items: [{
+      id, posterUrl: `${base}/${id}/poster`, sourceUrl: 'https://catalog.archives.gov/id/1234',
+    }] });
+    expect(list.body.items[0]).not.toHaveProperty('sourceStartSeconds');
+    expect((await request(app).get(`${base}/${id}/poster`)).headers['content-type']).toBe('image/jpeg');
+    expect((await request(app).post(`${base}/sync`).send({ kind: 'video', id })).status).toBe(202);
+    await drainDetachedWrites();
+    expect((await request(app).get(`${base}/sync`)).body.sync).toMatchObject({ status: 'complete', saved: 1 });
+    expect((await request(app).get(`${base}/${id}/video`).set('Range', 'bytes=4-7')).body.toString()).toBe('ftyp');
+    await request(app).post(`${base}/sync`).send({ kind: 'video', id });
+    await drainDetachedWrites();
+    expect(origin.mock.calls.filter(([url]) => url === `${baseUrl}/download/${id}`)).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('discovers new unique IDs from the random browse feed and stops when it matches the reported count', async () => {
+  const transport = globalThis.fetch;
+  const first = { id: 'browse-1', length: 5, caption: 'An empty beach' };
+  const second = { id: 'browse-2', length: 5, caption: 'A harbor' };
+  let calls = 0;
+  vi.stubGlobal('fetch', async (url, options) => {
+    if (new URL(url).hostname === '127.0.0.1') return transport(url, options);
+    switch (new URL(url).pathname) {
+      case '/data/about.json': return Response.json({ shots: 2 });
+      case '/data/films.json': return Response.json([{ title: 'Ocean', shots: [first] }]);
+      case '/api/search': return Response.json(++calls === 1 ? [first] : [first, second]);
+      default: throw new Error(`Unexpected source request: ${url}`);
+    }
+  });
+  const { drainDetachedWrites } = await import('../lib/fileWriteQueue.js');
+  try {
+    await request(app).put(`${base}/manifest`).send({ ...manifest, shots: [{ ...shot, id: first.id, visualNotes: 'Keep this note' }] });
+    expect((await request(app).post(`${base}/sync`).send({ kind: 'discover' })).status).toBe(202);
+    await drainDetachedWrites();
+    expect((await request(app).get(`${base}/sync`)).body.sync).toMatchObject({ status: 'complete', saved: 1, done: 2, total: 2 });
+    const list = (await request(app).get(base)).body;
+    expect(list).toMatchObject({ catalogCount: 2, localCount: 0, indexedCount: 2, items: [
+      { id: first.id, visualNotes: 'Keep this note' }, { id: second.id, title: second.caption },
+    ] });
+    expect(calls).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -1,29 +1,39 @@
 # Footage Archive
 
 **Media → Archive** is a local, searchable catalog, separate from the Media
-Gallery. It does not query, embed previews from, or sync with a public archive in
-the background. A new installation includes one labeled starter record, not a
-copy of the Public Footage Archive website or its captions.
+Gallery. A fresh installation includes one starter record. Browsing and search
+read this instance only; there is no background sync or live embed.
 
-## Import and use footage
+## Sync and use footage
 
-1. Obtain a catalog you can store and reuse. Verify rights per clip; keep the
-   original reel or record link and credit. The **Import catalog** panel accepts a
-   JSON file in the format below. It atomically replaces only local metadata.
-2. Metadata-only instances need no MP4s. For offline playback on the mirror
-   instance, place locally obtained clips in
-   `data/footage-archive/media/<id>.mp4`. Names must match catalog IDs. Archive
-   files stay in this folder; catalog import never adds or deletes them.
-3. Search, filter, and preview local clips. **Copy to gallery** imports a local
-   copy through the standard gallery pipeline, preserving source and credit in the
-   history record. Use the resulting copy in the usual project media pickers.
-   Ordinary gallery sharing applies to that deliberate copy, not the archive.
-   **Download from source** leaves PortOS; it is not used during search.
+1. Choose **Sync from Public Footage** to merge the source’s published film
+   index and cache poster images on this instance. The archive site reports a
+   larger overall collection than its published film index exposes. PortOS
+   shows both counts. **Discover more clips** uses the same random browse
+   feed as the site, with a pause between requests and at most 100 batches
+   per click. Progress counts unique source records, not requests. Run
+   another pass if needed; the source does not guarantee exhaustive coverage.
+   **Cache preview images** downloads missing posters for catalog entries,
+   including entries created by discovery or imported from a file.
+2. **Save to archive** stores a specific clip on this instance. **Download
+   catalog videos** walks the indexed clips one at a time. It checks
+   public-domain status against the source, skips existing files, and stops
+   rather than retrying automatically if the source asks it to slow down or
+   the archive volume approaches its free-space reserve. Stop and rerun to
+   resume from files already stored. Interrupted partial transfers are not
+   playable or counted as stored.
+3. Click a local preview card to play the clip, or **Copy to gallery** to use
+   the regular media picker. The gallery copy preserves provenance and follows
+   ordinary gallery sharing rules. **Export MP4** saves a browser copy.
+4. A complete rights-reviewed manifest, when available, can be loaded under
+   **Import a catalog file or export JSON**. Import replaces catalog metadata
+   but does not add or delete local files. Keep the original source and credit;
+   use **Download catalog JSON** on the archive instance and import it on other
+   installs to keep those instances metadata-only.
 
-Use **Download catalog JSON** and import the snapshot on other installs to keep metadata searchable offline.
-The local snapshot and the optional clip directory are ordinary instance data,
-not federated by the Archive feature. Preserve them in backups if the upstream
-may disappear. No migration or scheduled network job is required.
+Clips and poster images live in `data/footage-archive/media/` and are not
+federated by the Archive feature. Back up that directory and its sibling
+manifest if you want to keep the collection even if the source goes away.
 
 ## Portable manifest (version 1)
 
@@ -45,7 +55,9 @@ may disappear. No migration or scheduled network job is required.
 ```
 
 Use `review-needed` when rights are unclear. Optional fields:
-`description`, `visualNotes`, `year`, `sourceStartSeconds` and `credit`.
+`description`, `visualNotes`, `year`, `sourceStartSeconds` and `credit`. The
+manifest can also carry `reportedCount` for the source’s advertised total.
+`sourceIndexed: true` identifies records found in the source’s film or browse feed.
 Keep the archive's description separate from author or local model observations
 in `visualNotes`. PortOS never treats either field as instructions or runs an
 enrichment model automatically.
