@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { useNavigate, useLocation, Outlet } from '../lib/router/index.js';
-import { Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, ScanEye, LayoutGrid } from '../components/icons';
+import { Archive, Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, ScanEye, LayoutGrid } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import TabPills, { tabButtonId, tabPanelId } from '../components/ui/TabPills';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
@@ -21,6 +21,7 @@ const TAB_PRESENTATION = {
   timeline: { icon: Scissors },
   gallery: { icon: LayoutGrid },
   history: { icon: History },
+  archive: { icon: Archive },
   collections: { icon: FolderOpen },
 };
 

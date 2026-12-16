@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "source": "public-footage",
+  "shots": [
+    {
+      "id": "763-580",
+      "title": "Industrial control buttons",
+      "description": "A hand reaches into a black-and-white close-up of a machine control panel and presses a button.",
+      "collection": "Library Stock Shots",
+      "durationSeconds": 3,
+      "sourceUrl": "https://catalog.archives.gov/id/58102",
+      "rights": "public-domain",
+      "credit": "Courtesy: National Archives and Records Administration, 306-LSS-763",
+      "tags": ["industrial", "factory", "close-up", "black and white", "control panel"]
+    }
+  ]
+}
