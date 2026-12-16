@@ -22,7 +22,11 @@
 //   notes: [{ id, midi, startSec, durationSec, velocity, track, name }],
 //   tracks: [{ index, name?, noteCount, program (GM 0-127 or null), drums }],
 //   tempos: [{ timeSec, bpm }],
+//   timeSignatures: [{ timeSec, numerator, denominator }],
 // }
+//
+// `encodeMidiFile(model)` is the inverse: it writes that view-model (the
+// fields above, read loosely) back to SMF Format 1 bytes.
 
 import { midiNoteName } from './pitchNames.js';
 
@@ -86,6 +90,8 @@ const parseTrackEvents = (view, start, end) => {
       const dataPos = len.next;
       if (metaType === 0x51 && len.value >= 3) {
         events.push({ tick, type: 'tempo', usPerQuarter: readUint(view, dataPos, 3) });
+      } else if (metaType === 0x58 && len.value >= 2) {
+        events.push({ tick, type: 'meter', numerator: view.getUint8(dataPos), denominator: 2 ** view.getUint8(dataPos + 1) });
       } else if (metaType === 0x03 && len.value > 0) {
         events.push({ tick, type: 'name', name: decodeText(view, dataPos, len.value) });
       } else if (metaType === 0x2f) {
@@ -172,7 +178,8 @@ const buildTickToSec = (division, tempoEvents) => {
  * @returns {{ durationSec:number, minMidi:number, maxMidi:number,
  *   notes:Array<{id:string,midi:number,startSec:number,durationSec:number,velocity:number,track:number,name:string}>,
  *   tracks:Array<{index:number,name:string|null,noteCount:number,program:number|null,drums:boolean}>,
- *   tempos:Array<{timeSec:number,bpm:number}> }}
+ *   tempos:Array<{timeSec:number,bpm:number}>,
+ *   timeSignatures:Array<{timeSec:number,numerator:number,denominator:number}> }}
  * @throws {Error} when the buffer is not a parseable SMF file.
  */
 export const parseMidiFile = (buffer) => {
@@ -199,6 +206,7 @@ export const parseMidiFile = (buffer) => {
   if (!rawTracks.length) throw new Error('MIDI file has no tracks');
 
   const tempoEvents = rawTracks.flat().filter((e) => e.type === 'tempo');
+  const meterEvents = rawTracks.flat().filter((e) => e.type === 'meter').sort((a, b) => a.tick - b.tick);
   const tickToSec = buildTickToSec(division, tempoEvents);
 
   const notes = [];
@@ -268,5 +276,142 @@ export const parseMidiFile = (buffer) => {
     tempos: tempoEvents
       .sort((a, b) => a.tick - b.tick)
       .map((e) => ({ timeSec: tickToSec(e.tick), bpm: Math.round(60e6 / e.usPerQuarter) })),
+    timeSignatures: meterEvents.map((e) => ({ timeSec: tickToSec(e.tick), numerator: e.numerator, denominator: e.denominator })),
   };
+};
+
+// ---------------------------------------------------------------------------
+// Encoding.
+
+const DRUM_CHANNEL = 9;
+const clampInt = (value, min, max) => Math.min(max, Math.max(min, Math.round(value)));
+
+/** A MIDI variable-length quantity as bytes. */
+const varLen = (value) => {
+  let v = Math.max(0, Math.floor(value));
+  const out = [v & 0x7f];
+  while ((v >>= 7) > 0) out.unshift((v & 0x7f) | 0x80);
+  return out;
+};
+
+const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+const metaText = (type, text) => {
+  const bytes = textEncoder ? [...textEncoder.encode(String(text))].slice(0, 255) : [];
+  return [0xff, type, ...varLen(bytes.length), ...bytes];
+};
+
+const chunk = (type, body) => [
+  ...[...type].map((c) => c.charCodeAt(0)),
+  (body.length >>> 24) & 0xff, (body.length >>> 16) & 0xff, (body.length >>> 8) & 0xff, body.length & 0xff,
+  ...body,
+];
+
+/** Write `[{ tick, bytes }]` as an MTrk body with delta times and an End of Track. */
+const trackBody = (events) => {
+  const body = [];
+  let last = 0;
+  for (const { tick, bytes } of events) {
+    body.push(...varLen(tick - last), ...bytes);
+    last = tick;
+  }
+  body.push(0x00, 0xff, 0x2f, 0x00);
+  return body;
+};
+
+/**
+ * Seconds → ticks through a piecewise tempo map, the inverse of the parser's
+ * tick → seconds. Tempo changes land on whole ticks so both directions agree.
+ */
+const buildSecToTick = (tempos, ppq) => {
+  const changes = (Array.isArray(tempos) ? tempos : [])
+    .filter((t) => Number.isFinite(t?.timeSec) && t.timeSec >= 0 && Number.isFinite(t?.bpm) && t.bpm > 0)
+    .map((t) => ({ timeSec: t.timeSec, usPerQuarter: clampInt(60e6 / t.bpm, 1, 0xffffff) }))
+    .sort((a, b) => a.timeSec - b.timeSec);
+  const segments = [{ tick: 0, sec: 0, usPerQuarter: DEFAULT_TEMPO_US }];
+  for (const change of changes) {
+    const prev = segments[segments.length - 1];
+    const tick = prev.tick + Math.round(((change.timeSec - prev.sec) * ppq * 1e6) / prev.usPerQuarter);
+    const sec = prev.sec + ((tick - prev.tick) * prev.usPerQuarter) / (ppq * 1e6);
+    if (tick === prev.tick) segments[segments.length - 1] = { ...prev, usPerQuarter: change.usPerQuarter };
+    else segments.push({ tick, sec, usPerQuarter: change.usPerQuarter });
+  }
+  const secToTick = (sec) => {
+    let lo = 0;
+    let hi = segments.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (segments[mid].sec <= sec + 1e-9) lo = mid; else hi = mid - 1;
+    }
+    const base = segments[lo];
+    return base.tick + Math.max(0, Math.round(((sec - base.sec) * ppq * 1e6) / base.usPerQuarter));
+  };
+  return { segments, secToTick };
+};
+
+/**
+ * Encode a `parseMidiFile`-shaped model as Standard MIDI File Format 1 bytes:
+ * a conductor track (title, tempo map, time signatures) and one track per
+ * entry in `model.tracks` with its name, program change and notes. Drum
+ * tracks play on General MIDI channel 10; the others take channels in order,
+ * skipping 10. Note velocities are 0..1 as the parser returns them. Notes name
+ * their track by `track` (a `tracks[].index`, or the array position when the
+ * tracks carry no index).
+ *
+ * @param {{ title?:string, tempos?:Array<{timeSec:number,bpm:number}>,
+ *   timeSignatures?:Array<{timeSec:number,numerator:number,denominator:number}>,
+ *   tracks?:Array<{index?:number,name?:string|null,program?:number|null,drums?:boolean}>,
+ *   notes?:Array<{midi:number,startSec:number,durationSec:number,velocity?:number,track?:number}> }} model
+ * @param {{ ppq?:number }} [options]
+ * @returns {Uint8Array}
+ */
+export const encodeMidiFile = (model, { ppq = 480 } = {}) => {
+  const division = clampInt(ppq, 24, 0x7fff);
+  const { segments, secToTick } = buildSecToTick(model?.tempos, division);
+
+  const conductor = [];
+  if (model?.title) conductor.push({ tick: 0, bytes: metaText(0x03, model.title) });
+  for (const { tick, usPerQuarter } of segments) {
+    conductor.push({ tick, bytes: [0xff, 0x51, 0x03, (usPerQuarter >> 16) & 0xff, (usPerQuarter >> 8) & 0xff, usPerQuarter & 0xff] });
+  }
+  for (const meter of Array.isArray(model?.timeSignatures) ? model.timeSignatures : []) {
+    const numerator = clampInt(meter?.numerator, 1, 255);
+    const power = clampInt(Math.log2(meter?.denominator > 0 ? meter.denominator : 4), 0, 7);
+    if (!Number.isFinite(meter?.timeSec)) continue;
+    conductor.push({ tick: secToTick(Math.max(0, meter.timeSec)), bytes: [0xff, 0x58, 0x04, numerator, power, 24, 8] });
+  }
+  conductor.sort((a, b) => a.tick - b.tick);
+
+  const tracks = Array.isArray(model?.tracks) ? model.tracks : [];
+  const notes = Array.isArray(model?.notes) ? model.notes : [];
+  let nextChannel = 0;
+  const chunks = [chunk('MTrk', trackBody(conductor))];
+  tracks.forEach((track, position) => {
+    const key = Number.isInteger(track?.index) ? track.index : position;
+    let channel = DRUM_CHANNEL;
+    if (!track?.drums) {
+      channel = nextChannel % 15;
+      if (channel >= DRUM_CHANNEL) channel += 1;
+      nextChannel += 1;
+    }
+    const events = [];
+    if (track?.name) events.push({ tick: 0, order: 0, bytes: metaText(0x03, track.name) });
+    if (Number.isInteger(track?.program) && !track.drums) {
+      events.push({ tick: 0, order: 1, bytes: [0xc0 | channel, clampInt(track.program, 0, 127)] });
+    }
+    for (const note of notes) {
+      if ((note?.track ?? 0) !== key || !Number.isFinite(note.midi) || !Number.isFinite(note.startSec)) continue;
+      const midi = clampInt(note.midi, 0, 127);
+      const start = secToTick(Math.max(0, note.startSec));
+      const end = Math.max(start + 1, secToTick(Math.max(0, note.startSec) + Math.max(0, Number(note.durationSec) || 0)));
+      const velocity = clampInt((Number.isFinite(note.velocity) ? note.velocity : 0.8) * 127, 1, 127);
+      // Note-offs sort before note-ons on the same tick so a repeated pitch retriggers cleanly.
+      events.push({ tick: start, order: 3, bytes: [0x90 | channel, midi, velocity] });
+      events.push({ tick: end, order: 2, bytes: [0x80 | channel, midi, 0] });
+    }
+    events.sort((a, b) => a.tick - b.tick || a.order - b.order);
+    chunks.push(chunk('MTrk', trackBody(events)));
+  });
+
+  const header = chunk('MThd', [0x00, 0x01, (chunks.length >> 8) & 0xff, chunks.length & 0xff, (division >> 8) & 0xff, division & 0xff]);
+  return new Uint8Array([...header, ...chunks.flat()]);
 };

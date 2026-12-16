@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseMidiFile } from './midiFile.js';
+import { encodeMidiFile, parseMidiFile } from './midiFile.js';
 
 // Hand-built SMF fixtures — tiny byte arrays, no real transcriptions
 // (Sensitive Data rule: never commit personal project data as fixtures).
@@ -173,7 +173,9 @@ describe('parseMidiFile', () => {
       noteOn(0, 60), noteOff(PPQ, 60),
       endOfTrack(),
     ])]);
-    expect(parseMidiFile(bytes).notes).toHaveLength(1);
+    const vm = parseMidiFile(bytes);
+    expect(vm.notes).toHaveLength(1);
+    expect(vm.timeSignatures).toEqual([{ timeSec: 0, numerator: 4, denominator: 4 }]);
   });
 
   it('handles an empty note list without NaN ranges', () => {
@@ -183,5 +185,74 @@ describe('parseMidiFile', () => {
     expect(vm.durationSec).toBe(0);
     expect(Number.isFinite(vm.minMidi)).toBe(true);
     expect(Number.isFinite(vm.maxMidi)).toBe(true);
+  });
+});
+
+describe('encodeMidiFile', () => {
+  const TICK_SEC_AT_FASTEST = 60 / 150 / PPQ;
+  const model = {
+    title: 'Round trip',
+    tempos: [{ timeSec: 0, bpm: 100 }, { timeSec: 4.8, bpm: 150 }],
+    timeSignatures: [{ timeSec: 0, numerator: 3, denominator: 4 }, { timeSec: 4.8, numerator: 6, denominator: 8 }],
+    tracks: [
+      { index: 0, name: 'Keys', program: 4, drums: false },
+      { index: 1, name: 'Kit', program: null, drums: true },
+      { index: 2, name: 'Bass', program: 33, drums: false },
+    ],
+    notes: [
+      { track: 0, midi: 60, startSec: 0, durationSec: 0.6, velocity: 0.5 },
+      { track: 0, midi: 64, startSec: 0, durationSec: 0.6, velocity: 0.75 },
+      { track: 0, midi: 60, startSec: 0.6, durationSec: 0.3, velocity: 1 },
+      { track: 1, midi: 36, startSec: 0, durationSec: 0.1, velocity: 0.9 },
+      { track: 1, midi: 38, startSec: 5.2, durationSec: 0.1, velocity: 0.6 },
+      { track: 2, midi: 36, startSec: 5.0, durationSec: 0.4, velocity: 0.7 },
+    ],
+  };
+
+  it('writes Format 1 with a conductor track plus one track per part', () => {
+    const bytes = encodeMidiFile(model);
+    const view = new DataView(bytes.buffer);
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('MThd');
+    expect(view.getUint16(8)).toBe(1);
+    expect(view.getUint16(10)).toBe(4);
+    expect(view.getUint16(12)).toBe(PPQ);
+    // Every MTrk ends with End of Track.
+    expect([...bytes.slice(-4)]).toEqual([0x00, 0xff, 0x2f, 0x00]);
+  });
+
+  it('round-trips tempo, meter, programs, drums, pitches, velocities and timing within a tick', () => {
+    const vm = parseMidiFile(encodeMidiFile(model));
+    expect(vm.tempos.map((t) => t.bpm)).toEqual([100, 150]);
+    expect(vm.tempos[1].timeSec).toBeCloseTo(4.8, 3);
+    expect(vm.timeSignatures.map(({ numerator, denominator }) => [numerator, denominator])).toEqual([[3, 4], [6, 8]]);
+    const byName = Object.fromEntries(vm.tracks.map((t) => [t.name, t]));
+    expect(byName.Keys).toMatchObject({ program: 4, drums: false, noteCount: 3 });
+    expect(byName.Kit).toMatchObject({ drums: true, noteCount: 2 });
+    expect(byName.Bass).toMatchObject({ program: 33, drums: false });
+    const nameOf = new Map(vm.tracks.map((t) => [t.index, t.name]));
+    const expected = model.notes.map((n) => ({ ...n, name: model.tracks[n.track].name }));
+    for (const want of expected) {
+      const got = vm.notes.find((n) => nameOf.get(n.track) === want.name && n.midi === want.midi && Math.abs(n.startSec - want.startSec) <= TICK_SEC_AT_FASTEST * 1.5);
+      expect(got, `${want.name} ${want.midi} @${want.startSec}`).toBeTruthy();
+      expect(Math.abs(got.durationSec - want.durationSec)).toBeLessThanOrEqual(TICK_SEC_AT_FASTEST * 3);
+      expect(Math.abs(got.velocity - want.velocity)).toBeLessThanOrEqual(1 / 127);
+    }
+  });
+
+  it('puts drums on channel 10 and pitched tracks elsewhere', () => {
+    const bytes = encodeMidiFile(model);
+    const statuses = [];
+    for (let i = 0; i < bytes.length - 2; i += 1) {
+      if ((bytes[i] & 0xf0) === 0x90 && (bytes[i + 1] === 36 || bytes[i + 1] === 38) && bytes[i + 2] > 0) statuses.push(bytes[i] & 0x0f);
+    }
+    expect(statuses).toContain(9);
+    expect(statuses.filter((ch) => ch !== 9)).toEqual([1]);
+  });
+
+  it('encodes long variable-length deltas and an empty model', () => {
+    const vm = parseMidiFile(encodeMidiFile({ tracks: [{ name: 'Late' }], notes: [{ midi: 70, startSec: 600, durationSec: 1 }] }));
+    expect(vm.notes[0].startSec).toBeCloseTo(600, 3);
+    expect(vm.tempos).toEqual([{ timeSec: 0, bpm: 120 }]);
+    expect(parseMidiFile(encodeMidiFile({})).notes).toEqual([]);
   });
 });

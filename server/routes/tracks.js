@@ -29,6 +29,7 @@
  *   POST   /api/tracks/:id/supercollider/take → { track, filename, durationSec } (a finished SuperCollider preview saved as the take, with provenance)
  *   GET    /api/tracks/code-songs     → { items, total, limit, offset } (songs saved as code takes; ?q= &language=)
  *   POST   /api/tracks/:id/code/render → { track, filename, durationSec } (multipart 'track' WAV recorded from code)
+ *   …/transcribe-midi and GET /:id/midi → audio → MIDI transcription (routes/trackMidi.js)
  *
  * Tracks store only a pointer (`audioFilename`) into the shared music library
  * (services/pipeline/musicLibrary.js, `data/music/`); the bytes are uploaded /
@@ -98,6 +99,7 @@ import { startSunoImport, attachSunoImportSseClient, cancelSunoImport } from '..
 import { generateChiptuneScore, renderChiptuneTrack, publishChiptuneTrack } from '../services/chiptune.js';
 import { drawWaveSketchForTrack, renderWaveSketchToTrack } from '../services/musicWaveform.js';
 import { saveCodeTakeToTrack, saveSuperColliderTakeToTrack } from '../services/musicCode.js';
+import trackMidiRoutes from './trackMidi.js';
 
 const router = Router();
 
@@ -134,6 +136,8 @@ async function requireTrack(id) {
   if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
   return track;
 }
+
+router.use(trackMidiRoutes);
 
 router.get('/:id/intel', asyncHandler(async (req, res) => {
   const { renderId } = validateRequest(trackRenderQuerySchema, req.query);

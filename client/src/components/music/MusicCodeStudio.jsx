@@ -128,6 +128,7 @@ export default function MusicCodeStudio() {
           <OpenCodeInDaw code={code} title={songTitle.trim() || codeSongTitle(brief)} disabled={locked} />
         )}
         starter={scoreStarter(state?.synthStarter)}
+        midiTrack={state?.midiTrack?.trackId ? state.midiTrack : null}
         briefField={({ hasCode, locked, serverRendered }) => (
           <>
             {!trackId && (

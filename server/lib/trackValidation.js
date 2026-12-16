@@ -8,6 +8,7 @@ import { SUNO_SONG_URL_RE, SUNO_URL_INVALID_MESSAGE } from './sunoSong.js';
 import { PAINTED_CANVAS_LIMITS } from './paintedCanvas.js';
 import { STEM_MODES } from './music/demucsStemModes.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
+import { MUSCRIPTOR_MODELS } from './muscriptorModels.js';
 
 const titleField = z.string().trim().min(1).max(tracks.TITLE_MAX);
 
@@ -182,6 +183,11 @@ export const chimeraSchema = z.object({
 
 export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
 export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();
+// MuScriptor audio → MIDI for the active take or `renderId` (services/trackAudioIntel/midi.js).
+export const trackTranscribeMidiSchema = z.object({
+  model: z.enum(MUSCRIPTOR_MODELS).optional(),
+  renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional(),
+}).strict();
 
 const stemRenderId = z.string().min(1).max(tracks.RENDER_ID_MAX).regex(/^[A-Za-z0-9_-]+$/).optional();
 
