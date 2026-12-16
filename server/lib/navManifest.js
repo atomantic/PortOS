@@ -83,6 +83,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media.timeline', path: '/media/timeline', parentPath: '/media', label: 'Timeline', section: 'Create', tabGroup: 'media', tabId: 'timeline' },
   { id: 'nav.media.gallery', path: '/media/gallery', parentPath: '/media', label: 'Media Gallery', section: 'Create', tabGroup: 'media', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.media.history', path: '/media/history', parentPath: '/media', label: 'Media History', section: 'Create', tabGroup: 'media', tabId: 'history', tabLabel: 'History', previousPaths: ['/media-history'] },
+  { id: 'nav.media.archive', path: '/media/archive', parentPath: '/media', label: 'Footage Archive', section: 'Create', tabGroup: 'media', tabId: 'archive', tabLabel: 'Archive' },
   { id: 'nav.media.collections', path: '/media/collections', parentPath: '/media', label: 'Collections', section: 'Create', tabGroup: 'media', tabId: 'collections' },
   // Hub row: `/code-animation` redirects to Run (CodeAnimation.jsx), so the sidebar nests Run, Gallery and Production under it.
   { id: 'nav.create.code-animation', path: '/code-animation', label: 'Code Animation', section: 'Create' },

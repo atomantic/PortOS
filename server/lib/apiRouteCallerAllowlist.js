@@ -207,6 +207,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/image-gen/models/:modelId/download',
   ]),
   'server-emitted-url': Object.freeze([
+    // services/footageArchive/catalog.js emits a same-origin URL for native video controls and download.
+    'GET /api/media/archive/:id/video',
     // services/catalog/catalogPhotoreal.js returns blendUrl for the download in PhotorealSceneStatus.jsx.
     'GET /api/catalog/ingredients/:id/photoreal/blend',
     // services/musicVideo/documentPreview.js returns URL bindings for composition document assets.

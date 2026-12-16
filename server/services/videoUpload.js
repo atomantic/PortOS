@@ -79,7 +79,7 @@ export async function saveUploadedGalleryVideoBuffer(buffer, originalName = '', 
 }
 
 // Read only the container signature; copy the streamed file without buffering it.
-export async function saveUploadedGalleryVideoFile(tempPath, originalName = '') {
+export async function saveUploadedGalleryVideoFile(tempPath, originalName = '', { archiveSource } = {}) {
   const file = await open(tempPath, 'r');
   const header = Buffer.alloc(12);
   const bytesRead = await file.read(header, 0, header.length, 0)
@@ -94,10 +94,10 @@ export async function saveUploadedGalleryVideoFile(tempPath, originalName = '') 
       } finally {
         await unlinkGuarded(staging).catch(() => {});
       }
-    });
+    }, undefined, archiveSource);
 }
 
-async function persistGalleryVideo(header, originalName, size, write, generationPrompt) {
+async function persistGalleryVideo(header, originalName, size, write, generationPrompt, archiveSource) {
   const ext = detectVideoContainer(header);
   if (!ext) {
     throw new ServerError('Unsupported video format (expected MP4, MOV/M4V, or WebM)', { status: 400, code: 'UNSUPPORTED_VIDEO' });
@@ -126,6 +126,7 @@ async function persistGalleryVideo(header, originalName, size, write, generation
       const entry = {
         ...buildUploadHistoryEntry({ id, filename, thumbnail, durationSec, title }),
         ...metadata,
+        ...(archiveSource ? { archiveSource } : {}),
         ...(generationPrompt ? { prompt: generationPrompt, sentPrompt: generationPrompt } : {}),
         ...(metadata.model ? { modelId: metadata.model } : {}),
         ...(metadata.cfgScale != null ? { guidanceScale: metadata.cfgScale } : {}),

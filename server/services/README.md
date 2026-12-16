@@ -24,6 +24,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `agent/`, `cos/` | CoS agent lifecycle, spawning state and the Chief-of-Staff task/tool services. |
 | `music/` | Reference audio analysis for the music studio. |
 | `stemSeparation/` | Shared Demucs stem jobs, locked runtime provisioning, and the content-addressed stem cache. |
+| `footageArchive/` | Instance-local footage catalog, search, and mirrored file discovery. |
 | `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `film/`, `videoTimeline/` | Media generation and music-video render pipelines. |
 | `pipeline/`, `storyboards/`, `writersRoom/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |
 | `catalog/`, `catalogDB/`, `catalogIdentity/`, `universeBuilder/` | Creative catalog, ingredients and universe records. |
