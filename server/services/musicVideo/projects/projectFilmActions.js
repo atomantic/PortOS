@@ -31,6 +31,7 @@ export async function listProjectCompletion({ ingredientIds, matchesName } = {})
     states.push(...await Promise.all(candidates.map(async (project) => ({
       id: project.id,
       name: project.name,
+      libraryArchived: project.libraryArchived === true,
       isCompleted: await readProjectCompletion(project, { reads, requireCatalog: !!ingredientIds }),
     }))));
   }

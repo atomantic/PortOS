@@ -28,6 +28,7 @@ const store = createProjectDbStore({
   logic,
   // Keep the manual override's inputs available before the page is selected.
   pageHeaderFields: {
+    libraryArchived: 'page_library_archived',
     completion: 'page_completion',
     renderHistoryId: 'page_render_history_key',
     needsCompletionCheck: 'page_needs_completion_check',
@@ -40,7 +41,7 @@ export const {
   persist, listProjects, listProjectPage, getProject, getProjectsByIds, getProjectSummariesByIds, listProjectIds, listProjectNames,
 } = store;
 
-export const listProjectCardHeaders = ({ completion = false } = {}) => listProjectHeaders({ extra: completion, withRevision: true });
+export const listProjectCardHeaders = ({ completion = false, archive = false } = {}) => listProjectHeaders({ extra: completion || archive, withRevision: true });
 
 export async function listProjectPickerPage({ limit, offset }) {
   const { rows } = await query(`

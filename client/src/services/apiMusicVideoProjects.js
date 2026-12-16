@@ -84,6 +84,9 @@ export const setMusicVideoFinishedOutside = (id, { finished, note } = {}, option
 export const setMusicVideoCompletion = (id, state, options = {}) => request(`/music-video/${encodeURIComponent(id)}/completion`, {
   method: 'PUT', body: JSON.stringify({ state }), ...options,
 });
+export const setMusicVideoLibraryArchive = (id, archived, options = {}) => request(`/music-video/${encodeURIComponent(id)}/library-archive`, {
+  method: 'PUT', body: JSON.stringify({ archived }), ...options,
+});
 export const deleteMusicVideoProject = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}`, {
   method: 'DELETE', ...options,
 });

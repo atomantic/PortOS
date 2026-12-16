@@ -45,7 +45,8 @@ export default function ProjectIndex({
         <p className="text-sm text-port-text-muted">{nameQuery.trim()
           ? <>No projects match &ldquo;{nameQuery}&rdquo;.</>
           : statusFilter === 'all' ? 'No music video projects yet. Create your first project above to get started.'
-            : statusFilter === 'completed' ? 'No completed projects.' : 'No projects in progress.'}</p>
+            : statusFilter === 'archived' ? 'No archived projects.'
+              : statusFilter === 'completed' ? 'No completed projects.' : 'No projects in progress.'}</p>
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-0 outline-none" tabIndex={-1} data-testid="mv-project-grid">
         {projectGroups.map(({ rootId, versions }) => {

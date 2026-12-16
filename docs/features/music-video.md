@@ -4,6 +4,17 @@ Music Video Studio (`/music-video`) takes a song from setup and analysis through
 art direction, storyboard, proofs, final render and release assets. Start with
 a library track or use **Autonomous** to turn a brief into a song and video.
 
+## Organize the project library
+
+Open **Project settings → Project → Library status** to choose **Complete**,
+**In progress**, or **Automatic** (follow the current final render). Marking
+a project Complete still requires an attached final render.
+
+Use **Archive project** in the same tab to hide just that version from All,
+Completed, and In Progress. Find it in the library’s **Archive** filter, open
+it, and choose **Restore to library** to bring it back with its status intact.
+Archive keeps the project, media and progress; it does not cancel running jobs.
+
 ## Analyze a video reference
 
 In **Board → Analyze reference**, choose a video already in this instance’s media

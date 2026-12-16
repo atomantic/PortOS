@@ -164,8 +164,8 @@ describe('musicVideo routes', () => {
     vi.clearAllMocks();
     invalidateProjectCards();
     svc.listProjectCardHeaders.mockImplementation(async () => (await svc.listProjects()).map(
-      ({ id, name, createdAt, updatedAt, status, completion, renderHistoryId, renderDependencies }) => ({
-        id, name, createdAt, updatedAt, status, completion, renderHistoryId, needsCompletionCheck: Boolean(renderDependencies),
+      ({ id, name, createdAt, updatedAt, status, completion, libraryArchived, renderHistoryId, renderDependencies }) => ({
+        id, name, createdAt, updatedAt, status, completion, libraryArchived, renderHistoryId, needsCompletionCheck: Boolean(renderDependencies),
       }),
     ));
     svc.getProjectSummariesByIds.mockImplementation(async ids => (await svc.listProjects())
@@ -271,6 +271,16 @@ describe('musicVideo routes', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('MUSIC_VIDEO_NO_FINAL_RENDER');
     expect((await request(app).put('/api/music-video/mv-1/completion').send({ state: 'in-progress' })).status).toBe(200);
+  });
+
+  it('archives by explicit Boolean without touching project status or completion', async () => {
+    const url = '/api/music-video/mv-1/library-archive';
+    expect((await request(app).put(url).send({ archived: 'true' })).status).toBe(400);
+    expect((await request(app).put(url).send({ archived: true, status: 'complete' })).status).toBe(400);
+    expect(svc.updateProject).not.toHaveBeenCalled();
+    svc.getProject.mockResolvedValue({ id: 'mv-1', name: 'A', libraryArchived: true });
+    expect((await request(app).put(url).send({ archived: true })).body).toMatchObject({ libraryArchived: true });
+    expect(svc.updateProject).toHaveBeenCalledWith('mv-1', { libraryArchived: true });
   });
 
   it('lists a marked project by its mark, whatever its final render says', async () => {

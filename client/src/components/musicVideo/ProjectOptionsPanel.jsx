@@ -13,7 +13,7 @@ import { MUSIC_VIDEO_AUTOMATION_TOOLS, automationDraftFrom, automationFromDraft 
 import { musicVideoMediaMode } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { formatUsd } from '../../lib/formatters.js';
 import { finishedOutsideBlocker } from '../../../../server/lib/musicVideo/musicVideoFinishedOutside.js';
-import { setMusicVideoCompletion, setMusicVideoFinishedOutside } from '../../services/apiMusicVideo.js';
+import { setMusicVideoCompletion, setMusicVideoFinishedOutside, setMusicVideoLibraryArchive } from '../../services/apiMusicVideo.js';
 import { musicVideoCompletionBlocker, musicVideoCompletionMark } from '../../../../server/lib/musicVideo/musicVideoCompletion.js';
 import { isMusicVideoCompleted } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
 
@@ -54,18 +54,27 @@ export default function ProjectOptionsPanel({
   const completionValue = completionMark?.state || 'auto';
   // What the final render's evidence says on its own, for the Automatic choice.
   const evidenceComplete = isMusicVideoCompleted({ ...project, completion: null, isCompleted: undefined });
-  const [completionSaving, setCompletionSaving] = useState(false);
+  const [librarySaving, setLibrarySaving] = useState(false);
   const [completionError, setCompletionError] = useState('');
   const changeCompletion = (state) => {
-    if (completionSaving || state === completionValue) return;
+    if (librarySaving || state === completionValue) return;
     const blocker = state === 'auto' ? null : musicVideoCompletionBlocker(project, state);
     setCompletionError(blocker || '');
     if (blocker) return;
-    setCompletionSaving(true);
+    setLibrarySaving(true);
     setMusicVideoCompletion(project.id, state)
       .then((next) => onProjectUpdated?.(next))
       .catch(() => {}) // request() already toasted
-      .finally(() => setCompletionSaving(false));
+      .finally(() => setLibrarySaving(false));
+  };
+  const archived = project.libraryArchived === true;
+  const toggleArchive = () => {
+    if (librarySaving) return;
+    setLibrarySaving(true);
+    setMusicVideoLibraryArchive(project.id, !archived)
+      .then((next) => onProjectUpdated?.(next))
+      .catch(() => {}) // request() already toasted
+      .finally(() => setLibrarySaving(false));
   };
   const [styleNotice, setStyleNotice] = useState('');
   const changeRenderStyle = (mode) => {
@@ -104,6 +113,37 @@ export default function ProjectOptionsPanel({
 
   return (
     <div className="min-w-0 space-y-3">
+      <div className={rowCls}>
+        <label htmlFor="mv-setup-completion" className={headCls}>Library status</label>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <select id="mv-setup-completion" value={completionValue} disabled={librarySaving}
+            onChange={(e) => changeCompletion(e.target.value)}
+            className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm pointer-fine:sm:min-h-0">
+            <option value="auto">Automatic ({evidenceComplete ? 'complete' : 'in progress'})</option>
+            <option value="complete">Complete</option>
+            <option value="in-progress">In progress</option>
+          </select>
+          <p className="w-full text-xs text-port-text-muted">
+            {completionMark
+              ? `Marked ${completionMark.state === 'complete' ? 'complete' : 'in progress'} ${new Date(completionMark.markedAt).toLocaleDateString()}. Automatic goes back to following the final render.`
+              : 'Automatic: complete once the final render is current. Choose Complete or In progress to decide it yourself.'}
+          </p>
+          {completionError && <p role="alert" className="w-full text-xs text-port-error">{completionError}</p>}
+        </div>
+      </div>
+      <div className={rowCls}>
+        <span className={headCls}>Library archive</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <button type="button" disabled={librarySaving} onClick={toggleArchive}
+            className="min-h-[44px] rounded border border-port-border px-3 py-1.5 text-sm hover:bg-port-card disabled:opacity-50 pointer-fine:sm:min-h-0">
+            {archived ? 'Restore to library' : 'Archive project'}
+          </button>
+          <p className="w-full text-xs text-port-text-muted">
+            {archived ? 'This project appears under Archive. Restoring it keeps its library status.'
+              : 'Move only this version to Archive without deleting anything or stopping current work.'}
+          </p>
+        </div>
+      </div>
       <div className={rowCls}>
         <span className={headCls}>Workflow</span>
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
@@ -170,24 +210,6 @@ export default function ProjectOptionsPanel({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <PlateReviewerSetting project={project} onProjectUpdated={onProjectUpdated} />
           <span className="text-xs text-port-text-muted">The vision model a frame take's Check button uses.</span>
-        </div>
-      </div>
-      <div className={rowCls}>
-        <label htmlFor="mv-setup-completion" className={headCls}>Status</label>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <select id="mv-setup-completion" value={completionValue} disabled={completionSaving}
-            onChange={(e) => changeCompletion(e.target.value)}
-            className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm pointer-fine:sm:min-h-0">
-            <option value="auto">Automatic ({evidenceComplete ? 'complete' : 'in progress'})</option>
-            <option value="complete">Complete</option>
-            <option value="in-progress">In progress</option>
-          </select>
-          <p className="w-full text-xs text-port-text-muted">
-            {completionMark
-              ? `Marked ${completionMark.state === 'complete' ? 'complete' : 'in progress'} ${new Date(completionMark.markedAt).toLocaleDateString()}. Automatic goes back to following the final render.`
-              : 'Automatic: complete once the final render is current. Choose Complete or In progress to decide it yourself.'}
-          </p>
-          {completionError && <p role="alert" className="w-full text-xs text-port-error">{completionError}</p>}
         </div>
       </div>
       <div className={rowCls}>

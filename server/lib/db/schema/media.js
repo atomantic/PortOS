@@ -185,6 +185,7 @@ export const mediaDdl = [
       ADD COLUMN IF NOT EXISTS page_parent_project_id TEXT GENERATED ALWAYS AS (data->>'parentProjectId') STORED,
       ADD COLUMN IF NOT EXISTS page_track_id TEXT GENERATED ALWAYS AS (data->>'trackId') STORED,
       ADD COLUMN IF NOT EXISTS page_uploaded_audio_filename TEXT GENERATED ALWAYS AS (data->>'uploadedAudioFilename') STORED,
+      ADD COLUMN IF NOT EXISTS page_library_archived BOOLEAN GENERATED ALWAYS AS (COALESCE(data->'libraryArchived' = 'true'::jsonb, FALSE)) STORED,
       ADD COLUMN IF NOT EXISTS page_completion JSONB GENERATED ALWAYS AS (data->'completion') STORED,
       ADD COLUMN IF NOT EXISTS page_render_history_key JSONB GENERATED ALWAYS AS (data->'renderHistoryId') STORED,
       ADD COLUMN IF NOT EXISTS page_needs_completion_check BOOLEAN GENERATED ALWAYS AS (

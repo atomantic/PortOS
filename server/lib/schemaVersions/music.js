@@ -13,8 +13,8 @@ export const MUSIC_SCHEMA_VERSIONS = Object.freeze({
   albums: 1,
   // Tracks and render history; v13 = `sunoSongId` on takes.
   tracks: 13,
-  // Music video project body (LWW whole); v65 = optional harmonic analysis and multi-resolution waveform peaks.
-  musicVideoProjects: 65,
+  // Music video project body (LWW whole); v66 = library archive marker.
+  musicVideoProjects: 66,
 });
 
 // Machine-local formats are deliberately absent from peer schema metadata.

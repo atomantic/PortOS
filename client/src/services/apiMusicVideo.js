@@ -343,5 +343,6 @@ export {
   labelMusicVideoReferencesFromCatalog,
   setMusicVideoFinishedOutside,
   setMusicVideoCompletion,
+  setMusicVideoLibraryArchive,
   deleteMusicVideoProject,
 } from './apiMusicVideoProjects.js';

@@ -55,12 +55,14 @@ async function filterCompleted(headers, statusFilter, load) {
 }
 
 export async function listProjectCardPage({ limit, offset, q, statusFilter }) {
-  const all = await listProjectCardHeaders({ completion: Boolean(statusFilter) });
+  const completion = statusFilter === 'completed' || statusFilter === 'in-progress';
+  const all = await listProjectCardHeaders({ completion, archive: Boolean(statusFilter) });
   pruneProjectCards(all);
   const needle = (q || '').trim().toLowerCase();
-  const named = needle ? all.filter(project => String(project.name || '').toLowerCase().includes(needle)) : all;
+  const named = all.filter(project => (!statusFilter || (project.libraryArchived === true) === (statusFilter === 'archived'))
+    && (!needle || String(project.name || '').toLowerCase().includes(needle)));
   named.sort(compareMusicVideoProjectsNewestFirst);
-  if (!statusFilter) return { items: await readCards(named.slice(offset, offset + limit)), total: named.length, limit, offset };
+  if (!completion) return { items: await readCards(named.slice(offset, offset + limit)), total: named.length, limit, offset };
 
   // Reuse cold classification reads for the page, retaining only a bounded
   // number of bodies even when a status filter scans the whole collection.
