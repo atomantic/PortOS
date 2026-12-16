@@ -4,8 +4,9 @@ import { MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index
 import MusicCodeStudio, { STUDIO_STORAGE_KEY, codeSongTitle } from './MusicCodeStudio';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack, getTrack } from '../../services/apiTracks.js';
+import { createDawSession } from '../../services/apiDaw.js';
 
-const panel = vi.hoisted(() => ({ props: null }));
+const panel = vi.hoisted(() => ({ props: null, code: '', language: 'synth' }));
 
 vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn() }));
 vi.mock('./CodePanel', () => ({
@@ -19,6 +20,7 @@ vi.mock('./CodePanel', () => ({
         <span data-testid="description">{props.description}</span>
         {props.briefField({ hasCode: true })}
         {props.songLink}
+        {panel.code && props.codeActions?.({ code: panel.code, language: panel.language, hasCode: true, locked: false })}
       </div>
     );
   },
@@ -29,6 +31,7 @@ vi.mock('../../hooks/useDefaultModel', () => ({
   defaultModelSelection: () => ({ providerId: 'provider-1', model: 'model-1', effort: 'medium' }),
 }));
 vi.mock('../../services/apiTracks.js', () => ({ createTrack: vi.fn(), getTrack: vi.fn() }));
+vi.mock('../../services/apiDaw.js', () => ({ createDawSession: vi.fn() }));
 
 function LocationDisplay() {
   const location = useLocation();
@@ -50,6 +53,8 @@ describe('<MusicCodeStudio>', () => {
     cleanup();
     vi.clearAllMocks();
     panel.props = null;
+    panel.code = '';
+    panel.language = 'synth';
   });
 
   it('passes the URL language and demo flag to the panel, on the default model', () => {
@@ -176,6 +181,27 @@ describe('<MusicCodeStudio>', () => {
     });
     expect(failure?.message).toBe('offline');
     expect(id).toBe('track-2');
+  });
+
+  it('opens the Synth code in a new DAW session at its own tempo, only when asked', async () => {
+    panel.code = 'import { note, song } from "portos-synth";\nexport default song({ bpm: 96, bars: 2 }, { lead: note("c4") });';
+    createDawSession.mockResolvedValue({ id: 'daw-1' });
+    renderAt('/music/code/synth');
+    fireEvent.change(screen.getByLabelText('Track title (optional)'), { target: { value: 'Night bass' } });
+    expect(createDawSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open in DAW' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-1'));
+    expect(createDawSession).toHaveBeenCalledWith({
+      title: 'Night bass', bpm: 96,
+      lanes: [expect.objectContaining({ kind: 'synth', name: 'Night bass', synthSource: panel.code, clips: [] })],
+    }, { silent: true });
+  });
+
+  it('offers no DAW handoff for code the DAW cannot render', () => {
+    panel.code = 'play(60)';
+    panel.language = 'tonejs';
+    renderAt('/music/code/tonejs');
+    expect(screen.queryByRole('button', { name: 'Open in DAW' })).not.toBeInTheDocument();
   });
 
   it('falls back to a plain title for an empty brief', () => {

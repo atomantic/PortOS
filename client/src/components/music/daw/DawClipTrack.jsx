@@ -118,7 +118,7 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
       onPointerCancel={() => setDrag(null)}
     >
       {synthPreview?.status === 'loading' && <span className="absolute left-2 top-2 text-[10px] text-gray-400">Rendering synth…</span>}
-      {synthPreview?.status === 'error' && <span role="alert" className="absolute left-2 top-2 text-[10px] text-port-error">{synthPreview.error}</span>}
+      {synthPreview?.status === 'error' && <span role="status" className="absolute left-2 top-2 text-[10px] text-port-error">{synthPreview.error}</span>}
       {clips.map((stored) => {
         const clip = drag?.clipId === stored.id ? drag.preview : stored;
         const source = sources[clip.audioFilename];

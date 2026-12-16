@@ -3,14 +3,15 @@
  *
  * Header (title, tempo, meter, key, bars, snap, zoom, undo/redo, save state),
  * the shared `StudioDeck` transport and spectrum driven by the DAW engine,
- * the arrangement timeline, and an inspector for the selected clip or lane.
+ * the arrangement timeline, an inspector for the selected clip or lane, the
+ * mixer drawer and the bounce dialog.
  * Edits autosave; ⌘/Ctrl+Z undoes, S splits the selected clip at the playhead,
  * D duplicates it and Delete removes it.
  */
 
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { Copy, Loader2, Plus, Repeat, Scissors, Trash2, Undo2 } from '../../icons';
+import { Copy, Disc3, Loader2, Plus, Repeat, Scissors, Trash2, Undo2 } from '../../icons';
 import useKeyCapture from '../../../hooks/useKeyCapture';
 import LoadFailedState from '../../ui/LoadFailedState';
 import StudioDeck from '../studio/StudioDeck';
@@ -20,7 +21,10 @@ import {
   SNAP_MODES, arrangementSeconds, duplicateClip, mapClip, mapLane, setClipFades, setClipRate, splitClip, toggleClipLoop,
 } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
-import { CommitNumber, CommitSlider, CommitText } from './DawFields';
+import { CommitNumber, CommitSlider, CommitText, CommitTextarea } from './DawFields';
+import { newLane, synthStarter } from './dawLaneStarters.js';
+import DawBounceDialog from './DawBounceDialog';
+import DawMixerDrawer from './DawMixerDrawer';
 import DawAddLaneModal from './DawAddLaneModal';
 import DawTimeline from './DawTimeline';
 import useDawEngine from './useDawEngine';
@@ -64,13 +68,39 @@ function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
   );
 }
 
-function LaneInspector({ lane, onEdit }) {
+// The renderer's own source cap (server/lib/songSynth/songSynthRestrictedSource.js).
+const SYNTH_SOURCE_MAX_BYTES = 32 * 1024;
+
+function SynthLaneEditor({ lane, source, onChange, onRerender }) {
+  return (
+    <div className="space-y-1">
+      <CommitTextarea id={`daw-lane-${lane.id}-synth`} label="PortOS Synth source" value={lane.synthSource ?? ''} maxBytes={SYNTH_SOURCE_MAX_BYTES}
+        rows={12} onCommit={(synthSource) => onChange({ synthSource })} />
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {source?.status === 'loading' && <span role="status" className="text-gray-400"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Rendering…</span>}
+        {source?.status === 'ready' && <span role="status" className="text-gray-400">Rendered one {source.seconds.toFixed(1)} s pass from bar 1.</span>}
+        {source?.status === 'error' && <span role="alert" className="text-port-error">{source.error}</span>}
+        <button type="button" className={SMALL_BTN} onClick={onRerender} disabled={!lane.synthSource?.trim()}>Render again</button>
+      </div>
+      <p className="text-[11px] text-gray-500">
+        The lane is rendered by the same renderer a bounce uses, so it plays exactly as it exports. Leave the editor (or press ⌘/Ctrl+Enter) to render a change.
+      </p>
+    </div>
+  );
+}
+
+function LaneInspector({ lane, lanes, source, onEdit, onRerender }) {
   const change = (fields) => onEdit((session) => mapLane(session, lane.id, () => fields));
   const band = (key, label) => (
     <CommitSlider label={`${lane.name} ${label}`} value={lane.eq[key]} min={-24} max={12} step={0.5}
       format={(db) => `${label} ${db > 0 ? '+' : ''}${db}`} className="min-w-40 flex-1"
       onCommit={(db) => change({ eq: { ...lane.eq, [key]: db } })} />
   );
+  // A lane cannot duck from itself or from a lane that (through others) ducks from it.
+  const duckCandidates = lanes.filter((other) => {
+    for (let key = other.id; key; key = lanes.find((l) => l.id === key)?.duckByLaneId) if (key === lane.id) return false;
+    return true;
+  });
   return (
     <section aria-label="Lane inspector" className="space-y-2 rounded-lg border border-port-border bg-port-card p-3">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">Lane</h3>
@@ -80,6 +110,22 @@ function LaneInspector({ lane, onEdit }) {
         {band('midDb', 'Mid')}
         {band('highDb', 'High')}
       </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-56">
+          <label htmlFor={`daw-lane-${lane.id}-duck`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-gray-500">Duck under (sidechain)</label>
+          <select id={`daw-lane-${lane.id}-duck`} className="w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white"
+            value={lane.duckByLaneId ?? ''}
+            onChange={(event) => change(event.target.value ? { duckByLaneId: event.target.value, duckAmount: lane.duckAmount || 0.5 } : { duckByLaneId: null, duckAmount: 0 })}>
+            <option value="">No ducking</option>
+            {duckCandidates.map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
+          </select>
+        </div>
+        {lane.duckByLaneId && (
+          <CommitSlider label={`${lane.name} duck amount`} value={lane.duckAmount} min={0} max={1} step={0.05} className="min-w-40 flex-1"
+            format={(amount) => `${Math.round(amount * 100)}%`} onCommit={(duckAmount) => change({ duckAmount })} />
+        )}
+      </div>
+      {lane.kind === 'synth' && !lane.clips.length && <SynthLaneEditor lane={lane} source={source} onChange={change} onRerender={onRerender} />}
     </section>
   );
 }
@@ -87,11 +133,12 @@ function LaneInspector({ lane, onEdit }) {
 export default function DawWorkspace({ sessionId }) {
   const daw = useDawSession(sessionId);
   const { session, edit } = daw;
-  const { engine, controls, transport, sources, error: playError } = useDawEngine(session);
+  const { engine, controls, transport, sources, rerenderSynth, error: playError } = useDawEngine(session);
   const [selection, setSelection] = useState(null); // { laneId, clipId }
   const [snap, setSnap] = useState('beat');
   const [pxPerSec, setPxPerSec] = useState(40);
   const [adding, setAdding] = useState(false);
+  const [bouncing, setBouncing] = useState(false);
   const [positionRevision, setPositionRevision] = useState(0);
 
   const synthSeconds = useMemo(() => Object.fromEntries((session?.lanes ?? [])
@@ -118,6 +165,24 @@ export default function DawWorkspace({ sessionId }) {
     await daw.flush();
     daw.replace(await importDawTrack(sessionId, take, { silent: true }));
   };
+
+  const addLane = (lane) => {
+    edit((current) => ({ ...current, lanes: [...current.lanes, lane] }));
+    setSelection({ laneId: lane.id, clipId: null });
+  };
+  const laneEngines = [{
+    id: 'synth',
+    label: 'PortOS Synth',
+    render: ({ busy, add }) => (
+      <div className="space-y-2 text-sm text-gray-300">
+        <p>A PortOS Synth part written as code, rendered on the session clock. It starts with a short part at {session.bpm} BPM that you can edit in the lane inspector.</p>
+        <button type="button" className={PRIMARY_BTN} disabled={busy || session.lanes.length >= 32}
+          onClick={() => add(async () => addLane(newLane('synth', 'Synth', { synthSource: synthStarter(session.bpm) })))}>
+          <Plus className="h-4 w-4" /> Add Synth lane
+        </button>
+      </div>
+    ),
+  }];
 
   useKeyCapture({
     enabled: !!session,
@@ -205,7 +270,8 @@ export default function DawWorkspace({ sessionId }) {
           {SAVE_LABELS[daw.save.status]}
         </span>
         {daw.save.status === 'error' && <button type="button" className={GHOST_BTN} onClick={daw.retrySave}>Retry save</button>}
-        <button type="button" className={PRIMARY_BTN} onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add lane</button>
+        <button type="button" className={PRIMARY_BTN} disabled={session.lanes.length >= 32} onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add lane</button>
+        <button type="button" className={GHOST_BTN} disabled={!session.lanes.length} onClick={() => setBouncing(true)}><Disc3 className="h-4 w-4" /> Bounce</button>
       </header>
 
       <div className="grid gap-3 @4xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -228,9 +294,14 @@ export default function DawWorkspace({ sessionId }) {
 
       {clip ? (
         <ClipInspector lane={lane} clip={clip} onSplit={splitSelected} onEdit={edit} onSelect={setSelection} />
-      ) : lane ? <LaneInspector lane={lane} onEdit={edit} /> : null}
+      ) : lane ? (
+        <LaneInspector lane={lane} lanes={session.lanes} source={sources[synthBufferKey(lane.id)]} onEdit={edit} onRerender={() => rerenderSynth(lane.id)} />
+      ) : null}
 
-      <DawAddLaneModal open={adding} onClose={() => setAdding(false)} onImportTake={importTake} />
+      <DawMixerDrawer session={session} onEdit={edit} />
+
+      <DawAddLaneModal open={adding} onClose={() => setAdding(false)} onImportTake={importTake} engines={laneEngines} />
+      {bouncing && <DawBounceDialog open onClose={() => setBouncing(false)} session={session} flush={daw.flush} />}
     </div>
   );
 }

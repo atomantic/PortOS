@@ -92,7 +92,7 @@ export default function CodePanel({
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
   storageKey = CODE_KEY, layout = 'panel', starter = null, briefField = null, briefOverLimit = false, onSongLoaded = null,
-  remixSong = null, onRemixLoaded = null, songLink = null,
+  remixSong = null, onRemixLoaded = null, songLink = null, codeActions = null,
 }) {
   // 'studio' is the full-width Code tab: the AI row sits above the code, the song
   // library replaces the demo buttons and the explanatory copy is dropped.
@@ -186,8 +186,10 @@ export default function CodePanel({
   const writer = useCodeWriter({ mountedRef, briefOverLimit, codeOverLimit, brief, description, lyrics, scene,
     fixedLengthSec, audioReference, code, language, providerId, model, effort, synthStudio, hasCode, replaceCode, score, writing, setWriting, writeError, setWriteError });
   useScoreTakeLength(language, scorePlayback, lengthTypedRef, setLengthInput);
+  // Host actions that need the code in the editor (Open in DAW) sit beside the song link.
+  const hostActions = codeActions?.({ code, language, hasCode, locked });
   const languagePicker = <CodeLanguagePicker {...{ studio, language, locked, switchLanguage, loadLibrarySong,
-    startNewTrack, loadedTitle, songLink }} />;
+    startNewTrack, loadedTitle, songLink: hostActions ? <>{songLink}{hostActions}</> : songLink }} />;
   const lengthField = <TakeLengthField {...{ fixedLengthSec, serverRendered, isScoreEngine, maxTakeSec, lengthInput,
     lengthTypedRef, setLengthInput, locked }} />;
   const aiBlock = <CodePanelWriter {...{ writer, score, studio, synthStudio, briefField, hasCode, locked, serverRendered,

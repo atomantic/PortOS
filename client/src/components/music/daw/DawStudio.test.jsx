@@ -3,12 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
-import { createDawSession, getDawSession, importDawTrack, listDawSessions, patchDawSession } from '../../../services/apiDaw.js';
+import {
+  bounceDawSession, createDawSession, getDawSession, importDawTrack, listDawSessions, patchDawSession, renderDawSynth,
+} from '../../../services/apiDaw.js';
+import { useSseProgress } from '../../../hooks/useSseProgress';
 import { getTrack } from '../../../services/apiTracks.js';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
-  deleteDawSession: vi.fn(), importDawTrack: vi.fn(),
+  deleteDawSession: vi.fn(), importDawTrack: vi.fn(), renderDawSynth: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
+  dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
+}));
+vi.mock('../../../hooks/useSseProgress', () => ({
+  useSseProgress: vi.fn(() => ({ latest: null, closed: false })),
+  isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
 }));
 vi.mock('../../../services/apiTracks.js', () => ({
   getTrack: vi.fn(), listTracks: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
@@ -67,6 +75,7 @@ describe('<DawStudio>', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    useSseProgress.mockImplementation(() => ({ latest: null, closed: false }));
   });
 
   it('lists sessions and opens a newly created one', async () => {
@@ -133,5 +142,77 @@ describe('<DawStudio>', () => {
     fireEvent.click(within(row).getByRole('button', { name: /Add lane/ }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
     expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-1', renderId: 'render-2' }, { silent: true });
+  });
+
+  it('adds a Synth lane and plays the bounce renderer pass on the shared clock', async () => {
+    getDawSession.mockResolvedValue(session());
+    const wav = new ArrayBuffer(16);
+    renderDawSynth.mockResolvedValue(wav);
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'PortOS Synth' }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Synth lane' }));
+
+    await waitFor(() => {
+      const lanes = patchDawSession.mock.calls.at(-1)?.[1].lanes;
+      expect(lanes?.map(({ kind }) => kind)).toEqual(['audio', 'synth']);
+    }, { timeout: 2000 });
+    const synthLane = patchDawSession.mock.calls.at(-1)[1].lanes[1];
+    expect(synthLane.synthSource).toContain('bpm: 120');
+    await waitFor(() => expect(renderDawSynth).toHaveBeenCalledWith(synthLane.synthSource), { timeout: 2000 });
+    await waitFor(() => expect(engine.current.setBuffer).toHaveBeenCalledWith(`synth:${synthLane.id}`, expect.anything()));
+    expect(engine.current.decode).toHaveBeenCalledWith(wav);
+    expect(await screen.findByText(/Rendered one 8\.0 s pass/)).toBeInTheDocument();
+
+    // A blurred edit is one undoable change and one new render.
+    const editor = screen.getByLabelText('PortOS Synth source');
+    fireEvent.change(editor, { target: { value: 'export default 1;' } });
+    renderDawSynth.mockRejectedValueOnce(Object.assign(new Error('Line 1: Export a song.'), { code: 'DAW_SYNTH_RENDER_FAILED' }));
+    fireEvent.blur(editor);
+    const inspector = screen.getByRole('region', { name: 'Lane inspector' });
+    expect(await within(inspector).findByRole('alert', {}, { timeout: 2000 })).toHaveTextContent('Line 1: Export a song.');
+    expect(renderDawSynth).toHaveBeenLastCalledWith('export default 1;');
+  });
+
+  it('adds a mix bus from the mixer and clears lane routing when it is removed', async () => {
+    getDawSession.mockResolvedValue(session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const mixer = await screen.findByRole('region', { name: 'Mixer' });
+    fireEvent.click(within(mixer).getByRole('button', { name: /Bus/ }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].groups).toEqual([
+      expect.objectContaining({ name: 'Bus 1', gainDb: 0, muted: false }),
+    ]), { timeout: 2000 });
+    fireEvent.click(within(mixer).getByRole('checkbox', { name: 'True-peak limiter' }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].master.limiterTruePeak).toBe(false), { timeout: 2000 });
+
+    fireEvent.click(within(mixer).getByRole('button', { name: 'Remove Bus 1' }));
+    fireEvent.click(within(mixer).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].groups).toEqual([]), { timeout: 2000 });
+  });
+
+  it('saves pending edits, bounces stems of the loop range and lists the files', async () => {
+    getDawSession.mockResolvedValue({ ...session(), loopRange: { startSec: 2, endSec: 6 } });
+    bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
+    useSseProgress.mockImplementation((url) => (url ? {
+      latest: { type: 'complete', result: { audioFilename: 'mix.flac', durationSec: 4, trackId: 'track-9', stems: [{ id: 'lane-vox', kind: 'lane', audioFilename: 'vox.flac' }] } },
+      closed: true,
+    } : { latest: null, closed: false }));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bounce' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByLabelText(/Mix and every lane/));
+    fireEvent.click(within(dialog).getByLabelText(/Loop range/));
+    fireEvent.change(within(dialog).getByLabelText('Format'), { target: { value: 'flac' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Bounce' }));
+
+    await waitFor(() => expect(bounceDawSession).toHaveBeenCalledWith(SESSION_ID, {
+      format: 'flac', scope: 'stems', range: { startSec: 2, endSec: 6 }, createTrackTitle: 'Night drive',
+    }, { silent: true }));
+    expect(useSseProgress).toHaveBeenCalledWith('/api/daw/bounces/job-1/events', { enabled: true });
+    const done = await within(dialog).findByText(/Bounced 0:04/);
+    expect(within(done.closest('div')).getByRole('link', { name: 'the track' })).toHaveAttribute('href', '/music/tracks/track-9');
+    const downloads = within(dialog).getAllByRole('link', { name: /Download/ }).map((link) => link.getAttribute('href'));
+    expect(downloads).toEqual(['/data/music/mix.flac', '/data/music/vox.flac']);
+    expect(within(dialog).getByText('Lane Vocal')).toBeInTheDocument();
   });
 });
