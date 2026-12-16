@@ -62,6 +62,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `backup/` | Backup state, snapshot identity, and interrupted-run settlement. |
 | `databaseMaintenance/` | Database maintenance request schemas and state transitions. |
 | `messages/` | Shared Messages defaults imported by both the server and the Config tab. |
+| `footageArchive/` | Portable footage catalog schema, search filters, and an attributed starter record. |
 | `ffmpeg/` | FFmpeg binary discovery, probe parsing, process handling, and media transforms. |
 | `http/` | HTTP application, router, body parsers, and static-file handling. |
 | `lifecycle/` | Process lifecycle registries such as graceful-shutdown hook registration. |

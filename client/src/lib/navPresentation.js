@@ -223,6 +223,7 @@ export const NAV_PRESENTATION = {
   '/media/timeline': { icon: ChartGantt },
   '/media/gallery': { icon: GalleryVertical },
   '/media/history': { icon: History },
+  '/media/archive': { icon: Archive },
   '/media/collections': { icon: Layers },
   '/decks': { icon: Spade },
   '/explorer': { icon: Telescope },

@@ -4,7 +4,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { isLoopbackHostname, parseBrowserOrigin, requestOriginFrom } from '../lib/oauthOrigin.js';
 import {
-  runwayCreativeStartSchema, runwayCreativeCallbackSchema, runwayCreativeGenerateSchema, runwayCreativeTaskSchema,
+  runwayCreativeStartSchema, runwayCreativeCallbackSchema, runwayCreativeGenerateSchema, runwayCreativeTaskSchema, runwayCreativeImportSchema,
 } from '../lib/runwayCreativeValidation.js';
 
 const router = Router();
@@ -59,7 +59,7 @@ router.post('/task', asyncHandler(async (req, res) => {
 }));
 
 router.post('/import', asyncHandler(async (req, res) => {
-  const input = validateRequest(runwayCreativeTaskSchema, req.body);
+  const input = validateRequest(runwayCreativeImportSchema, req.body);
   const { importRunwayCreativeTask } = await import('../services/runwayCreative/media.js');
   res.json(await importRunwayCreativeTask(input));
 }));

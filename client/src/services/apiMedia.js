@@ -415,3 +415,13 @@ export const makeMediaPrimary = ({ kind, filename, instanceId }, options = {}) =
 
 // Where each media file is used: { items: { '<kind>:<ref>': [{ source, label, id, title, role, href }] } }.
 export const getMediaUsages = (options = {}) => request('/media/usages', options);
+
+/** Search the instance's offline footage catalog. Never fetches upstream. */
+export const searchFootageArchive = (params, options = {}) =>
+  request(`/media/archive?${new URLSearchParams(params)}`, options);
+
+export const replaceFootageArchive = (manifest, options = {}) =>
+  request('/media/archive/manifest', { ...options, method: 'PUT', body: JSON.stringify(manifest) });
+
+export const copyFootageToGallery = (id, options = {}) =>
+  request(`/media/archive/${encodeURIComponent(id)}/gallery-copy`, { ...options, method: 'POST' });

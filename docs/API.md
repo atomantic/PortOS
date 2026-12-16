@@ -142,6 +142,9 @@ library by basename.
 | `POST /sessions/:id/bounce` | `202 { jobId }` for the saved arrangement at submission time |
 | `GET /bounces/:jobId/events` | Media queue SSE. The `complete` event carries the export in `result`. |
 | `POST /bounces/:jobId/cancel` | Queue cancellation status |
+| `POST /sessions/:id/ingredients/prepare` | `201` and the ingredient recorded on `session.ingredients` from `{ audioFilename, range, laneIds }`, where `audioFilename` is a finished bounce of that loop range (`daw-<uuid>.wav` or `.mp3`). `422 DAW_INGREDIENT_LENGTH` outside 6–120 s, `422 DAW_INGREDIENT_SILENT` for a silent bounce, `409 DAW_INGREDIENTS_FULL` past 64 ingredients. |
+| `GET /sessions/:id/suno/sources` | `{ songs: [{ sunoSongId, laneId, laneName, title }] }`, the Suno songs the session's clips were imported from |
+| `POST /sessions/:id/suno/submit` | `202 { songs: [{ id, songUrl }], style, ingredient }` after a private Suno request. See [DAW to Suno](features/suno-mcp.md#daw-to-suno). |
 | `POST /synth-render` | `audio/wav` of one PortOS Synth part from `{ source }`, rendered by the bounce renderer. `X-Duration-Seconds` gives its length. `409 DAW_SYNTH_BUSY` while another Synth render runs; `422 DAW_SYNTH_RENDER_FAILED` with the compiler's line message for source it cannot render. |
 
 Import with `{ trackId }` for the active take, `{ trackId, renderId }` for

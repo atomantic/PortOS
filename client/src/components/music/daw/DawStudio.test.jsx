@@ -9,6 +9,8 @@ import {
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import { createTrack, getTrack, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { renderSuperCollider } from '../../../services/apiMusic.js';
+import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
+import { validateSynthScore } from '../synthPlayer';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock('../../../hooks/useSseProgress', () => ({
 vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   // The audio-intelligence panel reads the rest of the module only for a clip from a library track.
   ...(await importOriginal()),
-  getTrack: vi.fn(), listTracks: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
+  getTrack: vi.fn(), listTracks: vi.fn(async () => []), listMusicLibrary: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
   createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(), TRACK_PROMPT_MAX: 8000,
 }));
 vi.mock('../../../services/apiMusic.js', () => ({
@@ -38,6 +40,13 @@ vi.mock('../MusicGenPanel', () => ({
   ),
 }));
 
+// The sandboxed compile frame never runs in jsdom; each test decides what the browser compile returns.
+const compiler = vi.hoisted(() => ({ compile: null }));
+vi.mock('./useDawSynthCompiler', async (importOriginal) => ({
+  ...(await importOriginal()),
+  default: () => ({ frameProps: { title: 'Synth lane compiler' }, compile: compiler.compile }),
+}));
+
 const engine = vi.hoisted(() => ({ current: null }));
 vi.mock('./dawAudioEngine.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -48,7 +57,7 @@ vi.mock('./dawAudioEngine.js', async (importOriginal) => {
         setSession: vi.fn(), setBuffer: vi.fn(), decode: vi.fn(async () => ({ duration: 8, length: 8, numberOfChannels: 1, getChannelData: () => new Float32Array(8) })),
         start: vi.fn(async () => {}), resume: vi.fn(async () => {}), pause: vi.fn(), stop: vi.fn(), seek: vi.fn(),
         position: vi.fn(() => 3), loops: () => 0, analyser: () => null, setTrackLevel: vi.fn(), trackPeaks: () => [0],
-        lanePeak: () => 0, dispose: vi.fn(),
+        lanePeak: () => 0, dispose: vi.fn(), setLiveSynth: vi.fn(async () => true), liveSynth: vi.fn(() => ({ setRemix: vi.fn() })),
       };
       return engine.current;
     },
@@ -85,6 +94,7 @@ const renderAt = (path) => render(
 
 describe('<DawStudio>', () => {
   beforeEach(() => {
+    compiler.compile = vi.fn(() => new Promise(() => {}));
     globalThis.fetch = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
     patchDawSession.mockImplementation(async (_id, body) => ({ ...session(), ...body }));
   });
@@ -230,6 +240,49 @@ describe('<DawStudio>', () => {
     const downloads = within(dialog).getAllByRole('link', { name: /Download/ }).map((link) => link.getAttribute('href'));
     expect(downloads).toEqual(['/data/music/mix.flac', '/data/music/vox.flac']);
     expect(within(dialog).getByText('Lane Vocal')).toBeInTheDocument();
+    // The track the bounce was saved to becomes the session's output track.
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].trackId).toBe('track-9'), { timeout: 2000 });
+  });
+
+  it('plays a Synth lane live, edits it from the Synth studio with undo, and compares the output track takes', async () => {
+    getDawSession.mockResolvedValue({ ...session(), trackId: 'track-1' });
+    getTrack.mockResolvedValue({ id: 'track-1', renders: [] });
+    renderDawSynth.mockResolvedValue(new ArrayBuffer(16));
+    compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
+    renderAt(`/music/daw/${SESSION_ID}`);
+
+    // The mixer measures the session's output track; with no editor score there is no mix to capture.
+    const mixer = await screen.findByRole('region', { name: 'Mixer' });
+    expect(within(mixer).getByText('Listen & compare · render analysis')).toBeInTheDocument();
+    expect(within(mixer).queryByRole('button', { name: /Measure mix/ })).toBeNull();
+    fireEvent.click(within(mixer).getByRole('button', { name: 'Load saved takes' }));
+    expect(await within(mixer).findByText('No saved takes.')).toBeInTheDocument();
+    expect(getTrack).toHaveBeenCalledWith('track-1', { silent: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'PortOS Synth' }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Synth lane' }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes).toHaveLength(2), { timeout: 2000 });
+    const synthLane = patchDawSession.mock.calls.at(-1)[1].lanes[1];
+    const original = synthLane.synthSource;
+    await waitFor(() => expect(engine.current.setLiveSynth).toHaveBeenCalledWith(synthLane.id, expect.objectContaining({ ok: true })));
+    expect(compiler.compile).toHaveBeenCalledWith(original);
+    expect(await screen.findByText(/Playing live/)).toBeInTheDocument();
+
+    const studio = screen.getByRole('region', { name: 'Synth studio' });
+    fireEvent.click(within(studio).getByRole('button', { name: /Synth studio/ }));
+    expect(within(studio).getByText(/Sections · 4 bars/)).toBeInTheDocument();
+    fireEvent.click(within(studio).getByText(/Piano roll · instrument/));
+    fireEvent.click(within(studio).getByRole('button', { name: 'Add layer' }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).not.toBe(original), { timeout: 2000 });
+    const edited = patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource;
+    // The edit recompiles and swaps into the playing lane.
+    await waitFor(() => expect(compiler.compile).toHaveBeenLastCalledWith(edited));
+    await waitFor(() => expect(engine.current.setLiveSynth).toHaveBeenLastCalledWith(synthLane.id, expect.objectContaining({ ok: true })));
+    expect(engine.current.stop).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
   });
 
   it('renders a SuperCollider lane at the session tempo and places the take on that lane', async () => {

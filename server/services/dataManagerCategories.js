@@ -174,6 +174,7 @@ export const CATEGORIES = {
   'local-llm': { label: 'Local Model Assessments', description: 'Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; jev and abuse guard agreement counters are kept', archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !LOCAL_LLM_KEPT_FILES.includes(name.toLowerCase()) },
   'loras': { label: 'LoRAs', description: 'Trained and downloaded LoRA adapters — included in backups by default; a trained one is not regenerable without hours of GPU retraining', archivable: false, deletable: false },
   'meatspace': { label: 'MeatSpace', description: 'Body metrics, blood tests, eyes', archivable: true, deletable: false },
+  'footage-archive': { label: 'Footage Archive', description: 'Imported catalog metadata and optional offline footage retained on this instance', archivable: true, deletable: false },
   'media-collections': { label: 'Media Collections', description: 'Media collection records', archivable: true, deletable: false },
   'media-sketches': { label: 'Media Sketches', description: 'Saved sketch canvases used as render inputs', archivable: true, deletable: false },
   // Not deletable: drafts, the send-attempt audit (`delivery_unknown` records

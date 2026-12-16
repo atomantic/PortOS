@@ -152,6 +152,7 @@ const legacyExportRoutes = createLazyRouter(() => import('./routes/legacyExport.
 const paletteRoutes = createLazyRouter(() => import('./routes/palette.js'));
 const dashboardLayoutsRoutes = createLazyRouter(() => import('./routes/dashboardLayouts.js'));
 const dailyDriverRoutes = createLazyRouter(() => import('./routes/dailyDriver.js'));
+const footageArchiveRoutes = createLazyRouter(() => import('./routes/footageArchive.js'));
 const mediaCollectionsRoutes = createLazyRouter(() => import('./routes/mediaCollections.js'));
 const mediaAnnotationsRoutes = createLazyRouter(() => import('./routes/mediaAnnotations.js'));
 const mediaSketchesRoutes = createLazyRouter(() => import('./routes/mediaSketches.js'));
@@ -380,6 +381,7 @@ app.use('/api/rapid-reader', rapidReaderRoutes);
 app.use('/api/palette', paletteRoutes);
 app.use('/api/dashboard/layouts', dashboardLayoutsRoutes);
 app.use('/api/daily-driver', dailyDriverRoutes);
+app.use('/api/media/archive', footageArchiveRoutes);
 app.use('/api/media/collections', mediaCollectionsRoutes);
 app.use('/api/media/annotations', mediaAnnotationsRoutes);
 app.use('/api/media/sketches', mediaSketchesRoutes);

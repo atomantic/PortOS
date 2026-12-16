@@ -39,6 +39,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.media.timeline': { aliases: ['timeline', 'video-timeline', 'editor'], keywords: ['edit', 'trim', 'composite', 'stitch', 'cut', 'compose'] },
   'nav.media.gallery': { aliases: ['media-gallery', 'gallery', 'image-gallery', 'visual-gallery'], keywords: ['gallery', 'grid', 'thumbnails', 'wall', 'images', 'videos', 'clean'] },
   'nav.media.history': { aliases: ['media-history', 'video-history'], keywords: ['videos', 'gallery', 'stitch'] },
+  'nav.media.archive': { aliases: ['footage', 'footage-archive'], keywords: ['stock', 'public domain', 'b-roll', 'archive'] },
   'nav.media.collections': { aliases: ['collections', 'media-collections', 'stacks', 'projects'], keywords: ['bucket', 'group', 'project', 'album', 'organize'] },
   'nav.create.code-animation': { aliases: ['code-animation', 'codeanimation', 'code-video', 'procedural-animation', 'animation-prompt'], keywords: ['animation', 'canvas', 'webgl', 'procedural', 'no assets', 'llm prompt', 'motion graphics', 'universe style', 'mood board', 'audio reactive', 'record video', 'html animation'] },
   'nav.create.code-animation.run': { aliases: ['code-animation-run', 'run-code-animation', 'new-code-animation', 'fast-html'], keywords: ['run', 'generate animation', 'new animation', 'prompt', 'draft', 'brief'] },
