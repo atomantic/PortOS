@@ -4,15 +4,20 @@
  * Graph: clip sources → clip gain (fades) → lane strip (gain → 3-band EQ →
  * pan → mute/solo gate → meter) → group bus (same strip) or master → master
  * (trim → 3-band EQ → limiter → gain → analyser) → speakers. Clips are
- * `AudioBufferSourceNode`s started with sample-accurate `start(when, offset)`;
- * a PortOS Synth lane plays its offline render the same way, so audio and
- * synth lanes can never drift apart. The strip mirrors the server bounce
- * (`server/lib/daw/dawMixGraph.js`): the same EQ bands, pan law, solo rules
- * and one-pass synth placement. Sidechain ducking exists only in the bounce.
+ * `AudioBufferSourceNode`s started with sample-accurate `start(when, offset)`.
+ * A PortOS Synth lane whose score compiled in the browser plays live: a Synth
+ * session's AudioWorklet on this context feeds the lane strip, and each pass is
+ * cued with the same `when`/offset as a clip would be, so an edit swaps in
+ * without stopping the transport. Until then it plays its offline render as a
+ * clip. Either way, audio and synth lanes can never drift apart. The strip
+ * mirrors the server bounce (`server/lib/daw/dawMixGraph.js`): the same EQ
+ * bands, pan law, solo rules and one-pass synth placement. Sidechain ducking
+ * exists only in the bounce.
  *
  * The returned object is the `StudioDeck` controls contract (`start, stop,
  * pause, resume, seek, position, loops, analyser, setTrackLevel, trackPeaks`)
- * plus `setSession`, `setBuffer`, `decode`, `lanePeak` and `dispose`.
+ * plus `setSession`, `setBuffer`, `decode`, `lanePeak`, `setLiveSynth`,
+ * `liveSynth` and `dispose`.
  */
 
 import { acquireAudioSession, resumeAudioContext } from '../../../lib/audioContext.js';
@@ -106,6 +111,8 @@ const scheduleKey = (session) => JSON.stringify([session.loopRange, session.bars
 
 export function createDawEngine({
   AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext,
+  // `({ context, destination }) => session` from `createSynthSession`; without it Synth lanes play their renders.
+  createSynth = null,
   onStateChange = () => {},
   setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimer = (id) => globalThis.clearTimeout(id),
@@ -117,6 +124,8 @@ export function createDawEngine({
   const buffers = new Map();
   const strips = new Map();
   const groups = new Map();
+  // laneId → { session, seconds, ready }: Synth lanes playing live on this context.
+  const live = new Map();
   let voices = [];
   let state = 'stopped';
   let held = 0;
@@ -185,6 +194,7 @@ export function createDawEngine({
       if (session.lanes.some((lane) => lane.id === id)) continue;
       strip.output.disconnect();
       strips.delete(id);
+      dropLive(id);
     }
     const audible = audibleLaneIds(session);
     for (const lane of session.lanes) {
@@ -195,7 +205,22 @@ export function createDawEngine({
     }
   };
 
+  /** The live Synth session a lane plays through, once its score is loaded. */
+  const liveFor = (lane) => {
+    const entry = lane.kind === 'synth' && !lane.clips.length ? live.get(lane.id) : null;
+    return entry?.ready ? entry : null;
+  };
+
+  function dropLive(laneId) {
+    const entry = live.get(laneId);
+    if (!entry) return false;
+    live.delete(laneId);
+    entry.session.stop();
+    return entry.ready;
+  }
+
   const stopVoices = () => {
+    for (const entry of live.values()) entry.session.clearCues();
     for (const voice of voices) {
       voice.source.onended = null;
       try { voice.source.stop(); } catch { /* a source that never started or already stopped */ }
@@ -210,15 +235,23 @@ export function createDawEngine({
     timer = null;
   };
 
+  const synthSeconds = (lane) => liveFor(lane)?.seconds ?? buffers.get(synthBufferKey(lane.id))?.duration;
   const totalSeconds = () => arrangementSeconds(session, Object.fromEntries(session.lanes
-    .filter((lane) => !lane.clips.length && buffers.has(synthBufferKey(lane.id)))
-    .map((lane) => [lane.id, buffers.get(synthBufferKey(lane.id)).duration])));
+    .filter((lane) => !lane.clips.length && synthSeconds(lane))
+    .map((lane) => [lane.id, synthSeconds(lane)])));
 
   /** Start every clip that sounds between timeline seconds `from` and `until`, with `from` landing at `at`. */
   const schedule = (from, at, until) => {
     for (const lane of session.lanes) {
       const strip = strips.get(lane.id);
       if (!strip) continue;
+      const synth = liveFor(lane);
+      if (synth) {
+        // One pass from bar 1, as the render clip and the bounce place it.
+        const end = Math.min(synth.seconds, until);
+        if (from < end) synth.session.cue(from, at, at + (end - from));
+        continue;
+      }
       for (const clip of laneClips(lane, buffers)) {
         const buffer = bufferFor(clip, buffers);
         if (!buffer) continue;
@@ -337,8 +370,40 @@ export function createDawEngine({
     setBuffer(bufferKey, buffer) {
       if (buffer) buffers.set(bufferKey, buffer);
       else buffers.delete(bufferKey);
-      if (state === 'playing') void playFrom(position());
+      // A render arriving for a lane that already plays live changes nothing that sounds.
+      const lane = session?.lanes.find((candidate) => synthBufferKey(candidate.id) === bufferKey);
+      if (state === 'playing' && !(lane && liveFor(lane))) void playFrom(position());
     },
+    /**
+     * Play a Synth lane live from its validated score (`validateSynthScore`), or
+     * pass null to fall back to its render. A new score for a playing lane swaps
+     * in at its place in the bar; only a change of length re-cues the transport.
+     * Resolves true once the score is loaded.
+     */
+    async setLiveSynth(laneId, validated) {
+      if (!validated) {
+        if (dropLive(laneId) && state === 'playing') void playFrom(position());
+        return false;
+      }
+      if (!createSynth) return false;
+      ensureContext();
+      syncMix();
+      const strip = strips.get(laneId);
+      if (!strip) return false;
+      let entry = live.get(laneId);
+      if (!entry) {
+        entry = { session: createSynth({ context, destination: strip.input }), seconds: 0, ready: false };
+        live.set(laneId, entry);
+      }
+      const before = entry.ready ? entry.seconds : null;
+      await entry.session.prepare(validated);
+      if (live.get(laneId) !== entry || disposed) return false;
+      entry.seconds = validated.engineScore.seconds;
+      entry.ready = true;
+      if (state === 'playing' && before !== entry.seconds) void playFrom(position());
+      return true;
+    },
+    liveSynth: (laneId) => (live.get(laneId)?.ready ? live.get(laneId).session : null),
     hasBuffer: (bufferKey) => buffers.has(bufferKey),
     bufferSeconds: (bufferKey) => buffers.get(bufferKey)?.duration ?? null,
     decode: async (bytes) => {
@@ -380,6 +445,7 @@ export function createDawEngine({
       disposed = true;
       clearTimers();
       stopVoices();
+      for (const id of [...live.keys()]) dropLive(id);
       releaseOutput?.();
       releaseOutput = null;
       const closing = context;

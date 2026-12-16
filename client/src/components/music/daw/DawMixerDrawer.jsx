@@ -1,7 +1,9 @@
 /**
  * DawMixerDrawer — the console below the timeline: the master strip (level,
  * 3-band EQ, true-peak limiter and a loudness target for bounces) and the mix
- * group buses lanes can route into. Lane strips live in the lane headers and
+ * group buses lanes can route into, and the loudness, true-peak and masking
+ * comparison (`TakeComparison`) of the session's output track: the track it
+ * was opened from or last bounced to. Lane strips live in the lane headers and
  * the lane inspector; this drawer holds what is shared between lanes.
  */
 
@@ -11,6 +13,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { GHOST_BTN } from '../designerStyles';
 import { newDawId } from './dawArrangement.js';
 import { CommitSlider, CommitText } from './DawFields';
+import TakeComparison from '../studio/TakeComparison';
 
 const MAX_GROUPS = 8;
 const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11';
@@ -53,7 +56,7 @@ function GroupStrip({ group, onChange, onRemove }) {
   );
 }
 
-export default function DawMixerDrawer({ session, onEdit }) {
+export default function DawMixerDrawer({ session, onEdit, controls = null, playing = false }) {
   const [open, setOpen] = useState(true);
   const { master, groups } = session;
   const setMaster = (fields) => onEdit((current) => ({ ...current, master: { ...current.master, ...fields } }));
@@ -121,6 +124,12 @@ export default function DawMixerDrawer({ session, onEdit }) {
                 ))}
               </ul>
             ) : <p className="text-xs text-gray-500">No buses. Add one, then route lanes to it from their headers.</p>}
+          </div>
+          <div className="space-y-2 @3xl:col-span-2">
+            <h3 className="text-xs font-semibold text-gray-300">Output track</h3>
+            {session.trackId ? (
+              <TakeComparison key={session.trackId} trackId={session.trackId} controls={controls} transportPlaying={playing} />
+            ) : <p className="text-xs text-gray-500">Bounce to a track to compare its takes here at matched loudness.</p>}
           </div>
         </div>
       )}

@@ -30,7 +30,7 @@ export function bounceRequest({ scope, range, loopRange, format, destination, tr
   };
 }
 
-export default function DawBounceDialog({ open, onClose, session, flush }) {
+export default function DawBounceDialog({ open, onClose, session, flush, onSavedToTrack }) {
   const [options, setOptions] = useState({ scope: 'mix', range: 'full', format: 'wav', destination: 'new', trackTitle: session.title, trackId: session.trackId ?? '' });
   const [tracks, setTracks] = useState(null);
   const [job, setJob] = useState(null); // { jobId }
@@ -54,7 +54,11 @@ export default function DawBounceDialog({ open, onClose, session, flush }) {
   useEffect(() => {
     if (!latest || handledRef.current === latest) return;
     handledRef.current = latest;
-    if (latest.type === 'complete') setResult(latest.result);
+    if (latest.type === 'complete') {
+      setResult(latest.result);
+      // The track a bounce was saved to becomes the session's output track.
+      if (latest.result?.trackId) onSavedToTrack?.(latest.result.trackId);
+    }
     else if (latest.type === 'canceled') setError('Bounce canceled');
     else if (latest.type === 'error') setError(String(latest.error || 'The bounce failed'));
   }, [latest]);
