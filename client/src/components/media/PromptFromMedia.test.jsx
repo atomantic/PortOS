@@ -188,14 +188,12 @@ describe('PromptFromMedia', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /create prompt/i }));
 
-    await waitFor(() => {
-      expect(api.promptFromMedia).toHaveBeenCalledWith(expect.objectContaining({
-        sourceKind: 'video',
-        videoId: 'vid-1',
-        targets: ['image', 'video'],
-      }), { signal: expect.any(AbortSignal) });
-    });
-    expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue('a still of the clip');
+    expect(await screen.findByRole('textbox', { name: 'Image prompt' })).toHaveValue('a still of the clip');
+    expect(api.promptFromMedia).toHaveBeenCalledWith(expect.objectContaining({
+      sourceKind: 'video',
+      videoId: 'vid-1',
+      targets: ['image', 'video'],
+    }), { signal: expect.any(AbortSignal) });
     expect(screen.getByRole('textbox', { name: 'Image prompt negative' })).toHaveValue('blur');
     expect(screen.getByRole('textbox', { name: 'Video prompt' })).toHaveValue('the camera dollies past the subject');
     expect(screen.getByRole('textbox', { name: 'Video prompt negative' })).toHaveValue('flicker');

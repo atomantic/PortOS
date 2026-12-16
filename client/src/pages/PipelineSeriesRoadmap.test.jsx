@@ -75,6 +75,7 @@ it('fetches editorial sections only on expansion and refreshes detail when the s
 
   fireEvent.click(screen.getByRole('button', { name: 'Re-run all' }));
   await screen.findByRole('button', { name: /Analyzing.*cancel/i });
+  await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
   getSeriesEditorial.mockResolvedValueOnce({
     ...aggregate, roadmap: [{ ...analyzed, analyzedAt: '2026-03-01T13:00:00Z' }],
   });
@@ -94,6 +95,7 @@ it('streams batch progress and reloads coverage when analysis completes', async 
 
   fireEvent.click(start);
   await screen.findByRole('button', { name: /Analyzing.*cancel/i });
+  await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
   const stream = lastEventSource();
   expect(analyzeSeriesEditorial).toHaveBeenCalledExactlyOnceWith('series-1', { force: true }, { silent: true });
   expect(stream.url).toBe('/api/pipeline/series/series-1/editorial/analyze/progress');

@@ -8,6 +8,7 @@
  */
 
 import { isNonBlankStr } from './textUtils.js';
+import { isVitestRunner } from './runtimeEnv.js';
 
 /** Same executable for managed browsing and isolated headless rendering. */
 export function browserExecutablePath(config, os = process.platform) {
@@ -15,6 +16,13 @@ export function browserExecutablePath(config, os = process.platform) {
   if (os === 'darwin') return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   if (os === 'win32') return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   return 'google-chrome';
+}
+
+/** Give synthetic Linux render tests a WebGL driver on GPU-less runners. */
+export function testChromeRenderArgs(os = process.platform) {
+  return os === 'linux' && isVitestRunner()
+    ? ['--use-gl=angle', '--use-angle=swiftshader']
+    : [];
 }
 
 export function deriveMacAppBundleFromChromePath(chromePath) {

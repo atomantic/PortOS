@@ -201,7 +201,7 @@ describe('DawLyricsLane', () => {
 
   it('marks the line being sung', async () => {
     render(<Harness engine={{ position: () => 7 }} />);
-    expect(await screen.findByRole('button', { name: 'under neon' })).toHaveAttribute('aria-current', 'true');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'under neon' })).toHaveAttribute('aria-current', 'true'));
   });
 
   it('seeks to a line, offers every export format and edits a line', async () => {

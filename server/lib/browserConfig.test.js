@@ -1,13 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   deriveMacAppBundleFromChromePath,
   hasConfiguredBrowser,
   normalizeBrowserConfig,
+  testChromeRenderArgs,
   validateChromePath,
   validateMacAppBundle,
 } from './browserConfig.js';
 
 describe('browserConfig', () => {
+  it('selects software ANGLE only for Linux test launches', () => {
+    expect(testChromeRenderArgs('linux')).toEqual(['--use-gl=angle', '--use-angle=swiftshader']);
+    expect(testChromeRenderArgs('darwin')).toEqual([]);
+    expect(testChromeRenderArgs('win32')).toEqual([]);
+
+    vi.stubEnv('VITEST', undefined);
+    try {
+      expect(testChromeRenderArgs('linux')).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('derives a macOS app bundle from an executable inside the bundle', () => {
     expect(deriveMacAppBundleFromChromePath('/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary'))
       .toBe('/Applications/Google Chrome Canary.app');
