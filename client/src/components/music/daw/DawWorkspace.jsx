@@ -3,8 +3,9 @@
  *
  * Header (title, tempo, meter, key, bars, snap, zoom, undo/redo, save state),
  * the shared `StudioDeck` transport and spectrum driven by the DAW engine,
- * the arrangement timeline, an inspector for the selected clip or lane, the
- * mixer drawer and the bounce dialog.
+ * the arrangement timeline (with the audio-intelligence panel and the Lyrics &
+ * Chords lane), an inspector for the selected clip or lane, the mixer drawer
+ * and the bounce dialog.
  * Edits autosave; ⌘/Ctrl+Z undoes, S splits the selected clip at the playhead,
  * D duplicates it and Delete removes it.
  */
@@ -29,7 +30,10 @@ import DawRecordUpload from './DawRecordUpload';
 import DawBounceDialog from './DawBounceDialog';
 import DawMixerDrawer from './DawMixerDrawer';
 import DawAddLaneModal from './DawAddLaneModal';
-import DawTimeline from './DawTimeline';
+import DawIntelPanel from './DawIntelPanel';
+import DawIntelProvider from './DawIntelProvider';
+import DawIntelTimeline from './DawIntelTimeline';
+import { intelTargetKey, intelTargetOf } from './dawIntel.js';
 import useDawEngine from './useDawEngine';
 import useDawSession from './useDawSession';
 
@@ -153,6 +157,7 @@ export default function DawWorkspace({ sessionId }) {
   const seconds = session ? arrangementSeconds(session, synthSeconds) : 0;
   const lane = session?.lanes.find((candidate) => candidate.id === selection?.laneId) ?? null;
   const clip = lane?.clips.find((candidate) => candidate.id === selection?.clipId) ?? null;
+  const intelTarget = useMemo(() => intelTargetOf(session, selection), [session, selection]);
   const canPlay = Object.values(sources).some((source) => source?.status === 'ready');
 
   const seek = useCallback((at) => {
@@ -339,11 +344,14 @@ export default function DawWorkspace({ sessionId }) {
         />
       </div>
 
-      <DawTimeline
-        session={session} seconds={seconds} sources={sources} engine={engine} playing={transport.playing}
-        positionRevision={positionRevision} pxPerSec={pxPerSec} snap={snap}
-        selection={selection} onSelect={setSelection} onEdit={edit} onSeek={seek}
-      />
+      <DawIntelProvider key={intelTargetKey(intelTarget)} target={intelTarget} session={session} edit={edit} importTake={importTake} sources={sources}>
+        <DawIntelTimeline
+          session={session} seconds={seconds} sources={sources} engine={engine} playing={transport.playing}
+          positionRevision={positionRevision} pxPerSec={pxPerSec} snap={snap}
+          selection={selection} onSelect={setSelection} onEdit={edit} onSeek={seek}
+        />
+        <DawIntelPanel />
+      </DawIntelProvider>
 
       {clip ? (
         <ClipInspector lane={lane} clip={clip} onSplit={splitSelected} onEdit={edit} onSelect={setSelection} />

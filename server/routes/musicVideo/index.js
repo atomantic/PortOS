@@ -9,6 +9,7 @@
 import {
   musicVideoCatalogCompletionSchema,
   musicVideoCompletionSchema,
+  musicVideoFromTrackSchema,
   musicVideoFinishedOutsideSchema,
   musicVideoPacingRecutSchema,
   musicVideoProjectCloneSchema,
@@ -143,6 +144,13 @@ router.post('/', asyncHandler(async (req, res) => {
   const data = validateRequest(projectCreateSchema, req.body);
   const project = await createProject(data);
   res.status(201).json(project);
+}));
+
+// Static path: a POST `/from-track` never reaches a `/:id/...` route.
+router.post('/from-track', asyncHandler(async (req, res) => {
+  const input = validateRequest(musicVideoFromTrackSchema, req.body);
+  const { createProjectFromTrack } = await import('../../services/musicVideo/projects/projectFromTrack.js');
+  res.status(201).json(await createProjectFromTrack(input));
 }));
 
 router.post('/:id/clone', asyncHandler(async (req, res) => {

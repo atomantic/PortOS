@@ -52,6 +52,40 @@ the [DAW API](../API.md#local-daw-sessions) stores them.
 - ⌘/Ctrl+Z undoes and ⇧⌘/Ctrl+Z (or Ctrl+Y) redoes. Each drag or committed
   field is one step.
 
+## Audio intelligence
+
+Select a clip that came from a library track and **Audio intelligence** (under
+the timeline) works on that track's take. Results the track already holds are
+marked cached and are reused, never measured again.
+
+- **Analyze** reads tempo, key, chords and a finer waveform. **Sync Session BPM
+  & Sections** sets the session tempo, key and section markers from it in one
+  undoable edit. The tempo follows the clip's playback rate.
+- **Split into Stems** (2, 4 or 6 stems) adds each stem as a lane laid over the
+  clip's start, trim, speed and fades, and mutes the full mix. Stems already
+  separated can be added again with **Add as lanes**. **Route to Synth Sampler**
+  or **Route to Vocoder** adds a PortOS Synth lane that plays the selected clip
+  as a library sample (or modulates a sawtooth carrier). A Synth lane renders at
+  most 90 seconds from bar 1, so the lane covers the clip's first 90 seconds.
+- **Transcribe to MIDI** runs MuScriptor (installed on first use). **Add as
+  Editable Synth Lanes** makes one Synth lane per MIDI track, placed through the
+  clip; notes beyond the 90-second lane limit are reported and left out.
+  **Download .mid** saves the transcription.
+- **Align Lyrics** times the track's lyric sheet against the take, using a
+  separated vocal stem when there is one.
+- **Create Music Video** starts a project from the track with its cached
+  analysis, aligned lyrics, vocal stem and MIDI already on it (`POST
+  /api/music-video/from-track`), then opens its setup. Pieces the track does not
+  have yet are skipped; the director's own Analyze, Align and Separate steps
+  stay available. It uses the track's saved take, so bounce the session to the
+  track first to hand over the mix.
+
+The **Lyrics & Chords** lane below the lanes shows section bands, chords and
+the synced lyric lines on the timeline. The line being sung follows the
+playhead, a click on a line seeks to it, and the pencil edits its text or moves
+its start to the playhead (saved to the track). LRC, SRT and VTT download from
+the lane header.
+
 ## Playback and mixing
 
 All lanes play on one Web Audio clock. Each clip starts sample-accurately at its

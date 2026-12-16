@@ -14,7 +14,7 @@ import { barSeconds, snapSeconds } from './dawArrangement.js';
 import DawClipTrack from './DawClipTrack';
 import DawLaneHeader from './DawLaneHeader';
 
-const HEADER_WIDTH_REM = 14;
+export const HEADER_WIDTH_REM = 14;
 const DRAG_SLOP_PX = 3;
 
 function Ruler({ session, seconds, pxPerSec, snap, position, onSeek, onLoop }) {
@@ -101,7 +101,7 @@ function Playhead({ engine, playing, pxPerSec, revision }) {
 
 export default function DawTimeline({
   session, seconds, sources, engine, playing, positionRevision, pxPerSec, snap,
-  selection, onSelect, onEdit, onSeek,
+  selection, onSelect, onEdit, onSeek, footer = null,
 }) {
   const width = seconds * pxPerSec;
   return (
@@ -136,6 +136,7 @@ export default function DawTimeline({
             />
           </div>
         ))}
+        {footer}
         <div className="pointer-events-none absolute inset-y-0 right-0" style={{ left: `${HEADER_WIDTH_REM}rem` }}>
           <Playhead engine={engine} playing={playing} pxPerSec={pxPerSec} revision={positionRevision} />
         </div>

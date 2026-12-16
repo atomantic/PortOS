@@ -1,0 +1,233 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
+import { encodeMidiFile } from '../../../../../server/lib/midiFile.js';
+import { readStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
+import {
+  analyzeTrack, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems, saveTrackLyricCues, separateTrackStems, startTrackLyricAlign,
+} from '../../../services/apiTracks.js';
+import { fetchTrackMidiBytes, getTrackMidi } from '../../../services/apiTrackMidi.js';
+import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
+import { intelTargetOf } from './dawIntel.js';
+import DawIntelPanel from './DawIntelPanel';
+import DawIntelProvider from './DawIntelProvider';
+import DawIntelTimeline from './DawIntelTimeline';
+
+vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getTrack: vi.fn(), getTrackIntel: vi.fn(), listTrackStems: vi.fn(), getTrackLyricCues: vi.fn(), saveTrackLyricCues: vi.fn(),
+  analyzeTrack: vi.fn(), separateTrackStems: vi.fn(), startTrackLyricAlign: vi.fn(),
+}));
+vi.mock('../../../services/apiTrackMidi.js', async (importOriginal) => ({
+  ...(await importOriginal()), getTrackMidi: vi.fn(), fetchTrackMidiBytes: vi.fn(), transcribeTrackMidi: vi.fn(),
+}));
+vi.mock('../../../services/apiMusicVideoProjects.js', () => ({ createMusicVideoFromTrack: vi.fn() }));
+// Frames the test pushes for a job's event URL; everything else stays idle.
+const frames = vi.hoisted(() => ({}));
+vi.mock('../../../hooks/useSseProgress', () => ({
+  useSseProgress: vi.fn((url) => (url && frames[url] ? { latest: frames[url], latestUrl: url, closed: true, isOpen: false } : { latest: null, closed: false, isOpen: false })),
+  isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
+}));
+
+const strip = { pan: 0, eq: { lowDb: 0, midDb: 0, highDb: 0 }, muted: false, solo: false, gainDb: 0, duckAmount: 0 };
+const clip = { id: 'clip-1', label: 'Neon Walk', audioFilename: 'neon.wav', sourceTrackId: 'track-1', sourceRenderId: 'take-1', startSec: 2, durationSec: 20, inSec: 0, outSec: 20, fadeInSec: 0, fadeOutSec: 0, gainDb: 0, playbackRate: 1, loop: false };
+const baseSession = () => ({ id: 'daw-1', bpm: 100, timeSignature: [4, 4], key: null, bars: 8, sections: [], groups: [], lanes: [{ id: 'lane-mix', name: 'Neon Walk', kind: 'audio', ...strip, clips: [clip] }] });
+const analysis = { bpm: 128, key: { key: 'A', mode: 'minor' }, durationSec: 20, chords: [{ startSec: 0, endSec: 4, label: 'Am' }], sections: [{ label: 'Verse', startSec: 0, endSec: 8 }] };
+const cues = [{ id: 'l1', text: 'Walking home', startSec: 1, endSec: 3 }, { id: 'l2', text: 'under neon', startSec: 4, endSec: 6 }];
+
+function Where() {
+  const location = useLocation();
+  return <p data-testid="where">{location.pathname}</p>;
+}
+
+const mockTrack = ({ withCache = true } = {}) => {
+  getTrack.mockResolvedValue({ id: 'track-1', title: 'Neon Walk', lyrics: '[Verse]\nWalking home\nunder neon' });
+  getTrackIntel.mockResolvedValue(withCache ? { audioFilename: 'neon.wav', audioAnalysis: analysis, waveformPeaks: null } : null);
+  listTrackStems.mockResolvedValue({ renderId: 'take-1', modes: withCache ? { '4-stem': { vocals: 'v.wav', drums: 'd.wav' } } : {}, active: [] });
+  getTrackMidi.mockResolvedValue({ midiTranscription: withCache ? { filename: 'neon.mid', model: 'large', bpm: 120 } : null, jobId: null });
+  getTrackLyricCues.mockResolvedValue({ lyricCues: withCache ? { cues, alignmentSource: 'mms-fa' } : null });
+};
+
+function Harness({ session = baseSession(), edit = vi.fn(), importTake = vi.fn(), sources = { 'neon.wav': { status: 'ready', seconds: 40, peaks: new Float32Array(4) } }, engine = { position: () => 3 }, onSeek = vi.fn(), selection = null }) {
+  const target = intelTargetOf(session, selection);
+  return (
+    <MemoryRouter initialEntries={['/music/daw/daw-1']}>
+      <Routes>
+        <Route path="*" element={<>
+          <Where />
+          <DawIntelProvider target={target} session={session} edit={edit} importTake={importTake} sources={sources}>
+            <DawIntelTimeline session={session} seconds={30} sources={sources} engine={engine} playing={false} positionRevision={0} pxPerSec={40} snap="beat"
+              selection={selection} onSelect={vi.fn()} onEdit={edit} onSeek={onSeek} />
+            <DawIntelPanel />
+          </DawIntelProvider>
+        </>} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  for (const key of Object.keys(frames)) delete frames[key];
+  mockTrack();
+});
+afterEach(cleanup);
+
+const applied = (edit, session = baseSession()) => edit.mock.calls.reduce((current, [change]) => (typeof change === 'function' ? change(current) : { ...current, ...change }), session);
+
+describe('DawIntelPanel', () => {
+  it('shows what the services already hold as cached and reuses it', async () => {
+    render(<Harness />);
+    expect(await screen.findByText(/128 BPM · A minor/)).toBeInTheDocument();
+    expect(screen.getAllByText(/cached/i).length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText('2 lines aligned')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reanalyze' })).toBeInTheDocument();
+    expect(analyzeTrack).not.toHaveBeenCalled();
+    expect(separateTrackStems).not.toHaveBeenCalled();
+  });
+
+  it('says what to do when no library clip is selected', async () => {
+    const session = baseSession();
+    session.lanes[0].clips = [{ ...clip, sourceTrackId: undefined }];
+    render(<Harness session={session} />);
+    expect(await screen.findByText(/Select a clip from a library track/)).toBeInTheDocument();
+    expect(getTrackIntel).not.toHaveBeenCalled();
+  });
+
+  it('analyzes and syncs the session tempo, key and sections as one edit', async () => {
+    const edit = vi.fn();
+    mockTrack({ withCache: false });
+    analyzeTrack.mockResolvedValue({ audioFilename: 'neon.wav', audioAnalysis: analysis });
+    render(<Harness edit={edit} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
+    await screen.findByText(/128 BPM/);
+    expect(analyzeTrack).toHaveBeenCalledWith('track-1', 'take-1', { refresh: false }, { silent: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Sync Session BPM & Sections' }));
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(applied(edit)).toMatchObject({ bpm: 128, key: 'A minor', sections: [{ label: 'Verse', startSec: 2, endSec: 10 }] });
+  });
+
+  it('splits into stems, then lays them over the clip and mutes the full mix', async () => {
+    mockTrack({ withCache: false });
+    const edit = vi.fn();
+    const stemClip = (id) => ({ ...clip, id, startSec: 0, durationSec: 40, outSec: 40, stemRole: id });
+    const importTake = vi.fn(async () => ({
+      ...baseSession(), lanes: [...baseSession().lanes, { id: 'lane-v', name: 'Vocals', kind: 'audio', ...strip, clips: [stemClip('vocals')] }],
+    }));
+    separateTrackStems.mockResolvedValue({ jobId: 'job-s' });
+    const view = render(<Harness edit={edit} importTake={importTake} />);
+    fireEvent.change(await screen.findByLabelText('Split mode'), { target: { value: '4-stem' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Split into Stems' }));
+    await waitFor(() => expect(separateTrackStems).toHaveBeenCalledWith('track-1', { mode: '4-stem', renderId: 'take-1' }, { silent: true }));
+    expect(await screen.findByRole('button', { name: 'Cancel stem separation' })).toBeInTheDocument();
+
+    frames['/api/tracks/stems/separate/job-s/events'] = { type: 'complete', mode: '4-stem', stems: { vocals: 'v.wav' } };
+    view.rerender(<Harness edit={edit} importTake={importTake} />);
+    await waitFor(() => expect(importTake).toHaveBeenCalledWith({ trackId: 'track-1', stems: [{ audioFilename: 'v.wav', stemRole: 'vocals', sourceRenderId: 'take-1' }] }));
+    await waitFor(() => expect(edit).toHaveBeenCalled());
+    const next = applied(edit, await importTake());
+    expect(next.lanes[0].muted).toBe(true);
+    expect(next.lanes[1].clips[0]).toMatchObject({ startSec: 2, durationSec: 20, outSec: 20 });
+  });
+
+  it('re-adds a cached split without separating again', async () => {
+    const importTake = vi.fn(async () => baseSession());
+    render(<Harness importTake={importTake} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add as lanes' }));
+    await waitFor(() => expect(importTake).toHaveBeenCalledTimes(1));
+    expect(importTake.mock.calls[0][0].stems.map((stem) => stem.stemRole)).toEqual(['vocals', 'drums']);
+    expect(separateTrackStems).not.toHaveBeenCalled();
+  });
+
+  it('routes the selected clip to a Synth sampler lane with a library sample', async () => {
+    const edit = vi.fn();
+    render(<Harness edit={edit} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Route .* to Synth Sampler/ }));
+    const lane = applied(edit).lanes.at(-1);
+    expect(lane).toMatchObject({ kind: 'synth', name: 'Sampler · Sample' });
+    expect(readStudio(lane.synthSource).patches[0].sample).toMatchObject({ origin: 'library', filename: 'neon.wav', start: 0, end: 0.5 });
+    fireEvent.click(screen.getByRole('button', { name: 'Route to Vocoder' }));
+    expect(applied(edit).lanes.at(-1).synthSource).toContain('.vocode("voice")');
+  });
+
+  it('turns a cached MIDI transcription into editable Synth lanes', async () => {
+    const edit = vi.fn();
+    fetchTrackMidiBytes.mockResolvedValue(encodeMidiFile({
+      tempos: [{ timeSec: 0, bpm: 120 }], tracks: [{ index: 0, name: 'Bass', program: 33 }],
+      notes: [{ track: 0, midi: 40, startSec: 0, durationSec: 0.5, velocity: 0.8 }],
+    }));
+    render(<Harness edit={edit} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add as Editable Synth Lanes' }));
+    await waitFor(() => expect(edit).toHaveBeenCalled());
+    expect(applied(edit).lanes.at(-1)).toMatchObject({ kind: 'synth', name: 'Bass' });
+    expect(fetchTrackMidiBytes).toHaveBeenCalledWith(expect.objectContaining({ filename: 'neon.mid' }));
+  });
+
+  it('aligns lyrics and shows the new lines on completion', async () => {
+    mockTrack({ withCache: false });
+    startTrackLyricAlign.mockResolvedValue({ jobId: 'job-a' });
+    const view = render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Align Lyrics' }));
+    await waitFor(() => expect(startTrackLyricAlign).toHaveBeenCalledWith('track-1', { renderId: 'take-1' }, { silent: true }));
+    frames['/api/tracks/lyrics/align/job-a/events'] = { type: 'complete', lyricCues: { cues, alignmentSource: 'whisper' } };
+    view.rerender(<Harness />);
+    expect(await screen.findByText('2 lines aligned')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Walking home' })).toBeInTheDocument();
+  });
+
+  it('starts a Music Video from the track and opens its setup', async () => {
+    createMusicVideoFromTrack.mockResolvedValue({ project: { id: 'mv-9' }, seeded: { analysis: true, lyricsAligned: true, vocalStem: true, midi: false } });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create Music Video' }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/music-video/mv-9/setup'));
+    expect(createMusicVideoFromTrack).toHaveBeenCalledWith({ trackId: 'track-1' }, { silent: true });
+  });
+});
+
+describe('DawLyricsLane', () => {
+  const lane = () => screen.getByRole('group', { name: 'Lyrics and chords' });
+
+  it('places sections, chords and lines on the timeline and follows the playhead', async () => {
+    render(<Harness engine={{ position: () => 5 }} />);
+    const line = await screen.findByRole('button', { name: 'Walking home' });
+    // The clip starts at 2 s, so the take's 1 s line sits at 3 s: 3 * 40 px.
+    expect(line.parentElement).toHaveStyle({ left: '120px' });
+    expect(within(lane()).getByText('Verse')).toHaveStyle({ left: '80px' });
+    expect(within(lane()).getByText('Am')).toBeInTheDocument();
+    // Playhead 5 s on the timeline is 3 s into the take: between the two lines, so neither is current.
+    expect(screen.getByRole('button', { name: 'under neon' })).not.toHaveAttribute('aria-current');
+    expect(line).not.toHaveAttribute('aria-current');
+  });
+
+  it('marks the line being sung', async () => {
+    render(<Harness engine={{ position: () => 7 }} />);
+    expect(await screen.findByRole('button', { name: 'under neon' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('seeks to a line, offers every export format and edits a line', async () => {
+    const onSeek = vi.fn();
+    saveTrackLyricCues.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'manual' } });
+    render(<Harness onSeek={onSeek} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'under neon' }));
+    expect(onSeek).toHaveBeenCalledWith(6);
+    for (const label of ['LRC', 'SRT', 'VTT']) {
+      expect(screen.getByRole('link', { name: `Export ${label}` }).getAttribute('href')).toContain('/api/tracks/track-1/lyrics/export');
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Edit line 1' }));
+    fireEvent.change(screen.getByLabelText('Lyric line'), { target: { value: 'Walking back home' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalledTimes(1));
+    expect(saveTrackLyricCues.mock.calls[0][2]).toEqual([{ ...cues[0], text: 'Walking back home' }, cues[1]]);
+    expect(saveTrackLyricCues.mock.calls[0][1]).toBe('take-1');
+  });
+
+  it('moves a line start to the playhead in the take\'s own seconds', async () => {
+    saveTrackLyricCues.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'manual' } });
+    render(<Harness engine={{ position: () => 4.5 }} />);
+    await screen.findByRole('button', { name: 'Walking home' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit line 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start at playhead' }));
+    await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalled());
+    expect(saveTrackLyricCues.mock.calls[0][2][1]).toMatchObject({ id: 'l2', startSec: 2.5, endSec: 6 });
+  });
+});

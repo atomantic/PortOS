@@ -53,6 +53,10 @@ export const setMusicVideoCharacterStyleReference = (id, imageId, options = {}) 
 export const createMusicVideoProject = (data, options = {}) => request('/music-video', {
   method: 'POST', body: JSON.stringify(data), ...options,
 });
+// A project seeded with the track's cached analysis, aligned lyrics, vocal stem and MIDI → { project, seeded }.
+export const createMusicVideoFromTrack = (data, options = {}) => request('/music-video/from-track', {
+  method: 'POST', body: JSON.stringify(data), ...options,
+});
 export const cloneMusicVideoProject = (id, data = {}, options = {}) => request(`/music-video/${encodeURIComponent(id)}/clone`, {
   method: 'POST', body: JSON.stringify(data), ...options,
 });

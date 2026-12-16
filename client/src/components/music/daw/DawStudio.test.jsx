@@ -19,7 +19,9 @@ vi.mock('../../../hooks/useSseProgress', () => ({
   useSseProgress: vi.fn(() => ({ latest: null, closed: false })),
   isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
 }));
-vi.mock('../../../services/apiTracks.js', () => ({
+vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
+  // The audio-intelligence panel reads the rest of the module only for a clip from a library track.
+  ...(await importOriginal()),
   getTrack: vi.fn(), listTracks: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
   createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(), TRACK_PROMPT_MAX: 8000,
 }));
