@@ -12,10 +12,15 @@ the [DAW API](../API.md#local-daw-sessions) stores them.
 - **Open in DAW** on a track take (Music › Tracks) goes to `/music/daw/new`
   with that take. From there, create a session around it or add it as a lane
   of an existing session.
+- **Open in DAW** in the Code tab (PortOS Synth) creates a session whose first
+  lane holds the editor's code, at the tempo its `song({ bpm })` header names.
 
 ## Arranging
 
 - **Add lane › From Tracks** lays a track take on a new audio lane at bar 1.
+- **Add lane › PortOS Synth** adds a lane of Synth code, starting with a short
+  part at the session tempo. Edit it in the lane inspector. A change is rendered
+  when you leave the editor or press ⌘/Ctrl+Enter.
 - Drag a clip to move it and drag its edges to trim it. The small handles at
   its top corners set the fade-in and fade-out. Moves and trims snap to the
   grid chosen in **Snap** (bar, beat, 1/4 beat, or off). Fades do not snap.
@@ -33,3 +38,33 @@ place on the timeline, so lanes cannot drift apart. Each lane has mute, solo,
 level, pan and three EQ bands (120 Hz shelf, 1 kHz peak, 6 kHz shelf). These
 use the same mute, solo, pan and EQ rules as the server bounce. Sidechain
 ducking is heard only in a bounce.
+
+A Synth lane is rendered by the server's bounce renderer (`POST /api/daw/synth-render`)
+and plays as one pass from bar 1, so what you hear is what a bounce exports.
+One Synth render runs at a time; render errors appear in the lane inspector
+with the line the compiler stopped at.
+
+### Mixer
+
+The **Mixer** panel below the timeline holds the master strip and the mix buses.
+
+- **Master:** level, three EQ bands, a true-peak limiter, and the loudness target
+  (with optional **Preserve dynamics**) a bounce normalizes to.
+- **Mix buses:** add up to eight buses, each with level, pan, EQ, mute and solo.
+  Route a lane to a bus from its header. Removing a bus sends its lanes to the
+  master.
+- **Duck under** in the lane inspector ducks a lane under another lane (for
+  example a pad under the vocal), by the chosen amount.
+
+## Bounce and export
+
+**Bounce** saves pending edits, then renders the session on the server.
+
+- Bounce the full mix, or the mix plus every lane and bus as aligned stems.
+- Bounce the whole arrangement or only the loop range.
+- Choose WAV (24-bit), FLAC or MP3 (320k).
+- Save the mix as a take on a new or existing track, or keep it as a library
+  file only. Each file has a download link.
+
+Progress streams from the media queue. **Cancel bounce** stops a queued or
+running bounce.

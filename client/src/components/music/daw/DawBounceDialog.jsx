@@ -1,0 +1,186 @@
+/**
+ * DawBounceDialog — export the session through the server bounce (FFmpeg):
+ * the full mix, the loop range, or every lane and bus as aligned stems, in
+ * WAV, FLAC or MP3, optionally saved as a take on a new or existing track.
+ * The session is saved first, so the bounce renders exactly what is on screen.
+ * Progress streams over SSE and the job can be canceled until it commits.
+ */
+
+import { useEffect, useRef, useState } from 'react';
+import { Download, Loader2 } from '../../icons';
+import Modal from '../../ui/Modal';
+import ProgressBar from '../../ui/ProgressBar';
+import { Link } from '../../../lib/router/index.js';
+import { formatLoudness, formatTimecode } from '../../../lib/formatters';
+import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
+import { bounceDawSession, cancelDawBounce, dawBounceEventsUrl } from '../../../services/apiDaw.js';
+import { listTracks, trackAudioUrl } from '../../../services/apiTracks.js';
+import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
+
+const FORMATS = [['wav', 'WAV (24-bit)'], ['flac', 'FLAC'], ['mp3', 'MP3 (320k)']];
+
+/** The request body for the chosen options; exported for tests of the dialog's contract. */
+export function bounceRequest({ scope, range, loopRange, format, destination, trackTitle, trackId }) {
+  return {
+    format,
+    scope: scope === 'stems' ? 'stems' : 'mix',
+    ...(range === 'loop' && loopRange ? { range: loopRange } : {}),
+    ...(destination === 'new' ? { createTrackTitle: trackTitle.trim() } : {}),
+    ...(destination === 'existing' && trackId ? { saveToTrackId: trackId } : {}),
+  };
+}
+
+export default function DawBounceDialog({ open, onClose, session, flush }) {
+  const [options, setOptions] = useState({ scope: 'mix', range: 'full', format: 'wav', destination: 'new', trackTitle: session.title, trackId: session.trackId ?? '' });
+  const [tracks, setTracks] = useState(null);
+  const [job, setJob] = useState(null); // { jobId }
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [starting, setStarting] = useState(false);
+  const handledRef = useRef(null);
+  const set = (fields) => setOptions((prev) => ({ ...prev, ...fields }));
+
+  useEffect(() => {
+    if (!open || options.destination !== 'existing' || tracks) return undefined;
+    let live = true;
+    listTracks({ silent: true })
+      .then((list) => live && setTracks(Array.isArray(list) ? list : []))
+      .catch((err) => live && setError(err?.message || 'Could not load tracks'));
+    return () => { live = false; };
+  }, [open, options.destination, tracks]);
+
+  const running = !!job && !result && !error;
+  const { latest, closed } = useSseProgress(job ? dawBounceEventsUrl(job.jobId) : null, { enabled: running });
+  useEffect(() => {
+    if (!latest || handledRef.current === latest) return;
+    handledRef.current = latest;
+    if (latest.type === 'complete') setResult(latest.result);
+    else if (latest.type === 'canceled') setError('Bounce canceled');
+    else if (latest.type === 'error') setError(String(latest.error || 'The bounce failed'));
+  }, [latest]);
+  useEffect(() => {
+    if (running && closed && !isTerminalSseFrame(latest)) setError('The bounce stopped before it finished. Try again.');
+  }, [running, closed, latest]);
+
+  const start = async () => {
+    setStarting(true);
+    setError('');
+    setResult(null);
+    try {
+      await flush();
+      setJob(await bounceDawSession(session.id, bounceRequest({ ...options, loopRange: session.loopRange }), { silent: true }));
+    } catch (err) {
+      setError(err?.message || 'Could not start the bounce');
+    } finally {
+      setStarting(false);
+    }
+  };
+  const cancel = () => cancelDawBounce(job.jobId, { silent: true }).catch((err) => setError(err?.message || 'Could not cancel'));
+  const close = () => {
+    setJob(null);
+    setResult(null);
+    setError('');
+    onClose();
+  };
+  const invalid = (options.destination === 'new' && !options.trackTitle.trim()) || (options.destination === 'existing' && !options.trackId);
+  const files = result ? [{ label: 'Mix', audioFilename: result.audioFilename }, ...(result.stems ?? []).map((stem) => ({
+    label: `${stem.kind === 'group' ? 'Bus' : 'Lane'} ${session.groups.find((g) => g.id === stem.id)?.name ?? session.lanes.find((l) => l.id === stem.id)?.name ?? stem.id}`,
+    audioFilename: stem.audioFilename,
+  }))] : [];
+
+  return (
+    <Modal open={open} onClose={running ? () => {} : close} closeOnBackdrop={!running} size="lg" ariaLabelledBy="daw-bounce-title"
+      panelClassName="rounded-lg border border-port-border bg-port-card p-4">
+      <h2 id="daw-bounce-title" className="mb-3 text-base font-semibold text-white">Bounce &amp; export</h2>
+      <fieldset disabled={running || starting} className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <span className={LABEL_CLASS}>What</span>
+          {[['mix', 'Full mix'], ['stems', 'Mix and every lane or bus as stems']].map(([value, label]) => (
+            <label key={value} className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
+              <input type="radio" name="daw-bounce-scope" checked={options.scope === value} onChange={() => set({ scope: value })} /> {label}
+            </label>
+          ))}
+        </div>
+        <div>
+          <span className={LABEL_CLASS}>Range</span>
+          <label className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
+            <input type="radio" name="daw-bounce-range" checked={options.range === 'full'} onChange={() => set({ range: 'full' })} /> Whole arrangement
+          </label>
+          <label className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
+            <input type="radio" name="daw-bounce-range" disabled={!session.loopRange} checked={options.range === 'loop'} onChange={() => set({ range: 'loop' })} />
+            Loop range{session.loopRange ? ` (${formatTimecode(session.loopRange.startSec)}–${formatTimecode(session.loopRange.endSec)})` : ' (drag the ruler to set one)'}
+          </label>
+        </div>
+        <div>
+          <label htmlFor="daw-bounce-format" className={LABEL_CLASS}>Format</label>
+          <select id="daw-bounce-format" className={FIELD_CLASS} value={options.format} onChange={(event) => set({ format: event.target.value })}>
+            {FORMATS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="daw-bounce-destination" className={LABEL_CLASS}>Save as a take on</label>
+          <select id="daw-bounce-destination" className={FIELD_CLASS} value={options.destination} onChange={(event) => set({ destination: event.target.value })}>
+            <option value="new">A new track</option>
+            <option value="existing">An existing track</option>
+            <option value="none">No track (library file only)</option>
+          </select>
+        </div>
+        {options.destination === 'new' && (
+          <div className="sm:col-span-2">
+            <label htmlFor="daw-bounce-title-input" className={LABEL_CLASS}>Track title</label>
+            <input id="daw-bounce-title-input" className={FIELD_CLASS} maxLength={200} value={options.trackTitle} onChange={(event) => set({ trackTitle: event.target.value })} />
+          </div>
+        )}
+        {options.destination === 'existing' && (
+          <div className="sm:col-span-2">
+            <label htmlFor="daw-bounce-track" className={LABEL_CLASS}>Track</label>
+            <select id="daw-bounce-track" className={FIELD_CLASS} value={options.trackId} onChange={(event) => set({ trackId: event.target.value })}>
+              <option value="">{tracks ? 'Choose a track' : 'Loading tracks…'}</option>
+              {(tracks ?? []).map((track) => <option key={track.id} value={track.id}>{track.title}</option>)}
+            </select>
+          </div>
+        )}
+      </fieldset>
+      <p className="mt-2 text-[11px] text-gray-500">
+        Muted lanes stay silent and solo is honored, as in playback. Sidechain ducking and the master loudness target are applied here.
+      </p>
+
+      {running && (
+        <div className="mt-3 space-y-1" role="status">
+          <ProgressBar percent={typeof latest?.progress === 'number' ? Math.round(latest.progress * 100) : null} label="Bounce progress" />
+          <p className="text-xs text-gray-400">{latest?.message || (latest?.type === 'queued' ? 'Waiting in the media queue…' : 'Bouncing…')}</p>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-3 text-xs text-port-error">{error}</p>}
+      {result && (
+        <div className="mt-3 space-y-2 rounded border border-port-success/40 p-2 text-sm" role="status">
+          <p className="text-port-success">
+            Bounced {formatTimecode(result.durationSec)}{result.loudness ? ` · ${formatLoudness(result.loudness)}` : ''}.
+            {result.trackId && <> Saved to <Link className="text-port-accent hover:underline" to={`/music/tracks/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>}
+          </p>
+          <ul className="space-y-1">
+            {files.map((file) => (
+              <li key={file.audioFilename} className="flex items-center justify-between gap-2 text-xs text-gray-300">
+                <span className="truncate">{file.label}</span>
+                <a className={GHOST_BTN} href={trackAudioUrl(file.audioFilename)} download><Download className="h-4 w-4" /> Download</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-4 flex justify-end gap-2">
+        {running ? (
+          <button type="button" className={GHOST_BTN} onClick={cancel}>Cancel bounce</button>
+        ) : (
+          <button type="button" className={GHOST_BTN} onClick={close}>{result ? 'Done' : 'Close'}</button>
+        )}
+        {!running && (
+          <button type="button" className={PRIMARY_BTN} disabled={starting || invalid} onClick={start}>
+            {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {result || error ? 'Bounce again' : 'Bounce'}
+          </button>
+        )}
+      </div>
+    </Modal>
+  );
+}

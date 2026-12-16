@@ -86,3 +86,27 @@ export function CommitSlider({ label, value, min, max, step, onPreview, onCommit
     </label>
   );
 }
+
+/** A code box that commits on blur (or ⌘/Ctrl+Enter), so a whole edit is one undo step and one render. */
+export function CommitTextarea({ id, label, value, maxBytes, onCommit, rows = 10, className = '' }) {
+  const [draft, setDraft] = useState(value ?? '');
+  useEffect(() => setDraft(value ?? ''), [value]);
+  const bytes = new TextEncoder().encode(draft).length;
+  const over = maxBytes && bytes > maxBytes;
+  const commit = () => {
+    if (!over && draft !== (value ?? '')) onCommit(draft);
+  };
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-gray-500">{label}</label>
+      <textarea
+        id={id} rows={rows} spellCheck={false} value={draft} aria-invalid={over || undefined}
+        className={`${FIELD} font-mono text-xs leading-5`}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) commit(); }}
+      />
+      {over && <p role="alert" className="mt-1 text-xs text-port-error">Over the {Math.round(maxBytes / 1024)} KiB limit; shorten it to save.</p>}
+    </div>
+  );
+}

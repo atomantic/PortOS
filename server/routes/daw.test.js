@@ -109,3 +109,17 @@ it('queues a frozen arrangement, opens its event stream and cancels only DAW job
   expect((await api('post', '/bounces/other/cancel')).status).toBe(404);
   expect(cancelJob.mock.calls).toEqual([[jobId]]);
 });
+
+it('previews a Synth lane through the bounce renderer and reports source errors as requests', async () => {
+  const source = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4 e4 d4 g4") });';
+  const rendered = await api('post', '/synth-render', { source });
+  expect(rendered.status).toBe(200);
+  expect(rendered.headers['content-type']).toMatch(/audio\/wav/);
+  expect(rendered.text.slice(0, 4)).toBe('RIFF');
+  expect(Number(rendered.headers['x-duration-seconds'])).toBeCloseTo(2, 1);
+
+  const broken = await api('post', '/synth-render', { source: 'export default 1;' });
+  expect(broken.status).toBe(422);
+  expect(broken.body.code).toBe('DAW_SYNTH_RENDER_FAILED');
+  expect((await api('post', '/synth-render', { source: ' ' })).status).toBe(400);
+});
