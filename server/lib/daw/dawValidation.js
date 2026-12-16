@@ -48,13 +48,14 @@ const unique = (items) => new Set(items).size === items.length;
 const records = (schema, max) => z.array(schema).max(max).refine((items) => unique(items.map((item) => item.id)), 'IDs must be unique');
 const laneIds = z.array(id).max(32).refine(unique, 'Lane IDs must be unique');
 const group = z.strictObject({ ...strip, gainDb: level });
+const synthSource = z.string().max(LOCAL_SYNTH_MAX_SOURCE_BYTES)
+  .refine((source) => Buffer.byteLength(source) <= LOCAL_SYNTH_MAX_SOURCE_BYTES, 'Synth source is too large');
 const lane = z.strictObject({
   ...strip, kind: z.enum(['audio', 'synth', 'supercollider', 'midi', 'lyrics']), color: color.optional(),
   groupId: id.nullish(), gainDb: z.number().min(-60).max(12).default(0),
   duckByLaneId: id.nullish(), duckAmount: z.number().min(0).max(1).default(0),
   clips: records(clip, 128).default([]),
-  synthSource: z.string().max(LOCAL_SYNTH_MAX_SOURCE_BYTES)
-    .refine((source) => Buffer.byteLength(source) <= LOCAL_SYNTH_MAX_SOURCE_BYTES, 'Synth source is too large').optional(),
+  synthSource: synthSource.optional(),
   scSource: z.string().max(128 * 1024).optional(),
   midiFilename: z.string().max(AUDIO_FILENAME_MAX).regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_. -]*\.midi?$/i).optional(),
 });
@@ -119,4 +120,9 @@ export const dawBounceJobSchema = z.strictObject({
   arrangementVersion: z.literal(LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions),
   arrangement: dawSessionSchema,
   bounceOptions: dawBounceSchema,
+});
+
+/** Preview one Synth lane through the bounce's own restricted renderer. */
+export const dawSynthRenderSchema = z.strictObject({
+  source: synthSource.refine((source) => source.trim().length > 0, 'Provide PortOS Synth source'),
 });

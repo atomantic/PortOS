@@ -4,9 +4,10 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../lib/schemaVersions/music.js';
-import { dawBounceSchema, dawCreateSchema, dawImportSchema, dawPatchSchema, dawSessionId } from '../lib/daw/dawValidation.js';
+import { dawBounceSchema, dawCreateSchema, dawImportSchema, dawPatchSchema, dawSessionId, dawSynthRenderSchema } from '../lib/daw/dawValidation.js';
 import { createDawSession, deleteDawSession, getDawSession, listDawSessions, patchDawSession } from '../services/dawSessions/index.js';
 import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importTrack.js';
+import { renderDawSynthPreview } from '../services/dawSessions/synthPreview.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
 
 const router = Router();
@@ -57,6 +58,16 @@ router.post('/sessions/:id/bounce', asyncHandler(async (req, res) => {
     kind: 'daw-bounce', params: { arrangementVersion: LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions, arrangement, bounceOptions },
   });
   res.status(202).json({ jobId });
+}));
+
+// A Synth lane's preview, rendered exactly as a bounce renders it, so what plays is what exports.
+router.post('/synth-render', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { source } = validateRequest(dawSynthRenderSchema, req.body ?? {});
+  const abort = new AbortController();
+  res.on('close', () => abort.abort());
+  const { wav, durationSeconds } = await renderDawSynthPreview(source, { signal: abort.signal });
+  res.type('audio/wav').set({ 'Cache-Control': 'no-store', 'X-Duration-Seconds': String(durationSeconds) }).send(wav);
 }));
 
 const bounceNotFound = () => new ServerError('DAW bounce not found', { status: 404, code: 'NOT_FOUND' });
