@@ -1,0 +1,186 @@
+/**
+ * DawIntelPanel — one-click audio intelligence for the library take the DAW selection stands for:
+ * analyze (tempo, key, chords, finer waveform) and sync the session to it, split into stems as aligned
+ * lanes, route a clip through the Synth sampler or vocoder, transcribe to editable Synth lanes, align
+ * lyrics, and start a Music Video from everything already cached. Results the services already hold
+ * are shown as cached and reused; long jobs show their progress and can be cancelled.
+ */
+
+import { useState } from 'react';
+import { useNavigate } from '../../../lib/router/index.js';
+import { Film, Loader2, X } from '../../icons';
+import MidiGatedModal from '../../install/MidiGatedModal.jsx';
+import MidiInstallModal from '../../install/MidiInstallModal.jsx';
+import toast from '../../ui/Toast';
+import ListLoadError from '../../ui/ListLoadError';
+import { MUSCRIPTOR_MODELS } from '../../../lib/muscriptorModels.js';
+import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
+import { GHOST_BTN } from '../designerStyles';
+import { useDawIntel } from './DawIntelProvider';
+
+const STEM_MODES = [
+  ['vocals-2', '2 stems · vocals + instrumental'],
+  ['4-stem', '4 stems · vocals, drums, bass, other'],
+  ['6-stem', '6 stems · adds guitar and piano'],
+];
+const STAGE_LABELS = {
+  preparing: 'Preparing', separating: 'Separating', decoding: 'Decoding audio', 'loading-model': 'Loading model',
+  'downloading-model': 'Downloading model', transcribing: 'Transcribing', saving: 'Saving',
+};
+const BTN = `${GHOST_BTN} !min-h-9 !px-2 !py-1 text-xs pointer-coarse:!min-h-11`;
+const SELECT = 'min-h-9 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-white focus:border-port-accent focus:outline-none pointer-coarse:min-h-11';
+
+const Cached = ({ children }) => <span className="rounded bg-port-success/20 px-1.5 py-0.5 text-[10px] text-port-success">{children}</span>;
+
+function Progress({ job, label }) {
+  return (
+    <span role="status" className="inline-flex flex-wrap items-center gap-2 text-xs text-gray-300">
+      <Loader2 className="h-3 w-3 animate-spin" />
+      {job.stageLabel ?? `${STAGE_LABELS[job.stage] || label}${job.percent ? ` ${job.percent}%` : ''}`}
+      {job.stageLabel === undefined && job.percent > 0 && <progress aria-label={`${label} progress`} value={job.percent} max="100" className="h-1.5 w-24" />}
+      <button type="button" className={BTN} onClick={job.cancel} aria-label={`Cancel ${label.toLowerCase()}`}><X className="h-3 w-3" /> Cancel</button>
+    </span>
+  );
+}
+
+function Row({ title, children }) {
+  return (
+    <div className="space-y-1 border-t border-port-border pt-2 first:border-t-0 first:pt-0">
+      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{title}</h4>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+function CreateMusicVideo({ trackId }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const { project, seeded } = await createMusicVideoFromTrack({ trackId }, { silent: true });
+      const reused = Object.entries({ analysis: seeded.analysis, 'aligned lyrics': seeded.lyricsAligned, 'vocal stem': seeded.vocalStem, MIDI: seeded.midi })
+        .filter(([, present]) => present).map(([name]) => name);
+      toast.success(reused.length ? `Music Video created with the track's ${reused.join(', ')}` : 'Music Video created');
+      navigate(`/music-video/${encodeURIComponent(project.id)}/setup`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not create the Music Video');
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" className={BTN} disabled={busy} onClick={create}
+      title="Start a Music Video from this track with its cached analysis, aligned lyrics, vocal stem and MIDI already in place">
+      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Film className="h-3 w-3" />} Create Music Video
+    </button>
+  );
+}
+
+export default function DawIntelPanel() {
+  const intel = useDawIntel();
+  const [mode, setMode] = useState('vocals-2');
+  if (!intel) return null;
+  const { target, state, data, analysis, split, transcribe, align } = intel;
+  if (!target) {
+    return (
+      <section aria-label="Audio intelligence" className="rounded-lg border border-port-border bg-port-card p-3 text-xs text-gray-400">
+        Select a clip from a library track to analyze it, split it into stems, transcribe it to MIDI or align its lyrics.
+      </section>
+    );
+  }
+  const ready = state.status === 'ready';
+  const busyJob = split.active || transcribe.active || align.active;
+  const cachedModes = Object.keys(data.modes);
+  const hasLyrics = typeof data.track?.lyrics === 'string' && data.track.lyrics.trim().length > 0;
+  const alignedLines = data.lyricCues?.cues?.filter((cue) => typeof cue.startSec === 'number').length ?? 0;
+  const clip = target.clip;
+
+  return (
+    <section aria-label="Audio intelligence" className="space-y-2 rounded-lg border border-port-border bg-port-card p-3">
+      <MidiInstallModal {...transcribe.installGate} />
+      <MidiGatedModal {...transcribe.gatedGate} />
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="mr-auto min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-gray-400">
+          Audio intelligence · {data.track?.title || target.laneName}
+        </h3>
+        <CreateMusicVideo trackId={target.trackId} />
+      </div>
+      {state.status === 'error' && <ListLoadError what="this track's audio intelligence" error={state.error} onRetry={intel.reload} />}
+      {state.status === 'loading' && <p role="status" className="text-xs text-gray-500">Loading cached results…</p>}
+      {ready && (
+        <div className="space-y-2">
+          <Row title="Analysis">
+            <button type="button" className={BTN} disabled={intel.analyzing} onClick={intel.analyze}>
+              {intel.analyzing ? <Loader2 className="h-3 w-3 animate-spin" /> : null} {analysis ? 'Reanalyze' : 'Analyze'}
+            </button>
+            {analysis && <Cached>Cached</Cached>}
+            {analysis && (
+              <span className="text-xs text-gray-300">
+                {analysis.bpm ? `${analysis.bpm} BPM` : 'Tempo undetermined'} · {analysis.key ? `${analysis.key.key} ${analysis.key.mode}` : 'Key undetermined'}
+                {analysis.chords?.length ? ` · ${analysis.chords.length} chords` : ''}
+              </span>
+            )}
+            <button type="button" className={BTN} disabled={!intel.canSync} onClick={intel.syncSession}
+              title="Set the session tempo, key and section markers from the analysis (one undoable edit)">Sync Session BPM &amp; Sections</button>
+          </Row>
+
+          <Row title="Stems">
+            <label className="sr-only" htmlFor="daw-stem-mode">Split mode</label>
+            <select id="daw-stem-mode" className={SELECT} value={mode} disabled={split.active} onChange={(event) => setMode(event.target.value)}>
+              {STEM_MODES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            {split.active ? <Progress job={split} label="Stem separation" /> : (
+              <button type="button" className={BTN} disabled={busyJob} onClick={() => intel.splitStems(mode)}
+                title="Separate with Demucs and add each stem as an aligned lane; the full mix is muted">Split into Stems</button>
+            )}
+            {cachedModes.map((cached) => (
+              <span key={cached} className="inline-flex items-center gap-1">
+                <Cached>{STEM_MODES.find(([value]) => value === cached)?.[1].split(' · ')[0] ?? cached} cached</Cached>
+                <button type="button" className={BTN} disabled={busyJob} onClick={() => intel.addCachedStems(cached)}>Add as lanes</button>
+              </span>
+            ))}
+            {clip && (
+              <>
+                <button type="button" className={BTN} onClick={() => intel.routeToSynth(clip, false)}
+                  title="A PortOS Synth lane that plays this clip through the sampler">Route “{clip.label.slice(0, 24)}” to Synth Sampler</button>
+                <button type="button" className={BTN} onClick={() => intel.routeToSynth(clip, true)}
+                  title="A PortOS Synth lane that uses this clip as the modulator of a vocoder carrier">Route to Vocoder</button>
+              </>
+            )}
+          </Row>
+
+          <Row title="MIDI">
+            {transcribe.active ? <Progress job={transcribe} label="MIDI transcription" /> : (
+              <>
+                <label className="sr-only" htmlFor="daw-midi-model">MuScriptor model size</label>
+                <select id="daw-midi-model" className={`${SELECT} capitalize`} value={intel.model} onChange={(event) => intel.setModel(event.target.value)}>
+                  {MUSCRIPTOR_MODELS.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+                <button type="button" className={BTN} disabled={busyJob} onClick={() => transcribe.start(target.trackId)}
+                  title="Transcribe this take with MuScriptor (local; installs on first use)">{data.midi ? 'Transcribe again' : 'Transcribe to MIDI'}</button>
+              </>
+            )}
+            {data.midi && (
+              <>
+                <Cached>Cached · {data.midi.model}</Cached>
+                <button type="button" className={BTN} onClick={intel.addMidiLanes}>Add as Editable Synth Lanes</button>
+                <button type="button" className={BTN} onClick={intel.downloadMidi}>Download .mid</button>
+              </>
+            )}
+          </Row>
+
+          <Row title="Lyrics">
+            {align.active ? <Progress job={align} label="Lyric alignment" /> : (
+              <button type="button" className={BTN} disabled={!hasLyrics || busyJob} onClick={() => align.start()}
+                title={hasLyrics ? 'Time each lyric line against this take (uses a separated vocal stem when one exists)' : 'Add lyrics to the track first'}>
+                {alignedLines ? 'Re-align Lyrics' : 'Align Lyrics'}
+              </button>
+            )}
+            {alignedLines > 0 && <Cached>{alignedLines} lines aligned</Cached>}
+            {!hasLyrics && <span className="text-xs text-gray-500">This track has no lyrics to align.</span>}
+          </Row>
+        </div>
+      )}
+    </section>
+  );
+}

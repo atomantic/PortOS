@@ -114,6 +114,12 @@ export const musicVideoSongDraftSchema = z.object({
   lyrics: z.string().max(5000), instrumental: z.boolean().default(false),
 }).strict().refine((v) => v.instrumental || v.lyrics.trim().length > 0, 'Lyrics are required for a vocal song');
 
+// Start a project from a library track, seeding it with the track's cached audio intelligence (no recompute).
+export const musicVideoFromTrackSchema = z.object({
+  trackId: z.string().min(1).max(128),
+  name: z.string().trim().min(1).max(200).optional(),
+}).strict();
+
 export const musicVideoSongActionSchema = z.object({ revisionId: z.string().min(1) }).strict();
 
 export const musicVideoSongSelectSchema = z.object({ revisionId: z.string().min(1), songId: z.string().min(1) }).strict();
