@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Disc3, Download, ExternalLink, Loader2, Send, Split, Trash2 } from '../../icons';
 import Drawer from '../../Drawer';
+import LimitedTextarea from '../../ui/LimitedTextarea';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { formatDateTime, formatTimecode } from '../../../lib/formatters';
 import { uuidv4 } from '../../../lib/uuid.js';
@@ -33,6 +34,8 @@ import useJobTerminalFrame from './useJobTerminalFrame';
 
 const SUNO_CREATE_URL = 'https://suno.com/create';
 const TEMPO_MATCH_LIMIT = 0.15;
+// Suno MCP's lyric limit (server/lib/sunoMcpValidation.js).
+const LYRICS_MAX = 5000;
 const MODES = [
   ['browser-upload', 'Upload the ingredient (PortOS Browser)'],
   ['mcp-create', 'Create from the prompt (Suno MCP)'],
@@ -174,7 +177,7 @@ export default function DawSunoDrawer({ open, onClose, session, flush, onEdit, o
   });
 
   const toggle = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
-  const sendBlocked = !style || tooLong || (upload && (!ingredient || !title.trim())) || (needsSource && !sourceId)
+  const sendBlocked = !style || tooLong || lyrics.length > LYRICS_MAX || (upload && (!ingredient || !title.trim())) || (needsSource && !sourceId)
     || (mode === 'mcp-extend' && !(Number(continueAt) >= 0.4));
   const songs = [
     ...session.ingredients.flatMap((item) => (item.songIds ?? []).map((id) => ({ id, songUrl: sunoSongUrl(id), from: item }))),
@@ -187,11 +190,8 @@ export default function DawSunoDrawer({ open, onClose, session, flush, onEdit, o
   return (
     <Drawer open={open} onClose={busy ? () => {} : onClose} title="Suno" subtitle={session.title} size="md">
       <div className="space-y-5 text-sm text-gray-300">
-        {(error || notice || busy) && (
-          <p role={error ? 'alert' : 'status'} className={error ? 'text-port-error' : 'text-gray-300'}>
-            {error || notice || `Working…${progressLabel}`}
-          </p>
-        )}
+        {error && <p role="alert" className="text-port-error">{error}</p>}
+        {!error && (notice || busy) && <p role="status">{notice || `Working…${progressLabel}`}</p>}
 
         <section aria-labelledby="daw-suno-ingredient" className="space-y-2">
           <h3 id="daw-suno-ingredient" className="text-xs font-semibold uppercase tracking-wider text-gray-400">1 · Audio ingredient</h3>
@@ -228,7 +228,7 @@ export default function DawSunoDrawer({ open, onClose, session, flush, onEdit, o
                     {formatTimecode(item.range.startSec)}–{formatTimecode(item.range.endSec)} · {item.laneIds.length} lane{item.laneIds.length === 1 ? '' : 's'} · {formatDateTime(item.createdAt)}
                   </label>
                   <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download><Download className="h-3 w-3" /> Download</a>
-                  <button type="button" className={SMALL_BTN} aria-label="Remove ingredient" disabled={!!busy}
+                  <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label="Remove ingredient" disabled={!!busy}
                     onClick={() => onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }))}>
                     <Trash2 className="h-3 w-3" />
                   </button>
@@ -248,7 +248,7 @@ export default function DawSunoDrawer({ open, onClose, session, flush, onEdit, o
           </div>
           <div>
             <label htmlFor="daw-suno-style" className={LABEL_CLASS}>Style prompt</label>
-            <textarea id="daw-suno-style" rows={3} className={FIELD_CLASS} value={stylePrompt} maxLength={DAW_SUNO_STYLE_MAX}
+            <LimitedTextarea id="daw-suno-style" rows={3} className={FIELD_CLASS} value={stylePrompt} limit={DAW_SUNO_STYLE_MAX}
               onChange={(event) => setStylePrompt(event.target.value)} placeholder="e.g. dusty boom bap, warm Rhodes, vinyl crackle" />
           </div>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Session facts added to the prompt">
@@ -266,7 +266,7 @@ export default function DawSunoDrawer({ open, onClose, session, flush, onEdit, o
           </div>
           <div>
             <label htmlFor="daw-suno-lyrics" className={LABEL_CLASS}>Lyrics (blank for instrumental)</label>
-            <textarea id="daw-suno-lyrics" rows={4} className={FIELD_CLASS} value={lyrics} maxLength={5000} onChange={(event) => setLyrics(event.target.value)} />
+            <LimitedTextarea id="daw-suno-lyrics" rows={4} className={FIELD_CLASS} value={lyrics} limit={LYRICS_MAX} onChange={(event) => setLyrics(event.target.value)} />
           </div>
           <div>
             <label htmlFor="daw-suno-title" className={LABEL_CLASS}>Title</label>
