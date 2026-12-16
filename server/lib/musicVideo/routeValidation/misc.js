@@ -1,11 +1,14 @@
 /** Request schemas for Music Video character styles, reference research, and spend adjustments. */
 
 import { z } from '../../schema/index.js';
+import { mediaFilenameSchema } from '../../sharedSchemas.js';
 import { executionOptionsSchema } from '../../aiToolkit/internal/executionOptionsValidation.js';
 import { MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT } from '../../referenceLimits.js';
 import { MUSIC_VIDEO_CHARACTER_STYLE_IDS } from '../musicVideoCharacterStyles.js';
 import { SPEND_ADJUSTMENT_LANES } from '../musicVideoSpend.js';
 import { galleryImageName } from '../musicVideoValidation.js';
+
+export const musicVideoReferenceBreakdownSchema = z.object({ filename: mediaFilenameSchema }).strict();
 
 // Built-in character style routes (routes/musicVideoCharacterStyles.js).
 export const musicVideoCharacterStyleParamsSchema = z.object({ id: z.enum(MUSIC_VIDEO_CHARACTER_STYLE_IDS) }).strict();

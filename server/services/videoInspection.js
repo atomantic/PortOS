@@ -41,10 +41,10 @@ export const videoThumbnailUrl = (name) => `/data/video-thumbnails/${encodeURICo
 export const computeVideoFileKey = (videoPath, fileStat) =>
   createHash('sha256').update(`${videoPath}\0${fileStat.size}\0${fileStat.mtimeMs}`).digest('hex').slice(0, 16);
 
-export async function extractVideoKeyframe(ffmpeg, videoPath, atSec, outputPath, { timeoutMs = FFMPEG_FRAME_TIMEOUT_MS } = {}) {
+export async function extractVideoKeyframe(ffmpeg, videoPath, atSec, outputPath, { timeoutMs = FFMPEG_FRAME_TIMEOUT_MS, inputOptions = [] } = {}) {
   const result = await runFfmpegProcess({
     bin: ffmpeg,
-    args: ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, atSec).toFixed(2), '-i', videoPath, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '3', '-y', outputPath],
+    args: ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, atSec).toFixed(2), ...inputOptions, '-i', videoPath, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '3', '-y', outputPath],
     timeoutMs,
   });
   if (!result.ok) throw new Error(`Video keyframe extraction failed: ${result.reason}`);
@@ -79,6 +79,7 @@ export async function inspectVideoVisuals(videoPath, {
   detectCuts = detectVideoSceneCuts,
   encodeSheet = encodeReferenceContactSheet,
   extractFrame = extractVideoKeyframe,
+  inputOptions = [],
 } = {}) {
   const ffmpeg = providedFfmpeg || await findFfmpeg();
   if (!ffmpeg) throw new ServerError('ffmpeg is required to inspect a video', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
@@ -105,8 +106,8 @@ export async function inspectVideoVisuals(videoPath, {
   }
 
   const [durationSec, streamInfo] = await Promise.all([
-    probeVideoDuration(videoPath),
-    probeVideoStreamInfo(videoPath),
+    probeVideoDuration(videoPath, { inputOptions }),
+    probeVideoStreamInfo(videoPath, { inputOptions }),
   ]);
   if (!durationSec) {
     throw new ServerError(unreadableMessage, { status: unreadableStatus, code: unreadableCode });
@@ -123,16 +124,17 @@ export async function inspectVideoVisuals(videoPath, {
       timeoutMs: FFMPEG_SCAN_TIMEOUT_MS,
       bin: ffmpeg,
       durationSec,
+      inputOptions,
     });
     for (let i = 0; i < keyframeFractions.length; i++) {
-      await extractFrame(ffmpeg, videoPath, durationSec * keyframeFractions[i], at(keyframeNames[i]));
+      await extractFrame(ffmpeg, videoPath, durationSec * keyframeFractions[i], at(keyframeNames[i]), { inputOptions });
     }
   } catch (err) {
     if (err instanceof ServerError) throw err;
     throw new ServerError(unreadableMessage, { status: unreadableStatus, code: unreadableCode });
   }
   const { columns, rows, times } = sheetResult;
-  const cuts = await detectCuts(videoPath, { bin: ffmpeg });
+  const cuts = await detectCuts(videoPath, { bin: ffmpeg, inputOptions });
   const sheetEverySec = times.length > 1 ? round3(times[1] - times[0]) : round3(durationSec);
   const meta = {
     durationSec: round3(durationSec),
@@ -294,23 +296,27 @@ export async function inspectDownloadedVideo(videoPath, {
   probeAudioPresence = probeVideoAudioPresence,
   analyzeAudio = analyzeAudioFile,
   extractAudioPreview,
+  inputFormat,
 } = {}) {
   const ffmpeg = providedFfmpeg || await findFfmpeg();
   if (!ffmpeg) {
-    throw new ServerError('ffmpeg is required to analyze a downloaded video', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
+    throw new ServerError('ffmpeg is required to analyze this video', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
   }
 
   const info = await stat(videoPath);
   const key = computeVideoFileKey(videoPath, info);
-  const audioCachePath = join(PATHS.videoThumbnails, `download-analysis-${key}-audio.json`);
+  const cachePrefix = inputFormat ? 'reference-analysis-v2' : 'download-analysis';
+  const inputOptions = inputFormat ? ['-protocol_whitelist', 'file', '-f', inputFormat, ...(inputFormat === 'mov' ? ['-enable_drefs', '0'] : [])] : undefined;
+  const audioCachePath = join(PATHS.videoThumbnails, `${cachePrefix}-${key}-audio.json`);
 
   const visuals = await inspectVideoVisuals(videoPath, {
-    cachePrefix: 'download-analysis',
+    cachePrefix,
+    inputOptions,
     keyframeFractions: DOWNLOAD_KEYFRAME_FRACTIONS,
     ffmpeg,
     unreadableStatus: 422,
     unreadableCode: 'VIDEO_UNREADABLE',
-    unreadableMessage: 'Downloaded video is unreadable or has no readable video stream',
+    unreadableMessage: 'The video is unreadable or has no readable video stream',
     requireDimensions: true,
     detectCuts,
     encodeSheet,
@@ -319,7 +325,7 @@ export async function inspectDownloadedVideo(videoPath, {
 
   const { meta, sheetName, keyframeNames, at } = visuals;
   if (!(meta.durationSec > 0) || !(meta.width > 0) || !(meta.height > 0)) {
-    throw new ServerError('Downloaded video is unreadable or missing video stream dimensions', {
+    throw new ServerError('The video is unreadable or missing video stream dimensions', {
       status: 422,
       code: 'VIDEO_UNREADABLE',
     });
@@ -328,14 +334,14 @@ export async function inspectDownloadedVideo(videoPath, {
   let audio = await readFile(audioCachePath, 'utf8').then(JSON.parse).catch(() => null);
   const needsAudioAnalysis = audio?.version !== ANALYSIS_CACHE_VERSION || !audio.evidence;
   if (needsAudioAnalysis) {
-    const hasAudioStream = await probeAudioPresence(videoPath);
-    const rawAudio = hasAudioStream === false ? null : await analyzeAudio(videoPath);
+    const hasAudioStream = await probeAudioPresence(videoPath, { inputOptions });
+    const rawAudio = hasAudioStream === false ? null : await analyzeAudio(videoPath, inputFormat ? { inputFormat, alignToInputTimeline: true } : undefined);
     const evidence = summarizeAudioEvidence(rawAudio, { hasAudioStream });
     audio = { version: ANALYSIS_CACHE_VERSION, evidence };
   }
   const audioPreviews = await inspectVideoAudioPreviews(videoPath, {
     ffmpeg, key, at, url: videoThumbnailUrl, durationSec: meta.durationSec,
-    audioStatus: audio.evidence.status, cachedRanges: audio.previewRanges, extract: extractAudioPreview,
+    audioStatus: audio.evidence.status, cachedRanges: audio.previewRanges, extract: extractAudioPreview, inputOptions, cachePrefix,
   });
   // Retry a failed preview independently of the existing tempo/energy evidence.
   const previewRanges = audioPreviews.status === 'ready' || audioPreviews.status === 'unavailable'

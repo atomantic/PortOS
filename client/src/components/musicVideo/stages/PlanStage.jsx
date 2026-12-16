@@ -11,6 +11,7 @@ import StageSection from '../StageSection.jsx';
 import StoryboardLinkPanel, { useStoryboardLink } from '../StoryboardLinkPanel.jsx';
 import StoryboardFitPanel from '../StoryboardFitPanel.jsx';
 import StoryboardSyncPanel from '../StoryboardSyncPanel.jsx';
+import ReferenceBreakdownPanel from '../reference/ReferenceBreakdownPanel.jsx';
 import StoryboardEditor from '../../storyboards/StoryboardEditor';
 
 /**
@@ -140,6 +141,12 @@ export default function PlanStage({ board }) {
           {linkError && <p role="alert" className="text-xs text-port-error">{linkError}</p>}
         </StageSection>
       )}
+
+      <StageSection id="mv-board-reference-breakdown" title="Analyze reference"
+        summary="Inspect a gallery video and keep selected ranges as panel notes">
+        <ReferenceBreakdownPanel key={project.id} projectId={project.id} storyboard={shownBoard} locked={locked}
+          onSaved={(id) => { if (mountedRef.current && projectIdRef.current === project.id && id === linkedId) setStaleReads((n) => n + 1); }} />
+      </StageSection>
 
       {shownBoard && shownBoard.beats.some((beat) => beat.panels.length) && (
         <StageSection id="mv-board-fit" title="Make shots" defaultOpen={scenes.length === 0}

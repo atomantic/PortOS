@@ -20,6 +20,7 @@ import {
   musicVideoProjectUpdateSchema,
 } from '../../lib/musicVideo/routeValidation/project.js';
 import { activeDcp } from '../../services/musicVideo/dcp.js';
+import { musicVideoReferenceBreakdownSchema } from '../../lib/musicVideo/routeValidation/misc.js';
 import { Router } from '../../lib/http/index.js';
 import { finishedOutsideBlocker } from '../../lib/musicVideo/musicVideoFinishedOutside.js';
 import { musicVideoCompletionBlocker } from '../../lib/musicVideo/musicVideoCompletion.js';
@@ -27,7 +28,7 @@ import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { recordRenderPinFields } from '../../lib/sharedSchemas.js';
 import { writeOriginScope } from '../../lib/writeOrigin.js';
-import { isPaginationRequested, parsePagination } from '../../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, parsePagination } from '../../lib/queryValidation.js';
 import {
   listProjectPickerPage,
   listProjectNames,
@@ -228,6 +229,14 @@ router.get('/:id/credits-prefill', asyncHandler(async (req, res) => {
   const project = await requireProject(req.params.id);
   const { getMusicVideoCreditsPrefill } = await import('../../services/musicVideo/creditsOutro.js');
   res.json({ credits: await getMusicVideoCreditsPrefill(project) });
+}));
+
+router.post('/:id/reference-breakdown', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { filename } = validateRequest(musicVideoReferenceBreakdownSchema, req.body ?? {});
+  await requireProject(req.params.id);
+  const { inspectMusicVideoReference } = await import('../../services/musicVideo/referenceBreakdown.js');
+  res.json(await inspectMusicVideoReference(filename));
 }));
 
 router.use('/', lyricsRoutes);

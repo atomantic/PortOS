@@ -4,6 +4,21 @@ Music Video Studio (`/music-video`) takes a song from setup and analysis through
 art direction, storyboard, proofs, final render and release assets. Start with
 a library track or use **Autonomous** to turn a brief into a song and video.
 
+## Analyze a video reference
+
+In **Board → Analyze reference**, choose a video already in this instance’s media
+gallery and select **Analyze locally**. Use the contact sheet, detected hard-cut
+ranges, source playback and timestamped audio samples to study the reference.
+Cut-to-beat clues appear only when audio analysis finds a reliable beat grid.
+A failed cut scan is not a single shot, and dissolves or fleeting inserts may
+not have a detected hard cut.
+
+Select one or more ranges and a storyboard panel, optionally add what to borrow,
+then choose **Add to panel notes**. Edit the result in the panel’s **Notes** tab.
+The reference times do not change the panel’s duration or create shots or
+renders. PortOS does not load a model, identify AI provenance, upload the video,
+or spend credits.
+
 ## Autonomous production
 
 Use **Autonomous** in Music Video Studio to start a run.

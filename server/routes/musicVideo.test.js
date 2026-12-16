@@ -152,6 +152,9 @@ import musicVideoRoutes from './musicVideo/index.js';
 import { MUSIC_VIDEO_MAX_SUBJECTS } from '../lib/musicVideo/musicVideoLimits.js';
 import { DIRECTOR_STARTED } from '../services/musicVideo/productionReview.js';
 
+vi.mock('../services/musicVideo/referenceBreakdown.js', () => ({ inspectMusicVideoReference: vi.fn() }));
+import { inspectMusicVideoReference } from '../services/musicVideo/referenceBreakdown.js';
+
 describe('musicVideo routes', () => {
   let app;
   beforeEach(() => {
@@ -172,6 +175,23 @@ describe('musicVideo routes', () => {
       if (compare) projects.sort(compare);
       return { items: projects.slice(offset, offset + limit), total: projects.length, limit, offset };
     });
+  });
+
+  it('analyzes a gallery filename for an existing project and rejects other source types', async () => {
+    const endpoint = '/api/music-video/mv-1/reference-breakdown';
+    for (const input of [{ filename: '../outside.mp4' }, { filename: 'local.mp4', url: 'https://example.test/video' }]) {
+      const invalid = await request(app).post(endpoint).send(input);
+      expect(invalid.status).toBe(400);
+    }
+    svc.getProject.mockResolvedValueOnce(null);
+    expect((await request(app).post(endpoint).send({ filename: 'local.mp4' })).status).toBe(404);
+    expect(inspectMusicVideoReference).not.toHaveBeenCalled();
+    svc.getProject.mockResolvedValueOnce({ id: 'mv-1' });
+    inspectMusicVideoReference.mockResolvedValueOnce({ segments: [], cutStatus: 'failed' });
+    const valid = await request(app).post(endpoint).send({ filename: 'local.mp4' });
+    expect(valid.status).toBe(200);
+    expect(valid.body).toEqual({ segments: [], cutStatus: 'failed' });
+    expect(inspectMusicVideoReference).toHaveBeenCalledExactlyOnceWith('local.mp4');
   });
 
   // Uniquely catches the unpaged list going back to every project's full record (#16210),

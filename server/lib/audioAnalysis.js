@@ -458,11 +458,11 @@ export async function analyzeAudioFile(audioPath, options = {}) {
 }
 
 /** Also return the decoded samples for callers measuring additional features. */
-export async function analyzeAudioFileWithPcm(audioPath, { signal, maxDurationSec, inputFormat } = {}) {
-  const decoded = await decodeAudioToPcm(audioPath, { signal, maxDurationSec, inputFormat });
+export async function analyzeAudioFileWithPcm(audioPath, { signal, maxDurationSec, inputFormat, alignToInputTimeline } = {}) {
+  const decoded = await decodeAudioToPcm(audioPath, { signal, maxDurationSec, inputFormat, alignToInputTimeline });
   if (!decoded) return null;
   // A short stereo probe, because the mono mix below cannot show cancellation.
-  const probe = await decodeAudioToPcm(audioPath, { signal, inputFormat, maxDurationSec: Math.min(PHASE_PROBE_SEC, boundedAnalysisDuration(maxDurationSec)), channels: 2 });
+  const probe = await decodeAudioToPcm(audioPath, { signal, inputFormat, alignToInputTimeline, maxDurationSec: Math.min(PHASE_PROBE_SEC, boundedAnalysisDuration(maxDurationSec)), channels: 2 });
   const analysis = {
     ...analyzePcm(decoded.samples, decoded.sampleRate, {
       truncatedAtSec: truncatedAtSecFor(decoded, maxDurationSec),

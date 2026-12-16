@@ -45,7 +45,7 @@ function selectPreviewRanges(log, scanSec) {
     });
 }
 
-async function extractPreview(ffmpeg, videoPath, { startSec, endSec }, outputPath) {
+async function extractPreview(ffmpeg, videoPath, { startSec, endSec }, outputPath, inputOptions) {
   const stagingPath = join(dirname(outputPath), `.${basename(outputPath)}.${randomUUID()}.tmp`);
   const duration = (endSec - startSec).toFixed(3);
   try {
@@ -53,7 +53,7 @@ async function extractPreview(ffmpeg, videoPath, { startSec, endSec }, outputPat
       bin: ffmpeg,
       args: [
         '-hide_banner', '-loglevel', 'error', '-xerror', '-abort_on', 'empty_output',
-        '-ss', startSec.toFixed(3), ...LOCAL_INPUT, '-i', videoPath, '-vn', '-sn', '-dn',
+        '-ss', startSec.toFixed(3), ...inputOptions, '-i', videoPath, '-vn', '-sn', '-dn',
         '-af', `${ALIGN_AUDIO},apad`, '-t', duration, '-ac', '2', '-ar', '24000',
         '-map_metadata', '-1', '-c:a', 'pcm_s16le', '-f', 'wav', stagingPath,
       ],
@@ -76,7 +76,7 @@ const validRanges = (ranges, durationSec) => Array.isArray(ranges) && ranges.len
  * scan without a suitable range is unavailable, while scan/encode errors fail.
  */
 export async function inspectVideoAudioPreviews(videoPath, {
-  ffmpeg, key, durationSec, audioStatus, cachedRanges, at, url, extract = extractPreview,
+  ffmpeg, key, durationSec, audioStatus, cachedRanges, at, url, extract = extractPreview, inputOptions = LOCAL_INPUT, cachePrefix = 'download-analysis',
 }) {
   const empty = (status) => ({ status, clips: [] });
   if (audioStatus === 'silent' || audioStatus === 'failed') return empty(audioStatus);
@@ -88,7 +88,7 @@ export async function inspectVideoAudioPreviews(videoPath, {
       bin: ffmpeg,
       args: [
         '-hide_banner', '-nostats', '-loglevel', 'info', '-xerror', '-abort_on', 'empty_output',
-        ...LOCAL_INPUT, '-i', videoPath, '-vn', '-sn', '-dn',
+        ...inputOptions, '-i', videoPath, '-vn', '-sn', '-dn',
         '-af', `${ALIGN_AUDIO},apad=whole_dur=${scanSec},silencedetect=n=-55dB:d=0.75`,
         '-t', String(scanSec), '-f', 'null', '-',
       ],
@@ -104,11 +104,11 @@ export async function inspectVideoAudioPreviews(videoPath, {
   const clips = [];
   for (const range of ranges) {
     const { startSec, endSec } = range;
-    const name = `download-analysis-${key}-listen-v${PREVIEW_VERSION}-${startSec}-${endSec}.wav`;
+    const name = `${cachePrefix}-${key}-listen-v${PREVIEW_VERSION}-${startSec}-${endSec}.wav`;
     const outputPath = at(name);
     const exists = await access(outputPath).then(() => true, () => false);
     if (!exists) {
-      const ready = await extract(ffmpeg, videoPath, range, outputPath).then(() => true, () => false);
+      const ready = await extract(ffmpeg, videoPath, range, outputPath, inputOptions).then(() => true, () => false);
       if (!ready) return empty('failed');
     }
     clips.push({ startSec, endSec, url: url(name), contentType: 'audio/wav' });

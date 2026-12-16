@@ -140,12 +140,12 @@ export function fftInPlace(real, imaginary, plan) {
  * Stereo probes return interleaved L/R samples.
  *
  * @param {string} audioPath absolute path to the source audio
- * @param {{ signal?: AbortSignal, maxDurationSec?: number, channels?: 1|2, timeoutMs?: number, sampleRate?: number, inputFormat?: string }} [opts]
+ * @param {{ signal?: AbortSignal, maxDurationSec?: number, channels?: 1|2, timeoutMs?: number, sampleRate?: number, inputFormat?: string, alignToInputTimeline?: boolean }} [opts]
  *   Set `sampleRate: 48000` for Synth playback. A known `inputFormat` fixes
  *   the demuxer and restricts FFmpeg to the file protocol.
  * @returns {Promise<{ samples: Float32Array, sampleRate: number } | null>}
  */
-export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX_ANALYSIS_SEC, timeoutMs = AUDIO_DECODE_TIMEOUT_MS, channels = 1, inputFormat, sampleRate = ANALYSIS_SAMPLE_RATE } = {}) {
+export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX_ANALYSIS_SEC, timeoutMs = AUDIO_DECODE_TIMEOUT_MS, channels = 1, inputFormat, sampleRate = ANALYSIS_SAMPLE_RATE, alignToInputTimeline = false } = {}) {
   if (typeof audioPath !== 'string' || !audioPath) return null;
   // A listener added to an already-aborted signal never fires, so without this
   // guard a pre-cancelled request (plausible off the request lifecycle, under a
@@ -170,6 +170,7 @@ export async function decodeAudioToPcm(audioPath, { signal, maxDurationSec = MAX
       '-i', audioPath,
       '-t', String(boundedDurationSec),
       ...(inputFormat ? ['-map', '0:a:0'] : []),
+      ...(alignToInputTimeline ? ['-af', 'aresample=async=1:first_pts=0'] : []),
       '-ac', String(channelCount),
       '-ar', String(rate),
       '-f', 'f32le',
