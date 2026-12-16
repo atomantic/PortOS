@@ -118,3 +118,10 @@ and **Save to Media History** to import a completed task. Refreshing status or
 re-importing a finished task does not submit another generation. Jobs are owned
 by Runway; this surface does not cancel a remote render or affect an existing
 Runway Dev configuration.
+
+**Save to Media History** keeps the task prompt with the video or image. If
+Runway omits the text, the pending task in this browser tab supplies the
+original submission, even after a reload or an edit to the next prompt.
+API clients can supply that same optional `prompt` alongside `id` and `kind`
+when posting to `/api/video-gen/runway-creative/import`. If neither source
+provides it, the importer still looks for prompt metadata in the media file.

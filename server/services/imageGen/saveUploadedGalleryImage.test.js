@@ -204,6 +204,13 @@ describe('saveUploadedGalleryImage', () => {
     }
   }));
 
+  it('publishes a generation prompt with an untagged import', () => fixture.run(async () => {
+    const prompt = 'A sunlit platform';
+    const { filename } = await saveUploadedGalleryImage(realJpeg.toString('base64'), null, prompt);
+    const sidecar = join(imagesDir, filename.replace('.png', '.metadata.json'));
+    expect(JSON.parse(readFileSync(sidecar, 'utf8'))).toMatchObject({ prompt, sentPrompt: prompt });
+  }));
+
   it('extracts Stable Diffusion parameters before normalization and writes a sidecar', () => fixture.run(async () => {
     const source = addPngText(realPng, 'parameters', [
       'a paper boat on a moonlit lake',

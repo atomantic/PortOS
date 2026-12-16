@@ -1,5 +1,6 @@
 /** Typed, single-output generation through the Creative MCP tool catalog. */
 import { z } from '../../lib/schema/index.js';
+import { GENERATION_METADATA_LIMITS } from '../../lib/pngMetadata.js';
 import { fetchPublicBinary } from '../../lib/safeUrlFetch.js';
 import { saveUploadedGalleryImage } from '../imageGen/localGallery.js';
 import { saveUploadedGalleryVideoBuffer } from '../videoUpload.js';
@@ -120,7 +121,11 @@ async function readTask(client, id, kind) {
   if (!directMedia && status !== 'SUCCEEDED') throw creativeError('Runway did not return a recognized task status. Check its task history.');
   const url = providerAsset(directMedia ? task.url : outputUrlFrom(task, kind));
   if (!url) throw creativeError('Runway completed the task, but did not expose a supported file to import. Open it in Runway.');
-  return { status: 'ready', url };
+  // Some Creative responses carry a signed URL and additional private fields.
+  // Project only prompt text from the verified task, never its entire payload.
+  const prompt = [task.prompt, task.promptText].find(text => typeof text === 'string'
+    && text.length <= GENERATION_METADATA_LIMITS.prompt && text.trim() && !text.includes('\0') && text.isWellFormed());
+  return { status: 'ready', url, prompt };
 }
 
 export async function getRunwayCreativeTask({ id, kind }) {
@@ -129,15 +134,18 @@ export async function getRunwayCreativeTask({ id, kind }) {
 }
 
 /** The remote result URL is never accepted from a caller, exposed, or sent an OAuth header. */
-export async function importRunwayCreativeTask({ id, kind }) {
+export async function importRunwayCreativeTask({ id, kind, prompt }) {
   const result = await withClient((client) => readTask(client, id, kind));
   if (result.status !== 'ready') throw creativeError('The Runway result is not ready to import.', 'RUNWAY_CREATIVE_NOT_READY', 409);
   const file = await fetchPublicBinary(result.url.href, {
     blockPrivate: true, maxBytes: kind === 'video' ? 128 * 1024 * 1024 : 24 * 1024 * 1024, timeoutMs: 120_000,
   }).catch(() => null);
   if (!file?.buffer) throw creativeError('Could not download the Runway result. Try importing again without regenerating.');
+  // A task with only a status and output URL can still carry the original
+  // submission via the operator's pending task. Never send it back to Runway.
+  const generationPrompt = result.prompt ?? prompt;
   const saved = kind === 'video'
-    ? await saveUploadedGalleryVideoBuffer(file.buffer, 'Runway Creative')
-    : await saveUploadedGalleryImage(file.buffer.toString('base64'));
+    ? await saveUploadedGalleryVideoBuffer(file.buffer, 'Runway Creative', generationPrompt)
+    : await saveUploadedGalleryImage(file.buffer.toString('base64'), null, generationPrompt);
   return { key: `${kind}:${kind === 'video' ? saved.id : saved.filename}` };
 }

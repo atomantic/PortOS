@@ -77,7 +77,7 @@ export default function RunwayCreative() {
     if (!connected || !selected || !prompt.trim() || task?.status === 'running') return;
     void act(async () => {
       const result = await runwayCreativeGenerate({ kind, model: selected, prompt }, OPTIONS);
-      applyTask({ id: result.id, kind: result.kind, status: 'running' });
+      applyTask({ id: result.id, kind: result.kind, prompt: prompt.trim(), status: 'running' });
     });
   };
 
@@ -121,11 +121,11 @@ export default function RunwayCreative() {
               <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.status === 'imported' ? 'Saved to Media History.' : 'Runway reported a failed generation.'}</p>
               {task.status === 'running' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
                 const { status } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
-                applyTask({ ...task, status });
+                applyTask(status === 'failed' ? { id: task.id, kind: task.kind, status } : { ...task, status });
               })}>Check status</button>}
               {task.status === 'ready' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                const { key } = await runwayCreativeImport({ id: task.id, kind: task.kind }, OPTIONS);
-                applyTask({ ...task, key, status: 'imported' });
+                const { key } = await runwayCreativeImport({ id: task.id, kind: task.kind, prompt: task.prompt }, OPTIONS);
+                applyTask({ id: task.id, kind: task.kind, key, status: 'imported' });
               })}>Save to Media History</button>}
               {task.status === 'imported' && <Link className="underline" to={`/media/history?preview=${encodeURIComponent(task.key)}`}>Open result</Link>}
               {task.status === 'running' && <a className="underline" href="https://app.runwayml.com/" target="_blank" rel="noreferrer">Open Runway</a>}

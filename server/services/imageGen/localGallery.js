@@ -48,9 +48,10 @@ const MAX_GALLERY_UPLOAD_PIXELS = 96 * 1000 * 1000;
  *
  * @param {string|null} base64Data - Legacy raw base64 image bytes
  * @param {string} [tempPath] - Server-staged multipart file, preferred over base64
+ * @param {string} [generationPrompt] - Original prompt from the generation service
  * @returns {Promise<{ filename: string, path: string, metadata: object }>}
  */
-export async function saveUploadedGalleryImage(base64Data, tempPath) {
+export async function saveUploadedGalleryImage(base64Data, tempPath, generationPrompt) {
   const input = tempPath || Buffer.from(base64Data, 'base64');
   let header = input;
   if (tempPath) {
@@ -71,6 +72,7 @@ export async function saveUploadedGalleryImage(base64Data, tempPath) {
   const metadata = await withLocalImageOrigin(tempPath
     ? await extractPngGenerationMetadataFile(tempPath)
     : extractPngGenerationMetadata(input));
+  if (generationPrompt) Object.assign(metadata, { prompt: generationPrompt, sentPrompt: generationPrompt });
   // Normalize to PNG so the gallery's PNG-only list/delete paths manage it.
   // `.rotate()` with no args bakes in EXIF orientation before the metadata is
   // dropped, so a camera-JPEG portrait isn't saved sideways/upside-down.

@@ -202,6 +202,10 @@ it('projects embedded video tags with the PNG import parser and preserves origin
   expect(entry.universeId).toBeUndefined();
   expect(uploadState.history[0]).toEqual(entry);
   expect(readFileSync(join(uploadState.root, entry.filename))).toEqual(bytes);
+  probeMediaTags.mockResolvedValueOnce({ comment: parameters });
+  const prompt = 'Morning light.\nEmpty platform.';
+  await saveUploadedGalleryVideoBuffer(bytes, 'Runway Creative', prompt);
+  expect(uploadState.history[0]).toMatchObject({ prompt, sentPrompt: prompt, seed: 42, title: 'Runway Creative' });
   probeMediaTags.mockResolvedValueOnce({ metadata: '{invalid JSON', title: 'Do not infer this' });
   expect(await saveUploadedGalleryVideoBuffer(bytes)).not.toHaveProperty('prompt');
   probeMediaTags.mockResolvedValueOnce(null);
