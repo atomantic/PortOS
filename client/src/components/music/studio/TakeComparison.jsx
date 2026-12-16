@@ -77,7 +77,7 @@ export default function TakeComparison({ trackId, controls, score, disabled, onO
   const b = slots.B;
   const play = async (key) => {
     try {
-      if (transportPlaying) await controls.pause();
+      if (transportPlaying) await controls?.pause();
       if (!mounted.current) return;
       if (player.current) {
         for (const [slot, gain] of Object.entries(player.current.gains)) gain.gain.setTargetAtTime(slot === key ? player.current.levels[slot] : 0, player.current.context.currentTime, 0.005);
@@ -88,7 +88,7 @@ export default function TakeComparison({ trackId, controls, score, disabled, onO
         player.current = { context, gains, levels };
         const start = context.currentTime + 0.05;
         const end = Math.min(a.decoded.duration, b.decoded.duration);
-        const offset = Math.min(controls.position(), Math.max(0, end - 0.1));
+        const offset = Math.min(controls?.position() ?? 0, Math.max(0, end - 0.1));
         const target = Math.min(a.report.lufs, b.report.lufs, -16);
         for (const [slot, item] of Object.entries(slots)) {
           const node = context.createBufferSource();
@@ -110,25 +110,25 @@ export default function TakeComparison({ trackId, controls, score, disabled, onO
   const lines = Object.entries(slots).map(([key, item]) => key + ' · ' + item.label + ' · ' + describeMix(item.report));
   const difference = describeDifference(a?.report, b?.report);
   if (difference) lines.push(difference);
-  if (overlap?.source === source) lines.push('Possible spectral masking at unity gain · ' + (overlap.hints.join(', ') || 'none detected'));
+  if (overlap && overlap.source === source) lines.push('Possible spectral masking at unity gain · ' + (overlap.hints.join(', ') || 'none detected'));
   return <details className="space-y-2 rounded border border-port-border p-2 text-xs">
     <summary className="cursor-pointer">Listen & compare · render analysis</summary>
-    <p>Capture the current mix or load a take into each slot. Switch at matched loudness from the playhead. Snapshots stay fixed while you edit.</p>
+    <p>{score ? 'Capture the current mix or load a take into each slot.' : 'Load a take or a local reference into each slot.'} Switch at matched loudness from the playhead. Snapshots stay fixed while you edit.</p>
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">{busy}…</p>}
     <fieldset className="min-w-0 space-y-2" disabled={disabled || !!busy}>
       <div className="flex flex-wrap gap-2">
         {trackId && <button type="button" className={GHOST_BTN} onClick={load}>{takes ? 'Reload takes' : 'Load saved takes'}</button>}
-        <button type="button" className={GHOST_BTN} onClick={scan}>Check masking</button>
+        {score && <button type="button" className={GHOST_BTN} onClick={scan}>Check masking</button>}
       </div>
       {takes?.length === 0 && <p>No saved takes.</p>}
       {takes?.map((take, i) => <div key={take.id} className="flex flex-wrap items-center gap-1">
         {i + 1} · {formatDateTime(take.createdAt)} · {take.durationSec}s
         {['A', 'B'].map((key) => <button key={key} type="button" className={GHOST_BTN} onClick={() => capture(key, take)}>Load {key}</button>)}
-        {currentCodeLanguage(take.codeProvenance?.language) === 'synth' && take.codeProvenance?.source && <button type="button" className={GHOST_BTN} onClick={() => { stop(); onOpen(take.codeProvenance.source); }}>Edit take {i + 1}</button>}
+        {onOpen && currentCodeLanguage(take.codeProvenance?.language) === 'synth' && take.codeProvenance?.source && <button type="button" className={GHOST_BTN} onClick={() => { stop(); onOpen(take.codeProvenance.source); }}>Edit take {i + 1}</button>}
       </div>)}
       {['A', 'B'].map((key) => <div key={key} className="flex flex-wrap items-center gap-2">
-        <button type="button" className={GHOST_BTN} onClick={() => capture(key)}>Measure mix as {key}</button>
+        {score && <button type="button" className={GHOST_BTN} onClick={() => capture(key)}>Measure mix as {key}</button>}
         <button type="button" aria-pressed={key === playing} className={GHOST_BTN} disabled={a?.report.lufs == null || b?.report.lufs == null} onClick={() => play(key)}>Listen {key}</button>
       </div>)}
       <label className="block">Local reference for B<input type="file" className={FIELD_CLASS} accept="audio/*,video/mp4" onChange={(e) => {
@@ -137,8 +137,8 @@ export default function TakeComparison({ trackId, controls, score, disabled, onO
         e.target.value = '';
       }} /></label>
       {lines.map((line) => <p key={line} className="break-words font-mono">{line}</p>)}
-      {lines.length > 0 && <p>Only the text above goes into guidance. Review the prompt before asking the model to revise.</p>}
-      {lines.length > 0 && <button type="button" className={GHOST_BTN} onClick={() => onGuide('Refine the mix using these measured snapshots. Treat B as a reference if available. Preserve the composition. ' + lines.join(' | '))}>Add measurements to AI guidance</button>}
+      {onGuide && lines.length > 0 && <p>Only the text above goes into guidance. Review the prompt before asking the model to revise.</p>}
+      {onGuide && lines.length > 0 && <button type="button" className={GHOST_BTN} onClick={() => onGuide('Refine the mix using these measured snapshots. Treat B as a reference if available. Preserve the composition. ' + lines.join(' | '))}>Add measurements to AI guidance</button>}
     </fieldset>
     {playing && <button type="button" className={GHOST_BTN} onClick={stop}>Stop comparison</button>}
   </details>;

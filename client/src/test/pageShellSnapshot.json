@@ -97,6 +97,7 @@
   "/media": "full",
   "/media/annotate": "full",
   "/media/annotate/:mediaKey": "full",
+  "/media/archive": "full",
   "/media/collections": "full",
   "/media/collections/:id": "full",
   "/media/collections/:id/sync": "full",

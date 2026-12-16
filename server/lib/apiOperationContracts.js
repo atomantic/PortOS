@@ -26,6 +26,8 @@ import {
 import { cancelOperationSchema, logsQuerySchema, pm2ProcessNameSchema } from './sharedSchemas.js';
 import { videoDownloadAnalysisBodySchema, videoDownloadIdParamSchema } from './mediaGenerationValidation.js';
 
+import { footageSearchSchema } from './footageArchive/validation.js';
+
 const jsonBody = (schema, options) => ({
   required: true,
   content: { 'application/json': { schema: zodToOpenApiSchema(schema, options) } },
@@ -240,6 +242,20 @@ export const API_OPERATION_CONTRACTS = Object.freeze({
   },
   '/api/api-docs/tools.min.json': {
     get: { summary: 'Read minimized semantic tool resource', responses: { 200: { description: 'Schema-optimized provider-neutral tool resource' } } },
+  },
+  '/api/media/archive': {
+    get: {
+      summary: 'Search the local archival footage index',
+      description: 'Find Public Footage by subject, visual notes, collection, duration, rights, and local availability. Returns a bounded page with source credits and local playback links when available. Does not contact the upstream website.',
+      parameters: Object.entries(footageSearchSchema.shape).map(([name, schema]) => ({
+        name, in: 'query', required: false, schema: zodToOpenApiSchema(schema),
+      })),
+      responses: {
+        200: { description: 'Matching local catalog entries, total count and paging fields' },
+        400: { description: 'Invalid search or filter', 'x-portos-error-codes': ['VALIDATION_ERROR'] },
+      },
+      'x-portos-tool': { name: 'media.search-footage', version: 1, policy: { privacy: 'internal', sideEffect: 'read', async: false } },
+    },
   },
   '/api/writers-room/works': {
     get: {

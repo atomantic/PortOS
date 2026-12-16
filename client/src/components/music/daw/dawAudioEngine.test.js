@@ -84,11 +84,12 @@ const session = (lanes, fields = {}) => ({
 });
 const lane = (id, fields = {}) => ({ ...strip(id), kind: 'audio', gainDb: 0, clips: [], ...fields });
 
-function setup(lanes, fields) {
+function setup(lanes, fields, options = {}) {
   const audio = fakeAudio();
   const timers = [];
   const states = [];
   const engine = createDawEngine({
+    ...options,
     AudioContextCtor: audio.AudioContextCtor,
     onStateChange: (state) => states.push(state),
     setTimer: (fn, ms) => timers.push({ fn, ms }) - 1,
@@ -97,6 +98,31 @@ function setup(lanes, fields) {
   engine.setSession(session(lanes, fields));
   return { engine, audio, timers, states, context: () => audio.contexts[0] };
 }
+
+/** Stand-ins for `createSynthSession` on a host clock: each records its cues and its fate. */
+function fakeSynths() {
+  const made = [];
+  const createSynth = ({ context, destination }) => {
+    const synth = {
+      context, destination, cues: [], clears: 0, stopped: false,
+      prepare: vi.fn(async () => {}),
+      cue: (position, at, end) => synth.cues.push({ position, at, end }),
+      clearCues: () => {
+        synth.clears += 1;
+        synth.cues = [];
+      },
+      setRemix: vi.fn(),
+      stop: () => { synth.stopped = true; },
+    };
+    made.push(synth);
+    return synth;
+  };
+  return { made, createSynth };
+}
+const cue = (position, at, end) => ({ position: expect.closeTo(position, 6), at: expect.closeTo(at, 6), end: expect.closeTo(end, 6) });
+const scored = (seconds) => ({ ok: true, engineScore: { seconds } });
+// Let a re-cue started without awaiting (seek, swap) finish.
+const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 const decodeInto = async (engine, key, seconds) => engine.setBuffer(key, await engine.decode({ seconds }));
 
@@ -198,5 +224,89 @@ describe('createDawEngine', () => {
     await engine.dispose();
     expect(context().closed).toBe(true);
     await expect(engine.decode({ seconds: 1 })).rejects.toMatchObject({ code: 'DAW_ENGINE_CLOSED' });
+  });
+
+  it('plays a live Synth lane through its strip, cued on the clips\' clock across play, seek, pause and loop', async () => {
+    const synths = fakeSynths();
+    const { engine, context, timers } = setup([
+      lane('vox', { clips: [clip({ startSec: 0, inSec: 0, outSec: 8, durationSec: 8 })] }),
+      lane('synth', { kind: 'synth' }),
+    ], {}, { createSynth: synths.createSynth });
+    await decodeInto(engine, 'a.wav', 10);
+    const validated = scored(6);
+    expect(await engine.setLiveSynth('synth', validated)).toBe(true);
+    const [synth] = synths.made;
+    expect(synth.prepare).toHaveBeenCalledWith(validated);
+    expect(synth.context).toBe(context());
+    // The worklet feeds the lane strip, so the lane's gain, EQ, pan and mute apply to it.
+    const stripInputs = context().nodes.filter((n) => n.type === 'gain' && n.channelCountMode === 'explicit');
+    expect(synth.destination).toBe(stripInputs[2]);
+    expect(engine.liveSynth('synth')).toBe(synth);
+
+    await engine.start();
+    const [vox] = context().sources;
+    expect(vox.started).toEqual({ when: 0.03, offset: 0 });
+    expect(synth.cues).toEqual([cue(0, 0.03, 6.03)]);
+    // No render clip plays for a live lane.
+    expect(context().sources).toHaveLength(1);
+
+    context().currentTime = 2;
+    engine.seek(3);
+    await settle();
+    expect(context().sources[1].started).toEqual({ when: 2.03, offset: 3 });
+    expect(synth.cues).toEqual([cue(3, 2.03, 5.03)]);
+
+    engine.pause();
+    expect(synth.cues).toEqual([]);
+    expect(engine.position()).toBe(3);
+
+    engine.setSession(session([lane('vox', { clips: [clip({ startSec: 0, inSec: 0, outSec: 8, durationSec: 8 })] }), lane('synth', { kind: 'synth' })], {
+      loopRange: { startSec: 1, endSec: 3 },
+    }));
+    engine.seek(1);
+    await engine.resume();
+    expect(synth.cues).toEqual([cue(1, 2.03, 4.03)]);
+    context().currentTime = 3.8;
+    timers.at(-1).fn();
+    // The next pass starts and stops the synth on exactly the clip's samples.
+    const next = context().sources.at(-1);
+    expect(next.started.offset).toBe(1);
+    expect(synth.cues).toEqual([cue(1, 2.03, 4.03), { position: 1, at: next.started.when, end: next.stoppedAt }]);
+    expect(next.started.when).toBeCloseTo(4.03);
+  });
+
+  it('swaps an edited score in place, re-cues only for a new length, and falls back to the render', async () => {
+    const synths = fakeSynths();
+    const { engine, context } = setup([lane('synth', { kind: 'synth' })], {}, { createSynth: synths.createSynth });
+    await decodeInto(engine, synthBufferKey('synth'), 6);
+    await engine.setLiveSynth('synth', scored(4));
+    expect(engine.seconds()).toBe(4);
+    await engine.start();
+    const [synth] = synths.made;
+    expect(context().sources).toHaveLength(0);
+    expect(synth.cues).toEqual([cue(0, 0.03, 4.03)]);
+    const startClears = synth.clears;
+
+    context().currentTime = 1;
+    await engine.setLiveSynth('synth', scored(4));
+    await engine.setBuffer(synthBufferKey('synth'), await engine.decode({ seconds: 4 }));
+    await settle();
+    expect(synth.prepare).toHaveBeenCalledTimes(2);
+    expect(synth.clears).toBe(startClears);
+
+    await engine.setLiveSynth('synth', scored(8));
+    await settle();
+    expect(synth.clears).toBe(startClears + 1);
+    expect(synth.cues).toEqual([cue(0.97, 1.03, 8.06)]);
+
+    expect(await engine.setLiveSynth('synth', null)).toBe(false);
+    await settle();
+    expect(synth.stopped).toBe(true);
+    expect(engine.liveSynth('synth')).toBeNull();
+    expect(context().sources[0].started).toEqual({ when: 1.03, offset: expect.closeTo(0.97, 5) });
+
+    await engine.setLiveSynth('synth', scored(4));
+    engine.setSession(session([]));
+    expect(synths.made[1].stopped).toBe(true);
   });
 });

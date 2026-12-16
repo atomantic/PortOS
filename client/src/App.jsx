@@ -57,6 +57,7 @@ const VideoGen = lazyWithReload(() => import('./pages/VideoGen'));
 const PromptFromMediaPage = lazyWithReload(() => import('./pages/PromptFromMediaPage'));
 const MediaHistory = lazyWithReload(() => import('./pages/MediaHistory'));
 const MediaAnnotate = lazyWithReload(() => import('./pages/MediaAnnotate'));
+const FootageArchive = lazyWithReload(() => import('./pages/FootageArchive'));
 const MediaCollections = lazyWithReload(() => import('./pages/MediaCollections'));
 const MediaCollectionDetail = lazyWithReload(() => import('./pages/MediaCollectionDetail'));
 const MediaCollectionSyncView = lazyWithReload(() => import('./pages/MediaCollectionSyncView'));
@@ -411,6 +412,7 @@ const routeContent = (
             <Route path="history" element={<MediaHistory key="history" />} />
             <Route path="annotate" element={<MediaAnnotate />} />
             <Route path="annotate/:mediaKey" element={<MediaAnnotate />} />
+            <Route path="archive" element={<FootageArchive />} />
             <Route path="collections" element={<MediaCollections />} />
             <Route path="collections/:id" element={<MediaCollectionDetail />} />
             <Route path="collections/:id/sync" element={<MediaCollectionSyncView />} />

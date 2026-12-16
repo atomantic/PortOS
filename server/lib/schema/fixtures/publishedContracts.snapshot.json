@@ -1640,6 +1640,64 @@
     }
    }
   },
+  "/api/media/archive": {
+   "get": {
+    "parameters": {
+     "0": {
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 500
+      }
+     },
+     "1": {
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9007199254740991
+      }
+     },
+     "2": {
+      "schema": {
+       "type": "string",
+       "maxLength": 240
+      }
+     },
+     "3": {
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 120
+      }
+     },
+     "4": {
+      "schema": {
+       "type": "string",
+       "enum": [
+        "0",
+        "1"
+       ]
+      }
+     },
+     "5": {
+      "schema": {
+       "type": "string",
+       "enum": [
+        "public-domain",
+        "review-needed"
+       ]
+      }
+     },
+     "6": {
+      "schema": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 14400
+      }
+     }
+    }
+   }
+  },
   "/api/writers-room/works": {
    "get": {
     "parameters": {

@@ -5,8 +5,12 @@
  * timeline. A PortOS Synth lane with no clips is rendered by the server's
  * bounce renderer (`renderDawSynth`) and played as one pass from bar 1, so the
  * preview is what a bounce exports; renders run one at a time, a short while
- * after the source stops changing. The context is closed when the workstation
- * unmounts.
+ * after the source stops changing. Given `compileSynth` (the browser compiler,
+ * `useDawSynthCompiler`), each Synth lane also compiles on the page and plays
+ * live through an AudioWorklet on the engine's clock; the render stays the
+ * fallback until then and whenever the browser compile fails first. A failed
+ * edit keeps the last accepted score playing. The context is closed when the
+ * workstation unmounts.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,12 +18,20 @@ import { trackAudioUrl } from '../../../services/apiTracks.js';
 import { renderDawSynth } from '../../../services/apiDaw.js';
 import { audioBufferPeaks } from '../studio/useAudioDeck.js';
 import { createDawEngine, synthBufferKey } from './dawAudioEngine.js';
+import { loadSynthPlayer } from './useDawSynthCompiler.js';
 
 const CLIP_PEAK_BUCKETS = 2000;
 export const SYNTH_RENDER_DELAY_MS = 600;
 
+const without = (map, key) => {
+  if (!(key in map)) return map;
+  const { [key]: _dropped, ...rest } = map;
+  return rest;
+};
+
 export default function useDawEngine(session, {
   createEngine = createDawEngine, fetchAudio = globalThis.fetch?.bind(globalThis), renderSynth = renderDawSynth,
+  compileSynth = null,
 } = {}) {
   const [transport, setTransport] = useState({ playing: false, paused: false });
   const [sources, setSources] = useState({}); // audioFilename → { status, seconds?, peaks?, error? }
@@ -29,13 +41,23 @@ export default function useDawEngine(session, {
   // laneId → the Synth source last sent for rendering; renders queue on one chain.
   const synthRequestedRef = useRef(new Map());
   const synthChainRef = useRef(Promise.resolve());
+  // laneId → { status: 'compiling' | 'live' | 'error', validated?, source?, error? }
+  const [live, setLive] = useState({});
+  const liveRequestedRef = useRef(new Map());
+  const playerRef = useRef(null);
 
   // Created in an effect (not a memo) so a StrictMode remount gets a live engine, not a closed one.
   useEffect(() => {
-    const created = createEngine({ onStateChange: setTransport });
+    // The Synth player module is loaded before any lane goes live (see the live effect).
+    const created = createEngine({
+      onStateChange: setTransport,
+      createSynth: ({ context, destination }) => playerRef.current.createSynthSession({ hostContext: context, destination }),
+    });
     requestedRef.current = new Set();
     synthRequestedRef.current = new Map();
+    liveRequestedRef.current = new Map();
     setSources({});
+    setLive({});
     setEngine(created);
     return () => {
       setEngine(null);
@@ -125,6 +147,51 @@ export default function useDawEngine(session, {
     return () => clearTimeout(timer);
   }, [engine, synthKey, renderSynthLane]);
 
+  /**
+   * Compile one lane's source and play it live. Each lane's latest request is
+   * the source in `liveRequestedRef`; an answer for an older source, or for a
+   * closed engine, is dropped. A failed edit keeps the last accepted score playing.
+   */
+  const playLaneLive = useCallback(async (id, source) => {
+    const latest = () => engineRef.current === engine && liveRequestedRef.current.get(id) === source;
+    setLive((prev) => ({ ...prev, [id]: { ...prev[id], status: 'compiling', error: '' } }));
+    try {
+      const validated = await compileSynth(source);
+      if (!latest()) return;
+      playerRef.current ??= await loadSynthPlayer();
+      if (!latest()) return;
+      const playing = await engine.setLiveSynth(id, validated);
+      if (!latest()) return;
+      if (!playing) throw new Error('This lane cannot play live here, so it plays its render.');
+      setLive((prev) => ({ ...prev, [id]: { status: 'live', validated, source, error: '' } }));
+    } catch (err) {
+      if (!latest() || err?.code === 'DAW_ENGINE_CLOSED') return;
+      setLive((prev) => ({ ...prev, [id]: { ...prev[id], status: 'error', error: err?.message || 'Could not compile the Synth lane' } }));
+    }
+  }, [engine, compileSynth]);
+
+  // Live lanes compile as soon as their source changes: a commit is already one discrete edit.
+  useEffect(() => {
+    if (!engine || !compileSynth) return;
+    const lanes = JSON.parse(synthKey);
+    const requested = liveRequestedRef.current;
+    const leave = (id) => {
+      requested.delete(id);
+      engine.setLiveSynth(id, null).catch(() => {});
+      setLive((prev) => without(prev, id));
+    };
+    for (const id of [...requested.keys()]) if (!lanes.some((lane) => lane.id === id)) leave(id);
+    for (const { id, source } of lanes) {
+      if (requested.get(id) === source) continue;
+      if (!source) {
+        leave(id);
+        continue;
+      }
+      requested.set(id, source);
+      void playLaneLive(id, source);
+    }
+  }, [engine, synthKey, compileSynth, playLaneLive]);
+
   /** Render a Synth lane again now (after an error, or to pick up changed library samples). */
   const rerenderSynth = useCallback((laneId) => {
     const lane = synthLanes.find((candidate) => candidate.id === laneId);
@@ -139,5 +206,5 @@ export default function useDawEngine(session, {
     resume: () => engine.resume().catch((err) => setError(err?.message || 'Could not resume playback')),
   }), [engine]);
 
-  return { engine, controls, transport, sources, putBuffer, rerenderSynth, error, clearError: () => setError('') };
+  return { engine, controls, transport, sources, live, putBuffer, rerenderSynth, error, clearError: () => setError('') };
 }
