@@ -147,6 +147,29 @@ export default function useDawEngine(session, {
     return () => clearTimeout(timer);
   }, [engine, synthKey, renderSynthLane]);
 
+  /**
+   * Compile one lane's source and play it live. Each lane's latest request is
+   * the source in `liveRequestedRef`; an answer for an older source, or for a
+   * closed engine, is dropped. A failed edit keeps the last accepted score playing.
+   */
+  const playLaneLive = useCallback(async (id, source) => {
+    const latest = () => engineRef.current === engine && liveRequestedRef.current.get(id) === source;
+    setLive((prev) => ({ ...prev, [id]: { ...prev[id], status: 'compiling', error: '' } }));
+    try {
+      const validated = await compileSynth(source);
+      if (!latest()) return;
+      playerRef.current ??= await loadSynthPlayer();
+      if (!latest()) return;
+      const playing = await engine.setLiveSynth(id, validated);
+      if (!latest()) return;
+      if (!playing) throw new Error('This lane cannot play live here, so it plays its render.');
+      setLive((prev) => ({ ...prev, [id]: { status: 'live', validated, source, error: '' } }));
+    } catch (err) {
+      if (!latest() || err?.code === 'DAW_ENGINE_CLOSED') return;
+      setLive((prev) => ({ ...prev, [id]: { ...prev[id], status: 'error', error: err?.message || 'Could not compile the Synth lane' } }));
+    }
+  }, [engine, compileSynth]);
+
   // Live lanes compile as soon as their source changes: a commit is already one discrete edit.
   useEffect(() => {
     if (!engine || !compileSynth) return;
@@ -165,26 +188,9 @@ export default function useDawEngine(session, {
         continue;
       }
       requested.set(id, source);
-      const latest = () => engineRef.current === engine && requested.get(id) === source;
-      setLive((prev) => ({ ...prev, [id]: { ...prev[id], status: 'compiling', error: '' } }));
-      (async () => {
-        try {
-          const validated = await compileSynth(source);
-          if (!latest()) return;
-          playerRef.current ??= await loadSynthPlayer();
-          if (!latest()) return;
-          const playing = await engine.setLiveSynth(id, validated);
-          if (!latest()) return;
-          if (!playing) throw new Error('This lane cannot play live here, so it plays its render.');
-          setLive((prev) => ({ ...prev, [id]: { status: 'live', validated, source, error: '' } }));
-        } catch (err) {
-          if (!latest() || err?.code === 'DAW_ENGINE_CLOSED') return;
-          // The last accepted score (if any) keeps playing.
-          setLive((prev) => ({ ...prev, [id]: { ...prev[id], status: 'error', error: err?.message || 'Could not compile the Synth lane' } }));
-        }
-      })();
+      void playLaneLive(id, source);
     }
-  }, [engine, synthKey, compileSynth]);
+  }, [engine, synthKey, compileSynth, playLaneLive]);
 
   /** Render a Synth lane again now (after an error, or to pick up changed library samples). */
   const rerenderSynth = useCallback((laneId) => {
