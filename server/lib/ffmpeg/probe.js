@@ -68,13 +68,13 @@ export const hasAudioStream = async (videoPath, { signal, onLifecycle, timeoutMs
 
 // Unlike the permissive helper above, distinguish a silent video from a
 // failed probe when a caller must verify that a soundtrack was preserved.
-export const probeVideoAudioPresence = async (videoPath) => {
+export const probeVideoAudioPresence = async (videoPath, { inputOptions = [] } = {}) => {
   if (typeof videoPath !== 'string' || !videoPath) return null;
   const ffprobe = await findFfprobe();
   if (!ffprobe) return null;
   const result = await execFileAsync(ffprobe, [
     '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=index',
-    '-of', 'default=nokey=1:noprint_wrappers=1', videoPath,
+    '-of', 'default=nokey=1:noprint_wrappers=1', ...inputOptions, videoPath,
   ], safeChildProcessOptions({ timeout: 5000 })).catch(() => null);
   if (!result) return null;
   const output = (result.stdout || '').trim();
@@ -230,7 +230,7 @@ function videoStreamInfo(fields) {
   };
 }
 
-export const probeVideoStreamInfo = async (videoPath) => videoStreamInfo((await probeVideoFields(videoPath, false)).fields);
+export const probeVideoStreamInfo = async (videoPath, { inputOptions = [] } = {}) => videoStreamInfo((await probeVideoFields(videoPath, false, inputOptions)).fields);
 
 // Pixel aspect is distinct from raster dimensions. Null means ffprobe could
 // not establish it; callers that require exact display geometry can refuse.

@@ -94,7 +94,12 @@ const panelFields = {
 };
 
 export const storyboardPanelCreateSchema = z.object({ ...panelFields, index: position.optional() }).strict();
-export const storyboardPanelUpdateSchema = z.object(panelFields).strict();
+export const storyboardPanelUpdateSchema = z.object({
+  ...panelFields,
+  appendNotes: z.string().trim().min(1).max(L.notes).optional(),
+}).strict().refine((patch) => !(patch.notes !== undefined && patch.appendNotes !== undefined), {
+  message: 'Replace or append notes, not both',
+});
 export const storyboardPanelMoveSchema = z.object({ beatId: entityId.optional(), index: position }).strict();
 
 // A take names a gallery image (any source but sketch) or a sketch key.

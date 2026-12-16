@@ -499,10 +499,10 @@ export async function encodeContactSheet(page, contract, outputPath, { times, bo
  * Throws when ffmpeg is missing or the file has no readable duration; the
  * caller treats a style reference as a hard input, not a best-effort extra.
  */
-export async function encodeReferenceContactSheet(videoPath, outputPath, { everySec = 0.5, timeoutMs = FFMPEG_SCAN_TIMEOUT_MS, bin = null, durationSec: knownDurationSec = null } = {}) {
+export async function encodeReferenceContactSheet(videoPath, outputPath, { everySec = 0.5, timeoutMs = FFMPEG_SCAN_TIMEOUT_MS, bin = null, durationSec: knownDurationSec = null, inputOptions = [] } = {}) {
   const ffmpeg = bin || await findFfmpeg();
   if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
-  const durationSec = knownDurationSec ?? await probeVideoDuration(videoPath);
+  const durationSec = knownDurationSec ?? await probeVideoDuration(videoPath, { inputOptions });
   if (!durationSec) throw new Error('Could not read the style reference video duration');
   const { times } = proofTimes(durationSec, everySec);
   const columns = Math.min(PROOF_COLUMNS, times.length);
@@ -510,7 +510,7 @@ export async function encodeReferenceContactSheet(videoPath, outputPath, { every
   const step = times.length > 1 ? times[1] - times[0] : durationSec;
   const result = await runFfmpegProcess({
     bin: ffmpeg,
-    args: ['-hide_banner', '-loglevel', 'error', '-i', videoPath, '-vf',
+    args: ['-hide_banner', '-loglevel', 'error', ...inputOptions, '-i', videoPath, '-vf',
       `fps=1/${step},scale=360:-2,tile=${columns}x${rows}:padding=4:color=black`,
       '-frames:v', '1', '-y', outputPath],
     timeoutMs,

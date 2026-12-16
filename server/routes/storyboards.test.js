@@ -215,3 +215,20 @@ describe('storyboards list pagination (#17475)', () => {
     expect((await api('delete', `/${id}`)).status).toBeLessThan(300);
   });
 });
+
+describe('storyboard reference notes', () => {
+  it('appends without losing other notes or turning the reference timing into a panel duration', async () => {
+    const { body: board } = await api('post', '/', { name: 'Example reference' });
+    const { body: { beatId } } = await api('post', `/${board.id}/beats`, { title: 'Opening' });
+    const { body: { panelId } } = await api('post', `/${board.id}/beats/${beatId}/panels`, { notes: 'Existing note', seconds: 4, action: 'Original action' });
+    const endpoint = `/${board.id}/panels/${panelId}`;
+    const appended = await Promise.all(['Reference A', 'Reference B'].map((appendNotes) => api('patch', endpoint, { appendNotes })));
+    expect(appended.map((response) => response.status)).toEqual([200, 200]);
+    expect((await api('patch', endpoint, { appendNotes: 'x'.repeat(4000) })).status).toBe(409);
+    expect((await api('patch', endpoint, { notes: 'replacement', appendNotes: 'extra' })).status).toBe(400);
+    const saved = await api('get', `/${board.id}`);
+    const panel = saved.body.beats[0].panels[0];
+    expect(panel).toMatchObject({ seconds: 4, action: 'Original action', takes: [] });
+    expect(panel.notes.split('\n\n')).toEqual(expect.arrayContaining(['Existing note', 'Reference A', 'Reference B']));
+  });
+});

@@ -180,7 +180,15 @@ export async function addPanel(id, beatId, fields = {}, { index } = {}) {
 }
 
 export async function updatePanel(id, panelId, patch) {
-  const { board } = await mutateStoryboard(id, (draft) => { Object.assign(findPanel(draft, panelId).panel, pickFields(patch, PANEL_FIELDS)); });
+  const { board } = await mutateStoryboard(id, (draft) => {
+    const { panel } = findPanel(draft, panelId);
+    Object.assign(panel, pickFields(patch, PANEL_FIELDS));
+    if (patch.appendNotes) {
+      const notes = [panel.notes, patch.appendNotes].filter(Boolean).join('\n\n');
+      if (notes.length > STORYBOARD_LIMITS.notes) throw tooMany('These reference notes will not fit. Select fewer clips or shorten the notes.');
+      panel.notes = notes;
+    }
+  });
   return board;
 }
 
