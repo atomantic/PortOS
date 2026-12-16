@@ -8,11 +8,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Loader2 } from '../../icons';
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ProgressBar from '../../ui/ProgressBar';
 import { formatDateTime } from '../../../lib/formatters';
 import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
 import { cancelSuperColliderRender, renderSuperCollider, superColliderRenderEventsUrl } from '../../../services/apiMusic.js';
-import { createTrack, getTrack, saveSuperColliderTake } from '../../../services/apiTracks.js';
+import { TRACK_PROMPT_MAX, createTrack, getTrack, saveSuperColliderTake } from '../../../services/apiTracks.js';
 import MusicGenPanel from '../MusicGenPanel';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { activeRenderId, arrangementSeconds } from './dawArrangement.js';
@@ -109,6 +110,10 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
   const [error, setError] = useState(null); // { message, unavailable? }
   const [refreshKey, setRefreshKey] = useState(0);
   const handledRef = useRef(null);
+  // Bumped by each new render and on unmount, so a finished save that a newer
+  // render (or leaving the lane) superseded writes no state.
+  const generationRef = useRef(0);
+  useEffect(() => () => { generationRef.current += 1; }, []);
   const durationSec = Number(seconds);
   const validLength = Number.isInteger(durationSec) && durationSec >= SC_SECONDS.min && durationSec <= SC_SECONDS.max;
   const source = lane.scSource ?? '';
@@ -118,15 +123,21 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
     if (!latest || !job || handledRef.current === latest) return;
     handledRef.current = latest;
     if (latest.type === 'complete') {
+      const generation = ++generationRef.current;
+      const current = () => generation === generationRef.current;
       setPhase('saving');
       (async () => {
         const id = await ensure();
         const saved = await saveSuperColliderTake(id, { jobId: job.jobId, title: lane.name }, { silent: true });
         await onPlaceTake({ trackId: id, renderId: saved.track?.renders?.find((render) => render.audioFilename === saved.filename)?.id });
-        setRefreshKey((key) => key + 1);
+        if (current()) setRefreshKey((key) => key + 1);
       })()
-        .catch((err) => setError({ message: err?.message || 'Could not place the take' }))
-        .finally(() => { setPhase(''); setJob(null); });
+        .catch((err) => { if (current()) setError({ message: err?.message || 'Could not place the take' }); })
+        .finally(() => {
+          if (!current()) return;
+          setPhase('');
+          setJob(null);
+        });
     } else if (latest.type === 'canceled') {
       setError({ message: 'Render canceled' });
       setPhase('');
@@ -145,6 +156,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
   }, [phase, closed, latest]);
 
   const render = async () => {
+    generationRef.current += 1;
     setError(null);
     setPhase('starting');
     try {
@@ -210,11 +222,9 @@ export function AiLanePanel({ session, lane, onPlaceTake }) {
   };
   return (
     <div className="space-y-2">
-      <label className="block">
-        <span className={LABEL_CLASS}>Prompt</span>
-        <textarea rows={3} value={prompt} maxLength={2000} className={FIELD_CLASS}
-          placeholder={`What this lane plays, e.g. warm Rhodes chords at ${session.bpm} BPM`} onChange={(event) => setPrompt(event.target.value)} />
-      </label>
+      <label htmlFor={`daw-lane-${lane.id}-prompt`} className={LABEL_CLASS}>Prompt</label>
+      <LimitedTextarea id={`daw-lane-${lane.id}-prompt`} rows={3} value={prompt} limit={TRACK_PROMPT_MAX} className={FIELD_CLASS}
+        placeholder={`What this lane plays, e.g. warm Rhodes chords at ${session.bpm} BPM`} onChange={(event) => setPrompt(event.target.value)} />
       <MusicGenPanel key={lane.id} track={{ id: trackId }} resolveTrackId={ensure} title={`${session.title} · ${lane.name}`.slice(0, 200)}
         prompt={prompt} onGenerated={placeGenerated} />
       <p className="text-[11px] text-gray-500">Each generation becomes a take on this lane&apos;s track and is placed at bar 1.</p>

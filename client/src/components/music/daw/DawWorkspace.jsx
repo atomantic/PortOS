@@ -130,8 +130,8 @@ function LaneInspector({ session, lane, source, onEdit, onRerender, onPlaceTake 
         )}
       </div>
       {lane.kind === 'synth' && !lane.clips.length && <SynthLaneEditor lane={lane} source={source} onChange={change} onRerender={onRerender} />}
-      {lane.kind === 'supercollider' && <SuperColliderLanePanel session={session} lane={lane} onChange={change} onPlaceTake={onPlaceTake} />}
-      {lane.kind === 'ai' && <AiLanePanel session={session} lane={lane} onPlaceTake={onPlaceTake} />}
+      {lane.kind === 'supercollider' && <SuperColliderLanePanel key={lane.id} session={session} lane={lane} onChange={change} onPlaceTake={onPlaceTake} />}
+      {lane.kind === 'ai' && <AiLanePanel key={lane.id} session={session} lane={lane} onPlaceTake={onPlaceTake} />}
     </section>
   );
 }

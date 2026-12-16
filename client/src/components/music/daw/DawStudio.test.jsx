@@ -21,7 +21,7 @@ vi.mock('../../../hooks/useSseProgress', () => ({
 }));
 vi.mock('../../../services/apiTracks.js', () => ({
   getTrack: vi.fn(), listTracks: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
-  createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(),
+  createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(), TRACK_PROMPT_MAX: 8000,
 }));
 vi.mock('../../../services/apiMusic.js', () => ({
   renderSuperCollider: vi.fn(), cancelSuperColliderRender: vi.fn(async () => ({})),
