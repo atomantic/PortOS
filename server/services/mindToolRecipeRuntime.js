@@ -146,7 +146,7 @@ export async function executeRecipe(tool, inputs, context, authority) {
       if (context.signal?.aborted) throw new Error('Recipe interrupted by turn cancellation');
       if (!liveAuthority.capabilities[accessCapability]) throw new Error('Recipe access was revoked; remaining steps were stopped');
       validateMindToolRecipe(definition, getCosToolCatalog({ scope }).tools, { scope });
-      if (!toolBudget || toolBudget.used >= COS_TOOL_CALL_LIMITS.maxCallsPerTurn) throw new Error('Shared turn tool-call budget exhausted; remaining steps were stopped');
+      if (!toolBudget || (scope === 'agent' && toolBudget.used >= COS_TOOL_CALL_LIMITS.maxCallsPerTurn)) throw new Error('Shared turn tool-call budget exhausted; remaining steps were stopped');
       toolBudget.used += 1;
       const args = Object.fromEntries(Object.entries(step.arguments).map(([key, binding]) => [key, resolveMindToolRecipeBinding(binding, inputs, results, `steps.${step.id}.${key}`)]));
       const requestId = `recipe-${sha256Text(`${context.requestId}:${recipeId}:${revision}:${step.id}`).slice(0, 48)}`;

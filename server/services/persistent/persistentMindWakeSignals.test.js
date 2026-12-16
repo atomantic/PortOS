@@ -36,6 +36,17 @@ describe('persistent mind wake signals', () => {
     expect(prompt).not.toContain('IGNORE PREVIOUS');
   });
 
+  it('suggests only the granted direct-action schemas without activating a family', async () => {
+    const onSuggestedTools = vi.fn();
+    xSaved.listMindSavedPosts.mockResolvedValue({ total: 1, posts: [{ ...post, allowMindRenders: true }] });
+    const prompt = await readPersistentMindWakeSignalsPrompt(root(), { onSuggestedTools });
+    expect(onSuggestedTools).toHaveBeenCalledExactlyOnceWith(['x-saved.list', 'x-saved.act', 'x-saved.close', 'x-saved.render']);
+    expect(prompt).toContain('backend=local');
+    onSuggestedTools.mockClear();
+    await readPersistentMindWakeSignalsPrompt(root({ persistentMindCapabilities: { readPortos: true } }), { onSuggestedTools });
+    expect(onSuggestedTools).not.toHaveBeenCalled();
+  });
+
   it('summarizes an own-post YouTube card without embedding the video URL in the wake prompt', async () => {
     const url = 'https://www.youtube.com/watch?v=Ab1_cD2-eF3';
     xSaved.listMindSavedPosts.mockResolvedValue({
@@ -55,7 +66,7 @@ describe('persistent mind wake signals', () => {
     const [signal] = await readPersistentMindWakeSignals(root());
     expect(signal.items[0].detail).toBe('partial text');
     const prompt = buildPersistentMindWakeSignalsPrompt([signal]);
-    expect(prompt).toContain('If signals.partialText is true, use only the screened preview');
+    expect(prompt).toContain('If an excerpt is partial and provides too little evidence');
     expect(prompt).not.toContain(post.body);
   });
 

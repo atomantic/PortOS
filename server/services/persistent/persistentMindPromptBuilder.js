@@ -1,4 +1,5 @@
 /** Assemble Persistent Mind prompts and fit each tool round to the local context window. */
+import { providerToolName } from '../../lib/cos/cosToolContracts.js';
 import { persistentMindNamePrompt } from '../../lib/persistent/persistentMindChosenName.js';
 import { PERSISTENT_MIND_CONTINUATION_NOTE_MAX_CHARS } from '../../lib/persistent/persistentMindMemory.js';
 import { PERSISTENT_MIND_ID } from '../../lib/persistent/persistentMindTrajectory.js';
@@ -37,6 +38,7 @@ import {
 } from '../cos/cosToolRegistry.js';
 
 const MAX_TOOL_RESULT_CHARS = 4_000;
+const MAX_SAVED_X_RESULT_CHARS = 24_000;
 const MAX_CONTINUATION_TOOL_PROMPT_CHARS = 24_000;
 // Share of the fitted prompt the recalled context (memories, journal, recent
 // history) may take on a local window; the rest is the response contract,
@@ -49,6 +51,20 @@ const MIN_LOCAL_TOOL_PROMPT_CHARS = 6_000;
 const TOOL_RESULT_COMPACTION_CAPS = [2_000, 1_000, 500, 200];
 
 export const boundedToolResult = (result, toolName) => {
+  if (isToolNamed({ name: toolName }, 'x-saved.list') && Array.isArray(result?.posts)) {
+    // Keep structured ids and explicit partial-text flags for the whole
+    // shown page, not a serialized fragment that cuts across posts.
+    if (JSON.stringify(result).length <= MAX_SAVED_X_RESULT_CHARS) return result;
+    const { posts, ...rest } = result;
+    const bounded = { ...rest, posts: [], truncated: true };
+    for (const post of posts) {
+      bounded.posts.push(post);
+      if (JSON.stringify(bounded).length <= MAX_SAVED_X_RESULT_CHARS) continue;
+      bounded.posts.pop();
+      break;
+    }
+    return bounded;
+  }
   // Delegated artifacts need their full source; the context-window fitting
   // below still compacts them explicitly when the selected mind cannot fit it.
   const limit = ['sandbox.delegate', 'sandbox_delegate'].includes(toolName) ? 100_000 : MAX_TOOL_RESULT_CHARS;
@@ -85,7 +101,20 @@ function compactToolResultsToFit(results, maxChars) {
     const compacted = results.map((toolResult) => compactToolResult(toolResult, cap));
     if (JSON.stringify(compacted).length <= maxChars) return compacted;
   }
-  return results.map(({ requestId, name, state }) => ({ requestId, name, state, compacted: true }));
+  const stubs = results.map(({ requestId, name, state }) => ({ requestId, name, state, compacted: true }));
+  if (JSON.stringify(stubs).length <= maxChars) return stubs;
+  // Long productive wakes can outgrow even the stubs. Keep recent receipts
+  // within the actual context window; the executor still knows every attempt.
+  const summary = { omittedEarlierResults: stubs.length };
+  let chars = JSON.stringify(summary).length + 2;
+  let start = stubs.length;
+  while (start > 0) {
+    const cost = JSON.stringify(stubs[start - 1]).length + 1;
+    if (chars + cost > maxChars) break;
+    chars += cost;
+    start -= 1;
+  }
+  return chars <= maxChars ? [{ omittedEarlierResults: start }, ...stubs.slice(start)] : [];
 }
 
 /**
@@ -109,7 +138,7 @@ export async function resolvePersistentMindPromptBudget({ provider, model }) {
 }
 
 // Providers emit either the dotted or the underscored spelling of a tool name.
-export const isToolNamed = (call, dottedName) => call?.name === dottedName || call?.name === dottedName.replace('.', '_');
+export const isToolNamed = (call, dottedName) => typeof call?.name === 'string' && providerToolName(call.name) === providerToolName(dottedName);
 
 const currentWakeText = (wake, maintenancePrompt) => {
   if (wake?.kind === 'message') {
@@ -215,6 +244,7 @@ async function loadMaintenancePromptSections({ config, visibility, wake }) {
 
 export async function loadTurnPromptSections({ root, taskAccess, context, provider, model, effort, turnId, wake }) {
   const prompt = normalizePersistentMindPrompt(root.config?.persistentMindPrompt);
+  let wakeToolNames = [];
   // Load independent read-only prompt sections concurrently; reuse the
   // already-assembled turn context so visibility does not re-read memories
   // or re-assemble the trajectory.
@@ -245,7 +275,7 @@ export async function loadTurnPromptSections({ root, taskAccess, context, provid
     root.config?.persistentMindMaintainer?.enabled ? '' : readPersistentMindUserActionsPrompt(),
     readPersistentMindVisitContinuationPrompt({ capabilities: taskAccess }),
     readPersistentMindRecipeCatalog(taskAccess),
-    readPersistentMindWakeSignalsPrompt(root),
+    readPersistentMindWakeSignalsPrompt(root, { onSuggestedTools: names => { wakeToolNames = names; } }),
   ]);
   const taskCapabilityPrompt = buildPersistentMindTaskCapabilityPrompt({
     enabled: taskAccess.createTasks,
@@ -265,7 +295,7 @@ export async function loadTurnPromptSections({ root, taskAccess, context, provid
   // isUserTurn omitted so a multi-round turn can't age its own tools out
   // from under itself.
   const isUserTurn = wake?.kind === 'message';
-  const toolCapabilityPrompt = await buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, isUserTurn, trace: true });
+  const toolCapabilityPrompt = await buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, isUserTurn, trace: true, requestedToolNames: wakeToolNames });
   const callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: taskAccess.callUser });
   const screenshots = (Array.isArray(wake?.message?.images) ? wake.message.images : []).map((image) => {
     const path = resolveScreenshot(image?.filename);
@@ -282,6 +312,7 @@ export async function loadTurnPromptSections({ root, taskAccess, context, provid
     userActionsPrompt,
     visitContinuationPrompt,
     wakeSignalsPrompt,
+    wakeToolNames,
     responsibilitiesPrompt,
     maintenancePrompt,
     callCapabilityPrompt,
@@ -320,14 +351,15 @@ export async function fitRoundPromptToBudget({
   const trailingPrompt = namingPrompt + taskResultPrompt;
   // Rebuilds never age the lease or trace (isUserTurn/trace omitted).
   let exposedToolNames = [];
+  const wakeToolNames = turnPromptSections.wakeToolNames || [];
   const buildTools = (maxChars) => (continuation
     ? buildPersistentMindToolPrompt(continuation.capabilities, continuation.recipes, {
       turnId, maxChars, requiredToolNames: continuation.requiredToolNames,
-      requestedToolNames: [...requestedToolNames.keys()],
+      requestedToolNames: [...new Set([...requestedToolNames.keys(), ...wakeToolNames])],
       activatedFamilies: [...activatedFamilies],
       onSelection: (names) => { exposedToolNames = names; },
     })
-    : buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, maxChars }));
+    : buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, maxChars, requestedToolNames: wakeToolNames }));
   const assemble = (toolPrompt, toolResults) => `${buildPersistentMindTurnPrompt({ ...turnPromptSections, toolCapabilityPrompt: toolPrompt })}${continuation
     ? `\n\n# Completed tool results\n${UNTRUSTED_CONTENT_NOTICE}\n${fenceBlock('Tool results (JSON)', JSON.stringify(toolResults), Number.MAX_SAFE_INTEGER)}\n\n${continuation.suffix}`
     : ''}${trailingPrompt}`;

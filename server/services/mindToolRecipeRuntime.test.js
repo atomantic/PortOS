@@ -87,18 +87,16 @@ it('creates, discovers and runs a two-read recipe on the next continuation, then
   await adapter.run({ ...options, turnId: 'wake2' });
   expect(mock.dispatch).toHaveBeenCalledTimes(4);
 });
-it('cannot multiply the adapter turn budget through a five-step wrapper or later calls', async () => {
+it('lets a Mind wake finish a full recipe and another separately authorized action', async () => {
   await call('mind.recipes.create', { definition: definition(5) });
   mock.runPrompt.mockResolvedValueOnce({ text: JSON.stringify({ toolCalls: [
     { name: 'recipe.project-check', arguments: { project: 'Example' } },
-    { name: 'brain.search', arguments: { query: 'Must not execute' } },
-  ] }) }).mockResolvedValue({ text: JSON.stringify({ message: 'Partial check.' }) });
-  await createPersistentMindTurnAdapter().run({ provider: { id: 'fixture', type: 'api' }, model: 'fixture-model', turnId: 'budget-wake', wake: { kind: 'self' }, context: { text: '' } });
-  expect(mock.dispatch).toHaveBeenCalledTimes(4);
-  expect(mock.dispatch.mock.calls.every(([, args]) => args.query === 'Example')).toBe(true);
+    { name: 'brain.search', arguments: { query: 'Follow-up' } },
+  ] }) }).mockResolvedValue({ text: JSON.stringify({ message: 'Complete check.' }) });
+  await createPersistentMindTurnAdapter().run({ provider: { id: 'fixture', type: 'api' }, model: 'fixture-model', turnId: 'productive-wake', wake: { kind: 'self' }, context: { text: '' } });
+  expect(mock.dispatch.mock.calls.map(([, args]) => args.query)).toEqual(['Example', 'Example', 'Example', 'Example', 'Example', 'Follow-up']);
   expect(mock.runPrompt).toHaveBeenCalledTimes(2);
-  expect(mock.runPrompt.mock.calls[1][0].prompt).toContain('budget is exhausted');
-  expect(mock.runPrompt.mock.calls[1][0].prompt).toContain('"state":"partial"');
+  expect(mock.runPrompt.mock.calls[1][0].prompt).toContain('"state":"completed"');
 });
 it('exposes only agent-eligible recipes and enforces a fresh grant with a local five-child budget', async () => {
   await call('mind.recipes.create', { definition: definition(5) });
@@ -181,11 +179,11 @@ it('stops after revocation, removes discovery, and keeps already completed reads
   expect(mock.dispatch).toHaveBeenCalledTimes(1);
   expect(await readPersistentMindRecipeCatalog(mock.capabilities)).toEqual([]);
 });
-it('charges children to the shared turn budget and reports cancellation and missing fields', async () => {
+it('counts Mind recipe calls without truncating them and reports cancellation and missing fields', async () => {
   await call('mind.recipes.create', { definition: definition(5) });
   const budget = { used: 1 };
-  expect(await call('recipe.project-check', { project: 'Example' }, { toolBudget: budget })).toMatchObject({ result: { state: 'partial', failingStep: 'read4' } });
-  expect(budget.used).toBe(5); expect(mock.dispatch).toHaveBeenCalledTimes(4);
+  expect(await call('recipe.project-check', { project: 'Example' }, { toolBudget: budget })).toMatchObject({ result: { state: 'completed' } });
+  expect(budget.used).toBe(6); expect(mock.dispatch).toHaveBeenCalledTimes(5);
   const controller = new AbortController(); controller.abort();
   expect(await call('recipe.project-check', { project: 'Example' }, { signal: controller.signal, toolBudget: { used: 1 } })).toMatchObject({ result: { state: 'aborted' } });
   mock.recipes[0].definition = definition(); mock.dispatch.mockResolvedValue({});

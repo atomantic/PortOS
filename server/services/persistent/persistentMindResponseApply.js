@@ -7,7 +7,7 @@ import {
   persistentMindTaskRequestSchema,
 } from '../../lib/persistent/persistentMindCapabilities.js';
 import { persistentMindJournalOperationsSchema } from '../../lib/persistent/persistentMindJournal.js';
-import { COS_TOOL_CALL_LIMITS, persistentMindToolCallSchema } from '../../lib/cos/cosToolContracts.js';
+import { persistentMindToolCallSchema } from '../../lib/cos/cosToolContracts.js';
 import { parseLLMJSON } from '../../lib/llmText.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { sha256Text } from '../../lib/fileUtils.js';
@@ -37,10 +37,7 @@ export const persistentMindResponseSchema = z.object({
     .max(PERSISTENT_MIND_TASK_LIMITS.maxPerTurn)
     .optional()
     .default([]),
-  toolCalls: z.array(persistentMindToolCallSchema)
-    .max(COS_TOOL_CALL_LIMITS.maxCallsPerTurn)
-    .optional()
-    .default([]),
+  toolCalls: z.array(persistentMindToolCallSchema).optional().default([]),
   selfWake: z.object({
     reason: z.string().trim().min(1).max(500),
     delayMinutes: z.number().int().min(1).max(10_080),
@@ -131,21 +128,6 @@ const recordRejectedAction = async ({ requestId, resultRequestId = requestId, na
     data: { displayText: `${name} failed`, tool: name, success: false },
   });
   return { requestId: resultRequestId, name, state: 'failed', error: message };
-};
-
-export const rejectMindToolCalls = async ({ calls, turnId, message, recordCapabilityEvent }) => {
-  const results = [];
-  for (const call of calls) {
-    const internalRequestId = toolRequestId(turnId, call);
-    results.push(await recordRejectedAction({
-      requestId: internalRequestId,
-      resultRequestId: call.requestId || internalRequestId,
-      name: call.name,
-      message,
-      recordCapabilityEvent,
-    }));
-  }
-  return results;
 };
 
 export const rejectTaskRequests = async ({ taskRequests, turnId, message, recordCapabilityEvent }) => {

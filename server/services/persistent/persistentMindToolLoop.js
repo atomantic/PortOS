@@ -8,7 +8,7 @@ import {
   PERSISTENT_MIND_TASK_LIMITS,
   normalizePersistentMindCapabilities,
 } from '../../lib/persistent/persistentMindCapabilities.js';
-import { COS_TOOL_CALL_LIMITS } from '../../lib/cos/cosToolContracts.js';
+import { providerToolName } from '../../lib/cos/cosToolContracts.js';
 import { loadState } from '../cos/cosState.js';
 import {
   CODEX_APPS_FEATURE_KEY,
@@ -36,14 +36,15 @@ import {
   parseTurnResponse,
   persistentMindResponseSchema,
   recordTurnMemoryCandidates,
-  rejectMindToolCalls,
   rejectTaskRequests,
   responseFormatFor,
   toolRequestId,
 } from './persistentMindResponseApply.js';
 
 const { HEARTBEAT_INTERVAL_MS } = PERSISTENT_MIND_LIMITS;
-const MAX_TOOL_PROVIDER_ROUNDS = 4;
+// Stop a stalled wake, not one completing useful work. Per-call authority, provider
+// admission, cancellation and task/media-specific limits still apply.
+const MAX_STALLED_TOOL_ROUNDS = 2;
 
 /**
  * The boundary a supervised turn supplies. Standalone/unit use gets this
@@ -171,11 +172,22 @@ const failedToolResult = (message) => ({
   error: String(message || 'Tool execution failed').slice(0, 500),
 });
 
-const executeMindToolCalls = async ({ calls, providerId, model, turnId, wake, signal, capabilities, recordCapabilityEvent, taskBudget, toolBudget }) => {
+const executeMindToolCalls = async ({ calls, providerId, model, turnId, wake, signal, capabilities, recordCapabilityEvent, taskBudget, toolBudget, seenActions }) => {
+  let progressed = false;
   const results = [];
   for (const candidate of calls) {
     if (signal?.aborted) throw new Error(String(signal.reason || 'Persistent mind turn interrupted'));
     const requestId = toolRequestId(turnId, candidate);
+    const name = providerToolName(candidate.name);
+    const actionKey = toolRequestId(turnId, { name, arguments: candidate.arguments });
+    const seen = seenActions.has(actionKey);
+    // Activation/deactivation changes transient schema exposure, so can be
+    // repeated after a change. An identical control request is not progress.
+    if (seen && !['tools_activate', 'tools_deactivate'].includes(name)) {
+      results.push({ ...seenActions.get(actionKey), requestId: candidate.requestId || requestId, name: candidate.name,
+        alreadyAttempted: true });
+      continue;
+    }
     await recordCapabilityEvent?.({
       kind: 'request',
       id: `tool-request:${requestId}`,
@@ -184,11 +196,8 @@ const executeMindToolCalls = async ({ calls, providerId, model, turnId, wake, si
     const isTaskCall = isCosTaskToolName(candidate.name);
     const taskLimitReached = isTaskCall && taskBudget.used >= PERSISTENT_MIND_TASK_LIMITS.maxPerTurn;
     if (isTaskCall && !taskLimitReached) taskBudget.used += 1;
-    const toolLimitReached = toolBudget.used >= COS_TOOL_CALL_LIMITS.maxCallsPerTurn;
-    if (!toolLimitReached) toolBudget.used += 1;
-    const result = toolLimitReached
-      ? failedToolResult(`The PortOS tool-call limit of ${COS_TOOL_CALL_LIMITS.maxCallsPerTurn} was reached`)
-      : taskLimitReached
+    toolBudget.used += 1;
+    const result = taskLimitReached
       ? failedToolResult(`Persistent Mind task request limit of ${PERSISTENT_MIND_TASK_LIMITS.maxPerTurn} was reached for this turn`)
       : await executeCosToolCall({
         call: { ...candidate, requestId },
@@ -213,15 +222,19 @@ const executeMindToolCalls = async ({ calls, providerId, model, turnId, wake, si
         ...buildVisitReceiptEventData({ toolName: candidate.name, args: candidate.arguments, state: result.state, result: result.result }),
       },
     });
-    results.push({
+    const receipt = {
       requestId: candidate.requestId || requestId,
       name: candidate.name,
       state: result.state,
       ...(result.result !== undefined ? { result: boundedToolResult(result.result, candidate.name) } : {}),
       ...(result.error ? { error: result.error } : {}),
-    });
+    };
+    results.push(receipt);
+    if (!seen && result.state === 'completed' && result.result?.status !== 'skipped'
+      && !String(result.result?.status || '').startsWith('already-')) progressed = true;
+    seenActions.set(actionKey, receipt);
   }
-  return results;
+  return { results, progressed };
 };
 
 // Mirrors tools.activate / tools.deactivate receipts into the run-local
@@ -252,28 +265,15 @@ function applyToolActivationReceipts(toolResults, activatedFamilies, requestedTo
 
 async function executeIntermediateToolRound({
   parsed, round, turnId, wake, taskAccess, providerOptions, recordCapabilityEvent, recordWorkingNote,
-  toolBudget, taskBudget, completedToolResults, actionNotices, activatedFamilies, requestedToolNames,
+  toolBudget, taskBudget, completedToolResults, actionNotices, activatedFamilies, requestedToolNames, seenActions,
 }) {
   const { provider, model, signal } = providerOptions;
-  const remaining = Math.max(0, COS_TOOL_CALL_LIMITS.maxCallsPerTurn - toolBudget.used);
-  const calls = parsed.toolCalls.slice(0, remaining);
-  const rejectedCalls = parsed.toolCalls.slice(remaining);
-  if (rejectedCalls.length > 0) {
-    const limitMessage = `The PortOS tool-call limit of ${COS_TOOL_CALL_LIMITS.maxCallsPerTurn} was reached; additional calls were not executed.`;
-    completedToolResults.push(...await rejectMindToolCalls({
-      calls: rejectedCalls,
-      turnId,
-      message: limitMessage,
-      recordCapabilityEvent,
-    }));
-    actionNotices.add(limitMessage);
-  }
+  const calls = parsed.toolCalls;
   if (parsed.taskRequests.length > 0) {
     actionNotices.add('Task requests from intermediate tool rounds were deferred; only terminal task requests are queued.');
   }
-  if (calls.length === 0) return null;
   if (parsed.thinkingSummary && !signal?.aborted) await recordWorkingNote?.(round, parsed.thinkingSummary);
-  const toolResults = await executeMindToolCalls({
+  const { results: toolResults, progressed } = await executeMindToolCalls({
     calls,
     providerId: provider.id,
     model,
@@ -284,6 +284,7 @@ async function executeIntermediateToolRound({
     recordCapabilityEvent,
     taskBudget,
     toolBudget,
+    seenActions,
   });
   completedToolResults.push(...toolResults);
   applyToolActivationReceipts(toolResults, activatedFamilies, requestedToolNames);
@@ -296,12 +297,12 @@ async function executeIntermediateToolRound({
     .filter((toolResult) => toolResult.state === 'completed')
     .map((toolResult) => toolResult.name)
     .filter(Boolean);
-  const budgetExhausted = toolBudget.used >= COS_TOOL_CALL_LIMITS.maxCallsPerTurn || round === MAX_TOOL_PROVIDER_ROUNDS - 2;
   return {
     capabilities: liveCapabilities,
     recipes: await readPersistentMindRecipeCatalog(liveCapabilities),
     requiredToolNames: completedToolNames,
-    suffix: `${parsed.taskRequests.length > 0 ? 'Task requests from this intermediate round were not queued. Include only the final desired taskRequests in a terminal response with toolCalls: [].\n' : ''}${budgetExhausted ? 'The tool-call budget is exhausted. Return a final response with toolCalls: [] and do not repeat completed actions.' : 'Use these results to continue. Do not repeat a completed requestId.'}`,
+    progressed,
+    suffix: `${parsed.taskRequests.length > 0 ? 'Task requests from this intermediate round were not queued. Include only the final desired taskRequests in a terminal response with toolCalls: [].\n' : ''}Use these results to continue. Do not repeat actions already attempted in this wake.`,
   };
 }
 
@@ -327,7 +328,10 @@ export async function executeTurnToolLoop({
   };
   // undefined means no round spoke; a later round's note revises an earlier one.
   let continuationNote;
-  for (let round = 0; round < MAX_TOOL_PROVIDER_ROUNDS; round += 1) {
+  const seenActions = new Map();
+  let stalledRounds = 0;
+  for (let round = 0; ; round += 1) {
+    if (signal?.aborted) throw new Error(String(signal.reason || 'Persistent mind turn interrupted'));
     // Round 0 is the turn itself. Each later call to use action results
     // is admitted on its own.
     const prompt = await fitRoundPromptToBudget({
@@ -349,30 +353,6 @@ export async function executeTurnToolLoop({
     if (memoryUnsaved && parsed.toolCalls.some((call) => isToolNamed(call, 'mind.cleanup'))) {
       throw new Error('Mind cleanup was not run because a memory candidate could not be saved.');
     }
-    const finalProviderRound = round === MAX_TOOL_PROVIDER_ROUNDS - 1;
-    if (finalProviderRound && parsed.toolCalls.length > 0) {
-      const limitMessage = 'The bounded PortOS tool-call round limit was reached; additional requested actions were not executed.';
-      completedToolResults.push(...await rejectMindToolCalls({
-        calls: parsed.toolCalls,
-        turnId,
-        message: limitMessage,
-        recordCapabilityEvent,
-      }));
-      actionNotices.add(limitMessage);
-      if (parsed.taskRequests.length > 0) {
-        const taskMessage = 'Task requests from the final non-terminal tool round were not queued.';
-        completedToolResults.push(...await rejectTaskRequests({
-          taskRequests: parsed.taskRequests,
-          turnId,
-          message: taskMessage,
-          recordCapabilityEvent,
-        }));
-        actionNotices.add(taskMessage);
-      }
-      parsed = { ...parsed, taskRequests: [], toolCalls: [] };
-      break;
-    }
-
     if (parsed.toolCalls.length === 0) {
       terminalTaskSummary = await executeTerminalTaskRequests({
         parsed, taskBudget, completedToolResults, turnId, wake, signal, recordCapabilityEvent,
@@ -381,17 +361,25 @@ export async function executeTurnToolLoop({
         actionNotices.add(terminalTaskSummary);
         // Never persist claims drafted before the task service returned its results.
         parsed = { ...parsed, message: '', thinkingSummary: '' };
-        if (!finalProviderRound) continue;
+        continue;
       }
       break;
     }
 
     continuation = await executeIntermediateToolRound({
       parsed, round, turnId, wake, taskAccess, providerOptions, recordCapabilityEvent, recordWorkingNote,
-      toolBudget, taskBudget, completedToolResults, actionNotices, activatedFamilies, requestedToolNames,
+      toolBudget, taskBudget, completedToolResults, actionNotices, activatedFamilies, requestedToolNames, seenActions,
     });
-    if (!continuation) {
-      parsed = { ...parsed, taskRequests: [], toolCalls: [] };
+    stalledRounds = continuation.progressed ? 0 : stalledRounds + 1;
+    if (stalledRounds >= MAX_STALLED_TOOL_ROUNDS) {
+      const message = 'PortOS stopped repeating tool actions after two rounds without progress.';
+      actionNotices.add(message);
+      if (parsed.taskRequests.length > 0) {
+        const taskMessage = 'Task requests from non-terminal tool rounds were not queued.';
+        await rejectTaskRequests({ taskRequests: parsed.taskRequests, turnId, message: taskMessage, recordCapabilityEvent });
+        actionNotices.add(taskMessage);
+      }
+      parsed = { ...parsed, message: '', taskRequests: [], toolCalls: [], selfWake: null, callRequest: null };
       break;
     }
   }

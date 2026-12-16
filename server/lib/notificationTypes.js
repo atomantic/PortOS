@@ -24,6 +24,7 @@ export const NOTIFICATION_CATALOG = {
   YOUTUBE_COMMENT: { key: 'youtube_comment', label: 'YouTube Comments' },
   GITHUB_AUDIT: { key: 'github_audit', label: 'GitHub Audit Reports' },
   MIND_RENDER_PROPOSAL: { key: 'mind_render_proposal', label: 'Mind Render Proposals' },
+  MIND_MOOD_BOARD_IMPORT: { key: 'mind_mood_board_import', label: 'Mind Mood Board Imports' },
   MIND_RESEARCH_READY: { key: 'mind_research_ready', label: 'Mind Research Renders' },
   MEDIA_DELETE_FAILED: { key: 'media_delete_failed', label: 'Media Delete Outcomes' }
 };

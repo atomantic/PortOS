@@ -44,6 +44,23 @@ The owner should be able to explain a wake without reading its whole prompt.
   Task scheduling, branch reconciliation, credentials, and PR review and
   merge gates stay in the systems that already own them.
 
+## Process saved X posts
+
+Set an X account's **Likes & bookmarks → Triage** to **Persistent Mind** and
+enable the **Saved X posts** wake input. Direct actions still require the
+relevant Mind grants. Mind can choose to import visual references into an
+existing mood board or use **X Inspiration**. A new import adds a notification
+linking to the board. If account drafts and the Local render route are allowed,
+Mind can queue an original image or short video. Completed renders go to
+**Research** and produce a **Review Hub** item. Provider permissions, paid
+render review policy, and quote/content screening still apply.
+
+Wakes no longer stop after a fixed number of semantic calls or tool rounds.
+An exact repeated action is not executed again in the same wake. Mind stops
+after consecutive rounds without a new successful action, rather than
+repeatedly asking to wake itself for the same work. Operator budgets, context
+limits, cancellation, and limits for actions such as task creation still apply.
+
 ## See a wake as it happens
 
 Conversation groups each wake's activity separately from its reply. The

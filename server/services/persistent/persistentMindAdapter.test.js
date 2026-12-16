@@ -19,6 +19,7 @@ const mock = vi.hoisted(() => ({
   readMaintenance: vi.fn(),
   resolveLocalPromptBudget: vi.fn(),
   toolPromptPadding: '',
+  wakeToolNames: [],
   realToolExposure: false,
   toolPromptOptions: [],
   recipeCatalog: [],
@@ -74,7 +75,10 @@ vi.mock('./persistentMindUserActions.js', () => ({
   readPersistentMindUserActionsPrompt: vi.fn(async () => '# Recent user actions (last 24h)\n- 2× cos.schedule.trigger (branch-reconcile) actor=user'),
 }));
 vi.mock('./persistentMindWakeSignals.js', () => ({
-  readPersistentMindWakeSignalsPrompt: vi.fn(async () => '# Waiting for you\n## Saved X posts (1 waiting)'),
+  readPersistentMindWakeSignalsPrompt: vi.fn(async (_root, { onSuggestedTools } = {}) => {
+    onSuggestedTools?.(mock.wakeToolNames);
+    return '# Waiting for you\n## Saved X posts (1 waiting)';
+  }),
 }));
 vi.mock('./persistentMindVisitContinuation.js', () => ({
   readPersistentMindVisitContinuationPrompt: vi.fn(async () => ''),
@@ -135,6 +139,7 @@ beforeEach(() => {
   mock.assertVision.mockImplementation((result, provider) => result?.provider || provider);
   mock.resolveLocalPromptBudget.mockResolvedValue(null);
   mock.toolPromptPadding = '';
+  mock.wakeToolNames = [];
   mock.realToolExposure = false;
   mock.toolPromptOptions = [];
   mock.recipeCatalog = [];
@@ -441,7 +446,7 @@ describe('persistent mind adapter', () => {
     expect(mock.executeToolCall).not.toHaveBeenCalled();
   });
 
-  it('never executes a new tool request from the final provider round', async () => {
+  it('stops replaying a repeated action and never dispatches non-terminal task requests', async () => {
     mock.root.config.persistentMindCapabilities = { readPortos: true };
     const taskRequest = {
       description: 'Deferred task',
@@ -468,15 +473,55 @@ describe('persistent mind adapter', () => {
       context: { text: '# Context' },
       recordCapabilityEvent,
     });
-    expect(mock.runPrompt).toHaveBeenCalledTimes(4);
-    expect(mock.executeToolCall).toHaveBeenCalledTimes(3);
+    expect(mock.runPrompt).toHaveBeenCalledTimes(3);
+    expect(mock.executeToolCall).toHaveBeenCalledTimes(1);
     expect(mock.executeTaskRequests).not.toHaveBeenCalled();
     expect(recordCapabilityEvent).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'result',
       data: expect.objectContaining({ tool: 'cos.create-task', success: false }),
     }));
-    expect(result.events.find((event) => event.kind === 'mind.reply')?.data.displayText).toMatch(/round limit/);
+    expect(result.events.find((event) => event.kind === 'mind.reply')?.data.displayText).toMatch(/without progress/);
     expect(result.events.find((event) => event.kind === 'mind.reply')?.data.displayText).toMatch(/not queued/);
+  });
+
+  it('keeps a bookmark batch structured after it outgrows the ordinary tool result limit', async () => {
+    const { boundedToolResult } = await import('./persistentMindPromptBuilder.js');
+    const posts = Array.from({ length: 5 }, (_, index) => ({
+      remoteId: String(index), body: 'example evidence '.repeat(70), signals: { partialText: index === 3 },
+    }));
+    expect(boundedToolResult({ posts, total: 5 }, 'x_saved_list')).toEqual({ posts, total: 5 });
+    const bounded = boundedToolResult({ posts: Array(30).fill(posts[0]), total: 30 }, 'x-saved.list');
+    expect(bounded).toMatchObject({ total: 30, truncated: true });
+    expect(bounded.posts.length).toBeGreaterThan(5);
+    expect(bounded.posts.length).toBeLessThan(30);
+  });
+
+  it('handles four bookmarks across more than four provider rounds and five tool calls', async () => {
+    const refs = [1, 2, 3, 4].map(remoteId => ({ accountId: '00000000-0000-4000-8000-000000000001', remoteId: String(remoteId) }));
+    mock.root.config.persistentMindCapabilities = { readPortos: true, createTasks: true };
+    mock.realToolExposure = true;
+    mock.wakeToolNames = ['x-saved.list', 'x-saved.act', 'x-saved.render', 'x-saved.close'];
+    const call = (name, args) => ({ name, arguments: args });
+    const rounds = [
+      [call('x-saved.list', {})],
+      [call('x-saved.act', { ...refs[0], action: 'add-to-mood-board' })],
+      [call('x-saved.render', { ...refs[1], kind: 'image', backend: 'local', prompt: 'Ink on glass' })],
+      [call('x-saved.render', { ...refs[2], kind: 'video', backend: 'local', prompt: 'Ink spreading through water' })],
+      [call('x-saved.act', { ...refs[3], action: 'add-to-mood-board' }), ...refs.map(ref =>
+        call('x-saved.close', { ...ref, note: 'Reviewed the receipt' })),
+        call('catalog.search', { query: 'Inspect unsaved reference' })],
+    ];
+    mock.executeToolCall.mockResolvedValue({ state: 'completed', result: { status: 'queued' } });
+    for (const toolCalls of rounds) mock.runPrompt.mockResolvedValueOnce({ text: JSON.stringify({ toolCalls }) });
+    mock.runPrompt.mockResolvedValueOnce({ text: JSON.stringify({ message: 'Bookmarks handled.' }) });
+
+    await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'productive-bookmarks', wake: { kind: 'self' }, context: { text: '# Context' } });
+    expect(mock.runPrompt).toHaveBeenCalledTimes(6);
+    for (const [request] of mock.runPrompt.mock.calls) {
+      const schemas = JSON.parse(request.prompt.split('# PortOS semantic tools\n')[1].split('\n\n')[1]);
+      expect(schemas.map(({ name }) => name)).toEqual(expect.arrayContaining(mock.wakeToolNames));
+    }
+    expect(mock.executeToolCall.mock.calls.map(([input]) => input.call.name)).toEqual(rounds.flat().map(tool => tool.name));
   });
 
   it('preserves completed results across stateless provider rounds', async () => {
@@ -680,7 +725,8 @@ describe('persistent mind adapter', () => {
         message: 'I stayed within the task limit.',
         taskRequests: [taskRequest(10), taskRequest(11), taskRequest(12), taskRequest(13), taskRequest(14)],
         toolCalls: [],
-      }) });
+      }) })
+      .mockResolvedValueOnce({ text: JSON.stringify({ message: 'Two tasks queued.' }) });
 
     const recordCapabilityEvent = vi.fn(async () => true);
     const result = await createPersistentMindTurnAdapter().run({
@@ -699,7 +745,7 @@ describe('persistent mind adapter', () => {
     expect(directTaskCount + taskToolCount).toBe(5);
     expect(directTaskCount).toBe(2);
     expect(mock.runPrompt.mock.calls[1][0].prompt).toContain('intermediate round were not queued');
-    expect(mock.runPrompt).toHaveBeenCalledTimes(4);
+    expect(mock.runPrompt).toHaveBeenCalledTimes(5);
     const reply = result.events.find(event => event.kind === 'mind.reply').data.displayText;
     expect(reply).toContain('task request limit of 5');
     expect(reply).toContain('Queued CoS task task-1 (Task 10)');
@@ -1382,7 +1428,7 @@ describe('local-window tool result compaction', () => {
   // Sized so the base prompt leaves room for stubs but not previews; if the
   // response contract grows, lower the context here.
   it('falls back to per-call stubs that still name what ran', async () => {
-    const prompt = await runTwoRounds(47_300);
+    const prompt = await runTwoRounds(45_800);
     for (const id of ['r-1', 'r-2', 'r-3']) {
       expect(prompt).toContain(`{"requestId":"${id}","name":"catalog.search","state":"completed","compacted":true}`);
     }
