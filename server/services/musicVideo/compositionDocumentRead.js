@@ -125,6 +125,8 @@ const SHIPPED_CAMERA_RIG = new URL('../../lib/musicVideo/cameraRig.js', import.m
 // Known compatible shipped layered engines. Recognition only;
 // customized engines belong to the author and are never silently replaced.
 const UPGRADABLE_LAYERED_ENGINES = new Set([
+  // Shipped before neutral still-development filters were skipped.
+  '86434cf86f7730299558da8d39cbc6f7952dfdda5e112e72e34b7d5154ac46e8',
   // Shipped before the layered engine waited for deferred modules.
   'cbf7bb8abf01b262f2f18964d80fda9285c3cd735f2847379975d5301b493253',
   // Shipped before template additions preserved planned still-camera moves.

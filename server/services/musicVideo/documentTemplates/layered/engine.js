@@ -628,7 +628,10 @@
         const matchFilter = globalThis.__portosColorMatch?.filterCss?.(scene.sceneId)
           || ensureColorMatchFilter(scene);
         if (matchFilter) filters.push(matchFilter);
-        if (effect) filters.push(`contrast(${effect.contrast}) saturate(${effect.saturation})`);
+        // A neutral filter can still round pixels in Chrome's filtered drawing path.
+        if (effect && (effect.contrast !== 1 || effect.saturation !== 1)) {
+          filters.push(`contrast(${effect.contrast}) saturate(${effect.saturation})`);
+        }
         if (filters.length) ctx.filter = filters.join(' ');
         const view = handheldView(scene, cameraView(scene, seg(t, scene.startSec, scene.endSec)), lt);
         drawCover(source, view, punch);

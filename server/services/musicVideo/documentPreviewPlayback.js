@@ -8,7 +8,7 @@ import { layeredPreviewPlaybackSource, layeredPreviewSourceKey } from './preview
 
 const ROOT = fileURLToPath(new URL('./documentTemplates/', import.meta.url));
 const SHARED_BROWSER_ROOT = fileURLToPath(new URL('../../lib/musicVideo/', import.meta.url));
-const ENGINE_SHA256 = '86434cf86f7730299558da8d39cbc6f7952dfdda5e112e72e34b7d5154ac46e8';
+const ENGINE_SHA256 = '918a42bc3d22618460fc0d8e8332a323888917a88a8a80329547cf495b0fe7db';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const read = (directory, name) => readFile(join(directory, name));
 
