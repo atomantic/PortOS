@@ -10,6 +10,10 @@ const ACCOUNTS_FILE = join(PATHS.calendar, 'accounts.json');
 // different accounts must share one tail to preserve both changes.
 const queueWrite = createFileWriteQueue();
 
+// Live restores drain in-flight account writes (background sync token refreshes)
+// and hold new ones while accounts.json is replaced.
+export const withLiveRestore = restore => queueWrite(() => restore(noteReadinessChanged));
+
 async function loadAccounts() {
   await ensureDir(PATHS.calendar);
   // Account mutations must never save an empty map over unreadable account bytes.

@@ -12,6 +12,10 @@ const DATA_DIR = PATHS.meatspace;
 const EPIGENETIC_FILE = join(DATA_DIR, 'epigenetic.json');
 const queueWrite = createFileWriteQueue();
 
+// Live restores drain in-flight intervention writes and hold new ones while
+// epigenetic.json is replaced.
+export const withLiveRestore = restore => queueWrite(() => restore());
+
 
 /**
  * Curated neuroprotective interventions with evidence-based dosage ranges.

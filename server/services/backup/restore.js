@@ -822,6 +822,17 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
       return metaMutex(() => inner(invalidateDigitalTwinCaches));
     },
   },
+  {
+    name: 'identity goals and derived records',
+    appliesTo: scope => ['goals', 'chronotype', 'longevity'].some(name => restoresFile(scope, `digital-twin/${name}.json`)),
+    hold: async inner => (await import('../identity/store.js')).withLiveRestore(inner),
+  },
+  cachedStoreOwner('calendar/accounts.json', () => import('../calendarAccounts.js')),
+  {
+    name: 'epigenetic interventions',
+    appliesTo: scope => restoresFile(scope, 'meatspace/epigenetic.json'),
+    hold: async inner => (await import('../epigenetic.js')).withLiveRestore(inner),
+  },
   cachedStoreOwner('digital-twin/social-accounts.json', () => import('../socialAccounts.js')),
   cachedStoreOwner('digital-twin/feedback.json', () => import('../feedbackStore.js')),
   {
