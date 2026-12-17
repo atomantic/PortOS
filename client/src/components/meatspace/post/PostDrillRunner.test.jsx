@@ -197,3 +197,23 @@ describe('PostDrillRunner training verdict accessibility', () => {
     expect(document.activeElement).toBe(region);
   });
 });
+
+describe('PostDrillRunner countdown resume', () => {
+  const session = (drillStartedAt, timeExpired = vi.fn()) => ({
+    currentDrill: { type: 'multiplication', questions: [{ prompt: '2 x 3', expected: 6 }], timeLimitSec: 120 },
+    currentQuestionIndex: 0, currentDrillIndex: 0, drillCount: 1, state: 'drilling', isTraining: false,
+    lastAnswer: null, submitAnswer: vi.fn(), skipQuestion: vi.fn(), acknowledgeAnswer: vi.fn(),
+    timeExpired, drillStartedAt,
+  });
+
+  it('shows the remaining time from the restored drill start', () => {
+    const { container } = render(<PostDrillRunner session={session(Date.now() - 30000)} />);
+    expect(container.textContent).toMatch(/(89|90)s remaining/);
+  });
+
+  it('expires at once when the time ran out during a reload', () => {
+    const timeExpired = vi.fn();
+    render(<PostDrillRunner session={session(Date.now() - 130000, timeExpired)} />);
+    expect(timeExpired).toHaveBeenCalledTimes(1);
+  });
+});
