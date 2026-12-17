@@ -2,7 +2,28 @@
 
 import { SOCKET_EVENT_ROOMS } from './rooms.js';
 
+// One checkpoint download frame, shared by the llama.cpp, MTPLX and Slotstream runtimes. `event` walks
+// start, progress, complete, error or cancelled; the identity fields name what is downloading.
+const downloadFrame = (summary) => ({
+  direction: 'server-to-client', summary,
+  payloadSchema: {
+    type: 'object', required: ['event'],
+    properties: {
+      event: { type: 'string' }, model: { type: 'string' }, presetId: { type: 'string' }, role: { type: 'string' }, path: { type: 'string' },
+      received: { type: ['number', 'null'] }, total: { type: ['number', 'null'] }, message: { type: ['string', 'null'] },
+    },
+  },
+});
+
 export const READINESS_SOCKET_CONTRACTS = {
+  'providers:changed': {
+    direction: 'server-to-client',
+    summary: 'The provider list or its model catalog changed (provider write, local runtime sync, runtime start); refetch providers.',
+    payloadSchema: { type: 'null' },
+  },
+  'llamaServer:download': downloadFrame('A llama.cpp speculative-decode model download advanced; the runtime card renders it as a bar on the row that started it.'),
+  'mtplx:download': downloadFrame('An MTPLX checkpoint pull advanced; the runtime card renders byte progress on its row.'),
+  'slotstream:download': downloadFrame('A Slotstream checkpoint download advanced; the runtime card renders byte progress on its row.'),
   'system:health:changed': {
     room: SOCKET_EVENT_ROOMS['system:health:changed'],
     direction: 'server-to-client',

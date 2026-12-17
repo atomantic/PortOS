@@ -3,6 +3,16 @@ import { buildSocketEventCatalog } from './socketEventCatalog.js';
 import { SOCKET_EVENT_ROOMS } from './socketContracts/rooms.js';
 import { SOCKET_EVENT_CONTRACTS, socketEventContract, socketEventContractDirections } from './socketEventContracts.js';
 
+// Domains whose every observed event must carry a payload schema, so a new CoS, Mind, Music Video,
+// Media or local-runtime event cannot ship unmodeled. Extend this list as a domain reaches full
+// coverage; it never shrinks. The `<room>:subscribed`/`:unsubscribed` acks are payload-free frames
+// answering a subscribe request and are exempt, as in the inventory guard.
+const FULLY_MODELED_DOMAINS = [
+  'cos', 'music-video',
+  'media', 'media-jobs', 'media-prompt-history', 'image-gen', 'video-gen', 'audio-gen', 'sprites',
+  'providers', 'llamaServer', 'mtplx', 'slotstream', 'footageArchive',
+];
+const SUBSCRIPTION_ACK = /:(?:un)?subscribed$/;
 const FORBIDDEN_FALSE_POSITIVE_EVENTS = [
   'literal', 'close', 'end', 'timeout', 'error', 'connect', 'connect_error', 'disconnect',
 ];
@@ -25,8 +35,14 @@ describe('socket event catalog', () => {
       payloadSchemas: { 'client-to-server': expect.objectContaining({ type: 'object' }) },
     });
     expect(catalog.events.find((event) => event.event === 'cos:mind:event')).toMatchObject({
-      contractStatus: 'generated',
+      contractStatus: 'modeled',
       directions: ['server-to-client'],
+      payloadSchemas: { 'server-to-client': expect.objectContaining({ type: 'object', required: expect.arrayContaining(['eventId', 'kind']) }) },
+    });
+    expect(catalog.events.find((event) => event.event === 'cos:subscribe')).toMatchObject({
+      contractStatus: 'modeled',
+      modeledDirections: ['client-to-server'],
+      payloadSchemas: { 'client-to-server': expect.objectContaining({ properties: { taskLists: expect.any(Object) } }) },
     });
   });
 
@@ -88,5 +104,14 @@ describe('socket event catalog', () => {
         },
       });
     }
+  });
+
+  it.each(FULLY_MODELED_DOMAINS)('models every event of the %s domain', async (domain) => {
+    const catalog = await buildSocketEventCatalog();
+    const events = catalog.events.filter((event) => event.domain === domain && !SUBSCRIPTION_ACK.test(event.event));
+    expect(events.length, `${domain} has events`).toBeGreaterThan(0);
+    const unmodeled = events.filter((event) => event.contractStatus !== 'modeled'
+      || event.modeledDirections.some((direction) => !event.payloadSchemas[direction]));
+    expect(unmodeled.map((event) => event.event)).toEqual([]);
   });
 });

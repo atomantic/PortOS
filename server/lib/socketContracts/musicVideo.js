@@ -1,5 +1,30 @@
 /** Music Video project, research, and render Socket.IO contracts. */
 
+// Every project-scoped frame names its project; the snapshot a frame carries is the persisted project record.
+const sceneTakeFrame = (summary, properties) => ({
+  direction: 'server-to-client', summary,
+  payloadSchema: {
+    type: 'object', required: ['projectId', 'sceneId'],
+    properties: { projectId: { type: 'string' }, sceneId: { type: 'string' }, takes: { type: 'array', items: { type: 'object' } }, lastFailure: { type: ['object', 'null'] }, takeId: { type: ['string', 'null'] }, ...properties },
+  },
+});
+// A run advancing: the run presented to the client plus the project it was persisted on.
+const runFrame = (summary, extra = {}, required = []) => ({
+  direction: 'server-to-client', summary,
+  payloadSchema: {
+    type: 'object', required: ['projectId', 'runId', 'run', 'project', ...required],
+    properties: { projectId: { type: 'string' }, runId: { type: 'string' }, run: { type: 'object' }, project: { type: 'object' }, ...extra },
+  },
+});
+// A project change broadcast with the persisted snapshot.
+const projectFrame = (summary, extra = {}, required = []) => ({
+  direction: 'server-to-client', summary,
+  payloadSchema: {
+    type: 'object', required: ['projectId', ...required],
+    properties: { projectId: { type: 'string' }, project: { type: 'object' }, ...extra },
+  },
+});
+
 export const MUSIC_VIDEO_SOCKET_CONTRACTS = {
   'music-video:render-cleanup': {
     direction: 'server-to-client', summary: 'Derived render cleanup changed; refresh the project render inventory.',
@@ -55,6 +80,58 @@ export const MUSIC_VIDEO_SOCKET_CONTRACTS = {
     direction: 'server-to-client',
     summary: 'A completed render was filed into a music video collection; refresh the project media pool.',
     payloadSchema: { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' } }, additionalProperties: false },
+  },
+  'music-video:scene-image': sceneTakeFrame(
+    'A scene reference or end frame was filed durably as a take; apply the scene\'s take list and selected frame ids.',
+    { referenceImageId: { type: ['string', 'null'] }, endImageId: { type: ['string', 'null'] } },
+  ),
+  'music-video:scene-video': sceneTakeFrame(
+    'A scene clip was filed durably as a take (render, sequence split, upscale or trim); apply the scene\'s take list and selected clip.',
+    { videoHistoryId: { type: ['string', 'null'] }, offsetFrames: { type: ['integer', 'null'] } },
+  ),
+  'music-video:scene-failure': {
+    direction: 'server-to-client',
+    summary: 'A scene render failed, or its recorded failure was cleared (`lastFailure: null`).',
+    payloadSchema: {
+      type: 'object', required: ['projectId', 'sceneId', 'lastFailure'], additionalProperties: false,
+      properties: { projectId: { type: 'string' }, sceneId: { type: 'string' }, lastFailure: { type: ['object', 'null'] } },
+    },
+  },
+  'music-video:shot-render': {
+    direction: 'server-to-client',
+    summary: 'A shot\'s cached render segment is rendering (with progress, at most every 5%), rendered, canceled or failed.',
+    payloadSchema: {
+      type: 'object', required: ['projectId', 'sceneId', 'state'], additionalProperties: false,
+      properties: {
+        projectId: { type: 'string' }, sceneId: { type: 'string' },
+        state: { type: 'string', enum: ['rendering', 'rendered', 'canceled', 'failed'] },
+        progress: { type: 'number', minimum: 0, maximum: 1 }, startedAt: { type: 'number' },
+        error: { type: ['string', 'null'] }, failedAt: { type: 'string' },
+      },
+    },
+  },
+  'music-video:auto-review': runFrame('An opt-in auto-review run advanced; apply the run, the action it took and the project.', { action: { type: ['object', 'null'] } }),
+  'music-video:production': runFrame('A server-owned production run advanced; apply the run, the action it took and the project.', { action: { type: ['object', 'null'] } }),
+  'music-video:autonomous': runFrame('A fully autonomous run (prompt, lyrics, song, video) advanced; apply the run and the project.'),
+  'music-video:cast-and-sets': projectFrame(
+    'The Cast & Sets check-in advanced; apply its stage and the presented project.',
+    { stage: { type: ['object', 'null'] } }, ['project'],
+  ),
+  'music-video:cover-art': projectFrame('The release cover art was composed, or its source image was queued or failed; apply the project.', {}, ['project']),
+  'music-video:dev-artifact': projectFrame(
+    'A development artifact changed (`artifactId` null when the project changed without one); apply the project.',
+    { artifactId: { type: ['string', 'null'] } }, ['artifactId', 'project'],
+  ),
+  'music-video:publish-draft': {
+    direction: 'server-to-client',
+    summary: 'A publish draft tab was queued, filling, filled (open), closed by hand, discarded or recorded as posted (with the post `url` and the saved project).',
+    payloadSchema: {
+      type: 'object', required: ['projectId', 'target', 'state'], additionalProperties: false,
+      properties: {
+        projectId: { type: 'string' }, draftId: { type: 'string' }, target: { type: 'string' }, state: { type: 'string' },
+        message: { type: 'string' }, url: { type: 'string' }, project: { type: 'object' },
+      },
+    },
   },
   'music-video:project:changed': Object.freeze({
     direction: 'server-to-client',
