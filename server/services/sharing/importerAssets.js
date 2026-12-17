@@ -1,13 +1,14 @@
 /** Verify and publish asset bytes referenced by shared manifests. */
 
 import { isStr } from '../../lib/textUtils.js';
-import { join, resolve, relative, sep, dirname } from 'path';
+import { join, dirname } from 'path';
 import { isHexHash, bucketBlobPath, bucketBlobSidecarPath, imageSidecarName, sanitizeAssetFilename } from './buckets.js';
 import { isTransferMediaFilename } from './peerSyncAssetMetadata.js';
 import { PATHS, atomicWrite, unlinkGuarded, ensureDir } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { realpath, lstat, open, link } from 'fs/promises';
-import { constants, existsSync } from 'fs';
+import { link } from 'fs/promises';
+import { existsSync } from 'fs';
+import { readBucketFile } from './bucketRead.js';
 import { ASSET_PULL_MAX_BYTES, SIDECAR_MAX_BYTES } from './assetLimits.js';
 import { detectMediaManifest, detectImageFormat } from '../../lib/mimeTypes.js';
 import { createHash, randomUUID } from 'crypto';
@@ -108,34 +109,7 @@ export function copyAssetsLocally(bucketPath, assetRefs) {
   return withBackupAssetPublication(() => copyAssetsLocallyAdmitted(bucketPath, assetRefs));
 }
 
-// Pin reads to one regular-file descriptor. A cloud-sync writer can replace
-// paths during inspection; neither a symlink nor a later path swap may select
-// the bytes we publish. The extra byte detects growth without an unbounded read.
-async function readBucketAsset(bucketPath, sourcePath, maxBytes) {
-  const root = await realpath(bucketPath);
-  const source = await realpath(sourcePath);
-  const expected = resolve(root, relative(resolve(bucketPath), resolve(sourcePath)));
-  if (source !== expected || !source.startsWith(`${root}${sep}`)) return null;
-  const info = await lstat(sourcePath);
-  if (!info.isFile() || info.size > maxBytes) return null;
-  const handle = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const opened = await handle.stat();
-    if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino
-      || opened.size > maxBytes || await realpath(sourcePath) !== source) return null;
-    const buffer = Buffer.alloc(opened.size + 1);
-    let length = 0;
-    while (length < buffer.length) {
-      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
-      if (!bytesRead) break;
-      length += bytesRead;
-    }
-    if (length > opened.size) return null;
-    return buffer.subarray(0, length);
-  } finally {
-    await handle.close();
-  }
-}
+const readBucketAsset = readBucketFile;
 
 async function verifiedBucketAsset(bucketPath, sourcePath, { hash, image = false, maxBytes = ASSET_PULL_MAX_BYTES } = {}) {
   const buffer = await readBucketAsset(bucketPath, sourcePath, maxBytes).catch(() => null);

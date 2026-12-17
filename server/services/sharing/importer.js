@@ -29,7 +29,7 @@ import {
 } from '../../lib/schemaVersions.js';
 import { isSafeRecordId } from '../../lib/zodCompat.js';
 import { bucketRecordPath, getBucket } from './buckets.js';
-import { readJSONFile } from '../../lib/fileUtils.js';
+import { readBucketJson } from './bucketRead.js';
 import { mergePeerAnnotations } from '../mediaAnnotations.js';
 import { sharingEvents, isSelfAuthored, applyInbox, pruneSelfAuthoredInbox } from './importerInbox.js';
 import { isPlainObject } from '../../lib/objects.js';
@@ -67,7 +67,7 @@ async function processAnnotationManifest(bucket, manifest) {
   if (!isSafeRecordId(recordId)) return { applied: 0, missing: true, reason: 'bad-record-id' };
   const recordPath = bucketRecordPath(bucket.path, 'media-annotations', recordId);
   // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-  const record = await readJSONFile(recordPath, null, { logError: false });
+  const record = await readBucketJson(bucket.path, recordPath);
   if (!record) return { applied: 0, missing: true, reason: 'record-not-synced' };
   // record.instanceId is the source-of-truth for the author; fall back to the
   // manifest envelope for older records that omit it.
