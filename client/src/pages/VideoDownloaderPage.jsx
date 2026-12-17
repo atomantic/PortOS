@@ -2,7 +2,7 @@ import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { useState } from 'react';
 import MediaImage from '../components/MediaImage';
 import PageHeader from '../components/PageHeader';
-import { Download, Film, Loader2, Trash2, ExternalLink, Video } from '../components/icons';
+import { Download, Film, Loader2, Trash2, ExternalLink, Video, Copy } from '../components/icons';
 import BrailleSpinner from '../components/BrailleSpinner';
 import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';
@@ -17,6 +17,7 @@ import usePendingDeletePeerNames from '../hooks/usePendingDeletePeerNames.js';
 import { isSafeHref } from '../lib/isSafeHref.js';
 import { timeAgo, formatTimecode } from '../lib/formatters';
 import { mediaDeleteOutcome } from '../lib/mediaDeleteOutcome';
+import { copyToClipboard } from '../lib/clipboard';
 
 const loadVideoDownloads = () => listVideoDownloads({ silent: true });
 
@@ -195,6 +196,16 @@ export default function VideoDownloaderPage() {
                     <span>{timeAgo(d.createdAt)}</span>
                     {d.durationSec != null && <span>· {formatTimecode(d.durationSec)}</span>}
                   </div>
+                  {d.filePath && (
+                    <div className="flex items-center gap-2 mt-1 min-w-0">
+                      <span className="text-[11px] text-gray-400 break-all" title={d.filePath}>File: {d.filePath}</span>
+                      <button type="button" onClick={() => copyToClipboard(d.filePath, 'Path copied')}
+                        aria-label={`Copy file path for ${d.title || 'video'}`}
+                        className="shrink-0 inline-flex items-center gap-1 border border-port-border rounded px-2 py-1 text-xs text-gray-300 hover:text-white">
+                        <Copy size={12} /> Copy path
+                      </button>
+                    </div>
+                  )}
                   {isSafeHref(d.sourceUrl) ? (
                     <a
                       href={d.sourceUrl}

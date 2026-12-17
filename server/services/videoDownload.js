@@ -110,13 +110,22 @@ export function cancelVideoDownload(jobId) {
   return true;
 }
 
+// Paths are response-only: history may sync to installations with different roots.
+async function withLocalFilePath(entry) {
+  const { filename } = entry;
+  if (typeof filename !== 'string' || !filename || basename(filename) !== filename) return entry;
+  const filePath = join(PATHS.videos, filename);
+  const present = await access(filePath).then(() => true, () => false);
+  return present ? { ...entry, filePath } : entry;
+}
+
 /** List downloaded videos — the `source: 'download'` slice of video-history, newest first. */
 export async function listDownloads() {
   // No `.catch(() => [])`: that re-swallowed exactly what `loadHistory`'s strict
   // read exists to surface (#4115), turning an unreadable history into a
   // confident "you have no downloads". Let it bubble to the error middleware.
   const history = await loadHistory();
-  return (Array.isArray(history) ? history : []).filter((h) => h?.source === 'download');
+  return Promise.all((Array.isArray(history) ? history : []).filter((h) => h?.source === 'download').map(withLocalFilePath));
 }
 
 /**
@@ -334,7 +343,7 @@ export async function startVideoDownload(url, { onSettled } = {}) {
 
       const { entry } = result;
       console.log(`📥 Video download ${shortId(jobId)} complete — "${entry.title}" (${entry.filename})`);
-      broadcastSse(job, { type: 'complete', id: jobId, video: entry });
+      broadcastSse(job, { type: 'complete', id: jobId, video: await withLocalFilePath(entry) });
       settle({ outcome: 'complete' });
     } catch (err) {
       console.error(`❌ Video download ${shortId(jobId)} failed: ${err?.message || err}`);

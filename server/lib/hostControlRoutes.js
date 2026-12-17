@@ -313,6 +313,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/apps/:id/removal-preview',
   'GET /api/apps/:id/quality-schedule',
   'GET /api/devtools/video-download/yt-dlp',
+  // Live progress and the completed entry, which carries the local file path (#23737).
+  'GET /api/devtools/video-download/:jobId/events',
   'GET /api/music/setup/runtime-install',
   'GET /api/music/suno/status',
   // Host version and Python probes; image/video setup also return host paths (#20300).

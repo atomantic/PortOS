@@ -1,7 +1,7 @@
-import { afterAll, beforeEach, describe, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import express from '../lib/http/index.js';
-import { expectAuthorizedWorkflows, expectRemoteRefusal } from '../test/helpers/hostControlTestHarness.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
@@ -17,6 +17,12 @@ vi.mock('../services/auth.js', async (importOriginal) => ({
 vi.mock('../services/settings.js', () => ({
   settingsEvents: new EventEmitter(),
   getSettings: vi.fn(async () => ({})),
+}));
+
+const download = { id: 'dl-1', source: 'download', filename: 'dl-1.mp4', filePath: '/example/videos/dl-1.mp4' };
+vi.mock('../services/videoDownload.js', () => ({
+  listDownloads: vi.fn(async () => [download]),
+  attachDownloadSseClient: vi.fn(() => true),
 }));
 
 const effect = vi.fn();
@@ -54,5 +60,23 @@ describe('private operator reads behind the host-control gate (#23737)', () => {
     await expectAuthorizedWorkflows({
       auth, mounts, workflows: paths.map((path) => ['get', path, undefined, effect, 200]),
     });
+  });
+});
+
+describe('video download listing and progress stream (#23737)', () => {
+  const videoMounts = async () => [['/api/devtools/video-download', (await import('./videoDownload.js')).default]];
+
+  it('omits the host file path for a remote password-free caller and keeps it locally', async () => {
+    const mounts = await videoMounts();
+    const remote = await callRoute(await hostControlApp('192.0.2.10', mounts), ['get', '/api/devtools/video-download/downloads']);
+    expect(remote.status).toBe(200);
+    expect(remote.body).toEqual([{ id: 'dl-1', source: 'download', filename: 'dl-1.mp4' }]);
+    const local = await callRoute(await hostControlApp('127.0.0.1', mounts), ['get', '/api/devtools/video-download/downloads']);
+    expect(local.body).toEqual([download]);
+  });
+
+  it('refuses the progress stream to a remote password-free caller', async () => {
+    const { attachDownloadSseClient } = await import('../services/videoDownload.js');
+    await expectRemoteRefusal(await videoMounts(), ['get', '/api/devtools/video-download/job-1/events', undefined, attachDownloadSseClient]);
   });
 });

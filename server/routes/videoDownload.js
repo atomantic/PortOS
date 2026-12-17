@@ -39,6 +39,8 @@ import {
   videoDownloadAnalysisBodySchema,
 } from '../lib/mediaGenerationValidation.js';
 
+import { requestHasHostControl } from '../lib/requestOrigin.js';
+
 const router = Router();
 
 router.post('/', asyncHandler(async (req, res) => {
@@ -54,7 +56,9 @@ router.get('/active', (_req, res) => {
 // are always two-segment — `:jobId/events`, `:jobId/cancel`), so no collision.
 router.get('/downloads', asyncHandler(async (req, res) => {
   const page = validateRequest(paginationQuerySchema, req.query);
-  const downloads = await listDownloads();
+  const listed = await listDownloads();
+  // Absolute host paths are for the local operator; others get the inventory without them.
+  const downloads = requestHasHostControl(req) ? listed : listed.map(({ filePath: _filePath, ...rest }) => rest);
   if (!isPaginationRequested(page)) return res.json(downloads);
   res.json(paginateArray(downloads, page, { defaultLimit: 50, maxLimit: 500 }));
 }));
