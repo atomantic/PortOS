@@ -94,11 +94,6 @@ const investigationTask = () => ({
   metadata: { isInvestigation: true },
 });
 
-const engines = [
-  ['evaluateTasks', () => evaluateTasks()],
-  ['dequeueNextTask', () => dequeueNextTask()],
-];
-
 const readyIds = () => mocks.emit.mock.calls
   .filter(([event]) => event === 'task:ready')
   .map(([, task]) => task.id);
@@ -138,7 +133,9 @@ beforeEach(() => {
   resetFixtures();
 });
 
-describe.each(engines)('%s Priority-2 public boundary', (_name, run) => {
+describe('dequeueNextTask Priority-2 public boundary', () => {
+  const run = () => dequeueNextTask();
+
   it('skips an auto-approved task whose scheduled analysis type is disabled', async () => {
     mocks.cosTaskData.autoApproved = [
       ordinaryTask('disabled-task', 'disabled'),
@@ -184,7 +181,9 @@ describe.each(engines)('%s Priority-2 public boundary', (_name, run) => {
 const dueAgent = (id) => ({ id, name: `Agent ${id}`, description: 'example', appId: `app-${id}` });
 const featureAgentIds = () => readyIds().filter(id => id.startsWith('fa-run-'));
 
-describe.each(engines)('%s Priority-3.6 feature-agent tier', (_name, run) => {
+describe('dequeueNextTask Priority-3.6 feature-agent tier', () => {
+  const run = () => dequeueNextTask();
+
   it('spawns a due feature agent and marks it pending so the next cycle skips it', async () => {
     mocks.dueFeatureAgents = [dueAgent('a')];
 
@@ -224,7 +223,7 @@ describe.each(engines)('%s Priority-3.6 feature-agent tier', (_name, run) => {
   });
 });
 
-it('keeps cooldown decision logging in the evaluate adapter only', async () => {
+it('records cooldown decisions only for an explicit evaluation', async () => {
   const blockedTask = { ...ordinaryTask('cooldown-task', 'enabled'), metadata: { analysisType: 'enabled', app: 'app-a' } };
   mocks.cooldownAppId = 'app-a';
   mocks.cosTaskData.autoApproved = [blockedTask];

@@ -287,8 +287,8 @@ describe('subAgentSpawner — host-shutdown hold (#14170)', () => {
 describe('subAgentSpawner — local-endpoint capacity hold (#4834)', () => {
   // A CoS agent runs a vendor CLI that opens its own connection to the local
   // model server, so promptRunner's in-flight gate never sees it. The hold lives
-  // at this listener rather than in `dequeueNextTask` because six other emitters
-  // (evaluateTasks, forceSpawnTask, the job scheduler, the Creative Director
+  // at this listener rather than in `dequeueNextTask` because other emitters
+  // (forceSpawnTask, the job scheduler, the Creative Director
   // bridge, …) reach the spawner without passing through the scheduler at all.
   let release;
 

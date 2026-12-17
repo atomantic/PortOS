@@ -168,7 +168,7 @@ async function handleTaskReady(task) {
 
   // 5. Local inference endpoint at capacity. A CoS agent runs a vendor CLI with its own connection to the local
     //    model server, so promptRunner's in-flight gate never sees it; without this two agents can hit one GPU and
-    //    OOM. Held HERE because `dequeueNextTask` is only one emitter (evaluateTasks, forceSpawnTask, the job
+    //    OOM. Held HERE because `dequeueNextTask` is only one emitter (forceSpawnTask, the job
     //    scheduler and the Creative Director bridge reach this listener directly). The slot is reserved across the
     //    spawn window and released below, since the agent isn't countable until it reaches `running`.
   try {

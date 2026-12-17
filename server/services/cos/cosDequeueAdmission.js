@@ -1,24 +1,17 @@
 /**
- * Tracks spawn capacity and shares admission decisions between the CoS dequeue and evaluation cycles.
+ * Tracks spawn capacity and holds the admission decisions of the CoS spawn engine.
  *
- * The spawn-side scheduler `dequeueNextTask` (in cosDequeue.js) fills open agent slots
- * by draining four priority tiers in order. This module holds the capacity and
- * ownership decisions — the per-cycle capacity tracker and
- * the idle tier-eligibility predicate — so the scheduler and its unit
- * tests share ONE implementation instead of the tests re-deriving a local
- * replica of the guards.
+ * The spawn engine `dequeueNextTask` (in cosDequeue.js) fills open agent slots
+ * by draining its priority tiers in order: 0 on-demand (bypasses pause) → 1 user
+ * → 2 auto-approved → 3.6 feature agents → 4 idle review. This module holds the
+ * capacity and ownership decisions — the per-cycle capacity tracker and the
+ * idle tier-eligibility predicate — so the scheduler and its unit tests share
+ * ONE implementation instead of the tests re-deriving a local replica of the
+ * guards.
  *
- * Idle review has one shared admission/handoff workflow here: check the
+ * Idle review's admission/handoff workflow lives here too: check the
  * autonomous ceiling and project eligibility BEFORE preparation can consume a
- * human request or commit cooldown/marker state. The two engines retain only
- * their trigger ordering and dispatch adapters.
- *
- * Priority-tier order, shared by BOTH engines (`dequeueNextTask` in cosDequeue.js and
- * `evaluateTasks` in cosTaskGenerator.js; pinned by the source-order regression
- * tests in cos.test.js): 0 on-demand (bypasses pause) → 1 user → 2 auto-approved
- * → 3.6 feature agents → 4 idle review. The evaluator additionally runs `maybeQueueImprovementTasks` between 2 and
- * 3.6, which only WRITES queue rows (batch regeneration) and never spawns, so the
- * event-driven dequeue deliberately has no counterpart.
+ * human request or commit cooldown/marker state.
  */
 
 import { hasActiveTaskOwner } from '../agent/agentState.js';
@@ -156,8 +149,8 @@ export function createDequeueCapacity(state, {
 /**
  * How many in-flight spawns hold a slot that `runningAgents` does not count yet:
  * a task sits in `spawningTasks` for the whole spawn, but its agent only shows
- * as `running` in state once registered. Both engines subtract this from their
- * free-slot count so skipping the in-flight task cannot over-spawn past
+ * as `running` in state once registered. The capacity tracker subtracts this
+ * from its free-slot count so skipping the in-flight task cannot over-spawn past
  * `maxConcurrentAgents`.
  */
 export function countUnregisteredInFlight(inFlightTaskIds, agents = {}) {
@@ -186,9 +179,9 @@ export function countRunningAgentsByLocalEndpoint(agents, endpointForAgent) {
 }
 
 /**
- * Priority 3.6 (feature agents) tier. Shared by both spawn engines: due feature
- * agents are autonomous work, so they yield to pending user tasks, need CoS
- * auto-run in `execute`, and spend only the autonomous ceiling. Each admitted
+ * Priority 3.6 (feature agents) tier. Due feature agents are autonomous work,
+ * so they yield to pending user tasks, need CoS auto-run in `execute`, and
+ * spend only the autonomous ceiling. Each admitted
  * agent is marked as holding a pending task so a second cycle cannot re-spawn it.
  *
  * Priority 3.5 (autonomous jobs) has no inline tier: those are handled by
@@ -196,8 +189,8 @@ export function countRunningAgentsByLocalEndpoint(agents, endpointForAgent) {
  * executeScheduledJob(). Spawning them here as well caused duplicate agent spawns
  * on startup when both paths fired for the same past-due job.
  *
- * `spawnedCount()` reads the engine's live spawn total (it grows as agents are
- * admitted); `canSpawn`/`emitSpawn`/`trackSpawn` are the engine's own hooks.
+ * `spawnedCount()` reads the cycle's live spawn total (it grows as agents are
+ * admitted); `canSpawn`/`emitSpawn`/`trackSpawn` are the cycle's capacity hooks.
  */
 export async function admitFeatureAgentTasks({
   spawnedCount,
@@ -249,9 +242,6 @@ export function isIdleTierEligible({ spawned, hasPendingUserTasks, idleReviewEna
  * admission decision on the task it produced is final (`admittedTask` is that
  * task, or null when none will run).
  *
- * Lives beside `isIdleTierEligible` for the same reason: both spawn engines run
- * their own copy of the idle-review tier, and anything the two must agree on
- * belongs in ONE body rather than in a pair of blocks a grep test has to police.
  * The import is deferred so the far more common uncarded tick — every idle tick
  * that did not steal a request — pays neither the module nor a task read.
  */
@@ -262,9 +252,9 @@ export async function closeStolenIdleReviewCard(cardId, admittedTask) {
 }
 
 /**
- * Shared idle-review lifecycle for the periodic and dequeue engines. Capacity
- * comes from each engine's existing tracker; the same committed admission
- * predicate filters apps before generation and admits the resulting task.
+ * Idle-review lifecycle for the spawn engine. Capacity comes from the cycle's
+ * tracker; the same committed admission predicate filters apps before
+ * generation and admits the resulting task.
  * Local-endpoint denial remains the spawn chokepoint's durable hold/release.
  */
 export async function admitIdleReviewTask({
@@ -274,7 +264,7 @@ export async function admitIdleReviewTask({
   cosAutonomyMode,
   autonomousSlotCeiling,
   ignoreTaskId = null,
-}, { canSpawn, emitSpawn, trackSpawn, deferPreflightDispatch = null }) {
+}, { canSpawn, emitSpawn, trackSpawn }) {
   if (!isIdleTierEligible({
     spawned: alreadySpawned,
     hasPendingUserTasks,
@@ -290,7 +280,6 @@ export async function admitIdleReviewTask({
   let preflightCardId = null;
   let endPreflight = () => {};
   let handoffAttempted = false;
-  let preflightTransferred = false;
   try {
     const generated = await generateIdleReviewTask(state, {
       ignoreTaskId,
@@ -306,10 +295,7 @@ export async function admitIdleReviewTask({
       emitSpawn(task);
       trackSpawn(task);
     }
-    if (admitted && preflightCardId && deferPreflightDispatch) {
-      deferPreflightDispatch(task.id, { cardId: preflightCardId, resultTaskId: task.id, endPreflight, persisted: false });
-      preflightTransferred = true;
-    } else await closeStolenIdleReviewCard(preflightCardId, admitted ? task : null);
+    await closeStolenIdleReviewCard(preflightCardId, admitted ? task : null);
   } catch (error) {
     if (preflightCardId) {
       const { finishPreflightCard } = await import('../preflightTaskCard.js');
@@ -319,7 +305,7 @@ export async function admitIdleReviewTask({
     }
     throw error;
   } finally {
-    if (!preflightTransferred) endPreflight();
+    endPreflight();
   }
 }
 
@@ -342,10 +328,6 @@ export async function admitIdleReviewTask({
  * `TASKS.md` writes `| APPROVAL |` on a withheld row (#7367), which reads back as
  * `approvalRequired: true` + `autoApproved: false`. Both are checked so the hold
  * survives whichever half a producer or a peer merge happens to carry.
- *
- * Lives beside `isIdleTierEligible` for the same reason: both spawn engines run
- * their own copy of the user tier, and anything the two must agree on belongs in
- * ONE body rather than in a pair of blocks a grep test has to police.
  */
 export function isUserTaskRunnableUnattended(task) {
   return task?.autoApproved !== false && task?.approvalRequired !== true;

@@ -239,7 +239,7 @@ export function __resetLocalEndpointSpawnReservations() {
  * Claim a local-endpoint spawn slot for `task`, or report why it must wait.
  *
  * This is the AUTHORITATIVE cap. The scheduler-side check in `dequeueNextTask` only avoids emitting a `task:ready`
- * that would be held anyway; other emitters (evaluateTasks, forceSpawnTask, cosJobScheduler, the Creative Director
+ * that would be held anyway; other emitters (forceSpawnTask, cosJobScheduler, the Creative Director
  * bridge, ...) bypass it, so the gate lives where all funnel: subAgentSpawner's `task:ready` listener.
  *
  * `{ ok: true }` with a no-op release when the task has no local endpoint. Callers MUST invoke `release()` in a

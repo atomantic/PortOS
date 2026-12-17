@@ -160,14 +160,9 @@ vi.mock('../featureAgents.js', async (importActual) => ({
   },
 }));
 
-const { evaluateTasks } = await import('./cosTaskGenerator.js');
 const { dequeueNextTask, init } = await import('./cos.js');
 const { cosEvents } = await import('./cosEvents.js');
 
-const engines = [
-  ['evaluateTasks', () => evaluateTasks({ initialStartup: true })],
-  ['dequeueNextTask', () => dequeueNextTask({ ignoreTaskId: 'completed-task' })],
-];
 const readyTasks = () => mocks.emit.mock.calls.filter(([event]) => event === 'task:ready').map(([, task]) => task);
 const app = (id = 'example-app') => ({ id, name: 'Example App' });
 const request = () => ({ id: 'demand-1', appId: 'example-app', taskType: 'code-quality', targetPullRequest: { number: 42, repo: 'example/repo' } });
@@ -202,7 +197,9 @@ beforeEach(() => {
   mocks.hookInputs = [];
 });
 
-describe.each(engines)('%s idle admission public boundary', (name, run) => {
+describe('dequeueNextTask idle admission public boundary', () => {
+  const run = () => dequeueNextTask({ ignoreTaskId: 'completed-task' });
+
   it('retains a full project Run and later dispatches it once with the original scope and card', async () => {
     const originalRequest = request();
     mocks.requests = [originalRequest];
@@ -243,7 +240,7 @@ describe.each(engines)('%s idle admission public boundary', (name, run) => {
     await run();
     expect(readyTasks()).toHaveLength(1);
     expect(mocks.activity['example-app']).toMatchObject({ cooldown: true, activeAgentId: expect.stringMatching(/^idle-review-/) });
-    expect(mocks.hookInputs[0].ignoreTaskId).toBe(name === 'dequeueNextTask' ? 'completed-task' : null);
+    expect(mocks.hookInputs[0].ignoreTaskId).toBe('completed-task');
     await run();
     expect(readyTasks()).toHaveLength(1);
   });
