@@ -12,7 +12,7 @@ import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel
 import ReferenceImagesEditor from '../components/threejsModels/ReferenceImagesEditor';
 import SubjectFamilySelect from '../components/threejsModels/SubjectFamilySelect';
 import useThreejsModelFamilies, { GENERAL_FAMILY_ID } from '../hooks/useThreejsModelFamilies';
-import { createThreejsModel, getThreejsModel, listThreejsModels } from '../services/apiThreejsModels.js';
+import { createThreejsModel, getThreejsModel, listThreejsModelSummaries } from '../services/apiThreejsModels.js';
 import useLiveModelList from '../hooks/useLiveModelList';
 import toast from '../components/ui/Toast';
 import { timeAgo, nameFromImageFilename } from '../lib/formatters';
@@ -30,7 +30,7 @@ const statusClass = {
   draft: 'bg-port-border text-gray-400',
 };
 
-const fetchModels = () => listThreejsModels({ silent: true });
+const fetchModels = () => listThreejsModelSummaries({ silent: true });
 
 export default function ThreejsModels() {
   const navigate = useNavigate();

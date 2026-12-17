@@ -42,8 +42,44 @@ export function failedAttemptPatch(published, attempt, failureOnly = {}) {
     : { status: 'failed', ...attempt, ...failureOnly };
 }
 
-export function createJsonRowStore({ table, label, changedEvent, emitter = modelLifecycleEvents, deriveStatus, orderBy = 'updated_at DESC' }) {
+const SQL_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
+const checkKey = (key) => {
+  if (!SQL_KEY.test(key)) throw new Error(`Invalid summary key: ${key}`);
+  return key;
+};
+
+/**
+ * SQL expression projecting `data` down to a list-row summary, so the heavy JSONB leaves
+ * (specs, build histories, runs) never leave PostgreSQL. `keys` copy top-level fields,
+ * `nested` copies leaf fields of an object field (`{ rig: ['status'] }`), `flags` map a
+ * boolean name to the field whose presence it reports (`{ hasSpec: 'spec' }`). Keys are
+ * interpolated, so they must come from code and are checked against `SQL_KEY`.
+ * Absent fields are stripped, so a summary row reads like the full record minus the bulk.
+ */
+export function buildSummarySql({ keys = [], nested = {}, flags = {} }) {
+  const parts = [`'id', id`, `'name', name`, `'status', status`, ...keys.map((key) => `'${checkKey(key)}', data->'${key}'`)];
+  for (const [field, leaves] of Object.entries(nested)) {
+    checkKey(field);
+    const picked = leaves.map((leaf) => `'${checkKey(leaf)}', data->'${field}'->'${leaf}'`);
+    parts.push(`'${field}', CASE WHEN jsonb_typeof(data->'${field}') = 'object' THEN jsonb_build_object(${picked.join(', ')}) END`);
+  }
+  for (const [flag, field] of Object.entries(flags)) {
+    checkKey(flag);
+    checkKey(field);
+    parts.push(`'${flag}', (data->'${field}' IS NOT NULL AND jsonb_typeof(data->'${field}') <> 'null')`);
+  }
+  return `jsonb_strip_nulls(jsonb_build_object(${parts.join(', ')}))`;
+}
+
+export function createJsonRowStore({ table, label, changedEvent, emitter = modelLifecycleEvents, deriveStatus, orderBy = 'updated_at DESC', summary }) {
   if (!ALLOWED_TABLES.has(table)) throw new Error(`Unknown model table: ${table}`);
+  const projection = summary ? buildSummarySql(summary) : null;
+  // `summary: true` is only valid for a store that declared a projection.
+  const selectColumn = (wantSummary) => {
+    if (!wantSummary) return 'data';
+    if (!projection) throw new Error(`${label} has no summary projection`);
+    return `${projection} AS data`;
+  };
 
   async function persist(exec, model) {
     await exec(
@@ -70,11 +106,22 @@ export function createJsonRowStore({ table, label, changedEvent, emitter = model
     return model;
   }
 
-  async function listModels({ includeDeleted = false } = {}) {
+  /** `summary: true` returns the declared projection (`rowToModel` reads it as `data`). */
+  async function listModels({ includeDeleted = false, summary: wantSummary = false } = {}) {
+    const column = selectColumn(wantSummary);
     const result = includeDeleted
-      ? await query(`SELECT data FROM ${table} ORDER BY ${orderBy}`)
-      : await query(`SELECT data FROM ${table} WHERE deleted = FALSE ORDER BY ${orderBy}`);
+      ? await query(`SELECT ${column} FROM ${table} ORDER BY ${orderBy}`)
+      : await query(`SELECT ${column} FROM ${table} WHERE deleted = FALSE ORDER BY ${orderBy}`);
     return result.rows.map(rowToModel);
+  }
+
+  /** One live page (`LIMIT`/`OFFSET` in SQL) plus the live total. */
+  async function listModelsPage({ limit, offset, summary: wantSummary = false }) {
+    const [page, count] = await Promise.all([
+      query(`SELECT ${selectColumn(wantSummary)} FROM ${table} WHERE deleted = FALSE ORDER BY ${orderBy} LIMIT $1 OFFSET $2`, [limit, offset]),
+      query(`SELECT COUNT(*)::int AS total FROM ${table} WHERE deleted = FALSE`),
+    ]);
+    return { items: page.rows.map(rowToModel), total: count.rows[0].total };
   }
 
   async function getModel(id, { includeDeleted = false } = {}) {
@@ -123,5 +170,5 @@ export function createJsonRowStore({ table, label, changedEvent, emitter = model
     return { ok: true };
   }
 
-  return { listModels, getModel, insertRecord, mutateModel, deleteModel };
+  return { listModels, listModelsPage, getModel, insertRecord, mutateModel, deleteModel };
 }

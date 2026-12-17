@@ -29,12 +29,14 @@ const store = createJsonRowStore({
   changedEvent: BLENDER_MODEL_CHANGED,
   deriveStatus: blenderModelStatus,
   orderBy: 'updated_at DESC, id ASC',
+  // What the library cards read; never the build history.
+  summary: { keys: ['description', 'publishedBuildId', 'createdAt', 'updatedAt'] },
 });
 
 export const { getModel, mutateModel } = store;
 
-export async function listModels() {
-  return store.listModels();
+export async function listModels(options) {
+  return store.listModels(options);
 }
 
 export async function createModel({ name, description = '' }) {

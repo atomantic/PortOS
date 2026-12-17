@@ -5,7 +5,8 @@
 
 import { request } from './apiCore.js';
 
-export const listThreejsModels = (options) => request('/threejs-models', options);
+/** List rows only: no `spec`, `runs[]` or source text; `hasSpec` reports whether a spec exists. */
+export const listThreejsModelSummaries = (options) => request('/threejs-models?view=summary', options);
 
 export const listThreejsModelFamilies = (options) => request('/threejs-models/families', options);
 

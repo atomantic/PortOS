@@ -3,9 +3,9 @@ import { Link } from '../lib/router/index.js';
 import { Boxes, CheckCircle2, AlertTriangle, Loader2, ImagePlus, Sparkles, Settings2, ChevronDown, Plus } from '../components/icons';
 import EmptyState from '../components/EmptyState';
 import BrailleSpinner from '../components/BrailleSpinner';
-import { cancelImageTo3dModel, createImageTo3dModel, getImageTo3dModel, listImageTo3dModels } from '../services/apiImageTo3d.js';
+import { cancelImageTo3dModel, createImageTo3dModel, getImageTo3dModel, listImageTo3dModelSummaries } from '../services/apiImageTo3d.js';
 import useLiveModelList from '../hooks/useLiveModelList';
-import { listBlenderModels } from '../services/apiBlenderModels.js';
+import { listBlenderModelSummaries } from '../services/apiBlenderModels.js';
 import { blenderModelStatusMeta } from '../lib/blenderModels.js';
 import NewBlenderModelForm from '../components/blenderModels/NewBlenderModelForm.jsx';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -32,7 +32,7 @@ import { getNavPageForPath } from '../../../server/lib/navManifest.js';
 
 const BLENDER_EVENTS = ['blender-model:changed'];
 const fetchImageTo3dRecords = async () => {
-  const data = await listImageTo3dModels({ silent: true });
+  const data = await listImageTo3dModelSummaries({ silent: true });
   if (!Array.isArray(data)) throw new Error('Invalid model list');
   return data;
 };
@@ -47,7 +47,7 @@ export default function Media3D() {
 
   // Blender models share the library. `?new=blender` opens the create form.
   const creatingBlender = searchParams.get('new') === 'blender';
-  const blender = useSocketResource(({ signal }) => listBlenderModels({ silent: true, signal }), { events: BLENDER_EVENTS });
+  const blender = useSocketResource(({ signal }) => listBlenderModelSummaries({ silent: true, signal }), { events: BLENDER_EVENTS });
   const openBlenderForm = () => updateParams({ new: 'blender' });
 
   const { targets, loading, error, reload: reloadTargets } = useImageTo3dTargets();

@@ -1,6 +1,5 @@
 import ContinuityReportBadge from '../../continuity/ContinuityReportBadge.jsx';
 import ShotContinuityLedger from '../../continuity/ShotContinuityLedger.jsx';
-import SceneGreyboxMotion from './SceneGreyboxMotion.jsx';
 import { Suspense, useCallback, useId, useRef, useState } from 'react';
 import { AlertTriangle } from '../../icons';
 import { shotSheetDrivesPrompt } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
@@ -17,7 +16,6 @@ import SceneFrames from './SceneFrames.jsx';
 import ShotReferenceReview from '../shot/ShotReferenceReview.jsx';
 import SceneClipCoverageNotice from './SceneClipCoverageNotice.jsx';
 import SceneRejectUnused from './SceneRejectUnused.jsx';
-import SceneTakePicker from './SceneTakePicker.jsx';
 import ShotStoryboardPanel from '../shot/ShotStoryboardPanel.jsx';
 import { lastRenderTarget } from './SceneRenderTarget.jsx';
 import SceneHeaderControls from './SceneHeaderControls.jsx';
@@ -31,6 +29,9 @@ import { buildSceneRenderPlan } from './sceneCardRenderPlan.js';
 // chunk fetched with the card. The clip preview stays static: its <video> must be mounted with the card
 // to deliver its metadata to this card's playback hook.
 const SceneSettingsGroups = lazyWithReload(() => import('./SceneSettingsGroups.jsx'));
+// Closed-by-default editors load on first open, keeping them out of the shot card chunk.
+const SceneGreyboxMotion = lazyWithReload(() => import('./SceneGreyboxMotion.jsx'));
+const SceneTakePicker = lazyWithReload(() => import('./SceneTakePicker.jsx'));
 
 function SceneAboveBodyNotices({
   scene, project, layer, locked, songChange, storyboardId, storyboardShot,
@@ -327,8 +328,8 @@ export default function SceneCard({
                           referenceTarget={shownReferenceLane === 'frames' ? referenceTarget : null}
                           project={project} castMedia={media.castMedia} onReloadCastMedia={actions.onReloadCastMedia}
                           greyboxPlaces={media.greyboxPlaces} greyboxSaving={greyboxSaving} onGreyboxSaving={setGreyboxSaving}
-                          motionGuide={motionGuideOpen && project?.id && <SceneGreyboxMotion key={JSON.stringify([project.id, scene.sceneId])}
-                            project={project} scene={scene} places={media.greyboxPlaces} disabled={locked} shown={view === 'frames'} />}
+                          motionGuide={motionGuideOpen && project?.id && <Suspense fallback={<p className="text-xs text-port-text-muted" role="status">Loading motion guide…</p>}><SceneGreyboxMotion key={JSON.stringify([project.id, scene.sceneId])}
+                            project={project} scene={scene} places={media.greyboxPlaces} disabled={locked} shown={view === 'frames'} /></Suspense>}
                           scene={scene} index={position.index} endFrames={endFrames || (Boolean(actions.onGenerateEndFrame) && plainStill)}
                           plainStill={plainStill} endFrameToggle={layer === 'footage' || endFrameEffect || plainStill}
                           generatingFrame={!!media.generatingFrame} generatingEndFrame={!!media.generatingEndFrame}
@@ -385,9 +386,9 @@ export default function SceneCard({
           </fieldset>
         </div>
         {swapKind && (
-          <SceneTakePicker open onClose={() => setSwapKind(null)} projectId={composition.projectId} scene={scene} kind={swapKind}
+          <Suspense fallback={null}><SceneTakePicker open onClose={() => setSwapKind(null)} projectId={composition.projectId} scene={scene} kind={swapKind}
             shotNumbers={composition.shotNumbers} busy={takes.busy} onPlace={(pick) => actions.onPlacePoolItem?.(scene, pick)}
-            onMarked={(result) => actions.onPoolMarked?.(composition.projectId, result)} />
+            onMarked={(result) => actions.onPoolMarked?.(composition.projectId, result)} /></Suspense>
         )}
       </section>
       <SceneFailureBanner

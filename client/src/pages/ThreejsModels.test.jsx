@@ -8,7 +8,7 @@ vi.mock('../services/apiThreejsModels.js', () => ({
   createThreejsModel: vi.fn(),
   getThreejsModel: vi.fn(),
   listThreejsModelFamilies: vi.fn(),
-  listThreejsModels: vi.fn(),
+  listThreejsModelSummaries: vi.fn(),
 }));
 
 const { getSettings, getActiveProvider } = vi.hoisted(() => ({
@@ -29,7 +29,7 @@ vi.mock('../components/imageGen/GalleryImagePicker', () => ({
   ) : null,
 }));
 
-import { createThreejsModel, listThreejsModelFamilies, listThreejsModels } from '../services/apiThreejsModels.js';
+import { createThreejsModel, listThreejsModelFamilies, listThreejsModelSummaries } from '../services/apiThreejsModels.js';
 
 function LocationProbe() {
   return <output aria-label="Current query">{useLocation().search}</output>;
@@ -46,7 +46,7 @@ describe('ThreejsModels', () => {
     vi.clearAllMocks();
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'vision-api', providerName: 'Vision API', model: 'vision-pro', effort: '' }));
     getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
-    listThreejsModels.mockResolvedValue([]);
+    listThreejsModelSummaries.mockResolvedValue([]);
     listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
   });
 
@@ -219,7 +219,7 @@ describe('ThreejsModels failed list read', () => {
     localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
     listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
-    listThreejsModels.mockRejectedValueOnce(new Error('503 down')).mockResolvedValue([
+    listThreejsModelSummaries.mockRejectedValueOnce(new Error('503 down')).mockResolvedValue([
       { id: 'threejs-example', name: 'Example Robot', status: 'ready', createdAt: '2026-01-01T00:00:00.000Z' },
     ]);
     render(<MemoryRouter initialEntries={['/3d/threejs']}><ThreejsModels /></MemoryRouter>);

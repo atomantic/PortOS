@@ -29,6 +29,15 @@ const makeApp = () => {
 describe('Three.js model routes', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('lists full records by default and the summary projection for ?view=summary', async () => {
+    models.listModels.mockResolvedValue([{ id: 'threejs-1' }]);
+    expect((await request(makeApp()).get('/api/threejs-models')).body).toEqual([{ id: 'threejs-1' }]);
+    expect(models.listModels).toHaveBeenLastCalledWith({ summary: false });
+    await request(makeApp()).get('/api/threejs-models?view=summary');
+    expect(models.listModels).toHaveBeenLastCalledWith({ summary: true });
+    expect((await request(makeApp()).get('/api/threejs-models?view=bogus')).status).toBe(400);
+  });
+
   it('returns the product sheet for an object image and null for an unrelated one', async () => {
     findProductSheetForImage.mockResolvedValueOnce('sheet.png').mockResolvedValueOnce(null);
     const hit = await request(makeApp()).get('/api/threejs-models/product-sheet?filename=obj.png');
