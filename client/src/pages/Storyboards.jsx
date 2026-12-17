@@ -7,7 +7,7 @@
  */
 
 import MediaImage from '../components/MediaImage.jsx';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { LayoutPanelLeft, Plus, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -17,6 +17,8 @@ import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
+import useCoalescedRead from '../hooks/useCoalescedRead';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import { createStoryboard, deleteStoryboard, listStoryboards } from '../services/apiStoryboards.js';
 import { formatCount, formatTimecode, timeAgo } from '../lib/formatters';
 import { aspectClass, takeSrc } from '../components/storyboards/storyboardArt';
@@ -67,7 +69,30 @@ export default function Storyboards() {
   const [creating, setCreating] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
   const [removingIds, setRemovingIds] = useState(() => new Set());
-  const mountNonceRef = useRef(Date.now());
+  const removingRef = useRef(removingIds);
+  removingRef.current = removingIds;
+  // Cache-bust token for covers; bumped when a sketch is repainted so covers refresh in place.
+  const [mountNonce, setMountNonce] = useState(() => Date.now());
+  // Counts local list edits so a background read that started before one cannot undo it.
+  const localEdits = useRef(0);
+  const editBoards = useCallback((update) => { localEdits.current += 1; setBoards(update); }, [setBoards]);
+
+  // Boards change from elsewhere (Music Video, FableLoom, a peer, another tab):
+  // re-read quietly and swap the list in without the loading skeleton.
+  const refreshBoards = useCallback(async () => {
+    const editsAtStart = localEdits.current;
+    const list = await fetchStoryboards().catch(() => null);
+    if (!Array.isArray(list) || localEdits.current !== editsAtStart) return;
+    // A board mid-exit-animation stays until its own onExited removes it.
+    setBoards((prev) => [...list, ...prev.filter((b) => removingRef.current.has(b.id) && !list.some((n) => n.id === b.id))]);
+  }, [setBoards]);
+  const refresh = useCoalescedRead(refreshBoards);
+  useEffect(() => {
+    const stops = ['storyboard:changed', 'storyboard:make'].map((event) => subscribeSocketEvent(event, refresh));
+    stops.push(subscribeSocketEvent('media:sketch:updated', () => setMountNonce((n) => n + 1)));
+    stops.push(subscribeSocketReconcile(refresh));
+    return () => stops.forEach((stop) => stop());
+  }, [refresh]);
 
   const handleCreate = async () => {
     if (creating) return;
@@ -115,11 +140,11 @@ export default function Storyboards() {
                 key={board.id}
                 removing={removingIds.has(board.id)}
                 spacing="1rem"
-                onExited={() => setBoards((prev) => prev.filter((b) => b.id !== board.id))}
+                onExited={() => editBoards((prev) => prev.filter((b) => b.id !== board.id))}
               >
                 <StoryboardCard
                   board={board}
-                  mountNonce={mountNonceRef.current}
+                  mountNonce={mountNonce}
                   confirming={confirmingId === board.id}
                   onAskDelete={setConfirmingId}
                   onCancelDelete={() => setConfirmingId(null)}
