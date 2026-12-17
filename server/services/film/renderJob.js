@@ -203,16 +203,30 @@ async function recordStills(owner, shot, frames, { fps, srcHash, optionsHash, so
 
 const sheetMoment = (shot, fps, frame) => ({ frame, side: null, t: frame / fps, localT: frame / fps - shot.start });
 
-/** Paint one code module's sheet frames. A failure here is the job's error, including cancellation. */
-async function drawSheetCode({ owner, jobId, codeEntry, space, song, width, height, alpha, paths, frames, signal, onFrame }) {
+/** Paint code frames. A failure here is the job's error, including cancellation. */
+async function renderCodeFramesOrFail(options) {
   try {
-    await renderFilmCodeFrames({
-      owner, jobId, entry: codeEntry, space, song, width, height, alpha, paths, frames, signal, onFrame, reuseExisting: false,
-    });
+    await renderFilmCodeFrames(options);
   } catch (error) {
-    if (signal?.aborted || error?.name === 'AbortError') throw jobFailure('Canceled', { canceled: true });
+    if (options.signal?.aborted || error?.name === 'AbortError') throw jobFailure('Canceled', { canceled: true });
     throw jobFailure(error.message || 'The code shot failed');
   }
+}
+
+/** Paint one code module's sheet frames. */
+const drawSheetCode = ({ codeEntry, ...options }) => renderCodeFramesOrFail({ ...options, entry: codeEntry, reuseExisting: false });
+
+/** A frame-event handler that publishes progress and the average seconds per rendered (not skipped) frame. */
+function createFrameProgressTracker(entry) {
+  let rendered = 0;
+  let renderedSec = 0;
+  return (event) => {
+    if (!event.skipped) { rendered += 1; renderedSec += event.sec; }
+    updateBlenderJob(entry, {
+      frame: event.frame, index: event.index, total: event.total,
+      ...(rendered ? { secPerFrame: Number((renderedSec / rendered).toFixed(3)) } : {}),
+    });
+  };
 }
 
 async function runContactSheet({
@@ -238,15 +252,7 @@ async function runContactSheet({
   const layers = Array.isArray(shot.layers) ? shot.layers : [];
   let framePaths = previewFramePaths;
   let imports = previewMeta?.imports || null;
-  let rendered = 0;
-  let renderedSec = 0;
-  const noteSheetFrame = (event) => {
-    if (!event.skipped) { rendered += 1; renderedSec += event.sec; }
-    updateBlenderJob(entry, {
-      frame: event.frame, index: event.index, total: event.total,
-      ...(rendered ? { secPerFrame: Number((renderedSec / rendered).toFixed(3)) } : {}),
-    });
-  };
+  const noteSheetFrame = createFrameProgressTracker(entry);
 
   try {
     if (hasAllPreviewFrames) {
@@ -427,30 +433,17 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
       await writeBlenderRender(owner, shotId, quality, meta);
     }
     log.write(`PortOS: ${still ? 'stills' : quality} of shot ${shotId}${resume ? ' (resuming finished frames)' : ''}${codeShot ? ' (code)' : ''}`);
-    let rendered = 0;
-    let renderedSec = 0;
-    const noteFrame = (event) => {
-      if (!event.skipped) { rendered += 1; renderedSec += event.sec; }
-      updateBlenderJob(entry, {
-        frame: event.frame, index: event.index, total: event.total,
-        ...(rendered ? { secPerFrame: Number((renderedSec / rendered).toFixed(3)) } : {}),
-      });
-    };
+    const noteFrame = createFrameProgressTracker(entry);
     // Layers are canvas overlays. A code plate uses the shot's space; preview plates flatten to JPEG.
     const drawCode = async (codeEntry, fileFor, { alpha, space }) => {
       const listed = timedFrames(shot, settings.fps, quality, times).map((item) => ({ ...item, file: fileFor(item) }));
-      try {
-        await renderFilmCodeFrames({
-          owner, jobId: entry.job.id, entry: codeEntry, space, song, width: frame.width, height: frame.height, alpha,
-          paths: closures.get(codeEntry) || [codeEntry], frames: listed, signal, onFrame: noteFrame,
-          // A still is one picture of this request. Reusing the file would keep a
-          // plate from before this module, or a plate that already has its layers.
-          reuseExisting: quality !== 'still',
-        });
-      } catch (error) {
-        if (signal.aborted || error?.name === 'AbortError') throw jobFailure('Canceled', { canceled: true });
-        throw jobFailure(error.message || 'The code shot failed');
-      }
+      await renderCodeFramesOrFail({
+        owner, jobId: entry.job.id, entry: codeEntry, space, song, width: frame.width, height: frame.height, alpha,
+        paths: closures.get(codeEntry) || [codeEntry], frames: listed, signal, onFrame: noteFrame,
+        // A still is one picture of this request. Reusing the file would keep a
+        // plate from before this module, or a plate that already has its layers.
+        reuseExisting: quality !== 'still',
+      });
     };
     let result = { ok: true, canceled: false, events: {} };
     if (codeShot) {
@@ -481,22 +474,29 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
       log.write(result.traceback || result.error);
       throw jobFailure(result.error);
     }
-    const stillLayerRoot = join(blenderScratchDir(owner, `${entry.job.id}-layers`), 'stills');
-    for (const [index, layer] of layers.entries()) {
-      const directory = still ? join(stillLayerRoot, String(index)) : blenderLayerFramesDir(owner, shotId, quality, index);
-      await mkdir(directory, { recursive: true });
-      await drawCode(layer.entry, (item) => layerPath(directory, item), { alpha: true, space: 'canvas' });
+    // A still's layer frames are one-off scratch: remove the whole job directory, also when drawing or compositing fails or is canceled.
+    const stillLayerScratch = blenderScratchDir(owner, `${entry.job.id}-layers`);
+    const stillLayerRoot = join(stillLayerScratch, 'stills');
+    try {
+      for (const [index, layer] of layers.entries()) {
+        const directory = still ? join(stillLayerRoot, String(index)) : blenderLayerFramesDir(owner, shotId, quality, index);
+        await mkdir(directory, { recursive: true });
+        await drawCode(layer.entry, (item) => layerPath(directory, item), { alpha: true, space: 'canvas' });
+      }
+      if (still) {
+        const stillsDir = blenderShotDir(owner, shotId, 'stills');
+        for (const stillFrame of stillFrames) {
+          const plate = join(stillsDir, blenderStillName(stillFrame, settings.fps));
+          await compositeFilmStill(plate, layers.map((layer, index) => ({
+            file: layerPath(join(stillLayerRoot, String(index)), { frame: stillFrame, side: null }),
+            place: layer.place, blend: layer.blend,
+          }))).catch((error) => { throw jobFailure(error.message || 'The code layer could not be composited'); });
+        }
+      }
+    } finally {
+      if (still) await rm(stillLayerScratch, { recursive: true, force: true }).catch(() => {});
     }
     if (still) {
-      const stillsDir = blenderShotDir(owner, shotId, 'stills');
-      for (const stillFrame of stillFrames) {
-        const plate = join(stillsDir, blenderStillName(stillFrame, settings.fps));
-        await compositeFilmStill(plate, layers.map((layer, index) => ({
-          file: layerPath(join(stillLayerRoot, String(index)), { frame: stillFrame, side: null }),
-          place: layer.place, blend: layer.blend,
-        }))).catch((error) => { throw jobFailure(error.message || 'The code layer could not be composited'); });
-      }
-      await rm(stillLayerRoot, { recursive: true, force: true }).catch(() => {});
       const stillImports = codeShot ? codeImports : imports;
       await recordStills(owner, shot, stillFrames, { fps: settings.fps, srcHash, optionsHash, songHash, ...(stillImports ? { imports: stillImports } : {}) });
       return;
@@ -533,19 +533,22 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
     const middle = join(framesDir, blenderFrameName(middleFrame, quality));
     let posterSource = middle;
     const posterScratch = blenderScratchDir(owner, `${entry.job.id}-poster`);
-    if (layers.length) {
-      posterSource = join(posterScratch, 'poster.png');
-      await mkdir(posterScratch, { recursive: true });
-      await compositeFilmStill(middle, layers.map((layer, index) => ({
-        file: join(blenderLayerFramesDir(owner, shotId, quality, index), blenderLayerFrameName(middleFrame)),
-        place: layer.place, blend: layer.blend,
-      })), posterSource);
+    try {
+      if (layers.length) {
+        posterSource = join(posterScratch, 'poster.png');
+        await mkdir(posterScratch, { recursive: true });
+        await compositeFilmStill(middle, layers.map((layer, index) => ({
+          file: join(blenderLayerFramesDir(owner, shotId, quality, index), blenderLayerFrameName(middleFrame)),
+          place: layer.place, blend: layer.blend,
+        })), posterSource);
+      }
+      await encodeBlenderPoster({ frame: posterSource, output: blenderShotPoster(owner, shotId, quality), signal }).catch((error) => {
+        if (signal.aborted) throw jobFailure('Canceled', { canceled: true });
+        log.write(`PortOS: no poster for this render (${error.message})`);
+      });
+    } finally {
+      if (layers.length) await rm(posterScratch, { recursive: true, force: true }).catch(() => {});
     }
-    await encodeBlenderPoster({ frame: posterSource, output: blenderShotPoster(owner, shotId, quality), signal }).catch((error) => {
-      if (signal.aborted) throw jobFailure('Canceled', { canceled: true });
-      log.write(`PortOS: no poster for this render (${error.message})`);
-    });
-    if (layers.length) await rm(posterScratch, { recursive: true, force: true }).catch(() => {});
     if (signal.aborted) throw jobFailure('Canceled', { canceled: true });
     await writeBlenderRender(owner, shotId, quality, {
       ...meta, blenderVersion: codeShot ? null : (result.events.start?.blender || tool?.version || null),
