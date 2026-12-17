@@ -93,15 +93,21 @@ const acceptsNumber = (limit, value) => limit === true || !!limit
 const acceptsString = (limit, value) => limit === true || !!limit && (limit.values !== undefined || limit.textToVideo !== undefined)
   && (limit.values?.includes(value) ?? true) && (limit.textToVideo?.includes(value) ?? true);
 
+function acceptsDuration(limit, duration, resolution) {
+  if (limit === true) return true;
+  if (!limit) return false;
+  const { byResolution = {}, ...general } = limit;
+  if (resolution && Object.hasOwn(byResolution, resolution)) return acceptsNumber(byResolution[resolution], duration);
+  const applicable = resolution ? [] : Object.values(byResolution);
+  if (Object.keys(general).length) applicable.push(general);
+  return applicable.length > 0 && applicable.every(bounds => acceptsNumber(bounds, duration));
+}
+
 function acceptsSettings(row, args) {
   const limits = row.settings;
   if (args.promptText.length > (limits.promptText?.maxLength ?? Infinity)) return false;
   if (row.modality === 'image') return limits.count === undefined || acceptsNumber(limits.count, args.count);
-  const resolutionLimits = limits.duration?.byResolution ?? {};
-  const durationLimits = args.resolution === undefined
-    ? Object.values(resolutionLimits) : [resolutionLimits[args.resolution]].filter(Boolean);
-  return acceptsNumber(limits.duration, args.duration) && acceptsString(limits.ratio, args.ratio)
-    && durationLimits.every(limit => acceptsNumber(limit, args.duration))
+  return acceptsDuration(limits.duration, args.duration, args.resolution) && acceptsString(limits.ratio, args.ratio)
     && (args.resolution === undefined || acceptsString(limits.resolution, args.resolution));
 }
 

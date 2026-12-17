@@ -75,6 +75,7 @@ describe('Runway Creative Media Gen', () => {
     const audio = { ...imageModel, id: 'seed-audio-1.5', modality: 'audio', tool: 'generate_speech' };
     advertise([{ ...imageModel, privateUrl: 'https://example.test/private' }, videoModel, compatible, incompatible, portraitOnly, editOnly, imageRequired, disabled, audio], {
       details: {
+        'extra-video': { settings: { ...videoSettings, duration: { byResolution: { '720p': { values: [5, 10] } } } } },
         'long-only': { settings: { ...videoSettings, duration: { values: [6, 8] } } },
         'landscape-requires-image': { settings: { ...videoSettings, ratio: { ...videoSettings.ratio, textToVideo: ['9:16'] } } },
       },
