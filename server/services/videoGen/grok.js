@@ -276,10 +276,14 @@ async function generateVideoPrepared({
     const videoTool = sourceImagePath && castReferences.length && !guidanceImagePath ? 'reference_to_video' : 'image_to_video';
     const imageTool = guidanceImagePath ? catalog.editTool : sourceImagePath ? null : catalog.generateTool;
     const operator = grokOperatorRender === true && !mindResearch;
-    mediaRun = await prepareGrokMediaRun({ bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, operator });
+    // The restricted runner may read only these staged names and the first frame it saves.
+    mediaRun = await prepareGrokMediaRun({
+      bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, catalog, operator,
+      inputs: paths.map(cliPromptImageName), intermediates: guidanceImagePath ? [FIRST_FRAME_NAME] : [],
+    });
     // Restricted runs can exhaust their turns while the actionable file error
     // appears only in a native tool event, never in the CLI's stderr.
-    mediaRun.structured = !operator && catalog.kind === 'unified';
+    mediaRun.structured = !operator;
     if (mediaRun.structured) mediaRun.args = _withGrokStreamingJsonOutput(mediaRun.args);
   } catch (error) {
     await rmGuarded(scratchDir, { recursive: true, force: true });
@@ -499,7 +503,7 @@ function restrictedVideoError(tail) {
     const reason = event.content?.[0]?.content?.text;
     if (typeof reason !== 'string') return null;
     if (/^Could not read .*\. No video was generated\./i.test(reason)) {
-      return 'Restricted Grok render could not read the source frame. Try the shot editor or import a clip.';
+      return 'Restricted Grok render could not read the source frame: this Grok CLI refused the job\'s scoped read of its staged input. Update the Grok CLI; PortOS did not widen file access.';
     }
     if (/^Failed to save generated video: permission denied/i.test(reason)) {
       return 'Restricted Grok render could not save the clip. Check the gallery before retrying in the shot editor.';

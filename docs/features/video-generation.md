@@ -36,6 +36,13 @@ checks that the workspace does not load custom hooks, plugins, MCP servers, or
 language servers. There is no automatic fallback from the restricted runner to
 coding access, and your interactive Grok sessions are unchanged.
 
+Every other Grok render, such as one started by an agent key, runs restricted.
+It offers only the media tools and may read only the job's staged input images,
+the first frame it saves for a storyboard clip, and images it generated in the
+same session. It needs the unified Grok Build 2 CLI. A 1.x CLI asks for approval
+before its media tools run, which a restricted render cannot give, so PortOS
+refuses that render before submitting it (`GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE`).
+
 ## Local model downloads
 
 Video Gen model downloads continue on the server when you leave the page. Reopen Video Gen to follow an active download or cancel it. A pinned pack is available once its listed files match the sizes published for that revision. A partial pack shows the missing-file count. **Resume download** fetches the remaining files, and **Repair model** replaces damaged files as well. Local renders require the pinned pack before they enter the queue.
