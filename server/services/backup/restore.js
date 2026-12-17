@@ -964,6 +964,15 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     hold: async inner => (await import('../twinEnrichment.js')).withLiveRestore(inner),
   },
   queuedStoreOwner('cos/maintenance-runs.json', () => import('../maintenanceRun.js')),
+  // Auth and ingest leaves: their write callbacks never await another owner.
+  queuedStoreOwner('sharing/sync_base_hashes.json', () => import('../../lib/conflictJournal.js')),
+  queuedStoreOwner('calendar/google-auth', () => import('../googleAuth.js')),
+  queuedStoreOwner('spotify', () => import('../spotifyAuth.js')),
+  {
+    name: 'YouTube ingest',
+    appliesTo: scope => restoresFile(scope, 'brain/youtube/index.json') || restoresFile(scope, 'brain/youtube-ingest-settings.json'),
+    hold: async inner => (await import('../youtubeIngest.js')).withLiveRestore(inner),
+  },
   {
     name: 'Apple Health day files',
     appliesTo: scope => touchesDirectory(scope, 'health'),
