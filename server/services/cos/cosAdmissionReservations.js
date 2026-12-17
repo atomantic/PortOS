@@ -27,11 +27,14 @@ function runningAgentEntries(agents) {
   return Object.values(agents || {}).filter((agent) => agent.status === 'running');
 }
 
-export function pendingCosGlobalReservations(agents = {}) {
-  const runningTaskIds = new Set(runningAgentEntries(agents).map((agent) => agent.taskId).filter(Boolean));
+// `excludeIds` are task ids a caller already counts elsewhere (the in-flight
+// spawn set), so a reservation held by one of those spawns is not subtracted twice.
+export function pendingCosGlobalReservations(agents = {}, excludeIds = []) {
+  const countedIds = new Set(runningAgentEntries(agents).map((agent) => agent.taskId).filter(Boolean));
+  for (const id of excludeIds) countedIds.add(id);
   let count = 0;
   for (const reservationId of globalReservations.values()) {
-    if (!reservationId || !runningTaskIds.has(reservationId)) count += 1;
+    if (!reservationId || !countedIds.has(reservationId)) count += 1;
   }
   return count;
 }
