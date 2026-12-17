@@ -10,7 +10,7 @@ import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { scrubAgentRecordings } from '../cos/cosAgentStorage.js';
 import { childDirectories, readArtifact, withPrivacyScrub } from './privacyScrubFiles.js';
 import { historicalRedactor, scrubHistoricalScorer, updateHistoricalFeedback } from './privacyTwinHistory.js';
-import { withStateLock } from '../cos/cosState.js';
+import { loadState, saveState, withStateLock } from '../cos/cosState.js';
 
 async function* agentDirectories(root) {
   for await (const path of childDirectories(root, COS_AGENT_ID_RE)) {
@@ -61,6 +61,31 @@ async function scrubDirectory(directory, scrubValue, privateAgentIds, values) {
   if (!values) await scrubHistoricalScorer(directory, { ...metadata, ...metadataPatch }, stored, scrubValue);
 }
 
+// Live agent output and summaries are persisted in the cos_agents rows, not in
+// the on-disk archives, so they need their own scrub pass.
+async function scrubStoredAgents(scrubValue) {
+  const state = await loadState();
+  const changedAgentIds = [];
+  for (const [agentId, agent] of Object.entries(state.agents ?? {})) {
+    let changed = false;
+    if (Array.isArray(agent?.output)) {
+      for (const entry of agent.output) {
+        if (typeof entry?.line !== 'string') continue;
+        const cleaned = scrubValue(entry.line);
+        if (cleaned !== entry.line) { entry.line = cleaned; changed = true; }
+      }
+    }
+    for (const key of ['taskSummary', 'simplifySummary']) {
+      const value = agent?.metadata?.[key];
+      if (typeof value !== 'string') continue;
+      const cleaned = scrubValue(value);
+      if (cleaned !== value) { agent.metadata[key] = cleaned; changed = true; }
+    }
+    if (changed) changedAgentIds.push(agentId);
+  }
+  if (changedAgentIds.length) await saveState(state, { changedAgentIds });
+}
+
 export async function scrubRevokedPrivacyFacts(encryptedValues) {
   if (encryptedValues.length === 0) return;
   // Keep ciphertext only while waiting for the scrub turn. Convert any failure
@@ -72,6 +97,7 @@ export async function scrubRevokedPrivacyFacts(encryptedValues) {
     const scrubValue = historicalRedactor(values);
     const privateAgentIds = new Set();
     await withStateLock(async () => {
+      await scrubStoredAgents(scrubValue);
       for await (const directory of agentDirectories(PATHS.cosAgents)) {
         await scrubDirectory(directory, scrubValue, privateAgentIds, values);
       }
