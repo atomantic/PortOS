@@ -121,7 +121,7 @@ export default function AlbumsManager() {
 
   // An album or track changed elsewhere: refresh both lists in place; the form hydrates once per selection.
   const rereadLists = useCallback(async () => {
-    const lists = await Promise.all([listAlbums({ silent: true }), listTracks({ silent: true })]).catch(() => null);
+    const lists = await Promise.all([listAlbums({ silent: true }), listTrackSummaries({ silent: true })]).catch(() => null);
     // A failed background read keeps the lists already shown.
     if (!lists) return;
     const [albumList, trackList] = lists;
