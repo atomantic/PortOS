@@ -1,9 +1,9 @@
 /**
- * Lazy sidebar/tab item icons. NAV_PRESENTATION entries are read synchronously by many
- * surfaces, so each lazy icon is a stable component that renders a same-size placeholder
- * until the icon chunk (navItemIconMap.js) arrives, then swaps in the real icon. The chunk
- * is requested right after first paint so expanding a section or opening a flyout rarely
- * sees the placeholder.
+ * Lazy sidebar/tab item icons: placeholder components that swap to the real icon once the icon chunk loads.
+ *
+ * NAV_PRESENTATION is read synchronously by many surfaces, so each icon is a stable component that
+ * renders a same-size span until navItemIconMap.js arrives. The chunk is requested at idle time
+ * after first paint so expanding a section or opening a flyout rarely sees the placeholder.
  */
 import { createElement, useSyncExternalStore } from 'react';
 

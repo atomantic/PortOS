@@ -1,7 +1,7 @@
 /**
- * Rendered body of the agent-completion feedback toast. Loaded on demand by
- * useAgentFeedbackToast so the socket hook stays eager while this UI (output
- * fetch, linkifier, rating buttons) stays out of the cold-load bundle.
+ * Agent-completion feedback toast body, loaded on demand by useAgentFeedbackToast.
+ *
+ * The socket hook stays eager; this UI (output fetch, linkifier, rating buttons) stays out of the cold-load bundle.
  */
 
 import { Suspense, useState, useEffect, useRef } from 'react';
