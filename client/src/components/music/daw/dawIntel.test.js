@@ -82,10 +82,12 @@ describe('samplerLane', () => {
     expect(synthSource).toContain('.vocode("voice")');
   });
 
-  it('keeps inside the renderer length limit and refuses what it cannot hold', () => {
-    const long = samplerLane(clip({ audioFilename: 'long.wav', durationSec: 300, outSec: 300 }), { bpm: 120, fileSeconds: 300 });
-    expect(readStudio(long.synthSource).patches[0].add[0].d).toBeLessThanOrEqual(90);
-    expect(() => samplerLane(clip({ startSec: 100 }), { bpm: 120, fileSeconds: 40 })).toThrow('at most 90 seconds');
+  it('plays a long clip up to the sampler limit, anywhere in the session, and refuses what it cannot hold', () => {
+    const long = samplerLane(clip({ audioFilename: 'long.wav', durationSec: 400, outSec: 400 }), { bpm: 120, fileSeconds: 400 });
+    expect(readStudio(long.synthSource).patches[0].add[0].d).toBe(300);
+    const late = samplerLane(clip({ startSec: 600 }), { bpm: 120, fileSeconds: 40 });
+    expect(readStudio(late.synthSource).patches[0].add[0].t).toBe(600);
+    expect(() => samplerLane(clip({ startSec: 6 * 3600 }), { bpm: 120, fileSeconds: 40 })).toThrow('at most 6 hours');
     expect(() => samplerLane(stem, { bpm: 120, fileSeconds: 0 })).toThrow('finish loading');
   });
 });

@@ -29,15 +29,15 @@ const baseSession = (fields = {}) => ({
   id: 'daw-11111111-2222-4333-8444-555555555555', title: 'Loop sketch', bpm: 96, key: 'A minor', timeSignature: [4, 4],
   loopRange: { startSec: 4, endSec: 12 }, lanes: [
     { ...strip, id: 'drums', name: 'Drums', kind: 'audio', clips: [] },
-    { ...strip, id: 'bass', name: 'Bass', kind: 'synth', clips: [] },
-  ], ingredients: [], ...fields,
+    { ...strip, id: 'bass', name: 'Bass', kind: 'synth', clips: [], synthSource: 'export default song({ bpm: 96, bars: 4 }, { bass: note("a1") });' },
+  ], groups: [], ingredients: [], ...fields,
 });
 const ingredient = (fields = {}) => ({
   id: 'ingredient-1', audioFilename: 'daw-a.wav', range: { startSec: 4, endSec: 12 }, laneIds: ['drums'],
   target: 'suno', createdAt: '2026-12-01T00:00:00.000Z', ...fields,
 });
 
-function Harness({ initial, onImportTake = vi.fn(), flush = vi.fn(async () => {}) }) {
+function Harness({ initial, live = {}, onImportTake = vi.fn(), flush = vi.fn(async () => {}) }) {
   const [session, setSession] = useState(initial);
   const edit = (change) => setSession((current) => change(current));
   const importTake = async (take) => {
@@ -47,7 +47,7 @@ function Harness({ initial, onImportTake = vi.fn(), flush = vi.fn(async () => {}
   };
   return (
     <>
-      <DawSunoDrawer open onClose={() => {}} session={session} flush={flush} onEdit={edit} onImportTake={importTake} />
+      <DawSunoDrawer open onClose={() => {}} session={session} live={live} flush={flush} onEdit={edit} onImportTake={importTake} />
       <p data-testid="clip-rates">{session.lanes.flatMap((lane) => lane.clips.map((clip) => `${clip.id}@${clip.playbackRate}`)).join(' ')}</p>
     </>
   );
@@ -81,6 +81,25 @@ describe('DawSunoDrawer', () => {
     expect(bounceDawSession).toHaveBeenCalledWith(expect.any(String), { range: { startSec: 4, endSec: 12 }, laneIds: ['drums'], format: 'wav' }, { silent: true });
     expect(prepareDawIngredient).toHaveBeenCalledWith(expect.any(String), { audioFilename: 'daw-a.wav', range: { startSec: 4, endSec: 12 }, laneIds: ['drums'] }, { silent: true });
     expect(screen.getByRole('link', { name: /Download/ })).toHaveAttribute('href', '/data/music/daw-a.wav');
+  });
+
+  it('sends the compiled score of an included Synth lane and waits for one still compiling', async () => {
+    const session = baseSession();
+    const raw = { format: 'portos-song-synth', version: 1 };
+    bounceDawSession.mockResolvedValue({ jobId: 'job-2' });
+    frames.set('/bounce/job-2', { type: 'error', error: 'stop here' });
+    const { unmount } = render(<Harness initial={session} live={{ bass: { status: 'compiling' } }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Bounce ingredient/ }));
+    expect(await screen.findByText(/Synth lane “Bass” is still compiling/)).toBeInTheDocument();
+    expect(bounceDawSession).not.toHaveBeenCalled();
+    unmount();
+
+    render(<Harness initial={session} live={{ bass: { status: 'live', raw, source: session.lanes[1].synthSource } }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Bounce ingredient/ }));
+    await screen.findByText(/stop here/);
+    expect(bounceDawSession).toHaveBeenCalledWith(expect.any(String), {
+      range: { startSec: 4, endSec: 12 }, laneIds: ['drums', 'bass'], format: 'wav', synthScores: { bass: raw },
+    }, { silent: true });
   });
 
   it('names a loop outside the upload window and keeps the bounce blocked', () => {

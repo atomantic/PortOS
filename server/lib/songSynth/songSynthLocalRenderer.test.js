@@ -1,12 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdir, symlink, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../mockPathsDataRoot.js';
 import { pcmToWavBuffer } from '../chiptuneRender.js';
 import { findFfmpeg } from '../ffmpeg.js';
 import { loadSynthLibraryAudio } from './songSynthLibraryAudio.js';
-import { writeStudio } from './songSynthStudio.js';
-import { renderLocalSongSynth } from './songSynthLocalRenderer.js';
+import { validateStudioScore, writeStudio } from './songSynthStudio.js';
+import { encodeSongSynthWav, renderSongSynth } from './songSynthEngine.js';
+import { compileSongSynth } from './songSynthLanguage.js';
+import { renderDawSynthScore, renderLocalSongSynth } from './songSynthLocalRenderer.js';
 import { SONG_SYNTH_EXAMPLE } from './songSynthReference.js';
 
 const dataRoot = () => lazyTempDataRoot('portos-synth-library-');
@@ -47,18 +50,83 @@ describe('local PortOS Synth rendering', () => {
       .rejects.toThrow(/Line 1:/);
   });
 
-  it('bounds input bytes and refuses an oversized score before rendering', async () => {
+  it('bounds sketch input bytes and refuses an oversized sketch before rendering', async () => {
     await expect(renderLocalSongSynth('🍊'.repeat(10_000))).rejects.toThrow('32 KiB');
     await expect(renderLocalSongSynth(sketch.replace('bars: 1', 'bars: 46'))).rejects.toThrow('at most 90 seconds');
   });
 
-  it('cancels and frees its single worker slot without overlapping renders', async () => {
+  it('cancels a running render and frees its worker slot', async () => {
     const controller = new AbortController();
     const first = renderLocalSongSynth(sketch, { signal: controller.signal });
-    await expect(renderLocalSongSynth(sketch)).rejects.toThrow('already rendering');
     controller.abort(new Error('Test cancellation'));
     await expect(first).rejects.toThrow('Test cancellation');
     await expect(renderLocalSongSynth(sketch)).resolves.toMatchObject({ durationSeconds: 2 });
+  });
+
+  it('queues a render behind a running one and lets a queued render cancel without jumping the queue', async () => {
+    const finished = [];
+    const track = (name, promise) => promise.then((result) => { finished.push(name); return result; });
+    const waiting = new AbortController();
+    const first = track('first', renderLocalSongSynth(sketch));
+    const canceled = renderLocalSongSynth(sketch, { signal: waiting.signal });
+    const third = track('third', renderLocalSongSynth(sketch));
+    waiting.abort(new Error('Left the queue'));
+    await expect(canceled).rejects.toThrow('Left the queue');
+    await expect(Promise.all([first, third])).resolves.toEqual([
+      expect.objectContaining({ durationSeconds: 2 }), expect.objectContaining({ durationSeconds: 2 }),
+    ]);
+    expect(finished).toEqual(['first', 'third']);
+  });
+});
+
+describe('DAW Synth lane rendering from a browser-compiled score', () => {
+  const source = `import { note, song } from "portos-synth";
+export default song({ bpm: 120, bars: 8 }, { lead: note("c4 e4 d4 g4").sound("sine").gain(0.35).delaysync(3 / 16), bass: note("c2 ~ g1 ~").sound("sawtooth") });`;
+  // What the page posts: the sandbox frame's score after a JSON round trip.
+  const compiled = (code) => JSON.parse(JSON.stringify(compileSongSynth(code)));
+  let dir;
+  beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), 'portos-daw-synth-')); });
+  afterAll(() => rm(dir, { recursive: true, force: true }));
+  const out = (name) => join(dir, name);
+
+  it('streams the same WAV bytes a whole-buffer render makes, across many write segments', async () => {
+    const progress = [];
+    const result = await renderDawSynthScore({ score: compiled(source), source, outputPath: out('lane.wav') }, { onProgress: (seconds) => progress.push(seconds) });
+    expect(result).toEqual({ durationSeconds: 16, sampleRate: 48000 });
+    const { score } = validateStudioScore(compiled(source), source);
+    const { left, right } = renderSongSynth(score, { sampleRate: 48000, fadeOut: 0.03 });
+    expect((await readFile(out('lane.wav'))).equals(Buffer.from(encodeSongSynthWav(left, right, 48000)))).toBe(true);
+    expect(progress.length).toBeGreaterThan(1);
+  });
+
+  it('applies the studio line of the lane source, as the browser does', async () => {
+    const edited = writeStudio(source, { master: { gain: 0 } });
+    await renderDawSynthScore({ score: compiled(source), source: edited, outputPath: out('silent.wav') });
+    expect((await readFile(out('silent.wav'))).subarray(44).every((byte) => byte === 0)).toBe(true);
+  });
+
+  it('cuts the pass at maxSeconds', async () => {
+    const result = await renderDawSynthScore({ score: compiled(source), source, maxSeconds: 3.5, outputPath: out('cut.wav') });
+    expect(result.durationSeconds).toBe(3.5);
+  });
+
+  it.each([
+    ['a malformed score', () => ({ format: 'portos-song-synth', version: 1, bpm: 120, bars: 1, beats: 4, tracks: 'none' }), 'no usable tracks'],
+    ['a score longer than the session limit', () => ({ ...compiled(source), bpm: 30, bars: 1400, beats: 16 }), 'session limit of 6 hours'],
+    ['a score over the note limit', () => {
+      const score = compiled(source);
+      score.tracks[0].layers[0].notes = Array.from({ length: 60_001 }, (_, i) => ({ t: (i % 16) / 2, d: 0.1, s: 'sine', n: 60 }));
+      return score;
+    }, 'more than 60000 notes'],
+    ['a browser-only sample', () => {
+      const score = compiled(source);
+      score.tracks[0].layers[0].sample = { origin: 'import', id: 'a'.repeat(64) };
+      return score;
+    }, 'stored only in this browser'],
+  ])('refuses %s with a clear error and writes nothing', async (_kind, score, message) => {
+    const outputPath = out(`refused-${Math.random()}.wav`);
+    await expect(renderDawSynthScore({ score: score(), source, outputPath })).rejects.toThrow(message);
+    await expect(readFile(outputPath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 

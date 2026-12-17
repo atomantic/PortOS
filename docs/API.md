@@ -163,7 +163,6 @@ library by basename.
 | `POST /sessions/:id/ingredients/prepare` | `201` and the ingredient recorded on `session.ingredients` from `{ audioFilename, range, laneIds }`, where `audioFilename` is a finished bounce of that loop range (`daw-<uuid>.wav` or `.mp3`). `422 DAW_INGREDIENT_LENGTH` outside 6–120 s, `422 DAW_INGREDIENT_SILENT` for a silent bounce, `409 DAW_INGREDIENTS_FULL` past 64 ingredients. |
 | `GET /sessions/:id/suno/sources` | `{ songs: [{ sunoSongId, laneId, laneName, title }] }`, the Suno songs the session's clips were imported from |
 | `POST /sessions/:id/suno/submit` | `202 { songs: [{ id, songUrl }], style, ingredient }` after a private Suno request. See [DAW to Suno](features/suno-mcp.md#daw-to-suno). |
-| `POST /synth-render` | `audio/wav` of one PortOS Synth part from `{ source }`, rendered by the bounce renderer. `X-Duration-Seconds` gives its length. `409 DAW_SYNTH_BUSY` while another Synth render runs; `422 DAW_SYNTH_RENDER_FAILED` with the compiler's line message for source it cannot render. |
 
 Import with `{ trackId }` for the active take, `{ trackId, renderId }` for
 a specific take, or `{ trackId, stems: [{ audioFilename, stemRole, sourceRenderId? }] }`
@@ -177,8 +176,14 @@ and end seconds, `laneIds`, and `scope` (`mix` or `stems`). The full mix runs
 through the end of the last selected audio clip. For a loop excerpt, pass the
 session's loop range explicitly. Stems mode also exports each active bus and
 ungrouped lane before the master stage, aligned to the mix's start and length.
-Synth lanes with source and no clips render offline. Other lane types contribute
-their pre-rendered audio clips.
+Synth lanes with source and no clips render offline from `synthScores`, the
+score the browser compiled for each lane, keyed by lane ID. The server checks
+each score against its lane's source as the browser does and never runs song
+code. Every Synth lane the bounce renders needs one: `422
+DAW_SYNTH_SCORE_MISSING` names a lane without a score, and `422
+DAW_SYNTH_SCORE_INVALID` names a lane whose score is malformed, too large, longer
+than the six-hour session limit or uses a sample stored only in the browser. Other
+lane types contribute their pre-rendered audio clips.
 
 Exports are stereo at 48 kHz. WAV and FLAC retain 24-bit audio. A configured
 `master.targetLufs` masters the mix and measures the encoded file, with integrated
