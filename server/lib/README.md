@@ -13,7 +13,7 @@ node scripts/lib-catalog.js <term> --dir server/lib
 
 The catalog is derived on demand from module headers: each module opens with a comment whose
 first paragraph is a one-sentence summary of at most 200 characters, followed by any longer
-rationale. `server/lib/moduleSummaries.test.js` fails on a missing or over-length summary.
+rationale. `server/test/guards/modules/moduleSummaries.test.js` fails on a missing or over-length summary.
 There is no barrel: import the module that declares what you need.
 
 Modules are named camelCase with a domain prefix (`database*`, `fableLoom*`, `maintenance*`,
@@ -35,7 +35,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `cos/` | Chief of Staff validation, issue context, persistence projections, federation policy, and tool contracts. Orchestration lives in `server/services/cos/`. |
 | `daw/` | DAW session validation and offline audio filter planning. |
 | `decisionClassifiers/` | Leaf path constants shared between navigation and the decision-classifier engine registry without pulling engine metadata into the client shell. |
-| `digitalTwin/` | Digital Twin analysis input limit and the joins the analyzers send, shared by request schemas, services and the client counters. Schemas stay flat in `digitalTwin*Validation.js`. `digitalTwin/moduleSummaries.test.js` enforces its headers. |
+| `digitalTwin/` | Digital Twin analysis input limit and the joins the analyzers send, shared by request schemas, services and the client counters. Schemas stay flat in `digitalTwin*Validation.js`. The module-summary guard enforces its headers. |
 | `dockerContainment/` | Docker containment settings schema and browser-safe validation rules shared with the settings editor. |
 | `eidoverse/` | Eidoverse world, city, foundation, observation, and loopback helpers. Orchestration lives in `server/services/eidoverse/`. |
 | `fableLoom/` | Fable Loom graph, playback, validation, and production helpers. Orchestration lives in `server/services/fableLoom/`. |
@@ -44,7 +44,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `huggingFace/` | Hugging Face catalog scoring, file variant selection, and measured-fit reconciliation. |
 | `loops/` | Legacy iteration output cleanup shared by Loops and its data migration. |
 | `harmony/` | Key estimation from pitch-class profiles and chord naming shared by audio and MIDI analysis. |
-| `musicVideo/` | Pure Music Video helpers and request schemas (`musicVideo*.js`): shot timing and prompts, cast and conditioning, effects, previz, validation. Orchestration stays in `server/services/musicVideo/`; Music Studio helpers (`musicDuration.js`, `musicDesignerValidation.js`) stay flat. `musicVideo/moduleSummaries.test.js` enforces its headers. |
+| `musicVideo/` | Pure Music Video helpers and request schemas (`musicVideo*.js`): shot timing and prompts, cast and conditioning, effects, previz, validation. Orchestration stays in `server/services/musicVideo/`; Music Studio helpers (`musicDuration.js`, `musicDesignerValidation.js`) stay flat. The module-summary guard enforces its headers. |
 | `songSynth/` | PortOS Synth, the in-house code music engine: the song language compiler, score validation, the plain JavaScript synth engine, the demo song and the language reference. Import-free files are inlined by the client into a sandbox frame and an AudioWorklet (`client/src/components/music/synthFrame.js`, `synthPlayer.js`). |
 | `tabletop/` | Board and card game studio component kinds, formats, card backs, physical trims, render prompt composition, completion counts (`tabletopTemplates.js`), the print description (`tabletopPrint.js`), the machine-playable rules spec and checker (`tabletopRules.js`), the rules engine, bots and balance simulator (`tabletopEngine.js`, `tabletopBots.js`, `tabletopSimulate.js`) — all re-exported by `client/src/lib/tabletop.js` — and route schemas (`tabletopValidation.js`). Orchestration lives in `server/services/tabletop/`. |
 | `periodicSync/` | Single-flight personal-data sync, machine-local cursors, and run status persistence. |

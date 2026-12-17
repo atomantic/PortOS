@@ -127,7 +127,7 @@ describe('resolvePlanStages', () => {
   });
 
   it.each(['related', 'full'])('runs shared guards before every costly %s stage without changing the broad selection', (mode) => {
-    const tracked = ['server/lib/moduleSummaries.test.js', getAlwaysRunTests()[0], 'client/src/fooConventions.guard.test.js'];
+    const tracked = ['server/lib/socketEventInventory.test.js', getAlwaysRunTests()[0], 'client/src/fooConventions.guard.test.js'];
     const plan = planWith({
       server: { mode, files: tracked.slice(0, 2), sources: ['server/lib/helper.js'] },
       client: { mode, files: tracked.slice(2), sources: [] },

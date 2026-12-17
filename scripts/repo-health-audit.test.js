@@ -142,7 +142,7 @@ describe('repository health audit', () => {
     expect(bundle.largest.map(({ path }) => path)).toEqual(['client/dist/assets/lazy-22222222.js', 'client/dist/assets/main-22222222.js']);
   });
 
-  it('reports unindexed features, undocumented subdirectories and catalog parity', async () => {
+  it('reports unindexed features, undocumented subdirectories and missing READMEs', async () => {
     write('docs/features/indexed.md');
     write('docs/features/unindexed.md');
     write('server/lib/documented/a.js');
@@ -153,8 +153,6 @@ describe('repository health audit', () => {
       unindexedFeatureCount: 1, unindexedFeatures: ['docs/features/unindexed.md'],
       undocumented: { 'server/lib': ['server/lib/undocumented'], 'server/services': ['server/services/unlisted'] },
       missingReadmes: [],
-      catalogWithoutMemoExemption: [],
-      memoExemptionWithoutCatalog: [],
     });
   });
 });
