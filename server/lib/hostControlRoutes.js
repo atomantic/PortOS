@@ -140,7 +140,9 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/imessage': 'operator',
   '/api/importer': 'open',
   '/api/insights': 'operator',
-  '/api/instances': 'open',
+  // Peer IDs, hosts, Tailcat forwards and a `tailscale status --json` spawn (#24000);
+  // peer probes stay admitted through PEER_API_SURFACE (sync-status, announce, sync-categories).
+  '/api/instances': 'operator',
   '/api/iterm': 'operator',
   // Stored credentials and private records.
   '/api/jira': 'operator',
@@ -263,9 +265,6 @@ export const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
 ]);
 
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
-  // Tailcat serve capabilities (the remote ingress and its bearer address) and device trust.
-  'GET /api/instances/peers/tailcat/serve',
-  'GET /api/instances/peers/tailcat/devices',
   // Managed app detail probes and feature-agent run output.
   'GET /api/apps/:id',
   'GET /api/feature-agents/:id/output',

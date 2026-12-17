@@ -33,6 +33,16 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
   });
 
+  it('gates /api/instances reads to the operator while peer endpoints stay reachable (#24000)', () => {
+    for (const path of ['/api/instances', '/api/instances/tailnet-suffix', '/api/instances/peers/tailcat/forwards',
+      '/api/instances/peers/tailcat/serve', '/api/instances/peers/tailcat/devices', '/api/instances/peers/p1/full-sync-coverage']) {
+      expect(isHostControlRoute('GET', path)).toBe(true);
+    }
+    expect(isHostControlRoute('GET', '/api/instances/sync-status')).toBe(false);
+    expect(isHostControlRoute('POST', '/api/instances/peers/announce')).toBe(false);
+    expect(isHostControlRoute('POST', '/api/instances/peers/sync-categories')).toBe(false);
+  });
+
   it('gates the private Human Actions, Sharing, User Actions, Privacy and Daily Driver reads by mount', () => {
     for (const path of [
       '/api/human-actions', '/api/sharing/buckets', '/api/user-actions', '/api/privacy/brokers',
