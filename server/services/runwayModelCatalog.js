@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { PATHS } from '../lib/paths.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { createCachedRemoteCatalog } from '../lib/cachedRemoteCatalog.js';
+import { createCachedRemoteCatalog } from '../lib/mediaModels/cachedRemoteCatalog.js';
 import { RUNWAY_CATALOG_SNAPSHOT } from '../lib/runwayCatalogSnapshot.js';
 import { runwaySpecialSchemaContract } from '../lib/runwaySpecialVideoModels.js';
 

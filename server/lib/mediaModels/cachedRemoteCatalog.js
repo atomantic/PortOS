@@ -4,7 +4,7 @@
  * Storage: `cache` — a disposable, machine-local JSON file written with `atomicWrite`; a corrupt or stale-version file is ignored and refetched.
  */
 import { readFile } from 'node:fs/promises';
-import { atomicWrite } from './fileUtils.js';
+import { atomicWrite } from '../fileUtils.js';
 
 /**
  * @param {object} options

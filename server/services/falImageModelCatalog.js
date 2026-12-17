@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { PATHS } from '../lib/paths.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { createCachedRemoteCatalog } from '../lib/cachedRemoteCatalog.js';
+import { createCachedRemoteCatalog } from '../lib/mediaModels/cachedRemoteCatalog.js';
 import { ServerError } from '../lib/errorHandler.js';
 import {
   FAL_FEATURED_IMAGE_MODEL_IDS,
