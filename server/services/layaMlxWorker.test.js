@@ -161,7 +161,7 @@ describe('starting and serving', () => {
     dead.exitCode = 1;
     dead.emit('close', 1);
     expect(await first).toEqual({ ok: false, code: 'laya-start-failed' });
-    expect(console.error).toHaveBeenCalledExactlyOnceWith('❌ Laya-MLX worker exited with code 1');
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('❌ JSON-line worker: Laya-MLX worker exited with code 1');
 
     const chatty = fakeChild();
     spawn.mockReturnValueOnce(chatty);

@@ -139,7 +139,7 @@ describe('lazy route mounts', () => {
 
     await warmLazyRouters();
 
-    expect(log).toHaveBeenCalledExactlyOnceWith('❌ Lazy router warmup failed: module could not link missing export');
+    expect(log).toHaveBeenCalledExactlyOnceWith('❌ module: Lazy router warmup failed: module could not link missing export');
     expect(failed).toHaveBeenCalledOnce();
     expect((await request(app).get('/healthy')).status).toBe(204);
     expect(healthy).toHaveBeenCalledOnce();

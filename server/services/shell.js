@@ -44,7 +44,7 @@ function guardCallback(label, sessionId, fn) {
     try {
       return fn(...args);
     } catch (err) {
-      console.error(`🐚 ${label} error in ${String(sessionId).slice(0, 8)}: ${err.message}`);
+      console.error(`🐚 shell: ${label} error in ${String(sessionId).slice(0, 8)}: ${err.message}`);
     }
   };
 }
