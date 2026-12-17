@@ -5,7 +5,7 @@
  * (mirroring `server/lib/socketContracts/`). A contract here adds summaries,
  * responses, error codes and `x-portos-tool` annotations; request bodies and
  * queries a route validates directly are published from that route's own schema
- * by `apiRouteInputContracts.js`, so a contract declares a request schema only
+ * by `apiContracts/routeInputs.js`, so a contract declares a request schema only
  * when the route graph cannot see it (a factory or multipart handler).
  */
 

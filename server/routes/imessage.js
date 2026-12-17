@@ -2,7 +2,7 @@ import { Router } from '../lib/http/index.js';
 
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { blocklistAddSchema, eventsQuerySchema, listConversationsQuerySchema } from '../lib/imessageValidation.js';
+import { blocklistAddSchema, eventsQuerySchema, listConversationsQuerySchema } from '../lib/messages/imessageValidation.js';
 import * as imessageSync from '../services/imessageSync.js';
 import * as imessageManage from '../services/imessageManage.js';
 

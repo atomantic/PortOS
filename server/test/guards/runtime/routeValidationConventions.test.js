@@ -10,7 +10,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { join } from 'path';
 import { matchBracket } from '../../../lib/sourceScan.js';
-import { validatedInputs } from '../../../lib/routeInputBindings.js';
+import { validatedInputs } from '../../../lib/apiContracts/routeInputBindings.js';
 import { blankLiterals } from '../../guardSources.js';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { MODULE_SOURCE_RE, moduleSpecifiers } from '../../../../scripts/lib/moduleGraph.js';

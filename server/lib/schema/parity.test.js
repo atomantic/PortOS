@@ -42,7 +42,7 @@ async function liveContracts() {
   const { SOCKET_EVENT_CONTRACTS } = await import('../socketEventContracts.js');
   const { advertiseAgentContextTools } = await import('../agent/agentContextValidation.js');
   const { getCosToolCatalog } = await import('../../services/cos/cosToolRegistry.js');
-  const { loadRouteInputContracts } = await import('../apiRouteInputContracts.js');
+  const { loadRouteInputContracts } = await import('../apiContracts/routeInputs.js');
   return {
     api: API_OPERATION_CONTRACTS,
     routeInputs: Object.fromEntries((await loadRouteInputContracts()).contracts),

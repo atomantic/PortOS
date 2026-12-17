@@ -13,7 +13,7 @@ import {
   pathParametersFor,
 } from './apiCatalog.js';
 import { resolveApiAccess } from './apiRegistry.js';
-import { loadRouteInputContracts } from './apiRouteInputContracts.js';
+import { loadRouteInputContracts } from './apiContracts/routeInputs.js';
 import { OPENAPI_VERSION, toOpenApi30Operation } from './openapiDowngrade.js';
 
 const SECURITY_SCHEMES = {

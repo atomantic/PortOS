@@ -1,5 +1,5 @@
 /** Request schemas for the GSD project routes (`/api/cos/gsd`). */
-import { z } from './schema/index.js';
+import { z } from '../schema/index.js';
 
 export const concernIdsSchema = z.object({
   concernIds: z.array(z.string()).optional(),

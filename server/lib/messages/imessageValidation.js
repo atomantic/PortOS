@@ -1,5 +1,5 @@
 /** Request schemas for the iMessage manager routes (`/api/imessage`). */
-import { z } from './schema/index.js';
+import { z } from '../schema/index.js';
 
 export const listConversationsQuerySchema = z.object({
   q: z.string().max(200).optional(),

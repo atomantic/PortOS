@@ -5,14 +5,14 @@
  * "validated" means: the route-validation guard
  * (`server/test/guards/runtime/routeValidationConventions.test.js`) asks
  * whether a handler validates its input at all, and the route graph
- * (`apiRouteGraph.js`) records which schema did so the internal OpenAPI
+ * (`server/lib/apiRouteGraph.js`) records which schema did so the internal OpenAPI
  * document can publish it.
  *
  * Input is handler source already passed through `blankLiterals`
- * (`sourceScan.js`), so quoted examples and comments never count.
+ * (`server/lib/sourceScan.js`), so quoted examples and comments never count.
  */
 
-import { matchBracket } from './sourceScan.js';
+import { matchBracket } from '../sourceScan.js';
 
 const VALIDATE_CALL = /\bvalidateRequest\s*\(|\bvalidate\s*\(|\bparseBody\s*\(|\.safeParse\s*\(|[Ss]chema\w*\.parse\s*\(/g;
 // `validateRequest(schema, data)` / `validate(schema, data)` / `parseBody(schema, data, label)` take the

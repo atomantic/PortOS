@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildClipCoverage } from './clipCapabilities.js';
-import { buildHumanoidArmatureSpec, HUMANOID_JOINT_PARENTS, reduceBoneMapping, SKELETON_BONE_MAPPINGS } from './skeletonMapping.js';
+import { buildHumanoidArmatureSpec, HUMANOID_JOINT_PARENTS, reduceBoneMapping, SKELETON_BONE_MAPPINGS } from '../../lib/rigging/skeletonMapping.js';
 
 describe('rigging skeleton compatibility', () => {
   const cc3Bones = Object.values(SKELETON_BONE_MAPPINGS.cc3);

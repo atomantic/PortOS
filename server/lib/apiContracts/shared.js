@@ -21,7 +21,7 @@ export const notFound = (description) => ({ 404: { description, 'x-portos-error-
 
 /**
  * A primary operation's summary and its success response. The request body and
- * query schemas come from the route's own validation (`apiRouteInputContracts.js`).
+ * query schemas come from the route's own validation (`routeInputs.js`).
  */
 export const summarized = (summary, success, { status = 200, description, errors } = {}) => ({
   summary,

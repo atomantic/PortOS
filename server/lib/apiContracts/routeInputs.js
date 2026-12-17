@@ -12,13 +12,11 @@
  * OpenAPI builder.
  */
 
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { zodToOpenApiSchema } from './apiContractSchemas.js';
-import { getApiRouteInputs } from './apiRouteGraph.js';
-import { resolveCodeRootForModule } from './dataRoot.js';
+import { zodToOpenApiSchema } from '../apiContractSchemas.js';
+import { getApiRouteInputs } from '../apiRouteGraph.js';
 
-const REPO_ROOT = resolveCodeRootForModule(import.meta.url);
+// Route inputs name repo-relative modules (`server/lib/...`); this file sits in server/lib/apiContracts/.
+const REPO_ROOT_URL = new URL('../../../', import.meta.url);
 // Requests publish the input side: defaults and coercions make fields optional.
 const CONVERSION = Object.freeze({ io: 'input', unrepresentable: 'any' });
 
@@ -43,7 +41,7 @@ const inlineRecursion = (root) => {
 };
 
 const loadSchema = async ({ in: location, module, export: name, modifiers }) => {
-  const exports = await import(pathToFileURL(join(REPO_ROOT, module)).href);
+  const exports = await import(new URL(module, REPO_ROOT_URL).href);
   const schema = modifiers.reduce((current, modifier) => current?.[modifier]?.(), exports[name]);
   if (typeof schema?.safeParse !== 'function') throw new Error(`${module} exports no schema ${name}${modifiers.map((m) => `.${m}()`).join('')}`);
   const generated = zodToOpenApiSchema(schema, CONVERSION);

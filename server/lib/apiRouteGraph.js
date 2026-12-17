@@ -31,7 +31,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { resolveCodeRootForModule } from './dataRoot.js';
-import { validatedInputs } from './routeInputBindings.js';
+import { validatedInputs } from './apiContracts/routeInputBindings.js';
 import { blankLiterals, matchBracket } from './sourceScan.js';
 import { toModuleKey } from './staticImportGraph.js';
 

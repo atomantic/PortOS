@@ -8,10 +8,10 @@ import { listClipSources } from '../services/rigging/clipLibrary.js';
 import { getRiggingReadiness } from '../services/rigging/readiness.js';
 import { retargetImageTo3dModel } from '../services/rigging/retarget.js';
 import { RETARGET_DEFAULTS } from '../services/rigging/retargetReport.js';
-import { SKELETON_BONE_MAPPINGS } from '../services/rigging/skeletonMapping.js';
+import { SKELETON_BONE_MAPPINGS } from '../lib/rigging/skeletonMapping.js';
 import {
   modelIdSchema, readinessQuerySchema, retargetRequestSchema, rigRequestSchema,
-} from '../lib/riggingValidation.js';
+} from '../lib/rigging/riggingValidation.js';
 
 const router = Router();
 

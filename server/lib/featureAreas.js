@@ -134,7 +134,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'gsd', label: 'GSD', instanceFeatureId: 'gsd',
     codeGlobs: [
-      'server/{lib,routes}/gsd*',
+      'server/routes/gsd*',
       'server/services/gsd*',
       'client/src/components/gsd/**',
       'client/src/components/{apps,cos}/tabs/Gsd*',
@@ -173,7 +173,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'rigging', label: 'Rigging', instanceFeatureId: 'rigging',
     codeGlobs: [
       'server/{lib,routes}/rigging*',
-      'server/services/rigging/**',
+      'server/{lib,services}/rigging/**',
       'client/src/components/settings/RiggingRuntimeCard.jsx',
       'client/src/lib/rigging*',
       'client/src/services/apiRigging.js',
@@ -202,7 +202,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'imessage', label: 'iMessage', instanceFeatureId: 'imessage',
     codeGlobs: [
-      'server/{lib,routes,services}/imessage*',
+      'server/{routes,services}/imessage*',
       'client/src/components/messages/IMessage*',
     ],
   }),

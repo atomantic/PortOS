@@ -17,7 +17,7 @@ import { addTask } from '../services/cos/cosTaskStore.js'
 import { getActiveApps } from '../services/apps.js'
 import * as git from '../services/git/status.js'
 import { documentUpdateSchema } from '../lib/documentValidation.js';
-import { concernIdsSchema, phaseActionSchema } from '../lib/gsdValidation.js';
+import { concernIdsSchema, phaseActionSchema } from '../lib/cos/gsdValidation.js';
 
 const router = Router()
 

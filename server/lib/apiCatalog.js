@@ -72,7 +72,7 @@ export const pathParametersFor = (path) => {
 };
 
 // Modeled: a hand-written contract, or a request/query schema the route validates
-// with an imported schema the OpenAPI builder publishes (`apiRouteInputContracts.js`).
+// with an imported schema the OpenAPI builder publishes (`apiContracts/routeInputs.js`).
 const isModeled = (key, routeInputs) => modeledOperationKeys.has(key)
   || (routeInputs.get(key)?.some((input) => input.module) ?? false);
 

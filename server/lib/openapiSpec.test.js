@@ -3,7 +3,7 @@ import { z } from './schema/index.js';
 import { buildApiCatalog, expressPathToOpenApiPath } from './apiCatalog.js';
 import { zodToOpenApiSchema as toJsonSchema } from './apiContractSchemas.js';
 import { getApiRouteInputs } from './apiRouteGraph.js';
-import { loadRouteInputContracts } from './apiRouteInputContracts.js';
+import { loadRouteInputContracts } from './apiContracts/routeInputs.js';
 import { cosJobListQuerySchema, createCosJobSchema } from './cos/cosValidation.js';
 import { localLlmLlamaServerStartSchema } from './mediaValidation.js';
 import { musicVideoProjectCreateRequestSchema } from './musicVideo/routeValidation/project.js';
