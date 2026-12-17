@@ -1,7 +1,7 @@
 /**
- * Pure SSRF hop/IP verification for CDP pinned navigation. Given a captured
- * stream of CDP Network events, decides whether every connection Chrome made
- * dialed an allowed address. No PM2, fs, or network side effects.
+ * Pure SSRF gate for CDP pinned navigation: decides from captured Network
+ * events whether every connection Chrome made dialed an allowed address.
+ * No PM2, fs, or network side effects.
  */
 
 // `serviceWorkerResponseSource` values that mean the service worker answered

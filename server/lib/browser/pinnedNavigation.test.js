@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   hopMadeNoConnection, navigationWasCanceled, pickMainFrameHops,
   collectConnectedIps, collectWebSocketHosts, ssrfPinRefusalReason,
-} from './browserPinnedNavigation.js';
+} from './pinnedNavigation.js';
 
 const req = (requestId, url, extra = {}) => ({
   method: 'Network.requestWillBeSent',

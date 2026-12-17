@@ -1,17 +1,17 @@
 /**
  * CDP pinned navigation orchestration: opens a blank / disposable tab, drives
  * Page.navigate while capturing Network events, and gates the read on the pure
- * SSRF verification in lib/browserPinnedNavigation.js. Re-exported from
+ * SSRF verification in lib/browser/pinnedNavigation.js. Re-exported from
  * browserService.js.
  */
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { readResponseJson } from '../../lib/readResponseJson.js';
 import { scrubEphemeralSecretsDeep } from '../../lib/secretText.js';
-import { pickMainFrameHops, ssrfPinRefusalReason } from '../../lib/browserPinnedNavigation.js';
+import { pickMainFrameHops, ssrfPinRefusalReason } from '../../lib/browser/pinnedNavigation.js';
 import {
   browserEvents, cdpRequest, openCdpSession, listCdpPages, getCdpVersion,
   HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
-} from '../browserService.js';
+} from './cdpClient.js';
 
 // Session-scoped CDP commands the pinned tab issues after `Network.enable` and
 // BEFORE `Page.navigate`, so that the main document arrives with a peer address

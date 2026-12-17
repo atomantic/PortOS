@@ -619,7 +619,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/browser/**',
       'server/services/browser*',
       'server/services/browser/**',
-      'server/lib/browserPinnedNavigation*',
+      'server/lib/browser/**',
       'client/src/pages/Browser*',
     ],
   }),

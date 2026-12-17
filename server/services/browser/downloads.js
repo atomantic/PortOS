@@ -6,7 +6,7 @@ import { readdir, stat, unlink } from 'fs/promises';
 import { join, basename, dirname, resolve, extname } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { resolveContainedRegularFile } from '../../lib/pathSafety.js';
-import { browserEvents, loadConfig } from '../browserService.js';
+import { browserEvents, loadConfig } from './cdpClient.js';
 
 const DEFAULT_DOWNLOAD_DIR = PATHS.browserDownloads;
 
