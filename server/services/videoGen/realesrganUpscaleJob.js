@@ -273,6 +273,7 @@ async function upscaleVideo({
 
 const runner = createDerivedJobRunner({
   label: 'Real-ESRGAN upscale',
+  heavyJobKind: 'Real-ESRGAN video upscale',
   events: videoGenEvents,
   started: (id, { historyId, target, source }) => ({
     id,

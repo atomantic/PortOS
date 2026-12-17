@@ -31,6 +31,8 @@ vi.mock('./history.js', () => ({
   getHistoryItem: async (id) => structuredClone(state.history.find((item) => item.id === id) ?? null),
   mutateVideoHistory: async (fn) => { state.history = await fn(structuredClone(state.history)); return state.history; },
 }));
+vi.mock('../../lib/heavyJobClaim.js', () => ({ claimHeavyLocalJob: async () => ({ ok: true, release: async () => {} }) }));
+vi.mock('../localMemory.js', () => ({ prepareLocalMemory: async () => ({ blockers: [], unloaded: [] }), gpuBlockersMessage: () => 'blocked' }));
 vi.mock('../mediaJobQueue/index.js', () => ({
   enqueueJob: async (job) => { state.queued.push(job); return { jobId: `job-${state.queued.length}`, status: 'queued' }; },
 }));
