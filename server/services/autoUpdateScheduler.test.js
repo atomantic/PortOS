@@ -672,7 +672,7 @@ describe('poll registration: corrupt settings read at boot (#8428)', () => {
 
     expect(deps.schedule).not.toHaveBeenCalled();
     expect(deps.cancel).not.toHaveBeenCalled();
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('❌ Automatic updates: settings unreadable'));
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('❌ scheduler: Automatic updates: settings unreadable'));
   });
 
   it('does not cancel an already-registered poll when a later read is corrupt', async () => {

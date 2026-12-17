@@ -259,7 +259,7 @@ describe('corrupt settings read at boot (#8428)', () => {
     expect(count).toBe(0);
     expect(schedule).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('❌ Series Autopilot scheduler: settings unreadable'));
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('❌ scheduler: Series Autopilot scheduler: settings unreadable'));
   });
 
   it('does not cancel an already-registered series cron when a later read is corrupt', async () => {

@@ -62,7 +62,7 @@ describe('createRuntimeInstallJob', () => {
     await job.settled();
     await vi.waitFor(() => expect(log).toHaveBeenCalled());
     expect(job.status().state).toBe('succeeded');
-    expect(log.mock.calls).toEqual([['❌ Example setup status notification failed.']]);
+    expect(log.mock.calls).toEqual([['❌ runtime install: Example setup status notification failed.']]);
     log.mockRestore();
   });
 
