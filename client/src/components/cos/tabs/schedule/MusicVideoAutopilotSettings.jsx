@@ -4,7 +4,8 @@ import CodeAuthoringPicker from '../../../musicVideo/CodeAuthoringPicker.jsx';
 import MediaModePicker from '../../../musicVideo/MediaModePicker.jsx';
 import MusicVideoLlmStagesPicker from '../../../musicVideo/MusicVideoLlmStagesPicker.jsx';
 import AutonomousReviewerPicker from '../../../musicVideo/AutonomousReviewerPicker.jsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import useMounted from '../../../../hooks/useMounted.js';
 import ToggleChip from '../../../ui/ToggleChip';
 import ProviderModelSelector from '../../../ProviderModelSelector';
 import ToolPicker from '../../../musicVideo/ToolPicker';
@@ -25,12 +26,22 @@ const GUIDANCE_LIMIT = 4000;
  * board) plus the Brain idea tags a run may draw from. Saved explicitly — the
  * form holds a draft so a half-edited budget never hits the server.
  */
-export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate, updating, setUpdating }) {
+export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate, updating, setUpdating, onDirtyChange }) {
   const saved = config.taskMetadata?.musicVideoAutopilot;
   const [draft, setDraft] = useState(() => autopilotDraftFromParams(saved));
   const llm = useProviderModels({ allowDefault: true, silent: true, withEffort: true });
   const [effort, setEffort] = useState(saved?.llm?.effort || '');
   const [llmSeeded, setLlmSeeded] = useState(false);
+  // What the form last loaded or saved. The writer-LLM picker is seeded
+  // asynchronously (and may open on the active provider), so its pin only counts
+  // once the user has touched it.
+  const [baseline, setBaseline] = useState(() => ({
+    draft,
+    pin: { providerId: saved?.llm?.providerId || '', model: saved?.llm?.model || '', effort: saved?.llm?.effort || '' },
+  }));
+  const [llmTouched, setLlmTouched] = useState(false);
+  const savingRef = useRef(false);
+  const mountedRef = useMounted();
   const patch = (next) => setDraft((d) => ({ ...d, ...next }));
 
   // Restore the saved writer-LLM pin once the provider catalog has loaded.
@@ -61,9 +72,19 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
   const selectOrchestrator = (providerId) => patchOrchestrator({ providerId, model: '', effort: '' });
 
   const overLimit = isTextOverLimit(draft.guidance, GUIDANCE_LIMIT);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline.draft) || (llmTouched && (
+    llm.selectedProviderId !== baseline.pin.providerId || llm.selectedModel !== baseline.pin.model || effort !== baseline.pin.effort
+  ));
+  // Report unsaved edits to the drawer; clear on unmount so the flag can't stick.
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
   const handleSave = async (e) => {
     e.preventDefault();
-    if (updating || overLimit) return;
+    // `updating` lags a render behind, so a double submit needs the ref.
+    if (savingRef.current || updating || overLimit) return;
+    savingRef.current = true;
     setUpdating(true);
     // Until the catalog has seeded the picker, "no selection" means "not loaded
     // yet", not "use the install default" — keep the saved pin untouched.
@@ -71,8 +92,13 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
       ? { providerId: llm.selectedProviderId || undefined, model: llm.selectedModel || undefined, effort: effort || undefined }
       : { providerId: saved?.llm?.providerId, model: saved?.llm?.model || undefined, effort: saved?.llm?.effort || undefined };
     const params = autopilotParamsFromDraft(draft, saved, pin);
-    await onUpdate(taskType, { taskMetadata: { ...config.taskMetadata, musicVideoAutopilot: params } }).catch(() => {});
+    const ok = await onUpdate(taskType, { taskMetadata: { ...config.taskMetadata, musicVideoAutopilot: params } }).catch(() => false);
+    savingRef.current = false;
+    // The flag lives in the drawer, which outlives this tab.
     setUpdating(false);
+    if (ok === false || !mountedRef.current) return;
+    setBaseline({ draft, pin: { providerId: llm.selectedProviderId, model: llm.selectedModel, effort } });
+    setLlmTouched(false);
   };
 
   return (
@@ -168,10 +194,10 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
           selectedProviderId={llm.selectedProviderId}
           selectedModel={llm.selectedModel}
           availableModels={llm.availableModels}
-          onProviderChange={(id) => { llm.setSelectedProviderId(id); setEffort(''); }}
-          onModelChange={llm.setSelectedModel}
+          onProviderChange={(id) => { llm.setSelectedProviderId(id); setEffort(''); setLlmTouched(true); }}
+          onModelChange={(model) => { llm.setSelectedModel(model); setLlmTouched(true); }}
           effort={effort}
-          onEffortChange={setEffort}
+          onEffortChange={(next) => { setEffort(next); setLlmTouched(true); }}
           emptyProviderOption="Auto — a TUI provider when one is eligible"
           emptyModelOption="Provider default"
           label="Direction LLM (brief, lyrics and every stage on Default)"

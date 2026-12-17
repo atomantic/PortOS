@@ -714,3 +714,14 @@ describe('GlobalConfigControls — pr-watcher remediation scope', () => {
     expect(onUpdate).toHaveBeenCalledWith('pr-watcher', { taskMetadata: { ...taskMetadata, prAuthorFilter: 'self' } });
   });
 });
+
+describe('GlobalConfigControls — unsaved blur-buffered drafts', () => {
+  it.each(['Custom labels', 'Summary / byline'])('reports %s as unsaved before it blurs', (label) => {
+    const onDirtyChange = vi.fn();
+    render(<GlobalConfigControls taskType="feature-ideas" config={{ type: 'on-demand' }} providers={[]} updating={false} setUpdating={() => {}} onUpdate={vi.fn()} onTrigger={vi.fn()} onDirtyChange={onDirtyChange} />);
+    fireEvent.click(screen.getByRole('button', { name: /Prompt & dependencies/ }));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    fireEvent.change(screen.getByLabelText(new RegExp(label)), { target: { value: 'example' } });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+});

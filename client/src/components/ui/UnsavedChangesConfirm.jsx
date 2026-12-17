@@ -34,6 +34,7 @@ export default function UnsavedChangesConfirm({
   when = true,
   confirmText = 'Discard',
   cancelText = 'Keep editing',
+  autoFocus = true,
 }) {
   if (!guard.blocked || !when) return null;
   return (
@@ -46,7 +47,7 @@ export default function UnsavedChangesConfirm({
       cancelText={cancelText}
       onConfirm={onDiscard}
       onCancel={guard.reset}
-      autoFocus
+      autoFocus={autoFocus}
       aria-label={label}
     />
   );

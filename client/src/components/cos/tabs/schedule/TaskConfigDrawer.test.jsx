@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { MemoryRouter } from '../../../../lib/router/index.js';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { MemoryRouter, Link } from '../../../../lib/router/index.js';
 
 // Stub the three config sections + the identity header so the test pins the
 // tabbed *layout* TaskConfigDrawer owns (which section shows on which tab, tab
@@ -27,7 +27,12 @@ vi.mock('./PerAppOverrideList', () => ({
 }));
 
 vi.mock('./MusicVideoAutopilotSettings', () => ({
-  default: ({ taskType }) => <div data-testid="video-settings">video:{taskType}</div>,
+  default: ({ taskType, onDirtyChange }) => (
+    <div data-testid="video-settings">
+      video:{taskType}
+      <button type="button" onClick={() => onDirtyChange(true)}>make dirty</button>
+    </div>
+  ),
 }));
 
 import TaskConfigDrawer from './TaskConfigDrawer';
@@ -55,6 +60,7 @@ function renderDrawer(props = {}, initialEntries = ['/']) {
         onBulkToggleOverride={() => {}}
         {...props}
       />
+      <Link to="/elsewhere">go elsewhere</Link>
     </MemoryRouter>
   );
 }
@@ -216,6 +222,22 @@ describe('TaskConfigDrawer tabbed layout', () => {
       fireEvent.click(screen.getByRole('tab', { name: /Per-app options/ }));
       expect(screen.queryByText('Discard unsaved task changes?')).not.toBeInTheDocument();
       expect(screen.getByTestId('override-list')).toBeInTheDocument();
+    });
+
+    it('guards unsaved Video settings edits on tab switch', () => {
+      renderDrawer({ taskType: 'music-video-autopilot', config: { type: 'on-demand' } }, ['/?taskTab=video']);
+      fireEvent.click(screen.getByRole('button', { name: 'make dirty' }));
+      fireEvent.click(screen.getByRole('tab', { name: /Global defaults/ }));
+      expect(screen.getByText('Discard unsaved task changes?')).toBeInTheDocument();
+      expect(screen.getByTestId('video-settings')).toBeInTheDocument();
+    });
+
+    it('parks route navigation until the unsaved edits are discarded', async () => {
+      openDirtyGlobal();
+      fireEvent.click(screen.getByText('go elsewhere'));
+      expect(await screen.findByText('Discard unsaved task changes and leave?')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(screen.queryByText('Discard unsaved task changes and leave?')).not.toBeInTheDocument());
     });
 
     it('blocks backdrop clicks while a save is in flight', () => {
