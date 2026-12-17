@@ -459,4 +459,89 @@ describe('streamOllamaChat', () => {
     }]);
     delete global.fetch;
   });
+  it('decodes a multibyte character split across chunks in an unterminated final line', async () => {
+    const bytes = new TextEncoder().encode(`${JSON.stringify({ message: { content: 'é' }, done: false })}`);
+    // Split inside the two-byte "é" and send no trailing newline.
+    const cut = bytes.indexOf(0xc3) + 1;
+    const parts = [bytes.slice(0, cut), bytes.slice(cut)];
+    const reader = {
+      read: vi.fn(async () => (parts.length ? { done: false, value: parts.shift() } : { done: true })),
+      cancel: vi.fn(async () => {}),
+    };
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    await expect(streamOllamaChat({
+      endpoint: 'http://localhost:11434/v1', model: 'm', messages: [],
+    })).resolves.toBe('é');
+    expect(reader.cancel).toHaveBeenCalledOnce();
+    delete global.fetch;
+  });
+
+  it('reports the underlying transport cause instead of an opaque fetch failure', async () => {
+    const cause = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    global.fetch = vi.fn().mockRejectedValue(Object.assign(new TypeError('fetch failed'), { cause }));
+    const error = await streamOllamaChat({
+      endpoint: 'https://example.test/v1', model: 'm', messages: [],
+    }).catch((err) => err);
+    expect(error.message).toContain('ECONNRESET');
+    delete global.fetch;
+  });
+});
+
+describe('iterateOpenAiChat — EOF flush and credential rotation', () => {
+  afterEach(() => {
+    __resetUsageSupport();
+    delete global.fetch;
+  });
+
+  it('decodes a multibyte character split across chunks in an unterminated final line', async () => {
+    const bytes = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"é"}}]}');
+    const cut = bytes.indexOf(0xc3) + 1;
+    const parts = [bytes.slice(0, cut), bytes.slice(cut)];
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: { getReader: () => ({
+        read: async () => (parts.length ? { done: false, value: parts.shift() } : { done: true }),
+        cancel: async () => {},
+      }) },
+    });
+    const chunks = [];
+    for await (const chunk of iterateOpenAiChat({ endpoint: 'https://example.test/v1', model: 'm', messages: [] })) chunks.push(chunk);
+    expect(chunks).toEqual([{ text: 'é', kind: 'content' }]);
+  });
+
+  it('falls back from stream_options when a rotated key hits an endpoint that rejects it', async () => {
+    const okBody = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ok"}}]}\n');
+    const bodies = [];
+    const responses = [
+      new Response('rate limited', { status: 429 }),
+      new Response('{"error":"unknown field stream_options"}', { status: 400 }),
+    ];
+    global.fetch = vi.fn(async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      if (responses.length) return responses.shift();
+      return new Response(okBody, { status: 200 });
+    });
+    const credentialSession = {
+      apiKey: 'key-1',
+      onSuccess: vi.fn(),
+      onFailure: vi.fn(async ({ status }) => {
+        if (status !== 429) return false;
+        credentialSession.apiKey = 'key-2';
+        return true;
+      }),
+    };
+    const chunks = [];
+    for await (const chunk of iterateOpenAiChat({
+      endpoint: 'https://example.test/v1', model: 'm', messages: [], onStats: () => {}, credentialSession,
+    })) chunks.push(chunk);
+
+    expect(chunks).toEqual([{ text: 'ok', kind: 'content' }]);
+    expect(bodies).toHaveLength(3);
+    expect(bodies[1].stream_options).toBeDefined();
+    expect(bodies[2].stream_options).toBeUndefined();
+    // The usage rejection is not the credential's fault.
+    expect(credentialSession.onFailure).toHaveBeenCalledOnce();
+    expect(credentialSession.onSuccess).toHaveBeenCalledOnce();
+  });
 });
