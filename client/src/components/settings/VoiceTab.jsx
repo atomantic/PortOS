@@ -37,7 +37,8 @@ const ServiceBadge = ({ label, probe }) => {
   const ok = probe.ok;
   return (
     <div className={`flex items-center gap-2 text-sm ${ok ? 'text-port-success' : 'text-port-error'}`}>
-      <span className={`w-2 h-2 rounded-full ${ok ? 'bg-port-success' : 'bg-port-error'}`} />
+      <span aria-hidden="true" className={`w-2 h-2 rounded-full ${ok ? 'bg-port-success' : 'bg-port-error'}`} />
+      <span className="sr-only">{ok ? 'Healthy:' : 'Failing:'}</span>
       <span className="font-medium">{label}</span>
       <span className="text-xs text-gray-500">
         {ok ? `${probe.latencyMs ?? probe.state ?? '—'}` : probe.state || probe.error || 'down'}
@@ -221,11 +222,13 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
     setTesting(true);
     try {
       const buf = await testTts('Voice mode is online. I am ready to help.');
+      // The user may have navigated away while the clip was synthesizing; do not play it then.
+      if (!mountedRef.current) return;
       playWav(buf);
     } catch (err) {
-      toast.error(`TTS test failed: ${err.message}`);
+      if (mountedRef.current) toast.error(`TTS test failed: ${err.message}`);
     } finally {
-      setTesting(false);
+      if (mountedRef.current) setTesting(false);
     }
     await refreshStatus();
   };
