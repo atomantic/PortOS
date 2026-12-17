@@ -547,6 +547,97 @@ describe('startHfDownloadStream repos (ALL must succeed)', () => {
   });
 });
 
+// The real `downloadHfRepo` emits its own terminal frame on every exit. These
+// doubles do the same, so the stream proves it never forwards them: the stream
+// driver owns the single terminal frame.
+const realisticDownload = (outcomes) => ({ repo, onEvent }) => {
+  const outcome = outcomes[repo] ?? { ok: true, sizeBytes: 100 };
+  return {
+    promise: Promise.resolve().then(() => {
+      if (outcome.ok) onEvent({ type: 'complete', sizeBytes: outcome.sizeBytes, repo });
+      else onEvent({ type: 'error', message: outcome.errorMessage, kind: outcome.errorKind, repo });
+      return outcome;
+    }),
+    kill: vi.fn(),
+  };
+};
+const terminals = (frames) => parseFrames(frames).filter((f) => f.type === 'complete' || f.type === 'error');
+
+describe('startHfDownloadStream terminal frame ownership (#23758)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    inspectModelCache.mockResolvedValue({ cached: false, sizeBytes: 0, snapshotPath: null });
+  });
+
+  it('emits no complete until every required repo has succeeded', async () => {
+    downloadHfRepo.mockImplementation(realisticDownload({
+      'org/repo-b': { ok: false, errorKind: 'download_failed', errorMessage: 'network reset' },
+    }));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repos: ['org/repo-a', 'org/repo-b'] });
+    expect(terminals(frames)).toEqual([expect.objectContaining({ type: 'error', repo: 'org/repo-b', message: 'org/repo-b: network reset' })]);
+  });
+
+  it('emits exactly one complete for a successful multi-repo download', async () => {
+    downloadHfRepo.mockImplementation(realisticDownload({}));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repos: ['org/repo-a', 'org/repo-b'] });
+    expect(terminals(frames)).toEqual([expect.objectContaining({ type: 'complete', repos: ['org/repo-a', 'org/repo-b'], sizeBytes: 200 })]);
+  });
+
+  it('emits exactly one complete for a single repo, after the install is recorded', async () => {
+    downloadHfRepo.mockImplementation(realisticDownload({}));
+    let completeBeforeRecord = false;
+    const { req, res, frames } = makeReqRes();
+    recordModelInstall.mockImplementationOnce(async () => {
+      completeBeforeRecord = terminals(frames).length > 0;
+    });
+    await startHfDownloadStream({ req, res, repo: 'org/solo' });
+    expect(completeBeforeRecord).toBe(false);
+    expect(terminals(frames)).toHaveLength(1);
+  });
+
+  it('emits exactly one error for a failed single repo', async () => {
+    downloadHfRepo.mockImplementation(realisticDownload({
+      'org/solo': { ok: false, errorKind: 'gated_repo', errorMessage: 'denied' },
+    }));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: 'org/solo' });
+    expect(terminals(frames)).toEqual([expect.objectContaining({ type: 'error', kind: 'gated_repo' })]);
+  });
+
+  it('emits no terminal frame on cancel', async () => {
+    downloadHfRepo.mockImplementation(realisticDownload({
+      'org/solo': { ok: false, errorKind: 'cancelled', errorMessage: 'Cancelled' },
+    }));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, repo: 'org/solo' });
+    expect(terminals(frames)).toEqual([]);
+  });
+
+  it('downgrades a fallback failure to a log and emits one complete', async () => {
+    downloadHfRepo.mockImplementation(realisticDownload({
+      'org/official': { ok: false, errorKind: 'gated_repo', errorMessage: 'denied' },
+    }));
+    const { req, res, frames } = makeReqRes();
+    await startHfDownloadStream({ req, res, fallbacks: [{ repo: 'org/official' }, { repo: 'org/mirror' }] });
+    expect(terminals(frames)).toEqual([expect.objectContaining({ type: 'complete', repos: ['org/mirror'] })]);
+    expect(parseFrames(frames).some((f) => f.type === 'log' && f.message.includes('trying the next source'))).toBe(true);
+  });
+
+  it('inspects the cache once per target when requiresHfToken is set', async () => {
+    downloadHfRepo.mockImplementation(realisticDownload({}));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200 })));
+    try {
+      const { req, res } = makeReqRes();
+      await startHfDownloadStream({ req, res, repos: ['org/repo-a', 'org/repo-b'], requiresHfToken: true });
+      expect(inspectModelCache).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 // The bug this guards was invisible to the doubles above: it depended on Node's
 // real `IncomingMessage` lifecycle, so it needs a real socket. `express.json()`
 // finishes reading a POST body before the handler runs, leaving `req.complete
