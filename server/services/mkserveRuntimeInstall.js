@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { createArtifactHttpTransport } from '../lib/artifactHttpTransport.js';
 import { spawn } from '../lib/childProcess.js';
 import { atomicWrite, sha256File, sha256Text } from '../lib/fileCore.js';
-import { assessDownloadPreflight, assertDownloadFits, etagPathFor, partialPathFor, streamResumableDownload } from '../lib/downloadPreflight.js';
+import { assessDownloadPreflight, assertDownloadFits, createDownloadSlot, etagPathFor, partialPathFor, streamResumableDownload } from '../lib/downloadPreflight.js';
 import { MKSERVE_MODEL } from '../lib/mkserveRuntime.js';
 import { PATHS } from '../lib/paths.js';
 import { UV_RELEASE_ARCHIVES, UV_VERSION } from '../lib/uv/release.js';
@@ -26,6 +26,9 @@ export const MKSERVE_BUNDLE = sha256Text([MKSERVE_VERSION, ARCHIVE_SHA256, MODEL
   .join(':')).slice(0, 40);
 const RUNTIME_ROOT = join(PATHS.data, 'cache', 'mkserve');
 const MARKER = join(RUNTIME_ROOT, 'installed.json');
+export const mkserveCheckpointsDir = () => join(RUNTIME_ROOT, 'checkpoints');
+// Registers with the orphaned-partial GC so a live checkpoint pull is never reaped.
+const downloads = createDownloadSlot({ codePrefix: 'MKSERVE' });
 const LOCK = join(PATHS.root, 'scripts', 'ml', 'requirements', 'requirements-mkserve-mlx.lock.txt');
 const MINUTE = 60_000;
 
@@ -56,7 +59,7 @@ export function mkserveInstallPaths(bundle, revision) {
   return {
     work, venv, source: join(work, 'source'), build: join(work, 'engine'),
     python: join(venv, 'bin', 'python3'),
-    weights: join(RUNTIME_ROOT, 'checkpoints', revision),
+    weights: join(mkserveCheckpointsDir(), revision),
   };
 }
 
@@ -236,11 +239,17 @@ async function installCheckpoint(weights, emit, signal) {
     });
     return (await transportPromise)(url, options);
   };
-  for (const [name, expectedSize, expectedHash] of CHECKPOINT) {
-    await downloadCheckpointFile({
-      url: ['https://huggingface.co', MKSERVE_MODEL, 'resolve', MODEL_REVISION, name].join('/'),
-      final: join(weights, name), expectedSize, expectedHash, emit, label: name, signal, transport,
-    });
+  // Claiming the directory protects every file's `.partial` beneath it.
+  const claim = downloads.claim(weights, { busyMessage: 'The mkserve checkpoint is already downloading.' });
+  try {
+    for (const [name, expectedSize, expectedHash] of CHECKPOINT) {
+      await downloadCheckpointFile({
+        url: ['https://huggingface.co', MKSERVE_MODEL, 'resolve', MODEL_REVISION, name].join('/'),
+        final: join(weights, name), expectedSize, expectedHash, emit, label: name, signal, transport,
+      });
+    }
+  } finally {
+    claim.release();
   }
 }
 

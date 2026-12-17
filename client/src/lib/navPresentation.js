@@ -2,125 +2,117 @@
  * Sidebar icon presentation and section ordering, separate from the Layout React refresh boundary.
  */
 
-import { AudioLines,
-  AudioWaveform,
-  CircleDot,
-  GitPullRequest,
-  Wrench,
-  Home,
-  Package,
-  FileText,
-  Bot,
-  History,
-  Code2,
-  Activity,
-  BarChart3,
-  Cpu,
-  CreditCard,
-  Gauge,
-  FlaskConical,
-  Braces,
-  Play,
-  ScrollText,
-  Camera,
-  Brain,
-  Heart,
-  Fingerprint,
-  CheckCircle,
-  Dna,
-  Download,
-  FileCode2,
-  Film,
-  MessageSquare,
-  Palette,
-  LayoutPanelLeft,
-  Spade,
-  PenLine,
-  Sparkles,
-  Target,
-  Clock,
-  Calendar,
-  CalendarDays,
-  GraduationCap,
-  Settings,
-  Users,
-  CalendarClock,
-  Upload,
-  SquareTerminal,
-  Globe,
-  Newspaper,
-  Orbit,
-  Ticket,
-  Network,
-  Flame,
-  Cigarette,
-  HeartPulse,
-  ClipboardList,
-  ListChecks,
-  Compass,
-  Feather,
-  Scale,
-  Sigma,
-  GitCompareArrows,
-  Lightbulb,
-  GitBranch,
-  Telescope,
-  Link2,
-  ListMusic,
-  Database,
-  Server,
-  Shield,
-  ShieldCheck,
-  ShieldAlert,
-  KeyRound,
-  Lock,
-  Wand2,
-  Rocket,
-  Zap,
-  Inbox,
-  RefreshCw,
-  Dog,
-  FileInput,
-  FilePen,
-  MessageCircle,
-  Radio,
-  TrendingUp,
-  Swords,
-  HardDrive,
-  Layers,
-  BookOpen,
-  NotebookPen,
-  Mic,
-  Rss,
-  Archive,
-  Eraser,
-  Share2,
-  Music,
-  Workflow as WorkflowIcon,
-  ChartGantt,
-  Clapperboard,
-  PersonStanding,
-  Boxes,
-  Dices,
-  Gamepad2,
-  GalleryVertical,
-  Images,
-  LayoutGrid,
-  List,
-  RadioTower,
-  Waypoints,
-  AtSign,
-  Drama,
-  Mountain,
-  UserRound,
-  Video,
-  ListTodo,
-  ListOrdered,
-  Plug,
-  TerminalSquare,
-  LayoutDashboard,
-} from '../components/icons';
+import { Home, Package, Cpu, Brain, Heart, Fingerprint, Sparkles, Target, CalendarDays, Settings, Zap, LayoutDashboard } from '../components/icons';
+import { lazyNavIcon } from './navItemIcons.js';
 import { PORTS } from './ports.js';
+
+// Item icons load as a separate chunk (navItemIconMap.js); each placeholder swaps to the real
+// icon once it arrives, so only the section/top-level icons ship in the cold-load bundle.
+const Activity = lazyNavIcon('Activity');
+const Archive = lazyNavIcon('Archive');
+const AtSign = lazyNavIcon('AtSign');
+const AudioLines = lazyNavIcon('AudioLines');
+const AudioWaveform = lazyNavIcon('AudioWaveform');
+const BarChart3 = lazyNavIcon('BarChart3');
+const BookOpen = lazyNavIcon('BookOpen');
+const Bot = lazyNavIcon('Bot');
+const Boxes = lazyNavIcon('Boxes');
+const Braces = lazyNavIcon('Braces');
+const Calendar = lazyNavIcon('Calendar');
+const CalendarClock = lazyNavIcon('CalendarClock');
+const Camera = lazyNavIcon('Camera');
+const ChartGantt = lazyNavIcon('ChartGantt');
+const CheckCircle = lazyNavIcon('CheckCircle');
+const Cigarette = lazyNavIcon('Cigarette');
+const CircleDot = lazyNavIcon('CircleDot');
+const Clapperboard = lazyNavIcon('Clapperboard');
+const ClipboardList = lazyNavIcon('ClipboardList');
+const Clock = lazyNavIcon('Clock');
+const Code2 = lazyNavIcon('Code2');
+const Compass = lazyNavIcon('Compass');
+const CreditCard = lazyNavIcon('CreditCard');
+const Database = lazyNavIcon('Database');
+const Dices = lazyNavIcon('Dices');
+const Dna = lazyNavIcon('Dna');
+const Dog = lazyNavIcon('Dog');
+const Download = lazyNavIcon('Download');
+const Drama = lazyNavIcon('Drama');
+const Eraser = lazyNavIcon('Eraser');
+const Feather = lazyNavIcon('Feather');
+const FileCode2 = lazyNavIcon('FileCode2');
+const FileInput = lazyNavIcon('FileInput');
+const FilePen = lazyNavIcon('FilePen');
+const FileText = lazyNavIcon('FileText');
+const Film = lazyNavIcon('Film');
+const Flame = lazyNavIcon('Flame');
+const FlaskConical = lazyNavIcon('FlaskConical');
+const GalleryVertical = lazyNavIcon('GalleryVertical');
+const Gamepad2 = lazyNavIcon('Gamepad2');
+const Gauge = lazyNavIcon('Gauge');
+const GitBranch = lazyNavIcon('GitBranch');
+const GitCompareArrows = lazyNavIcon('GitCompareArrows');
+const GitPullRequest = lazyNavIcon('GitPullRequest');
+const Globe = lazyNavIcon('Globe');
+const GraduationCap = lazyNavIcon('GraduationCap');
+const HardDrive = lazyNavIcon('HardDrive');
+const HeartPulse = lazyNavIcon('HeartPulse');
+const History = lazyNavIcon('History');
+const Images = lazyNavIcon('Images');
+const Inbox = lazyNavIcon('Inbox');
+const KeyRound = lazyNavIcon('KeyRound');
+const Layers = lazyNavIcon('Layers');
+const LayoutGrid = lazyNavIcon('LayoutGrid');
+const LayoutPanelLeft = lazyNavIcon('LayoutPanelLeft');
+const Lightbulb = lazyNavIcon('Lightbulb');
+const Link2 = lazyNavIcon('Link2');
+const List = lazyNavIcon('List');
+const ListChecks = lazyNavIcon('ListChecks');
+const ListMusic = lazyNavIcon('ListMusic');
+const ListOrdered = lazyNavIcon('ListOrdered');
+const ListTodo = lazyNavIcon('ListTodo');
+const Lock = lazyNavIcon('Lock');
+const MessageCircle = lazyNavIcon('MessageCircle');
+const MessageSquare = lazyNavIcon('MessageSquare');
+const Mic = lazyNavIcon('Mic');
+const Mountain = lazyNavIcon('Mountain');
+const Music = lazyNavIcon('Music');
+const Network = lazyNavIcon('Network');
+const Newspaper = lazyNavIcon('Newspaper');
+const NotebookPen = lazyNavIcon('NotebookPen');
+const Orbit = lazyNavIcon('Orbit');
+const Palette = lazyNavIcon('Palette');
+const PenLine = lazyNavIcon('PenLine');
+const PersonStanding = lazyNavIcon('PersonStanding');
+const Play = lazyNavIcon('Play');
+const Plug = lazyNavIcon('Plug');
+const Radio = lazyNavIcon('Radio');
+const RadioTower = lazyNavIcon('RadioTower');
+const RefreshCw = lazyNavIcon('RefreshCw');
+const Rocket = lazyNavIcon('Rocket');
+const Rss = lazyNavIcon('Rss');
+const Scale = lazyNavIcon('Scale');
+const ScrollText = lazyNavIcon('ScrollText');
+const Server = lazyNavIcon('Server');
+const Share2 = lazyNavIcon('Share2');
+const Shield = lazyNavIcon('Shield');
+const ShieldAlert = lazyNavIcon('ShieldAlert');
+const ShieldCheck = lazyNavIcon('ShieldCheck');
+const Sigma = lazyNavIcon('Sigma');
+const Spade = lazyNavIcon('Spade');
+const SquareTerminal = lazyNavIcon('SquareTerminal');
+const Swords = lazyNavIcon('Swords');
+const Telescope = lazyNavIcon('Telescope');
+const TerminalSquare = lazyNavIcon('TerminalSquare');
+const Ticket = lazyNavIcon('Ticket');
+const TrendingUp = lazyNavIcon('TrendingUp');
+const Upload = lazyNavIcon('Upload');
+const UserRound = lazyNavIcon('UserRound');
+const Users = lazyNavIcon('Users');
+const Video = lazyNavIcon('Video');
+const Wand2 = lazyNavIcon('Wand2');
+const Waypoints = lazyNavIcon('Waypoints');
+const WorkflowIcon = lazyNavIcon('Workflow');
+const Wrench = lazyNavIcon('Wrench');
 
 // NAV_COMMANDS owns the structure shared across navigation surfaces. These
 // icons serve the sidebar, in-page tab bars, and saved Pinned/Recent rows.

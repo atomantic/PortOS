@@ -29,7 +29,7 @@ vi.mock('../imageTo3d/db.js', () => ({ getModel: vi.fn(), mutateModel: vi.fn() }
 const { publishRigArtifacts, readRiggedArtifact, rigRunPaths } = await import('./autoSkin.js');
 const { RETARGET_DEFAULTS, thresholdsForRetargetWorker } = await import('./retargetReport.js');
 const { retargetRunPaths, runRetarget, RETARGETED_GLB_NAME, selectClip } = await import('./retarget.js');
-const { SKELETON_BONE_MAPPINGS } = await import('./skeletonMapping.js');
+const { SKELETON_BONE_MAPPINGS } = await import('../../lib/rigging/skeletonMapping.js');
 
 const READY = { ready: true, reason: null, interpreter: '/opt/envs/rigging/bin/python' };
 const RIG_ID = 'rig-example';

@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { generateImage, generateVideo } from '../services/apiImageVideo.js';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 import { findEnabledByRole } from '../test/enabledBarrier.js';
@@ -637,6 +637,35 @@ describe('FableLoomStory mobile scene details', () => {
     await waitFor(() => expect(screen.queryByTestId('scene-details-sheet')).not.toBeInTheDocument());
     expect(screen.getByTestId('loom-validation-rail')).toBeInTheDocument();
     expect(screen.getByText('Episode validation')).toBeInTheDocument();
+  });
+
+  it('exposes the sheet as a modal dialog that traps Tab, inerts the graph and closes on Escape', async () => {
+    // The global matchMedia stub matches every query (desktop rail); force the phone layout.
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+      matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    onTestFinished(() => matchMedia.mockRestore());
+    getLoom.mockResolvedValue(loom({ episodes: [episode()] }));
+    renderEditor('/fableloom/loom-1/ep-1/node-1');
+
+    const sheet = await screen.findByRole('dialog', { name: /details/ });
+    expect(sheet).toHaveAttribute('aria-modal', 'true');
+    const close = screen.getByRole('button', { name: 'Close scene details' });
+    expect(close).toHaveFocus();
+    expect(sheet.parentElement.querySelector('section[inert]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Return to graph' })).toHaveAttribute('tabindex', '-1');
+
+    const tabbables = Array.from(sheet.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'));
+    const last = tabbables[tabbables.length - 1];
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    close.focus();
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(sheet.contains(document.activeElement)).toBe(true);
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('scene-details-sheet')).not.toBeInTheDocument());
   });
 });
 

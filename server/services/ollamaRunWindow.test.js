@@ -55,4 +55,11 @@ describe('beginOllamaRun', () => {
     expect((await beginOllamaRun(provider, 'mlx')).provider).toBe(provider)
     expect(mgr.unloadModel).not.toHaveBeenCalled()
   })
+
+  it('releases the in-flight slot when the model-locked reconciliation throws', async () => {
+    mgr.getResidentModelContext.mockResolvedValue(131072)
+    mgr.getInFlightOllamaWorkCount.mockImplementation(() => { throw new Error('count failed') })
+    await expect(beginOllamaRun(provider, 'mlx')).rejects.toThrow('count failed')
+    expect(release).toHaveBeenCalledOnce()
+  })
 })

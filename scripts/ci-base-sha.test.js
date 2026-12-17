@@ -421,19 +421,23 @@ describe('ci.yml npm download caches', () => {
       expect(steps[lookupIndex], id).toContain(`\n        working-directory: ${workspace}\n`);
       expect(steps[lookupIndex], id).toContain('npm config get cache');
 
-      const cacheSteps = steps.filter(step => step.includes(`\n          key: npm-cache-${workspace}-`));
-      expect(cacheSteps, id).toHaveLength(2);
-      const [restore, restoreAndSave] = cacheSteps;
-      expect(restore, id).toContain(`\n        if: ${installCondition} && github.event_name == 'pull_request'\n`);
+      // Every event restores the downloads before install; only save-cache jobs
+      // save them after a successful install, and only when the restore missed.
+      const restore = steps.find(step => step.includes(`\n          key: npm-cache-${workspace}-`));
+      const save = steps.find(step => step.includes(`\n          key: \${{ steps.${workspace}-npm-downloads.outputs.cache-primary-key }}`));
+      expect(restore, id).toBeDefined();
+      expect(save, id).toBeDefined();
+      expect(restore, id).toContain(`\n        if: ${installCondition}\n`);
       expect(restore, id).toContain('\n        uses: actions/cache/restore@');
-      expect(restoreAndSave, id).toContain(`\n        if: ${installCondition} && github.event_name != 'pull_request'\n`);
-      expect(restoreAndSave, id).toContain('\n        uses: actions/cache@');
-      for (const step of cacheSteps) {
-        expect(steps.indexOf(step), id).toBeGreaterThan(lookupIndex);
-        expect(steps.indexOf(step), id).toBeLessThan(installIndex);
+      expect(restore, id).toContain(`\n          key: ${key}\n`);
+      expect(restore, id).toContain(`\n          restore-keys: ${prefix}\n`);
+      expect(steps.indexOf(restore), id).toBeGreaterThan(lookupIndex);
+      expect(steps.indexOf(restore), id).toBeLessThan(installIndex);
+      expect(save, id).toContain(`if: ${installCondition} && inputs.save-cache == 'true' && github.event_name != 'pull_request'`);
+      expect(save, id).toContain('\n        uses: actions/cache/save@');
+      expect(steps.indexOf(save), id).toBeGreaterThan(installIndex);
+      for (const step of [restore, save]) {
         expect(step, id).toContain(`\n          path: \${{ steps.${workspace}-npm-cache.outputs.path }}\n`);
-        expect(step, id).toContain(`\n          key: ${key}\n`);
-        expect(step, id).toContain(`\n          restore-keys: ${prefix}\n`);
       }
     }
   });

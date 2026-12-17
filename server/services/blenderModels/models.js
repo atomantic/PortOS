@@ -79,9 +79,9 @@ export async function getBlenderModelState(id) {
   };
 }
 
-/** Live models, plus whether this machine can build one. */
-export async function listBlenderModels() {
-  const [models, tool] = await Promise.all([store.listModels(), blenderToolState()]);
+/** Live models (`{ summary: true }` for list rows only), plus whether this machine can build one. */
+export async function listBlenderModels(options) {
+  const [models, tool] = await Promise.all([store.listModels(options), blenderToolState()]);
   return { models, tool };
 }
 

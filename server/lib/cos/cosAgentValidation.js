@@ -172,3 +172,6 @@ export const heldCheckoutRetireBodySchema = z.object({
   lockReason: z.string().nullable(),
 });
 
+// A branch-reconcile inventory refresh names only the app to scan.
+export const branchReconcileRefreshBodySchema = heldCheckoutRetireBodySchema.pick({ appId: true }).strict();
+

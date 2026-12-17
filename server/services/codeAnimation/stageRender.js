@@ -7,6 +7,7 @@
 import { createHash } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { openComposition } from '../htmlComposition/browser.js';
+import { RECOVERABLE_PAGE_FAILURE } from '../htmlComposition/encode.js';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const SAMPLE_SCALE = 0.25;
@@ -39,7 +40,7 @@ const MEASURE = `(() => {
  * return a full-size PNG. Every sample's `renderHash` is taken from the same
  * down-scaled screenshot, so adjacent samples are comparable.
  */
-export async function sampleFilm(directory, { times, captureTimes = [], signal }) {
+async function sampleFilmOnce(directory, { times, captureTimes, signal }) {
   const page = await openComposition(directory, { signal });
   const samples = [];
   const frames = [];
@@ -78,6 +79,20 @@ export async function sampleFilm(directory, { times, captureTimes = [], signal }
     throw error;
   }
   return { contract, samples, frames };
+}
+
+// One stalled CDP command (a screenshot Chrome never answers on a loaded host)
+// is not the film's fault, and seeks are deterministic, so the whole sample
+// pass reruns once on a fresh browser target, the way the final render
+// recovers a stalled frame (#10839). A second stall fails with the same error.
+export async function sampleFilm(directory, { times, captureTimes = [], signal }) {
+  try {
+    return await sampleFilmOnce(directory, { times, captureTimes, signal });
+  } catch (error) {
+    if (signal?.aborted || !RECOVERABLE_PAGE_FAILURE.test(error?.message ?? '')) throw error;
+    console.log(`🔁 Code Animation sampling stalled; retrying once on a fresh browser: ${String(error.message).split(' (')[0]}`);
+    return sampleFilmOnce(directory, { times, captureTimes, signal });
+  }
 }
 
 /**

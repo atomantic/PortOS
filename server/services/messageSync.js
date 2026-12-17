@@ -14,7 +14,9 @@ import { browserSummaryId, browserDetailIdentities, messageIngestionIdentity, ma
 import { join } from 'path';
 import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, safeDate, safeJSONParse, UUID_RE, tryReadFile } from '../lib/fileUtils.js';
+import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, readJSONFileStrict, safeDate, safeJSONParse, UUID_RE, tryReadFile, unreadableStoreError } from '../lib/fileUtils.js';
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { createFileWorkFence } from '../lib/fileWriteQueue.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
 import { defaultSyncModeForAccountType, isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, SLACK_MEMBER_ID_PATTERN, syncModesForAccountType } from '../lib/messageTransport.js';
 import { getLocalParts } from '../lib/timezone.js';
@@ -41,8 +43,24 @@ const syncLocks = new Map();
 const accountWriteQueue = createKeyCachedQueue();
 const summarySnapshots = createBoundedStateMap({ maxSize: 8 });
 const summaryReads = new Map();
+// Live restore drains every account's cache writers before replacing files. Publication
+// admission is the OUTER hold so a writer parked behind a backup cut is not counted as
+// active work the restore would wait on.
+const cacheFence = createFileWorkFence();
 function queueAccountWrite(accountId, work) {
-  return accountWriteQueue(accountId, work);
+  return withBackupAssetPublication(() => cacheFence.run(() => accountWriteQueue(accountId, work)));
+}
+
+/** Hold all cache writers out while a live restore replaces `messages/cache`, then drop cached summaries. */
+export function withLiveRestore(restore) {
+  return cacheFence.exclusive(async () => {
+    try {
+      return await restore();
+    } finally {
+      summarySnapshots.clear();
+      for (const pending of summaryReads.values()) pending.generation++;
+    }
+  });
 }
 
 const MESSAGE_SEARCH_FIELDS = ['subject', 'from.name', 'from.email', 'bodyText'];
@@ -100,6 +118,20 @@ async function loadCache(accountId) {
   const parsed = safeJSONParse(content, { syncCursor: null, messages: [] }, { context: `messageCache:${accountId}` });
   if (!parsed || !Array.isArray(parsed.messages)) return { syncCursor: null, messages: [] };
   return parsed;
+}
+
+// Mutating paths must never persist over a cache they could not read: a transient
+// read error or corrupt file would otherwise be replaced by an empty cache,
+// destroying messages, AI triage evaluations and the sync cursor.
+const MISSING_CACHE = Symbol('missing message cache');
+async function loadCacheStrict(accountId) {
+  if (!UUID_RE.test(accountId)) throw new Error(`Invalid accountId: ${accountId}`);
+  await ensureDir(CACHE_DIR);
+  const filePath = join(CACHE_DIR, `${accountId}.json`);
+  const { ok, value } = await readJSONFileStrict(filePath, MISSING_CACHE, { allowArray: false });
+  if (ok && value === MISSING_CACHE) return { syncCursor: null, messages: [] };
+  if (!ok || !Array.isArray(value?.messages)) throw unreadableStoreError(filePath);
+  return value;
 }
 
 function messageSummary(message) {
@@ -244,7 +276,7 @@ export async function purgeBridgeCache(type, isBlocked) {
   const accounts = await listAccounts();
   for (const { id } of accounts.filter(account => account.type === type)) {
     await queueAccountWrite(id, async () => {
-      const cache = await loadCache(id);
+      const cache = await loadCacheStrict(id);
       const remaining = cache.messages.filter(row => !isBlocked(row));
       if (remaining.length === cache.messages.length) return;
       await saveCache(id, { ...cache, messages: remaining });
@@ -273,7 +305,7 @@ function withBridgePrivacy(type, work) {
 export async function removeMessageFromCache(accountId, messageId) {
   if (!UUID_RE.test(accountId)) throw new Error('Invalid accountId');
   return queueAccountWrite(accountId, async () => {
-    const cache = await loadCache(accountId);
+    const cache = await loadCacheStrict(accountId);
     cache.messages = cache.messages.filter(message => message.id !== messageId);
     await saveCache(accountId, cache);
   });
@@ -341,7 +373,7 @@ export async function syncAccount(accountId, io, options = {}) {
       const currentAccount = await getAccount(accountId);
       if (!currentAccount) return { error: 'Account not found' };
       if (!currentAccount.enabled) return { error: 'Account is disabled', status: 400 };
-      const cache = await loadCache(accountId);
+      const cache = await loadCacheStrict(accountId);
       let providerResult;
       if (account.type === 'gmail') {
         const { syncGmail } = await import('./messageGmailSync.js');
@@ -552,7 +584,7 @@ export async function ingestLiveMessages(accountId, { messages = [], sentMessage
   return withBridgePrivacy(initial.type, isBlocked => queueAccountWrite(accountId, async () => {
     const account = await getAccount(accountId);
     if (!account || account.enabled === false) return { added: 0 };
-    const cache = await loadCache(accountId);
+    const cache = await loadCacheStrict(accountId);
     // Channel opt-in and transport exclusions apply to socket events too.
     const channelSelection = MESSAGE_ACCOUNT_TRANSPORT[account.type]?.channelSelection;
     const allowsMessage = row => !isBlocked?.(row) && (!channelSelection || row.chatType !== 'channel'
@@ -632,7 +664,7 @@ export async function refreshMessages(accountId, messageIds) {
   // the existing per-account write queue so it loads and saves the shared cache
   // once instead of rewriting the complete JSON file for every message.
   return queueAccountWrite(accountId, async () => {
-    const cache = await loadCache(accountId);
+    const cache = await loadCacheStrict(accountId);
     const account = await getAccount(accountId);
     if (!account) {
       console.log(`📧 Refresh: account ${accountId} not found`);
@@ -693,7 +725,7 @@ export async function updateMessageEvaluations(evaluations, messages) {
     // (#2537) so a concurrent sync/refresh doesn't clobber the written
     // evaluations (and vice versa); the cache reloads inside the tail.
     await queueAccountWrite(accountId, async () => {
-      const cache = await loadCache(accountId);
+      const cache = await loadCacheStrict(accountId);
       let changed = false;
       for (const msg of cache.messages) {
         if (evaluatedIds.has(msg.id)) {

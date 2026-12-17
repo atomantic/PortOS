@@ -590,6 +590,35 @@ describe('slotstreamServerManager', () => {
       expect(count('delete')).toBe(deletesBeforeStart);
       expect(count('start')).toBe(1);
     });
+
+    it('queues a stop behind an in-flight start and then stops the launched daemon (#23827)', async () => {
+      vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue(BINARY);
+      const record = pm2Module.execPm2.getMockImplementation();
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      let reached = false;
+      pm2Module.execPm2.mockImplementation(async (args) => {
+        if (args[0] === 'start' && !reached) {
+          reached = true;
+          await held;
+        }
+        return record(args);
+      });
+      const count = (verb) => execPm2Calls.filter((c) => c[0] === verb).length;
+
+      const start = startSlotstreamServer();
+      await vi.waitFor(() => expect(reached).toBe(true));
+      const deletesBeforeStop = count('delete');
+
+      const stop = stopSlotstreamServer();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(count('delete')).toBe(deletesBeforeStop);
+
+      release();
+      await start;
+      await stop;
+      expect(count('delete')).toBe(deletesBeforeStop + 1);
+    });
   });
 
   describe('isSlotstreamProvider', () => {

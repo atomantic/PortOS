@@ -218,7 +218,7 @@ function QuotaBurnContent() {
     const [burnCatalog, schedule, jobs] = await Promise.all([
       read(getQuotaBurnCatalog({ silent: true })),
       read(getCosSchedule({ silent: true })),
-      read(getCosJobs({ silent: true })),
+      read(getCosJobs({ silent: true, view: 'summary' })),
     ]);
     const next = normalizeCatalog(burnCatalog === READ_FAILED ? null : burnCatalog);
     setCatalog(next);

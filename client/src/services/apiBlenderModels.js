@@ -11,7 +11,8 @@ import { request } from './apiCore.js';
 const base = (id) => `/blender-models/${encodeURIComponent(id)}`;
 const json = (method, body, options) => ({ method, body: JSON.stringify(body ?? {}), ...options });
 
-export const listBlenderModels = (options) => request('/blender-models', options);
+/** List rows only: no build history. */
+export const listBlenderModelSummaries = (options) => request('/blender-models?view=summary', options);
 
 export const getBlenderModel = (id, options) => request(base(id), options);
 

@@ -4,13 +4,17 @@ import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import DeckDetail from './DeckDetail';
 import { MockEventSource } from '../test/mockEventSource';
 
-const api = vi.hoisted(() => ({ getDeck: vi.fn(), generateDeckPrompts: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getDeck: vi.fn(), generateDeckPrompts: vi.fn(), getDeckPromptStatus: vi.fn(), cancelDeckPrompts: vi.fn(),
+}));
 
 vi.mock('../services/apiDecks.js', () => ({
   deleteDeck: vi.fn(),
   deckPromptsProgressUrl: (id) => `/api/decks/${encodeURIComponent(id)}/generate-prompts/progress`,
   generateDeckPrompts: (...args) => api.generateDeckPrompts(...args),
   getDeck: (...args) => api.getDeck(...args),
+  getDeckPromptStatus: (...args) => api.getDeckPromptStatus(...args),
+  cancelDeckPrompts: (...args) => api.cancelDeckPrompts(...args),
   removeDeckSample: vi.fn(),
   renderDeckCard: vi.fn(),
   renderDeckCards: vi.fn(),
@@ -23,10 +27,11 @@ vi.mock('../services/apiUniverseBuilder.js', () => ({
 vi.mock('../services/apiImageVideo', () => ({ getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn() }));
 vi.mock('../components/media/MediaPreview', () => ({ default: () => null }));
 vi.mock('../components/decks/DeckRenderControls', () => ({
-  default: ({ onGeneratePrompts, generatingStatus }) => (
+  default: ({ onGeneratePrompts, generatingStatus, onCancelPrompts, cancelingPrompts, canCancelPrompts }) => (
     <div>
       <button type="button" onClick={() => onGeneratePrompts({ overwrite: false })}>Generate prompts</button>
       {generatingStatus ? <div role="status">{generatingStatus}</div> : null}
+      {generatingStatus ? <button type="button" onClick={onCancelPrompts} disabled={!canCancelPrompts || cancelingPrompts}>Cancel prompts</button> : null}
     </div>
   ),
 }));
@@ -71,6 +76,8 @@ beforeEach(() => {
   global.EventSource = MockEventSource;
   api.getDeck.mockReset().mockResolvedValue(deck);
   api.generateDeckPrompts.mockReset();
+  api.getDeckPromptStatus.mockReset().mockResolvedValue({ run: null });
+  api.cancelDeckPrompts.mockReset().mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
@@ -128,5 +135,38 @@ describe('DeckDetail prompt progress', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Generate prompts' }));
     expect(api.generateDeckPrompts).toHaveBeenCalledTimes(1);
     await act(async () => { run.resolve({ deck, written: 1, cast: 0 }); });
+  });
+
+  it('cancels the active run by its streamed run id', async () => {
+    const run = deferred();
+    api.generateDeckPrompts.mockReturnValue(run.promise);
+    await renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate prompts' }));
+    const source = MockEventSource.instances[0];
+    await emit(source, { type: 'start', requested: 24, chunks: 2, runId: 'run-live' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel prompts' }));
+    expect(api.cancelDeckPrompts).toHaveBeenCalledWith('deck-example', 'run-live');
+    expect(screen.getByRole('button', { name: 'Cancel prompts' })).toBeDisabled();
+    await act(async () => { run.resolve(null); });
+  });
+
+  it('reattaches to a run found on load and settles when its stream ends', async () => {
+    api.getDeckPromptStatus.mockResolvedValue({ run: { runId: 'run-reload', status: 'running' } });
+    render(
+      <MemoryRouter initialEntries={['/decks/deck-example']}>
+        <Routes><Route path="/decks/:id" element={<DeckDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
+    const source = MockEventSource.instances[0];
+    await emit(source, { type: 'start', requested: 24, chunks: 2 });
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing 24 prompts in 2 batches');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel prompts' }));
+    expect(api.cancelDeckPrompts).toHaveBeenCalledWith('deck-example', 'run-reload');
+    const reads = api.getDeck.mock.calls.length;
+    await emit(source, { type: 'error', code: 'DECK_PROMPT_GENERATION_CANCELED', error: 'canceled' });
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    expect(api.getDeck.mock.calls.length).toBeGreaterThan(reads);
   });
 });

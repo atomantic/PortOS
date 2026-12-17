@@ -210,6 +210,24 @@ describe('promptRunner — happy paths', () => {
     expect(events).toEqual(['created:run-xyz', 'execute:run-xyz', 'settled:run-xyz']);
   });
 
+  it('finalizes the durable run and fires onRunSettled when setup throws before dispatch', async () => {
+    const events = [];
+    await expect(runPromptThroughProvider({
+      provider: apiProvider(),
+      prompt: 'p',
+      source: 'test',
+      timeout: () => { throw new Error('timeout resolver failed'); },
+      onRunCreated: (runId) => events.push(`created:${runId}`),
+      onRunSettled: (runId) => events.push(`settled:${runId}`),
+    })).rejects.toThrow('timeout resolver failed');
+
+    expect(runner.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({
+      runId: 'run-xyz', success: false, exitCode: 1, error: 'timeout resolver failed',
+    }));
+    expect(runner.executeApiRun).not.toHaveBeenCalled();
+    expect(events).toEqual(['created:run-xyz', 'settled:run-xyz']);
+  });
+
   it('forwards the attachable-shell readiness callback for TUI providers', async () => {
     const onRunReady = vi.fn();
     tuiRunner.executeTuiRun.mockImplementation(async ({ runId, provider, onReady, onComplete }) => {

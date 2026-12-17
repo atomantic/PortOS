@@ -5,6 +5,9 @@ const EMPTY_COMPOSITION = {
   version: 1, mode: 'concat', textCues: [], style: { color: '#ffffff', font: 'sans' }, posterSec: null,
 };
 
+/** DOM id of the Film look block, so a Blender film's "Open Film look" link can scroll to it. */
+export const FILM_LOOK_ANCHOR = 'mv-film-look';
+
 export const RENDER_STYLES = [
   ['concat', 'Footage'],
   ['composed', 'Composed'],

@@ -39,6 +39,21 @@ const resolveRecognitionLang = (configured) => {
   return SHORT_LANG_TO_BCP47[raw.toLowerCase()] || raw;
 };
 
+// start() throws InvalidStateError when the recognizer is already running or
+// the page has no mic access. Tear down fully so the audio-session claim is
+// returned; callers (and timer callbacks) never see the throw.
+const startRecognition = (recognition, callbacks) => {
+  try {
+    recognition.start();
+    return true;
+  } catch (err) {
+    console.log(`⚠️ [voice] speech recognition start failed: ${err?.name || err}`);
+    stopWebSpeechCapture();
+    callbacks.onError?.(err?.name || 'start-failed');
+    return false;
+  }
+};
+
 export const startWebSpeechCapture = ({ language, ...callbacks } = {}, getCaptureOwnerGuard, sendText) => {
   if (!SpeechRecognition) return;
   stopWebSpeechCapture();
@@ -116,7 +131,7 @@ export const startWebSpeechCapture = ({ language, ...callbacks } = {}, getCaptur
         && isOwnerCurrent()
         && webSpeechGeneration === generation
         && webSpeechRecognition === recognition) {
-        recognition.start();
+        startRecognition(recognition, callbacks);
       }
     }, delay);
   };
@@ -142,7 +157,7 @@ export const startWebSpeechCapture = ({ language, ...callbacks } = {}, getCaptur
   // cycles, since those re-open the mic too.
   releaseWebSpeechSession?.();
   releaseWebSpeechSession = acquireAudioSession('play-and-record');
-  recognition.start();
+  if (!startRecognition(recognition, callbacks)) return;
   resumeExistingVoiceAudioContext();
 };
 

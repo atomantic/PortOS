@@ -1,6 +1,7 @@
 // Zod schemas for media job queue queries, prompt tools, cancellation, and retry overrides.
 
 import { z } from './schema/index.js';
+import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { a2vLoraStageStrengthsSchema } from './videoLoraStageValidation.js';
 import { universeVisualProfileSchema } from './universeVisualProfileValidation.js';
 import { CODEX_EFFORT_LEVELS } from './provider/providerModels.js';
@@ -18,7 +19,7 @@ const optionalTrimmed = z.string().max(256).optional().transform((s) => {
 const promptFromMediaFields = z.object({
   sourceKind: z.enum(['image', 'video', 'upload']),
   filename: z.string().trim().min(1).max(256).optional(),
-  videoId: z.string().trim().min(1).max(64).optional(),
+  videoId: historyRecordIdSchema.optional(),
   targets: z.array(z.enum(['image', 'video'])).min(1).max(2)
     .refine((arr) => new Set(arr).size === arr.length, { message: 'targets must be unique' }),
   providerId: z.string().trim().min(1).max(128),

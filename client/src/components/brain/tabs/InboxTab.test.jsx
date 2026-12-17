@@ -52,6 +52,7 @@ import {
   markBrainInboxDone,
   updateBrainInboxEntry,
   deleteBrainInboxEntry,
+  fixBrainClassification,
 } from '../../../services/apiBrain.js';
 import socket from '../../../services/socket';
 import toast from '../../ui/Toast';
@@ -173,7 +174,7 @@ describe('Brain inbox capture', () => {
       counts: { filed: 1 },
     });
     const classified = socket.on.mock.calls.find(([event]) => event === 'brain:classified')[1];
-    await act(async () => { await classified({ status: 'filed', destination: 'ideas', title: 'Example idea' }); });
+    await act(async () => { await classified({ status: 'filed', destination: 'ideas' }); });
     await screen.findByTitle('View in Ideas');
     if (acknowledgementLast) {
       await act(async () => { acknowledge({ inboxLog: accepted }); });
@@ -398,9 +399,14 @@ describe('Brain inbox loaded history updates', () => {
 
     const arrival = { ...newer[0], id: 'arrival', capturedText: 'New arrival' };
     getBrainInbox.mockResolvedValue({ items: [arrival, ...newer], total: 52, counts: { filed: 52 }, nextCursor: 'older-page' });
-    getBrainInboxEntry.mockResolvedValue({ ...older, capturedText: 'Classified older thought', status: 'filed' });
-    await act(async () => classified({ entryId: older.id, status: 'filed', destination: 'ideas', title: 'Classified' }));
+    getBrainInboxEntry.mockResolvedValue({
+      ...older, capturedText: 'Classified older thought', status: 'filed',
+      classification: { destination: 'ideas', title: 'Example filed title' },
+    });
+    await act(async () => classified({ entryId: older.id, status: 'filed', destination: 'ideas' }));
     await screen.findByText('Classified older thought');
+    // The frame carries no title; the toast names the capture from the authenticated read.
+    expect(toast.success).toHaveBeenCalledWith('Classified as ideas: Example filed title');
     await screen.findByText('New arrival');
     expect(screen.getByText('Newer thought 49')).toBeInTheDocument();
     expect(screen.getByText('52')).toBeInTheDocument();
@@ -416,7 +422,7 @@ describe('Brain inbox loaded history updates', () => {
     await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', confidence: 0.72, destination: 'projects', secondOpinion: 'ideas' }));
     expect(lastToast()).toBe('Second opinion differs (Projects vs Ideas) — needs review');
 
-    await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', destination: 'people', title: 'Example', dryRun: true }));
+    await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', destination: 'people', dryRun: true }));
     expect(lastToast()).toBe('Suggested People — confirm to file');
 
     await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', confidence: 0.41 }));
@@ -476,5 +482,67 @@ describe('Brain inbox loaded history updates', () => {
     await waitFor(() => expect(screen.queryByText('Latest edit')).toBeNull());
     await act(async () => { finish(older); await reading; });
     expect(screen.queryByText(older.capturedText)).toBeNull();
+  });
+});
+
+describe('Brain inbox row actions', () => {
+  const base = { capturedAt: '2026-01-01T00:00:00.000Z' };
+  const filedA = { ...base, id: 'row-a', capturedText: 'Row A', status: 'filed', filed: { destination: 'ideas', destinationId: 'a' } };
+  const filedB = { ...base, id: 'row-b', capturedText: 'Row B', status: 'filed', filed: { destination: 'people', destinationId: 'b' } };
+  const rowOf = (text) => screen.getByText(text).closest('.bg-port-card');
+
+  it('sends one mutation for a double-clicked row action', async () => {
+    const pending = Promise.withResolvers();
+    getBrainInbox.mockResolvedValue({ entries: [filedA], counts: { filed: 1 } });
+    markBrainInboxDone.mockReturnValue(pending.promise);
+    render(<MemoryRouter><InboxTab /></MemoryRouter>);
+    const done = await screen.findByTitle('Mark as done');
+    fireEvent.click(done);
+    fireEvent.click(done);
+    expect(markBrainInboxDone).toHaveBeenCalledTimes(1);
+    expect(done).toBeDisabled();
+    await act(async () => { pending.resolve({ ...filedA, status: 'done' }); });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Marked as done'));
+    await act(async () => {});
+  });
+
+  it('does not submit another row\'s destination after switching Fix rows', async () => {
+    getBrainInbox.mockResolvedValue({ entries: [filedA, filedB], counts: { filed: 2 } });
+    render(<MemoryRouter><InboxTab /></MemoryRouter>);
+    await screen.findByText('Row A');
+    fireEvent.click(within(rowOf('Row A')).getByTitle('Fix/move to different destination'));
+    // "people" is a valid choice for A but filtered out of B's own <select>.
+    fireEvent.change(within(rowOf('Row A')).getByLabelText('Fix destination'), { target: { value: 'people' } });
+    fireEvent.click(within(rowOf('Row B')).getByTitle('Fix/move to different destination'));
+    expect(within(rowOf('Row B')).getByLabelText('Fix destination')).toHaveValue('');
+    fireEvent.click(within(rowOf('Row B')).getByTitle('Move to selected destination'));
+    expect(fixBrainClassification).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('Select a destination');
+    await act(async () => {});
+  });
+
+  it('shows server totals in the Filed and Done headers once history is paginated', async () => {
+    getBrainInbox.mockResolvedValue({
+      entries: [filedA, { ...filedB, status: 'done' }],
+      counts: { filed: 51, corrected: 1, done: 7 },
+    });
+    render(<MemoryRouter><InboxTab /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Filed (52)' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Done (7)' })).toBeVisible();
+  });
+
+  it('keeps 44px touch targets on Error Retry and Done View', async () => {
+    getBrainInbox.mockResolvedValue({
+      entries: [
+        { ...base, id: 'err', capturedText: 'Broken', status: 'error', error: { message: 'boom' } },
+        { ...filedB, status: 'done' },
+      ],
+      counts: { error: 1, done: 1 },
+    });
+    render(<MemoryRouter><InboxTab /></MemoryRouter>);
+    const retry = await screen.findByTitle('Retry AI classification');
+    expect(retry.className).toContain('min-h-[44px]');
+    fireEvent.click(screen.getByRole('button', { name: /^Done \(/ }));
+    expect(within(rowOf('Row B')).getByTitle('View in Memory').className).toContain('min-h-[44px]');
   });
 });

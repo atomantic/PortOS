@@ -252,7 +252,8 @@ it('shows the selected greybox capture, inspectable figure additions and a missi
   } } }, media: [{ kind: 'reference', mediaKey: 'layout.png', role: 'greybox-shot:wide' }] } };
   const props = { project, scene: selected, greyboxPlaces, index: 0, onEditLocal: vi.fn(), onSave: vi.fn() };
   const { rerender } = render(<SceneFrames {...props} />);
-  const capture = screen.getByRole('img', { name: 'Example Rink · Wide' });
+  // The greybox card is lazy-loaded behind its toggle.
+  const capture = await screen.findByRole('img', { name: 'Example Rink · Wide' });
   expect(capture.getAttribute('src')).toBe('/data/image-thumbnails/layout.webp');
   // The thumbnail falls back to the capture itself; only that failing flags it missing.
   fireEvent.error(capture);
@@ -281,7 +282,7 @@ it('waits for a greybox selection to save and keeps the previous selection on fa
   // The greybox card stays folded away until its checkbox under References opens it.
   expect(screen.queryByRole('combobox', { name: 'Set' })).toBeNull();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Greybox layout' }));
-  fireEvent.change(screen.getByRole('combobox', { name: 'Set' }), { target: { value: 'rink' } });
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Set' }), { target: { value: 'rink' } });
   expect(onSave).toHaveBeenCalledWith('s1', { setReference: { subjectId: 'rink' } });
   expect(onEditLocal).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'New frame take' }).disabled).toBe(true);
@@ -296,7 +297,7 @@ it('turns a shot\'s greybox reference off from its checkbox', async () => {
   const onSave = vi.fn(async () => true);
   const project = { id: 'mv-example', concept: { subjects: [{ id: 'rink', kind: 'place', ingredientId: 'cat-rink', name: 'Example Rink' }] } };
   render(<SceneFrames project={project} scene={{ ...scene, setReference: { subjectId: 'rink' } }} index={0} onEditLocal={vi.fn()} onSave={onSave} />);
-  expect(screen.getByRole('combobox', { name: 'Set' }).value).toBe('rink');
+  expect((await screen.findByRole('combobox', { name: 'Set' })).value).toBe('rink');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Greybox layout' }));
   expect(onSave).toHaveBeenCalledWith('s1', { setReference: null });
   await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Greybox layout' }).disabled).toBe(false));

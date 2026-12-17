@@ -36,7 +36,7 @@ export default function GitActionsBar({
   const [resetConfirm, setResetConfirm] = useState(false);
 
   const handleUpdateBranches = async () => {
-    if (!repoPath) return;
+    if (!repoPath || actionBusy || !isRepo) return;
     setUpdating(true);
     const result = await updateBranches(repoPath).catch(() => null);
     setUpdating(false);
@@ -220,7 +220,7 @@ Use a named feature branch, never a direct push to the default branch. Commit on
           </button>
           <button
             onClick={handleUpdateBranches}
-            disabled={updating}
+            disabled={actionBusy || !isRepo}
             className="flex items-center gap-1.5 px-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50"
           >
             {updating ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}

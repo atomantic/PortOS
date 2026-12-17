@@ -9,6 +9,7 @@ vi.mock('../../../hooks/useProviderModels.js', () => ({ default: () => ({ provid
 vi.mock('../../ProviderModelSelector.jsx', () => ({ default: () => null }));
 const start = vi.hoisted(() => vi.fn(async () => ({ status: 'running', sentPrompt: 'Search…', promptAdditions: [] })));
 vi.mock('../../../services/apiMusicVideo.js', () => ({ startMusicVideoSceneResearch: start }));
+vi.mock('../../../services/apiMusicVideoStories.js', () => ({ getMusicVideoResearchRuns: async () => ({ runs: [] }), cancelMusicVideoResearch: vi.fn() }));
 
 const project = { id: 'mv-1' };
 const photo = { id: 'mvr-research-a1', imageId: 'upload-a.png', subject: 'Example Breed', pageUrl: 'https://commons.example.org/wiki/File:A.jpg' };

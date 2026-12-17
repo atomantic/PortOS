@@ -14,7 +14,7 @@ import { execFile } from '../lib/childProcess.js';
 import { atomicWrite, dirSize } from '../lib/fileCore.js';
 import { PATHS } from '../lib/paths.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { assessDownloadPreflight, assertDownloadFits, streamResumableDownload } from '../lib/downloadPreflight.js';
+import { assessDownloadPreflight, assertDownloadFits, createDownloadSlot, streamResumableDownload } from '../lib/downloadPreflight.js';
 import { SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 export { probeSplashEndpoint } from '../lib/splashProbe.js';
@@ -38,6 +38,8 @@ export function requireSplashModel(id) {
 // (`mmproj-BF16.gguf` is present in both pinned revisions).
 const modelArgs = ({ repo, revision }) => ['--model', repo, '--revision', revision];
 
+// Registers with the orphaned-partial GC so a live archive pull is never reaped.
+const downloads = createDownloadSlot({ codePrefix: 'SPLASH' });
 export const splashRoot = () => join(PATHS.data, 'cache', 'runtimes', 'splash');
 const releaseDirectory = (version) => join(splashRoot(), `runtime-${version}`);
 const activeFile = () => join(splashRoot(), 'active-version');
@@ -211,6 +213,7 @@ async function stageRelease(staging, emit, signal) {
   // version's reviewed official SHA may pass the extraction boundary.
   const archive = join(splashRoot(), `${FILE}.tar.gz`);
   const idle = new AbortController();
+  const claim = downloads.claim(archive, { busyMessage: 'The Splash release is already downloading.' });
   emit(`Downloading and verifying Splash ${SPLASH_VERSION}.`);
   try {
     await streamResumableDownload({
@@ -227,6 +230,8 @@ async function stageRelease(staging, emit, signal) {
     // instead of propagating AbortSignal.reason (deterministically on Node 22).
     if (idle.signal.aborted) throw idle.signal.reason;
     throw err;
+  } finally {
+    claim.release();
   }
   await runInstallStep('/usr/bin/tar', ['-xzf', archive, '-C', staging], {
     cwd: staging, timeoutMs: 120_000, label: 'Splash could not extract the verified release.', signal,

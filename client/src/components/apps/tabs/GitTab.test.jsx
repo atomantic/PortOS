@@ -22,6 +22,7 @@ vi.mock('../../../services/apiGit.js', () => ({
   unstageFiles: vi.fn(),
   cleanupMergedBranches: vi.fn(),
   resetToDefaultBranch: vi.fn(),
+  createCommit: vi.fn(),
 }));
 vi.mock('../../../services/apiAgents.js', () => ({
   addCosTask: vi.fn(),
@@ -50,6 +51,7 @@ import {
   resetToDefaultBranch,
   rebaseAndPushDefaultBranch,
   pushAllBranches,
+  createCommit,
 } from '../../../services/apiGit.js';
 import { addCosTask, forceCosEvaluate, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import GitTab from './GitTab';
@@ -846,3 +848,64 @@ describe('GitTab branch row accessibility', () => {
     expect(screen.getByRole('button', { name: 'Delete branch origin/remote-only' })).toHaveFocus();
   });
 });
+
+describe('GitTab concurrent Git mutations', () => {
+  const aheadDefault = {
+    ...GIT_INFO, branch: 'main', status: { clean: true, files: [] }, originComparison: { ahead: 1, behind: 11 },
+  };
+
+  it('locks Rebase & push and Fetch branches while a merged-branch cleanup mutates refs', async () => {
+    getGitInfo.mockResolvedValue(aheadDefault);
+    getBranches.mockResolvedValue({
+      branches: [
+        { name: 'main', current: true, tracking: 'origin/main', ahead: 0, behind: 0, isDefault: true, merged: false },
+        { name: 'claim/issue-1', current: false, tracking: 'origin/claim/issue-1', ahead: 0, behind: 0, isDefault: false, merged: true },
+      ],
+    });
+    let finish;
+    cleanupMergedBranches.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+    const rebase = await screen.findByRole('button', { name: 'Rebase & push' });
+    await waitFor(() => expect(rebase).toBeEnabled());
+
+    fireEvent.click(await screen.findByText('Clean 1 merged'));
+    fireEvent.click(await screen.findByText('Delete all merged (local + remote)'));
+
+    await waitFor(() => expect(cleanupMergedBranches).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Rebase & push' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Fetch branches' })).toBeDisabled();
+    await act(async () => finish({ deleted: [], skipped: [] }));
+  });
+
+  it('does not fetch branches on a non-git app even when no mutation is running', async () => {
+    getGitInfo.mockResolvedValue({ isRepo: false });
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+    const fetchButton = await screen.findByRole('button', { name: 'Fetch branches' });
+    expect(fetchButton).toBeDisabled();
+    fireEvent.click(fetchButton);
+    expect(updateBranches).not.toHaveBeenCalled();
+  });
+
+  it('does not reload git state after the tab unmounts mid-commit', async () => {
+    getGitInfo.mockResolvedValue({ ...GIT_INFO, status: { clean: false, staged: 1, files: [{ path: 'a.js', status: 'M', staged: true }] } });
+    let finish;
+    createCommit.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const { unmount } = render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+    fireEvent.change(await screen.findByLabelText('Commit message'), { target: { value: 'wip' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Commit' }));
+    await waitFor(() => expect(createCommit).toHaveBeenCalledTimes(1));
+    const reloadsBeforeUnmount = getGitInfo.mock.calls.length;
+    unmount();
+    await act(async () => finish({ success: true }));
+    expect(getGitInfo.mock.calls.length).toBe(reloadsBeforeUnmount);
+  });
+
+  it('clears the unsent commit draft when the repository changes in place', async () => {
+    getGitInfo.mockResolvedValue({ ...GIT_INFO, status: { clean: false, staged: 1, files: [{ path: 'a.js', status: 'M', staged: true }] } });
+    const { rerender } = render(<GitTab appId="x" appName="App" repoPath="/repo-a" />);
+    fireEvent.change(await screen.findByLabelText('Commit message'), { target: { value: 'half typed' } });
+    rerender(<GitTab appId="x" appName="App" repoPath="/repo-b" />);
+    expect(await screen.findByLabelText('Commit message')).toHaveValue('');
+  });
+});
+

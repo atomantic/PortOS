@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useMediaQuery from '../../../hooks/useMediaQuery';
+import useFocusTrap from '../../../hooks/useFocusTrap';
+import { useEscLayer } from '../../../hooks/useEscLayer';
 import useUrlParams from '../../../hooks/useUrlParams';
 import {BookOpen, ChevronLeft, ChevronRight, Mic, MicOff, Save, Volume2, Settings,
-  Plus, Trash2, CloudUpload, Menu, X, Sparkles, RefreshCw} from '../../icons';
+  Plus, Trash2, Menu, X, Sparkles, RefreshCw} from '../../icons';
 import {
   getDailyLog,
   listDailyLogs,
@@ -22,8 +24,6 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
-import { FormField } from '../../ui/FormField';
-import ProviderModelSelector from '../../ProviderModelSelector';
 import OverflowMenu from '../../ui/OverflowMenu';
 import { onVoiceEvent, sendText, setDictation as setVoiceDictation } from '../../../services/voiceClient';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -31,7 +31,7 @@ import useMounted from '../../../hooks/useMounted';
 import { useVisibilityEvent } from '../../../hooks/useVisibilityEvent';
 import { formatDateFull, localDateKey, shiftISODate } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
-import { strictToolFreeOneShotSelectionPolicy, supportsStrictToolFreeOneShot } from '../../../lib/providers/providerSelection';
+import DailyLogSettingsPanel from './DailyLogSettingsPanel';
 
 // Autosave cadence. The debounce keeps us from PUTting on every keystroke;
 // the max-wait ceiling exists because a pure debounce never fires at all
@@ -147,19 +147,31 @@ export default function DailyLogTab() {
   const historyHidden = !desktopHistory && !historyOpen;
   const showHistoryRef = useRef(null);
   const closeHistoryRef = useRef(null);
-  useEffect(() => {
-    if (historyOpen && !desktopHistory) closeHistoryRef.current?.focus({ preventScroll: true });
-  }, [historyOpen, desktopHistory]);
+  const historyDrawerRef = useRef(null);
+  // Below md the drawer is a modal sheet: trap focus, join the Esc stack and
+  // inert the editor column behind it.
+  const mobileHistoryOpen = historyOpen && !desktopHistory;
+  useFocusTrap(mobileHistoryOpen, historyDrawerRef, { initialFocusRef: closeHistoryRef });
 
-  const closeHistory = () => {
-    setHistoryOpen(false);
-    if (!desktopHistory) showHistoryRef.current?.focus({ preventScroll: true });
-  };
+  const closeHistory = () => setHistoryOpen(false);
+  useEscLayer(mobileHistoryOpen, closeHistory);
+  // The opener sits in the editor column, which stays inert until the drawer
+  // closes, so hand focus back after that commit rather than inside the handler.
+  const wasMobileHistoryOpen = useRef(false);
+  useEffect(() => {
+    if (wasMobileHistoryOpen.current && !mobileHistoryOpen) showHistoryRef.current?.focus({ preventScroll: true });
+    wasMobileHistoryOpen.current = mobileHistoryOpen;
+  }, [mobileHistoryOpen]);
   const editorRef = useRef(null);
   const mountedRef = useMounted();
   // Single-flight gate. `saving` state lags re-renders, so the debounce timer
   // and a blur flush can otherwise both fire a PUT for the same content.
   const savingRef = useRef(false);
+  // Synchronous single-flight locks: a double-click lands before React commits
+  // the matching disabled state, so state alone cannot stop a duplicate request.
+  const appendingRef = useRef(false);
+  const deletingRef = useRef(false);
+  const syncingRef = useRef(false);
   // Ref-stashed so the debounce effect, blur, visibilitychange, and Cmd+S all
   // drive one save without re-subscribing on every keystroke.
   const saveRef = useRef(null);
@@ -541,13 +553,21 @@ export default function DailyLogTab() {
 
   const handleAppend = async () => {
     const text = quickAppend.trim();
-    if (!text) return;
+    if (!text || appendingRef.current) return;
+    // applyEntry adopts the server's entry wholesale, so unsaved or in-flight
+    // edits would be overwritten by the response. Same rule as handleDraft.
+    if (dirty || savingRef.current) {
+      toast('Save or discard your edits before appending.', { icon: '📝' });
+      return;
+    }
     // Capture before the await: `date` can flip to a different day while this
     // request is in flight (see applyEntry's comment above).
     const requestDate = date;
+    appendingRef.current = true;
     setAppending(true);
     let failure = null;
-    const res = await appendDailyLog(date, text, 'text', { silent: true }).catch((err) => { failure = err; return null; });
+    const res = await appendDailyLog(requestDate, text, 'text', { silent: true }).catch((err) => { failure = err; return null; });
+    appendingRef.current = false;
     if (!mountedRef.current) return;
     setAppending(false);
     if (!res?.entry) {
@@ -594,23 +614,36 @@ export default function DailyLogTab() {
   };
 
   const handleDelete = async () => {
+    if (deletingRef.current) return;
+    // Capture before the await: the user can switch days while the DELETE is in
+    // flight, and the editor now belongs to the newly selected day.
+    const requestDate = date;
+    deletingRef.current = true;
     let failure = null;
-    const ok = await deleteDailyLog(date, { silent: true }).then(() => true, (err) => { failure = err; return false; });
+    const ok = await deleteDailyLog(requestDate, { silent: true }).then(() => true, (err) => { failure = err; return false; });
+    deletingRef.current = false;
+    if (!mountedRef.current) return;
     if (!ok) {
       toast.error(failure?.message || 'Couldn’t delete daily log entry');
       return;
     }
     toast.success('Deleted');
     setConfirmDelete(false);
-    setEntry(null);
-    setContent('');
-    setHistory((prev) => prev.filter((h) => h.date !== date));
+    setHistory((prev) => prev.filter((h) => h.date !== requestDate));
+    if (selectedDateRef.current === requestDate) {
+      setEntry(null);
+      setContent('');
+    }
   };
 
   const handleSyncObsidian = async () => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
     setSyncing(true);
     let failure = null;
     const res = await syncDailyLogsToObsidian({ silent: true }).catch((err) => { failure = err; return null; });
+    syncingRef.current = false;
+    if (!mountedRef.current) return;
     setSyncing(false);
     if (res) toast.success(`Synced ${pluralize(res.synced, 'entry', 'entries')} to Obsidian`);
     else toast.error(failure?.message || 'Couldn’t sync daily logs to Obsidian');
@@ -711,6 +744,10 @@ export default function DailyLogTab() {
         />
       )}
       <div
+        ref={historyDrawerRef}
+        role={mobileHistoryOpen ? 'dialog' : undefined}
+        aria-modal={mobileHistoryOpen || undefined}
+        aria-label={mobileHistoryOpen ? 'Daily log history' : undefined}
         inert={historyHidden}
         aria-hidden={historyHidden || undefined}
         className={`${historyOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transform transition-transform duration-200 absolute md:static inset-y-0 left-0 z-20 w-[80vw] max-w-xs md:w-64 bg-port-bg md:bg-transparent border-r border-port-border flex flex-col min-h-0 shrink-0`}
@@ -719,6 +756,8 @@ export default function DailyLogTab() {
           <BookOpen size={14} className="text-port-accent" />
           <span className="text-sm font-medium text-white">Daily Log</span>
           <button
+            type="button"
+            aria-expanded={showSettings}
             onClick={() => setShowSettings((s) => !s)}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-auto min-h-[40px] min-w-[40px] flex items-center justify-center rounded text-gray-400 hover:text-white hover:bg-port-card"
             title="Daily log settings" aria-label="Daily log settings"
@@ -736,141 +775,21 @@ export default function DailyLogTab() {
         </div>
 
         {showSettings && (
-          <div className="p-3 border-b border-port-border space-y-3">
-            {vaultsResource.state === 'error' ? (
-              <div>
-                <span className="block text-xs text-gray-400 mb-1">Obsidian vault (mirror logs)</span>
-                <ListLoadError what="Obsidian vaults" error={vaultsResource.error} onRetry={vaultsResource.retry} />
-              </div>
-            ) : (
-              <FormField label="Obsidian vault (mirror logs)" labelClassName="block text-xs text-gray-400 mb-1">
-                <select
-                  value={settings?.obsidianVaultId || ''}
-                  onChange={(e) => saveSettings({ obsidianVaultId: e.target.value || null })}
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white"
-                >
-                  <option value="">None — PortOS only</option>
-                  {vaultsResource.items.map((v) => (
-                    <option key={v.id} value={v.id}>{v.name}</option>
-                  ))}
-                </select>
-              </FormField>
-            )}
-            <FormField label="Folder inside vault" labelClassName="block text-xs text-gray-400 mb-1">
-              <input
-                type="text"
-                value={settings?.obsidianFolder || ''}
-                onChange={(e) => setSettings((s) => ({ ...(s || {}), obsidianFolder: e.target.value }))}
-                onBlur={(e) => saveSettings({ obsidianFolder: e.target.value })}
-                className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white"
-                placeholder="Daily Log"
-              />
-            </FormField>
-            <label className="flex items-center gap-2 text-xs text-gray-400">
-              <input
-                type="checkbox"
-                checked={!!settings?.autoSync}
-                onChange={(e) => saveSettings({ autoSync: e.target.checked })}
-              />
-              Auto-mirror to Obsidian on every save
-            </label>
-            <button
-              onClick={handleSyncObsidian}
-              disabled={!settings?.obsidianVaultId || syncing}
-              className="flex items-center gap-2 w-full px-3 py-1.5 rounded bg-port-card text-gray-300 text-xs hover:text-white hover:bg-port-border disabled:opacity-50"
-            >
-              <CloudUpload size={12} className={syncing ? 'animate-pulse' : ''} />
-              Re-sync all entries now
-            </button>
-            <p className="text-[10px] text-gray-600">
-              Entries embed into the Chief-of-Staff memory system automatically so agents can search
-              across daily logs.
-            </p>
-
-            <div className="pt-3 border-t border-port-border space-y-3">
-              <div className="flex items-center gap-2">
-                <Sparkles size={13} className="text-port-accent" />
-                <span className="text-xs font-medium text-white">Activity Digest auto-drafts</span>
-              </div>
-              <p className="text-[10px] text-gray-600">
-                Summarizes each day&apos;s activity timeline (conversations, meetings, media) into a
-                clearly-marked section of that day&apos;s log. Your typed and dictated text is never
-                changed. Runs only when enabled below.
-              </p>
-              {settingsError ? (
-                <ListLoadError what="the digest settings and AI provider list" onRetry={loadSettings} />
-              ) : (<>
-              <label htmlFor="digest-enabled" className="flex items-center gap-2 text-xs text-gray-400">
-                <input
-                  id="digest-enabled"
-                  type="checkbox"
-                  checked={!!digestSettings?.enabled}
-                  onChange={(e) => saveDigestSettings({ enabled: e.target.checked })}
-                />
-                Enable the scheduled evening draft
-              </label>
-              <ProviderModelSelector
-                label="AI provider (optional — narrative summary)"
-                providers={providers}
-                selectedProviderId={digestSettings?.provider || ''}
-                onProviderChange={(id) => saveDigestSettings({ provider: id || null })}
-                selectionPolicy={strictToolFreeOneShotSelectionPolicy}
-                emptyProviderOption="None — structured summary only (no AI)"
-              />
-              {digestProvider && (
-                <FormField label="Model (optional)" labelClassName="block text-xs text-gray-400 mb-1">
-                  <input
-                    id="digest-model"
-                    type="text"
-                    value={digestSettings?.model || ''}
-                    onChange={(e) => setDigestSettings((s) => ({ ...(s || {}), model: e.target.value }))}
-                    onBlur={(e) => saveDigestSettings({ model: e.target.value || null })}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white"
-                    placeholder={digestProvider.defaultModel || 'provider default'}
-                  />
-                </FormField>
-              )}
-              <FormField label="Evening run time" labelClassName="block text-xs text-gray-400 mb-1">
-                <input
-                  id="digest-runtime"
-                  type="time"
-                  value={digestSettings?.runTime || '21:00'}
-                  onChange={(e) => setDigestSettings((s) => ({ ...(s || {}), runTime: e.target.value }))}
-                  onBlur={(e) => e.target.value && saveDigestSettings({ runTime: e.target.value })}
-                  className="bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white"
-                />
-              </FormField>
-              <FormField label="Catch-up days (0–30)" labelClassName="block text-xs text-gray-400 mb-1">
-                <input
-                  id="digest-catch-up-days"
-                  type="number"
-                  min="0"
-                  max="30"
-                  step="1"
-                  value={digestSettings?.catchUpDays ?? 3}
-                  onChange={(e) => setDigestSettings((s) => ({ ...(s || {}), catchUpDays: e.target.value === '' ? '' : Number(e.target.value) }))}
-                  onBlur={(e) => {
-                    if (e.target.value === '') return;
-                    const value = Math.max(0, Math.min(30, Math.trunc(Number(e.target.value))));
-                    e.target.value = String(value);
-                    saveDigestSettings({ catchUpDays: value });
-                  }}
-                  className="bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white"
-                />
-              </FormField>
-              {digestSettings?.lastRunDate && (
-                <p className="text-xs text-gray-500">Last auto-draft: {digestSettings.lastRunDate}</p>
-              )}
-              <p className="text-[10px] text-gray-600">
-                {digestProvider && !supportsStrictToolFreeOneShot(digestProvider)
-                  ? `${digestProvider.name || digestProvider.id} cannot run tool-free, so drafts stay a structured summary with no AI narrative. The digest quotes other people's calendar and message text, so only API or tool-free providers draft it.`
-                  : digestProvider
-                  ? `Scheduled drafts will call ${digestProvider.name || digestProvider.id}. Use the Draft action in the toolbar to run it now.`
-                  : 'No AI provider selected — drafts are a deterministic structured summary with zero AI calls.'}
-              </p>
-              </>)}
-            </div>
-          </div>
+          <DailyLogSettingsPanel
+            vaultsResource={vaultsResource}
+            settings={settings}
+            setSettings={setSettings}
+            saveSettings={saveSettings}
+            syncing={syncing}
+            onSyncObsidian={handleSyncObsidian}
+            settingsError={settingsError}
+            onRetrySettings={loadSettings}
+            digestSettings={digestSettings}
+            setDigestSettings={setDigestSettings}
+            saveDigestSettings={saveDigestSettings}
+            providers={providers}
+            digestProvider={digestProvider}
+          />
         )}
 
         <div className="flex-1 overflow-auto">
@@ -907,7 +826,7 @@ export default function DailyLogTab() {
       </div>
 
       {/* Right: editor */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div inert={mobileHistoryOpen} className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Two stacked clusters under `sm` (date nav, then label + actions), one
             wrapping row from `sm` up. The old flat `flex-wrap` toolbar spilled
             its 11 controls into 4+ rows on a 375px viewport and pushed the

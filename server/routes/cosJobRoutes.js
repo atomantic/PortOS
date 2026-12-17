@@ -15,7 +15,8 @@ import { noteKeySchema, putNoteBodySchema } from '../lib/autonomousJobNotepadVal
 import { parseCronToNextRun, isValidRecurrence } from '../services/eventScheduler.js';
 import { getUserTimezone } from '../services/userTimezone.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
-import { createCosJobSchema, updateCosJobSchema, triggerCosJobSchema } from '../lib/cos/cosValidation.js';
+import { cosJobListQuerySchema, createCosJobSchema, updateCosJobSchema, triggerCosJobSchema } from '../lib/cos/cosValidation.js';
+import { validateRequest } from '../lib/validateRequest.js';
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { generatedJobTaskFields } from '../lib/autonomousJobTask.js';
 import { describeReaimedValues } from '../lib/jobFormFields.js';
@@ -62,8 +63,13 @@ async function promptOverrideFields(job) {
     : { promptOverride: true, promptOverrideSkill: override.skill, effectivePrompt: override.prompt };
 }
 
-// GET /api/cos/jobs - Get all autonomous jobs
+// A list row without the prompt text, which only the job editor and details panel read.
+const summaryJobFields = ({ promptTemplate: _promptTemplate, ...job }) => job;
+
+// GET /api/cos/jobs - Get all autonomous jobs; `?view=summary` serves list rows only.
 router.get('/jobs', asyncHandler(async (req, res) => {
+  const { view } = validateRequest(cosJobListQuerySchema, req.query);
+  const summary = view === 'summary';
   const jobs = await autonomousJobs.getAllJobs();
   const stats = await autonomousJobs.getJobStats();
   const timezone = await getUserTimezone();
@@ -81,14 +87,16 @@ router.get('/jobs', asyncHandler(async (req, res) => {
       : computeNextJobRun(j, timezone);
     const incident = openIncidentByJob.get(j.id);
     return {
-      ...j,
-      ...await promptOverrideFields(j),
+      ...(summary ? summaryJobFields(j) : { ...j, ...await promptOverrideFields(j) }),
       builtIn: isBuiltInJob(j.id),
       hasGate: hasGate(j.id),
-      openIncident: incident ? { ...incident, investigation: buildScheduledJobIncidentInvestigation(incident) } : null,
+      openIncident: !incident ? null
+        : summary ? incident
+          : { ...incident, investigation: buildScheduledJobIncidentInvestigation(incident) },
       nextRunAt: Number.isFinite(nextRun) ? new Date(nextRun).toISOString() : null
     };
   }));
+  if (summary) return res.json({ jobs: jobsWithGates, stats });
   res.json({ jobs: jobsWithGates, stats, registeredGates: getRegisteredGates(), dataInputCatalog: getTaskDataInputCatalog() });
 }));
 

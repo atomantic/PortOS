@@ -34,7 +34,11 @@ vi.mock('../services/blenderModels/store.js', async (importOriginal) => {
   return {
     ...actual,
     announceBlenderModel: announce,
-    listModels: async () => [...blender.rows.values()].filter((row) => !row.deleted).map(copy),
+    listModels: async ({ summary = false } = {}) => [...blender.rows.values()].filter((row) => !row.deleted).map((row) => {
+      if (!summary) return copy(row);
+      const { builds: _builds, describe: _describe, ...rest } = copy(row);
+      return rest;
+    }),
     getModel: async (id, { includeDeleted = false } = {}) => {
       const row = blender.rows.get(id);
       return row && (includeDeleted || !row.deleted) ? copy(row) : null;
@@ -110,6 +114,17 @@ beforeEach(() => {
 });
 
 describe('Blender Models: workspace, build, report, publish', () => {
+  it('lists full records by default and without build history for ?view=summary', async () => {
+    const created = await request(app).post('/api/blender-models').send({ name: 'Summary lamp' });
+    const full = await request(app).get('/api/blender-models');
+    expect(full.body.models.find((model) => model.id === created.body.id)).toHaveProperty('builds');
+    const summary = await request(app).get('/api/blender-models?view=summary');
+    const row = summary.body.models.find((model) => model.id === created.body.id);
+    expect(row).toMatchObject({ name: 'Summary lamp', status: 'draft' });
+    expect(row).not.toHaveProperty('builds');
+    expect((await request(app).get('/api/blender-models?view=bogus')).status).toBe(400);
+  });
+
   it('builds the starter to a published GLB through the API', async () => {
     const id = await newModel();
     expect(readFileSync(join(workspace(id), 'src', 'model.py'), 'utf8')).toContain('def describe(ctx)');

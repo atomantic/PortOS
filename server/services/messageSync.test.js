@@ -116,7 +116,7 @@ vi.mock('./userTimezone.js', () => ({
 
 import { readdir, unlink } from 'fs/promises';
 import { tryReadFile as readFile, atomicWrite } from '../lib/fileUtils.js';
-import { getMessages, getMessage, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages } from './messageSync.js';
+import { getMessages, getMessage, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages, withLiveRestore } from './messageSync.js';
 import { autoLogTouchpoints } from './tribe.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested } from './messageAccounts.js';
 import { syncGmail } from './messageGmailSync.js';
@@ -1068,6 +1068,55 @@ describe('cache mutator serialization (#2537)', () => {
     // Serialization preserves BOTH writes; a clobber would drop one of them.
     expect(msg1.bodyText).toBe('refreshed body');
     expect(msg1.evaluation).toEqual({ score: 9 });
+  });
+});
+
+describe('unreadable cache protection and live-restore fencing (#23788)', () => {
+  const stored = { syncCursor: 'c1', messages: [{ id: 'msg-1', subject: 'Hi', evaluation: { action: 'reply' } }] };
+
+  it.each([
+    ['corrupt JSON', '{not json'],
+    ['a non-array messages field', JSON.stringify({ syncCursor: 'c1', messages: 'oops' })],
+  ])('refuses every mutator instead of overwriting %s', async (_label, raw) => {
+    readFile.mockResolvedValue(raw);
+    getAccount.mockResolvedValue({ id: VALID_UUID, name: 'Gmail', type: 'gmail', enabled: true });
+    updateSyncStatus.mockResolvedValue();
+    syncGmail.mockResolvedValue([]);
+
+    await expect(removeMessageFromCache(VALID_UUID, 'msg-1')).rejects.toThrow(/Unreadable JSON file/);
+    await expect(updateMessageEvaluations({ 'msg-1': { action: 'x' } }, [{ accountId: VALID_UUID, id: 'msg-1' }])).rejects.toThrow(/Unreadable JSON file/);
+    await expect(refreshMessages(VALID_UUID, ['msg-1'])).rejects.toThrow(/Unreadable JSON file/);
+    await syncAccount(VALID_UUID, null);
+    expect(atomicWrite).not.toHaveBeenCalled();
+  });
+
+  it('treats a missing cache as empty and still persists', async () => {
+    readFile.mockResolvedValue(null);
+    await removeMessageFromCache(VALID_UUID, 'msg-1');
+    expect(atomicWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds live restore until in-flight cache writes finish and defers later writes until it completes', async () => {
+    const events = [];
+    let releaseWrite;
+    readFile.mockResolvedValue(JSON.stringify(stored));
+    atomicWrite.mockImplementationOnce(async () => {
+      events.push('write-start');
+      await new Promise(resolve => { releaseWrite = resolve; });
+      events.push('write-end');
+    });
+    const first = removeMessageFromCache(VALID_UUID, 'msg-1');
+    await vi.waitFor(() => expect(releaseWrite).toBeTypeOf('function'));
+
+    const restore = withLiveRestore(async () => { events.push('restore'); });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const later = removeMessageFromCache(VALID_UUID_2, 'msg-1').then(() => events.push('later-done'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const beforeRelease = [...events];
+    releaseWrite();
+    expect(beforeRelease).toEqual(['write-start']);
+    await Promise.all([first, restore, later]);
+    expect(events).toEqual(['write-start', 'write-end', 'restore', 'later-done']);
   });
 });
 

@@ -20,6 +20,10 @@ export const enableRunSkill = (body, options) => request('/skills/enable-from-ru
 export const getCuratorStatus = (options) => request('/skills/curator/status', options);
 export const runCurator = ({ dryRun = false } = {}, options) => request('/skills/curator/run', { ...postBody({ dryRun }), ...options });
 
+/** PUT merges: only the `curator` keys and `externalDirs` sent are replaced. */
+export const getSkillsConfig = (options) => request('/skills/config', options);
+export const updateSkillsConfig = (body, options) => request('/skills/config', { method: 'PUT', body: JSON.stringify(body), ...options });
+
 /** `action`: pin | unpin | lock | unlock | archive | restore | adopt. */
 export const applySkillAction = (ref, action, options) => request(`/skills/${encodeURIComponent(ref)}/${encodeURIComponent(action)}`, { ...postBody({}), ...options });
 

@@ -19,20 +19,15 @@ import {
   AlertCircle,
   CheckCircle,
   CheckCheck,
-  Edit2,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
-  Trash2,
-  Save,
-  X,
   Sparkles,
   Library,
   Brain
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
-import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import InboxEntryCard from '../InboxEntryCard';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useLocalStorageBool } from '../../../hooks/useLocalStorageBool.js';
 import { useFailedCaptures } from '../../../hooks/useFailedCaptures';
@@ -41,10 +36,7 @@ import { usePagedCollection } from '../../../hooks/usePagedCollection';
 
 import {
   DESTINATIONS,
-  MANUAL_DESTINATIONS,
-  destinationInfo
 } from '../constants';
-import ConfidenceBadge from '../ConfidenceBadge';
 import { timeAgo } from '../../../lib/formatters';
 import { parseBareUrl } from '../../../lib/bareUrl';
 import VoiceCapture from '../VoiceCapture';
@@ -118,6 +110,10 @@ export default function InboxTab({ onRefresh, settings }) {
   const [showDone, setShowDone] = useState(false);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState(null);
   const [retryingId, setRetryingId] = useState(null);
+  // Per-entry single-flight lock. The ref is the synchronous gate (a double-click
+  // lands before React commits `busyIds`); the state only drives disabled UI.
+  const rowLocksRef = useRef(new Set());
+  const [busyIds, setBusyIds] = useState(() => new Set());
   const failedCaptures = useFailedCaptures();
   const inputRef = useRef(null);
   const tempIdCounter = useRef(0);
@@ -234,6 +230,8 @@ export default function InboxTab({ onRefresh, settings }) {
     let active = true;
     const handleClassified = async (data) => {
       const entryId = data.entryId;
+      // The socket frame carries no capture title; a loaded row's read supplies it.
+      let title = '';
       if (entryId && !deletedIdsRef.current.has(entryId) && loadedEntriesRef.current.some(entry => entry.id === entryId)) {
         const request = {};
         entryReadsRef.current.set(entryId, request);
@@ -242,6 +240,7 @@ export default function InboxTab({ onRefresh, settings }) {
           if (!active || entryReadsRef.current.get(entryId) !== request) return;
           if (entry.id !== entryId) throw new Error('Inbox entry did not match the classification');
           applyEntry(entry);
+          title = entry.classification?.title || '';
         } catch (err) {
           if (!active || entryReadsRef.current.get(entryId) !== request) return;
           entryReadsRef.current.delete(entryId);
@@ -253,7 +252,7 @@ export default function InboxTab({ onRefresh, settings }) {
       }
       if (!active) return;
       if (data.status === 'filed') {
-        toast.success(`Classified as ${data.destination}: ${data.title}`);
+        toast.success(title ? `Classified as ${data.destination}: ${title}` : `Classified as ${data.destination}`);
       } else if (data.error) {
         toast.error(`Classification failed: ${data.error}`);
       } else {
@@ -344,7 +343,19 @@ export default function InboxTab({ onRefresh, settings }) {
     return sendCapture({ ...failure.payload, text }, { failedId: failure.id });
   };
 
-  const handleResolve = async (entryId, destination) => {
+  const withRowLock = async (entryId, action) => {
+    if (rowLocksRef.current.has(entryId)) return;
+    rowLocksRef.current.add(entryId);
+    setBusyIds(new Set(rowLocksRef.current));
+    try {
+      await action();
+    } finally {
+      rowLocksRef.current.delete(entryId);
+      setBusyIds(new Set(rowLocksRef.current));
+    }
+  };
+
+  const handleResolve = (entryId, destination) => withRowLock(entryId, async () => {
     const result = await resolveBrainReview(entryId, destination, undefined, { silent: true }).catch(err => {
       toast.error(err.message || 'Failed to resolve');
       return null;
@@ -356,7 +367,7 @@ export default function InboxTab({ onRefresh, settings }) {
       paged.refreshFirst();
       onRefresh?.();
     }
-  };
+  });
 
   const handleRetry = async (entryId) => {
     if (retryingId) return;
@@ -375,33 +386,46 @@ export default function InboxTab({ onRefresh, settings }) {
     }
   };
 
-  const handleFix = async (entryId) => {
-    if (!fixDestination) {
+  const handleStartFix = (entryId) => {
+    // The destination belongs to the row being fixed; carrying it over from
+    // another row would submit a choice this row's <select> may not even list.
+    setFixDestination('');
+    setFixingId(entryId);
+  };
+
+  const handleCancelFix = () => {
+    setFixingId(null);
+    setFixDestination('');
+  };
+
+  const handleFix = (entryId) => withRowLock(entryId, async () => {
+    const destination = fixDestination;
+    if (!destination) {
       toast.error('Select a destination');
       return;
     }
 
-    const result = await fixBrainClassification(entryId, fixDestination, undefined, undefined, { silent: true }).catch(err => {
+    const result = await fixBrainClassification(entryId, destination, undefined, undefined, { silent: true }).catch(err => {
       toast.error(err.message || 'Failed to fix');
       return null;
     });
 
     if (result) {
       applyEntry(result.inboxLog || result);
-      toast.success(`Moved to ${fixDestination}`);
+      toast.success(`Moved to ${destination}`);
       setFixingId(null);
       setFixDestination('');
       paged.refreshFirst();
       onRefresh?.();
     }
-  };
+  });
 
   const handleEdit = (entry) => {
     setEditingId(entry.id);
     setEditText(entry.capturedText);
   };
 
-  const handleSaveEdit = async (entryId) => {
+  const handleSaveEdit = (entryId) => withRowLock(entryId, async () => {
     if (!editText.trim()) {
       toast.error('Text cannot be empty');
       return;
@@ -420,14 +444,14 @@ export default function InboxTab({ onRefresh, settings }) {
       paged.refreshFirst();
       onRefresh?.();
     }
-  };
+  });
 
   const handleCancelEdit = () => {
     setEditingId(null);
     setEditText('');
   };
 
-  const handleDelete = async (entryId) => {
+  const handleDelete = (entryId) => withRowLock(entryId, async () => {
     deletedIdsRef.current.add(entryId);
     entryReadsRef.current.delete(entryId);
     setOptimisticEntries(prev => prev.filter(e => e.id !== entryId));
@@ -446,9 +470,9 @@ export default function InboxTab({ onRefresh, settings }) {
     setConfirmingDeleteId(null);
     paged.refreshFirst();
     onRefresh?.();
-  };
+  });
 
-  const handleMarkDone = async (entryId) => {
+  const handleMarkDone = (entryId) => withRowLock(entryId, async () => {
     const result = await markBrainInboxDone(entryId, { silent: true }).catch(err => {
       toast.error(err.message || 'Failed to mark done');
       return null;
@@ -460,7 +484,7 @@ export default function InboxTab({ onRefresh, settings }) {
       paged.refreshFirst();
       onRefresh?.();
     }
-  };
+  });
 
   const handleVoiceTranscript = useCallback((text) => {
     setInputText(prev => prev ? `${prev} ${text}` : text);
@@ -501,13 +525,38 @@ export default function InboxTab({ onRefresh, settings }) {
     navigate('/catalog/ingest', { state: { prefill } });
   };
 
+  const cardProps = {
+    editor: { editingId, text: editText, setText: setEditText, onStart: handleEdit, onSave: handleSaveEdit, onCancel: handleCancelEdit },
+    del: { confirmingId: confirmingDeleteId, setConfirmingId: setConfirmingDeleteId, onDelete: handleDelete },
+    fix: { fixingId, destination: fixDestination, setDestination: setFixDestination, onStart: handleStartFix, onFix: handleFix, onCancel: handleCancelFix },
+    view: { onOpen: (filed) => navigate(filedRecordHref(filed)), title: filedRecordTitle },
+    onResolve: handleResolve,
+    onMarkDone: handleMarkDone,
+    onRetry: handleRetry,
+    retryingId,
+  };
+  const renderCard = (entry, variant) => (
+    <InboxEntryCard
+      key={entry.id}
+      entry={entry}
+      variant={variant}
+      rowProps={linkedRowProps(entry)}
+      highlight={linkedHighlight(entry)}
+      busy={busyIds.has(entry.id)}
+      {...cardProps}
+    />
+  );
+
+  const filedCount = serverCounts ? ((serverCounts.filed || 0) + (serverCounts.corrected || 0)) : filedEntries.length;
+  const doneCount = serverCounts?.done ?? doneEntries.length;
+
   // Compact per-status overview rendered in the desktop rail so the page reads
   // as a dashboard rather than a centered document.
   const overviewStats = [
     { label: 'Needs review', value: serverCounts?.needs_review ?? needsReviewEntries.length, className: 'text-port-warning' },
     { label: 'Classifying', value: serverCounts?.classifying ?? classifyingEntries.length, className: 'text-port-accent' },
-    { label: 'Filed', value: serverCounts ? ((serverCounts.filed || 0) + (serverCounts.corrected || 0)) : filedEntries.length, className: 'text-port-success' },
-    { label: 'Done', value: serverCounts?.done ?? doneEntries.length, className: 'text-gray-400' },
+    { label: 'Filed', value: filedCount, className: 'text-port-success' },
+    { label: 'Done', value: doneCount, className: 'text-gray-400' },
     { label: 'Errors', value: serverCounts?.error ?? errorEntries.length, className: 'text-port-error' }
   ];
 
@@ -684,131 +733,7 @@ export default function InboxTab({ onRefresh, settings }) {
             </button>
 
             <div id="brain-inbox-needs-review" hidden={!showNeedsReview} className="space-y-2">
-                {needsReviewEntries.map(entry => (
-                  <div
-                    key={entry.id}
-                    {...linkedRowProps(entry)}
-                    className={`p-3 bg-port-card border border-port-warning/30 rounded-lg ${linkedHighlight(entry)}`}
-                  >
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      {editingId === entry.id ? (
-                        <div className="flex-1 min-w-0 flex gap-2">
-                          <textarea
-                            aria-label="Edit item text"
-                            value={editText}
-                            onChange={(e) => setEditText(e.target.value)}
-                            className="flex-1 px-2 py-1 bg-port-bg border border-port-border rounded text-white text-sm resize-none"
-                            rows={3}
-                            autoFocus
-                          />
-                          <div className="flex flex-col gap-2">
-                            <button
-                              onClick={() => handleSaveEdit(entry.id)}
-                              className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-port-success hover:bg-port-success/20 rounded transition-colors"
-                              title="Save changes" aria-label="Save changes"
-                            >
-                              <Save size={14} />
-                            </button>
-                            <button
-                              onClick={handleCancelEdit}
-                              className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-400 hover:bg-port-border/50 rounded transition-colors"
-                              title="Cancel editing" aria-label="Cancel editing"
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <p className="text-white flex-1 min-w-0 break-words">{entry.capturedText}</p>
-                          <div className="flex gap-2">
-                            <button
-                              onClick={() => handleEdit(entry)}
-                              className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
-                              title="Edit text" aria-label="Edit text"
-                            >
-                              <Edit2 size={14} />
-                            </button>
-                            <button
-                              onClick={() => setConfirmingDeleteId(entry.id)}
-                              className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-400 hover:text-port-error transition-colors"
-                              title="Delete entry" aria-label="Delete entry"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </>
-                      )}
-                      <span className="text-xs text-gray-500 whitespace-nowrap">
-                        {timeAgo(entry.capturedAt)}
-                      </span>
-                    </div>
-
-                    {entry.classification?.cleanedUp && entry.classification.cleanedUp !== entry.capturedText && (
-                      <p className="text-sm text-gray-300 mb-2 pl-3 border-l-2 border-port-accent/30">
-                        {entry.classification.cleanedUp}
-                      </p>
-                    )}
-
-                    {entry.classification?.thoughts && (
-                      <p className="text-xs text-port-accent/70 italic mb-2">
-                        {entry.classification.thoughts}
-                      </p>
-                    )}
-
-                    {entry.classification?.reasons && (
-                      <p className="text-xs text-gray-500 mb-2">
-                        {entry.classification.reasons.join(' • ')}
-                      </p>
-                    )}
-
-                    {confirmingDeleteId === entry.id ? (
-                      <InlineConfirmRow
-                        question="Delete this entry? This cannot be undone."
-                        confirmTitle="Confirm delete"
-                        cancelTitle="Cancel delete"
-                        onConfirm={() => handleDelete(entry.id)}
-                        onCancel={() => setConfirmingDeleteId(null)}
-                      />
-                    ) : editingId !== entry.id && (
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs text-gray-500">Route to:</span>
-                        {MANUAL_DESTINATIONS.map(dest => {
-                          const destInfo = DESTINATIONS[dest];
-                          const Icon = destInfo.icon;
-                          return (
-                            <button
-                              key={dest}
-                              onClick={() => handleResolve(entry.id, dest)}
-                              className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs rounded border ${destInfo.color} hover:opacity-80 transition-opacity`}
-                              title={`Route to ${destInfo.label}`}
-                            >
-                              <Icon size={12} />
-                              {destInfo.label}
-                            </button>
-                          );
-                        })}
-                        <button
-                          onClick={() => handleMarkDone(entry.id)}
-                          className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs rounded border border-port-border text-gray-400 hover:text-port-success transition-colors"
-                          title="Mark as done without filing"
-                        >
-                          <CheckCheck size={12} />
-                          Done
-                        </button>
-                        <button
-                          onClick={() => handleRetry(entry.id)}
-                          disabled={retryingId === entry.id}
-                          className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs rounded border border-port-border transition-colors ${retryingId === entry.id ? 'text-gray-600 cursor-not-allowed' : 'text-gray-400 hover:text-white'}`}
-                          title="Retry AI classification"
-                        >
-                          <RefreshCw size={12} className={retryingId === entry.id ? 'animate-spin' : ''} />
-                          {retryingId === entry.id ? 'Classifying...' : 'Retry AI'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                {needsReviewEntries.map(entry => renderCard(entry, 'review'))}
             </div>
           </div>
         ) : (
@@ -856,87 +781,10 @@ export default function InboxTab({ onRefresh, settings }) {
           <div role="status" className="mb-4">
             <div className="text-port-error font-medium mb-2 flex items-center gap-2">
               <AlertCircle size={16} />
-              Errors ({errorEntries.length})
+              Errors ({serverCounts?.error ?? errorEntries.length})
             </div>
             <div className="space-y-2">
-              {errorEntries.map(entry => (
-                <div
-                  key={entry.id}
-                  {...linkedRowProps(entry)}
-                  className={`p-3 bg-port-card border border-port-error/30 rounded-lg ${linkedHighlight(entry)}`}
-                >
-                  <div className="flex items-start justify-between gap-2 mb-1">
-                    {editingId === entry.id ? (
-                      <div className="flex-1 min-w-0 flex gap-2">
-                        <textarea
-                          aria-label="Edit item text"
-                          value={editText}
-                          onChange={(e) => setEditText(e.target.value)}
-                          className="flex-1 px-2 py-1 bg-port-bg border border-port-border rounded text-white text-sm resize-none"
-                          rows={3}
-                          autoFocus
-                        />
-                        <div className="flex flex-col gap-2">
-                          <button
-                            onClick={() => handleSaveEdit(entry.id)}
-                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-success hover:bg-port-success/20 rounded transition-colors"
-                            title="Save changes" aria-label="Save changes"
-                          >
-                            <Save size={14} />
-                          </button>
-                          <button
-                            onClick={handleCancelEdit}
-                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:bg-port-border/50 rounded transition-colors"
-                            title="Cancel editing" aria-label="Cancel editing"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <p className="text-white flex-1 min-w-0 break-words">{entry.capturedText}</p>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => handleEdit(entry)}
-                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-white transition-colors"
-                            title="Edit text" aria-label="Edit text"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                          <button
-                            onClick={() => setConfirmingDeleteId(entry.id)}
-                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error transition-colors"
-                            title="Delete entry" aria-label="Delete entry"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                  <p className="text-xs text-port-error mb-2">{entry.error?.message || 'Unknown error'}</p>
-                  {confirmingDeleteId === entry.id ? (
-                    <InlineConfirmRow
-                      question="Delete this entry? This cannot be undone."
-                      confirmTitle="Confirm delete"
-                      cancelTitle="Cancel delete"
-                      onConfirm={() => handleDelete(entry.id)}
-                      onCancel={() => setConfirmingDeleteId(null)}
-                    />
-                  ) : editingId !== entry.id && (
-                    <button
-                      onClick={() => handleRetry(entry.id)}
-                      disabled={retryingId === entry.id}
-                      className={`flex items-center gap-1 px-2 py-1 text-xs rounded border border-port-border transition-colors ${retryingId === entry.id ? 'text-gray-600 cursor-not-allowed' : 'text-gray-400 hover:text-white'}`}
-                      title="Retry AI classification"
-                    >
-                      <RefreshCw size={12} className={retryingId === entry.id ? 'animate-spin' : ''} />
-                      {retryingId === entry.id ? 'Classifying...' : 'Retry'}
-                    </button>
-                  )}
-                </div>
-              ))}
+              {errorEntries.map(entry => renderCard(entry, 'error'))}
             </div>
           </div>
         )}
@@ -952,154 +800,11 @@ export default function InboxTab({ onRefresh, settings }) {
           >
             {showFiled ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             <CheckCircle size={16} />
-            Filed ({filedEntries.length})
+            Filed ({filedCount})
           </button>
 
           <div id="brain-inbox-filed" hidden={!showFiled} className="space-y-2">
-              {filedEntries.map(entry => {
-                const destInfo = destinationInfo(entry);
-                const DestIcon = destInfo.icon;
-                const confidence = entry.classification?.confidence;
-                const isCorrected = entry.status === 'corrected';
-
-                return (
-                  <div
-                    key={entry.id}
-                    {...linkedRowProps(entry)}
-                    className={`p-3 bg-port-card border rounded-lg ${linkedHighlight(entry)} ${
-                      isCorrected ? 'border-blue-500/30' : 'border-port-border'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <div className="flex-1 min-w-0 break-words">
-                        <p className="text-white">
-                          {entry.creative && (
-                            <Sparkles className="inline w-3.5 h-3.5 text-port-accent-2 mr-1.5 -mt-0.5" aria-label="Creative note" />
-                          )}
-                          {entry.capturedText}
-                        </p>
-                        {entry.classification?.cleanedUp && entry.classification.cleanedUp !== entry.capturedText && (
-                          <p className="text-sm text-gray-300 mt-1 pl-3 border-l-2 border-port-accent/30">
-                            {entry.classification.cleanedUp}
-                          </p>
-                        )}
-                        {entry.classification?.title && (
-                          <p className="text-sm text-gray-400 mt-1">
-                            → {entry.classification.title}
-                          </p>
-                        )}
-                        {entry.classification?.thoughts && (
-                          <p className="text-xs text-port-accent/70 italic mt-1">
-                            {entry.classification.thoughts}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex gap-1">
-                        <button
-                          onClick={() => setConfirmingDeleteId(entry.id)}
-                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error transition-colors"
-                          title="Delete entry" aria-label="Delete entry"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                        <span className="text-xs text-gray-500 whitespace-nowrap">
-                          {timeAgo(entry.capturedAt)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {confirmingDeleteId === entry.id && (
-                      <InlineConfirmRow
-                        question="Delete this entry? This cannot be undone."
-                        className="mb-2"
-                        confirmTitle="Confirm delete"
-                        cancelTitle="Cancel delete"
-                        onConfirm={() => handleDelete(entry.id)}
-                        onCancel={() => setConfirmingDeleteId(null)}
-                      />
-                    )}
-
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`flex items-center gap-1 px-2 py-1 text-xs rounded border ${destInfo.color}`}>
-                        <DestIcon size={12} />
-                        {destInfo.label}
-                      </span>
-
-                      <ConfidenceBadge confidence={confidence} />
-
-                      {isCorrected && (
-                        <span className="text-xs text-blue-400">
-                          (corrected from {entry.correction?.previousDestination})
-                        </span>
-                      )}
-
-                      {entry.filed?.destinationId && (
-                        <button
-                          onClick={() => navigate(filedRecordHref(entry.filed))}
-                          className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs rounded border border-port-border text-gray-400 hover:text-white transition-colors"
-                          title={filedRecordTitle(entry.filed)}
-                        >
-                          <ExternalLink size={12} />
-                          View
-                        </button>
-                      )}
-
-                      {/* Done button */}
-                      <button
-                        onClick={() => handleMarkDone(entry.id)}
-                        className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs rounded border border-port-border text-gray-400 hover:text-port-success transition-colors"
-                        title="Mark as done"
-                      >
-                        <CheckCheck size={12} />
-                        Done
-                      </button>
-
-                      {/* Fix button */}
-                      {fixingId === entry.id ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            aria-label="Fix destination"
-                            value={fixDestination}
-                            onChange={(e) => setFixDestination(e.target.value)}
-                            className="min-h-[44px] min-w-[44px] px-2 py-1 text-xs bg-port-bg border border-port-border rounded text-white"
-                            title="Select new destination"
-                          >
-                            <option value="">Select...</option>
-                            {MANUAL_DESTINATIONS
-                              .filter(d => d !== entry.filed?.destination)
-                              .map(d => (
-                                <option key={d} value={d}>{DESTINATIONS[d].label}</option>
-                              ))}
-                          </select>
-                          <button
-                            onClick={() => handleFix(entry.id)}
-                            className="min-h-[44px] min-w-[44px] px-2 py-1 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30"
-                            title="Move to selected destination"
-                          >
-                            Move
-                          </button>
-                          <button
-                            onClick={() => { setFixingId(null); setFixDestination(''); }}
-                            className="min-h-[44px] min-w-[44px] px-2 py-1 text-xs text-gray-400 hover:text-white"
-                            title="Cancel fix"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => setFixingId(entry.id)}
-                          className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs rounded border border-port-border text-gray-400 hover:text-white transition-colors"
-                          title="Fix/move to different destination"
-                        >
-                          <Edit2 size={12} />
-                          Fix
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+              {filedEntries.map(entry => renderCard(entry, 'filed'))}
 
               {filedEntries.length === 0 && (
                 <p className="text-gray-500 text-sm">{paged.loaded ? 'No filed entries yet. Start capturing thoughts above.' : 'Inbox history is not available yet. You can capture thoughts above.'}</p>
@@ -1119,73 +824,11 @@ export default function InboxTab({ onRefresh, settings }) {
             >
               {showDone ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
               <CheckCheck size={16} />
-              Done ({doneEntries.length})
+              Done ({doneCount})
             </button>
 
             <div id="brain-inbox-done" hidden={!showDone} className="space-y-2">
-                {doneEntries.map(entry => {
-                  const destInfo = destinationInfo(entry);
-                  const DestIcon = destInfo.icon;
-
-                  return (
-                    <div
-                      key={entry.id}
-                      {...linkedRowProps(entry)}
-                      className={`p-3 bg-port-card border border-port-border/50 rounded-lg opacity-60 ${linkedHighlight(entry)}`}
-                    >
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="flex-1 min-w-0 break-words">
-                          <p className="text-gray-400 line-through">{entry.capturedText}</p>
-                          {entry.classification?.title && (
-                            <p className="text-sm text-gray-500 mt-1">
-                              → {entry.classification.title}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex gap-1">
-                          <button
-                            onClick={() => setConfirmingDeleteId(entry.id)}
-                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors"
-                            title="Delete entry" aria-label="Delete entry"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                          <span className="text-xs text-gray-600 whitespace-nowrap">
-                            {timeAgo(entry.doneAt || entry.capturedAt)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {confirmingDeleteId === entry.id && (
-                        <InlineConfirmRow
-                          question="Delete this entry? This cannot be undone."
-                          className="mb-2"
-                          confirmTitle="Confirm delete"
-                          cancelTitle="Cancel delete"
-                          onConfirm={() => handleDelete(entry.id)}
-                          onCancel={() => setConfirmingDeleteId(null)}
-                        />
-                      )}
-
-                      <div className="flex items-center gap-2">
-                        <span className={`flex items-center gap-1 px-2 py-1 text-xs rounded border ${destInfo.color}`}>
-                          <DestIcon size={12} />
-                          {destInfo.label}
-                        </span>
-                        {entry.filed?.destinationId && (
-                          <button
-                            onClick={() => navigate(filedRecordHref(entry.filed))}
-                            className="flex items-center gap-1 px-2 py-1 text-xs rounded border border-port-border text-gray-500 hover:text-white transition-colors"
-                            title={filedRecordTitle(entry.filed)}
-                          >
-                            <ExternalLink size={12} />
-                            View
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                {doneEntries.map(entry => renderCard(entry, 'done'))}
             </div>
           </div>
         )}

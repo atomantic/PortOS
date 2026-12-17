@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   deleteDeck: vi.fn(), generateDeckPrompts: vi.fn(), getDeck: vi.fn(), listUniverseSummaries: vi.fn(),
   removeDeckSample: vi.fn(), renderDeckCard: vi.fn(), renderDeckCards: vi.fn(), updateDeck: vi.fn(),
   updateDeckCard: vi.fn(), deckPromptsProgressUrl: vi.fn(() => ''),
+  getDeckPromptStatus: vi.fn(async () => ({ run: null })), cancelDeckPrompts: vi.fn(),
 }));
 vi.mock('../services/apiDecks.js', () => ({
   deleteDeck: api.deleteDeck,
@@ -17,6 +18,8 @@ vi.mock('../services/apiDecks.js', () => ({
   updateDeck: api.updateDeck,
   updateDeckCard: api.updateDeckCard,
   deckPromptsProgressUrl: api.deckPromptsProgressUrl,
+  getDeckPromptStatus: api.getDeckPromptStatus,
+  cancelDeckPrompts: api.cancelDeckPrompts,
 }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({ listUniverseSummaries: api.listUniverseSummaries }));
 vi.mock('../hooks/useDeckRenderTarget', () => ({ default: () => ({}) }));

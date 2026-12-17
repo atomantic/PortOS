@@ -43,14 +43,17 @@ import {
   controlOllamaServer,
   describeInstallProgress,
 } from '../../services/localLlm.js'
-import { describeLocalPersistentMindSetup, applyLocalPersistentMindSetup } from '../../services/localPersistentMindSetup.js'
 import { unloadModel as unloadOllamaModel } from '../../services/ollamaManager.js'
 import { controlLmStudioServer } from '../../services/lmStudioManager.js'
 
 const router = Router()
 
+// Loaded on first use: the setup service pulls in the whole CoS closure, which these two endpoints alone need.
+const loadPersistentMindSetup = () => import('../../services/localPersistentMindSetup.js')
+
 // GET /api/local-llm/persistent-mind-setup — hardware-aware local checklist.
 router.get('/persistent-mind-setup', asyncHandler(async (_req, res) => {
+  const { describeLocalPersistentMindSetup } = await loadPersistentMindSetup()
   res.json(await describeLocalPersistentMindSetup())
 }))
 
@@ -58,6 +61,7 @@ router.get('/persistent-mind-setup', asyncHandler(async (_req, res) => {
 // API preset and optionally pin the Mind profile. Never installs or downloads.
 router.post('/persistent-mind-setup/apply', asyncHandler(async (req, res) => {
   const body = validateRequest(localPersistentMindSetupApplySchema, req.body || {})
+  const { applyLocalPersistentMindSetup } = await loadPersistentMindSetup()
   const result = await applyLocalPersistentMindSetup(body)
   if (!result.success) {
     throw new ServerError(result.error || 'Could not apply local Persistent Mind setup', {

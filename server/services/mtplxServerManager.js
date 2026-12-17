@@ -405,7 +405,7 @@ async function launchMtplxServer(options = {}) {
   });
 }
 
-export const stopMtplxServer = daemon.stop;
+export const stopMtplxServer = () => onDemand.runStart(() => daemon.stop());
 
 /** Relaunch only a managed, named checkpoint. A null model could select different weights on restart. */
 export async function relaunchMtplxServerWithTuning(tuning = {}) {
@@ -472,7 +472,7 @@ async function relaunchWithTuning(normalized, knobs) {
 
 export const runOnMtplxCheckpoint = createMtplxCheckpointRunner({
   onDemand, getMtplxServerStatus, endpointFor: daemon.endpointFor, defaultPort: DEFAULT_PORT, probeTimeoutMs: PROBE_TIMEOUT_MS,
-  stopMtplxServer, waitForPortRelease: daemon.waitForPortRelease, launchMtplxServer,
+  stopMtplxServer: daemon.stop, waitForPortRelease: daemon.waitForPortRelease, launchMtplxServer,
   restorePrevious: (previous, failure, options) => daemon.restorePrevious({ ...previous, ...options }, failure),
 });
 

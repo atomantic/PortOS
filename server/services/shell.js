@@ -38,6 +38,17 @@ function runHook(label, session, fn, arg) {
   }).catch(err => console.error(`🐚 shell: ${label} async error in ${session._id}: ${err.message}`));
 }
 
+// PTY/timer callbacks run outside the request lifecycle: an uncaught throw there crashes Node.
+function guardCallback(label, sessionId, fn) {
+  return (...args) => {
+    try {
+      return fn(...args);
+    } catch (err) {
+      console.error(`🐚 ${label} error in ${String(sessionId).slice(0, 8)}: ${err.message}`);
+    }
+  };
+}
+
 // Allowlist of safe env var prefixes for PTY sessions; keeps secrets (API keys, tokens) out of the shell.
 const SAFE_ENV_PREFIXES = [
   'HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'LC_', 'TERM',
@@ -178,24 +189,24 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
     // Harness sessions (agents, one-shot TUI runs) report when they sit at a dialog only a person
     // can answer, so Live activity and the Shell tabs can point at them. A person's own shell does not.
     inputPrompt: (options.kind || 'shell') === 'shell' ? null : createInputPromptWatcher({
-      onChange: (awaiting) => {
+      onChange: guardCallback('inputPrompt.onChange', sessionId, (awaiting) => {
         if (!shellSessions.has(sessionId)) return;
         console.log(`🐚 Session ${sessionId.slice(0, 8)} ${awaiting ? 'is waiting for input' : 'resumed'}`);
         broadcastSessionList();
         noteSystemActivity('llm', awaiting ? 'awaiting-input' : 'input-resumed');
-      },
+      }),
     }),
   };
   shellSessions.set(sessionId, session);
 
   // Handle pty output
-  ptyProcess.onData((data) => {
+  ptyProcess.onData(guardCallback('pty.onData', sessionId, (data) => {
     replay.push(data);
     const session = shellSessions.get(sessionId);
     session?.socket?.emit('shell:output', { sessionId, data });
     session?.inputPrompt?.observe(data);
     if (session) runHook('onData', session, session.onData, data);
-  });
+  }));
 
   // An external PTY's owner ends the session via unregisterExternalSession; an exit listener here would delete its record.
   if (options.external) return;
@@ -204,7 +215,7 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
   // with the signal in a separate field, so dropping it recorded a pm2-treekilled agent as a
   // successful run (#3202). Consumers (the TUI spawner's onExit) MUST treat a non-null
   // `signal` as an abnormal end regardless of `exitCode`.
-  ptyProcess.onExit(({ exitCode, signal }) => {
+  ptyProcess.onExit(guardCallback('pty.onExit', sessionId, ({ exitCode, signal }) => {
     session.exited = true;
     if (shellSessions.get(sessionId) !== session) return;
     console.log(`🐚 Shell session ${sessionId.slice(0, 8)} exited (code: ${exitCode}${signal ? `, signal: ${signal}` : ''})`);
@@ -213,7 +224,7 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
     session.socket?.emit('shell:exit', { sessionId, code: exitCode });
     runHook('onExit', session, session.onExit, { exitCode, signal: signal ?? null });
     broadcastSessionList();
-  });
+  }));
 }
 
 /**
@@ -277,15 +288,13 @@ export function createShellSession(socket, options = {}, prepareLaunch = prepare
     // fire it before that handler processed the probe's own echoed chunk (agentTuiSpawning.js's
     // commandInjected would misread it), so it goes through the same `session.hookQueue`. The
     // PTY write itself stays synchronous.
-    const sendInitial = () => {
+    const sendInitial = guardCallback('sendInitial', sessionId, () => {
       const session = shellSessions.get(sessionId);
-      if (session && options.onInitialCommandSent) {
-        runHook('onInitialCommandSent', session, options.onInitialCommandSent);
-      } else {
-        options.onInitialCommandSent?.();
-      }
+      // The session exited or was killed before the timer fired: nothing to inject into.
+      if (!session) return;
+      if (options.onInitialCommandSent) runHook('onInitialCommandSent', session, options.onInitialCommandSent);
       submitToSession(sessionId, initialCommand);
-    };
+    });
     if (options.waitForPromptReady) {
       // Inject only once the shell can ACTUALLY run commands. A fixed delay races a heavy shell,
       // and prompt-marker / settle-on-quiet watches are fooled by powerlevel10k's instant prompt

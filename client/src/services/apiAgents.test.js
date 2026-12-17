@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
-import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents, updateCosTaskInterval, generateCosDigest, getCosTasks, enhanceCosTaskPrompt } from './apiAgents';
+import { startMaintenanceRun, hydrateCosAgentDescription, getCosJobs, triggerCosJob, getFeatureAgents, updateCosTaskInterval, generateCosDigest, getCosTasks, enhanceCosTaskPrompt } from './apiAgents';
 
 vi.mock('../components/ui/Toast');
 
@@ -27,6 +27,14 @@ it.each([
 // Listing responses bound `metadata.taskDescription` (server/lib/cos/cosAgentListProjection.js).
 // Anything that REUSES that text — Resume, Relaunch — has to get the whole thing.
 const okJson = (body) => vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body });
+
+it('requests the summary job list only when asked and keeps request options', async () => {
+  const fetchMock = okJson({ jobs: [] });
+  vi.stubGlobal('fetch', fetchMock);
+  await getCosJobs({ silent: true, view: 'summary' });
+  await getCosJobs();
+  expect(fetchMock.mock.calls.map(([url]) => url.slice(url.indexOf('/cos/')))).toEqual(['/cos/jobs?view=summary', '/cos/jobs']);
+});
 
 it('sends saved schedule choices without echoing server grant provenance', async () => {
   const fetchMock = okJson({});

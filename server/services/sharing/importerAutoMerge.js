@@ -15,7 +15,7 @@ import {
 import { applyLegacySeriesCanonToUniverse } from '../pipeline/migrateSeriesCanon.js';
 import { getIssue, insertIssueWithId, updateIssue } from '../pipeline/issues.js';
 import { isSafeRecordId } from '../../lib/zodCompat.js';
-import { readJSONFile } from '../../lib/fileUtils.js';
+import { readBucketJson } from './bucketRead.js';
 import { bucketRecordPath } from './buckets.js';
 import { mergeReviewFromSync } from '../pipeline/manuscriptReview.js';
 import { mergeOutlineFromSync } from '../pipeline/reverseOutline.js';
@@ -358,7 +358,7 @@ async function mergeSeriesDocuments(bucketPath, series, skipped, refs, directory
   for (const { id } of series) {
     if (skipped.has(id) || !declared.has(id)) continue;
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-    const doc = await readJSONFile(bucketRecordPath(bucketPath, directory, id), null, { logError: false });
+    const doc = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, directory, id));
     if (doc) {
       await merge(id, doc).catch((err) => {
         logFailureWithStack(`⚠️ sharing.importer: ${label} merge for ${id} failed`, err);

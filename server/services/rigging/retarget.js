@@ -10,7 +10,7 @@
  *
  * ## The two-pass worker, and why the mapping is not in Python
  *
- * The skeleton compatibility contract lives in `skeletonMapping.js` (`reduceBoneMapping`,
+ * The skeleton compatibility contract lives in `server/lib/rigging/skeletonMapping.js` (`reduceBoneMapping`,
  * shipped by #5892) and is deliberately ALL-OR-NOTHING: every animated source bone must
  * be understood and present on the target, or the retarget is refused. Enforcing that
  * inside the Blender worker would mean a second copy of the bone tables in Python, free
@@ -56,8 +56,8 @@ import {
 import { resolveClipSource } from './clipLibrary.js';
 import { acquireRigLane, releaseRigLane, throwIfCancelled } from './inFlight.js';
 import { requireRiggingInterpreter } from './readiness.js';
+import { DEFAULT_RETARGET_MODE } from '../../lib/rigging/riggingValidation.js';
 import {
-  DEFAULT_RETARGET_MODE,
   describeRetargetFailure,
   reduceRetargetGate,
   resolveRetargetThresholds,
@@ -65,7 +65,7 @@ import {
   summarizeRetarget,
   thresholdsForRetargetWorker,
 } from './retargetReport.js';
-import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from './skeletonMapping.js';
+import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from '../../lib/rigging/skeletonMapping.js';
 import { runRiggingWorker } from './workerProcess.js';
 import { getModel, mutateModel } from '../imageTo3d/db.js';
 import { failedAttemptPatch, isPublishedOnDisk } from '../imageTo3d/lastGoodResult.js';

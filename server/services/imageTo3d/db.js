@@ -13,17 +13,16 @@ import { query } from '../../lib/db.js';
 import { createJsonRowStore, rowToModel } from '../modelStore.js';
 import { failedAttemptPatch, isPublishedOnDisk } from './lastGoodResult.js';
 
-const store = createJsonRowStore({ table: 'image_to_3d_models', label: 'Image-to-3D model', changedEvent: 'image-to-3d:changed' });
-export const { listModels, getModel, mutateModel, deleteModel } = store;
-
-/** One live page (newest first, `LIMIT`/`OFFSET` in SQL) plus the live total. */
-export async function listModelsPage({ limit, offset }) {
-  const [page, count] = await Promise.all([
-    query('SELECT data FROM image_to_3d_models WHERE deleted = FALSE ORDER BY updated_at DESC, id ASC LIMIT $1 OFFSET $2', [limit, offset]),
-    query('SELECT COUNT(*)::int AS total FROM image_to_3d_models WHERE deleted = FALSE'),
-  ]);
-  return { items: page.rows.map(rowToModel), total: count.rows[0].total };
-}
+// Order keeps the page stable across equal timestamps (id tiebreak).
+const store = createJsonRowStore({
+  table: 'image_to_3d_models',
+  label: 'Image-to-3D model',
+  changedEvent: 'image-to-3d:changed',
+  orderBy: 'updated_at DESC, id ASC',
+  // What the library cards and the Blender film picker read; never `runs[]`.
+  summary: { keys: ['target', 'sourceImage', 'assetPath', 'createdAt', 'updatedAt', 'error'], nested: { rig: ['status'], retarget: ['status'] } },
+});
+export const { listModels, listModelsPage, getModel, mutateModel, deleteModel } = store;
 
 export async function listGeneratingModelSummaries() {
   const result = await query(

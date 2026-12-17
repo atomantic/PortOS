@@ -207,7 +207,7 @@ export default function useBranchActions({ appId, appName, repoPath, setBranches
 
   return {
     // Any row action in flight; the tab's Rebase & push stays disabled meanwhile.
-    busy: Boolean(syncing || pushing || checkingOut || merging || checkingOutRemote),
+    busy: Boolean(syncing || pushing || checkingOut || merging || checkingOutRemote || deleting || cleaningUp),
     reconciling,
     handleReconcileBranches,
     checkingOut,

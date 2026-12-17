@@ -144,6 +144,12 @@ export const createCosJobSchema = z.object({
 
 export const updateCosJobSchema = createCosJobSchema.partial();
 
+// `view=summary` drops the per-job prompt text, open-incident investigation and
+// the editor catalogs so list-only readers skip the payload the editor needs.
+export const cosJobListQuerySchema = z.strictObject({
+  view: z.literal('summary').optional(),
+});
+
 // Manual "Run now", with an optional one-off configuration. The values are
 // merged over the job's stored `formValues` for THAT RUN ONLY — nothing is
 // written back to the job — which is the whole point of an on-demand job: it is

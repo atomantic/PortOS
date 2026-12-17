@@ -4,7 +4,8 @@ import { existsSync, statSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { tmpdir } from 'os';
-import { ensureDir, PATHS, UUID_RE, tryReadFile, copyFileGuarded, writeFileGuarded, unlinkGuarded, rmGuarded } from '../../lib/fileUtils.js';
+import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
+import { ensureDir, PATHS, tryReadFile, copyFileGuarded, writeFileGuarded, unlinkGuarded, rmGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   FFMPEG_SCAN_TIMEOUT_MS, findFfmpeg, safeUnder, extractEvaluationFrames, runFfmpegProcess, vfrSyncArgs,
@@ -14,7 +15,6 @@ import {
 } from '../../lib/frameQuality.js';
 import { loadHistory } from './history.js';
 
-const UPLOADED_HISTORY_ID_RE = /^upload-[a-f0-9]{8}$/i;
 
 const UNSCANNED_ANCHOR = 'last-frame-unscanned';
 
@@ -98,10 +98,9 @@ export function extractLastFrame(historyId) {
 }
 
 async function extractLastFrameUncoalesced(historyId) {
-  // Keep this service safe for callers outside the route layer too. Shared
-  // gallery uploads deliberately use `upload-<uuid8>` ids, while generated
-  // clips retain UUID ids.
-  if (typeof historyId !== 'string' || (!UUID_RE.test(historyId) && !UPLOADED_HISTORY_ID_RE.test(historyId))) {
+  // Keep this service safe for callers outside the route layer too. Ids
+  // come from several minters (uuid, upload-, greybox-, <job>-<format>).
+  if (!isValidVideoHistoryId(historyId)) {
     throw new ServerError('Invalid history id', { status: 400, code: 'VALIDATION_ERROR' });
   }
   const history = await loadHistory();
@@ -118,10 +117,9 @@ async function extractLastFrameUncoalesced(historyId) {
   await ensureDir(PATHS.images);
   // Same path-traversal concern as `item.filename` above — `item.id` could
   // contain path separators or `..` if history.json was tampered with.
-  // Generated clips use UUID ids and uploads use `upload-<uuid8>`; both forms
-  // are filename-safe. Do not trust a tampered stored record simply because
+  // Ids are validated filename-safe. Do not trust a tampered stored record simply because
   // the caller's id passed validation above.
-  if (typeof item.id !== 'string' || (!UUID_RE.test(item.id) && !UPLOADED_HISTORY_ID_RE.test(item.id))) {
+  if (!isValidVideoHistoryId(item.id)) {
     throw new ServerError('Invalid history id', { status: 400, code: 'VALIDATION_ERROR' });
   }
   // `anchor-` rather than the historical `lastframe-`: the file's contents are

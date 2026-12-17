@@ -1,13 +1,13 @@
 /** Serialize management operations for the local llama-server PM2 process. */
 
 import { createSingleFlight } from '../lib/singleFlight.js';
-import { llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked } from './llamaServerLifecycle.js';
+import { llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked, stopLlamaServerUnlocked } from './llamaServerLifecycle.js';
 import { persistDaemonLaunchConfig } from './localDaemonLaunchConfig.js';
 import { relaunchLlamaServerWithAliasUnlocked, relaunchLlamaServerWithTuningUnlocked, restoreLlamaServerConfigUnlocked } from './llamaServerTuning.js';
 import { upgradeLlamaServerUnlocked } from './llamaServerUpgrade.js';
 
 export { LLAMA_APP } from '../lib/managedDaemon.js';
-export { _resetLlamaServerStateForTests, _setLlamaKeepLoadedOverrideForTests, getLlamaServerEndpoint, getLlamaServerStatus, readLlamaServerLaunch, stopLlamaServer, waitForLlamaServerReady } from './llamaServerLifecycle.js';
+export { _resetLlamaServerStateForTests, _setLlamaKeepLoadedOverrideForTests, getLlamaServerEndpoint, getLlamaServerStatus, readLlamaServerLaunch, waitForLlamaServerReady } from './llamaServerLifecycle.js';
 export { captureLlamaServerConfig } from './llamaServerTuning.js';
 export { getLlamaServerUpdateStatus, installLlamaServer } from './llamaServerInstall.js';
 
@@ -54,6 +54,7 @@ export const startLlamaServer = serialized(async (...a) => {
   await persistCurrentLaunch();
   return result;
 });
+export const stopLlamaServer = serialized(() => stopLlamaServerUnlocked());
 export const upgradeLlamaServer = serialized((...a) => upgradeLlamaServerUnlocked(...a));
 export const relaunchLlamaServerWithAlias = serialized(async (...a) => {
   const result = await relaunchLlamaServerWithAliasUnlocked(...a);

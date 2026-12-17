@@ -8,6 +8,10 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
   const renderJobId = renderJob && renderJob.projectId === projectId ? renderJob.id : null;
   const [cancelingJobId, setCancelingJobId] = useState(null);
   const cancelRequest = useRef(null);
+  // Start single-flight: checked and set synchronously, so a second click in the
+  // same tick cannot flush and POST a second render. `starting` drives the button.
+  const startingRef = useRef(false);
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     setCancelingJobId(null);
@@ -18,35 +22,43 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
   }, [renderJobId]);
 
   const handleRender = async () => {
-    if (!hasSegments) {
-      toast.error('Add at least one clip before rendering');
-      return;
-    }
-    // Flush any pending PATCH so the server-side render reads the latest
-    // layout. If the save fails (conflict, network), abort — otherwise we'd
-    // render a stale server-side timeline while the UI shows fresh edits.
-    const saved = await flushForRender();
-    if (!saved) return;
-    const result = await renderTimelineProject(projectId, { silent: true }).catch((err) => {
-      if (err.code === 'RENDER_IN_PROGRESS') {
-        const jobId = err.context?.jobId;
-        if (jobId) {
-          setRenderJob({ id: jobId, projectId });
-          toast('Re-attaching to in-flight render');
-        } else {
-          toast(err.message);
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
+    try {
+      if (!hasSegments) {
+        toast.error('Add at least one clip before rendering');
+        return;
+      }
+      // Flush any pending PATCH so the server-side render reads the latest
+      // layout. If the save fails (conflict, network), abort — otherwise we'd
+      // render a stale server-side timeline while the UI shows fresh edits.
+      const saved = await flushForRender();
+      if (!saved) return;
+      const result = await renderTimelineProject(projectId, { silent: true }).catch((err) => {
+        if (err.code === 'RENDER_IN_PROGRESS') {
+          const jobId = err.context?.jobId;
+          if (jobId) {
+            setRenderJob({ id: jobId, projectId });
+            toast('Re-attaching to in-flight render');
+          } else {
+            toast(err.message);
+          }
+          return null;
         }
+        if (err.code === 'MISSING_CLIPS') {
+          const gone = [...(err.context?.missingClipIds || []), ...(err.context?.missingAssets || [])];
+          toast.error(`Render failed — ${gone.length} missing source${gone.length === 1 ? '' : 's'}`);
+          return null;
+        }
+        toast.error(`Render failed: ${err.message}`);
         return null;
-      }
-      if (err.code === 'MISSING_CLIPS') {
-        const gone = [...(err.context?.missingClipIds || []), ...(err.context?.missingAssets || [])];
-        toast.error(`Render failed — ${gone.length} missing source${gone.length === 1 ? '' : 's'}`);
-        return null;
-      }
-      toast.error(`Render failed: ${err.message}`);
-      return null;
-    });
-    if (result?.jobId) setRenderJob({ id: result.jobId, projectId });
+      });
+      if (result?.jobId) setRenderJob({ id: result.jobId, projectId });
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
+    }
   };
 
   const handleCancel = async () => {
@@ -108,5 +120,5 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
     setRenderJob(null);
   }, [renderJobId, renderStreamClosed, renderFrame]);
 
-  return { handleRender, handleCancel, renderJobId, renderProgress, canceling: !!renderJobId && cancelingJobId === renderJobId };
+  return { handleRender, handleCancel, starting, renderJobId, renderProgress, canceling: !!renderJobId && cancelingJobId === renderJobId };
 }

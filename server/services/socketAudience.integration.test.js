@@ -16,7 +16,7 @@ import { runBackup } from './backup.js';
 import { apiSyncAccount } from './calendarGoogleApiSync.js';
 import { PEER_SYNC_ROOM, registerPeerSyncSubscriber, setupPeerSyncEventForwarding } from './peer/peerSyncDelivery.js';
 import { peerSyncBus } from './peer/peerSyncEventBus.js';
-import { PEER_SOCKET_ROOM, setIo } from './socketIo.js';
+import { OPERATOR_SOCKET_ROOM, PEER_SOCKET_ROOM, setIo } from './socketIo.js';
 
 vi.mock('./digitalTwin/digital-twin.js', () => ({ runTests: vi.fn(async () => ({ summary: 'Fixture result' })) }));
 vi.mock('./calendarAccounts.js', () => ({
@@ -59,6 +59,7 @@ it('delivers operator events only to operators while keeping explicit peer deliv
     // fixtures exercise delivery after room membership has been established.
     io.on('connection', (socket) => {
       if (socket.handshake.auth.method === 'peer') void socket.join(PEER_SOCKET_ROOM);
+      if (socket.handshake.auth.method === 'session') void socket.join(OPERATOR_SOCKET_ROOM);
       registerPeerSyncSubscriber(socket);
     });
     setIo(io);
@@ -80,11 +81,14 @@ it('delivers operator events only to operators while keeping explicit peer deliv
     const peer = await connect('peer');
     const syncPeer = await connect('peer');
     const syncSubscriber = await connect('session');
+    // A remote socket on a password-free install has no operator authority.
+    const remote = await connect('none');
     await syncPeer.socket.join(PEER_SYNC_ROOM);
     await syncSubscriber.socket.join(PEER_SYNC_ROOM);
     expect(peer.socket.rooms.has(PEER_SOCKET_ROOM)).toBe(true);
     expect(peer.socket.rooms.has(PEER_SYNC_ROOM)).toBe(false);
     expect(operator.socket.rooms.has(PEER_SOCKET_ROOM)).toBe(false);
+    expect(remote.socket.rooms.has(OPERATOR_SOCKET_ROOM)).toBe(false);
 
     emitErrorEvent(io, new ServerError('Example error'));
     const response = await fetch(`${url}/tests/run-multi`, {
@@ -105,7 +109,7 @@ it('delivers operator events only to operators while keeping explicit peer deliv
     peerSyncBus.emit('media-history-changed', { id: 'example-history' });
     peerSyncBus.emit('collection-primary-changed', { id: 'example-collection' });
     peerSyncBus.emit('media-holders-changed');
-    await Promise.all([operator, peer, syncPeer, syncSubscriber].map(({ client, socket }) => {
+    await Promise.all([operator, peer, syncPeer, syncSubscriber, remote].map(({ client, socket }) => {
       // The marker is ordered after every prior packet for the socket.
       const marker = once(client, 'example:marker');
       socket.emit('example:marker');
@@ -116,6 +120,7 @@ it('delivers operator events only to operators while keeping explicit peer deliv
     expect(peer.received).toEqual([['peer:sync:available', expect.any(Object)]]);
     expect(syncPeer.received).toEqual([['peer:sync:available', expect.any(Object)]]);
     expect(syncSubscriber.received.filter(([event]) => event.startsWith('media:'))).toEqual([]);
+    expect(remote.received).toEqual([['peer:sync:available', expect.any(Object)]]);
   } finally {
     for (const client of clients) client.close();
     await io.close();

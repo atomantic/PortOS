@@ -3,7 +3,7 @@ import { useSortable } from '../../../lib/dnd/index.js';
 import { dndTransformToCss } from '../../../lib/dndTransform';
 import TaskItem from './TaskItem';
 
-export default function SortableTaskItem({ task, recordLabel, sortable = true, group, hidden = false, agent, liveOutput, spawning, waiting, unconfirmed, retryIdentity, retryIdentityLoading, selected = false, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, durations, apps, instances }) {
+export default function SortableTaskItem({ task, recordLabel, sortable = true, group, hidden = false, agent, liveOutput, spawning, waiting, unconfirmed, retryIdentity, retryIdentityLoading, selected = false, onRefresh, onTaskUnblocked, onTaskDeleted, onDirtyChange, providers, providersLoaded, durations, apps, instances }) {
   const [isEditing, setIsEditing] = useState(false);
   const {
     attributes,
@@ -44,6 +44,7 @@ export default function SortableTaskItem({ task, recordLabel, sortable = true, g
         instances={instances}
         dragHandleProps={isEditing || !sortable ? undefined : { ...attributes, ...listeners }}
         onEditingChange={setIsEditing}
+        onDirtyChange={onDirtyChange}
       />
     </div>
   );

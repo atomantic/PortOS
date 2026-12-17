@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -19,6 +19,18 @@ import {
   touchesServer,
 } from './run-ci-lint.js';
 
+// Full-tree runs also execute the runtime lint fixture from the copied repo root.
+// The copies stand in for the real repo, so each provides a passing one.
+// Drops the node --test reporter lines from the fixture run; their timings vary per run.
+function stdoutLines(stdout) {
+  return stdout.trim().split(/\r?\n/).filter(line => !/^(?:✔|ℹ) /u.test(line));
+}
+
+function writePassingRuntimeFixture(dir) {
+  mkdirSync(join(dir, 'scripts', 'fixtures', 'biome'), { recursive: true });
+  writeFileSync(join(dir, 'scripts', 'fixtures', 'biome', 'runtime-lint.mjs'), '');
+}
+
 describe('CI lint runner', () => {
   it('runs the workspaces concurrently and reports each result in order', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-runner-'));
@@ -30,6 +42,7 @@ describe('CI lint runner', () => {
       const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
       mkdirSync(dirname(fakeBiome), { recursive: true });
       mkdirSync(join(dir, 'server'));
+      writePassingRuntimeFixture(dir);
       writeFileSync(fakeBiome, `
         const { readdirSync, writeFileSync } = require('node:fs');
         const { basename, join } = require('node:path');
@@ -67,7 +80,7 @@ describe('CI lint runner', () => {
       expect(result.error).toBeUndefined();
       expect(result.status, result.stderr).toBe(7);
       expect(result.stderr.trim()).toBe('server lint failure');
-      expect(result.stdout.trim().split(/\r?\n/)).toEqual([
+      expect(stdoutLines(result.stdout)).toEqual([
         'Running client lint in full mode.',
         'client started',
         'client finished',
@@ -77,11 +90,47 @@ describe('CI lint runner', () => {
         'Running scripts, lib, autofixer, and browser lint.',
         'shared started',
         'shared finished',
+        'Running runtime lint fixtures.',
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 8_000);
+
+  it('runs the runtime lint fixture only when its file or the full server tree is selected', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'biome-fixture-'));
+    try {
+      for (const file of ['run-ci-lint.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
+        cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
+      }
+      const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
+      mkdirSync(dirname(fakeBiome), { recursive: true });
+      writeFileSync(fakeBiome, 'process.exitCode = 0;\n');
+      mkdirSync(join(dir, 'server'));
+      const marker = join(dir, 'fixture.ran');
+      mkdirSync(join(dir, 'scripts', 'fixtures', 'biome'), { recursive: true });
+      writeFileSync(join(dir, 'scripts', 'fixtures', 'biome', 'runtime-lint.mjs'),
+        `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\n`);
+      const run = (files) => {
+        rmSync(marker, { force: true });
+        const result = spawnSync(process.execPath, [join(dir, 'scripts', 'run-ci-lint.js')], {
+          cwd: dir,
+          env: { ...process.env, CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify(files) },
+          encoding: 'utf8',
+          timeout: 20_000,
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status, result.stderr).toBe(0);
+        return existsSync(marker);
+      };
+
+      expect(run(['client/src/pages/Dashboard.jsx'])).toBe(false);
+      expect(run(['scripts/fixtures/biome/runtime-lint.mjs'])).toBe(true);
+      expect(run(['biome.rules.jsonc'])).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it('lints the whole client src tree in full mode', () => {
     expect(buildLintArgs({ mode: 'full' })).toEqual(['lint', '--error-on-warnings', 'src']);
@@ -230,6 +279,7 @@ describe('CI lint runner', () => {
       const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
       mkdirSync(dirname(fakeBiome), { recursive: true });
       mkdirSync(join(dir, 'server'));
+      writePassingRuntimeFixture(dir);
       writeFileSync(fakeBiome, `
         const { basename } = require('node:path');
         const ws = basename(process.cwd());
@@ -260,11 +310,12 @@ describe('CI lint runner', () => {
 
       const configEdit = run(['server/biome.jsonc']);
       expect(configEdit.status, configEdit.stderr).toBe(0);
-      expect(configEdit.stdout.trim().split(/\r?\n/)).toEqual([
+      expect(stdoutLines(configEdit.stdout)).toEqual([
         'Running server lint (whole tree).',
         `server:${JSON.stringify(SERVER_LINT_ARGS)}`,
         'Running scripts, lib, autofixer, and browser lint.',
         `shared:${JSON.stringify(SHARED_LINT_ARGS)}`,
+        'Running runtime lint fixtures.',
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

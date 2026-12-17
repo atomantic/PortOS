@@ -5,6 +5,7 @@ import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import InfoTooltip from '../ui/InfoTooltip';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
+import { cancelMusicVideoResearch, getMusicVideoResearchRuns } from '../../services/apiMusicVideoStories.js';
 
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 const COUNTS = [1, 2, 3, 4];
@@ -26,6 +27,8 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
   const [executionOptions, setExecutionOptions] = useState({});
   const [status, setStatus] = useState(null); // null | 'running' | { error } | { added }
   const [sent, setSent] = useState(null);
+  const [runId, setRunId] = useState(null);
+  const [canceling, setCanceling] = useState(false);
   const flight = useRef(false);
   const saved = useRef(onSaved);
   saved.current = onSaved;
@@ -38,7 +41,9 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
   useEffect(() => {
     const receive = (event) => {
       if (event?.projectId !== projectId || event?.[key] !== value) return;
-      if (event.status === 'running') { setStatus('running'); return; }
+      if (event.status === 'running') { setStatus('running'); setRunId(event.runId ?? null); return; }
+      setRunId(null);
+      setCanceling(false);
       if (event.status === 'canceled') { setStatus(null); return; }
       if (event.status === 'failed') { setStatus({ error: event.error || 'Research found no usable photos.' }); return; }
       if (event.project) saved.current(event.project);
@@ -47,6 +52,27 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
     const stopResearchSeed = subscribeSocketEvent('music-video:research-seed', receive);
     return () => stopResearchSeed();
   }, [projectId, key, value]);
+
+  // A reload loses the run this form started; opening the form reattaches to it so it can still be
+  // canceled. Gated on `open` so a page of closed shot forms costs no request.
+  useEffect(() => {
+    if (!open) return undefined;
+    let active = true;
+    getMusicVideoResearchRuns(projectId, { silent: true }).then((result) => {
+      const current = result?.runs?.find((r) => r[key] === value);
+      if (!active || !current) return;
+      setStatus((prev) => prev ?? 'running');
+      setRunId((prev) => prev ?? current.runId);
+      setCanceling(current.status === 'cancelling');
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [open, projectId, key, value]);
+
+  const cancel = async () => {
+    setCanceling(true);
+    // A failed request toasts; the run is still live, so Cancel becomes available again.
+    await cancelMusicVideoResearch(projectId, runId).catch(() => setCanceling(false));
+  };
 
   const run = async (preview = false) => {
     if (flight.current || disabled || subject.trim().length < 2 || !providerId) return;
@@ -57,6 +83,7 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
       model: llm.selectedModel || undefined, effort: effort || undefined, executionOptions, preview,
     }).catch((err) => { setStatus(preview ? null : { error: err?.message || 'Could not start research.' }); return null; });
     flight.current = false;
+    if (result?.runId) setRunId((prev) => prev ?? result.runId);
     if (result) setSent({ prompt: subject.trim(), sentPrompt: result.sentPrompt, additions: result.promptAdditions || [] });
   };
 
@@ -75,7 +102,14 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
           </InfoTooltip>
         </span>
       )}
-      {running && <p role="status" className="text-[11px] text-port-text-muted">Searching for photos…</p>}
+      {running && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-[11px] text-port-text-muted">
+          {canceling ? 'Canceling research…' : 'Searching for photos…'}
+          <button type="button" className={BUTTON} disabled={!runId || canceling} onClick={cancel}>
+            {canceling ? 'Canceling…' : 'Cancel research'}
+          </button>
+        </p>
+      )}
       {open && (
         <section aria-label="Research and seed settings" className="space-y-2 rounded border border-port-border p-2">
           <p className="text-xs text-port-text-muted">An agent CLI that can search the web (Claude Code, Codex, Gemini, Grok) looks for real photos of the subject; {intro} Each keeps a link to where it came from.</p>

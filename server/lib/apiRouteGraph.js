@@ -22,13 +22,17 @@
  * (`routeDeclarationKey`) so `server/test/guards/modules/apiRouteGraph.test.js` can prove the walk reaches
  * every declaration under `server/routes/` by comparing two in-memory scans,
  * and each operation's `declarations` (module, router id, local path) so the
- * host-control guard can find the handler a mounted route runs. The catalog
- * omits `declarations`.
+ * host-control guard can find the handler a mounted route runs. Each
+ * declaration also lists the schemas its inline handler validates the whole
+ * body and query with (`inputs`), which `getApiRouteInputs()` serves to the
+ * OpenAPI builder. The catalog omits `declarations`.
  */
 
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { resolveCodeRootForModule } from './dataRoot.js';
+import { validatedInputs } from './apiContracts/routeInputBindings.js';
+import { blankLiterals, matchBracket } from './sourceScan.js';
 import { toModuleKey } from './staticImportGraph.js';
 
 const DEFAULT_REPO_ROOT = resolveCodeRootForModule(import.meta.url);
@@ -39,7 +43,8 @@ const ROUTE_METHODS = Object.freeze(['delete', 'get', 'head', 'options', 'patch'
 const ROUTE_METHOD_SET = new Set([...ROUTE_METHODS, 'all']);
 
 const DEFAULT_IMPORT_RE = /\bimport\s+([A-Za-z_$][\w$]*)(?:\s*,\s*\{[^}]*\})?\s+from\s*(['"])(\.{1,2}\/[^'"\n]+)\2\s*;?/g;
-const LAZY_ROUTER_RE = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*createLazyRouter\(\s*\(\s*\)\s*=>\s*import\(\s*(['"])(\.{1,2}\/[^'"\n]+)\2\s*\)(?:\s*,\s*\{[^}]*\})?\s*\)/g;
+// The optional options argument may hold a one-line `build` factory call; it runs to the end of the declaration line.
+const LAZY_ROUTER_RE = /^[ \t]*const\s+([A-Za-z_$][\w$]*)\s*=\s*createLazyRouter\(\s*\(\s*\)\s*=>\s*import\(\s*(['"])(\.{1,2}\/[^'"\n]+)\2\s*\)(?:\s*,[^\n]*?)?\s*\)\s*;?[ \t]*$/gm;
 // `[^}]*` rather than a lazy `[\s\S]*?`: the lazy form can run from a bare
 // package import (`import { Router } from './http/index.js'`) into the next relative
 // import and swallow that statement's first binding.
@@ -51,6 +56,12 @@ const ROUTER_USE_RE = /\b([A-Za-z_$][\w$]*)\.use\(\s*(?:(['"])([^'"\n]*)\2\s*,\s
 const APP_MOUNT_RE = /\bapp\.use\(\s*(['"])(\/api[^'"\n]*)\1\s*,\s*([A-Za-z_$][\w$]*)(?:\s*\([^;]*?\))?\s*\)/g;
 const COMPOSED_ROUTER_RE = /^([A-Za-z_$][\w$]*)\.routes\.([A-Za-z_$][\w$]*)$/;
 const RETURN_COMPOSED_ROUTER_RE = /\breturn\s+([A-Za-z_$][\w$]*\.routes\.[A-Za-z_$][\w$]*)\s*;/;
+// A handler-local `const { schema } = await import('../lib/xValidation.js')` names a schema like a static import.
+const DYNAMIC_NAMED_IMPORT_RE = /\bconst\s*\{([^}]*)\}\s*=\s*await\s+import\(\s*(['"])(\.{1,2}\/[^'"\n]+)\2\s*\)/g;
+// A schema the OpenAPI builder can load: an imported binding plus zero-argument
+// modifiers. Anything else (`schemaFor(type)`, `.pick({...})`) is recorded as an expression.
+const SCHEMA_REF_RE = /^([A-Za-z_$][\w$]*)((?:\.(?:partial|passthrough|strict)\(\))*)$/;
+const INPUT_SOURCES = Object.freeze({ body: 'req.body', query: 'req.query' });
 
 const isFile = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
@@ -88,6 +99,38 @@ const parseImports = (source, filePath) => {
   return imports;
 };
 
+const parseSchemaImports = (source, filePath, imports) => {
+  const schemaImports = new Map(imports);
+  for (const match of source.matchAll(DYNAMIC_NAMED_IMPORT_RE)) {
+    const resolved = resolveLocalModule(filePath, match[3]);
+    if (!resolved) continue;
+    for (const fragment of match[1].split(',')) {
+      const name = importedName(fragment.replace(':', ' as '));
+      if (name && !schemaImports.has(name.local)) schemaImports.set(name.local, { file: resolved, imported: name.imported });
+    }
+  }
+  return schemaImports;
+};
+
+/**
+ * The schemas one handler validates its whole body and query with. A resolved
+ * input names its module (repo-relative) and export; an input validated through
+ * a reshaped value or a computed schema keeps only its source `expression`.
+ */
+const handlerInputs = (handler, schemaImports, repoRoot) => Object.entries(INPUT_SOURCES).flatMap(
+  ([location, source]) => (handler.includes(source) ? validatedInputs(handler, source) : []).map(({ schema, whole }) => {
+    const ref = whole ? SCHEMA_REF_RE.exec(schema) : null;
+    const binding = ref && schemaImports.get(ref[1]);
+    if (!binding) return { in: location, expression: schema };
+    return {
+      in: location,
+      module: toModuleKey(relative(repoRoot, binding.file)),
+      export: binding.imported,
+      modifiers: [...ref[2].matchAll(/\.(\w+)\(/g)].map((modifier) => modifier[1]),
+    };
+  }),
+);
+
 /**
  * Content identity for one `router.<method>('<path>')` call, stable across
  * the two scans the coverage guard compares.
@@ -115,6 +158,8 @@ export function parseRouteModule(filePath, repoRoot = DEFAULT_REPO_ROOT) {
   const moduleKey = toModuleKey(relative(repoRoot, filePath));
   const routerIds = new Set([...source.matchAll(ROUTER_DECL_RE)].map((match) => match[1]));
   const imports = parseImports(source, filePath);
+  const schemaImports = parseSchemaImports(source, filePath, imports);
+  let blanked = null;
   // A shared route factory can be instantiated with an owner adapter before mounting.
   // Follow its imported source just like a router import; route-free factories add no paths.
   for (const match of source.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)\s*\(/g)) {
@@ -129,8 +174,12 @@ export function parseRouteModule(filePath, repoRoot = DEFAULT_REPO_ROOT) {
   for (const match of source.matchAll(ROUTE_DECL_RE)) {
     if (!routerIds.has(match[1]) || !ROUTE_METHOD_SET.has(match[2])) continue;
     const methods = match[2] === 'all' ? ROUTE_METHODS : [match[2]];
+    const open = match.index + match[1].length + match[2].length + 1;
+    blanked ??= blankLiterals(source);
+    const end = matchBracket(blanked, open);
+    const inputs = end === -1 ? [] : handlerInputs(blanked.slice(open, end), schemaImports, repoRoot);
     for (const method of methods) {
-      routes.push({ routerId: match[1], method, path: match[4], source: moduleKey });
+      routes.push({ routerId: match[1], method, path: match[4], source: moduleKey, inputs });
     }
   }
 
@@ -301,24 +350,37 @@ export function scanRouteGraph({ repoRoot = DEFAULT_REPO_ROOT, indexSource } = {
   };
 }
 
+const catalogFromScan = ({ mounts, routes, declarationKeys, sourceFileCount }) => ({
+  derivedFrom: DERIVED_FROM,
+  mounts,
+  routes: routes.map(({ declarations: _declarations, ...route }) => route),
+  stats: {
+    mounts: mounts.length,
+    operations: routes.length,
+    declarations: declarationKeys.size,
+    sourceFiles: sourceFileCount,
+  },
+});
+
 /** The serializable route inventory: `{ derivedFrom, mounts, routes, stats }`. */
-export function buildApiRouteCatalog(options = {}) {
-  const { mounts, routes, declarationKeys, sourceFileCount } = scanRouteGraph(options);
-  return {
-    derivedFrom: DERIVED_FROM,
-    mounts,
-    routes: routes.map(({ declarations: _declarations, ...route }) => route),
-    stats: {
-      mounts: mounts.length,
-      operations: routes.length,
-      declarations: declarationKeys.size,
-      sourceFiles: sourceFileCount,
-    },
-  };
-}
+export const buildApiRouteCatalog = (options = {}) => catalogFromScan(scanRouteGraph(options));
 
 // Once per process, on the first request that needs it: route modules cannot
 // change under a running server without a restart, and deferring the ~50 ms
 // scan past import keeps it off every suite that merely reaches this module.
+let cachedScan = null;
 let cachedCatalog = null;
-export const getApiRouteCatalog = () => (cachedCatalog ??= buildApiRouteCatalog());
+let cachedInputs = null;
+const getRouteScan = () => (cachedScan ??= scanRouteGraph());
+export const getApiRouteCatalog = () => (cachedCatalog ??= catalogFromScan(getRouteScan()));
+
+/**
+ * `METHOD /path` → the schemas its handlers validate the whole body and query
+ * with (`handlerInputs`), for operations that validate any. One route mounted
+ * from several declarations lists each distinct input once.
+ */
+export const getApiRouteInputs = () => (cachedInputs ??= new Map(getRouteScan().routes.flatMap((route) => {
+  const inputs = [...new Map(route.declarations.flatMap((declaration) => declaration.inputs)
+    .map((input) => [JSON.stringify(input), input])).values()];
+  return inputs.length ? [[`${route.method} ${route.path}`, inputs]] : [];
+})));

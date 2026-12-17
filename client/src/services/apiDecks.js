@@ -53,6 +53,16 @@ export const generateDeckPrompts = (id, body = {}, options) =>
 export const deckPromptsProgressUrl = (id) =>
   `/api/decks/${encodeURIComponent(id)}/generate-prompts/progress`;
 
+// The active prompt-writing run, `{ run: { runId, status } | null }`; lets a reloaded page
+// reattach to a run it did not start.
+export const getDeckPromptStatus = (id, options) =>
+  request(`/decks/${encodeURIComponent(id)}/generate-prompts/status`, options);
+
+// Stop the active prompt-writing run (pass its `runId` to target that run). Prompts
+// already written stay on the deck.
+export const cancelDeckPrompts = (id, runId, options) =>
+  request(`/decks/${encodeURIComponent(id)}/generate-prompts/cancel`, { ...json('POST', runId ? { runId } : {}), ...options });
+
 // Batch render — `{ cardIds?, onlyMissing?, mode?, model?, seed? }` →
 // `{ mode, jobs: [{ cardId, key, jobId }], skipped }`.
 export const renderDeckCards = (id, body = {}, options) =>

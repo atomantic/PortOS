@@ -452,7 +452,7 @@ describe('mediaJobQueue per-kind runtime wiring', () => {
       const { setupMediaGenBridge } = await import('../socket/mediaGenBridge.js');
       const { setIo } = await import('../socketIo.js');
       const emit = vi.fn();
-      setIo({ except: () => ({ emit }) });
+      setIo({ to: () => ({ emit }) });
       setupMediaGenBridge({ broadcast: vi.fn() });
       const busEvents = busFor(bus);
       const wire = (jobId) => emit.mock.calls.filter(([, data]) => data?.generationId === jobId);
