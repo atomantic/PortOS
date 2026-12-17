@@ -1852,3 +1852,330 @@ input[type="color"],
     font-size: 16px;
   }
 }
+
+/* === Dockable studio workspace (Film Editor, Music DAW, Dashboard Dock, …) ===
+   Dense, edge-to-edge split panes that honor every PortOS theme's palette, font,
+   border style, and glass backdrop while capping corner radii and card elevation
+   so dense workspaces stay crisp instead of bubbly across themes like Lumen Glass. */
+.port-dock-workspace {
+  --port-dock-radius: min(var(--port-radius-md, 0.375rem), 8px);
+  --port-dock-control-radius: min(var(--port-radius-sm, 0.25rem), 6px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.port-dock-canvas {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.port-dock-pane {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  transition-property: none;
+  border-radius: var(--port-dock-radius);
+  background-color: rgb(var(--port-card) / var(--port-card-alpha));
+  background-image: var(--port-card-surface-image);
+  background-size: var(--port-card-surface-size);
+  border: 1px var(--port-border-style, solid) rgb(var(--port-card-border-color) / var(--port-card-border-alpha));
+  backdrop-filter: var(--port-backdrop-filter);
+}
+
+.port-dock-pane[data-drop-active="true"] {
+  border-color: rgb(var(--port-accent));
+}
+
+.port-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 34px;
+  padding: 0 4px 0 2px;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.85));
+}
+
+.port-dock-pane[data-folded="true"] .port-dock-header {
+  border-bottom-color: transparent;
+}
+
+.port-dock-header[data-header-drop="true"] {
+  background-color: rgb(var(--port-accent) / 0.14);
+  box-shadow: inset 0 -2px 0 rgb(var(--port-accent));
+}
+
+.port-dock-tabs {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  min-width: 0;
+  flex: 1 1 0%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.port-dock-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.port-dock-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 9px;
+  font-size: 0.78125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: rgb(var(--port-text-muted));
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  border-radius: 0 !important;
+}
+
+.port-dock-tab:hover {
+  color: rgb(var(--port-text));
+}
+
+.port-dock-tab[aria-selected="true"] {
+  color: rgb(var(--port-text));
+}
+
+.port-dock-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background-color: rgb(var(--port-accent));
+}
+
+.port-dock-tab[data-dragging="true"] {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.port-dock-layer {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  transition-property: none;
+  border-radius: 0 0 calc(var(--port-dock-radius) - 1px) calc(var(--port-dock-radius) - 1px);
+}
+
+.port-dock-layer[hidden] {
+  display: none !important;
+}
+
+.port-dock-splitter {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition-property: none;
+  touch-action: none;
+  user-select: none;
+}
+
+.port-dock-splitter[data-orientation="vertical"] {
+  cursor: col-resize;
+}
+
+.port-dock-splitter[data-orientation="horizontal"] {
+  cursor: row-resize;
+}
+
+.port-dock-splitter-grip {
+  border-radius: 999px;
+  background-color: rgb(var(--port-border) / 0.55);
+  transition: background-color var(--port-motion-fast) ease, opacity var(--port-motion-fast) ease;
+  opacity: 0.45;
+}
+
+.port-dock-splitter[data-orientation="vertical"] .port-dock-splitter-grip {
+  width: 3px;
+  height: 28px;
+}
+
+.port-dock-splitter[data-orientation="horizontal"] .port-dock-splitter-grip {
+  width: 28px;
+  height: 3px;
+}
+
+.port-dock-splitter:hover .port-dock-splitter-grip,
+.port-dock-splitter:focus-visible .port-dock-splitter-grip,
+.port-dock-splitter[data-dragging="true"] .port-dock-splitter-grip {
+  opacity: 1;
+  background-color: rgb(var(--port-accent));
+}
+
+.port-dock-rail {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  overflow: hidden;
+  transition-property: none;
+  border-radius: var(--port-dock-radius);
+  background-color: rgb(var(--port-card) / var(--port-card-alpha));
+  border: 1px var(--port-border-style, solid) rgb(var(--port-card-border-color) / var(--port-card-border-alpha));
+  backdrop-filter: var(--port-backdrop-filter);
+  color: rgb(var(--port-text-muted));
+}
+
+.port-dock-rail-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 2px;
+  color: rgb(var(--port-text-muted));
+}
+
+.port-dock-rail-btn:hover {
+  color: rgb(var(--port-text));
+  background-color: var(--port-hover-bg);
+}
+
+.port-dock-rail-label {
+  writing-mode: vertical-rl;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.port-dock-dropzone {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--port-dock-radius);
+  background-color: rgb(var(--port-accent) / 0.14);
+  outline: 2px dashed rgb(var(--port-accent));
+  outline-offset: -3px;
+}
+
+.port-dock-drop-label {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background-color: rgb(var(--port-accent));
+  color: rgb(var(--port-on-accent));
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.port-dock-tab-indicator {
+  position: absolute;
+  z-index: 21;
+  width: 2px;
+  height: 20px;
+  border-radius: 1px;
+  background-color: rgb(var(--port-accent));
+  pointer-events: none;
+}
+
+.port-dock-ghost {
+  position: fixed;
+  z-index: 9990;
+  pointer-events: none;
+  transition-property: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--port-dock-control-radius, 6px);
+  border: 1px solid rgb(var(--port-accent));
+  background-color: rgb(var(--port-card));
+  color: rgb(var(--port-text));
+  font-size: 0.75rem;
+  font-weight: 600;
+  box-shadow: var(--port-shadow-elevated);
+  transform: translate(12px, 12px);
+}
+
+/* Restrain oversized theme corner radii and nested card shadows inside dense dock studios. */
+html[data-port-theme] .port-dock-workspace :is(.rounded, .rounded-md, .rounded-lg, .rounded-xl),
+html[data-port-theme] .port-studio-bar :is(.rounded, .rounded-md, .rounded-lg, .rounded-xl, input, select, button, a) {
+  border-radius: min(var(--port-radius-sm, 0.25rem), 6px) !important;
+}
+
+html[data-port-theme] .port-dock-layer .bg-port-card {
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Compact studio button — crisp 28px on fine desktop pointers, 44px touch target on coarse pointers.
+   Lives in @layer components so Tailwind utilities (max-lg:hidden, px-*, min-h-*) override cleanly. */
+@layer components {
+  .port-studio-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 1.75rem;
+    padding: 0 0.55rem;
+    border-radius: min(var(--port-radius-sm, 0.25rem), 6px);
+    border: 1px solid var(--port-control-border, rgb(var(--port-border)));
+    background-color: rgb(var(--port-bg) / 0.55);
+    color: rgb(var(--port-text));
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .port-studio-btn:hover:not(:disabled) {
+    border-color: rgb(var(--port-accent));
+    background-color: var(--port-hover-bg);
+  }
+
+  .port-studio-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .port-studio-btn-primary {
+    border-color: rgb(var(--port-accent));
+    background-color: rgb(var(--port-accent));
+    color: rgb(var(--port-on-accent));
+  }
+
+  .port-studio-btn-primary:hover:not(:disabled) {
+    background-color: rgb(var(--port-accent) / 0.88);
+    border-color: rgb(var(--port-accent));
+  }
+
+  @media (pointer: coarse) {
+    .port-studio-btn {
+      min-height: 2.75rem;
+      padding: 0 0.75rem;
+      font-size: 0.875rem;
+    }
+  }
+}

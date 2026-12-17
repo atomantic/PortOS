@@ -68,12 +68,17 @@ export default function Music({ code = false }) {
         tabs={TABS}
         activeTab={active}
         onChange={(id) => navigate(`/music/${id}`)}
+        size={studio ? 'sm' : 'md'}
         mobileCompact
         ariaLabel="Music sections"
         controlsIdPrefix="music-panel"
       />
 
-      <TabPanel prefix="music-panel" tabId={active} className={`flex-1 overflow-auto ${studio ? '' : 'p-4'}`}>
+      <TabPanel
+        prefix="music-panel"
+        tabId={active}
+        className={`flex-1 min-h-0 ${studio ? 'flex flex-col overflow-hidden' : 'overflow-auto p-4'}`}
+      >
         <Suspense fallback={<PageSkeleton header="none" label="Loading music section" cards={3} sidebar={false} />}>
           {active === 'generate' && <MusicDesigner />}
           {active === 'code' && <MusicCodeStudio />}

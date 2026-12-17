@@ -76,14 +76,14 @@ function CreateMusicVideo({ trackId }) {
   );
 }
 
-export default function DawIntelPanel() {
+export default function DawIntelPanel({ flush = false } = {}) {
   const intel = useDawIntel();
   const [mode, setMode] = useState('vocals-2');
   if (!intel) return null;
   const { target, state, data, analysis, split, transcribe, align } = intel;
   if (!target) {
     return (
-      <section aria-label="Audio intelligence" className="rounded-lg border border-port-border bg-port-card p-3 text-xs text-gray-400">
+      <section aria-label="Audio intelligence" className={flush ? 'text-xs text-port-text-muted' : 'rounded-lg border border-port-border bg-port-card p-3 text-xs text-gray-400'}>
         Select a clip from a library track to analyze it, split it into stems, transcribe it to MIDI or align its lyrics.
       </section>
     );
@@ -96,7 +96,7 @@ export default function DawIntelPanel() {
   const clip = target.clip;
 
   return (
-    <section aria-label="Audio intelligence" className="space-y-2 rounded-lg border border-port-border bg-port-card p-3">
+    <section aria-label="Audio intelligence" className={flush ? 'space-y-2' : 'space-y-2 rounded-lg border border-port-border bg-port-card p-3'}>
       <MidiInstallModal {...transcribe.installGate} />
       <MidiGatedModal {...transcribe.gatedGate} />
       <div className="flex flex-wrap items-center gap-2">

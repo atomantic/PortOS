@@ -56,7 +56,7 @@ function GroupStrip({ group, onChange, onRemove }) {
   );
 }
 
-export default function DawMixerDrawer({ session, onEdit, controls = null, playing = false }) {
+export default function DawMixerDrawer({ session, onEdit, controls = null, playing = false, flush = false }) {
   const [open, setOpen] = useState(true);
   const { master, groups } = session;
   const setMaster = (fields) => onEdit((current) => ({ ...current, master: { ...current.master, ...fields } }));
@@ -77,14 +77,18 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
     lanes: current.lanes.map((lane) => (lane.groupId === id ? { ...lane, groupId: null } : lane)),
   }));
 
+  const bodyVisible = flush || open;
+
   return (
-    <section aria-label="Mixer" className="rounded-lg border border-port-border bg-port-card">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="flex min-h-10 w-full items-center justify-between px-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 hover:text-white">
-        Mixer <span aria-hidden="true">{open ? '−' : '+'}</span>
-      </button>
-      {open && (
-        <div className="grid gap-3 border-t border-port-border p-3 @3xl:grid-cols-2">
+    <section aria-label="Mixer" className={flush ? '@container' : 'rounded-lg border border-port-border bg-port-card'}>
+      {!flush && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+          className="flex min-h-10 w-full items-center justify-between px-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 hover:text-white">
+          Mixer <span aria-hidden="true">{open ? '−' : '+'}</span>
+        </button>
+      )}
+      {bodyVisible && (
+        <div className={flush ? 'grid gap-3 @2xl:grid-cols-2' : 'grid gap-3 border-t border-port-border p-3 @3xl:grid-cols-2'}>
           <div className="space-y-2">
             <h3 className="text-xs font-semibold text-gray-300">Master</h3>
             <CommitSlider label="Master level" value={master.gainDb} min={-24} max={12} step={0.5} format={signedDb} onCommit={(gainDb) => setMaster({ gainDb })} />

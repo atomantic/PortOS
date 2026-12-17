@@ -1,0 +1,356 @@
+// @vitest-environment node
+// Browser geometry and interaction tests for DockWorkspace across themes and viewports.
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import react from '../../../../vite.react.js';
+import { chromium } from 'playwright-core';
+import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../../test/browserFixture.js';
+import { resolveTestChrome } from '../../../../../scripts/lib/testChrome.js';
+
+const chrome = resolveTestChrome();
+const root = fileURLToPath(new URL('../../../..', import.meta.url));
+
+const SYNTHETIC_WORK = {
+  id: 'film-demo',
+  title: 'Example Short Film',
+  activeDraftVersionId: 'v1',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  drafts: [{ id: 'v1', label: 'Draft 1', contentHash: 'a'.repeat(64) }],
+  activeDraftBody: `Title: Example Short Film
+
+EXT. HARBOUR - DAWN
+
+[[SHOT 01 6s | Wide on the empty pier in morning fog.]]
+A lantern swings beside the dock.
+
+NARRATOR (V.O.)
+Every voyage starts before sunrise.
+[[SOUND Distant foghorn and water lapping.]]
+
+[[SHOT 02 8s | Low push-in on the mooring rope.]]
+The hawser creaks tight as the tide turns.
+
+INT. WHEELHOUSE - DAWN
+
+[[SHOT 03 6s | Tight profile over the compass.]]
+A gloved hand rests on the brass throttle.
+
+CAPTAIN
+Cast off.
+[[SOUND Diesel engine turns over.]]`,
+};
+
+const SYNTHETIC_DAW = {
+  id: 'daw-demo',
+  title: 'Example Session',
+  trackId: null,
+  bpm: 120,
+  timeSignature: [4, 4],
+  key: 'Am',
+  bars: 8,
+  sampleRate: 48000,
+  loopRange: null,
+  sections: [],
+  groups: [],
+  ingredients: [],
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  deleted: false,
+  master: { gainDb: 0, limiterTruePeak: true, targetLufs: null, preserveDynamics: false, eq: { lowDb: 0, midDb: 0, highDb: 0 } },
+  lanes: [{
+    id: 'lane-1',
+    name: 'Synth',
+    kind: 'synth',
+    gainDb: 0,
+    pan: 0,
+    duckAmount: 0,
+    muted: false,
+    solo: false,
+    eq: { lowDb: 0, midDb: 0, highDb: 0 },
+    synthSource: 'export default {};',
+    clips: [],
+  }],
+};
+
+describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and themes', () => {
+  let fixture;
+
+  beforeAll(async () => {
+    fixture = await startBrowserFixture({
+      name: 'dock-workspace',
+      createServer,
+      chromium,
+      launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
+      warmup: async (page, origin) => {
+        await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
+        await page.goto(`${origin}dock-test?route=/film/film-demo&theme=classic-midnight`, { waitUntil: 'domcontentloaded' });
+        await page.locator('h1').waitFor();
+      },
+      viteConfig: (temp) => ({
+        configFile: false,
+        root,
+        cacheDir: join(temp, 'vite-cache'),
+        optimizeDeps: {
+          entries: ['src/pages/Film.jsx', 'src/components/music/daw/DawWorkspace.jsx'],
+          include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'],
+        },
+        plugins: [react(), {
+          name: 'dock-fixture',
+          enforce: 'pre',
+          resolveId(id) {
+            if (id === '/dock-fixture.jsx') return '\0dock-fixture.jsx';
+            if (/\/services\/socket(?:\.js)?$/.test(id)) return '\0dock-socket';
+          },
+          load(id) {
+            if (id === '\0dock-socket') return 'export default { connected: false, on() {}, off() {}, emit() {} };';
+            if (id !== '\0dock-fixture.jsx') return;
+            return `
+              import React from 'react';
+              import { createRoot } from 'react-dom/client';
+              import { MemoryRouter, Routes, Route } from '/src/lib/router/index.js';
+              import { getTheme } from '/src/themes/portosThemes.js';
+              import Film from '/src/pages/Film.jsx';
+              import DawWorkspace from '/src/components/music/daw/DawWorkspace.jsx';
+              import DashboardDockView from '/src/components/dashboard/DashboardDockView.jsx';
+              import '/src/index.css';
+              import '/src/styles/themes/day.css';
+              import '/src/styles/themes/glass.css';
+              import '/src/styles/themes/terminal.css';
+              import '/src/styles/themes/blueprint.css';
+              import '/src/styles/themes/wizardry.css';
+
+              const params = new URLSearchParams(location.search);
+              const route = params.get('route') || '/film/film-demo';
+              const theme = getTheme(params.get('theme') || 'lumen-glass-day');
+              const rootEl = document.documentElement;
+              rootEl.dataset.portTheme = theme.id;
+              rootEl.dataset.portThemeFamily = theme.family;
+              rootEl.dataset.portThemeMode = theme.mode;
+              rootEl.style.colorScheme = theme.colorScheme ?? 'dark';
+              for (const [k, v] of Object.entries({ ...theme.colors, ...theme.tokens })) {
+                rootEl.style.setProperty(k, v);
+              }
+
+              const h = React.createElement;
+              createRoot(document.getElementById('root')).render(
+                h(MemoryRouter, { initialEntries: [route] },
+                  h('main', { style: { height: '100dvh', width: '100vw', overflow: 'hidden' } },
+                    h(Routes, null,
+                      h(Route, { path: '/film/:workId', element: h(Film) }),
+                      h(Route, { path: '/film/:workId/shot/:shotId', element: h(Film) }),
+                      h(Route, { path: '/film/:workId/script/:shotId?', element: h(Film, { script: true }) }),
+                      h(Route, { path: '/music/daw/:id', element: h(DawWorkspace, { sessionId: 'daw-demo' }) }),
+                      h(Route, {
+                        path: '/dashboard-dock',
+                        element: h('div', { className: 'flex h-full flex-col p-2' },
+                          h(DashboardDockView, {
+                            layoutId: 'demo',
+                            visibleWidgets: [
+                              { id: 'w-health', label: 'System Health' },
+                              { id: 'w-cos', label: 'Chief of Staff' },
+                              { id: 'w-apps', label: 'Managed Apps' },
+                              { id: 'w-activity', label: 'Recent Activity' },
+                            ],
+                            renderWidget: (w) => h('div', { className: 'text-xs text-port-text-muted' }, 'Widget body: ' + w.id),
+                          })
+                        ),
+                      }),
+                    )
+                  )
+                )
+              );
+            `;
+          },
+          configureServer(vite) {
+            vite.middlewares.use('/dock-test', async (_req, res) => {
+              res.setHeader('Content-Type', 'text/html');
+              res.end(await vite.transformIndexHtml(
+                '/dock-test',
+                '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/dock-fixture.jsx"></script>',
+              ));
+            });
+          },
+        }],
+        server: { host: '127.0.0.1', port: 0 },
+      }),
+    });
+  }, BROWSER_FIXTURE_STARTUP_MS);
+
+  afterAll(() => fixture?.close());
+
+  async function wireRoutes(page) {
+    await page.route('**/api/**', (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.startsWith('/api/writers-room/works/')) return route.fulfill({ json: SYNTHETIC_WORK });
+      if (pathname.startsWith('/api/daw/sessions/')) return route.fulfill({ json: SYNTHETIC_DAW });
+      return route.fulfill({ json: [] });
+    });
+  }
+
+  it.each(['lumen-glass-day', 'classic-midnight', 'black-ice-terminal', 'blueprint-ops', 'wizardry-day', 'kestrel-neon'])(
+    'renders Film Editor dock workspace without clipping or vertical page scroll in %s',
+    async (theme) => {
+      const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+      try {
+        await wireRoutes(page);
+        await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=${theme}`, { waitUntil: 'networkidle' });
+        await page.getByRole('heading', { level: 1, name: 'Example Short Film' }).waitFor();
+        await page.getByRole('region', { name: 'Timeline' }).waitFor();
+        await expect.poll(async () => page.evaluate(() => {
+          const rights = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect().right);
+          return Math.max(0, ...rights);
+        })).toBeGreaterThanOrEqual(1425);
+
+        const metrics = await page.evaluate(() => {
+          const header = document.querySelector('h1').closest('.border-b');
+          const panes = [...document.querySelectorAll('[data-pane-id]')].map((el) => {
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            return { id: el.dataset.paneId, x: r.x, y: r.y, right: r.right, bottom: r.bottom, w: r.width, h: r.height, radius: parseFloat(cs.borderRadius) };
+          });
+          return {
+            activeTheme: document.documentElement.dataset.portTheme,
+            headerHeight: header.getBoundingClientRect().height,
+            docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            docOverflowY: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+            maxRight: Math.max(...panes.map((p) => p.right)),
+            maxBottom: Math.max(...panes.map((p) => p.bottom)),
+            panes,
+          };
+        });
+
+        expect(metrics.activeTheme).toBe(theme);
+        expect(metrics.headerHeight).toBeLessThanOrEqual(52);
+        expect(metrics.docOverflowX).toBeLessThanOrEqual(1);
+        expect(metrics.docOverflowY).toBeLessThanOrEqual(1);
+        expect(metrics.maxRight).toBeGreaterThanOrEqual(1425);
+        expect(metrics.maxBottom).toBeGreaterThanOrEqual(885);
+        expect(metrics.panes.length).toBe(5);
+        for (const pane of metrics.panes) {
+          expect(pane.w).toBeGreaterThan(150);
+          expect(pane.h).toBeGreaterThan(100);
+          expect(pane.radius).toBeLessThanOrEqual(8.5);
+        }
+
+        if (process.env.PORTOS_DOCK_SCREENSHOTS) {
+          await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
+          await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, `film-${theme}.png`) });
+        }
+      } finally {
+        await page.close();
+      }
+    },
+    30000,
+  );
+
+  it('supports pointer tab drag-to-dock, splitter dragging, rail collapse, and mobile fallback', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=lumen-glass-day`, { waitUntil: 'networkidle' });
+      await page.getByRole('region', { name: 'Timeline' }).waitFor();
+      await expect.poll(async () => page.evaluate(() => {
+        const rights = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect().right);
+        return Math.max(0, ...rights);
+      })).toBeGreaterThanOrEqual(1425);
+
+      // 1) Drag the first vertical splitter 80px to the right -> left Shots pane widens
+      const shotsBefore = await page.locator('[data-pane-id="left-shots"]').boundingBox();
+      const splitter = page.locator('.port-dock-splitter[data-orientation="vertical"]').first();
+      const sBox = await splitter.boundingBox();
+      await page.mouse.move(sBox.x + sBox.width / 2, sBox.y + sBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(sBox.x + sBox.width / 2 + 80, sBox.y + sBox.height / 2, { steps: 6 });
+      await page.mouse.up();
+      const shotsAfter = await page.locator('[data-pane-id="left-shots"]').boundingBox();
+      expect(shotsAfter.width).toBeGreaterThan(shotsBefore.width + 50);
+
+      // 2) Drag the Script tab from center-stage onto the right-takes tab bar -> merges into right-takes!
+      const scriptTab = page.getByRole('tab', { name: 'Script' });
+      const takesHeader = page.locator('[data-pane-id="right-takes"] .port-dock-header');
+      const from = await scriptTab.boundingBox();
+      const to = await takesHeader.boundingBox();
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width * 0.55, to.y + to.height / 2, { steps: 10 });
+      await page.mouse.up();
+      const scriptInRight = await page.locator('[data-pane-id="right-takes"]').getByRole('tab', { name: 'Script' }).count();
+      expect(scriptInRight).toBe(1);
+
+      // 3) Collapse right column -> shrinks to 32px vertical rail
+      await page.locator('[data-pane-id="right-takes"]').getByRole('button', { name: /^Collapse / }).click();
+      const railBox = await page.locator('.port-dock-rail').boundingBox();
+      expect(railBox.width).toBeLessThanOrEqual(34);
+
+      // 4) Switch to 390px mobile viewport -> single-column tabbed fallback with zero horizontal overflow
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole('tablist', { name: 'Film editor workspace panels' }).waitFor();
+      const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(mobileOverflow).toBeLessThanOrEqual(1);
+      if (process.env.PORTOS_DOCK_SCREENSHOTS) {
+        await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, 'film-mobile-390.png') });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  it('renders Music DAW dock workspace cleanly with zero vertical page overflow', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=lumen-glass-day`, { waitUntil: 'networkidle' });
+      await page.getByRole('region', { name: 'Mixer' }).waitFor();
+      await expect.poll(async () => page.evaluate(() => {
+        const rights = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect().right);
+        return Math.max(0, ...rights);
+      })).toBeGreaterThanOrEqual(1425);
+      const metrics = await page.evaluate(() => ({
+        docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        docOverflowY: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+        paneCount: document.querySelectorAll('[data-pane-id]').length,
+      }));
+      expect(metrics.docOverflowX).toBeLessThanOrEqual(1);
+      expect(metrics.docOverflowY).toBeLessThanOrEqual(1);
+      expect(metrics.paneCount).toBe(5);
+      if (process.env.PORTOS_DOCK_SCREENSHOTS) {
+        await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, 'daw-lumen-glass-day.png') });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  it('renders DashboardDockView with reusable split panes and zero overflow', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/dashboard-dock&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      await page.getByRole('tab', { name: 'System Health' }).waitFor();
+      await expect.poll(async () => page.evaluate(() => {
+        const rights = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect().right);
+        return Math.max(0, ...rights);
+      })).toBeGreaterThanOrEqual(1410);
+      const metrics = await page.evaluate(() => ({
+        docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        docOverflowY: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+        paneCount: document.querySelectorAll('[data-pane-id]').length,
+      }));
+      expect(metrics.docOverflowX).toBeLessThanOrEqual(1);
+      expect(metrics.docOverflowY).toBeLessThanOrEqual(1);
+      expect(metrics.paneCount).toBe(4);
+      if (process.env.PORTOS_DOCK_SCREENSHOTS) {
+        await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, 'dashboard-dock-midnight.png') });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+});

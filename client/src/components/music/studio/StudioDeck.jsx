@@ -287,6 +287,7 @@ export default function StudioDeck({
   onLocate = null,
   visual = false,
   onLoop = null,
+  compact = false,
 }) {
   const preview = useMemo(() => {
     const read = readScorePreview(score);
@@ -475,36 +476,40 @@ export default function StudioDeck({
   const analyser = typeof controls?.analyser === 'function' ? controls.analyser() : null;
   const laneGrid = 'grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-x-2 @md:grid-cols-[13rem_minmax(0,1fr)]';
 
+  const sectionCard = compact
+    ? 'min-w-0 border-b border-port-border/60 pb-2.5 last:border-b-0 last:pb-0'
+    : CARD;
+
   return (
-    <div role="region" aria-label="Song player" className="contents" {...noPointerFocusSurfaceProps}>
-      <section data-deck="transport" className={`${CARD} order-1 space-y-3 @4xl:order-none`}>
-        <div className="flex flex-wrap justify-between gap-x-4 gap-y-2">
+    <div role="region" aria-label="Song player" className={compact ? 'space-y-2.5' : 'contents'} {...noPointerFocusSurfaceProps}>
+      <section data-deck="transport" className={`${sectionCard} order-1 ${compact ? 'space-y-2' : 'space-y-3'} @4xl:order-none`}>
+        <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
           <Stat label="BPM" name="Tempo">{preview.bpm ? Math.round(score?.tempos?.[bar] ?? preview.bpm) : '—'}</Stat>
           <Stat label="Bars" name="Bar count">{preview.readable && !preview.timed ? preview.barCount : '—'}</Stat>
           <Stat label="Length" name="Song length">{preview.seconds ? minutesLabel(preview.seconds) : '—'}</Stat>
           <Stat label="Loop" name="Loop count">{clock.loops}</Stat>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <div aria-label="Elapsed time" className="font-mono text-3xl leading-none tabular-nums text-white">
+            <div aria-label="Elapsed time" className={`font-mono ${compact ? 'text-xl' : 'text-3xl'} leading-none tabular-nums text-white`}>
               {formatTimecode(clock.position)}
             </div>
-            <div aria-label="Current bar" className="mt-1 font-mono text-xs tabular-nums text-gray-400">
+            <div aria-label="Current bar" className="mt-0.5 font-mono text-[11px] tabular-nums text-gray-400">
               {preview.timed ? `of ${minutesLabel(preview.seconds)}` : `Bar ${preview.readable ? `${String(bar + 1).padStart(2, '0')}.${beat}` : '—'}`}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => controls?.stop?.()}
               disabled={canStop === null ? !playing && !paused && !busy : !canStop}
-              className={GHOST_BTN}
+              className={compact ? 'port-studio-btn' : GHOST_BTN}
             >
-              <Square className="h-4 w-4" />
+              <Square className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
               <span>Stop</span>
             </button>
-            <button type="button" onClick={togglePlay} disabled={busy || !canPlay} className={`${PRIMARY_BTN} min-w-[6.5rem]`}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : playing && controls?.pause ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            <button type="button" onClick={togglePlay} disabled={busy || !canPlay} className={compact ? 'port-studio-btn port-studio-btn-primary' : `${PRIMARY_BTN} min-w-[6.5rem]`}>
+              {busy ? <Loader2 className={compact ? 'h-3.5 w-3.5 animate-spin' : 'h-4 w-4 animate-spin'} /> : playing && controls?.pause ? <Pause className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} /> : <Play className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />}
               <span>{busy ? 'Loading…' : playing ? playingLabel : 'Play'}</span>
             </button>
           </div>
@@ -557,13 +562,13 @@ export default function StudioDeck({
           )}
       </section>
 
-      <section data-deck="spectrum" className={`${CARD} @container order-4 @4xl:order-none`}>
-        <button type="button" className={GHOST_BTN} aria-expanded={spectrum} onClick={() => setSpectrum(!spectrum)}>
+      <section data-deck="spectrum" className={`${sectionCard} @container order-4 @4xl:order-none`}>
+        <button type="button" className={compact ? 'port-studio-btn' : GHOST_BTN} aria-expanded={spectrum} onClick={() => setSpectrum(!spectrum)}>
           {spectrum ? 'Hide spectrum' : 'Show spectrum'}
         </button>
         {spectrum && <Spectrum analyser={analyser} active={playing} />}
       </section>
-      <section data-deck="lanes" className={`${CARD} @container order-3 @4xl:order-none`}>
+      <section data-deck="lanes" className={`${sectionCard} @container order-3 @4xl:order-none`}>
         {preview.readable ? (
           <div ref={lanesRef} className="space-y-1">
             {score?.sections && (

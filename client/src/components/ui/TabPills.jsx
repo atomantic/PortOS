@@ -80,6 +80,7 @@ export default function TabPills({
   mobileSelectClassName = '',
   ariaLabel,
   controlsIdPrefix,
+  onStripRef,
   className = '',
 }) {
   const instanceId = useId();
@@ -112,8 +113,8 @@ export default function TabPills({
   // whole bar rather than rendering a gap the user can't aim at.
   const iconRow = mobileCompact && visibleTabs.every((t) => t.icon);
   const selectFallback = mobileCompact && !iconRow;
-  // Filter chips wrap. Tab strips, including compact icon rows, use chevrons.
-  const scrollCue = variant !== 'filter';
+  // Filter chips wrap; dock pane tabs sit inside a compact 34px header beside pane actions.
+  const scrollCue = variant !== 'filter' && variant !== 'dock';
 
   // Scroll path: position only, against the cached extent.
   const syncPosition = useCallback(() => {
@@ -256,6 +257,52 @@ export default function TabPills({
       )}
     </div>
   ) : strip);
+
+  if (variant === 'dock') {
+    return (
+      <div
+        ref={(node) => {
+          stripRef.current = node;
+          onStripRef?.(node);
+        }}
+        role="tablist"
+        aria-label={ariaLabel}
+        className={`port-dock-tabs ${className}`.trim()}
+      >
+        {visibleTabs.map((t, index) => {
+          const Icon = t.icon;
+          const active = t.id === activeTab;
+          return (
+            <button
+              key={t.id}
+              ref={(node) => { tabRefs.current[index] = node; }}
+              type="button"
+              role="tab"
+              id={tabButtonId(tabIdPrefix, t.id)}
+              aria-selected={active}
+              aria-controls={active && controlsIdPrefix ? tabPanelId(controlsIdPrefix, t.id) : undefined}
+              tabIndex={index === rovingIndex ? 0 : -1}
+              data-tab-id={t.id}
+              data-dragging={t.dragging ? 'true' : undefined}
+              title={t.title}
+              className="port-dock-tab touch-none"
+              onClick={() => onChange(t.id)}
+              onPointerDown={t.onPointerDown}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+            >
+              {Icon && <Icon size={13} className="shrink-0 opacity-80" aria-hidden="true" />}
+              <span>{t.label}</span>
+              {t.count != null && t.count !== '' && (
+                <span className="rounded bg-port-border/60 px-1 text-[10px] tabular-nums text-port-text-muted">
+                  {t.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
 
   if (variant === 'pills' || variant === 'filter') {
     const isFilter = variant === 'filter';

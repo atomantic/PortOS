@@ -99,4 +99,21 @@ describe('PageHeader', () => {
     const { container } = render(<PageHeader title="Goals" className="bg-port-card" />);
     expect(container.firstChild.getAttribute('class')).toContain('bg-port-card');
   });
+
+  it('supports compact studio density and an optional leading slot', () => {
+    const { container } = render(
+      <PageHeader
+        compact
+        leading={<a href="/film">Back</a>}
+        icon={Brain}
+        title="Studio"
+        subtitle="Draft 1"
+        actions={<button type="button">Save</button>}
+      />
+    );
+    expect(container.firstChild.getAttribute('class')).toContain('py-1');
+    expect(screen.getByRole('link', { name: 'Back' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Studio' })).toBeTruthy();
+    expect(screen.getByText('Draft 1')).toBeTruthy();
+  });
 });

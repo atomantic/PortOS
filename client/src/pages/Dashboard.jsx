@@ -4,13 +4,15 @@ import BrailleSpinner from '../components/BrailleSpinner';
 import LayoutPicker from '../components/dashboard/LayoutPicker';
 import LayoutEditor from '../components/dashboard/LayoutEditor';
 import DashboardGrid, { readingOrderIds, reconcileGrid, synthesizeGrid } from '../components/dashboard/DashboardGrid.jsx';
+import DashboardDockView from '../components/dashboard/DashboardDockView.jsx';
 import { WIDGETS_BY_ID, FALLBACK_LAYOUT } from '../components/dashboard/widgetRegistry.jsx';
 import { readLayoutCache, streamsForWidgets, writeLayoutCache } from '../components/dashboard/dashboardBoot.js';
 import WidgetSkeleton from '../components/dashboard/WidgetSkeleton';
 import FirstRunCard from '../components/onboarding/FirstRunCard.jsx';
 import { DASHBOARD_LAYOUT_CHANGED } from '../constants/events.js';
 import PageHeader from '../components/PageHeader';
-import { ChevronsDownUp, GripHorizontal, Monitor, Move, Save, X } from '../components/icons';
+import { ChevronsDownUp, Columns3, GripHorizontal, LayoutGrid, Monitor, Move, Save, X } from '../components/icons';
+import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { getApps } from '../services/apiApps.js';
 import { getBrainOnThisDay } from '../services/apiBrain.js';
 import { getCalendarAgenda } from '../services/apiCalendar.js';
@@ -27,6 +29,7 @@ import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
 const HEALTH_EVENTS = ['system:health:changed'];
 const APP_EVENTS = ['apps:changed'];
+const DASHBOARD_VIEW_MODE_KEY = 'portos.dashboard.viewMode';
 
 // Optional dashboardState streams, fetched only when a visible widget `needs`
 // one. The Daily Driver read records the first-visit-of-day signal (#2666).
@@ -83,6 +86,18 @@ export default function Dashboard() {
   // viewport, so the two disagree in a ~30px band and the hint would describe
   // handles that aren't on screen.
   const [gridIsMobile, setGridIsMobile] = useState(false);
+  const [viewMode, setViewMode] = useState(() => (safeReadStorage(DASHBOARD_VIEW_MODE_KEY) === 'dock' ? 'dock' : 'grid'));
+  const toggleViewMode = () => {
+    setViewMode((prev) => {
+      const next = prev === 'dock' ? 'grid' : 'dock';
+      safeWriteStorage(DASHBOARD_VIEW_MODE_KEY, next);
+      if (next === 'dock') {
+        setEditingGrid(false);
+        setDraftGrid(null);
+      }
+      return next;
+    });
+  };
   const { features } = useInstanceFeatures();
 
   const fetchStreams = useCallback((names) => Promise.all(names
@@ -383,18 +398,19 @@ export default function Dashboard() {
   const healthLabel = health ? 'Server online' : healthLoading ? 'Checking server' : 'Server offline';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {/* The shared PageHeader owns the page <h1> (#7245) — it must precede
           FirstRunCard so the rendered outline opens at level 1 and the card's
           own heading sits one level under it. The server-health status rides in
           the actions slot, PageHeader's documented place for status badges. */}
       <PageHeader
+        compact
         title="Dashboard"
         actions={(
           <>
             {(!layoutKnown || needsHealth) && <span
               role="status"
-              className={`text-sm ${health ? 'text-port-success' : healthLoading ? 'text-gray-400' : 'text-port-error'}`}
+              className={`text-xs ${health ? 'text-port-success' : healthLoading ? 'text-gray-400' : 'text-port-error'}`}
             >
               {healthLabel}
             </span>}
@@ -406,42 +422,57 @@ export default function Dashboard() {
                 onEdit={() => setEditorOpen(true)}
               />
             )}
-            {layoutsConfirmed && !editingGrid && activeLayout && visibleWidgets.length > 0 && (
+            {!editingGrid && visibleWidgets.length > 0 && (
               <button
+                type="button"
+                onClick={toggleViewMode}
+                aria-pressed={viewMode === 'dock'}
+                className="port-studio-btn"
+                title={viewMode === 'dock' ? 'Switch to classic 12-column grid' : 'Switch to dockable split-pane workspace'}
+              >
+                {viewMode === 'dock' ? <LayoutGrid size={13} aria-hidden="true" /> : <Columns3 size={13} aria-hidden="true" />}
+                <span className="max-sm:sr-only">{viewMode === 'dock' ? 'Grid view' : 'Dock view'}</span>
+              </button>
+            )}
+            {layoutsConfirmed && !editingGrid && viewMode === 'grid' && activeLayout && visibleWidgets.length > 0 && (
+              <button
+                type="button"
                 onClick={startGridEdit}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-card border border-port-border hover:border-gray-600 transition-colors text-sm text-gray-400 hover:text-white min-h-[40px]"
+                className="port-studio-btn"
                 title="Reorder, move and resize widgets"
               >
-                <Move size={14} />
+                <Move size={13} aria-hidden="true" />
                 <span className="max-sm:sr-only">Arrange</span>
               </button>
             )}
             {editingGrid && (
               <>
                 <button
+                  type="button"
                   onClick={cancelGridEdit}
                   disabled={savingGrid}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-card border border-port-border hover:border-gray-600 transition-colors text-sm text-gray-400 hover:text-white min-h-[40px] disabled:opacity-50"
+                  className="port-studio-btn"
                 >
-                  <X size={14} />
+                  <X size={13} aria-hidden="true" />
                   <span className="max-sm:sr-only">Cancel</span>
                 </button>
                 <button
+                  type="button"
                   onClick={saveGridEdit}
                   disabled={savingGrid}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white hover:bg-port-accent/80 transition-colors text-sm min-h-[40px] disabled:opacity-50"
+                  className="port-studio-btn port-studio-btn-primary"
                 >
-                  <Save size={14} />
+                  <Save size={13} aria-hidden="true" />
                   <span className="max-sm:sr-only">{savingGrid ? 'Saving…' : 'Save layout'}</span>
                 </button>
               </>
             )}
             <Link
               to="/ambient"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-card border border-port-border hover:border-gray-600 transition-colors text-sm text-gray-400 hover:text-white min-h-[40px]"
+              className="port-studio-btn"
               title="Ambient display mode"
             >
-              <Monitor size={14} />
+              <Monitor size={13} aria-hidden="true" />
               <span className="max-sm:sr-only">Ambient</span>
             </Link>
           </>
@@ -479,36 +510,44 @@ export default function Dashboard() {
       )}
 
       {visibleWidgets.length > 0 && (
-        <>
-          {editingGrid && (
-            <div className="rounded-lg border border-port-accent/40 bg-port-accent/5 px-3 py-2 text-sm text-gray-300">
-              {gridIsMobile ? (
-                <>
-                  Drag the <GripHorizontal size={12} className="inline mx-0.5" /> handle up or down
-                  to reorder widgets — or focus it and press space, then the arrow keys. Reordering
-                  re-packs the wide-screen arrangement to match; widths and heights are unchanged.
-                </>
-              ) : (
-                <>
-                  Drag the <Move size={12} className="inline mx-0.5" /> handle to move widgets, or
-                  the <span className="inline-block px-1">↘</span> handle to resize — or focus
-                  either one and press space, then the arrow keys, then enter (escape cancels).
-                  Widgets size themselves to their content and float up into the space above —
-                  setting a widget&apos;s height pins it, and the{' '}
-                  <ChevronsDownUp size={12} className="inline mx-0.5" /> handle hands it back.
-                </>
-              )}
-              {' '}Click <strong className="text-white">Save layout</strong> when you&apos;re done.
-            </div>
-          )}
-          <DashboardGrid
-            items={renderGrid}
-            editable={editingGrid}
-            onChange={setDraftGrid}
-            onLayoutModeChange={setGridIsMobile}
-            renderItem={renderWidget}
+        viewMode === 'dock' ? (
+          <DashboardDockView
+            layoutId={activeLayout?.id}
+            visibleWidgets={visibleWidgets}
+            renderWidget={renderWidget}
           />
-        </>
+        ) : (
+          <>
+            {editingGrid && (
+              <div className="rounded-lg border border-port-accent/40 bg-port-accent/5 px-3 py-2 text-sm text-gray-300">
+                {gridIsMobile ? (
+                  <>
+                    Drag the <GripHorizontal size={12} className="inline mx-0.5" /> handle up or down
+                    to reorder widgets — or focus it and press space, then the arrow keys. Reordering
+                    re-packs the wide-screen arrangement to match; widths and heights are unchanged.
+                  </>
+                ) : (
+                  <>
+                    Drag the <Move size={12} className="inline mx-0.5" /> handle to move widgets, or
+                    the <span className="inline-block px-1">↘</span> handle to resize — or focus
+                    either one and press space, then the arrow keys, then enter (escape cancels).
+                    Widgets size themselves to their content and float up into the space above —
+                    setting a widget&apos;s height pins it, and the{' '}
+                    <ChevronsDownUp size={12} className="inline mx-0.5" /> handle hands it back.
+                  </>
+                )}
+                {' '}Click <strong className="text-white">Save layout</strong> when you&apos;re done.
+              </div>
+            )}
+            <DashboardGrid
+              items={renderGrid}
+              editable={editingGrid}
+              onChange={setDraftGrid}
+              onLayoutModeChange={setGridIsMobile}
+              renderItem={renderWidget}
+            />
+          </>
+        )
       )}
 
       {editorOpen && layoutsConfirmed && layouts.length > 0 && (
