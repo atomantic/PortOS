@@ -17,7 +17,7 @@ import { layaMlxEvents } from './layaMlxEvents.js';
 import { guardCandidateEvents } from './modelAbuseGuardCandidateEvents.js';
 import { providerQuotaEvents } from './provider/providerQuotaEvents.js';
 import { codeAnimationEvents, emitCodeAnimationFilm } from './codeAnimation/events.js';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 
 // Preserve installed once-only listeners across Vitest's per-test mock-call
 // clearing, just as the process-wide event buses retain their subscriptions.
@@ -104,6 +104,7 @@ vi.mock('./appDeployer.js', () => ({ hasDeployScript: vi.fn(), deployApp: vi.fn(
 vi.mock('../sockets/voice.js', () => ({ registerVoiceHandlers: vi.fn() }));
 
 import { broadcastToCommandSubscribers, initSocket } from './socket.js';
+import { lazySocketRegistrars } from './socket/lazySocketRegistrars.js';
 import { spawnPm2 } from './pm2.js';
 import { streamDetection } from './streamingDetect.js';
 import { getAppById, notifyAppsChanged } from './apps.js';
@@ -181,6 +182,10 @@ function makeIo({ deliverBroadcasts = false } = {}) {
 
 describe('socket.js — initSocket', () => {
   let io;
+
+  // These suites drive the per-feature handlers directly on a fake socket, so load the lazy registrars once;
+  // lazySocketRegistrars.test.js covers the first-event path.
+  beforeAll(() => Promise.all(lazySocketRegistrars.map((registrar) => registrar.preload())));
   const createdSockets = [];
 
   afterEach(() => {
