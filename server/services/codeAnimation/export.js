@@ -33,6 +33,8 @@ export const EXPORT_MAX_DURATION_SEC = 120;
 export const EXPORT_DIRECTORY_ROOT = 'code-animation-exports';
 // A staged export older than this has long since been snapshotted by its render.
 const STALE_STAGING_MS = 24 * 60 * 60 * 1000;
+// Upper bound on waiting for a visible page's paint; only stops a wedged page hanging a seek.
+const PAINT_GUARD_MS = 10_000;
 const resolveAudioUpload = makePathResolver(() => PATHS.uploads, { extensions: UPLOAD_AUDIO_EXTENSIONS });
 
 // Remove this animation's earlier stagings, keeping any a queued render may
@@ -93,13 +95,26 @@ export function buildExportShim({ maxDurationSec = EXPORT_MAX_DURATION_SEC, song
       fps,
       width: Number(meta.width),
       height: Number(meta.height),
-      // Each seek resolves after the next paint so the screenshot holds frame t.
-      // A headed managed browser renders into a hidden, background target, where
-      // requestAnimationFrame never fires: fall back to a macrotask so the seek
-      // still settles; the renderer's capture forces the frame there.
+      // Each seek resolves once the new frame has been presented, so the
+      // screenshot holds frame t. A rAF callback runs BEFORE its frame paints, so
+      // wait for two: the second only fires after the first frame committed. A
+      // visible target's rAF always fires, so wait for it (the long guard only
+      // stops a wedged page hanging the seek); a wall-clock race here let a
+      // loaded host screenshot a stale surface and sample a moving film as
+      // frozen (#23894). A headed managed browser renders into a hidden,
+      // background target where rAF never fires: settle on a macrotask there;
+      // the renderer's capture forces the frame.
       seek: async (t) => {
         await window.renderFrame(t);
-        await new Promise((resolve) => { nativeRaf(() => resolve()); setTimeout(resolve, 50); });
+        const frame = () => new Promise((resolve) => nativeRaf(() => resolve()));
+        if (document.visibilityState !== 'visible') {
+          await new Promise((resolve) => { nativeRaf(() => resolve()); setTimeout(resolve, 50); });
+          return;
+        }
+        await Promise.race([
+          frame().then(frame),
+          new Promise((resolve) => setTimeout(resolve, ${PAINT_GUARD_MS})),
+        ]);
       },
     };
   } });

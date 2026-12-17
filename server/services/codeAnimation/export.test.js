@@ -25,7 +25,7 @@ const JOB_ID = '11111111-2222-4333-8444-555555555555';
 
 // Stage an export of `pageScript` and run the staged document's scripts, in
 // order, in a minimal browser-like realm.
-async function runPage(pageScript, { song = null, rafFires = true } = {}) {
+async function runPage(pageScript, { song = null, rafFires = true, visibilityState, rafQueue } = {}) {
   state.html = `<html><head></head><body><script>${pageScript}</script></body></html>`;
   await startCodeAnimationExport(JOB_ID, { enqueueJob: async ({ params }) => { lastDirectory = params.directory; return { jobId: 'm' }; }, beatGrid: async () => song });
   const staged = await readFile(join(state.dataRoot, enqueueDirectory(), 'index.html'), 'utf8');
@@ -33,11 +33,12 @@ async function runPage(pageScript, { song = null, rafFires = true } = {}) {
   const listeners = {};
   const canvas = { width: 1920, height: 1080, setAttribute: vi.fn() };
   const ctx = {
-    requestAnimationFrame: (callback) => { if (rafFires) callback(0); return 1; },
+    requestAnimationFrame: (callback) => { if (rafQueue) rafQueue.push(callback); else if (rafFires) callback(0); return 1; },
     setTimeout: (fn, ms) => setTimeout(fn, ms),
     cancelAnimationFrame: () => {},
     addEventListener: (type, fn) => { listeners[type] = fn; },
     document: {
+      visibilityState,
       querySelectorAll: () => [canvas],
       createElement: () => ({}),
       head: { appendChild: vi.fn() },
@@ -85,6 +86,28 @@ describe('export shim', () => {
     `, { rafFires: false });
     await ctx.portosComposition.seek(1);
     expect(ctx.drawn).toEqual([1]);
+  });
+
+  it('does not settle a visible target seek until two frames have been presented', async () => {
+    const rafQueue = [];
+    const { ctx } = await runPage(`
+      window.drawn = [];
+      window.ANIMATION_META = { duration: 5, fps: 30, width: 1920, height: 1080 };
+      window.renderFrame = (t) => { window.drawn.push(t); };
+    `, { visibilityState: 'visible', rafQueue });
+    let settled = false;
+    const seek = ctx.portosComposition.seek(1).then(() => { settled = true; });
+    // The old 50ms wall-clock race would have settled here on a loaded host,
+    // before any frame was presented, and a screenshot would hold a stale frame.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(ctx.drawn).toEqual([1]);
+    expect(settled).toBe(false);
+    rafQueue.shift()();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    rafQueue.shift()();
+    await seek;
+    expect(settled).toBe(true);
   });
 
   it('names the reason when the animation has no renderFrame', async () => {
