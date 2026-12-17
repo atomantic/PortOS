@@ -21,11 +21,6 @@ vi.mock('../scripts/repairUniverseTags.js', () => ({ repairUniverseTags: vi.fn(a
 vi.mock('./mediaAssetIndex/db.js', () => ({ reconcileMediaAssets: vi.fn(async () => {}) }));
 vi.mock('./peer/peerExecutionRestore.js', () => ({ finishPeerExecutionRestore: vi.fn(async () => {}) }));
 vi.mock('./syncCursors.js', () => ({ rewindPostgresSyncCursors: vi.fn(async () => 0) }));
-vi.mock('./privacy/privacyBrokers.js', () => ({ resetBrokerSeedCache: vi.fn() }));
-vi.mock('./tribe/outreachCache.js', () => ({ invalidateUnansweredThreadsCache: vi.fn() }));
-vi.mock('./mediaUsage.js', () => ({ invalidateMediaUsageCache: vi.fn() }));
-vi.mock('./dataIntrospection.js', () => ({ resetIntrospectionCache: vi.fn() }));
-vi.mock('./systemResources.js', () => ({ resetSystemResourceReportCache: vi.fn() }));
 vi.mock('./agent/agentRunEventLog.js', () => ({ appendMindEvent: vi.fn(async () => ({ appended: true })) }));
 
 const COS_DIR = join(tempRoot, 'cos');
@@ -111,16 +106,12 @@ describe('repairCommittedRestore CoS cache invalidation', () => {
 });
 
 describe('repairCommittedRestore DB-backed cache invalidation', () => {
-  it('resets the broker seed latch and the outreach, media-usage and DB stats caches before reopening admission', async () => {
+  it('runs every registered DB-backed cache reset before reopening admission', async () => {
     const { repairCommittedRestore } = await load();
     const { databaseRestoreRecovery } = await import('../lib/db.js');
-    const resets = [
-      (await import('./privacy/privacyBrokers.js')).resetBrokerSeedCache,
-      (await import('./tribe/outreachCache.js')).invalidateUnansweredThreadsCache,
-      (await import('./mediaUsage.js')).invalidateMediaUsageCache,
-      (await import('./dataIntrospection.js')).resetIntrospectionCache,
-      (await import('./systemResources.js')).resetSystemResourceReportCache,
-    ];
+    const { registerDbRestoreCacheReset } = await import('./dbRestoreCacheResets.js');
+    const resets = [vi.fn(), vi.fn(), vi.fn()];
+    resets.forEach(registerDbRestoreCacheReset);
     resets.forEach((fn) => fn.mockClear());
     databaseRestoreRecovery.release.mockClear();
 

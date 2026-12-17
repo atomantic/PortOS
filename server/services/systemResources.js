@@ -38,6 +38,7 @@ import {
   MODEL_STORE_BACKENDS,
 } from '../lib/modelInventory.js';
 import { getModelManifest, reconcileModelManifest } from './modelManifest.js';
+import { registerDbRestoreCacheReset } from './dbRestoreCacheResets.js';
 
 export const REPORT_CACHE_TTL_MS = 30_000;
 
@@ -677,6 +678,7 @@ export function resetSystemResourceReportCache() {
   reportCacheAt = 0;
   reportInFlight = null;
 }
+registerDbRestoreCacheReset(resetSystemResourceReportCache);
 
 /**
  * Fetch or compute the cached system resource report.
