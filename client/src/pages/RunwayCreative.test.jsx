@@ -49,6 +49,26 @@ describe('Media Gen Runway Creative', () => {
     expect(JSON.parse(submits[0][1].body)).toEqual({ kind: 'video', model: 'gen-4.5', prompt: 'The empty platform' });
   });
 
+  it('offers the advertised Seedream image models and submits the chosen one', async () => {
+    const image = [{ id: 'gen-4', label: 'Gen-4 Image' }, { id: 'seedream-5-pro', label: 'Seedream 5.0 Pro' }];
+    api.mockImplementation(async (path) => ({
+      status: { connected: true },
+      models: { models: { image, video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
+      generate: { id: 'synthetic-image', kind: 'image' },
+    })[path.split('/').at(-1)]);
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'image' } });
+    const model = screen.getByRole('combobox', { name: 'Model' });
+    expect([...model.options].map(({ textContent }) => textContent)).toEqual(['Gen-4 Image', 'Seedream 5.0 Pro']);
+    fireEvent.change(model, { target: { value: 'seedream-5-pro' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Morning sun' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    const submits = api.mock.calls.filter(([path]) => path.endsWith('/generate'));
+    expect(submits.map(([, options]) => JSON.parse(options.body))).toEqual([{ kind: 'image', model: 'seedream-5-pro', prompt: 'Morning sun' }]);
+  });
+
   it('removes the OAuth query before exchanging it and does not start a generation', async () => {
     window.history.replaceState(null, '', '/media/runway?code=synthetic&state=nonce');
     api.mockResolvedValue({ connected: true });

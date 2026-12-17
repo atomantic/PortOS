@@ -18,11 +18,16 @@ const tool = (name, properties) => ({ name, inputSchema: { type: 'object', prope
 const video = { kind: 'video', model: 'gen-4.5', prompt: 'An empty station' };
 const task = { kind: 'video', id: 'test-video-task' };
 
-function taskClient() {
+function creativeApp() {
   const app = express();
   app.use(express.json());
   app.use('/api/video-gen/runway-creative', runwayCreative);
   app.use(errorMiddleware);
+  return app;
+}
+
+function taskClient() {
+  const app = creativeApp();
   return (action, fields) => request(app).post(`/api/video-gen/runway-creative/${action}`).send({ ...task, ...fields });
 }
 
@@ -40,6 +45,60 @@ describe('Runway Creative Media Gen', () => {
   it('discovers compatible tools without submitting a generation', async () => {
     expect((await inspectRunwayCreative()).models.video).toContainEqual({ id: 'gen-4.5', label: 'Gen-4.5' });
     expect(mocks.call).not.toHaveBeenCalled();
+  });
+
+  describe('image models', () => {
+    const imageTool = (model, required) => ({ name: 'generate_image', inputSchema: {
+      type: 'object', required, properties: { promptText: {}, model, rationale: {}, count: {} },
+    } });
+    const advertise = (models, required) => mocks.listTools.mockResolvedValue([
+      imageTool(models ? { enum: models } : {}, required), tool('get_task', ['id']),
+    ]);
+    const generate = (model) => request(creativeApp()).post('/api/video-gen/runway-creative/generate').send({ kind: 'image', model, prompt: 'Morning sun' });
+
+    it('lists only the Seedream variants the connected catalog advertises', async () => {
+      advertise(['gen-4', 'seedream-5', 'seedream-5-pro', 'other-model']);
+      expect((await inspectRunwayCreative()).models.image).toEqual([
+        { id: 'gen-4', label: 'Gen-4 Image' }, { id: 'seedream-5', label: 'Seedream 5.0' }, { id: 'seedream-5-pro', label: 'Seedream 5.0 Pro' },
+      ]);
+      expect(mocks.call).not.toHaveBeenCalled();
+    });
+
+    it('never offers Seedream from a schema without a model list', async () => {
+      advertise(null);
+      expect((await inspectRunwayCreative()).models.image).toEqual([{ id: 'gen-4', label: 'Gen-4 Image' }]);
+    });
+
+    it('omits every image model when the tool requires inputs PortOS does not send', async () => {
+      advertise(['gen-4', 'seedream-5'], ['promptText', 'referenceImages']);
+      expect((await inspectRunwayCreative()).models.image).toEqual([]);
+    });
+
+    it('submits one advertised Seedream image through the Creative route', async () => {
+      advertise(['gen-4', 'seedream-5-flash']);
+      mocks.call.mockResolvedValue({ structuredContent: { taskId: 'test-image-task' } });
+      expect(await generate('seedream-5-flash')).toMatchObject({ status: 202, body: { id: 'test-image-task', kind: 'image' } });
+      expect(mocks.call).toHaveBeenCalledExactlyOnceWith('generate_image', {
+        promptText: 'Morning sun', model: 'seedream-5-flash', rationale: expect.any(String), count: 1,
+      });
+    });
+
+    it('keeps the existing Gen-4 Image submission', async () => {
+      advertise(null);
+      mocks.call.mockResolvedValue({ structuredContent: { taskId: 'test-image-task' } });
+      expect((await generate('gen-4')).status).toBe(202);
+      expect(mocks.call).toHaveBeenCalledExactlyOnceWith('generate_image', expect.objectContaining({ model: 'gen-4', count: 1 }));
+    });
+
+    it.each([
+      ['an absent variant', ['gen-4', 'seedream-5'], 'seedream-5-pro', 502],
+      ['an unlisted schema', null, 'seedream-5', 502],
+      ['an unknown provider string', ['seedream-9'], 'seedream-9', 400],
+    ])('refuses %s without spending credits', async (_name, models, model, status) => {
+      advertise(models);
+      expect((await generate(model)).status).toBe(status);
+      expect(mocks.call).not.toHaveBeenCalled();
+    });
   });
 
   it('submits exactly one generation with a fixed five-second cut', async () => {
