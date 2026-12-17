@@ -806,6 +806,23 @@ describe('runAsk', () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['absent', undefined],
+    ['denied', () => false],
+    ['async denied', async () => false],
+  ])('requireHostControl refuses before any source retrieval when authority is %s', async (_label, hasHostControl) => {
+    brainStorage.listInboxEntries.mockClear();
+    brainStorage.getProjects.mockClear();
+    brainStorage.getIdeas.mockClear();
+    const events = [];
+    for await (const evt of askService.runAsk({ question: 'hi', requireHostControl: true, hasHostControl })) events.push(evt);
+    expect(events).toEqual([expect.objectContaining({ type: 'error', code: 'HOST_CONTROL_FORBIDDEN' })]);
+    expect(brainStorage.listInboxEntries).not.toHaveBeenCalled();
+    expect(brainStorage.getProjects).not.toHaveBeenCalled();
+    expect(brainStorage.getIdeas).not.toHaveBeenCalled();
+    expect(providers.getActiveProvider).not.toHaveBeenCalled();
+  });
+
   it('emits an error event for an empty question', async () => {
     const events = [];
     for await (const evt of askService.runAsk({ question: '   ' })) events.push(evt);
