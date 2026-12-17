@@ -23,11 +23,17 @@ export function isMachineLocalCosTask(task) {
  */
 export const isFederatableCosAgent = (agent) => !isMachineLocalCosTask(agent);
 
-/** Apply the same rule to discovery and direct byte serving, including pre-flag archives. */
-export async function isFederatableCosArchive(directory) {
-  const metadata = safeJSONParse(await tryReadFile(join(directory, 'metadata.json')), null);
+/**
+ * Apply the same rule to discovery, direct byte serving and receipt, including pre-flag archives.
+ * A receiver passes the paths of staged files so it can judge an archive before publishing it.
+ */
+export async function isFederatableCosArchive(directory, {
+  metadataPath = join(directory, 'metadata.json'),
+  promptPath = join(directory, 'prompt.txt'),
+} = {}) {
+  const metadata = safeJSONParse(await tryReadFile(metadataPath), null);
   if (!isPlainObject(metadata) || isMachineLocalCosTask(metadata)) return false;
-  const prompt = await readFile(join(directory, 'prompt.txt'), 'utf8')
+  const prompt = await readFile(promptPath, 'utf8')
     .catch(error => error.code === 'ENOENT' ? '' : null);
   return prompt !== null && !hasStoredPrivacyFacts(prompt);
 }

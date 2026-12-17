@@ -328,7 +328,7 @@ describe('syncCosHistoryFromPeer', () => {
   });
 
   it('withholds the manifest hash on a partial pull (corrupt byte) so it retries', async () => {
-    const meta = 'META';
+    const meta = '{}';
     const out = 'OUT';
     const entries = [
       { date: '2026-06-20', agentId: 'agent-abc', file: 'metadata.json', sha256: sha(meta) },
@@ -361,7 +361,7 @@ describe('syncCosHistoryFromPeer', () => {
     const entries = [];
     for (const agentId of ['agent-one', 'agent-two']) {
       for (const file of ['metadata.json', 'output.txt', 'prompt.txt']) {
-        const body = `${agentId}:${file}`;
+        const body = file === 'metadata.json' ? JSON.stringify({ id: agentId }) : `${agentId}:${file}`;
         byKey.set(`${agentId}:${file}`, body);
         entries.push({ date: '2026-06-21', agentId, file, sha256: sha(body) });
       }
@@ -384,5 +384,51 @@ describe('syncCosHistoryFromPeer', () => {
     const result = await syncCosHistoryFromPeer(PEER);
     expect(result).toEqual({ pulled: 6, missing: 0 });
     expect(maxInFlight).toBe(4);
+  });
+
+  const vaultPrompt = 'Digital twin reference data:\n```text\n# Privacy Center Posture\nexample\n```';
+  it.each([
+    ['machineLocal', { machineLocal: true }, 'example'],
+    ['privateSecurity', { taskAnalysisType: 'private-security-assessment' }, 'example'],
+    ['Privacy Vault', {}, vaultPrompt],
+  ])('refuses a %s archive and still pulls the rest', async (_label, metadata, prompt) => {
+    const date = '2026-06-22';
+    const bodies = {
+      'agent-private': { 'metadata.json': JSON.stringify({ metadata }), 'output.txt': 'private', 'prompt.txt': prompt },
+      'agent-public': { 'metadata.json': '{}', 'output.txt': 'public', 'prompt.txt': 'example' },
+    };
+    const entries = Object.entries(bodies).flatMap(([agentId, files]) =>
+      Object.entries(files).map(([file, body]) => ({ date, agentId, file, sha256: sha(body) })));
+    vi.mocked(peerFetch).mockImplementation(async (url) => {
+      if (url.includes('cos-history-manifest')) {
+        return manifestRes({ schemaVersion: 1, manifestHash: sha(`refuse-${_label}`), entries });
+      }
+      const params = new URL(url).searchParams;
+      return byteRes(bodies[params.get('agentId')][params.get('file')]);
+    });
+
+    expect(await syncCosHistoryFromPeer(PEER)).toEqual({ pulled: 3, missing: 0 });
+    expect(existsSync(join(tmp, 'agents', date, 'agent-private'))).toBe(false);
+    expect(existsSync(join(tmp, 'agents', date, 'agent-public', 'output.txt'))).toBe(true);
+    expect(addAgentArchivesToIndex).toHaveBeenCalledWith([{ date, agentId: 'agent-public' }]);
+    // Refusal is settled: the unchanged manifest is not retried.
+    expect(await syncCosHistoryFromPeer(PEER)).toEqual({ pulled: 0, skipped: 'unchanged' });
+  });
+
+  it('publishes nothing for an archive whose prompt has not arrived', async () => {
+    const date = '2026-06-23';
+    const bodies = { 'metadata.json': '{}', 'output.txt': 'example', 'prompt.txt': 'example' };
+    const entries = Object.entries(bodies).map(([file, body]) => ({ date, agentId: 'agent-abc', file, sha256: sha(body) }));
+    vi.mocked(peerFetch).mockImplementation(async (url) => {
+      if (url.includes('cos-history-manifest')) {
+        return manifestRes({ schemaVersion: 1, manifestHash: sha('held'), entries });
+      }
+      const file = new URL(url).searchParams.get('file');
+      return byteRes(file === 'prompt.txt' ? 'CORRUPT' : bodies[file]);
+    });
+
+    expect(await syncCosHistoryFromPeer(PEER)).toEqual({ pulled: 0, missing: 3 });
+    expect(existsSync(join(tmp, 'agents', date, 'agent-abc'))).toBe(false);
+    expect(addAgentArchivesToIndex).not.toHaveBeenCalled();
   });
 });
