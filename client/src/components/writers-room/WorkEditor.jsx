@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { Clapperboard, Loader2, PenLine } from '../icons';
 import toast from '../ui/Toast';
@@ -9,12 +9,8 @@ import { updateWritersRoomWork } from '../../services/apiWritersRoom';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import { formatDurationSec } from '../../lib/formatters';
 import { STORYBOARD_TAB, STORYBOARD_TAB_VALUES } from './StoryboardPanel';
-import AnalysisHistory from './AnalysisHistory';
-import PolishPanel from './PolishPanel';
-import ProseTokenPopover from './ProseTokenPopover';
 import WritersRoomDock from './WritersRoomDock';
-import WorkEditorVersions from './WorkEditorVersions';
-import WorkEditorVoicePanel from './WorkEditorVoicePanel';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import useImageGenQueue from './useImageGenQueue';
 import useSidebarResize from './useSidebarResize';
 import useTokenPopover from './useTokenPopover';
@@ -24,6 +20,14 @@ import WorkEditorSidebar from './WorkEditorSidebar';
 import WorkEditorProsePane from './WorkEditorProsePane';
 import useWorkDraftPersistence from './useWorkDraftPersistence';
 import useWorkAnalysisPipeline, { ANALYSIS_LABELS } from './useWorkAnalysisPipeline';
+
+// Drawer bodies and the hover popover only mount on demand (drawer starts null,
+// pop starts closed), so they load as separate chunks instead of with the editor.
+const AnalysisHistory = lazyWithReload(() => import('./AnalysisHistory'));
+const PolishPanel = lazyWithReload(() => import('./PolishPanel'));
+const ProseTokenPopover = lazyWithReload(() => import('./ProseTokenPopover'));
+const WorkEditorVersions = lazyWithReload(() => import('./WorkEditorVersions'));
+const WorkEditorVoicePanel = lazyWithReload(() => import('./WorkEditorVoicePanel'));
 
 const MOBILE_TAB = { WRITING: 'writing', STORYBOARD: 'storyboard' };
 const MOBILE_TABS = [
@@ -405,20 +409,24 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
         )}
       </div>
 
-      <ProseTokenPopover
-        open={!!pop}
-        pinned={!!pop?.pinned}
-        anchorEl={pop?.anchorEl || null}
-        kind={pop?.kind}
-        refId={pop?.refId}
-        characters={characters}
-        places={places}
-        objects={objects}
-        onOpenProfile={handleOpenProfile}
-        onClose={closePopover}
-        onPopoverEnter={handlePopoverEnter}
-        onPopoverLeave={handlePopoverLeave}
-      />
+      {pop && (
+        <Suspense fallback={null}>
+          <ProseTokenPopover
+            open={!!pop}
+            pinned={!!pop?.pinned}
+            anchorEl={pop?.anchorEl || null}
+            kind={pop?.kind}
+            refId={pop?.refId}
+            characters={characters}
+            places={places}
+            objects={objects}
+            onOpenProfile={handleOpenProfile}
+            onClose={closePopover}
+            onPopoverEnter={handlePopoverEnter}
+            onPopoverLeave={handlePopoverLeave}
+          />
+        </Suspense>
+      )}
 
       <WritersRoomDock
         queue={renderQueue}
@@ -430,26 +438,42 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
       />
 
       <Drawer open={drawer === DRAWER.VERSIONS} onClose={() => { if (!draftTransitionRef.current) setDrawer(null); }} title="Versions">
-        <WorkEditorVersions work={work} dirty={dirty} pending={switchingDraft} disabled={saving || polishBusy || !!runningKind || exercisePending} onSwitch={async (draftId) => {
-          if (await switchToDraft(draftId, runningKind)) setDrawer(null);
-        }} />
+        <Suspense fallback={<DrawerLoading />}>
+          <WorkEditorVersions work={work} dirty={dirty} pending={switchingDraft} disabled={saving || polishBusy || !!runningKind || exercisePending} onSwitch={async (draftId) => {
+            if (await switchToDraft(draftId, runningKind)) setDrawer(null);
+          }} />
+        </Suspense>
       </Drawer>
       <Drawer open={drawer === DRAWER.HISTORY} onClose={() => setDrawer(null)} title="Analysis history">
-        <AnalysisHistory work={work} activeHash={activeHash} onApplyFormat={applyFormatText} />
+        <Suspense fallback={<DrawerLoading />}>
+          <AnalysisHistory work={work} activeHash={activeHash} onApplyFormat={applyFormatText} />
+        </Suspense>
       </Drawer>
       <Drawer open={drawer === DRAWER.POLISH} onClose={() => { if (!polishBusy) setDrawer(null); }} title="Polish" size="md">
-        <PolishPanel work={work} dirty={dirty} blocked={switchingDraft || saving || exercisePending} onBusyChange={setPolishBusy} onBodyChanged={reloadBodyFromServer} />
+        <Suspense fallback={<DrawerLoading />}>
+          <PolishPanel work={work} dirty={dirty} blocked={switchingDraft || saving || exercisePending} onBusyChange={setPolishBusy} onBodyChanged={reloadBodyFromServer} />
+        </Suspense>
       </Drawer>
       <Drawer open={drawer === DRAWER.VOICE} onClose={() => setDrawer(null)} title="Voice exemplars" size="md">
-        <WorkEditorVoicePanel
-          exemplars={voiceExemplars}
-          antiExemplars={voiceAntiExemplars}
-          onExemplarsChange={setVoiceExemplars}
-          onAntiExemplarsChange={setVoiceAntiExemplars}
-          saving={savingVoice}
-          onSave={saveVoice}
-        />
+        <Suspense fallback={<DrawerLoading />}>
+          <WorkEditorVoicePanel
+            exemplars={voiceExemplars}
+            antiExemplars={voiceAntiExemplars}
+            onExemplarsChange={setVoiceExemplars}
+            onAntiExemplarsChange={setVoiceAntiExemplars}
+            saving={savingVoice}
+            onSave={saveVoice}
+          />
+        </Suspense>
       </Drawer>
+    </div>
+  );
+}
+
+function DrawerLoading() {
+  return (
+    <div className="flex justify-center p-6 text-gray-400" role="status" aria-label="Loading">
+      <Loader2 size={18} className="animate-spin" />
     </div>
   );
 }

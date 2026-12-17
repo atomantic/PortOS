@@ -489,7 +489,8 @@ describe('Writers Room metadata and draft transition safety', () => {
   const versions = async () => {
     fireEvent.click(screen.getByLabelText('Work menu'));
     fireEvent.click(screen.getByRole('button', { name: 'Versions' }));
-    await act(async () => {});
+    // The Versions panel is a lazy chunk; wait for it to resolve past the loading fallback.
+    await screen.findByRole('button', { name: /v2/ });
   };
 
   it('merges delayed metadata without restoring prose after a newer save or overwriting unrelated fields', async () => {
