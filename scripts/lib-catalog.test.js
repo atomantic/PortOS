@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { moduleSummaryTestPath } from './lib/moduleCatalog.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOG_DIRS, catalogModuleNames, discoverSearchDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { catalogModuleNames, discoverSearchDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 
@@ -252,15 +251,6 @@ describe('auto-discovery', () => {
     expect(dirs).not.toContain('lib/slashdo');
     expect(dirs.some((dir) => /(^|\/)(fixtures|__fixtures__|node_modules)(\/|$)/.test(dir))).toBe(false);
     expect(dirs.some((dir) => dir.startsWith('server/services'))).toBe(false);
-  });
-
-  it('requires a summary guard for every discovered directory containing modules', () => {
-    for (const dir of dirs.filter((dir) => catalogModuleNames(dir).length)) {
-      expect(CATALOG_DIRS, dir).toContain(dir);
-    }
-    for (const dir of CATALOG_DIRS) {
-      expect(existsSync(new URL(`../${moduleSummaryTestPath(dir)}`, import.meta.url)), dir).toBe(true);
-    }
   });
 
   it('searchCatalog defaults dirs from the given root', () => {

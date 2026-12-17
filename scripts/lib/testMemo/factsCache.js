@@ -42,7 +42,6 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'
  */
 export const FACTS_CODE = Object.freeze([
   'scripts/lib/migrationFiles.js',
-  'scripts/lib/moduleCatalog.js',
   'scripts/lib/sourceTokens.js',
   'scripts/lib/testMemo/constants.js',
   'scripts/lib/testMemo/evaluator.js',

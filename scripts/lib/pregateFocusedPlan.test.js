@@ -40,11 +40,11 @@ describe('downgradeFullPlan', () => {
   });
 
   it('keeps structural guards selected by a large diff when downgrading a full plan', () => {
-    const tracked = [...getAlwaysRunTests(), 'server/lib/moduleSummaries.test.js'];
+    const tracked = [...getAlwaysRunTests(), 'server/lib/socketEventInventory.test.js'];
     const changedFiles = Array.from({ length: 31 }, (_, index) => `server/lib/module-${index}.js`);
     const downgraded = downgradeFullPlan(planWith({ full: true }), tracked, changedFiles);
 
-    expect(downgraded.server.files).toContain('server/lib/moduleSummaries.test.js');
+    expect(downgraded.server.files).toContain('server/lib/socketEventInventory.test.js');
   });
 });
 
@@ -483,7 +483,7 @@ describe('focused CLI selection', () => {
       'scripts/ensure-deps.test.js',
       'scripts/generate-prompt-stage-call-sites.test.js',
       'server/lib/expensive.test.js',
-      'server/lib/moduleSummaries.test.js',
+      'server/lib/socketEventInventory.test.js',
       'server/test/guards/modules.guard.test.js',
     ];
     const clientFiles = [clientTest, clientGuard];
@@ -603,7 +603,7 @@ describe('focused CLI selection', () => {
     ], { cwd: fixture.root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
-    expect(selected.sort()).toEqual([direct, indirect, 'server/lib/moduleSummaries.test.js', modified, untrackedConsumer].sort());
+    expect(selected.sort()).toEqual([direct, indirect, 'server/lib/socketEventInventory.test.js', modified, untrackedConsumer].sort());
     expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
   });
 
@@ -650,7 +650,7 @@ describe('focused CLI selection', () => {
     ], { cwd: fixture.root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
-    expect(selected.sort()).toEqual([dirConsumer, dotConsumer, dotDotConsumer, 'server/lib/moduleSummaries.test.js', viaBarrel].sort());
+    expect(selected.sort()).toEqual([dirConsumer, dotConsumer, dotDotConsumer, 'server/lib/socketEventInventory.test.js', viaBarrel].sort());
     expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
   });
 
@@ -691,7 +691,7 @@ describe('focused CLI selection', () => {
     ], { cwd: fixture.root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
-    expect(selected.sort()).toEqual([baseReader, dirtyReader, fullReader, 'server/lib/moduleSummaries.test.js'].sort());
+    expect(selected.sort()).toEqual([baseReader, dirtyReader, fullReader, 'server/lib/socketEventInventory.test.js'].sort());
     expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
   });
 

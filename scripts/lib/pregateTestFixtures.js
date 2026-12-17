@@ -149,9 +149,9 @@ export function usePregateFixture() {
   }
 
   function prepareGuardFixture({ browser = false } = {}) {
-    // This fixture guard pins the catalog failure at the CLI boundary; the real
-    // module-summary suite separately owns the complete header contract.
-    write('server/lib/moduleSummaries.test.js', `
+    // This fixture guard (selected by the socket inventory rule) pins a header failure at the CLI boundary; the real
+    // module-summary structural guard separately owns the complete header contract.
+    write('server/lib/socketEventInventory.test.js', `
       import { appendFileSync, existsSync, readFileSync } from 'fs';
       appendFileSync('.cache/events', 'catalog\\n');
       if (existsSync('server/lib/helper.js') &&
@@ -169,8 +169,8 @@ export function usePregateFixture() {
       if (process.env.PORTOS_PREGATE_REPO_GUARD_SLOT === '1') appendFileSync('.cache/slot-selections', JSON.stringify(files) + '\\n');
       const broad = process.env.CI_TEST_MODE !== 'files' || files.includes('server/lib/expensive.test.js');
       appendFileSync('.cache/events', JSON.stringify({ broad }) + '\\n');
-      if (files.includes('server/lib/moduleSummaries.test.js')) {
-        await import(pathToFileURL(resolve('server/lib/moduleSummaries.test.js')));
+      if (files.includes('server/lib/socketEventInventory.test.js')) {
+        await import(pathToFileURL(resolve('server/lib/socketEventInventory.test.js')));
       }
     `);
     write('scripts/run-ci-lint.js', `

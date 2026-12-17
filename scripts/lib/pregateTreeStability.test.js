@@ -140,7 +140,7 @@ describe('CLI tree stability', () => {
         return execFileSync(file, args, ...options);
       };
       fsPromises.readFile = (path, ...args) => {
-        if (!edited && path.endsWith('moduleSummaries.test.js')) {
+        if (!edited && path.endsWith('socketEventInventory.test.js')) {
           writeFileSync('server/lib/helper.js', '// Helper.\\nexport const helper = 2;\\n');
           edited = true;
         }

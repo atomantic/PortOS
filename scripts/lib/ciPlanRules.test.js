@@ -405,25 +405,10 @@ describe('CI test impact planner', () => {
     { changed: 'server/services/socket.js', runner: 'server', guards: ['server/sockets/asyncHandlerGuard.test.js'] },
     { changed: 'server/services/socket/domainBridges.js', runner: 'server', guards: ['server/sockets/asyncHandlerGuard.test.js'] },
     { changed: 'server/cos-runner/runnerSockets.js', runner: 'server', guards: ['server/sockets/asyncHandlerGuard.test.js'] },
-    { changed: 'server/lib/bufferedSpawn.js', runner: 'server', guards: ['server/lib/moduleSummaries.test.js'] },
-    { changed: 'server/lib/agent/agentOutcome.js', runner: 'server', guards: ['server/lib/agent/moduleSummaries.test.js'] },
-    { changed: 'server/lib/cos/cosValidation.js', runner: 'server', guards: ['server/lib/cos/moduleSummaries.test.js'] },
-    { changed: 'server/lib/catalog/catalogValidation.js', runner: 'server', guards: ['server/lib/catalog/moduleSummaries.test.js'] },
-    { changed: 'server/lib/persistent/persistentMindCapabilities.js', runner: 'server', guards: ['server/lib/persistent/moduleSummaries.test.js'] },
-    { changed: 'server/lib/provider/providerModels.js', runner: 'server', guards: ['server/lib/provider/moduleSummaries.test.js'] },
-    { changed: 'lib/sidecarAuthGate.js', runner: 'server', guards: ['scripts/rootLib.moduleSummaries.test.js'] },
-    { changed: 'scripts/lib/testMemo/analyzer.js', runner: 'server', guards: ['scripts/lib/testMemo/moduleSummaries.test.js'] },
-    { changed: 'server/lib/editorial/checkInfra/voiceCanon.js', runner: 'server', guards: ['server/lib/editorial/checkInfra/moduleSummaries.test.js'] },
-    { changed: 'client/src/lib/newDomain/example.js', runner: 'server', guards: ['scripts/lib-catalog.test.js'] },
-    { changed: 'server/lib/http/moduleSummaries.test.js', runner: 'server', guards: ['scripts/lib-catalog.test.js'] },
+    { changed: 'client/src/lib/newDomain/example.js', runner: 'server', guards: ['server/test/guards/modules.guard.test.js'] },
     { changed: 'server/routes/sprites.js', runner: 'server', guards: ['server/test/guards/modules.guard.test.js', 'server/lib/apiRouteParity.test.js', 'scripts/generate-prompt-stage-call-sites.test.js'] },
     { changed: 'server/scripts/init-db.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
     { changed: 'server/scripts/init-db.base.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
-    { changed: 'client/src/lib/catalogLinks.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js'] },
-    { changed: 'client/src/lib/three/assignProps.js', runner: 'client', guards: ['client/src/lib/three/moduleSummaries.test.js'] },
-    { changed: 'client/src/hooks/useAsyncAction.js', runner: 'client', guards: ['client/src/hooks/moduleSummaries.test.js'] },
-    { changed: 'client/src/lib/providers/providerModels.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js', 'client/src/lib/providers/moduleSummaries.test.js'] },
-    { changed: 'client/src/services/apiSprites.js', runner: 'client', guards: ['client/src/services/moduleSummaries.test.js'] },
     { changed: 'client/src/components/catalog/CatalogCard.jsx', runner: 'client', guards: ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js'] },
   ];
   it.each(STRUCTURAL_GUARD_ROWS)('schedules the structural guards for $changed in a mixed diff', ({ changed, runner, guards }) => {
@@ -434,12 +419,6 @@ describe('CI test impact planner', () => {
     for (const guard of guards) {
       expect(plan[runner].files, guard).toContain(guard);
     }
-  });
-
-  it('checks the catalog roster when the scripts-side root summary guard is deleted', () => {
-    const rootGuard = 'scripts/rootLib.moduleSummaries.test.js';
-    const catalogTest = 'scripts/lib-catalog.test.js';
-    expect(structuralTestsFor([rootGuard], new Set([catalogTest]))).toContain(catalogTest);
   });
 
   // update.* and the lockfiles already force a full CI plan, so the planner
@@ -647,7 +626,6 @@ describe('CI test impact planner', () => {
       'client/src/components/catalog/CatalogCard.jsx',
       'client/src/lib/catalogLinks.js',
     ]);
-    expect(plan.client.files).toContain('client/src/lib/moduleSummaries.test.js');
     expect(plan.client.files).toContain('client/src/test/guards/a11y.guard.test.js');
     expect(plan.client.files).toContain('client/src/test/guards/ui.guard.test.js');
     expect(plan.lint).toEqual({
