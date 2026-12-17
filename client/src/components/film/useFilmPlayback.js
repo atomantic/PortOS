@@ -43,8 +43,11 @@ export default function useFilmPlayback(plan, shotId) {
     if (!media?.readyState) return;
     const { t, playing } = read();
     const time = Math.max(0, t - offset);
-    if (Math.abs(media.currentTime - time) > (playing ? 0.15 : 0.001)) media.currentTime = Math.min(media.duration, time);
-    if (!playing || time >= media.duration) media.pause();
+    // MediaRecorder WebM and streaming takes can report a NaN/Infinity duration.
+    const finiteDuration = Number.isFinite(media.duration) && media.duration > 0;
+    const target = finiteDuration ? Math.min(media.duration, time) : time;
+    if (Number.isFinite(target) && Math.abs(media.currentTime - target) > (playing ? 0.15 : 0.001)) media.currentTime = target;
+    if (!playing || (finiteDuration && time >= media.duration)) media.pause();
     else if (media.paused) media.play().catch(err => {
       if (media.isConnected && err.name !== 'AbortError') {
         preview(read().t);
