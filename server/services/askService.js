@@ -47,6 +47,7 @@ import {
 } from '../lib/provider/providerVendors.js';
 import { CONTENT_OVER_WINDOW_CODE } from '../lib/contextBudget.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { HOST_CONTROL_FORBIDDEN_MESSAGE } from '../../lib/portosAuthCore.js';
 import { isMoaProvider, isMoaProviderId } from '../lib/provider/providerTypes.js';
 import { prepareCliSpawn, killProcessTree } from '../lib/bufferedSpawn.js';
 import { applyCredentialBootstrap, needsProcessGroup, trackDetachedGroup } from '../lib/credentialBootstrap.js';
@@ -739,6 +740,9 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
  * @param {() => (boolean|Promise<boolean>)} [opts.hasHostControl] - the
  *   caller's server-derived authority, consulted only when the resolved
  *   provider cannot run tool-free (#9008). Absent means none.
+ * @param {boolean} [opts.requireHostControl] - Fail closed before any source
+ *   retrieval unless `hasHostControl()` resolves true. Route callers are
+ *   operator-gated by `hostControlRoutes.js` and omit it.
  * @param {AbortSignal} [opts.signal] - Aborts retrieval/provider stream when
  *   the caller (e.g. SSE client) disconnects, so we don't keep generating
  *   tokens for a closed connection.
@@ -753,6 +757,7 @@ export async function* runAsk({
   model,
   provider: resolvedProvider = null,
   hasHostControl,
+  requireHostControl = false,
   signal,
 }) {
   if (!question || typeof question !== 'string' || !question.trim()) {
@@ -761,6 +766,13 @@ export async function* runAsk({
   }
   if (!VALID_MODES.has(mode)) {
     yield { type: 'error', error: `invalid mode: ${mode}` };
+    return;
+  }
+  // Callers whose authority is not established by route policy (the voice
+  // tool, re-verified per call) opt in so private stores are never queried
+  // for a revoked session, whichever provider later answers.
+  if (requireHostControl && await hasHostControl?.() !== true) {
+    yield { type: 'error', error: HOST_CONTROL_FORBIDDEN_MESSAGE, code: 'HOST_CONTROL_FORBIDDEN' };
     return;
   }
 
