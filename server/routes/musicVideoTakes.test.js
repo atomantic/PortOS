@@ -734,8 +734,8 @@ describe('renders made for a video with no shot', () => {
     const emit = vi.fn((event) => {
       if (event === 'music-video:media-pool:changed') announced.push(filed());
     });
-    const except = vi.fn(() => ({ emit }));
-    setIo({ except });
+    const to = vi.fn(() => ({ emit }));
+    setIo({ to });
     hook.__testing.reset();
     hook.initMusicVideoCollectionHook();
     try {
@@ -754,7 +754,7 @@ describe('renders made for a video with no shot', () => {
       setIo(null);
     }
 
-    expect(except).toHaveBeenCalledWith('peer-sockets');
+    expect(to).toHaveBeenCalledWith('operator-sockets');
     const changes = emit.mock.calls.filter(([event]) => event === 'music-video:media-pool:changed');
     const change = ['music-video:media-pool:changed', { projectId: project.id }];
     expect(changes).toEqual([change, change]);

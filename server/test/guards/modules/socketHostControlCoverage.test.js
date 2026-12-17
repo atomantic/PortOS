@@ -78,17 +78,11 @@ const OPEN_SOCKET_EVENTS = {
   // mirroring open HTTP GET surfaces (peer sockets are isolated or disconnected
   // by `PEER_RELAY_ALLOWED_EVENTS` in `services/socket.js`).
   'app:operations:list': 'read-subscription',
-  'browser:subscribe': 'read-subscription',
   'code-animation:subscribe': 'read-subscription',
-  'eidoverse-travel:subscribe': 'read-subscription',
-  'errors:subscribe': 'read-subscription',
   'fableloom:subscribe': 'read-subscription',
   'importer:progress:replay': 'read-subscription',
-  'instances:subscribe': 'read-subscription',
   'loaded-models:subscribe': 'read-subscription',
-  'loops:subscribe': 'read-subscription',
   'media-jobs:subscribe': 'read-subscription',
-  'notifications:subscribe': 'read-subscription',
   'provider-readiness:subscribe': 'read-subscription',
   'provider-status:subscribe': 'read-subscription',
   'readiness:subscribe': 'read-subscription',
