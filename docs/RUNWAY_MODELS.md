@@ -110,13 +110,18 @@ after consent. No public callback, API key or developer credit purchase is neede
 Disconnect removes the local credential; revoke the PortOS connection in Runway
 if you want to revoke it remotely as well.
 
-Check the connection to load the supported text-to-image and five-second 16:9
-video options advertised by the connected server. Image offers Gen-4 Image and
-the Seedream 5.0, 5.0 Pro, 5.0 Flash and 5.5 variants. A Seedream variant
-appears only when the connected `generate_image` tool lists its ID in the model
-enum and accepts a prompt-only, single-output request. Model access depends on
-the connected Runway plan, so a workspace without Seedream shows only the models
-it can submit. The separate Runway Dev image backend is unaffected. These generate one output,
+Check the connection to load the workspace's current Runway Creative model
+catalog. PortOS offers models that support a prompt-only image or a five-second
+16:9 video and are available to the connected workspace. Seedream variants can
+appear when the catalog reports access. PortOS verifies the model's operation and
+settings again before submitting. If Runway returns stale or unknown availability,
+refresh models to check access again.
+
+`POST /api/video-gen/runway-creative/models` returns `models.image` and
+`models.video` for the picker, plus `catalog.status` and validated
+`catalog.entries` with modality, tool, operations, inputs, availability and
+`canSubmit`. Available audio entries have `canSubmit: false`. A failed catalog
+request returns an error. These image and video requests generate one output,
 always in Credits Mode, even if the web app offers Unlimited Mode. PortOS does
 not try a second provider or retry an ambiguous generation. Use **Check status**
 and **Save to Media History** to import a completed task. Refreshing status or

@@ -26,7 +26,7 @@ describe('Media Gen Runway Creative', () => {
   it('finds the model, sends one generation and saves the result to the standard history link', async () => {
     api.mockImplementation(async (path) => ({
       status: { connected: true },
-      models: { models: { image: [], video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
+      models: { catalog: { status: 'ready' }, models: { image: [], video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
       generate: task, task: { status: 'ready' }, import: { key: 'video:upload-example' },
     })[path.split('/').at(-1)]);
     const { unmount } = page();
@@ -53,7 +53,7 @@ describe('Media Gen Runway Creative', () => {
     const image = [{ id: 'gen-4', label: 'Gen-4 Image' }, { id: 'seedream-5-pro', label: 'Seedream 5.0 Pro' }];
     api.mockImplementation(async (path) => ({
       status: { connected: true },
-      models: { models: { image, video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
+      models: { catalog: { status: 'ready' }, models: { image, video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
       generate: { id: 'synthetic-image', kind: 'image' },
     })[path.split('/').at(-1)]);
     page();
@@ -67,6 +67,20 @@ describe('Media Gen Runway Creative', () => {
     await screen.findByText('Submitted to Runway.');
     const submits = api.mock.calls.filter(([path]) => path.endsWith('/generate'));
     expect(submits.map(([, options]) => JSON.parse(options.body))).toEqual([{ kind: 'image', model: 'seedream-5-pro', prompt: 'Morning sun' }]);
+  });
+
+  it.each(['stale', 'unavailable', 'failed'])('disables generation after a %s refresh', async (status) => {
+    const ready = { catalog: { status: 'ready' }, models: { video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } };
+    api.mockResolvedValueOnce({ connected: true }).mockResolvedValueOnce(ready);
+    if (status === 'failed') api.mockRejectedValueOnce(new Error('Runway catalog failed'));
+    else api.mockResolvedValueOnce({ ...ready, catalog: { status } });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue('gen-4.5');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh models' }));
+    if (status === 'failed') expect(await screen.findByRole('alert')).toHaveTextContent('Runway catalog failed');
+    else expect(await screen.findByRole('status')).toHaveTextContent(status === 'stale' ? 'out-of-date' : 'could not verify');
+    expect(screen.queryByRole('button', { name: 'Generate with Runway credits' })).toBeNull();
   });
 
   it('removes the OAuth query before exchanging it and does not start a generation', async () => {

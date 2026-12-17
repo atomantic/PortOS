@@ -17,6 +17,7 @@ const field = 'w-full rounded border border-port-border bg-port-bg px-3 py-2';
 export default function RunwayCreative() {
   const [connected, setConnected] = useState(null);
   const [models, setModels] = useState(null);
+  const [catalogStatus, setCatalogStatus] = useState(null);
   const [kind, setKind] = useState('video');
   const [model, setModel] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -72,6 +73,13 @@ export default function RunwayCreative() {
     if (url.origin !== 'https://mcp.runwayml.com' || url.pathname !== '/authorize') throw new Error('Runway returned an unexpected sign-in address.');
     window.location.assign(url.href);
   });
+  const refreshModels = () => act(async () => {
+    setModels(null);
+    setCatalogStatus(null);
+    const result = await runwayCreativeModels(OPTIONS);
+    setCatalogStatus(result.catalog?.status ?? 'unavailable');
+    if (result.catalog?.status === 'ready') setModels(result.models);
+  });
   const generate = (event) => {
     event.preventDefault();
     if (!connected || !selected || !prompt.trim() || task?.status === 'running') return;
@@ -93,9 +101,11 @@ export default function RunwayCreative() {
       {connected === true && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={busy} className={button} onClick={() => act(async () => { setModels((await runwayCreativeModels(OPTIONS)).models); })}>{models ? 'Refresh models' : 'Check connection and load models'}</button>
-            <button type="button" disabled={busy} className={button} onClick={() => act(async () => { await runwayCreativeDisconnect(OPTIONS); setConnected(false); setModels(null); })}>Disconnect</button>
+            <button type="button" disabled={busy} className={button} onClick={refreshModels}>{catalogStatus ? 'Refresh models' : 'Check connection and load models'}</button>
+            <button type="button" disabled={busy} className={button} onClick={() => act(async () => { await runwayCreativeDisconnect(OPTIONS); setConnected(false); setModels(null); setCatalogStatus(null); })}>Disconnect</button>
           </div>
+          {catalogStatus === 'stale' && <p role="status">Runway returned an out-of-date model catalog. Refresh models to check current access.</p>}
+          {catalogStatus === 'unavailable' && <p role="status">Runway could not verify which models this workspace can use. Refresh models to try again.</p>}
           {models && (
             <form onSubmit={generate} className="flex flex-col gap-3">
               <label className="space-y-1" htmlFor="runway-creative-kind">Output
