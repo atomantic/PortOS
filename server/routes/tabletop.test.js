@@ -34,7 +34,13 @@ vi.mock('../services/imageGen/external.js', () => ({
 
 const runPromptThroughProvider = vi.fn();
 vi.mock('../services/promptRunner.js', () => ({
-  resolveProviderAndModel: async ({ providerId }) => ({ provider: { id: providerId || 'active-provider' }, selectedModel: 'model-a' }),
+  // "tiny-window" declares a small context window so the refusal path can be exercised.
+  resolveProviderAndModel: async ({ providerId }) => ({
+    provider: providerId === 'tiny-window'
+      ? { id: providerId, contextWindow: 2000 }
+      : { id: providerId || 'active-provider' },
+    selectedModel: 'model-a',
+  }),
   assertProvider: () => {},
   runPromptThroughProvider: (...args) => runPromptThroughProvider(...args),
 }));
@@ -314,6 +320,32 @@ describe('tabletop AI writer', () => {
     const stored = (await request(app()).get(`/api/tabletop/${game.id}`)).body;
     expect(stored.rules).toBeNull();
     expect(stored.writerHistory.map((h) => h.target)).toEqual(['rules', 'rules']);
+  });
+
+  it('sends a rulebook section whole, and states the component text shortening in the heading', async () => {
+    const game = await createGame();
+    const body = `Turn order matters. ${'x'.repeat(10000)} END-OF-SECTION`;
+    await request(app()).post(`/api/tabletop/${game.id}/rulebook`).send({ sections: [{ title: 'Long', body }] });
+    await request(app()).post(`/api/tabletop/${game.id}/components`)
+      .send({ components: [{ kind: 'card', name: 'Gold', quantity: 1, text: 'g'.repeat(400) }] });
+    const preview = await request(app()).post(`/api/tabletop/${game.id}/write/preview`).send({ target: 'rules', request: 'Make it playable' });
+    expect(preview.body.sentPrompt).toContain(`## Long\n${body}`);
+    expect(preview.body.sentPrompt).toContain('COMPONENTS (1; printed text shortened to 300 characters):');
+    expect(preview.body.sentPrompt).not.toContain('g'.repeat(301));
+
+    const chat = await request(app()).post(`/api/tabletop/${game.id}/write/preview`).send({ target: 'components', kind: 'card', request: 'More' });
+    expect(chat.body.sentPrompt).toContain('EXISTING COMPONENTS (1; printed text shortened to 160 characters):');
+  });
+
+  it('refuses an over-window writer prompt before any provider call, naming its size', async () => {
+    const game = await createGame();
+    await request(app()).patch(`/api/tabletop/${game.id}`).send({ writerLlm: { providerId: 'tiny-window', model: 'm-tiny', effort: null } });
+    await request(app()).post(`/api/tabletop/${game.id}/rulebook`).send({ sections: [{ title: 'Huge', body: 'r'.repeat(20000) }] });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/write`).send({ target: 'rules', request: 'Make it playable' });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('PIPELINE_CONTENT_OVER_WINDOW');
+    expect(res.body.error ?? res.body.message).toMatch(/characters/);
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
   it('reports a response with no usable JSON', async () => {
