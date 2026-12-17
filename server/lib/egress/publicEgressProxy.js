@@ -19,8 +19,8 @@
 import http from 'node:http';
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
-import { constantEqual, hashToken } from '../../lib/portosAuthCore.js';
-import { resolvePublicHttpUrl } from './safeUrlFetch.js';
+import { constantEqual, hashToken } from '../../../lib/portosAuthCore.js';
+import { resolvePublicHttpUrl } from '../safeUrlFetch.js';
 import { logSafeUrl } from './logSafeUrl.js';
 
 const PROXY_USER = 'portos';

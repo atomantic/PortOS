@@ -15,7 +15,7 @@ vi.mock('dns/promises', () => ({
 }));
 
 const { startPublicEgressProxy } = await import('./publicEgressProxy.js');
-const { resolvePublicHttpUrl } = await import('./safeUrlFetch.js');
+const { resolvePublicHttpUrl } = await import('../safeUrlFetch.js');
 
 const listen = async (handler) => {
   const server = http.createServer(handler);

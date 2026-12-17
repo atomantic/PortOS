@@ -95,7 +95,7 @@ function egressConfinement(proxyUrl) {
  * @param {function} opts.onProgress     ({ percent, stage }) => void
  * @param {function} opts.registerProcess (proc|null) => void — lets the caller wire cancel.
  * @param {string}   [opts.egressProxyUrl] A `publicEgressProxy` URL. Given one, the run
- *   is confined to it (see `egressConfinement`) — required for an untrusted source URL.
+ *   is confined to it (see `egressConfinement`, lib/egress/publicEgressProxy.js) — required for an untrusted source URL.
  * @returns {Promise<{ outcome:'complete'|'canceled'|'failed', outPath?:string, title?:string, reason?:string }>}
  *
  * Never throws for a yt-dlp runtime failure (returns `failed` + `reason`). Cleans
