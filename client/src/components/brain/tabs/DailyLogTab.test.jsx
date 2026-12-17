@@ -690,6 +690,48 @@ describe('DailyLogTab draft/append date guard', () => {
   });
 });
 
+describe('DailyLogTab delete/append/sync guards', () => {
+  const confirmDelete = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'More log actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete entry' }));
+  };
+
+  it('does not wipe the newly selected day when a delete resolves after a day switch', async () => {
+    let releaseDelete;
+    api.deleteDailyLog.mockImplementation(() => new Promise((resolve) => { releaseDelete = () => resolve({ success: true }); }));
+    await renderTab();
+
+    confirmDelete();
+    fireEvent.click(within(screen.getByText(/Delete the entry for/).parentElement).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByTitle('Previous day'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(editor().value).toBe('old day');
+
+    await act(async () => { releaseDelete(); await vi.advanceTimersByTimeAsync(0); });
+    expect(api.deleteDailyLog).toHaveBeenCalledWith(TODAY, expect.anything());
+    expect(editor().value).toBe('old day');
+  });
+
+  it('refuses Quick Append while there are unsaved edits', async () => {
+    await renderTab();
+    fireEvent.change(editor(), { target: { value: 'unsaved typing' } });
+    fireEvent.change(screen.getByLabelText('Quick append a paragraph to the daily log'), { target: { value: 'extra' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Append' }));
+    expect(api.appendDailyLog).not.toHaveBeenCalled();
+    expect(editor().value).toBe('unsaved typing');
+  });
+
+  it('sends one append for a double-clicked Append button', async () => {
+    api.appendDailyLog.mockImplementation(() => new Promise(() => {}));
+    await renderTab();
+    fireEvent.change(screen.getByLabelText('Quick append a paragraph to the daily log'), { target: { value: 'extra' } });
+    const append = screen.getByRole('button', { name: 'Append' });
+    fireEvent.click(append);
+    fireEvent.click(append);
+    expect(api.appendDailyLog).toHaveBeenCalledTimes(1);
+  });
+});
+
 // The toolbar used to be one flat `flex-wrap` row of 11 controls, which spilled
 // into 4+ stacked rows on a 375px viewport and pushed the textarea below the
 // fold (#3526). jsdom has no layout engine, so these assert the structure that
