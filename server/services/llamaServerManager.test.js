@@ -1389,6 +1389,19 @@ describe('llamaServerManager', () => {
       expect(ops).toEqual(['delete', 'start']);
     });
 
+    it('queues a stop behind an in-flight start so it stops the launched daemon (#23827)', async () => {
+      vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue('/usr/local/bin/llama-server');
+      probeTracksPm2();
+      const startOrder = [];
+      const start = startLlamaServer({ model: modelPath, port: PORTS.LLAMA_SERVER }).then(() => startOrder.push('start'));
+      const stop = stopLlamaServer().then(() => startOrder.push('stop'));
+      await Promise.all([start, stop]);
+      expect(startOrder).toEqual(['start', 'stop']);
+      const ops = execPm2Calls.map((c) => c[0]).filter((a) => a === 'delete' || a === 'start');
+      expect(ops).toEqual(['delete', 'start', 'delete']);
+      expect((await getLlamaServerStatus()).managed).toBe(false);
+    });
+
     it('refuses when nothing is running — there is no model path to reuse', async () => {
       vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue('/usr/local/bin/llama-server');
       const result = await relaunchLlamaServerWithTuning({ ubatchSize: 512 });

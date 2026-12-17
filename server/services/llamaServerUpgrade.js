@@ -4,7 +4,7 @@ import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv
 import { PORTS } from '../lib/ports.js';
 import { getLlamaServerInstallPlan, resolveLlamaServerBinary, updateLlamaServerPackage, upgradePreflight } from './llamaServerInstall.js';
 import {
-  llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked, stopLlamaServer,
+  llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked, stopLlamaServerUnlocked,
   waitForLlamaServerReady, waitForPortRelease, clearSleepIdleSupport,
 } from './llamaServerLifecycle.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
@@ -27,7 +27,7 @@ async function restartManagedLlamaServer(config, baseline) {
   const ready = started.online ? { ready: true } : await waitForLlamaServerReady(started.endpoint);
   if (!ready.ready) {
     console.error(`❌ llama-server: restored process never answered after update (${ready.reason})`);
-    await stopLlamaServer().catch(() => {});
+    await stopLlamaServerUnlocked().catch(() => {});
     return null;
   }
   llamaLaunchState.preTuningConfig = baseline;
@@ -91,7 +91,7 @@ async function upgradeLlamaServerWithLease(plan, onProgress) {
 
   if (managedConfig) {
     onProgress({ event: 'progress', message: 'Stopping llama-server before updating…' });
-    const stopped = await stopLlamaServer();
+    const stopped = await stopLlamaServerUnlocked();
     if (!stopped.success) {
       return {
         success: false,

@@ -410,7 +410,7 @@ async function launchSlotstreamServer(options = {}) {
   return { ...result, memoryPlan: plan };
 }
 
-export const stopSlotstreamServer = daemon.stop;
+export const stopSlotstreamServer = () => onDemand.runStart(() => daemon.stop());
 
 export const _resetSlotstreamServerStateForTests = daemon.resetForTests;
 export const getSlotstreamSavedLaunch = onDemand.savedLaunch;
