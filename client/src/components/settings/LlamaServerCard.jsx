@@ -10,6 +10,7 @@ import {
   cancelSpecDecodeModelDownload, downloadSpecDecodeModel, previewLocalLlmDownload, removeSpecDecodeModel,
 } from '../../services/apiLocalLlm.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
+import useMounted from '../../hooks/useMounted.js';
 import SpecDecodeWeightRow from './SpecDecodeWeightRow.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 
@@ -83,6 +84,17 @@ export default function LlamaServerCard({
   // another tab started still renders — the server reports it on the entry —
   // but only the starting tab owns the toast and the cleanup.
   const [llamaDownloads, setLlamaDownloads] = useState({});
+  // Transfers whose request dropped while the server kept downloading. Their
+  // counter stays until a terminal frame, or a status read that no longer
+  // reports them (the frame can be lost along with the request).
+  const detachedDownloads = useRef(new Set());
+  // In-flight deletes and cancels, keyed like downloads. The ref is the
+  // synchronous single-flight lock; the state mirrors it for rendering.
+  const mountedRef = useMounted();
+  const deleteLocks = useRef(new Set());
+  const cancelLocks = useRef(new Set());
+  const [deletingKeys, setDeletingKeys] = useState(() => new Set());
+  const [cancellingKeys, setCancellingKeys] = useState(() => new Set());
   const specPresetSeeded = useRef(false);
   // The LIVE preset id. A multi-gigabyte download outlives many renders, so a
   // handler resuming from its await must compare against this rather than the
@@ -152,6 +164,20 @@ export default function LlamaServerCard({
     });
   }, [llamaStatus?.presets]);
 
+  useEffect(() => {
+    for (const key of detachedDownloads.current) {
+      const [presetId, role] = key.split(':');
+      const entry = llamaStatus?.presets?.find((p) => p.id === presetId)?.[role];
+      if (!entry || entry.downloading) continue;
+      detachedDownloads.current.delete(key);
+      setLlamaDownloads((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  }, [llamaStatus?.presets]);
+
   // Byte progress for an in-flight GGUF download. Frames are adopted no matter
   // who started the transfer — a reload mid-download, or a second tab, would
   // otherwise sit on whatever byte count the last status fetch happened to
@@ -163,6 +189,7 @@ export default function LlamaServerCard({
       const key = downloadKey(frame.presetId, frame.role);
       if (frame.event === 'complete' || frame.event === 'error' || frame.event === 'cancelled') {
         if (frame.event === 'complete') adoptPresetWeightPath(frame.presetId, frame.role, frame.path);
+        detachedDownloads.current.delete(key);
         setLlamaDownloads((prev) => {
           if (!prev[key]) return prev;
           const next = { ...prev };
@@ -258,12 +285,14 @@ export default function LlamaServerCard({
   const startSpecDownload = async (role) => {
     const presetId = llamaPresetId;
     const key = downloadKey(presetId, role);
+    detachedDownloads.current.delete(key);
     setLlamaDownloads((prev) => ({ ...prev, [key]: { received: 0, total: 0 } }));
+    let keepProgress = false;
     try {
       // Custom catch below owns the failure toast — `silent` keeps apiCore from
       // firing a second one for the same error.
       const res = await downloadSpecDecodeModel(presetId, role, { silent: true });
-      adoptPresetWeightPath(presetId, role, res?.path);
+      if (mountedRef.current) adoptPresetWeightPath(presetId, role, res?.path);
       toast.success(res?.alreadyDownloaded
         ? `${res.path} is already on disk`
         : `${res?.path || 'Model'} downloaded`);
@@ -280,17 +309,25 @@ export default function LlamaServerCard({
       if (err?.code === 'SPEC_DOWNLOAD_CANCELLED') {
         toast.info('Download cancelled');
       } else if (stillRunning) {
+        keepProgress = true;
+        detachedDownloads.current.add(key);
         toast.warning('Download still running in the background — this page lost the request, not the transfer.');
       } else {
         toast.error(err?.message || 'Download failed');
       }
     } finally {
-      setLlamaDownloads((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-      onRefresh();
+      // A still-running transfer keeps its counter, and the catch already
+      // refreshed the status.
+      if (!keepProgress) {
+        if (mountedRef.current) {
+          setLlamaDownloads((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+        }
+        onRefresh();
+      }
     }
   };
 
@@ -303,41 +340,57 @@ export default function LlamaServerCard({
     run: () => startSpecDownload(role),
   });
 
-  const handleCancelSpecModelDownload = async (role) => {
+  // One request per weight at a time. The lock is held through the status
+  // refresh so the row cannot offer the same action again off stale status.
+  const runLocked = async (locks, setKeys, key, task) => {
+    if (locks.current.has(key)) return;
+    locks.current.add(key);
+    setKeys(new Set(locks.current));
     try {
-      const res = await cancelSpecDecodeModelDownload(llamaPresetId, role, { silent: true });
-      if (res.cancelled) toast.info('Cancelling model download…');
-    } catch (err) {
-      toast.error(err?.message || 'Could not cancel the model download');
+      await task();
     } finally {
-      onRefresh();
+      await onRefresh();
+      locks.current.delete(key);
+      if (mountedRef.current) setKeys(new Set(locks.current));
     }
   };
 
-  const handleDeleteSpecModel = async (role) => {
-    try {
-      const presetId = llamaPresetId;
-      const res = await removeSpecDecodeModel(presetId, role, { silent: true });
-      // Deleting the sidecar is the inverse of fetching it, so release the field
-      // it armed — otherwise the path stays behind and blocks Start on a file the
-      // user just chose to remove, with the only Clear button under Advanced.
-      if (res?.path && presetId === llamaPresetIdRef.current) {
-        setLlamaForm((prev) => (
-          String(prev[role] || '').trim() === String(res.path).trim() ? { ...prev, [role]: '' } : prev
-        ));
+  const handleCancelSpecModelDownload = (role) => {
+    const presetId = llamaPresetId;
+    return runLocked(cancelLocks, setCancellingKeys, downloadKey(presetId, role), async () => {
+      try {
+        const res = await cancelSpecDecodeModelDownload(presetId, role, { silent: true });
+        if (res.cancelled) toast.info('Cancelling model download…');
+      } catch (err) {
+        toast.error(err?.message || 'Could not cancel the model download');
       }
-      toast.success(res?.path ? `Deleted ${res.path}` : 'Weight file deleted');
-    } catch (err) {
-      toast.error(err?.message || 'Could not delete the weight file');
-    } finally {
-      onRefresh();
-    }
+    });
+  };
+
+  const handleDeleteSpecModel = (role) => {
+    const presetId = llamaPresetId;
+    return runLocked(deleteLocks, setDeletingKeys, downloadKey(presetId, role), async () => {
+      try {
+        const res = await removeSpecDecodeModel(presetId, role, { silent: true });
+        // Deleting the sidecar is the inverse of fetching it, so release the field
+        // it armed — otherwise the path stays behind and blocks Start on a file the
+        // user just chose to remove, with the only Clear button under Advanced.
+        if (res?.path && mountedRef.current && presetId === llamaPresetIdRef.current) {
+          setLlamaForm((prev) => (
+            String(prev[role] || '').trim() === String(res.path).trim() ? { ...prev, [role]: '' } : prev
+          ));
+        }
+        toast.success(res?.path ? `Deleted ${res.path}` : 'Weight file deleted');
+      } catch (err) {
+        toast.error(err?.message || 'Could not delete the weight file');
+      }
+    });
   };
 
   const handleStartLlama = (e) => {
     e?.preventDefault?.();
     // Submitting with Enter bypasses the disabled button, so re-check here.
-    if (busy) return;
+    if (busy || deleteLocks.current.size > 0) return;
     if (llamaModelMissing) {
       toast.error('Please specify a base model path (e.g. models/Qwen3.8-27B-Q4_K_M.gguf)');
       return;
@@ -530,13 +583,15 @@ export default function LlamaServerCard({
               </p>
               {activeSpecWeights.map((entry) => (
                 <SpecDecodeWeightRow
-                  key={entry.role}
+                  key={downloadKey(llamaPresetId, entry.role)}
                   entry={entry}
                   progress={llamaDownloads[downloadKey(llamaPresetId, entry.role)]}
                   onDownload={handleDownloadSpecModel}
                   onCancel={handleCancelSpecModelDownload}
                   onDelete={handleDeleteSpecModel}
                   disabled={busy}
+                  deleting={deletingKeys.has(downloadKey(llamaPresetId, entry.role))}
+                  cancelling={cancellingKeys.has(downloadKey(llamaPresetId, entry.role))}
                 />
               ))}
             </div>
@@ -742,7 +797,7 @@ export default function LlamaServerCard({
               )}
               <button
                 type="submit"
-                disabled={busy || llamaStartBlocked}
+                disabled={busy || llamaStartBlocked || deletingKeys.size > 0}
                 title={llamaModelMissing
                   ? 'Target Base Model (GGUF Path) is required before the server can start'
                   : llamaStartBlocked

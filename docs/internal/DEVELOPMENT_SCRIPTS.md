@@ -32,6 +32,18 @@ The first-run install pipeline, `scripts/setup.js`; `install:all` is an alias an
 | `node scripts/decision-wording-eval.js --engine jev\|laya-mlx [--json] [--screened]` | Scores the labelled wording fixtures in `server/test/fixtures/decision-wording-eval.json` on an installed decision-classifier engine and prints, per decision, winner accuracy and the decided and abstained counts at the shipped floors. `--screened` first passes the fixtures production screens through the installed abuse guard and counts the blocked ones as screened out. Manual, read-only, runs with the feature off. See [JEV_SETUP.md](../JEV_SETUP.md#wording-evaluation). |
 | `scripts/prune-model-comparison-seed.js [--check]` | Prunes `data.reference/model-comparison.json` to models in provider scope and public benchmark observations. Run with `--check` in CI or after modifying `providers.json`. |
 
+## Agent prompt measurement
+
+A scheduled task's prompt is assembled in layers: the shipped default, the pre-step block substitutions, then the operating contract `buildAgentPrompt` adds (worktree, completion workflow, issue-filing labels). Render one end to end and rank its sections by size:
+
+```bash
+npm run measure:agent-prompt -- claim-issue tui        # light path: split user/system prompt
+npm run measure:agent-prompt -- claim-issue api        # full path: instruction files, memory, tools
+npm run measure:agent-prompt -- plan-task cli --out <dir>   # also dump the rendered text
+```
+
+It uses placeholder app/reviewer values and no database, so the numbers are the prompt's own cost. Set `REPO=<checkout>` to point the api path's instruction-file walk at a real tree. On a Claude Code host the root `AGENTS.md` is loaded natively on top of this, so its size is part of every run's budget too.
+
 ## Repository discovery
 
 Run `node scripts/lib-catalog.js <term>` to search module paths, exports, and

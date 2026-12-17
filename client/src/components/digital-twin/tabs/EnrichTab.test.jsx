@@ -9,6 +9,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   createDigitalTwinDocument: vi.fn(),
   getDigitalTwinDocuments: vi.fn(),
   updateDigitalTwinDocument: vi.fn(),
+  submitSoulEnrichAnswer: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('../ListEnrichment', () => ({ default: () => null }));
 
 import {
   getDigitalTwinEnrichProgress, getDigitalTwinEnrichQuestion, analyzeWritingSamples,
-  createDigitalTwinDocument, getDigitalTwinDocuments, updateDigitalTwinDocument
+  createDigitalTwinDocument, getDigitalTwinDocuments, updateDigitalTwinDocument, submitSoulEnrichAnswer
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { getProviders } from '../../../services/apiProviders.js';
@@ -127,6 +128,68 @@ describe('EnrichTab question load', () => {
 });
 
 
+describe('EnrichTab answer submit', () => {
+  const first = { questionId: 'q1', question: 'Describe a formative memory.', questionIndex: 0 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue({ providers: [] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+    submitSoulEnrichAnswer.mockResolvedValue({ ok: true });
+  });
+
+  const openAndSubmit = async () => {
+    render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Core Memories/ }));
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'A lake.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Answer/ }));
+  };
+
+  it('keeps the form mounted and Skip disabled while progress and the next question load', async () => {
+    let resolveProgress;
+    let resolveNext;
+    getDigitalTwinEnrichQuestion
+      .mockResolvedValueOnce(first)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveNext = resolve; }));
+    getDigitalTwinEnrichProgress
+      .mockResolvedValueOnce({ categories: {} })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveProgress = resolve; }));
+    await openAndSubmit();
+
+    await waitFor(() => expect(resolveProgress).toBeDefined());
+    expect(screen.getByText(first.question)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Skip/ })).toBeDisabled();
+
+    resolveProgress({ categories: {} });
+    await waitFor(() => expect(resolveNext).toBeDefined());
+    expect(screen.getByText(first.question)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Skip/ })).toBeDisabled();
+
+    resolveNext({ questionId: 'q2', question: 'What came next?', questionIndex: 1 });
+    expect(await screen.findByText('What came next?')).toBeInTheDocument();
+    expect(screen.getByLabelText('Your answer')).toHaveValue('');
+    expect(screen.getByRole('button', { name: /Skip/ })).toBeEnabled();
+  });
+
+  it('does not load a question for a category the user left during the submit', async () => {
+    let resolveSubmit;
+    submitSoulEnrichAnswer.mockImplementationOnce(() => new Promise((resolve) => { resolveSubmit = resolve; }));
+    getDigitalTwinEnrichQuestion
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ questionId: 'c1', question: 'How do you prefer to communicate?', questionIndex: 0 });
+    await openAndSubmit();
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to categories/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Communication/ }));
+    await screen.findByText('How do you prefer to communicate?');
+
+    resolveSubmit({ ok: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Skip/ })).toBeEnabled());
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('How do you prefer to communicate?')).toBeInTheDocument();
+  });
+});
+
 describe('EnrichTab writing style save', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -135,8 +198,8 @@ describe('EnrichTab writing style save', () => {
     analyzeWritingSamples.mockResolvedValue({ suggestedContent: '# Style', analysis: {} });
   });
 
-  const openAndSave = async () => {
-    render(<MemoryRouter><EnrichTab onRefresh={() => {}} /></MemoryRouter>);
+  const openAndSave = async (onRefresh) => {
+    render(<MemoryRouter><EnrichTab onRefresh={onRefresh} /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: /Analyze Your Writing/i }));
     fireEvent.change(await screen.findByLabelText('Writing sample 1'), { target: { value: 'x'.repeat(60) } });
     await waitFor(() => expect(screen.getByTestId('picker')).toHaveTextContent('example'));
@@ -147,8 +210,10 @@ describe('EnrichTab writing style save', () => {
   it('reports the create error when it fails and no document exists', async () => {
     createDigitalTwinDocument.mockRejectedValue(new Error('disk full'));
     getDigitalTwinDocuments.mockResolvedValue([]);
-    await openAndSave();
+    const onRefresh = vi.fn();
+    await openAndSave(onRefresh);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save writing style: disk full'));
+    expect(onRefresh).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalledWith('Writing style saved');
   });
 

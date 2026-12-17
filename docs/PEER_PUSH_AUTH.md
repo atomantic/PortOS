@@ -97,7 +97,11 @@ digital twin, MeatSpace and character reads even without strict mode. Catalog
 and the remaining categories retain the warn-first ramp unless
 `federation.strictPullAuthorization` is on. Scoped peer credentials bind this
 check to the verified peer's registered identity; requests without scoped peer
-authentication retain the self-asserted instance header for compatibility.
+authentication retain the self-asserted instance header for compatibility, except
+that a paired peer's instance id is honored only with its verified pair credential
+(or the instance password): claimed bare, every pull route and
+`/api/apps/quality-federation` refuse it with `403 PEER_PULL_FORBIDDEN`
+(`pair-auth-required`), with or without an instance password.
 Brain and memory reads also preserve verified operator/agent sessions and genuine
 local connections when the password is off. Scoped peers always use their peer
 category grant, including on a local connection.

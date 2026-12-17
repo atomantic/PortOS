@@ -143,7 +143,8 @@ describe('publishing kit build (#9281)', () => {
   });
 
   // Pins measured output metadata and no-upscale/aspect behavior through the actual build.
-  it.skipIf(!ffmpeg).each([[1280, 720], [1920, 1080], [640, 640]])('measures a %i × %i social export without stretching or upscaling', { timeout: 120000 }, async (width, height) => {
+  // #23971: a 9:16 master scaled to 1080 high lands on an odd width (617) that libx264 rejects without force_divisible_by.
+  it.skipIf(!ffmpeg).each([[1280, 720, 1280, 720], [1920, 1080, 1920, 1080], [640, 640, 640, 640], [768, 1344, 618, 1080]])('measures a %i × %i social export as %i × %i without stretching or upscaling', { timeout: 120000 }, async (width, height, outWidth, outHeight) => {
     const { id } = await projects.createProject({ name: 'Synthetic dimensions' });
     await mkdir(PATHS.videos, { recursive: true });
     const filename = `dimensions-${id}.mp4`;
@@ -154,8 +155,8 @@ describe('publishing kit build (#9281)', () => {
     const { jobId } = await kit.startPublishKitBuild(id);
     expect((await buildEnded(jobId)).type).toBe('complete');
     const social = (await projects.getProject(id)).publishKit.exports.find(e => e.kind === 'x-1080p');
-    expect(social).toMatchObject({ width, height, label: 'X / social up to 1080p (12 Mbps)' });
-    expect(await ffmpegService.probeVideoStreamInfo(join(PATHS.videos, social.filename))).toMatchObject({ width, height });
+    expect(social).toMatchObject({ width: outWidth, height: outHeight, label: 'X / social up to 1080p (12 Mbps)' });
+    expect(await ffmpegService.probeVideoStreamInfo(join(PATHS.videos, social.filename))).toMatchObject({ width: outWidth, height: outHeight });
   });
 
   it.skipIf(!ffmpeg)('keeps full-size selected frames, caps the persisted list, and retains composed sources until released', { timeout: 120000 }, async () => {

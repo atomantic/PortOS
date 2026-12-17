@@ -33,6 +33,16 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
   });
 
+  it('gates /api/instances reads to the operator while peer endpoints stay reachable (#24000)', () => {
+    for (const path of ['/api/instances', '/api/instances/tailnet-suffix', '/api/instances/peers/tailcat/forwards',
+      '/api/instances/peers/tailcat/serve', '/api/instances/peers/tailcat/devices', '/api/instances/peers/p1/full-sync-coverage']) {
+      expect(isHostControlRoute('GET', path)).toBe(true);
+    }
+    expect(isHostControlRoute('GET', '/api/instances/sync-status')).toBe(false);
+    expect(isHostControlRoute('POST', '/api/instances/peers/announce')).toBe(false);
+    expect(isHostControlRoute('POST', '/api/instances/peers/sync-categories')).toBe(false);
+  });
+
   it('gates the private Human Actions, Sharing, User Actions, Privacy and Daily Driver reads by mount', () => {
     for (const path of [
       '/api/human-actions', '/api/sharing/buckets', '/api/user-actions', '/api/privacy/brokers',
@@ -58,6 +68,14 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/feature-agents/example-agent/output', '/api/apps/example-app/work-tracker',
       '/api/apps/example-app/claim-reviewers', '/api/apps/example-app/layered-intelligence/outcomes',
     ]) {
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+    }
+  });
+
+  it('gates the Telegram and self-update reads by mount (#24004)', () => {
+    for (const path of ['/api/telegram/status', '/api/update/status', '/api/update/software/history']) {
+      expect(READ_ACCESS_BY_MOUNT[readAccessMountFor(path)], path).toBe('operator');
       expect(isHostControlRoute('GET', path), path).toBe(true);
       expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
     }
@@ -160,7 +178,6 @@ describe('isHostControlRoute (#16018)', () => {
     expect(hostControlGetRouteFor('POST', '/api/scaffold/directories')).toBeNull();
     expect(hostControlGetRouteFor('GET', '/api/browser/logs')).toBe('GET /api/browser/logs');
     expect(hostControlGetRouteFor('GET', '/api/apps/app-001/logs')).toBe('GET /api/apps/:id/logs');
-    expect(hostControlGetRouteFor('GET', '/api/update/software/homebrew')).toBe('GET /api/update/software/homebrew');
     expect(isHostControlRoute('GET', '/api/agents')).toBe(true);
     for (const path of [
       '/api/cos/mind', '/api/cos/mind/stream', '/api/cos/mind/context', '/api/cos/mind/journal',
