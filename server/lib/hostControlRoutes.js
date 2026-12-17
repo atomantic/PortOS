@@ -193,7 +193,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/provider-fallbacks': 'open',
   '/api/providers': 'open',
   '/api/providers/comparison': 'open',
-  '/api/quota-burn': 'open',
+  // Reads scrape provider TUIs on demand and expose burn plans, task catalog and runs (#24002).
+  '/api/quota-burn': 'operator',
   '/api/rapid-reader': 'open',
   '/api/remote-desktop': 'operator',
   // Review queues, pending message drafts and migration diagnostics (#23349).
