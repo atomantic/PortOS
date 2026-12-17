@@ -47,10 +47,17 @@ const mapServiceError = createServiceErrorMapper(SERVICE_ERROR_STATUS);
 const joinSchema = mediaCollectionJoinSchema(svc.NAME_MAX_LENGTH);
 
 // Row for pickers and indexes that need names and counts, not the (potentially thousands of) items.
-const summarize = ({ items = [], ...rest }, member) => {
+// Records out of the store's bulk-read cache are frozen, immutable objects that are
+// replaced on every write, delete, restore and peer merge, so memoizing the item
+// tally by record identity stays coherent with no separate invalidation.
+const baseSummaries = new WeakMap();
+const baseSummary = (collection) => {
+  const cached = baseSummaries.get(collection);
+  if (cached) return cached;
+  const { items = [], ...rest } = collection;
   const counts = { image: 0, video: 0 };
   for (const item of items) counts[item.kind] += 1;
-  return {
+  const summary = {
     id: rest.id,
     name: rest.name,
     description: rest.description,
@@ -62,9 +69,15 @@ const summarize = ({ items = [], ...rest }, member) => {
     counts,
     createdAt: rest.createdAt,
     updatedAt: rest.updatedAt,
-    ...(member ? { hasMember: items.some((item) => svc.itemKey(item) === member) } : {}),
   };
+  baseSummaries.set(collection, summary);
+  return summary;
 };
+
+const summarize = (collection, member) => ({
+  ...baseSummary(collection),
+  ...(member ? { hasMember: (collection.items ?? []).some((item) => svc.itemKey(item) === member) } : {}),
+});
 
 // Backward-compatible by default: returns the full collections array. When a
 // client passes `limit`/`offset`, the response becomes the bounded
@@ -72,9 +85,11 @@ const summarize = ({ items = [], ...rest }, member) => {
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(listQuerySchema, req.query);
   const all = await svc.listCollections();
-  const list = query.view === 'summary' ? all.map((c) => summarize(c, query.member)) : all;
-  if (!isPaginationRequested(query)) return res.json(list);
-  res.json(paginateArray(list, query, { defaultLimit: 50, maxLimit: 500 }));
+  const project = query.view === 'summary' ? (c) => summarize(c, query.member) : (c) => c;
+  if (!isPaginationRequested(query)) return res.json(all.map(project));
+  // Project only the requested page; `total` still counts every collection.
+  const page = paginateArray(all, query, { defaultLimit: 50, maxLimit: 500 });
+  res.json({ ...page, items: page.items.map(project) });
 }));
 
 router.post('/', asyncHandler(async (req, res) => {

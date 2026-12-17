@@ -74,6 +74,17 @@ describe.skipIf(!runDb)('projectsDB round-trip', () => {
     await close();
   });
 
+  it('pages live projects in SQL with the same order and total as the full list', async () => {
+    for (const name of ['Page one', 'Page two', 'Page three']) {
+      created.push((await db.createProject({ ...CREATE_INPUT, name })).id);
+    }
+    const full = await db.listProjects();
+    const page = await db.listProjectPage({ limit: 2, offset: 1 });
+    expect(page).toMatchObject({ total: full.length, limit: 2, offset: 1 });
+    expect(page.items.map((p) => p.id)).toEqual(full.slice(1, 3).map((p) => p.id));
+    expect((await db.listProjectPage({ limit: 2, offset: full.length + 5 })).items).toEqual([]);
+  });
+
   it('persists owner review mutations and reloads duplicate actions without another change', async () => {
     const p = await db.createProject({ ...CREATE_INPUT, workspace: 'video', targetDurationSeconds: 60 });
     created.push(p.id);
