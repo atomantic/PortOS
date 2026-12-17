@@ -101,11 +101,14 @@ function Playhead({ engine, playing, pxPerSec, revision }) {
 
 export default function DawTimeline({
   session, seconds, sources, engine, playing, positionRevision, pxPerSec, snap,
-  selection, onSelect, onEdit, onSeek, footer = null,
+  selection, onSelect, onEdit, onSeek, footer = null, flush = false,
 }) {
   const width = seconds * pxPerSec;
   return (
-    <div className="min-w-0 overflow-x-auto rounded-lg border border-port-border bg-port-card" data-daw-timeline>
+    <div
+      className={flush ? 'min-w-0 min-h-full overflow-x-auto bg-transparent' : 'min-w-0 overflow-x-auto rounded-lg border border-port-border bg-port-card'}
+      data-daw-timeline
+    >
       <div className="relative" style={{ width: `calc(${HEADER_WIDTH_REM}rem + ${width}px)` }}>
         <div className="sticky top-0 z-30 flex">
           <div className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card px-2"

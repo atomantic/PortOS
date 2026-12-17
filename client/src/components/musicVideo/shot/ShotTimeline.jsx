@@ -120,7 +120,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, onMoveCut, onReorder, effectOptions, onEditShot, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, onMoveCut, onReorder, effectOptions, onEditShot, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false }) {
   const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
   const durationSec = timelineDurationSec(project, savedShots);
   const { validRange, rangeLimit, rangeMessage } = timelineRange(project, savedShots, range);
@@ -263,7 +263,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   const atMax = pxPerSec >= TIMELINE_MAX_PX_PER_SEC;
 
   return (
-    <section aria-label="Timeline" className="min-w-0 rounded-lg border border-port-border bg-port-card">
+    <section aria-label="Timeline" className={flush ? 'flex h-full min-h-0 min-w-0 flex-col bg-transparent' : 'min-w-0 rounded-lg border border-port-border bg-port-card'}>
       <ShotTimelineToolbar fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
         onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
         onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}

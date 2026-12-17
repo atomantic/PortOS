@@ -194,7 +194,7 @@ function NewSession() {
 
 export default function DawStudio() {
   const { id } = useParams();
-  if (!id) return <div className="p-4"><SessionList /></div>;
-  if (id === 'new') return <div className="p-4"><NewSession /></div>;
+  if (!id) return <div className="min-h-0 flex-1 overflow-auto p-4"><SessionList /></div>;
+  if (id === 'new') return <div className="min-h-0 flex-1 overflow-auto p-4"><NewSession /></div>;
   return <DawWorkspace key={id} sessionId={id} />;
 }

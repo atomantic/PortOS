@@ -31,7 +31,7 @@ export default function useFilmPlayback(plan, shotId) {
     let frame;
     const tick = () => {
       const next = read();
-      if (!next.playing) preview(duration);
+      if (!next.playing || !shot) preview(duration);
       else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)) setPosition(next);
       else frame = requestAnimationFrame(tick);
     };
@@ -54,7 +54,7 @@ export default function useFilmPlayback(plan, shotId) {
   }, [preview, read]);
   useEffect(() => {
     sync(voice.current, 0);
-    sync(video.current, shot.startSec);
+    if (shot) sync(video.current, shot.startSec);
   }, [position, shot, sync]);
   return { read, preview, shot, position, voice, video, sync, error, setError };
 }

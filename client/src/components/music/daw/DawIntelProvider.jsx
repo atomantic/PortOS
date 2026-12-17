@@ -8,7 +8,7 @@
  * Nothing here is measured again when the service already holds the result.
  */
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import toast from '../../ui/Toast';
 import useAsyncAction from '../../../hooks/useAsyncAction.js';
 import useMidiTranscription from '../../../hooks/useMidiTranscription.js';
@@ -20,10 +20,70 @@ import {
   analyzeTrack, cancelTrackLyricAlign, cancelTrackStems, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems,
   saveTrackLyricCues, separateTrackStems, startTrackLyricAlign, trackLyricAlignEventsUrl, trackStemEventsUrl,
 } from '../../../services/apiTracks.js';
-import { alignStemLanes, clipTimeMapper, midiSynthLanes, samplerLane, sessionSyncPatch } from './dawIntel.js';
+import { alignStemLanes, clipTimeMapper, intelTargetKey, midiSynthLanes, samplerLane, sessionSyncPatch } from './dawIntel.js';
 
 const DawIntelContext = createContext(null);
-export const useDawIntel = () => useContext(DawIntelContext);
+const DawIntelStoreContext = createContext(null);
+
+export function useDawIntel() {
+  const direct = useContext(DawIntelContext);
+  const store = useContext(DawIntelStoreContext);
+  const snapshot = useSyncExternalStore(
+    store ? store.subscribe : noopSubscribe,
+    store ? store.getSnapshot : noopSnapshot,
+  );
+  return direct ?? snapshot;
+}
+
+const noopSubscribe = () => () => {};
+const noopSnapshot = () => null;
+
+function DawIntelRelay({ store }) {
+  const value = useContext(DawIntelContext);
+  useLayoutEffect(() => {
+    store.publish(value);
+  }, [store, value]);
+  return null;
+}
+
+/**
+ * Keeps workspace children mounted across take switches while remounting only
+ * the stateful `DawIntelProvider` controller per target key.
+ */
+export function DawIntelScope({ target, session, edit, importTake, sources, children }) {
+  const storeRef = useRef(null);
+  if (!storeRef.current) {
+    let current = null;
+    const listeners = new Set();
+    storeRef.current = {
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      getSnapshot: () => current,
+      publish: (next) => {
+        if (current === next) return;
+        current = next;
+        for (const listener of listeners) listener();
+      },
+    };
+  }
+  return (
+    <DawIntelStoreContext.Provider value={storeRef.current}>
+      <DawIntelProvider
+        key={intelTargetKey(target)}
+        target={target}
+        session={session}
+        edit={edit}
+        importTake={importTake}
+        sources={sources}
+      >
+        <DawIntelRelay store={storeRef.current} />
+      </DawIntelProvider>
+      {children}
+    </DawIntelStoreContext.Provider>
+  );
+}
 
 const MAX_LANES = 32;
 const quiet = { silent: true };

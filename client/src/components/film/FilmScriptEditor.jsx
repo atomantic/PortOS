@@ -1,20 +1,37 @@
+// Renders and edits a Film screenplay either per-shot or as full Fountain text inside the Film workspace.
+
 import { useEffect, useRef, useState } from 'react';
 import { formatDurationSec as time, plural } from '../../lib/formatters.js';
 import useMounted from '../../hooks/useMounted';
 import FilePickerButton from '../ui/FilePickerButton';
 
-const button = 'inline-flex min-h-[44px] items-center rounded border border-port-border px-3 text-sm hover:border-port-accent disabled:opacity-50';
-
-export function ScriptLines({ shot, manuscript = false }) {
-  return <div className="space-y-3 whitespace-pre-wrap break-words">
-    {shot.direction && <p className="font-sans text-sm italic text-port-text-muted">{shot.direction}</p>}
-    {shot.blocks.map(({ name, text }, i) => name
-      ? <blockquote key={i} className={manuscript ? 'mx-auto max-w-sm px-4' : 'border-l-2 border-port-accent pl-3'}>
-          <div className={manuscript ? 'text-center' : 'text-xs text-port-accent'}>{name}</div>{text}
-        </blockquote>
-      : <p key={i} className={manuscript ? '' : 'font-serif text-lg leading-relaxed'}>{text}</p>)}
-    {shot.sound && <p className="font-sans text-sm text-port-text-muted"><strong>Sound</strong> · {shot.sound}</p>}
-  </div>;
+export function ScriptLines({ shot, manuscript = false, compact = false }) {
+  return (
+    <div className={`${compact ? 'space-y-1.5 text-xs' : 'space-y-2.5 text-sm'} whitespace-pre-wrap break-words`}>
+      {shot.direction && (
+        <p className={`font-sans ${compact ? 'text-[11px]' : 'text-xs'} italic text-port-text-muted`}>
+          {shot.direction}
+        </p>
+      )}
+      {shot.blocks.map(({ name, text }, i) => (name
+        ? (
+          <blockquote key={i} className={manuscript ? 'mx-auto max-w-sm px-3' : 'border-l-2 border-port-accent pl-2.5'}>
+            <div className={manuscript ? 'text-center text-xs font-semibold text-port-accent' : 'text-[11px] font-semibold text-port-accent'}>{name}</div>
+            {text}
+          </blockquote>
+        )
+        : (
+          <p key={i} className={manuscript ? '' : compact ? 'font-serif text-sm leading-snug' : 'font-serif text-base leading-relaxed'}>
+            {text}
+          </p>
+        )))}
+      {shot.sound && (
+        <p className={`font-sans ${compact ? 'text-[11px]' : 'text-xs'} text-port-text-muted`}>
+          <strong>Sound</strong> · {shot.sound}
+        </p>
+      )}
+    </div>
+  );
 }
 
 // Freeze both sides while typing. Re-parsing a partial line can temporarily
@@ -51,17 +68,21 @@ function ScriptImport({ onChange }) {
     setError('');
     onChange(text);
   }
-  return <div className="flex flex-wrap items-center gap-2">
-    <FilePickerButton accept=".fountain,.txt" className={button} disabled={reading} onChange={load}>Import .fountain</FilePickerButton>
-    <span className="text-xs text-port-text-muted">Replaces the text here. Review before saving.</span>
-    {error && <p role="alert">{error}</p>}
-  </div>;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <FilePickerButton accept=".fountain,.txt" className="port-studio-btn" disabled={reading} onChange={load}>
+        Import .fountain
+      </FilePickerButton>
+      <span className="text-[11px] text-port-text-muted">Replaces draft text; review before saving.</span>
+      {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
+    </div>
+  );
 }
 
 export default function FilmScriptEditor({ body, plan, shotId, onChange, onSelect, onRehearse, disabled, dirty }) {
-  const [editing, setEditing] = useState(() => !plan.scenes.length || plan.issues.length ? {} : null);
+  const [editing, setEditing] = useState(() => (!plan.scenes.length || plan.issues.length ? {} : null));
   const current = useRef(null);
-  const selected = plan.scenes.find(shot => shot.sceneId === shotId) || plan.scenes[0];
+  const selected = plan.scenes.find((shot) => shot.sceneId === shotId) || plan.scenes[0];
   const ready = plan.scenes.length > 0 && !plan.issues.length;
   useEffect(() => {
     if (!editing) current.current?.scrollIntoView?.({ block: 'nearest' });
@@ -69,53 +90,128 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSelec
 
   const shot = editing?.shot;
   const label = shot ? `Shot ${shot.sceneId} text` : 'Full screenplay';
-  return <section aria-label="Screenplay" className="@container space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-sm text-port-text-muted">{plural(plan.sections.length, 'scene')} · {plural(plan.scenes.length, 'shot')} · {time(plan.duration)}</p>
-      {editing
-        ? <button type="button" className={button} onClick={() => setEditing(null)} disabled={!ready}>Done editing</button>
-        : <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <label className="text-sm" htmlFor="script-shot">Jump to</label>
-            <select id="script-shot" className="min-h-[44px] min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2 text-sm"
-              value={selected?.sceneId ?? ''} onChange={event => onSelect(event.target.value)}>
-              {plan.scenes.map(item => <option key={item.sceneId} value={item.sceneId}>{item.sceneId} · {time(item.startSec)} · {(item.direction || item.heading).slice(0, 32)}</option>)}
-            </select>
-            <button type="button" className={button} disabled={disabled} onClick={() => setEditing({})}>Edit full text</button>
-          </div>}
-    </div>
-    {plan.issues.length > 0 && <p role="alert" className="text-port-warning">{plan.issues[0]} Fix the notes to rehearse this draft.</p>}
-    {editing ? <div className="space-y-2">
-      {!shot && !dirty && !disabled && <ScriptImport onChange={onChange} />}
-      <label className="block font-medium" htmlFor="film-text">{label}</label>
-      {shot && <p className="text-sm text-port-text-muted">{shot.heading} · {time(shot.startSec)} – {time(shot.endSec)} · {shot.direction}</p>}
-      <textarea id="film-text" className="block min-h-64 w-full rounded-lg border border-port-border bg-port-bg p-4 font-mono leading-relaxed focus:border-port-accent"
-        rows={shot ? 12 : 24} readOnly={disabled} placeholder={'EXT. STATION - MORNING\n\n[[SHOT A1 6s | Locked wide]]\nThe last train leaves.'}
-        value={shot ? editing.text ?? editing.initial : body}
-        onChange={event => {
-          const text = event.target.value;
-          if (!shot) return onChange(text);
-          setEditing({ ...editing, text });
-          onChange(editing.before + text.replaceAll('\n', editing.newline) + editing.after);
-        }} />
-      <p className="text-sm text-port-text-muted">Leave a blank line between action and speech. Put the speaker in capitals above their words. Add (V.O.) for narration.</p>
-      {shot && <button type="button" className={button} onClick={() => setEditing({})}>Edit full text</button>}
-    </div> : <div className="max-h-[65vh] overflow-y-auto rounded-lg border border-port-border bg-port-card px-4 @2xl:px-8">
-      <div className="mx-auto max-w-3xl">
-        {plan.scenes.map((item, i) => <article key={item.sceneId} ref={item === selected ? current : null}
-          className="border-b border-port-border py-5 last:border-0">
-          {item.section !== plan.scenes[i - 1]?.section && <h3 className="mb-5 break-words font-mono text-base font-semibold uppercase">{item.heading}</h3>}
-          <div className="grid gap-3 @2xl:grid-cols-[8rem_minmax(0,1fr)]">
-            <div className="flex flex-wrap items-center gap-2 @2xl:flex-col @2xl:items-start">
-              <p className="min-w-0 max-w-full break-words text-sm text-port-accent">Shot {item.sceneId}
-                <span className="block text-xs tabular-nums text-port-text-muted">{time(item.startSec)} – {time(item.endSec)}</span></p>
-              <button type="button" className={button} aria-label={`Edit shot ${item.sceneId}`} disabled={disabled}
-                onClick={() => { onSelect(item.sceneId); setEditing(excerpt(body, item)); }}>Edit</button>
-              <button type="button" className={button} aria-label={`Rehearse shot ${item.sceneId}`} onClick={() => onRehearse(item.sceneId)}>Rehearse</button>
-            </div>
-            <div className="min-w-0 font-mono text-base leading-relaxed"><ScriptLines shot={item} manuscript /></div>
+  return (
+    <section aria-label="Screenplay" className="@container flex h-full min-h-0 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 pb-1.5">
+        <p className="text-xs tabular-nums text-port-text-muted">
+          {plural(plan.sections.length, 'scene')} · {plural(plan.scenes.length, 'shot')} · {time(plan.duration)}
+        </p>
+        {editing ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {shot && (
+              <button type="button" className="port-studio-btn" onClick={() => setEditing({})}>
+                Edit full text
+              </button>
+            )}
+            <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => setEditing(null)} disabled={!ready}>
+              Done editing
+            </button>
           </div>
-        </article>)}
+        ) : (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <label className="text-xs text-port-text-muted" htmlFor="script-shot">Jump</label>
+            <select
+              id="script-shot"
+              className="min-h-7 min-w-0 max-w-52 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11"
+              value={selected?.sceneId ?? ''}
+              onChange={(event) => onSelect(event.target.value)}
+            >
+              {plan.scenes.map((item) => (
+                <option key={item.sceneId} value={item.sceneId}>
+                  {item.sceneId} · {time(item.startSec)} · {(item.direction || item.heading).slice(0, 32)}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="port-studio-btn" disabled={disabled} onClick={() => setEditing({})}>
+              Edit full text
+            </button>
+          </div>
+        )}
       </div>
-    </div>}
-  </section>;
+
+      {plan.issues.length > 0 && (
+        <p role="alert" className="shrink-0 rounded border border-port-warning/40 bg-port-warning/10 px-2.5 py-1.5 text-xs text-port-warning">
+          {plan.issues[0]} Fix the notes to rehearse this draft.
+        </p>
+      )}
+
+      {editing ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+          {!shot && !dirty && !disabled && <ScriptImport onChange={onChange} />}
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <label className="text-xs font-semibold text-port-text" htmlFor="film-text">{label}</label>
+            {shot && (
+              <span className="truncate text-[11px] text-port-text-muted">
+                {shot.heading} · {time(shot.startSec)} – {time(shot.endSec)}
+              </span>
+            )}
+          </div>
+          <textarea
+            id="film-text"
+            className="min-h-48 w-full flex-1 resize-none rounded border border-port-border bg-port-bg p-3 font-mono text-xs leading-relaxed focus:border-port-accent"
+            rows={shot ? 10 : 20}
+            readOnly={disabled}
+            placeholder={'EXT. STATION - MORNING\n\n[[SHOT A1 6s | Locked wide]]\nThe last train leaves.'}
+            value={shot ? editing.text ?? editing.initial : body}
+            onChange={(event) => {
+              const text = event.target.value;
+              if (!shot) return onChange(text);
+              setEditing({ ...editing, text });
+              onChange(editing.before + text.replaceAll('\n', editing.newline) + editing.after);
+            }}
+          />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <div className="mx-auto max-w-3xl divide-y divide-port-border/60">
+            {plan.scenes.map((item, i) => (
+              <article
+                key={item.sceneId}
+                ref={item === selected ? current : null}
+                className={`py-3 first:pt-1 last:pb-1 ${item === selected ? 'bg-port-accent/5 px-2 -mx-2 rounded' : ''}`}
+              >
+                {item.section !== plan.scenes[i - 1]?.section && (
+                  <h3 className="mb-2 break-words font-mono text-xs font-semibold uppercase tracking-wide text-port-text">
+                    {item.heading}
+                  </h3>
+                )}
+                <div className="grid gap-2 @xl:grid-cols-[7.5rem_minmax(0,1fr)]">
+                  <div className="flex flex-wrap items-center gap-1.5 @xl:flex-col @xl:items-start">
+                    <p className="min-w-0 max-w-full break-words text-xs font-medium text-port-accent">
+                      Shot {item.sceneId}
+                      <span className="block text-[11px] tabular-nums text-port-text-muted">
+                        {time(item.startSec)} – {time(item.endSec)}
+                      </span>
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        className="port-studio-btn"
+                        aria-label={`Edit shot ${item.sceneId}`}
+                        disabled={disabled}
+                        onClick={() => { onSelect(item.sceneId); setEditing(excerpt(body, item)); }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="port-studio-btn"
+                        aria-label={`Rehearse shot ${item.sceneId}`}
+                        onClick={() => onRehearse(item.sceneId)}
+                      >
+                        Rehearse
+                      </button>
+                    </div>
+                  </div>
+                  <div className="min-w-0 font-mono text-sm leading-relaxed">
+                    <ScriptLines shot={item} manuscript />
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
