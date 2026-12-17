@@ -89,7 +89,7 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
     if (renderFrame.type === 'complete') {
       toast.success('Timeline rendered');
       setRenderJob(null);
-      navigate(`/media/history?focus=${renderFrame.result.id}`);
+      navigate(`/media/history?preview=${encodeURIComponent(`video:${renderFrame.result.id}`)}`);
     } else if (renderFrame.type === 'error') {
       toast.error(renderFrame.error || 'Render failed');
       setRenderJob(null);
