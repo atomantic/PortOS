@@ -166,8 +166,8 @@ function main() {
   const options = parseArgs(process.argv.slice(2));
   const { checked, mismatches } = checkImportCase({ ...options, cwd: dirname(dirname(fileURLToPath(import.meta.url))) });
   if (mismatches.length > 0) {
-    console.error(`❌ ${mismatches.length} import path(s) differ from the tracked file only in case — Linux cannot resolve them:`);
-    for (const { file, specifier, tracked } of mismatches) console.error(`  ${file}: '${specifier}' → tracked as ${tracked}`);
+    console.error(`❌ check-import-case: ${mismatches.length} import path(s) differ from the tracked file only in case — Linux cannot resolve them:`);
+    for (const { file, specifier, tracked } of mismatches) console.error(`  import ${file}: '${specifier}' → tracked as ${tracked}`);
     process.exitCode = 1;
     return;
   }

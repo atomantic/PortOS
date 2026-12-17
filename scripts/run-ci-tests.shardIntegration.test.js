@@ -447,7 +447,7 @@ describe('always-run guard time budget through the real runner (#16551, #16996)'
       expect(enforced.status).toBe(1);
       expect(enforced.stdout.match(/^GUARD_LOAD_LOG$/gm)).toHaveLength(2);
       expect(enforced.stderr).toContain(`::error title=Guard over its time budget::${over}`);
-      expect(enforced.stderr).toContain(`❌ Guard over its time budget: ${over}`);
+      expect(enforced.stderr).toContain(`❌ run-ci-tests: Guard over its time budget: ${over}`);
       expect(ranSets(enforced.stdout)).toEqual([[guardSelector, 'test/guards/repo.guard.test.js'], [`../${scheduled}`], [`../${other}`]]);
       const timings = enforced.stdout.split('\n')
         .filter(line => line.startsWith('⏱️ Guard timing '));
@@ -460,7 +460,7 @@ describe('always-run guard time budget through the real runner (#16551, #16996)'
 
       const slowScheduled = run({ CI_GUARD_BUDGET: 'enforce', FAKE_SLOW_GUARD: `../${scheduled}` });
       expect(slowScheduled.status).toBe(1);
-      expect(slowScheduled.stderr).toContain(`❌ Guard over its time budget: ${scheduled} 6.5s over the 4.0s per-guard budget.`);
+      expect(slowScheduled.stderr).toContain(`❌ run-ci-tests: Guard over its time budget: ${scheduled} 6.5s over the 4.0s per-guard budget.`);
 
       // An over-budget fixture stays in the normal pass and emits no guard timing.
       const ordinary = run({});

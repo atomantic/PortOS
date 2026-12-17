@@ -59,7 +59,7 @@ export async function runUsageRepairCli({ label, load, printPlan, describeApplie
       if (result.added === 0) console.log('Nothing to apply.');
     });
   } catch (error) {
-    console.error(`❌ ${label} usage backfill failed: ${error.message}`);
+    console.error(`❌ usage repair: ${label} usage backfill failed: ${error.message}`);
     process.exitCode = 1;
   }
 }

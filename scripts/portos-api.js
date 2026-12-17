@@ -359,7 +359,7 @@ export const main = async (argv = process.argv.slice(2), env = process.env) => {
     if (out) console.log(out);
     return 0;
   }
-  console.error(`❌ ${parsed.method} ${parsed.path} → ${status}`);
+  console.error(`❌ portos-api: ${parsed.method} ${parsed.path} → ${status}`);
   if (out) console.error(out);
   if (status === 401) {
     if (!token) {
@@ -382,7 +382,7 @@ if (isDirectlyInvoked(import.meta.url)) {
   main()
     .then((code) => { process.exitCode = code; })
     .catch((err) => {
-      console.error(`❌ ${err.message}`);
+      console.error(`❌ portos-api: ${err.message}`);
       if (/needs|Unknown command|must be/.test(err.message)) console.error(USAGE);
       process.exitCode = 1;
     });

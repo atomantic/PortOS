@@ -350,7 +350,7 @@ export async function spawnNpm(scope, script, extraArgs, label, {
     if (hasOtherTestFailures(result.output)) {
       // The crash retry only clears the crash itself — a real assertion
       // failure elsewhere in the same run must still fail the job.
-      console.error(`❌ ${relPath}'s worker crash recovered on retry, but the run also has a real test failure — not masking it`);
+      console.error(`❌ test runner: ${relPath}'s worker crash recovered on retry, but the run also has a real test failure — not masking it`);
       return result.status;
     }
     console.log(`✅ ${relPath} passed on retry — treating the original worker crash as a runner fault, not a regression`);
@@ -359,12 +359,12 @@ export async function spawnNpm(scope, script, extraArgs, label, {
 
   if (extractCrashedTestFile(retry.output)) {
     await diagnose(retryStartedAt);
-    console.error(`❌ ${relPath} crashed again on retry — this reproduces, not a runner fluke`);
+    console.error(`❌ test runner: ${relPath} crashed again on retry — this reproduces, not a runner fluke`);
     console.error(formatErrorAnnotation('Vitest worker crashed', `The worker crashed natively on ${relPath}, again on retry`));
   } else {
     // The retry failed for a different reason (an assertion, a real error) —
     // report it as an ordinary test failure, not a repeat native crash.
-    console.error(`❌ ${relPath} failed on retry, but not with the same native crash — treating it as a real failure`);
+    console.error(`❌ test runner: ${relPath} failed on retry, but not with the same native crash — treating it as a real failure`);
   }
   return retry.status || result.status;
 }

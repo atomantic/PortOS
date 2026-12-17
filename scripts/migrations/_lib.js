@@ -273,7 +273,7 @@ export function makeSplitMigration({
         // survives via the runMigrations().catch() in server/index.js.
         throw new Error(`${migrationLabel}: ${sourcePath} is unreadable — repair or remove it, then reboot to retry the split`);
       }
-      console.warn(`⚠️ ${migrationLabel}: ${sourcePath} unreadable — skipping. Resolve manually before next boot.`);
+      console.warn(`⚠️ migrations: ${migrationLabel}: ${sourcePath} unreadable — skipping. Resolve manually before next boot.`);
       return { ok: false, reason: 'unreadable' };
     }
 
@@ -296,7 +296,7 @@ export function makeSplitMigration({
         if (onUnreadable === 'throw') {
           throw new Error(`${migrationLabel}: ${sourcePath} has a malformed "${recordsKey}" container (expected an object map) — repair or remove it, then reboot to retry the split`);
         }
-        console.warn(`⚠️ ${migrationLabel}: ${sourcePath} has a malformed "${recordsKey}" container — skipping. Resolve manually before next boot.`);
+        console.warn(`⚠️ migrations: ${migrationLabel}: ${sourcePath} has a malformed "${recordsKey}" container — skipping. Resolve manually before next boot.`);
         return { ok: false, reason: 'unreadable' };
       }
       pairs = Object.entries(container ?? {}).filter(([key]) => !RESERVED_MAP_KEYS.has(key));
@@ -313,18 +313,18 @@ export function makeSplitMigration({
     for (const [rawId, record] of pairs) {
       if (!record || typeof record !== 'object') {
         invalid += 1;
-        console.warn(`⚠️ ${migrationLabel}: skipping non-object ${recordNoun} record (left in backup for manual recovery)`);
+        console.warn(`⚠️ migrations: ${migrationLabel}: skipping non-object ${recordNoun} record (left in backup for manual recovery)`);
         continue;
       }
       const id = typeof rawId === 'string' ? rawId : null;
       if (!id || !idPattern.test(id)) {
         invalid += 1;
-        console.warn(`⚠️ ${migrationLabel}: skipping ${recordNoun} with invalid id "${id}" (left in backup for manual recovery)`);
+        console.warn(`⚠️ migrations: ${migrationLabel}: skipping ${recordNoun} with invalid id "${id}" (left in backup for manual recovery)`);
         continue;
       }
       if (extraValid && !extraValid(record)) {
         invalid += 1;
-        console.warn(`⚠️ ${migrationLabel}: skipping ${recordNoun} id "${id}" — failed validity check (left in backup for manual recovery)`);
+        console.warn(`⚠️ migrations: ${migrationLabel}: skipping ${recordNoun} id "${id}" — failed validity check (left in backup for manual recovery)`);
         continue;
       }
       if (existingIds.has(id)) {
@@ -788,7 +788,7 @@ export async function readCosConfig({ rootDir, label = 'migration' }) {
     } catch {
       // Not necessarily the final answer — the next source in the list may
               // still carry a usable config, so this says only what was skipped.
-              console.warn(`⚠️ ${label}: invalid JSON in ${relPath}; ignoring it`);
+              console.warn(`⚠️ migrations: ${label}: invalid JSON in ${relPath}; ignoring it`);
       continue;
     }
     // config.json IS the config; state.json nests it under `config`.
@@ -882,7 +882,7 @@ export function makeBrainSeedMigration({ logTag, entityType, seedIds, seedLabel,
         // Present (a user-edited copy / peer copy / tombstone) or unreadable —
         // either way, leave it alone.
         if (read.state === 'invalid') {
-          console.error(`❌ ${logTag}: ${id}/index.json is unreadable (${read.error}) — leaving it untouched.`);
+          console.error(`❌ migrations: ${logTag}: ${id}/index.json is unreadable (${read.error}) — leaving it untouched.`);
         }
         skipped += 1;
         continue;
@@ -900,7 +900,7 @@ export function makeBrainSeedMigration({ logTag, entityType, seedIds, seedLabel,
     let legacyAdded = 0;
     const legacyRead = await seedReadJsonTagged(legacyPath);
     if (legacyRead.state === 'invalid') {
-      console.error(`❌ ${logTag}: data/brain/${entityType}.json exists but is unreadable (${legacyRead.error}) — leaving it untouched.`);
+      console.error(`❌ migrations: ${logTag}: data/brain/${entityType}.json exists but is unreadable (${legacyRead.error}) — leaving it untouched.`);
     } else if (legacyRead.state === 'ok') {
       const live = legacyRead.doc && typeof legacyRead.doc === 'object' ? legacyRead.doc : {};
       if (!live.records || typeof live.records !== 'object') live.records = {};

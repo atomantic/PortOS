@@ -79,7 +79,7 @@ export function runCli(argv, { read = tryRead, write = writeFileSync, expected =
   }
   const mismatched = compareStamp(stamp, read(stampPath(label)));
   if (mismatched.length) {
-    console.error(`❌ ${label}: node_modules is not a trusted-rebuilt tree (${mismatched.join(', ')})`);
+    console.error(`❌ trusted rebuild: ${label}: node_modules is not a trusted-rebuilt tree (${mismatched.join(', ')})`);
     console.error('   It was cached before the rebuild, or built for a different allowlist or ABI.');
     return 1;
   }
