@@ -1,4 +1,4 @@
-vi.mock('../../services/apiTracks.js', () => ({ listTracks: vi.fn(async () => []) }));
+vi.mock('../../services/apiTracks.js', () => ({ listTrackSummaries: vi.fn(async () => []) }));
 vi.mock('../../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../services/apiMusic.js', () => ({ listMusicEngines: vi.fn(() => Promise.resolve({ engines: [] })) }));
 vi.mock('../../services/apiUniverseBuilder.js', () => ({ listUniverseNames: vi.fn(() => Promise.resolve([])) }));
@@ -15,7 +15,7 @@ vi.mock('../ui/Toast');
 import { createCreativeDirectorProject, updateCreativeDirectorProject } from '../../services/apiCreativeDirector.js';
 import { startVideoFromStoryboard } from '../../services/apiStoryboards.js';
 import { listVideoModels } from '../../services/apiImageVideo.js';
-import { listTracks } from '../../services/apiTracks.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
 import VideoDraftDrawer from './VideoDraftDrawer.jsx';
 it('edits the same draft without changing workspace or losing source revisions', async () => {
   const user = userEvent.setup();
@@ -95,12 +95,12 @@ it('holds a storyboard too short for a Video and says why', async () => {
 it('shows a retryable error beside a failed picker read and fills it on retry', async () => {
   const user = userEvent.setup();
   listVideoModels.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce([{ id: 'model-a', name: 'Model A' }]);
-  listTracks.mockRejectedValueOnce(new Error('tracks down'));
+  listTrackSummaries.mockRejectedValueOnce(new Error('tracks down'));
   render(<MemoryRouter initialEntries={['/?videoDraftTab=production']}><VideoDraftDrawer open onClose={vi.fn()} onSaved={vi.fn()} /></MemoryRouter>);
   expect(await screen.findByText(/Could not load media models — boom/)).toBeInTheDocument();
-  const calls = listTracks.mock.calls.length;
+  const calls = listTrackSummaries.mock.calls.length;
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('option', { name: 'Model A' })).toBeInTheDocument();
   expect(screen.queryByText(/Could not load media models/)).not.toBeInTheDocument();
-  expect(listTracks.mock.calls.length).toBe(calls);
+  expect(listTrackSummaries.mock.calls.length).toBe(calls);
 });

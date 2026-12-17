@@ -14,7 +14,7 @@ import { Link } from '../../../lib/router/index.js';
 import { formatLoudness, formatTimecode } from '../../../lib/formatters';
 import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
 import { bounceDawSession, cancelDawBounce, dawBounceEventsUrl } from '../../../services/apiDaw.js';
-import { listTracks, trackAudioUrl } from '../../../services/apiTracks.js';
+import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 
 const FORMATS = [['wav', 'WAV (24-bit)'], ['flac', 'FLAC'], ['mp3', 'MP3 (320k)']];
@@ -43,7 +43,7 @@ export default function DawBounceDialog({ open, onClose, session, flush, onSaved
   useEffect(() => {
     if (!open || options.destination !== 'existing' || tracks) return undefined;
     let live = true;
-    listTracks({ silent: true })
+    listTrackSummaries({ silent: true })
       .then((list) => live && setTracks(Array.isArray(list) ? list : []))
       .catch((err) => live && setError(err?.message || 'Could not load tracks'));
     return () => { live = false; };

@@ -16,7 +16,7 @@ vi.mock('../../../services/apiImageVideo.js', async (importOriginal) => ({
   ...(await importOriginal()), getVideoHistoryItem: vi.fn(async () => null), getUpscalePlan: vi.fn(async () => ({})), upscaleVideo: vi.fn(), previewImagePrompt: vi.fn(async (body) => ({ sentPrompt: body.prompt, promptAdditions: [] })), previewVideoPrompt: vi.fn(async () => ({ backend: 'grok', sentPrompt: 'Preview', promptAdditions: [] })),
 }));
 vi.mock('../../../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), cancelMediaJob: vi.fn(async () => ({ ok: true })) }));
-vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({ ...(await importOriginal()), listTracks: vi.fn(async () => []) }));
+vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({ ...(await importOriginal()), listTrackSummaries: vi.fn(async () => []) }));
 import SceneCard from './SceneCard.jsx';
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);

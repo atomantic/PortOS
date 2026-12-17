@@ -4,7 +4,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
-import { listTracks } from '../../services/apiTracks.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
 import { uploadFile } from '../../services/apiMedia.js';
 import {
   getCodeAnimationProject,
@@ -59,7 +59,7 @@ export default function ProductionFilm() {
     setPromotion({ filmId, ...result });
   });
   const pickTrack = mode => act(async () => {
-    const rows = await listTracks({ silent: true });
+    const rows = await listTrackSummaries({ silent: true });
     setTracks(Array.isArray(rows) ? rows : rows?.tracks || []);
     setPicker({ filmId, mode });
   });

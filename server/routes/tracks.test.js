@@ -48,6 +48,7 @@ vi.mock('../services/tracks/index.js', () => ({
   TRACK_ID_RE: /^track-/,
   RENDER_SOURCES: { UPLOAD: 'upload', SUNO: 'suno', YOUTUBE: 'youtube' },
   listTracks: vi.fn(async () => [{ id: 'track-1', title: 'Intro' }]),
+  listTrackSummaries: vi.fn(async () => [{ id: 'track-1', title: 'Intro' }]),
   getTrack: vi.fn(),
   createTrack: vi.fn(async (input) => ({ id: 'track-new', ...input })),
   updateTrack: vi.fn(async (id, patch) => ({ id, ...patch })),
@@ -150,6 +151,22 @@ describe('tracks routes', () => {
     expect(r.status).toBe(200);
     expect(Array.isArray(r.body)).toBe(true);
     expect(r.body).toHaveLength(120);
+  });
+
+  it('GET /?view=summary serves the picker rows and never reads full records', async () => {
+    tracks.listTrackSummaries.mockResolvedValueOnce([{ id: 'track-1', title: 'Intro', artist: '', durationSec: 12, audioFilename: 'a.wav', createdAt: '2026-01-01T00:00:00.000Z' }]);
+    const r = await request(app).get('/api/tracks?view=summary');
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual([{ id: 'track-1', title: 'Intro', artist: '', durationSec: 12, audioFilename: 'a.wav', createdAt: '2026-01-01T00:00:00.000Z' }]);
+    expect(tracks.listTracks).not.toHaveBeenCalled();
+  });
+
+  it('GET /?view= rejects an unknown view and pages the summary view', async () => {
+    expect((await request(app).get('/api/tracks?view=full')).status).toBe(400);
+    tracks.listTrackSummaries.mockResolvedValueOnce(Array.from({ length: 4 }, (_, i) => ({ id: `track-${i}`, title: `T${i}` })));
+    const r = await request(app).get('/api/tracks?view=summary&limit=2&offset=2');
+    expect(r.body.items.map((row) => row.id)).toEqual(['track-2', 'track-3']);
+    expect(r.body.total).toBe(4);
   });
 
   it('GET / returns a bounded envelope when pagination is requested', async () => {

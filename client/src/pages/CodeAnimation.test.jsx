@@ -75,7 +75,7 @@ vi.mock('../services/apiMoodBoard.js', () => ({
   listMoodBoardNames: vi.fn(),
 }));
 vi.mock('../services/apiTracks.js', () => ({
-  listTracks: vi.fn().mockResolvedValue([]),
+  listTrackSummaries: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({
   listUniverseNames: vi.fn(),
@@ -120,7 +120,7 @@ import {
   cancelCodeAnimationGeneration,
 } from '../services/apiCodeAnimation.js';
 import { listMoodBoardNames } from '../services/apiMoodBoard.js';
-import { listTracks } from '../services/apiTracks.js';
+import { listTrackSummaries } from '../services/apiTracks.js';
 import { uploadFile } from '../services/apiMedia.js';
 import { listUniverseNames, listUniverseStyles } from '../services/apiUniverseBuilder.js';
 
@@ -199,7 +199,7 @@ describe('Code Animation page', () => {
     listUniverseNames.mockResolvedValue([{ id: 'u1', name: 'Example Universe' }]);
     listUniverseStyles.mockResolvedValue([{ id: 'u1', name: 'Example Universe', influences: { embrace: ['ink wash'], avoid: ['photorealism'] } }]);
     listMoodBoardNames.mockResolvedValue([{ id: 'b1', name: 'Dusk' }]);
-    listTracks.mockResolvedValue([]);
+    listTrackSummaries.mockResolvedValue([]);
     listFilmStyles.mockResolvedValue(FILM_STYLES);
     getFilmStyle.mockResolvedValue(BLUEPRINT);
     buildCodeAnimationPrompt.mockResolvedValue({
@@ -697,7 +697,7 @@ describe('Code Animation page', () => {
 
   it('shows an error in the track picker and restores choices on retry', async () => {
     const user = userEvent.setup();
-    listTracks.mockRejectedValueOnce(new Error('Tracks offline')).mockResolvedValueOnce({ tracks: [
+    listTrackSummaries.mockRejectedValueOnce(new Error('Tracks offline')).mockResolvedValueOnce({ tracks: [
       { id: 'example-track', title: 'Example track', audioFilename: 'example.mp3' },
     ] });
     await renderPage();
@@ -711,7 +711,7 @@ describe('Code Animation page', () => {
 
   it('picks a track from the music library, shows library badge, and sends track audio in brief', async () => {
     const user = userEvent.setup();
-    listTracks.mockResolvedValue([
+    listTrackSummaries.mockResolvedValue([
       { id: 'track-1', title: 'Neon Rain', audioFilename: 'neon-rain.mp3', durationSec: 42.5 },
     ]);
     await renderPage();

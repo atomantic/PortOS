@@ -1,7 +1,8 @@
 /**
  * Music track routes.
  *
- *   GET    /api/tracks                 → Track[]   (live, creation order; `?limit`/`?offset`
+ *   GET    /api/tracks                 → Track[]   (live, creation order; `?view=summary` returns picker rows
+ *                                                   { id, title, artist, durationSec, audioFilename, createdAt }; `?limit`/`?offset`
  *                                                   switch it to the bounded
  *                                                   `{ items, total, limit, offset }` envelope)
  *   POST   /api/tracks                 → Track
@@ -51,6 +52,7 @@
 
 import {
   trackRenderQuerySchema,
+  trackListQuerySchema,
   trackAnalyzeSchema,
   createSchema,
   patchSchema,
@@ -175,8 +177,8 @@ router.patch('/:id/analyze/sections', asyncHandler(async (req, res) => {
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
-  const page = validateRequest(paginationQuerySchema, req.query);
-  const list = await tracks.listTracks();
+  const { view, ...page } = validateRequest(trackListQuerySchema, req.query);
+  const list = view === 'summary' ? await tracks.listTrackSummaries() : await tracks.listTracks();
   if (!isPaginationRequested(page)) return res.json(list);
   res.json(paginateArray(list, page, { defaultLimit: 50, maxLimit: 500 }));
 }));

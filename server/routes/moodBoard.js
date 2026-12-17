@@ -28,7 +28,7 @@ import {
   analyzeSchema,
   refineTasteSchema,
 } from '../lib/moodBoardValidation.js';
-import { moodBoardCombineSchema, moodBoardListQuerySchema } from '../lib/moodBoardValidation.js';
+import { moodBoardCombineSchema, moodBoardListQuerySchema, moodBoardPinsQuerySchema } from '../lib/moodBoardValidation.js';
 import { synthesizeBoardStyle } from '../services/moodBoardStyleSynthesis.js';
 import { composeBoardPrompt } from '../services/moodBoardCompositeStyle.js';
 import { extractBoardTaste } from '../services/moodBoard/extractTaste.js';
@@ -36,6 +36,8 @@ import { previewBoardTasteRefine, refineBoardTaste } from '../services/moodBoard
 import { startAnalyzeJob, getAnalyzeJob } from '../services/moodBoard/analyzeJob.js';
 import {
   listBoards,
+  listBoardSummaries,
+  listBoardPins,
   listBoardNames,
   getBoard,
   createBoard,
@@ -74,7 +76,7 @@ router.get('/:id/generate', asyncHandler(async (req, res) => {
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(moodBoardListQuerySchema, req.query);
-  const boards = await listBoards({ omitItemAnalysis: query.view === 'summary' });
+  const boards = query.view === 'summary' ? await listBoardSummaries() : await listBoards();
   if (!isPaginationRequested(query)) {
     return res.json(boards);
   }
@@ -84,6 +86,11 @@ router.get('/', asyncHandler(async (req, res) => {
 // Registered ahead of `/:id` so the literal path is not read as a board id.
 router.get('/names', asyncHandler(async (_req, res) => {
   res.json(await listBoardNames());
+}));
+
+// Pin menu rows: `{ id, name, pinnedItemId }` per board for one asset (?mediaKey= or ?imageUrl=).
+router.get('/pins', asyncHandler(async (req, res) => {
+  res.json(await listBoardPins(validateRequest(moodBoardPinsQuerySchema, req.query)));
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {

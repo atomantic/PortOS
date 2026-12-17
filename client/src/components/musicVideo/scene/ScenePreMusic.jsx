@@ -4,7 +4,7 @@ import { Plus, X } from '../../icons';
 import {
   PRE_MUSIC_DEFAULT_DURATION_SEC, PRE_MUSIC_DURATION_RANGE, PRE_MUSIC_EFFECTS, PRE_MUSIC_LAYER_LIMIT, normalizePreMusic,
 } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { listTracks } from '../../../services/apiTracks.js';
+import { listTrackSummaries } from '../../../services/apiTracks.js';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
 import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
@@ -13,7 +13,7 @@ import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
 // Sliders and times move a frame at a time on the render's 24 fps grid.
 const STEP_SEC = 1 / 24;
 const fetchTracks = async () => {
-  const data = await listTracks({ silent: true });
+  const data = await listTrackSummaries({ silent: true });
   return Array.isArray(data) ? data : data?.tracks || [];
 };
 const percent = (v) => `${Math.round(v * 100)}%`;

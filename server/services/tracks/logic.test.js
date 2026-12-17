@@ -1,11 +1,30 @@
 import { describe, it, expect } from 'vitest';
 import {
   sanitizeTrack, buildTrackRecord, applyTrackPatch, mergeTrackRecord, trackAudioFilename,
-  sanitizeRender, makeRender, selectRenderPatch, deleteRenderPatch,
+  sanitizeRender, makeRender, summarizeTrack, selectRenderPatch, deleteRenderPatch,
   TITLE_MAX, CONCEPT_MAX, LYRICS_MAX, DURATION_MIN_SEC, DURATION_MAX_SEC, RENDERS_MAX,
 } from './logic.js';
 
 describe('tracks logic', () => {
+  describe('summarizeTrack', () => {
+    it('keeps exactly the picker fields and agrees with sanitizeTrack on each', () => {
+      const raw = {
+        id: 'track-1', title: '  Intro  ', artist: ' Fictional Band ', engine: 'ace', durationSec: 61.4, audioFilename: ' intro.wav ',
+        createdAt: '2026-01-02T00:00:00.000Z', lyrics: 'la la', prompt: 'p', renders: [{ id: 'r1', audioFilename: 'intro.wav' }],
+      };
+      const full = sanitizeTrack(raw);
+      const summary = summarizeTrack(raw);
+      expect(Object.keys(summary).sort()).toEqual(['artist', 'audioFilename', 'createdAt', 'durationSec', 'id', 'title']);
+      for (const key of Object.keys(summary)) expect(summary[key]).toBe(full[key]);
+    });
+
+    it('drops what sanitizeTrack drops and normalizes an out-of-range duration to null', () => {
+      expect(summarizeTrack(null)).toBeNull();
+      expect(summarizeTrack({ id: 'track-1', title: '   ' })).toBeNull();
+      expect(summarizeTrack({ id: 'track-1', title: 'T', durationSec: DURATION_MAX_SEC + 1000 }).durationSec).toBeNull();
+    });
+  });
+
   describe('sanitizeTrack', () => {
     it('drops records without an id or title', () => {
       expect(sanitizeTrack(null)).toBeNull();

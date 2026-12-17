@@ -27,7 +27,7 @@ vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
   trackAudioUrl: (filename) => `/data/music/${filename}`,
   saveSuperColliderTake: vi.fn(),
-  listTracks: vi.fn(async () => [{ id: 'library-track', title: 'Library harmony', audioFilename: 'harmony.wav' }]),
+  listTrackSummaries: vi.fn(async () => [{ id: 'library-track', title: 'Library harmony', audioFilename: 'harmony.wav' }]),
   listCodeSongs: vi.fn(async () => ({ items: [], total: 0 })),
   getTrack: vi.fn(),
 }));
