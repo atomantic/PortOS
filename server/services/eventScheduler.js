@@ -602,8 +602,12 @@ function runEventFloating(event) {
   const joined = activeRuns.has(event.id)
   runEvent(event).then(() => {
     // A replacement timer consumed its slot while the previous registration
-    // was running. Re-arm only that still-current registration after the join.
-    if (joined && scheduledEvents.get(event.id) === event) rearm(event)
+    // was running. Only the still-current registration continues after the join.
+    if (!joined || scheduledEvents.get(event.id) !== event) return
+    // A one-shot replacement never ran its own handler (the join skipped it), so
+    // run it now; rearm() would deactivate it and kill a self-rearming chain.
+    if (event.type === 'once') runEventFloating(event)
+    else rearm(event)
   }).catch(err => {
     console.error(`❌ Event ${event.id} run failed: ${err.message}`)
   })

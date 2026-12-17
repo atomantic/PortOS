@@ -673,6 +673,22 @@ describe('schedule() lifecycle with fake timers', () => {
     expect(getEvent('replace-cancel')).toBeNull();
   });
 
+  it('runs a replacement once event that fired during an active run after it settles', async () => {
+    let release;
+    const original = vi.fn(() => new Promise(resolve => { release = resolve; }));
+    schedule({ id: 'replace-once', type: 'once', delayMs: 1000, handler: original });
+    await vi.advanceTimersByTimeAsync(1000);
+    const replacement = vi.fn();
+    schedule({ id: 'replace-once', type: 'once', delayMs: 1000, handler: replacement });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(replacement).not.toHaveBeenCalled();
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(replacement).toHaveBeenCalledTimes(1);
+    expect(original).toHaveBeenCalledTimes(1);
+    expect(getEvent('replace-once').active).toBe(false);
+  });
+
   it('triggerNow() returns false for an unknown id', async () => {
     expect(await triggerNow('does-not-exist')).toBe(false);
   });
