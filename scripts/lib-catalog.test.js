@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catalogModuleNames, discoverSearchDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { discoverSearchDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 

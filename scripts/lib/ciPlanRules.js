@@ -6,7 +6,7 @@
  * Builtins only: the planner runs before `npm ci`.
  */
 
-import { dirname, join, posix } from 'path';
+import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
 import { SERVER_LINT_RE } from './serverLintSurface.js';
