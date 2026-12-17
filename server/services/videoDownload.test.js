@@ -146,16 +146,7 @@ describe('listDownloads / deleteDownload', () => {
     const list = await listDownloads();
     expect(list).toHaveLength(1);
     expect(list[0].id).toBe('dl-1');
-    expect(list[0].filePath).toBe(join(PATHS.videos, 'downloaded-dl-1.mp4'));
-    expect(historyStore.items[1].filePath).toBeUndefined();
-  });
-
-  it('omits paths for missing or invalid local files', async () => {
-    access.mockRejectedValueOnce(new Error('missing'));
-    historyStore.items.push({ id: 'bad', source: 'download', filename: '../outside.mp4' });
-    const list = await listDownloads();
-    expect(list.every((item) => !item.filePath)).toBe(true);
-    expect(access).toHaveBeenCalledTimes(1);
+    expect(list[0]).not.toHaveProperty('filePath');
   });
 
   // Uniquely catches a download delete that tombstones a peer's row here

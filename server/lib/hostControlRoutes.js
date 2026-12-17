@@ -145,7 +145,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/legacy-export': 'operator',
   '/api/local-llm': 'open',
   '/api/logs': 'operator',
-  '/api/loops': 'open',
+  '/api/loops': 'operator',
   '/api/loras': 'open',
   // Managed credential inventory: private scopes and app identifiers.
   '/api/managed-untrusted-admin': 'operator',
@@ -180,7 +180,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/network-exposure': 'operator',
   // Obsidian vaults: arbitrary host directories and note contents (#19729).
   '/api/notes': 'operator',
-  '/api/notifications': 'open',
+  '/api/notifications': 'operator',
   '/api/palette': 'open',
   '/api/peer-administration': 'open',
   // The integrity diagnostic fetches credentialed peer manifests (#23137).
@@ -288,6 +288,18 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/mind/maintainer',
   'GET /api/cos/mind/maintainer/watchdog',
   'GET /api/cos/mind/reflection',
+  // Recipes follow the Mind settings gate; tasks, briefings and job notepads carry prompts and private notes (#23737).
+  'GET /api/cos/mind/recipes',
+  'GET /api/cos/mind/recipes/:recipeId',
+  'GET /api/cos/tasks',
+  'GET /api/cos/tasks/user',
+  'GET /api/cos/tasks/internal',
+  'GET /api/cos/tasks/:id',
+  'GET /api/cos/briefings',
+  'GET /api/cos/briefings/latest',
+  'GET /api/cos/briefings/:date',
+  'GET /api/cos/jobs/:id/notepad',
+  'GET /api/cos/jobs/:id/notepad/:key',
   // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
   'GET /api/cos/agents/:id',
   'GET /api/cos/agents/:id/prompt',
