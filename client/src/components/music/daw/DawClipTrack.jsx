@@ -18,12 +18,24 @@ const DRAG_SLOP_PX = 3;
 const EDGE = 'absolute inset-y-0 z-10 w-2 cursor-ew-resize touch-none bg-white/0 hover:bg-white/30 pointer-coarse:w-4';
 const FADE = 'absolute top-0 z-10 h-3 w-3 cursor-ew-resize touch-none rounded-sm border border-white/70 bg-port-bg pointer-coarse:h-5 pointer-coarse:w-5';
 
+const MAX_WAVE_PX = 8192;
+
+/**
+ * Backing width cap for a clip's waveform: one column per peak bucket, at most MAX_WAVE_PX.
+ * Peaks hold a fixed bucket count, so backing columns past it add no detail; CSS stretches the rest.
+ * Capping by the clip's own span instead would blur a short clip cut from a long source at normal zoom.
+ */
+function waveWidthCap(source) {
+  if (!source?.peaks) return MAX_WAVE_PX;
+  return Math.min(MAX_WAVE_PX, Math.max(1, source.peaks.length / 2));
+}
+
 /** Min/max waveform of the part of the source a clip plays, repeated across a looped clip. */
 function ClipWave({ clip, source, pxPerSec, color }) {
   const ref = useRef(null);
   useEffect(() => {
     const canvas = ref.current;
-    const ctx = canvas && fitCanvas(canvas);
+    const ctx = canvas && fitCanvas(canvas, { maxWidth: waveWidthCap(source) });
     if (!ctx || !source?.peaks || !(source.seconds > 0)) return;
     const { width, height } = canvas;
     const scale = width / (canvas.clientWidth || width);
