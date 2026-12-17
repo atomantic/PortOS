@@ -2,8 +2,11 @@ import { latestMusicVideoReviewDraft } from '../../../../../server/lib/musicVide
 import { resolveStageParam } from '../../../lib/musicVideoStages.js';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from '../../../lib/router/index.js';
-import { unfoldToAnchor } from '../../../lib/unfoldToAnchor.js';
+import { findFoldedAnchorHost, unfoldToAnchor } from '../../../lib/unfoldToAnchor.js';
 import { SETTINGS_TAB_IDS } from '../projectSettingsTabs.js';
+
+// Frames to wait for a folded section's body to render after its host opens.
+const ANCHOR_RENDER_FRAMES = 30;
 
 export default function useMusicVideoWorkspaceNavigation({
   selected, statusKnown, progress,
@@ -62,18 +65,34 @@ export default function useMusicVideoWorkspaceNavigation({
   const [readyStage, setReadyStage] = useState(null);
   useEffect(() => {
     const anchor = location.hash.slice(1);
-    if (!anchor || !selected || readyStage !== activeStage) return;
-    const el = document.getElementById(anchor);
-    if (!el) return;
-    // An anchor inside a folded section (Production review, a Publish card or
-    // platform row) unfolds it first; a React-state fold renders a frame later.
-    const land = () => {
-      el.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-      const focusable = el.matches('[tabindex], button, input, select, textarea, a') ? el : el.querySelector('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a');
-      focusable?.focus?.({ preventScroll: true });
+    if (!anchor || !selected || readyStage !== activeStage) return undefined;
+    // An anchor inside a section that renders on first open is not in the DOM until the section
+    // opens: open its declared host, then land once the body has rendered.
+    const landOn = (el) => {
+      // An anchor inside a folded section (Production review, a Publish card or
+      // platform row) unfolds it first; a React-state fold renders a frame later.
+      const land = () => {
+        el.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+        const focusable = el.matches('[tabindex], button, input, select, textarea, a') ? el : el.querySelector('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a');
+        focusable?.focus?.({ preventScroll: true });
+      };
+      if (unfoldToAnchor(el)) requestAnimationFrame(land);
+      else land();
     };
-    if (unfoldToAnchor(el)) requestAnimationFrame(land);
-    else land();
+    const el = document.getElementById(anchor);
+    if (el) { landOn(el); return undefined; }
+    const host = findFoldedAnchorHost(anchor);
+    if (!host) return undefined;
+    host.open = true;
+    let frames = 0;
+    let handle = 0;
+    const waitForBody = () => {
+      const found = document.getElementById(anchor);
+      if (found) landOn(found);
+      else if (++frames < ANCHOR_RENDER_FRAMES) handle = requestAnimationFrame(waitForBody);
+    };
+    handle = requestAnimationFrame(waitForBody);
+    return () => cancelAnimationFrame(handle);
   }, [activeStage, readyStage, location.key, selectedId, !!selected]);
   // Edit shot (from the preview player) opens that shot's card on Shots, in the side panel; in the editor, in its inspector.
   const editShot = (sceneId) => {

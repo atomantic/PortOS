@@ -34,6 +34,13 @@ const CLIP_RETRY_MS = 1500;
 // A playing shot's clip whose download stalls is restarted at most this often.
 const CLIP_STALL_RELOAD_MS = 5000;
 
+// Before the first play, seek or step of this visit only the current shot's metadata (its first
+// frame) loads; later shots wait. After that the next shots load in full so cuts stay gapless.
+function clipPreload(offset, touched) {
+  if (!touched) return offset === 0 ? 'metadata' : 'none';
+  return offset <= 1 ? 'auto' : 'metadata';
+}
+
 /**
  * A shot's selected video clip, muted under the master song and kept in step
  * with it while its shot is `current`.
@@ -273,8 +280,9 @@ function AnimaticPictures({ project, playback }) {
   const {
     film, shot, filmGap, filmClip, picture, stillShot, clock, stillFps, beats, shotEffect,
     documentCamera, lyricLayer, label, clipShots, cold, nearToggles, nearFades, scenes, allScenes,
-    audioRef, time, layered,
+    audioRef, time, layered, touched,
   } = playback;
+  const preloadFor = (offset) => clipPreload(offset, touched);
   const cardInFrame = !lyricLayer.overlay;
 
   return (
@@ -287,17 +295,17 @@ function AnimaticPictures({ project, playback }) {
       {clipShots.map(({ scene, offset, clip }) => (clip ? (
         // Keyed by the render too: a shot rendered again writes the same file, and must load anew.
         <ShotClip key={`${scene.sceneId}:${clip.file}:${clip.version}`} scene={scene} src={musicVideoBlenderMediaUrl(project.id, clip.file)}
-          audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId && !filmGap} preload={offset <= 1 ? 'auto' : 'metadata'} />
+          audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId && !filmGap} preload={preloadFor(offset)} />
       ) : (
         <ShotColorMatchFrame key={`${cold.active ? 'cold:' : ''}${scene.sceneId}:${scene.videoHistoryId}`} project={project} scene={scene} className="pointer-events-none absolute inset-0 h-full w-full">
           {documentCamera ? (
             <DocumentFootageMove scene={scene} camera={documentCamera} audioRef={clock.ref} time={clock.time}>
               <ShotClip scene={scene} audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId}
-                preload={offset <= 1 ? 'auto' : 'metadata'} />
+                preload={preloadFor(offset)} />
             </DocumentFootageMove>
           ) : (
             <ShotClip scene={scene} audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId}
-              preload={offset <= 1 ? 'auto' : 'metadata'} />
+              preload={preloadFor(offset)} />
           )}
         </ShotColorMatchFrame>
       )))}

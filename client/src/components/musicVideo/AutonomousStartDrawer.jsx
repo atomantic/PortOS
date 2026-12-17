@@ -122,7 +122,8 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
       )}
     >
       <form id={formId} onSubmit={handleSubmit} className="space-y-2" onInvalidCapture={(event) => {
-        // Native validation must be able to focus fields in collapsed advanced options.
+        // Native validation must be able to focus fields in collapsed advanced options, so those
+        // sections stay mounted while folded (StageSection keepMounted).
         const section = event.target.closest('details');
         if (section) section.open = true;
       }}>
@@ -164,7 +165,7 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
 
         <CodeAuthoringPicker value={draft.authoring} onChange={(authoring) => patch({ authoring })} onValidityChange={setAuthoringReady} disabled={submitting} />
 
-        <StageSection title="Audio & style" summary={[!sunoModelValid && 'Check the Suno model version', guidanceOverLimit && 'Guidance exceeds the character limit'].filter(Boolean).join(' · ')}>
+        <StageSection title="Audio & style" keepMounted summary={[!sunoModelValid && 'Check the Suno model version', guidanceOverLimit && 'Guidance exceeds the character limit'].filter(Boolean).join(' · ')}>
           {!reusingSong && (
             <div className="max-w-[16rem]">
               <label htmlFor="mv-auto-target-duration" className="block text-xs text-port-text-muted mb-1">Target duration (seconds)</label>
@@ -234,7 +235,7 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
           </div>
         </StageSection>
 
-        <StageSection title="Models & review">
+        <StageSection title="Models & review" keepMounted>
           <div>
             <label htmlFor="mv-auto-generations" className="block text-xs text-port-text-muted mb-1">Max generations</label>
             <input id="mv-auto-generations" type="number" min="1" max="500" step="1" value={draft.maxGenerations} onChange={(e) => patch({ maxGenerations: e.target.value })} className={inputClass} />

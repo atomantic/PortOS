@@ -2,6 +2,7 @@
  * Music Video page suite for the Look step container (`useCastSetsStageWiring`): visual-spec references, the queued look saves, the check-in and its development files.
  * Drives the real page through the shared scaffold in `test/musicVideoPageMocks.jsx`.
  */
+import { openDisclosure } from '../../../test/openDisclosure.js';
 import { describe, it, expect, vi } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
@@ -63,6 +64,7 @@ describe('MusicVideo pull references from universe (#8978)', () => {
     });
     updateMusicVideoProject.mockImplementation(savedProjectEdits(UNIVERSE_PROJECT));
     await openProject(UNIVERSE_PROJECT, 'cast-sets');
+    await openDisclosure('Mood board & other asset links');
 
     fireEvent.click(await screen.findByRole('button', { name: /^Pull from universe$/ }));
     await waitFor(() => expect(getUniverse).toHaveBeenCalledWith('u1', { silent: true }));
@@ -84,6 +86,7 @@ describe('MusicVideo pull references from universe (#8978)', () => {
       characters: [], places: [{ id: 'p1', name: 'Harbor', imageRefs: ['harbor.png'] }], objects: [],
     });
     await openProject(UNIVERSE_PROJECT, 'cast-sets');
+    await openDisclosure('Mood board & other asset links');
     fireEvent.click(await screen.findByRole('button', { name: /^Pull from universe$/ }));
     await waitFor(() => expect(getUniverse).toHaveBeenCalledTimes(1));
     expect(updateMusicVideoProject).not.toHaveBeenCalled();
@@ -95,6 +98,7 @@ describe('MusicVideo pull references from universe (#8978)', () => {
     getUniverse.mockReturnValueOnce(new Promise((resolve) => { resolveUniverse = resolve; }));
     updateMusicVideoProject.mockImplementation(savedProjectEdits(UNIVERSE_PROJECT));
     await openProject(UNIVERSE_PROJECT, 'cast-sets');
+    await openDisclosure('Mood board & other asset links');
 
     fireEvent.click(await screen.findByRole('button', { name: /^Pull from universe$/ }));
     await waitFor(() => expect(getUniverse).toHaveBeenCalledTimes(1));
@@ -121,6 +125,7 @@ describe('MusicVideo pull references from universe (#8978)', () => {
 
   it('does not offer Pull from universe when the project has no linked universe', async () => {
     await openProject(PROJECT_NO_CLIP, 'cast-sets');
+    await openDisclosure('Mood board & other asset links');
     expect(screen.queryByRole('button', { name: /Pull from universe/i })).toBeNull();
   });
 });

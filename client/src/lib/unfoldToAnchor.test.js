@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { unfoldToAnchor } from './unfoldToAnchor.js';
+import { findFoldedAnchorHost, unfoldToAnchor } from './unfoldToAnchor.js';
 
 describe('unfoldToAnchor', () => {
   it('opens details around the anchor and presses each folded toggle, outermost too', () => {
@@ -25,5 +25,14 @@ describe('unfoldToAnchor', () => {
     expect(unfoldToAnchor(document.getElementById('a'))).toBe(false);
     expect(click).not.toHaveBeenCalled();
     expect(unfoldToAnchor(null)).toBe(false);
+  });
+});
+
+describe('findFoldedAnchorHost', () => {
+  it('finds the details that declares an anchor its folded body has not rendered yet', () => {
+    document.body.innerHTML = '<details id="a" data-anchors="x y"></details><details id="b" data-anchors="z"></details>';
+    expect(findFoldedAnchorHost('y').id).toBe('a');
+    expect(findFoldedAnchorHost('z').id).toBe('b');
+    expect(findFoldedAnchorHost('missing')).toBeNull();
   });
 });

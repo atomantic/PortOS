@@ -28,6 +28,7 @@ import { createTestPhaseDiagnostics } from '../../../../../lib/testPhaseDiagnost
 import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, addMusicVideoSceneTake, getMusicVideoProject, } from '../../../services/apiMusicVideo.js';
 import { getVideoHistoryItem, } from '../../../services/apiImageVideo.js';
 import { problem, withProblems } from '../../../test/musicVideoProblems.js';
+import { openDisclosure } from '../../../test/openDisclosure.js';
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
@@ -85,6 +86,7 @@ describe('MusicVideo clip timing saves', () => {
 describe('MusicVideo musical timeline', () => {
   it('renders waveform, beat evidence, legend, and the detected rhythmic window', async () => {
     await renderProjectStage(PROJECT_ANALYZED, 'produce');
+    await openDisclosure('Shot timing');
     expect(await screen.findByRole('img', { name: /audio waveform overview with 4 beats and 1 downbeats/i })).toBeTruthy();
     expect(screen.getByText(/waveform, sections, and 4\/4 beat-grid assumption/i)).toBeTruthy();
     expect(screen.getByText(/detected near 0:40\.00–1:10\.00/i)).toBeTruthy();
@@ -351,6 +353,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     }]);
     renderAt('/music-video/mv-1/produce');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
+    await openDisclosure('Shot timing');
     const list = screen.getByRole('region', { name: 'Shot list' });
     const rows = within(list).getAllByRole('button', { name: /^Edit / });
     // A new shot with no timing yet stays listed, last and unnumbered, with its problem.
@@ -376,6 +379,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     listMusicVideoProjects.mockResolvedValue([{ ...PROJECT_WITH_CLIP, scenes: [{ sceneId: 's1', order: 0, startSec: 0, endSec: 4 }] }]);
     renderAt('/music-video/mv-1/produce?shots=fix');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
+    await openDisclosure('Shot timing');
     const list = screen.getByRole('region', { name: 'Shot list' });
     expect(within(list).getByRole('button', { name: 'Edit Shot 1' })).toBeInTheDocument();
     expect(within(list).queryByRole('group', { name: 'Filter shots' })).toBeNull();
