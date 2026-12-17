@@ -114,6 +114,16 @@ describe('RigPanel retarget lane', () => {
     mock.getRiggingReadiness.mockResolvedValue(RUNTIME_READY);
   });
 
+  it('shows why the last rig attempt failed next to the earlier rig that still works (#23656)', async () => {
+    const kept = {
+      ...RIGGED_RECORD,
+      rig: { ...RIGGED_RECORD.rig, status: 'ready', error: 'Automatic weighting left 4.2% of 10000 vertices unweighted.' },
+    };
+    render(<RigPanel record={kept} onRecordChange={() => {}} />);
+    expect(await screen.findByText(/earlier rig is kept: Automatic weighting left 4\.2%/)).toBeInTheDocument();
+    expect(screen.getByText(/Rigged against/)).toBeInTheDocument();
+  });
+
   it('explains an empty clip library instead of rendering a dead picker', async () => {
     mock.listRiggingClips.mockResolvedValue({ clips: [] });
     render(<RigPanel record={RIGGED_RECORD} onRecordChange={() => {}} />);
