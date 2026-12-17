@@ -350,3 +350,41 @@ describe('checkGhHealth host keying (#3358)', () => {
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('checkGhHealth credential keying and remedies (#23959)', () => {
+  const GHE = 'ghe.example.test';
+  beforeEach(() => { __resetGhHealthCache(); spawnMock.mockReset(); });
+  afterEach(() => { vi.useRealTimers(); __resetGhHealthCache(); });
+
+  it('names the enterprise host in the remedy for an unauthenticated GHES host', async () => {
+    spawnMock.mockImplementation(() => fakeChild({ code: 1, stderr: 'HTTP 401: Bad credentials' }));
+    const health = await checkGhHealth({ hostname: GHE });
+    expect(health.status).toBe('not-authenticated');
+    expect(health.remedy).toContain(`gh auth login --hostname ${GHE}`);
+  });
+
+  it('keeps distinct enterprise tokens on one hostname apart', async () => {
+    spawnMock.mockImplementation(() => fakeChild({ code: 0 }));
+    await checkGhHealth({ hostname: GHE, env: { GH_ENTERPRISE_TOKEN: 'fake-enterprise-token-a' } });
+    await checkGhHealth({ hostname: GHE, env: { GH_ENTERPRISE_TOKEN: 'fake-enterprise-token-b' } });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('still memoizes the same enterprise token on that hostname', async () => {
+    spawnMock.mockImplementation(() => fakeChild({ code: 0 }));
+    const env = { GH_ENTERPRISE_TOKEN: 'fake-enterprise-token-a' };
+    await checkGhHealth({ hostname: GHE, env });
+    await checkGhHealth({ hostname: GHE, env });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-probes once a verdict is past its TTL', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    spawnMock.mockImplementation(() => fakeChild({ code: 0 }));
+    await checkGhHealth({ env: { GH_TOKEN: 'fake-dotcom-token' } });
+    vi.setSystemTime(new Date('2026-01-01T00:01:01Z'));
+    await checkGhHealth({ env: { GH_TOKEN: 'fake-dotcom-token' } });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+});

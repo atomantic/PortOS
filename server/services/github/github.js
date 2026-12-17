@@ -167,16 +167,24 @@ function ghFlag(args, name) {
   return index >= 0 ? args[index + 1] : args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 }
 
+/**
+ * Cache/quota key for one gh credential on one host. Selects the dotcom or
+ * enterprise token the way gh will, and never embeds the raw token: ambient
+ * keyring operations are scoped by host alone, while explicit environment
+ * credentials never share a key with a different token.
+ */
+function ghCredentialCacheKey(host, env) {
+  const token = host === GITHUB_HOST || host.endsWith('.ghe.com')
+    ? env.GH_TOKEN || env.GITHUB_TOKEN
+    : env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN;
+  return `${host}#${token ? createHash('sha256').update(token).digest('hex') : 'keyring'}`;
+}
+
 function ghQuotaContext(args, env) {
   const repo = ghFlag(args, '--repo') || ghFlag(args, '-R');
   const host = (ghFlag(args, '--hostname') || repo?.match(/^(?:https?:\/\/)?([^/]+)\/[^/]+\/[^/]+(?:\/|$)/)?.[1]
     || env.GH_HOST || GITHUB_HOST).toLowerCase();
-  const token = host === GITHUB_HOST || host.endsWith('.ghe.com')
-    ? env.GH_TOKEN || env.GITHUB_TOKEN
-    : env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN;
-  // Never use a raw token as a key. Ambient keyring operations are separately
-  // scoped by host; explicit environment credentials never share a pause.
-  const key = `${host}#${token ? createHash('sha256').update(token).digest('hex') : 'keyring'}`;
+  const key = ghCredentialCacheKey(host, env);
   const flagsWithValue = new Set(['--hostname', '-H', '--header', '-X', '--method', '-f', '-F', '--raw-field', '--field', '--input', '--cache', '--jq', '-q', '--template', '-t']);
   let path;
   if (args[0] === 'api') {
@@ -921,8 +929,10 @@ function probeGh(timeoutMs, hostname, env = null) {
  */
 export async function checkGhHealth({ force = false, timeoutMs = GH_PROBE_TIMEOUT_MS, hostname = null, env = null } = {}) {
   const now = Date.now();
-  const token = env?.GH_TOKEN || env?.GITHUB_TOKEN || '';
-  const key = `${hostname || ''}#${token}`;
+  // A null env means the probe inherits process.env, so key off the same view.
+  const probeEnv = env || process.env;
+  const host = (hostname || probeEnv.GH_HOST || GITHUB_HOST).toLowerCase();
+  const key = ghCredentialCacheKey(host, probeEnv);
   const cached = ghHealthCache.get(key);
   if (!force && cached && (now - cached.at) < GH_HEALTH_TTL_MS) return cached.health;
 
@@ -931,9 +941,13 @@ export async function checkGhHealth({ force = false, timeoutMs = GH_PROBE_TIMEOU
     status,
     ok: status === 'ok',
     detail,
-    remedy: ghRemedy(status),
+    remedy: ghRemedy(status, { hostname }),
     checkedAt: new Date(now).toISOString()
   };
+  // Drop expired verdicts so the cache cannot grow with every credential ever seen.
+  for (const [cacheKey, entry] of ghHealthCache) {
+    if ((now - entry.at) >= GH_HEALTH_TTL_MS) ghHealthCache.delete(cacheKey);
+  }
   ghHealthCache.set(key, { health, at: now });
   return health;
 }
@@ -1035,7 +1049,7 @@ export function __resetGhHealthCache() {
  */
 export async function ensureForgeReachable(label, { hostname = null, env = null } = {}) {
   const health = await checkGhHealth({ hostname, env }).catch(err => ({
-    status: 'error', ok: false, detail: err.message, remedy: ghRemedy('error')
+    status: 'error', ok: false, detail: err.message, remedy: ghRemedy('error', { hostname })
   }));
   if (health.ok) return health;
   const detail = health.detail ? ` — ${String(health.detail).split('\n')[0].slice(0, 160)}` : '';
