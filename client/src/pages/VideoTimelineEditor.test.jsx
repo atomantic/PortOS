@@ -794,10 +794,13 @@ describe('timeline navigation after save failure', () => {
     await awaitPageLoaded('Loading timeline project');
     vi.useFakeTimers();
     try {
-      api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('conflict'), { code: 'CONFLICT' }));
+      api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('conflict'), { code: 'CONFLICT', context: { current: 'u9' } }));
       fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
       await act(async () => { await vi.advanceTimersByTimeAsync(400); });
       expect(screen.getByRole('status', { name: 'Timeline save status' })).toHaveTextContent('Your edits are retained');
+      expect(screen.getByRole('button', { name: 'Keep my version' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Load saved version' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retry save' })).not.toBeInTheDocument();
       expect(api.getTimelineProject).toHaveBeenCalledOnce();
       await act(async () => { await view.router.navigate('/media/timeline'); });
       expect(view.router.state.location.pathname).toBe('/media/timeline/p1');
