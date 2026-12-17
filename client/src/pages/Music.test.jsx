@@ -40,6 +40,41 @@ describe('<Music>', () => {
     vi.clearAllMocks();
   });
 
+  // Every Music tab ends with exactly one level-one heading. The studios hide
+  // the visible title bar, so their heading is the visually hidden one.
+  const levelOneHeadings = () => screen.queryAllByRole('heading', { level: 1 });
+
+  it('gives the code studio one sr-only level-one heading, on a language sub-route too', async () => {
+    renderAt('/music/code');
+    expect(await screen.findByTestId('music-code-studio')).toBeInTheDocument();
+    expect(levelOneHeadings()).toHaveLength(1);
+    expect(levelOneHeadings()[0]).toHaveTextContent('Music code');
+    expect(levelOneHeadings()[0]).toHaveClass('sr-only');
+  });
+
+  it('gives a code language sub-route the same single heading', async () => {
+    renderAt('/music/code/synth');
+    expect(await screen.findByTestId('music-code-studio')).toBeInTheDocument();
+    expect(levelOneHeadings()).toHaveLength(1);
+    expect(levelOneHeadings()[0]).toHaveTextContent('Music code');
+  });
+
+  it('gives the DAW studio one sr-only level-one heading', async () => {
+    renderAt('/music/daw/daw-00000000-0000-4000-8000-000000000000');
+    expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
+    expect(levelOneHeadings()).toHaveLength(1);
+    expect(levelOneHeadings()[0]).toHaveTextContent('Music DAW');
+    expect(levelOneHeadings()[0]).toHaveClass('sr-only');
+  });
+
+  it('keeps one visible level-one "Music" heading on a normal tab', async () => {
+    renderAt('/music/albums');
+    expect(await screen.findByTestId('albums-manager')).toBeInTheDocument();
+    expect(levelOneHeadings()).toHaveLength(1);
+    expect(levelOneHeadings()[0]).toHaveTextContent('Music');
+    expect(levelOneHeadings()[0]).not.toHaveClass('sr-only');
+  });
+
   it('renders the matching manager for a known tab', async () => {
     renderAt('/music/albums');
     expect(await screen.findByTestId('albums-manager')).toBeInTheDocument();

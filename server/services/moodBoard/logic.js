@@ -19,6 +19,7 @@ import { localImageFilename, assetBasename } from '../../lib/localImageFilename.
 import { isVideoItemMediaKey } from '../../lib/moodBoardValidation.js';
 import { isStr } from '../../lib/textUtils.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
+import { hasItemDisplaySource } from '../../lib/mediaItemKey.js';
 
 // Bound the inline items[] so a single board row's JSONB can't grow without
 // limit (a board is loaded/serialized whole on every read/write). Far above any
@@ -643,4 +644,53 @@ export function squareGridDims(count) {
 /** Evenly spaced sample times — the midpoint of each of `count` equal segments. */
 export function frameSampleTimes(durationSec, count) {
   return Array.from({ length: count }, (_, i) => ((i + 0.5) * durationSec) / count);
+}
+
+// ---- Board-card summaries (`GET /api/mood-boards?view=summary`) ----
+
+/** Thumbnails a card can show: the cover plus four strip tiles. */
+export const SUMMARY_PREVIEW_ITEMS = 5;
+
+/**
+ * Fold one `listBoardSummaries` row into the card shape: counts by type, how many
+ * images/videos are analyzed, whether a taste and a style prompt exist, the
+ * poster ref, and the first {@link SUMMARY_PREVIEW_ITEMS} items that have a
+ * display source (with `visualCount` so the card can print "+N").
+ */
+export function summarizeBoard(row) {
+  const items = Array.isArray(row.items) ? row.items : [];
+  const counts = { images: 0, videos: 0, texts: 0, total: items.length };
+  let media = 0;
+  let analyzed = 0;
+  let visualCount = 0;
+  const previewItems = [];
+  for (const item of items) {
+    if (item?.type === 'image') counts.images += 1;
+    else if (item?.type === 'video') counts.videos += 1;
+    else if (item?.type === 'text') counts.texts += 1;
+    if (item?.type === 'image' || item?.type === 'video') {
+      media += 1;
+      if (item.analyzed === true) analyzed += 1;
+    }
+    if (!hasItemDisplaySource(item)) continue;
+    visualCount += 1;
+    if (previewItems.length < SUMMARY_PREVIEW_ITEMS) {
+      // jsonb_build_object renders an absent key as null; undefined keeps it off the wire.
+      previewItems.push({ id: item.id, type: item.type, imageUrl: item.imageUrl ?? undefined, mediaKey: item.mediaKey ?? undefined, caption: item.caption ?? undefined });
+    }
+  }
+  return {
+    id: row.id,
+    name: row.name || '',
+    description: row.description || '',
+    posterImageRef: row.posterImageRef || '',
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    itemCounts: counts,
+    analysis: { analyzed, media },
+    hasTaste: row.tasteType === 'object' || row.tasteType === 'array',
+    hasStyle: isStr(row.stylePrompt) && row.stylePrompt.trim() !== '',
+    visualCount,
+    previewItems,
+  };
 }

@@ -16,7 +16,7 @@ vi.mock('../services/apiApps.js', () => ({
 vi.mock('../services/apiSprites.js', () => ({
   listSpriteRecords: vi.fn(async () => [{ id: 'hero', name: 'Hero', kind: 'character', status: 'ready' }]),
 }));
-vi.mock('../services/apiTracks.js', () => ({ listTracks: vi.fn(async () => []) }));
+vi.mock('../services/apiTracks.js', () => ({ listTrackSummaries: vi.fn(async () => []) }));
 vi.mock('../services/apiImageVideo.js', () => ({ getGalleryImages: vi.fn(async () => []) }));
 
 const { default: Game } = await import('./Game.jsx');

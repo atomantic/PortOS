@@ -21,7 +21,7 @@ import { CommitTextarea } from './DawFields';
 
 // The lane field's cap (server/lib/daw/dawValidation.js) and the runtime's limits
 // (server/lib/superColliderRuntime.js SUPERCOLLIDER_RENDER).
-const SC_SOURCE_MAX_BYTES = 128 * 1024;
+const SC_SOURCE_MAX = 128 * 1024;
 const SC_SECONDS = { min: 4, max: 300 };
 const SC_TEMPO = { min: 40, max: 240 };
 const TAKE_HISTORY_LIMIT = 8;
@@ -172,7 +172,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
 
   return (
     <div className="space-y-2">
-      <CommitTextarea id={`daw-lane-${lane.id}-sc`} label="SuperCollider code" value={source} maxBytes={SC_SOURCE_MAX_BYTES}
+      <CommitTextarea id={`daw-lane-${lane.id}-sc`} label="SuperCollider code" value={source} maxLength={SC_SOURCE_MAX}
         rows={12} onCommit={(scSource) => onChange({ scSource })} />
       <div className="flex flex-wrap items-end gap-2">
         <label className="w-32">

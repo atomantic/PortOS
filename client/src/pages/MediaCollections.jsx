@@ -36,6 +36,7 @@ import { useConfirmDelete } from '../hooks/useConfirmDelete';
 const TITLE_MAX_CHARS = 34;
 
 const COLLECTION_EVENTS = [
+  'media-collection:changed',
   'media:history:changed',
   'media:collection-primary:changed',
   'image-gen:completed',

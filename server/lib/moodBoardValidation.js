@@ -21,6 +21,13 @@ import { MOOD_BOARD_REFINE_INSTRUCTIONS_MAX, MOOD_BOARD_REFINE_MAX_PINS } from '
 
 export const moodBoardListQuerySchema = paginationQuerySchema.extend({ view: z.string().optional() });
 
+// Pin menu lookup: which board item (if any) is this asset. A media key wins when
+// present; otherwise the image URL the asset was pinned under. At least one is required.
+export const moodBoardPinsQuerySchema = z.object({
+  mediaKey: z.string().trim().refine(isValidKey, 'mediaKey must be a valid `<kind>:<ref>` media key').optional(),
+  imageUrl: z.string().trim().min(1).max(4096).optional(),
+}).refine((query) => query.mediaKey || query.imageUrl, 'mediaKey or imageUrl is required');
+
 export const MOOD_BOARD_ITEM_TYPES = Object.freeze(['image', 'text', 'video']);
 
 // A media-key references an indexed asset as `<kind>:<ref>` (e.g.

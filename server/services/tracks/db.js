@@ -1,6 +1,7 @@
 /** Track catalog records in the PostgreSQL backend. */
 import { createLwwRecordDbBackend } from '../../lib/lwwRecordStore.js';
-import { applyTrackPatch, buildTrackRecord, mergeTrackRecord, sanitizeTrack } from './logic.js';
+import { query } from '../../lib/db.js';
+import { applyTrackPatch, buildTrackRecord, mergeTrackRecord, sanitizeTrack, summarizeTrack } from './logic.js';
 
 export const {
   list: listTracks,
@@ -29,3 +30,21 @@ export const {
   // Lock tracks during membership reconciliation. Album lists remain unlocked.
   lockListInTransaction: true,
 });
+
+/**
+ * Picker projection read in SQL: pulls six JSONB keys instead of the whole
+ * record, so the take history and lyrics never leave the database. `engine`
+ * rides along only because the duration cap depends on it.
+ */
+export async function listTrackSummaries() {
+  const { rows } = await query(
+    `SELECT id, title,
+            data->>'artist' AS artist,
+            data->>'engine' AS engine,
+            data->'durationSec' AS "durationSec",
+            data->>'audioFilename' AS "audioFilename",
+            COALESCE(data->>'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "createdAt"
+       FROM tracks WHERE deleted = FALSE ORDER BY created_at ASC`,
+  );
+  return rows.map(summarizeTrack).filter(Boolean);
+}

@@ -6,7 +6,7 @@ import toast from '../ui/Toast';
 import { buildCodeAnimationPrompt, cancelCodeAnimationGeneration, generateCodeAnimationBrief, getCodeAnimationJob, getCodeAnimationOptions, startCodeAnimationGeneration } from '../../services/apiCodeAnimation.js';
 import useListResource from '../../hooks/useListResource';
 import useMounted from '../../hooks/useMounted';
-import { listTracks } from '../../services/apiTracks.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
 import { uploadFile } from '../../services/apiMedia.js';
 import { uuidv4 } from '../../lib/uuid';
 import { pluralize } from '../../lib/textUtils';
@@ -17,7 +17,7 @@ import { DRAFT_KEY, KEEP_ON_BLANK, loadDraft, toBrief, toBriefIdeaInput, draftFr
 const JOB_EVENTS = ['code-animation:changed'];
 
 const fetchTracks = async () => {
-  const data = await listTracks({ silent: true });
+  const data = await listTrackSummaries({ silent: true });
   return Array.isArray(data) ? data : data?.tracks;
 };
 

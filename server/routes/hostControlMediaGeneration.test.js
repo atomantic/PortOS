@@ -184,6 +184,13 @@ beforeEach(() => {
 });
 
 describe('media generation behind the default-deny gate (#9667, #11418, #16114)', () => {
+  it('submits the same Grok gallery frame without giving the delegated caller operator tools', async () => {
+    const body = { backend: 'grok', mode: 'image', sourceImageFile: 'example.png', prompt: 'A leaf drifts', grokDuration: 10 };
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: [['post', '/api/video-gen', body, effects.video, 200]] });
+    expect(effects.video.mock.calls.map(([data, , options]) => [data.sourceImageFile, options.grokOperatorRender]))
+      .toEqual([['example.png', true], ['example.png', false]]);
+  });
+
   it('still runs every generation and publication route for a local operator and a delegated agent session, including defaults and API-first Three.js', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: operations.map(([method, path, body, effect, status]) => [method, path, body, effect, status]) });
     expect(effects.create).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: 'example-api' }));

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { pinPlatform } from '../../lib/testHelper.js';
 
-import { mkdir, writeFile, rm, readFile } from 'fs/promises';
+import { mkdir, writeFile, rm, readFile, realpath } from 'fs/promises';
 import { existsSync } from 'fs';
 import { basename, join } from 'path';
 import { tmpdir } from 'os';
@@ -88,14 +88,14 @@ const { recordGrokVideoUsage } = vi.hoisted(() => ({ recordGrokVideoUsage: vi.fn
 vi.mock('../grokMediaUsage.js', () => ({ recordGrokVideoUsage }));
 
 // The CLI probe is mocked: tests choose the tool catalog and never depend on a local grok binary.
-const catalogProbe = vi.hoisted(() => ({ detect: vi.fn() }));
+const catalogProbe = vi.hoisted(() => ({ detect: vi.fn(), version: vi.fn() }));
 vi.mock('../../lib/bufferedSpawn.js', async importOriginal => {
   const actual = await importOriginal();
   return {
     ...actual,
     bufferedSpawn: vi.fn(async (bin, args, options) => args.includes('inspect') ? ({
       success: true, stderr: '',
-      stdout: JSON.stringify({ cwd: options.cwd, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] }),
+      stdout: JSON.stringify({ grokVersion: catalogProbe.version(), cwd: options.cwd, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] }),
     }) : actual.bufferedSpawn(bin, args, options)),
   };
 });
@@ -115,6 +115,7 @@ const scratchDirFor = (jobId) => join(tmpdir(), `portos-grok-video-${jobId}`);
 const stagingPathFor = (jobId) => join(scratchDirFor(jobId), 'output.mp4');
 // Read the prompt captured from the scoped file at spawn.
 const promptOf = (i = 0) => spawnCalls[i].promptFromFile ?? spawnCalls[i].child.stdin.written;
+const rulesOf = (args, flag) => args.flatMap((arg, i) => arg === flag ? [args[i + 1]] : []);
 const closeChild = async (i = 0, code = 1) => {
   const terminal = new Promise(resolve => {
     const finish = payload => {
@@ -139,7 +140,7 @@ const MP4_BYTES = Buffer.concat([
 beforeEach(async () => {
   vi.stubEnv('GROK_HOME', TEST_ROOT);
   spawnCalls.length = 0;
-  catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.legacy);
+  catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.unified);
   videoGenEvents.removeAllListeners();
   grok._internals.setHarvestTimeoutForTests(10);
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
@@ -173,12 +174,96 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
     const event = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: reason } }] };
     child.stdout.emit('data', Buffer.from(`truncated\n${JSON.stringify(event)}\n{"type":"end"}\n`));
-    if (code) child.stderr.emit('data', Buffer.from('Max turns reached\n'));
+    if (code) child.stderr.emit('data', Buffer.from('Max turns reached /private/input.png\n'));
     await closeChild(0, code);
     const error = failed.mock.calls[0][0].error;
     expect(error).toContain(expected);
     expect(error).not.toContain('/private/');
     if (code) expect(error).toContain('Max turns reached');
+  });
+
+  it('preflights the macOS native save denial before a paid run, retaining operator and other build support', async () => {
+    const restore = pinPlatform('darwin');
+    try {
+      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false };
+      catalogProbe.version.mockReturnValueOnce('2.0.21').mockReturnValueOnce('2.0.21').mockReturnValueOnce('2.0.22');
+      const refused = grok.generateVideo({ ...input, jobId: 'mac-save' });
+      await expect(refused).rejects.toMatchObject({ code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE', status: 503 });
+      await expect(refused).rejects.toThrow(/No generation was submitted. Update Grok/);
+      await expect(refused).rejects.not.toThrow(TEST_ROOT);
+      expect(spawnCalls).toHaveLength(0);
+      expect(existsSync(scratchDirFor('mac-save'))).toBe(false);
+      await grok.generateVideo({ ...input, grokOperatorRender: true });
+      expect(spawnCalls[0].args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
+      await closeChild();
+      await grok.generateVideo(input);
+      expect(spawnCalls[1].args).toContain('dontAsk');
+      await closeChild(1);
+    } finally {
+      restore();
+    }
+  });
+
+  // A delegated POST /api/video-gen reaches the provider with grokOperatorRender false (#23709).
+  it('lets a delegated image-to-video render read only its staged first frame', async () => {
+    const cast = join(TEST_ROOT, 'cast.png');
+    await writeFile(cast, 'synthetic cast');
+    const job = await grok.generateVideo({
+      prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, duration: 10, grokOperatorRender: false,
+      castReferences: [{ path: cast, label: 'Example Cast' }],
+    });
+    const { args } = spawnCalls[0];
+    const workspace = await realpath(scratchDirFor(job.jobId));
+    expect(args.slice(0, 2)).toEqual(['--sandbox', expect.stringMatching(/^portos-media-/)]);
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
+    expect(rulesOf(args, '--allow')).toEqual([
+      'Edit',
+      'Read(./input-1.png)', 'Read(./input-2.png)',
+      `Read(${join(workspace, 'input-1.png')})`, `Read(${join(workspace, 'input-2.png')})`,
+    ]);
+    // No blanket Read deny: a deny beats every allow, and it refused the staged frame.
+    expect(rulesOf(args, '--deny')).toEqual(['Bash', 'Grep', 'WebFetch', 'WebSearch', 'MCPTool']);
+    // The gallery originals, the workspace config and anything else stay ungranted.
+    expect(args.join('\n')).not.toContain(TEST_ROOT);
+    expect(promptOf()).toContain('first_frame to input-1.png');
+    await closeChild();
+  });
+
+  it('grants a text-mode chain only its own session images', async () => {
+    await grok.generateVideo({ prompt: 'a fox running' });
+    const reads = rulesOf(spawnCalls[0].args, '--allow').filter(rule => rule.startsWith('Read('));
+    expect(reads).toEqual([expect.stringMatching(/[\\/]sessions[\\/][^\\/]+[\\/][0-9a-f-]{36}\/images\/\*\)$/)]);
+    expect(reads[0]).toContain(await realpath(TEST_ROOT));
+    await closeChild();
+  });
+
+  it('keeps operator renders on the coding runner without read grants', async () => {
+    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: true });
+    const { args } = spawnCalls[0];
+    expect(args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
+    expect(rulesOf(args, '--allow')).toEqual(['Edit']);
+    expect(rulesOf(args, '--deny')).toEqual(['WebFetch', 'WebSearch', 'MCPTool']);
+    await closeChild();
+  });
+
+  it('refuses a restricted render on a 1.x CLI before submitting, and keeps the operator runner', async () => {
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    const refused = grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, jobId: 'legacy-restricted' });
+    await expect(refused).rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE', status: 503 });
+    await expect(refused).rejects.toThrow(/No unrestricted fallback was used/);
+    await expect(refused).rejects.not.toThrow(TEST_ROOT);
+    expect(spawnCalls).toHaveLength(0);
+    expect(existsSync(scratchDirFor('legacy-restricted'))).toBe(false);
+    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: true });
+    expect(spawnCalls).toHaveLength(1);
+    await closeChild();
+  });
+
+  it('refuses a restricted 1.x text-to-video chain, whose image_to_video step needs approval', async () => {
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await expect(grok.generateVideo({ prompt: 'a fox running' })).rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' });
+    expect(spawnCalls).toHaveLength(0);
   });
 
   it('ignores a failed attempt when the last tool succeeded', async () => {
@@ -246,7 +331,7 @@ describe('videoGen/grok — generateVideo', () => {
     expect(job.status).toBe('running');
     const { bin, args } = spawnCalls[0];
     expect(bin).toBe('grok');
-    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'image_gen,image_to_video', '--sandbox']));
+    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'GenerateImage,image_to_video', '--sandbox']));
     expect(args).not.toContain('bypassPermissions');
     expect(args[args.indexOf('--allow') + 1]).toBe('Edit');
     expect(args.flatMap((arg, i) => arg === '--deny' ? [args[i + 1]] : [])).not.toContain('Edit');
@@ -254,8 +339,8 @@ describe('videoGen/grok — generateVideo', () => {
       expect.arrayContaining(['run_terminal_command', 'read_file', 'write', 'search_replace', 'use_tool']),
     );
     const prompt = promptOf();
-    // Image-first: base image via image_gen, then image_to_video.
-    expect(prompt).toContain('image_gen');
+    // Image-first: base image via GenerateImage, then image_to_video.
+    expect(prompt).toContain('GenerateImage');
     expect(prompt).toContain('image_to_video');
     expect(prompt).toContain('a fox running');
     expect(prompt).toContain('keep the native image tool result');
@@ -439,7 +524,7 @@ describe('videoGen/grok — harvest and finalize', () => {
     await writeFile(cast, 'synthetic cast');
     const job = await grok.generateVideo({ prompt: 'she laces her skates', guidanceImagePath: panel, referenceImagePaths: [cast] });
     const prompt = promptOf();
-    expect(prompt).toContain('image_edit');
+    expect(prompt).toContain('GenerateImage');
     expect(prompt).toContain('in this order: input-1.png, input-2.png');
     expect(prompt).toContain('input-1.png is a storyboard panel');
     expect(prompt).toContain('animate the exact saved image path');
@@ -527,7 +612,8 @@ describe('videoGen/grok — harvest and finalize', () => {
     const failed = vi.fn();
     videoGenEvents.on('failed', failed);
 
-    await grok.generateVideo({ prompt: 'a fox' });
+    // Restricted runs stream structured events; the operator runner narrates in plain text.
+    await grok.generateVideo({ prompt: 'a fox', grokOperatorRender: true });
     spawnCalls[0].child.stdout.emit('data', Buffer.from('I cannot animate that.\n'));
     spawnCalls[0].child.exitCode = 0;
     spawnCalls[0].child.emit('close', 0, null);

@@ -8,14 +8,19 @@
  *   - the writes that bypass the gate, which must be exactly the reviewed
  *     non-operator surfaces below — a route added under one of those prefixes
  *     (or a new public prefix) fails here until someone reviews its admission;
- *   - HOST_CONTROL_GET_ROUTES, every entry of which must name a mounted GET, so
- *     a rename cannot silently ungate a sensitive read.
+ *   - READ_ACCESS_BY_MOUNT, which must declare every mount that serves a GET, so
+ *     the author of a new mount decides whether its reads are private (#23660);
+ *   - HOST_CONTROL_GET_ROUTES, every entry of which must name a mounted GET under
+ *     an 'open' mount, so a rename cannot silently ungate a sensitive read.
  */
 import { describe, expect, it } from 'vitest';
 import { isAlwaysPublicApiPath, isPeerApiRequestAllowed, isPeerBasicBootstrapRequest } from '../../../lib/apiAccessPolicy.js';
 import { getApiRouteCatalog } from '../../../lib/apiRouteGraph.js';
 import { API_REGISTRY } from '../../../lib/apiRegistry.js';
-import { HOST_CONTROL_GET_ROUTES, hostControlGetRouteFor, isHostControlRoute } from '../../../lib/hostControlRoutes.js';
+import {
+  HOST_CONTROL_GET_ROUTES, hostControlGetRouteFor, isHostControlRoute, READ_ACCESS_BY_MOUNT, readAccessMountFor,
+} from '../../../lib/hostControlRoutes.js';
+import { escapeRegExp } from '../../../lib/textUtils.js';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -87,12 +92,73 @@ describe('host-control default over mounted writes (#16018)', () => {
   });
 });
 
+// A catalog path as a matcher: `:param` takes one segment, `*name` the rest.
+const pathPattern = (path) => new RegExp(`^${path.split('/').map((segment) => {
+  if (segment.startsWith(':')) return '[^/]+';
+  if (segment.startsWith('*')) return '.+';
+  return escapeRegExp(segment);
+}).join('/')}/*$`, 'i');
+
+describe('READ_ACCESS_BY_MOUNT (#23660)', () => {
+  const getRoutes = () => catalog().filter(({ method }) => method === 'GET');
+
+  it('declares every mount that serves a GET, and only those', () => {
+    const served = new Set(getRoutes().map(({ mountPath }) => mountPath));
+    expect({
+      undeclared: [...served].filter((mount) => !Object.hasOwn(READ_ACCESS_BY_MOUNT, mount)).sort(),
+      stale: Object.keys(READ_ACCESS_BY_MOUNT).filter((mount) => !served.has(mount)),
+      invalid: Object.entries(READ_ACCESS_BY_MOUNT).filter(([, access]) => access !== 'operator' && access !== 'open'),
+    }).toEqual({ undeclared: [], stale: [], invalid: [] });
+  });
+
+  it('resolves each mounted GET to the mount that serves it', () => {
+    expect(getRoutes()
+      .filter(({ path, mountPath }) => readAccessMountFor(path) !== mountPath)
+      .map(({ path, mountPath }) => `${path} (${mountPath})`)).toEqual([]);
+  });
+
+  it('keeps operator-mount routes out of the open mounts nested inside them', () => {
+    // A request under a nested open mount that its router does not handle falls
+    // through to the containing router, which must not have a route that takes it.
+    const mounts = Object.keys(READ_ACCESS_BY_MOUNT);
+    const sample = (mount) => mount.replace(/:[^/]+/g, 'example');
+    const reachable = getRoutes()
+      .filter(({ mountPath }) => READ_ACCESS_BY_MOUNT[mountPath] === 'operator')
+      .flatMap(({ path, mountPath }) => mounts
+        .filter((nested) => READ_ACCESS_BY_MOUNT[nested] === 'open' && nested.startsWith(`${mountPath}/`))
+        .filter((nested) => ['', '/example', '/example/example'].some((rest) => pathPattern(path).test(sample(nested) + rest)))
+        .map((nested) => `${path} via ${nested}`));
+    expect(reachable).toEqual([]);
+  });
+
+  it('gates every GET under an operator mount except the peer surface and the reviewed exceptions', () => {
+    // PEER_API_SURFACE pulls check the peer's own grants; what else stays open is pinned here.
+    const ungated = getRoutes()
+      .filter(({ mountPath }) => READ_ACCESS_BY_MOUNT[mountPath] === 'operator')
+      .filter(({ path }) => !isHostControlRoute('GET', path) && admissionOf('GET', path) !== 'peer')
+      .map(({ path }) => path);
+    expect(ungated).toEqual([
+      '/api/calendar/google/oauth/callback',
+      '/api/eidoverse/travel/guest',
+      '/api/spotify/oauth/callback',
+    ]);
+  });
+});
+
 describe('HOST_CONTROL_GET_ROUTES', () => {
   it('names only mounted GET routes, so a rename cannot silently ungate one', () => {
     // A catalog path keeps its `:param` / `*wildcard` tokens, which the
     // compiled patterns accept as ordinary segment text.
     const reached = new Set(catalog().map(({ method, path }) => hostControlGetRouteFor(method, path)).filter(Boolean));
     expect(HOST_CONTROL_GET_ROUTES.filter((route) => !reached.has(route))).toEqual([]);
+  });
+
+  it('lists only reads under open mounts, which an operator mount already covers', () => {
+    const covered = catalog()
+      .filter(({ method, mountPath }) => method === 'GET' && READ_ACCESS_BY_MOUNT[mountPath] === 'operator')
+      .map(({ path }) => hostControlGetRouteFor('GET', path))
+      .filter(Boolean);
+    expect([...new Set(covered)]).toEqual([]);
   });
 
   it('gates voice profile and fine-tune reads, which carry consented transcripts (#22848)', () => {
@@ -103,27 +169,6 @@ describe('HOST_CONTROL_GET_ROUTES', () => {
       ['GET', '/api/voice/profiles/example-voice/fine-tune'],
       ['GET', '/api/voice/profiles/example-voice/fine-tune/example-job'],
     ].filter(([method, path]) => !isHostControlRoute(method, path))).toEqual([]);
-  });
-
-  it('gates mounted personal-data reads (#23134)', () => {
-    const personalData = /^\/api\/(?:messages|imessage|signal|calendar|contacts|tribe|search)(?:\/|$)/;
-    const ungated = catalog()
-      .filter(({ method, path }) => method === 'GET' && personalData.test(path))
-      // The OAuth redirect completes an operator-initiated flow using one-time state.
-      .filter(({ path }) => path !== '/api/calendar/google/oauth/callback')
-      .filter(({ method, path }) => !isHostControlRoute(method, path))
-      .map(({ path }) => path);
-    expect(ungated).toEqual([]);
-  });
-
-  it('gates mounted private operator-domain reads unless on PEER_API_SURFACE (#23349)', () => {
-    const privateOperatorDomain = /^\/api\/(?:timeline|runs|review|ask|brain|memory|meatspace)(?:\/|$)/;
-    const ungated = catalog()
-      .filter(({ method, path }) => method === 'GET' && privateOperatorDomain.test(path))
-      .filter(({ method, path }) => !isPeerApiRequestAllowed(method, path.toLowerCase()))
-      .filter(({ method, path }) => !isHostControlRoute(method, path))
-      .map(({ path }) => path);
-    expect(ungated).toEqual([]);
   });
 
   it('lists each gated read once', () => {

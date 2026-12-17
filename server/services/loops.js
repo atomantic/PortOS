@@ -19,6 +19,7 @@ import { MAX_INTERVAL_MS, MIN_INTERVAL_MS, isValidLoopInterval, parseInterval } 
 import { stopRun } from './runner.js';
 import { resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import { listSelectableProviders, getActiveProvider } from './provider/providers.js';
+import { schedule, cancel, triggerNow } from './eventScheduler.js';
 
 export { loopEvents };
 
@@ -28,17 +29,11 @@ const DEFAULT_TIMEOUT_MS = 300_000;
 
 const activeLoops = new Map();
 
-// Overdue loops restored at boot catch up once, spaced apart so they do not
-// all start together.
-const CATCHUP_BASE_DELAY_MS = 1000;
-const CATCHUP_STAGGER_MS = 10_000;
 const INTERVAL_RANGE_MESSAGE = `Interval must be between ${MIN_INTERVAL_MS / 1000} seconds and ${Math.floor(MAX_INTERVAL_MS / 86_400_000)} days`;
 
-// Clamp so a record stored before the cap existed never hits Node's 1 ms timer overflow.
-function safeIntervalMs(loop) {
-  if (loop.intervalMs > MAX_INTERVAL_MS) console.log(`🚫 Loop ${loop.id} interval ${loop.intervalMs}ms exceeds timer limit; clamped to ${MAX_INTERVAL_MS}ms`);
-  return Math.min(loop.intervalMs, MAX_INTERVAL_MS);
-}
+// Loops run on the shared event scheduler so shutdown's quiesce stops them, long
+// intervals chain past Node's timer limit, and overdue loops catch up once, staggered.
+const eventIdFor = (loopId) => `loop:${loopId}`;
 
 function formatInterval(ms) {
   if (ms >= 86_400_000) return `${ms / 86_400_000}d`;
@@ -288,51 +283,43 @@ export async function createLoop({ prompt, interval, name, cwd, providerId, time
     await saveLoops(loops);
   });
 
-  startLoopTimer(loop, runImmediately);
+  armLoop(loop);
 
   loopEvents.emit('created', { loop });
   console.log(`🔄 Loop ${id} created: "${loop.name}" every ${formatInterval(intervalMs)}`);
+  if (runImmediately) runNow(id);
 
   return loop;
 }
 
-// setTimeout/setInterval handles share one id space in Node, so a single
-// clear covers whichever of the pending first-fire timeout or the steady
-// interval is stored on the active entry.
-function clearLoopTimer(active) {
-  clearTimeout(active.timer);
-  clearInterval(active.timer);
-  clearTimeout(active.immediateTimer);
-}
-
-// firstDelayMs (restore path) delays the first fire past one full interval's
-// worth of waiting: the first tick runs once, then the steady interval takes over.
-function startLoopTimer(loop, runImmediately = false, firstDelayMs = null) {
+// (Re)registers the loop's interval on the scheduler, replacing any prior registration.
+// A loop with no lastRunAt waits one full interval; a persisted lastRun resumes the cadence,
+// with an overdue loop catching up once after the scheduler's boot grace, staggered.
+function armLoop(loop, lastRunAt = null) {
   const active = activeLoops.get(loop.id) || {
-    timer: null,
-    immediateTimer: null,
     runId: null,
     running: false,
     iterationCount: loop.iterationCount || 0,
     lastResult: null,
     history: loop.history ?? []
   };
-  clearLoopTimer(active);
   active.iterationCount = loop.iterationCount || active.iterationCount;
-  const runWithLogging = () => runIteration(loop.id);
-  if (firstDelayMs === null) {
-    active.timer = setInterval(runWithLogging, safeIntervalMs(loop));
-  } else {
-    active.timer = setTimeout(() => {
-      active.timer = setInterval(runWithLogging, safeIntervalMs(loop));
-      runWithLogging();
-    }, Math.min(Math.max(firstDelayMs, 0), MAX_INTERVAL_MS));
-  }
   activeLoops.set(loop.id, active);
+  schedule({
+    id: eventIdFor(loop.id),
+    type: 'interval',
+    intervalMs: loop.intervalMs,
+    lastRunAt,
+    handler: () => executeIteration(loop.id),
+    metadata: { source: 'loops', description: `Loop: ${loop.name}` }
+  });
+}
 
-  if (runImmediately) {
-    active.immediateTimer = setTimeout(runWithLogging, 100);
-  }
+// Start an iteration now through the scheduler, which refuses once shutdown has quiesced it.
+function runNow(loopId) {
+  triggerNow(eventIdFor(loopId)).catch(err => {
+    console.error(`❌ [loops] immediate run failed for loop ${loopId}: ${err?.message || String(err)}`);
+  });
 }
 
 // Stop the provider run behind an in-flight iteration so Stop/Delete actually halt the AI work.
@@ -348,7 +335,7 @@ export async function stopLoop(id) {
   const active = activeLoops.get(id);
   if (!active) throw new ServerError(`Loop ${id} is not running`, { status: 409, code: 'INVALID_STATE' });
 
-  clearLoopTimer(active);
+  cancel(eventIdFor(id));
   cancelActiveIteration(active);
   activeLoops.delete(id);
 
@@ -377,12 +364,13 @@ export async function resumeLoop(id) {
     loop.status = 'running';
     loop.stoppedAt = null;
     await saveLoops(loops);
-    startLoopTimer(loop, true);
+    armLoop(loop);
     return loop;
   });
 
   loopEvents.emit('resumed', { id });
   console.log(`▶️ Loop ${id} resumed`);
+  runNow(id);
   return loopRecord;
 }
 
@@ -395,7 +383,7 @@ export async function deleteLoop(id) {
 
     const active = activeLoops.get(id);
     if (active) {
-      clearLoopTimer(active);
+      cancel(eventIdFor(id));
       cancelActiveIteration(active);
       activeLoops.delete(id);
     }
@@ -461,8 +449,7 @@ export async function updateLoop(id, updates) {
     await saveLoops(loops);
     const active = activeLoops.get(id);
     if (active && loop.intervalMs !== previousIntervalMs) {
-      clearLoopTimer(active);
-      active.timer = setInterval(() => runIteration(id), safeIntervalMs(loop));
+      armLoop(loop);
     }
     return loop;
   });
@@ -504,19 +491,10 @@ export async function getAvailableProviders() {
 export async function restoreLoops() {
   const loops = await loadLoops();
   let restored = 0;
-  let overdue = 0;
-  const now = Date.now();
   for (const loop of loops) {
     if (loop.status !== 'running') continue;
-    // Honor the persisted lastRun so a restart does not push the next
-    // iteration out by a full interval. An overdue loop gets one staggered
-    // catch-up run, never one per missed interval.
-    let firstDelay = null;
-    if (Number.isFinite(loop.lastRun)) {
-      const remaining = loop.lastRun + loop.intervalMs - now;
-      firstDelay = remaining > 0 ? remaining : CATCHUP_BASE_DELAY_MS + overdue++ * CATCHUP_STAGGER_MS;
-    }
-    startLoopTimer(loop, false, firstDelay);
+    // The persisted lastRun keeps a restart from pushing the next iteration out by a full interval.
+    armLoop(loop, loop.lastRun);
     restored++;
   }
   if (restored > 0) {

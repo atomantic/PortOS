@@ -176,7 +176,7 @@ describe('AgentCard responsive header', () => {
     }
   });
 
-  it('flags a learning-downgraded model tier distinctly from an ordinary tier badge (#8148)', () => {
+  it('renders a stored run that still carries the retired downgrade flag as an ordinary tier badge', () => {
     render(
       <MemoryRouter>
         <AgentCard
@@ -195,9 +195,9 @@ describe('AgentCard responsive header', () => {
         />
       </MemoryRouter>
     );
-    const badge = screen.getByText('Tier (downgraded): medium');
+    const badge = screen.getByText('Tier: medium');
     expect(badge).toBeInTheDocument();
-    expect(badge.getAttribute('title')).toContain('claude-opus-5-5');
+    expect(badge.getAttribute('title')).toBe('Model selection: learning-suggested');
   });
 
   it('derives a known harness for legacy provider metadata', () => {

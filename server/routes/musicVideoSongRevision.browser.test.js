@@ -132,6 +132,7 @@ describe.skipIf(!canRun)('song revision in Chrome (client dependencies required)
     await page.getByText('Edit art direction and visual guide', { exact: true }).click();
     expect(await page.getByRole('button', { name: 'Draft art direction and shots' }).isDisabled()).toBe(true);
     await page.getByRole('button', { name: 'Storyboard step', exact: true }).click();
+    await page.getByText('Edit storyboard shots', { exact: true }).click(); // the form renders on first open
     const replacement = await importDocumentTemplate(selected.id, 'layered');
     musicVideoEvents.emit('song-revision', { projectId: selected.id, project: replacement.project });
     await page.waitForFunction(directory => document.body.textContent.includes(directory), replacement.document.directory);

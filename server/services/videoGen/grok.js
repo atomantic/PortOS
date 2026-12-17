@@ -276,7 +276,11 @@ async function generateVideoPrepared({
     const videoTool = sourceImagePath && castReferences.length && !guidanceImagePath ? 'reference_to_video' : 'image_to_video';
     const imageTool = guidanceImagePath ? catalog.editTool : sourceImagePath ? null : catalog.generateTool;
     const operator = grokOperatorRender === true && !mindResearch;
-    mediaRun = await prepareGrokMediaRun({ bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, operator });
+    // The restricted runner may read only these staged names and the first frame it saves.
+    mediaRun = await prepareGrokMediaRun({
+      bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, catalog, operator,
+      inputs: paths.map(cliPromptImageName), intermediates: guidanceImagePath ? [FIRST_FRAME_NAME] : [],
+    });
     // Restricted runs can exhaust their turns while the actionable file error
     // appears only in a native tool event, never in the CLI's stderr.
     mediaRun.structured = !operator && catalog.kind === 'unified';
@@ -385,8 +389,9 @@ async function runGrokVideo(job, jobId, bin, {
       await cleanup();
       // Rechecked after cleanup: a failed spawn still accepts a cancel meanwhile.
       if (job.canceled) return finalizeJobFailure.canceled(job, jobId, proc);
-      const hint = mediaRun.structured && /max turns reached/i.test(failure) && restrictedVideoError(exit.stdoutTail);
-      return finalizeJobFailure(job, jobId, proc, hint ? `${hint} ${failure}` : failure);
+      const hint = mediaRun.structured && restrictedVideoError(exit.stdoutTail);
+      const limit = /max turns reached/i.test(failure) ? ' Max turns reached.' : '';
+      return finalizeJobFailure(job, jobId, proc, hint ? hint + limit : failure);
     }
     const mediaPath = await findGrokMediaOutput({ stagingPath, sessionRoot: mediaRun.sessionRoot, kind: 'video' });
     const harvested = mediaPath ? await harvestStagedFile(mediaPath, harvestTimeoutMs, isMp4Header) : { found: false };
@@ -499,10 +504,10 @@ function restrictedVideoError(tail) {
     const reason = event.content?.[0]?.content?.text;
     if (typeof reason !== 'string') return null;
     if (/^Could not read .*\. No video was generated\./i.test(reason)) {
-      return 'Restricted Grok render could not read the source frame. Try the shot editor or import a clip.';
+      return 'Restricted Grok render could not read the source frame: this Grok CLI refused the job\'s scoped read of its staged input. Update the Grok CLI; PortOS did not widen file access.';
     }
     if (/^Failed to save generated video: permission denied/i.test(reason)) {
-      return 'Restricted Grok render could not save the clip. Check the gallery before retrying in the shot editor.';
+      return 'Restricted Grok render could not save the clip. Check the gallery and usage before retrying. Update Grok or choose another renderer.';
     }
     return null;
   }

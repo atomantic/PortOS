@@ -7,6 +7,8 @@ import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 // not the DB-backed board logic (covered by moodBoard/db.test.js).
 vi.mock('../services/moodBoard/index.js', () => ({
   listBoards: vi.fn(async () => []),
+  listBoardSummaries: vi.fn(async () => []),
+  listBoardPins: vi.fn(async () => []),
   listBoardNames: vi.fn(async () => []),
   getBoard: vi.fn(),
   createBoard: vi.fn(),
@@ -84,6 +86,22 @@ describe('mood-board routes', () => {
     expect(svc.combineBoards).toHaveBeenCalledTimes(1);
   });
 
+  describe('GET /pins', () => {
+    it('looks an asset up by media key, else by image URL, and needs one of them', async () => {
+      svc.listBoardPins.mockResolvedValue([{ id: 'mb-1', name: 'A', pinnedItemId: 'mbi-1' }]);
+      const byKey = await request(makeApp()).get('/api/mood-boards/pins?mediaKey=image%3Ahero.png');
+      expect(byKey.status).toBe(200);
+      expect(byKey.body).toEqual([{ id: 'mb-1', name: 'A', pinnedItemId: 'mbi-1' }]);
+      expect(svc.listBoardPins).toHaveBeenLastCalledWith({ mediaKey: 'image:hero.png' });
+      await request(makeApp()).get('/api/mood-boards/pins?imageUrl=%2Fdata%2Fimage-refs%2Fsheet.png');
+      expect(svc.listBoardPins).toHaveBeenLastCalledWith({ imageUrl: '/data/image-refs/sheet.png' });
+      for (const query of ['', '?mediaKey=not-a-key', '?imageUrl=']) {
+        expect((await request(makeApp()).get(`/api/mood-boards/pins${query}`)).status).toBe(400);
+      }
+      expect(svc.getBoard).not.toHaveBeenCalled();
+    });
+  });
+
   describe('GET /', () => {
     it('returns the full boards array by default', async () => {
       svc.listBoards.mockResolvedValueOnce([{ id: 'mb-1', name: 'A' }]);
@@ -91,13 +109,16 @@ describe('mood-board routes', () => {
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body)).toBe(true);
       expect(res.body).toHaveLength(1);
-      expect(svc.listBoards).toHaveBeenCalledWith({ omitItemAnalysis: false });
+      expect(svc.listBoards).toHaveBeenCalledWith();
+      expect(svc.listBoardSummaries).not.toHaveBeenCalled();
     });
 
-    it('requests the analysis-free projection for the summary view', async () => {
+    it('serves board-card rows for the summary view without loading full boards', async () => {
+      svc.listBoardSummaries.mockResolvedValueOnce([{ id: 'mb-1', name: 'A', itemCounts: { total: 0 } }]);
       const res = await request(makeApp()).get('/api/mood-boards?view=summary');
       expect(res.status).toBe(200);
-      expect(svc.listBoards).toHaveBeenCalledWith({ omitItemAnalysis: true });
+      expect(res.body).toEqual([{ id: 'mb-1', name: 'A', itemCounts: { total: 0 } }]);
+      expect(svc.listBoards).not.toHaveBeenCalled();
     });
 
     it('returns a bounded envelope when pagination is requested', async () => {

@@ -1,4 +1,5 @@
 import { openProject, openStage, stagePreloads } from './MusicVideo.testFixtures.jsx';
+import { openDisclosure } from '../test/openDisclosure.js';
 import { beforeAll, describe, it, expect } from 'vitest';
 import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZED, MV_ROUTES, settle, STAGE_TABS, openSettings, closeSettings, LocationProbe, NavTo, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
 import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
@@ -105,6 +106,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     expect(within(review).getByRole('region', { name: 'Approve: Art direction' })).toBeInTheDocument();
     expect(within(review).queryByRole('region', { name: 'Approve: Lyric-timed storyboard' })).toBeNull();
     expect(screen.queryByText('Production approvals')).toBeNull();
+    await openDisclosure('Edit art direction and visual guide');
     const castDraft = within(review).getByLabelText('Cast guide');
     fireEvent.change(castDraft, { target: { value: 'Example unsaved cast direction' } });
 
@@ -136,6 +138,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
       // The run is no longer a shared panel under every step.
       expect(screen.queryByRole('region', { name: 'Autonomous run' })).toBeNull();
     }
+    await openDisclosure('Edit art direction and visual guide');
     expect(screen.getByLabelText('Cast guide')).toHaveValue('Example unsaved cast direction');
 
     // The run lives in Project settings › Autopilot, opened from the header.
@@ -229,6 +232,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     for (const [stage, own] of Object.entries(steps)) {
       await openStage(stage, false);
       if (stage === 'produce') {
+        await openDisclosure('Shot timing'); // its tools render on first open
         fireEvent.click(within(screen.getByLabelText('Storyboard thumbnails')).getAllByRole('button')[0]);
         const shot = await screen.findByRole('dialog');
         expect(within(shot).getByRole('textbox', { name: 'Clip prompt' })).toBeInTheDocument();

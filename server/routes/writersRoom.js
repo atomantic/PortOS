@@ -121,7 +121,7 @@ router.post('/works/:id/promote-to-pipeline', asyncHandler(async (req, res) => {
 // ---------- draft body / versions ----------
 
 router.put('/works/:id/draft', asyncHandler(async (req, res) => {
-  const { body, referencedIngredientIds } = validateRequest(writersRoomDraftSaveSchema, req.body);
+  const { body, referencedIngredientIds, baseDraft } = validateRequest(writersRoomDraftSaveSchema, req.body);
   // Capture which catalog ingredients this version references. The client may
   // pass the set explicitly; otherwise derive it by scanning the prose against
   // the cast linked to this work. Best-effort — a catalog DB hiccup must not
@@ -134,7 +134,7 @@ router.put('/works/:id/draft', asyncHandler(async (req, res) => {
         return undefined;
       });
   const { manifest, body: persisted } = await saveDraftBody(
-    req.params.id, body, { referencedIngredientIds: refs },
+    req.params.id, body, { referencedIngredientIds: refs, baseDraft },
   );
   res.json({ ...manifest, activeDraftBody: persisted });
 }));

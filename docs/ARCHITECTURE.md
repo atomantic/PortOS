@@ -103,7 +103,9 @@ Mount the route in `server/index.js`. Use reusable `server/lib/schema/` schemas 
 `validateRequest` and send errors through the centralized handler. Register
 operation metadata and errors in `server/lib/apiOperationContracts.js`, adding
 `x-portos-tool` if the operation is agent-callable. Declare emitted events in
-`server/lib/socketContracts/`. See the
+`server/lib/socketContracts/`. Declare a new mount's read access as `'operator'`
+or `'open'` in `READ_ACCESS_BY_MOUNT` (`server/lib/hostControlRoutes.js`), and
+list a private read under an `'open'` mount in `HOST_CONTROL_GET_ROUTES`. See the
 [API tool contract](API_TOOL_CONTRACT.md).
 
 The route and the documentation register the same request schema object.
@@ -113,6 +115,55 @@ error handler prefers an explicit `err.code` over the HTTP status map.
 realtime inventories discover routes and events directly from
 `server/lib/apiRouteGraph.js` and `server/lib/socketEventInventory.js`;
 the registries enrich those entries with modeled contracts.
+
+A new endpoint also needs the registrations below. Each one has a guard that
+fails when it is missing. Guards under `server/test/guards/` run through three
+runners: `server/test/guards/modules.guard.test.js`, `repo.guard.test.js` and
+`runtime.guard.test.js`. To run one check, use
+`npx vitest run test/guards/<runner> -t "<test name>"` from `server/`. Tests
+under `server/lib/` run directly with `npx vitest run <file>`.
+
+1. **Read access.** Every `/api` write is gated by host control by default
+   (`server/lib/hostControlRoutes.js`). A write on a non-operator surface must
+   be listed in `OPEN_WRITES` in
+   `server/test/guards/modules/hostControlCoverage.test.js`, which fails until
+   someone reviews it. A GET is open unless it is listed in
+   `HOST_CONTROL_GET_ROUTES` in `server/lib/hostControlRoutes.js`. The same guard
+   requires the private operator-domain and personal-data GET prefixes to be
+   gated. Reads under a prefix the guard does not name are not checked yet
+   (#23660).
+2. **Feature area.** Every nav page resolves to an area in
+   `server/lib/featureAreas.js`, and every instance feature belongs to exactly one
+   area or an explicit exception. Guard:
+   `server/test/guards/repo/featureAreaCatalog.test.js`. Add the nav entry
+   first ([portos-add-page](../.agents/skills/portos-add-page/SKILL.md)).
+3. **Route caller.** A mounted method needs a production caller: a client
+   wrapper, a peer call site, or an entry in `UNCALLED_ROUTE_ALLOWLIST` in
+   `server/lib/apiRouteCallerAllowlist.js` that names its caller class. Guard:
+   `server/lib/apiRouteParity.test.js`, test "has a client caller or a justified
+   allowlist entry for every mounted method".
+4. **Operation contract.** Each key in `API_OPERATION_CONTRACTS`
+   (`server/lib/apiOperationContracts.js`) must resolve to a modeled route. Guard:
+   `server/lib/openapiSpec.test.js`, test "resolves every key in
+   API_OPERATION_CONTRACTS to a modeled route". The published tool list holds
+   exactly the operations that carry `x-portos-tool`. Guard:
+   `server/lib/apiToolResource.test.js`, test "includes exactly the operations
+   carrying an x-portos-tool annotation".
+5. **Emitted events.** Each server-to-client event needs a client listener or an
+   explicit exemption. Guard: `server/lib/socketEventInventory.test.js`, test
+   "every server-to-client event emitted by server/ has a client listener or an
+   explicit exemption". Each event must also be modeled in
+   `server/lib/socketContracts/`. Guard: `server/lib/socketEventCatalog.test.js`,
+   test "surfaces 100% of SOCKET_EVENT_CONTRACTS as modeled".
+6. **Client change channel.** Each server-to-client contract event must be named
+   by client source. Guard: `server/test/guards/repo/socketEventClientListeners.test.js`.
+   A new record kind does not yet require its own change event; that rule is
+   tracked in #23667.
+7. **Request validation.** A handler that reads `req.body` or `req.query` must
+   validate it. Guard: `server/test/guards/runtime/routeValidationConventions.test.js`.
+8. **Route test.** Every mounted route module must be imported by a tracked test.
+   Guard: `server/test/guards/repo/routeTestCoverageConventions.test.js`. A
+   router with no validation may instead be allowlisted with the suite that covers it.
 
 ### Adding setup recipes
 

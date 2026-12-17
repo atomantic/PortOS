@@ -2,6 +2,7 @@
  * Music Video page suite for the Storyboard step container (`usePlanStageWiring`): the shot planner, the autopilot kickoff and the autonomous run.
  * Drives the real page through the shared scaffold in `test/musicVideoPageMocks.jsx`.
  */
+import { openDisclosure } from '../../../test/openDisclosure.js';
 import { describe, it, expect } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
@@ -33,6 +34,7 @@ describe('MusicVideo autonomous shot planner (#1855)', () => {
   it('disables AI Plan until the track is analyzed', async () => {
     await openProject(PROJECT_NO_CLIP);
     await openStage('produce', false);
+    await openDisclosure('Shot timing');
     const planBtn = await screen.findByRole('button', { name: /AI Plan/i });
     expect(planBtn).toHaveProperty('disabled', true);
   });
@@ -59,6 +61,7 @@ describe('MusicVideo auto-arrange', () => {
     updateMusicVideoScene.mockImplementation(savedSceneReplies(board));
     await openProject(board);
     await openStage('produce', false);
+    await openDisclosure('Shot timing');
     const loaded = getMusicVideoProject.mock.calls.length;
     fireEvent.click(await screen.findByRole('button', { name: /Auto-arrange/ }));
     await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledTimes(2));
@@ -76,6 +79,7 @@ describe('MusicVideo AI Plan on a board that already has scenes (#10144)', () =>
     planMusicVideoProject.mockResolvedValue({ project: withScenes, scenesAdded: 1, promptsSeeded: false });
     await openProject(withScenes);
     await openStage('produce', false);
+    await openDisclosure('Shot timing');
     fireEvent.click(await screen.findByRole('button', { name: /AI Plan/i }));
     expect(await screen.findByRole('button', { name: /Replace 2 shots/ })).toBeTruthy();
     expect(planMusicVideoProject).not.toHaveBeenCalled();

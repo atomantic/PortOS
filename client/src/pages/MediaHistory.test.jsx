@@ -616,6 +616,15 @@ describe('gallery route and view', () => {
     expect(deleteApi.cancelImagePendingDelete).toHaveBeenCalledWith('a.png', { silent: true });
   });
 
+  it('rereads the collection filter when a collection changes elsewhere', async () => {
+    rows = rows.slice(0, 2);
+    open();
+    await screen.findByRole('option', { name: 'Test Collection' });
+    primaryApi.listMediaCollections.mockResolvedValue([{ id: 'col-1', name: 'Test Collection' }, { id: 'col-2', name: 'Added Elsewhere' }]);
+    await act(async () => socketHandlers.get('media-collection:changed')({ id: 'col-2' }));
+    expect(await screen.findByRole('option', { name: 'Added Elsewhere' })).toBeInTheDocument();
+  });
+
   it('offers density and the collection filter in gallery view on History, and persists density', async () => {
     rows = rows.slice(0, 2);
     open();

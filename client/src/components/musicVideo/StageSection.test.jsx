@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import StageSection from './StageSection.jsx';
 
@@ -47,5 +47,41 @@ describe('StageSection', () => {
     rerender(panel('No repairs pending'));
     expect(details.open).toBe(true);
     expect(disclosure).toHaveFocus();
+  });
+
+  it('keeps a closed section out of the DOM, renders it on first open and keeps typed text after reopening', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<StageSection id="lazy" title="Lazy"><input aria-label="Note" /></StageSection>);
+    expect(screen.queryByLabelText('Note')).toBeNull();
+    const summary = container.querySelector('summary');
+    await user.click(summary);
+    await user.type(await screen.findByLabelText('Note'), 'kept');
+    await user.click(summary);
+    expect(container.querySelector('details').open).toBe(false);
+    await user.click(summary);
+    expect(screen.getByLabelText('Note')).toHaveValue('kept');
+  });
+
+  it('renders at once when opened by defaultOpen, a later defaultOpen, a fragment, or keepMounted', () => {
+    const open = render(section(true));
+    expect(open.queryByText('Body')).not.toBeNull();
+    open.unmount();
+    const { rerender, queryByText } = render(section(false));
+    expect(queryByText('Body')).toBeNull();
+    rerender(section(true));
+    expect(queryByText('Body')).not.toBeNull();
+    cleanup();
+
+    window.history.replaceState(null, '', '#frag-section');
+    try {
+      render(<StageSection id="frag-section" title="F"><p>Fragment body</p></StageSection>);
+      render(<StageSection id="outer" anchors={['frag-section']} title="G"><p>Anchored body</p></StageSection>);
+      expect(screen.queryByText('Fragment body')).not.toBeNull();
+      expect(screen.queryByText('Anchored body')).not.toBeNull();
+    } finally {
+      window.history.replaceState(null, '', '#');
+    }
+    render(<StageSection title="K" keepMounted><p>Kept body</p></StageSection>);
+    expect(screen.queryByText('Kept body')).not.toBeNull();
   });
 });

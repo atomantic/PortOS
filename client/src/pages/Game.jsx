@@ -38,7 +38,7 @@ import {
 import { getApps, launchNativeApp, startApp } from '../services/apiApps.js';
 import { getGalleryImages } from '../services/apiImageVideo.js';
 import { listSpriteRecords } from '../services/apiSprites.js';
-import { listTracks } from '../services/apiTracks.js';
+import { listTrackSummaries } from '../services/apiTracks.js';
 import { timeAgo } from '../lib/formatters.js';
 
 const silent = { silent: true };
@@ -112,7 +112,7 @@ export default function Game() {
       listGames(silent),
       getApps(silent),
       listSpriteRecords(silent),
-      listTracks(silent),
+      listTrackSummaries(silent),
     ]).catch(() => null);
     // A failed read is not "no games" and not "this game was deleted".
     setLoadFailed(!result);

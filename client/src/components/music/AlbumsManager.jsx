@@ -12,7 +12,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { generateImage } from '../../services/apiImageVideo.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from '../../lib/router/index.js';
 import { Plus, Loader2, Trash2, Save, ImageIcon, Sparkles, X, ArrowUp, ArrowDown } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
@@ -23,6 +23,8 @@ import Field from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useCoalescedRead from '../../hooks/useCoalescedRead';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { formatTimecode } from '../../lib/formatters';
 import ArtistPicker from './ArtistPicker';
 import AlbumTrackPicker from './AlbumTrackPicker';
@@ -37,7 +39,7 @@ import {
   ALBUM_RELEASE_YEAR_MIN,
   ALBUM_RELEASE_YEAR_MAX,
 } from '../../services/apiAlbums.js';
-import { listTracks } from '../../services/apiTracks.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
 
 // Cap cover uploads so the base64 round-trip stays small. Enforced by
 // GalleryImagePicker's `maxBytes`.
@@ -103,7 +105,7 @@ export default function AlbumsManager() {
     setLoadError(null);
     Promise.all([
       listAlbums({ silent: true }),
-      listTracks({ silent: true }),
+      listTrackSummaries({ silent: true }),
     ])
       .then(([albumList, trackList]) => {
         if (!active) return;
@@ -116,6 +118,19 @@ export default function AlbumsManager() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [loadAttempt]);
+
+  // An album or track changed elsewhere: refresh both lists in place; the form hydrates once per selection.
+  const rereadLists = useCallback(async () => {
+    const lists = await Promise.all([listAlbums({ silent: true }), listTrackSummaries({ silent: true })]).catch(() => null);
+    // A failed background read keeps the lists already shown.
+    if (!lists) return;
+    const [albumList, trackList] = lists;
+    if (Array.isArray(albumList)) setAlbums(albumList);
+    if (Array.isArray(trackList)) setAllTracks(trackList);
+  }, []);
+  const refreshLists = useCoalescedRead(rereadLists);
+  useSocketEvent('album:changed', refreshLists, { reconcile: refreshLists });
+  useSocketEvent('track:changed', refreshLists);
 
   useEffect(() => {
     if (!genJobId) return;

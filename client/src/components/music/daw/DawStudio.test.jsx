@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
-  bounceDawSession, createDawSession, getDawSession, importDawTrack, listDawSessions, patchDawSession, renderDawSynth,
+  bounceDawSession, createDawSession, getDawSession, importDawTrack, listDawSessions, patchDawSession,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import { createTrack, getTrack, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
@@ -14,7 +14,7 @@ import { validateSynthScore } from '../synthPlayer';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
-  deleteDawSession: vi.fn(), importDawTrack: vi.fn(), renderDawSynth: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
+  deleteDawSession: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
   dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
 }));
 vi.mock('../../../hooks/useSseProgress', () => ({
@@ -24,7 +24,7 @@ vi.mock('../../../hooks/useSseProgress', () => ({
 vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   // The audio-intelligence panel reads the rest of the module only for a clip from a library track.
   ...(await importOriginal()),
-  getTrack: vi.fn(), listTracks: vi.fn(async () => []), listMusicLibrary: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
+  getTrack: vi.fn(), listTracks: vi.fn(async () => []), listTrackSummaries: vi.fn(async () => []), listMusicLibrary: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
   createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(), TRACK_PROMPT_MAX: 8000,
 }));
 vi.mock('../../../services/apiMusic.js', () => ({
@@ -226,10 +226,14 @@ describe('<DawStudio>', () => {
     expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-1', renderId: 'render-2' }, { silent: true });
   });
 
-  it('adds a Synth lane and plays the bounce renderer pass on the shared clock', async () => {
+  it('adds a Synth lane, plays its browser compile live and bounces that compiled score', async () => {
     getDawSession.mockResolvedValue(session());
-    const wav = new ArrayBuffer(16);
-    renderDawSynth.mockResolvedValue(wav);
+    bounceDawSession.mockResolvedValue({ jobId: 'job-synth' });
+    // What useDawSynthCompiler resolves: the page's validated score plus the frame's plain score.
+    compiler.compile = vi.fn(async (source) => {
+      const raw = compileSongSynth(source);
+      return { ...validateSynthScore({ score: raw }, source), raw };
+    });
     renderAt(`/music/daw/${SESSION_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
     fireEvent.click((await screen.findAllByRole('tab', { name: 'PortOS Synth' }))[0]);
@@ -241,19 +245,34 @@ describe('<DawStudio>', () => {
     }, { timeout: 2000 });
     const synthLane = patchDawSession.mock.calls.at(-1)[1].lanes[1];
     expect(synthLane.synthSource).toContain('bpm: 120');
-    await waitFor(() => expect(renderDawSynth).toHaveBeenCalledWith(synthLane.synthSource), { timeout: 2000 });
-    await waitFor(() => expect(engine.current.setBuffer).toHaveBeenCalledWith(`synth:${synthLane.id}`, expect.anything()));
-    expect(engine.current.decode).toHaveBeenCalledWith(wav);
-    expect(await screen.findByText(/Rendered one 8\.0 s pass/)).toBeInTheDocument();
+    await waitFor(() => expect(engine.current.setLiveSynth).toHaveBeenCalledWith(synthLane.id, expect.objectContaining({ ok: true })));
+    expect(await screen.findByText(/One 8\.0 s pass from bar 1/)).toBeInTheDocument();
+    // Nothing is rendered on the server just to hear or draw the lane.
+    expect(engine.current.setBuffer).not.toHaveBeenCalledWith(`synth:${synthLane.id}`, expect.anything());
 
-    // A blurred edit is one undoable change and one new render.
+    useSseProgress.mockImplementation((url) => (url
+      ? { latest: { type: 'complete', result: { audioFilename: 'mix.wav', durationSec: 8 } }, closed: true }
+      : { latest: null, closed: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bounce' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Bounce' }));
+    await waitFor(() => expect(bounceDawSession).toHaveBeenCalledWith(SESSION_ID, expect.objectContaining({
+      synthScores: { [synthLane.id]: compileSongSynth(synthLane.synthSource) },
+    }), { silent: true }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Done' }));
+
+    // A blurred edit is one undoable change and one new compile; a failure keeps the last version and holds the bounce.
     const editor = screen.getByLabelText('PortOS Synth source');
     fireEvent.change(editor, { target: { value: 'export default 1;' } });
-    renderDawSynth.mockRejectedValueOnce(Object.assign(new Error('Line 1: Export a song.'), { code: 'DAW_SYNTH_RENDER_FAILED' }));
     fireEvent.blur(editor);
     const inspector = screen.getByRole('region', { name: 'Lane inspector' });
-    expect(await within(inspector).findByRole('alert', {}, { timeout: 2000 })).toHaveTextContent('Line 1: Export a song.');
-    expect(renderDawSynth).toHaveBeenLastCalledWith('export default 1;');
+    const alert = await within(inspector).findByRole('alert', {}, { timeout: 2000 });
+    expect(alert).toHaveTextContent('The last version keeps playing.');
+    expect(compiler.compile).toHaveBeenLastCalledWith('export default 1;');
+    fireEvent.click(screen.getByRole('button', { name: 'Bounce' }));
+    const held = await screen.findByRole('dialog');
+    expect(within(held).getByText(/Synth lane “Synth” does not compile/)).toBeInTheDocument();
+    expect(within(held).getByRole('button', { name: 'Bounce' })).toBeDisabled();
   });
 
   it('adds a mix bus from the mixer and clears lane routing when it is removed', async () => {
@@ -303,7 +322,6 @@ describe('<DawStudio>', () => {
   it('plays a Synth lane live, edits it from the Synth studio with undo, and compares the output track takes', async () => {
     getDawSession.mockResolvedValue({ ...session(), trackId: 'track-1' });
     getTrack.mockResolvedValue({ id: 'track-1', renders: [] });
-    renderDawSynth.mockResolvedValue(new ArrayBuffer(16));
     compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
     renderAt(`/music/daw/${SESSION_ID}`);
 

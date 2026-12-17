@@ -40,6 +40,7 @@ vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
 vi.mock('../CompositionPreviewPlayer.jsx', () => ({ default: ({ documentVersion, seekRequest }) => <div>{documentVersion ? `Revision ${documentVersion.directory} at ${seekRequest.t}s` : 'Candidate preview'}</div> }));
 vi.mock('../../ui/Toast');
 
+import { openDisclosure } from '../../../test/openDisclosure.js';
 import DocumentCompositionPanel from './DocumentCompositionPanel.jsx';
 
 const DOCUMENT = { directory: 'music-video/mv-1/composition/doc-a', entry: 'index.html', updatedAt: '2026-01-01T00:00:00.000Z', source: { kind: 'template', name: 'layered' }, files: 9, bytes: 90000 };
@@ -101,6 +102,7 @@ describe('DocumentCompositionPanel', () => {
     const onProject = vi.fn();
     const view = render(<DocumentCompositionPanel project={saved} onProject={onProject} onSave={vi.fn()} />);
     expect(await screen.findByRole('button', { name: /Default model: Stub Provider · fixture-model/ })).toBeInTheDocument();
+    await openDisclosure('Document source');
     expect(screen.queryByLabelText('Design and composition media')).toBeNull(); // media mode is chosen in Setup only
     expect(screen.getByLabelText('Authoring renderer').value).toBe('three');
     fireEvent.click(screen.getByRole('button', { name: 'Generate authored 3D composition' }));
@@ -159,6 +161,7 @@ describe('DocumentCompositionPanel', () => {
   it('starts from the template in one click when nothing is attached', async () => {
     const onProject = vi.fn();
     render(<DocumentCompositionPanel project={bare} onProject={onProject} onSave={vi.fn()} />);
+    await openDisclosure('Document source');
     fireEvent.click(screen.getByRole('button', { name: /Start from template/ }));
     await waitFor(() => expect(onProject).toHaveBeenCalledWith(attached));
     expect(api.startMusicVideoCompositionTemplate).toHaveBeenCalledWith('mv-1', 'layered', { silent: true });
@@ -167,6 +170,7 @@ describe('DocumentCompositionPanel', () => {
   // Changing template must not reuse the confirmation for a different replacement.
   it('selects cel and requires a fresh replacement confirmation after changing template', async () => {
     render(<DocumentCompositionPanel project={attached} onProject={vi.fn()} onSave={vi.fn()} />);
+    await openDisclosure('Document source');
     fireEvent.click(screen.getByRole('button', { name: /Replace with template/ }));
     fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'cel' } });
     fireEvent.click(screen.getByRole('button', { name: /Replace with template/ }));
@@ -178,6 +182,7 @@ describe('DocumentCompositionPanel', () => {
   it('shows the attached document and asks twice before replacing or detaching it', async () => {
     const onProject = vi.fn();
     render(<DocumentCompositionPanel project={attached} onProject={onProject} onSave={vi.fn()} />);
+    await openDisclosure('Document source');
     // The source summary is folded into the Document source section header; file count sits in the panel header.
     expect(screen.getByText('template · layered')).toBeTruthy();
     expect(screen.getByText(/9 files/)).toBeTruthy();
@@ -249,6 +254,7 @@ describe('DocumentCompositionPanel', () => {
     api.upgradeMusicVideoCompositionEngine.mockResolvedValue({ project: updated, changed: true });
     const onProject = vi.fn();
     render(<DocumentCompositionPanel project={attached} onProject={onProject} onSave={vi.fn()} />);
+    await openDisclosure('Document source');
     fireEvent.click(screen.getByRole('button', { name: 'Update layered engine' }));
     await waitFor(() => expect(api.upgradeMusicVideoCompositionEngine).toHaveBeenCalledWith('mv-1', DOCUMENT.directory, { silent: true }));
     expect(onProject).toHaveBeenCalledWith(updated);
@@ -258,6 +264,7 @@ describe('DocumentCompositionPanel', () => {
     vi.useFakeTimers();
     render(<DocumentCompositionPanel project={attached} onProject={vi.fn()} onSave={vi.fn()} />);
     await act(async () => {}); // settle the film style catalog load
+    await openDisclosure('Document source');
 
     fireEvent.click(screen.getByRole('button', { name: /Replace with template/ }));
     expect(screen.getByRole('button', { name: /Click again to replace/ })).toBeTruthy();
@@ -329,8 +336,8 @@ describe('DocumentCompositionPanel', () => {
     api.getMusicVideoMixedMediaCandidate.mockResolvedValue({ candidate: null, source: accepted.composition.document, stale: false, sections: [section] });
     render(<DocumentCompositionPanel {...props} project={accepted} />);
     await act(async () => {});
+    await openDisclosure('Director notes');
     const history = screen.getByText('Director notes').closest('details');
-    history.open = true;
     expect(within(history).getByRole('heading', { name: 'Verse' })).toBeTruthy();
     expect(within(history).getByText(note, { normalizer: (value) => value }).textContent).toBe(note);
     fireEvent.click(within(history).getByRole('button', { name: 'Open version' }));

@@ -27,6 +27,7 @@ import RatingFilterChips from '../components/media/RatingFilterChips';
 import BatchVerificationBar from '../components/media/BatchVerificationBar';
 import CollectionPrimaryControl, { SHARED_MEDIA_ID } from '../components/media/CollectionPrimaryControl';
 import useListResource from '../hooks/useListResource';
+import useCoalescedRead from '../hooks/useCoalescedRead';
 import useBatchImageVerification from '../hooks/useBatchImageVerification';
 import { DEFAULT_VERIFICATION_PROFILE } from '../lib/imageVerificationProfiles';
 import { normalizeImage, normalizeMediaRow, normalizeVideo } from '../components/media/normalize';
@@ -38,7 +39,7 @@ import useMediaPreviewActions from '../hooks/useMediaPreviewActions';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useGalleryPage } from '../hooks/useGalleryPage';
-import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
+import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
 import { getMediaJob } from '../services/apiMediaJobs';
 import {
@@ -101,6 +102,11 @@ export default function MediaHistory({ galleryRoute = false }) {
     () => [...collectionsResource.items].sort((a, b) => (a.name || '').localeCompare(b.name || '')),
     [collectionsResource.items],
   );
+  const { setItems: setCollections } = collectionsResource;
+  const rereadCollections = useCoalescedRead(useCallback(async () => {
+    const rows = await loadCollections().catch(() => null);
+    if (Array.isArray(rows)) setCollections(rows);
+  }, [setCollections]));
   // History-only tools are hidden in the full-bleed Gallery-route view.
   const showTools = !(isGalleryRoute && galleryView);
   const [showFiltersAndTools, setShowFiltersAndTools] = useState(false);
@@ -141,6 +147,11 @@ export default function MediaHistory({ galleryRoute = false }) {
   }), [page.setItems]);
   const [preview, setPreview] = useHydratedPreviewRoute(items);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
+
+  useSocketEvent('media-collection:changed', (event) => {
+    rereadCollections();
+    if (collectionId && event?.id === collectionId) refresh();
+  }, { reconcile: rereadCollections });
 
   const toggleSelect = useCallback((videoId) => {
     setSelected((s) => s.includes(videoId) ? s.filter((x) => x !== videoId) : [...s, videoId]);

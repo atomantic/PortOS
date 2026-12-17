@@ -30,6 +30,7 @@ import { addMusicVideoScene, listMusicVideoProjects, reorderMusicVideoScenes, up
 import { generateVideo, trimVideo, generateImage, uploadGalleryImage } from '../../../services/apiImageVideo.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { blenderFilmProject, blenderFilmState } from '../../../test/blenderFilmFixture.js';
+import { openDisclosure } from '../../../test/openDisclosure.js';
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
@@ -578,6 +579,7 @@ describe('shot edits apply their reply without a project read', () => {
     await asThisTab();
     updateMusicVideoProject.mockResolvedValue({ edit: editResult([first, second], ['s1', 's2'], { updatedAt: '2026-01-01T00:00:01.000Z', project: { pacing: { minShotSec: 2 } } }) });
     await openProject(board, 'produce');
+    await openDisclosure('Shot timing');
     const loaded = reads();
     const field = await screen.findByLabelText('Shortest shot (s)');
     fireEvent.change(field, { target: { value: '2' } });

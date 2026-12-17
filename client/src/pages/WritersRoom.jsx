@@ -6,11 +6,10 @@ import LibraryPane from '../components/writers-room/LibraryPane';
 import EmptyState from '../components/EmptyState';
 import {
   listWritersRoomFolders,
-  listWritersRoomWorks,
   getWritersRoomWork,
 } from '../services/apiWritersRoom';
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
-import { usePagedCollection } from '../hooks/usePagedCollection';
+import useWritingLibrary from '../hooks/useWritingLibrary';
 import useListResource from '../hooks/useListResource';
 import useMounted from '../hooks/useMounted';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -30,9 +29,7 @@ export default function WritersRoom() {
   const fetchFolders = useCallback(() => listWritersRoomFolders({ silent: true }), []);
   const foldersResource = useListResource(fetchFolders, { retainOnRetry: true });
   const { items: folders, setItems: setFolders } = foldersResource;
-  const fetchWorks = useCallback(({ cursor, signal }) =>
-    listWritersRoomWorks({ limit: 50, cursor }, { signal, silent: true }), []);
-  const worksPage = usePagedCollection(fetchWorks);
+  const worksPage = useWritingLibrary();
   const { items: works, setItems: setWorks, replaceFirst: refreshWorks } = worksPage;
   const [activeWork, setActiveWork] = useState(null);
   const [creatingWork, setCreatingWork] = useState(null);
@@ -177,6 +174,11 @@ export default function WritersRoom() {
               >
                 <PanelLeftOpen size={16} />
               </button>
+            )}
+            {workId && activeWork?.id === workId && !loadingWork && !workError && (
+              editorDirty || draftMutation
+                ? <span className="text-xs text-port-text-muted">Save before opening Film</span>
+                : <Link to={`/film/${encodeURIComponent(workId)}`} className="inline-flex min-h-[44px] items-center text-sm text-port-accent hover:underline">Open in Film</Link>
             )}
             <Link
               to="/writers-room/guide"

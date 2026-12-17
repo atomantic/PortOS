@@ -9,10 +9,17 @@ import { GROK_BUILTIN_TOOLS } from '../grok.js';
 import { withSpawnCwdEnv } from '../spawnCwd.js';
 
 const MEDIA_TOOLS = new Set(['GenerateImage', 'GenerateVideo', 'image_gen', 'image_edit', 'image_to_video', 'reference_to_video']);
+const IMAGE_TOOLS = new Set(['GenerateImage', 'image_gen', 'image_edit']);
+// Grok 1.x tools observed asking a person to approve each call (1.0.112).
+const LEGACY_APPROVAL_TOOLS = new Set(['image_edit', 'image_to_video']);
 const OPERATOR_TOOLS = ['run_terminal_command', 'read_file', 'write', 'search_replace'];
 const IMAGE_OUTPUT = /^(?:[1-9][0-9]*|output|base|first-frame)\.(?:png|jpe?g|webp)$/i;
 const VIDEO_OUTPUT = /^(?:[1-9][0-9]*|output)\.mp4$/i;
 const DIR_KEYS = ['hooks', 'plugins', 'mcpServers', 'lspServers'];
+// A workspace file a media tool may read: a plain name, never a path or glob.
+const READABLE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9]+)?$/;
+// Characters a Grok permission rule would read as glob or rule syntax.
+const RULE_SYNTAX = /[*?[\]{}()!,\\]|\s/;
 
 const scopeError = (why) => new ServerError(
   `Could not start the restricted Grok media runner: ${why}. No unrestricted fallback was used.`,
@@ -29,6 +36,44 @@ export function assertGrokMediaInspection(raw, cwd) {
     || inspected.plugins.length || inspected.mcpServers.length || inspected.lspServers.length) {
     throw scopeError('the Grok profile loads hooks, plugins, MCP or language servers');
   }
+  return inspected.grokVersion;
+}
+
+const readGrantUnavailable = () => new ServerError(
+  'Grok cannot be limited to reading only this job\'s staged images from this temp folder, so the restricted render was not submitted. No unrestricted fallback was used.',
+  { status: 503, code: 'GROK_MEDIA_INPUT_READ_UNAVAILABLE' },
+);
+
+// Grok 1.x asks a person to approve image_edit and image_to_video before they
+// run, and dontAsk refuses that ask, so such a restricted render cannot finish.
+const legacyToolsUnavailable = () => new ServerError(
+  'This Grok CLI (1.x) asks for approval before its image-edit and image-to-video tools run, which a restricted render cannot give, so the render was not submitted. Update to the unified Grok Build 2 CLI, or start the render from the operator\'s own PortOS session. No unrestricted fallback was used.',
+  { status: 503, code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' },
+);
+
+const rulePath = path => sep === '\\' ? path.split(sep).join('/') : path;
+
+/**
+ * Exact Read grants for a restricted run. Native media tools check their input
+ * reads as `Read`, and a deny always beats an allow, so a blanket `--deny Read`
+ * refused the staged first frame (#23709). Under dontAsk a read no rule allows
+ * is refused, and the sandbox still bounds what the process can open.
+ */
+async function readGrants({ cwd, sessionRoot, inputs, intermediates, chained }) {
+  const names = [...inputs, ...intermediates];
+  if (names.some(name => typeof name !== 'string' || !READABLE_NAME.test(name))) {
+    throw scopeError('an unsupported input name was requested');
+  }
+  for (const name of inputs) {
+    const st = await lstat(join(cwd, name)).catch(() => null);
+    // A staged input is a fresh single-link copy; never grant through a link.
+    if (!st?.isFile() || st.nlink !== 1) throw scopeError('a staged input image is missing');
+  }
+  const absolute = [...names.map(name => join(cwd, name)), ...(chained ? [join(sessionRoot, 'images', '*')] : [])]
+    .map(rulePath);
+  // The trailing wildcard is the only glob a grant may carry.
+  if (absolute.some(path => RULE_SYNTAX.test(path.replace(/\/\*$/, '')))) throw readGrantUnavailable();
+  return [...names.map(name => `./${name}`), ...absolute].flatMap(path => ['--allow', `Read(${path})`]);
 }
 
 function mediaEnv(grokHome) {
@@ -48,11 +93,22 @@ function mediaEnv(grokHome) {
   };
 }
 
-/** Prepare and inspect exactly the home, workspace and enforced profile used at launch. */
-export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, operator = false }) {
+/**
+ * Prepare and inspect exactly the home, workspace and enforced profile used at launch.
+ * `catalog` is the CLI's detected tool catalog; `inputs` are the job's staged
+ * images in the workspace; `intermediates` are workspace names one tool in this
+ * run saves for the next to read.
+ */
+export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, catalog, operator = false, inputs = [], intermediates = [] }) {
   if (!Array.isArray(tools) || !tools.length || tools.some(tool => !MEDIA_TOOLS.has(tool))) {
     throw scopeError('an unsupported tool was requested');
   }
+  // Only the operator render route can select the coding toolset. On current
+  // Grok the named sandbox also blocks native asset saves; using the coding
+  // runner is explicit, not a retry/fallback from an automated render.
+  const coding = operator === true;
+  const legacy = catalog?.kind !== 'unified';
+  if (!coding && legacy && tools.some(tool => LEGACY_APPROVAL_TOOLS.has(tool))) throw legacyToolsUnavailable();
   const cwd = await realpath(scratchDir);
   const grokHome = await realpath(resolve(process.env.GROK_HOME || join(homedir(), '.grok')))
     .catch(() => { throw scopeError('Grok is not set up in this account'); });
@@ -62,6 +118,11 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, oper
   // Grok's built-in profiles instead warn and continue on some hosts.
   const sessionId = randomUUID();
   const profile = `portos-media-${sessionId}`;
+  const sessionRoot = join(grokHome, 'sessions', encodeURIComponent(cwd), sessionId);
+  // An image tool chained into a video tool reads its own session output.
+  const chained = tools.some(tool => IMAGE_TOOLS.has(tool)) && tools.some(tool => !IMAGE_TOOLS.has(tool));
+  // Other 1.x runs keep the blanket Read deny; scoped grants are for the unified CLI.
+  const grants = coding || legacy ? [] : await readGrants({ cwd, sessionRoot, inputs, intermediates, chained });
   const configDir = join(cwd, '.grok');
   await mkdir(configDir, { mode: 0o700 });
   await writeFile(join(configDir, 'sandbox.toml'),
@@ -70,10 +131,6 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, oper
   const promptPath = join(configDir, 'media-prompt.txt');
   // macOS minimal permits the workspace file but can deny opening /dev/stdin.
   await writeFile(promptPath, prompt, { mode: 0o600, flag: 'wx' });
-  // Only the operator render route can select the coding toolset. On current
-  // Grok the named sandbox also blocks native asset saves; using the coding
-  // runner is explicit, not a retry/fallback from an automated render.
-  const coding = operator === true;
   const scoped = ['--sandbox', coding ? 'disabled' : profile];
   const launch = prepareCliSpawn(resolvedBin, [...scoped, 'inspect', '--json']);
   const result = await bufferedSpawn(launch.command, launch.args, {
@@ -82,7 +139,17 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, oper
   if (!result.success || /sandbox could not be applied|profile is not in effect/i.test(result.stderr)) {
     throw scopeError(coding ? 'the CLI could not inspect the operator workspace' : 'the CLI could not enforce the media sandbox');
   }
-  assertGrokMediaInspection(result.stdout, cwd);
+  const version = assertGrokMediaInspection(result.stdout, cwd);
+  // #23709: the macOS 2.0.21 native tool reads the frame but then fails
+  // saving the paid result, even with a job-specific project asset grant.
+  // Limit this to the verified failing path so fixed builds can run normally.
+  if (!coding && !legacy && process.platform === 'darwin' && version === '2.0.21'
+    && inputs.length && tools.length === 1 && tools[0] === 'image_to_video') {
+    throw new ServerError(
+      'Grok 2.0.21 on macOS cannot save a restricted image-to-video clip. No generation was submitted. Update Grok, choose another renderer or import an existing clip.',
+      { status: 503, code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE' },
+    );
+  }
   const allowed = [...new Set([...tools, ...(coding ? OPERATOR_TOOLS : [])])];
   const scopedArgs = [
     ...scoped, '--session-id', sessionId, '--output-format', 'plain',
@@ -90,8 +157,8 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, oper
     '--disallowed-tools', GROK_BUILTIN_TOOLS.filter(tool => !allowed.includes(tool)).join(','),
     // Grok classifies GenerateImage/GenerateVideo's native artifact save as
     // Edit. Restricted renders still use dontAsk and expose no coding tools.
-    '--allow', 'Edit',
-    ...(coding ? [] : ['--deny', 'Bash', '--deny', 'Read', '--deny', 'Grep']),
+    '--allow', 'Edit', ...grants,
+    ...(coding ? [] : ['--deny', 'Bash', ...(legacy ? ['--deny', 'Read'] : []), '--deny', 'Grep']),
     '--deny', 'WebFetch', '--deny', 'WebSearch', '--deny', 'MCPTool',
     '--no-subagents', '--disable-web-search', '--no-memory', '--no-plan',
     '--max-turns', String(coding ? 10 : allowed.length + 2), '--prompt-file', promptPath,
@@ -100,7 +167,7 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, oper
     env, args: scopedArgs, cwd,
     // The native image/video tools sometimes save under the session rather
     // than CWD. Never interpret arbitrary assistant prose, paths or URLs.
-    sessionRoot: join(grokHome, 'sessions', encodeURIComponent(cwd), sessionId),
+    sessionRoot,
   };
 }
 

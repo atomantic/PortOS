@@ -59,12 +59,20 @@ const LOOP_EVENTS = [
   'output',
 ];
 
-const RECORD_KIND_CHANNELS = {
+export const RECORD_KIND_CHANNELS = {
   creativeDirectorProject: 'creative-director:project:changed',
   creativeCommission: 'commission:changed',
   storyboard: 'storyboard:changed',
   series: 'pipeline-series:changed',
   universe: 'universe:changed',
+  musicVideoProject: 'music-video:project:changed',
+  deck: 'deck:changed',
+  mediaCollection: 'media-collection:changed',
+  moodBoard: 'mood-board:changed',
+  track: 'track:changed',
+  album: 'album:changed',
+  artist: 'artist:changed',
+  author: 'author:changed',
 };
 
 const FABLELOOM_RUN_CHANNELS = [
@@ -142,13 +150,11 @@ function setupReviewBridge() {
 function setupRecordBridge() {
   // Bounded invalidations only: records remain behind their existing HTTP gates.
   const forward = ({ recordKind, recordId, origin }) => {
-    if (recordKind === 'musicVideoProject') {
-      // `origin`: the socket whose own write this was; that tab already applied the reply.
-      emitToOperators('music-video:project:changed', { id: recordId, ...(origin ? { origin } : {}) });
-      return;
-    }
     const channel = RECORD_KIND_CHANNELS[recordKind];
-    if (channel) emitToOperators(channel, { id: recordId });
+    if (!channel) return;
+    // `origin`: the socket whose own write this was; that tab already applied the reply.
+    const withOrigin = recordKind === 'musicVideoProject' && origin;
+    emitToOperators(channel, { id: recordId, ...(withOrigin ? { origin } : {}) });
   };
   for (const event of ['updated', 'deleted', 'invalidated']) {
     recordEvents.on(event, forward);

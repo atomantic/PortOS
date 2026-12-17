@@ -147,7 +147,13 @@ export const writersRoomCdBridgeSendSchema = z.object({
   }).strict(),
 }).strict();
 
+const baseDraft = z.object({
+  id: z.string().min(1).max(128),
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict().optional();
+
 export const writersRoomDraftSaveSchema = z.object({
+  baseDraft,
   body: z.string().max(5_000_000), // 5 MB ceiling — well over a long novel in plain text
   // Catalog ingredient ids this draft version references. Optional: when
   // absent the server scans the prose against the work's linked cast and
@@ -158,6 +164,7 @@ export const writersRoomDraftSaveSchema = z.object({
 }).strict();
 
 export const writersRoomSnapshotSchema = z.object({
+  baseDraft,
   label: z.string().trim().min(1).max(100).optional()
 }).strict();
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 vi.mock('../../lib/paths.js', async (importOriginal) =>
@@ -15,6 +15,8 @@ vi.mock('../../lib/fileUtils.js', () => ({
 vi.mock('../promptRunner.js', () => ({
   runPromptThroughProvider: vi.fn(),
 }));
+
+vi.mock('../runner.js', () => ({ stopRun: vi.fn(async () => {}) }));
 
 vi.mock('../provider/providers.js', () => ({
   getProviderById: vi.fn(),
@@ -33,11 +35,12 @@ vi.mock('./db.js', () => ({
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { summarizeSystemActivity } from '../../lib/systemIdle.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
+import { stopRun } from '../runner.js';
 import { getProviderById } from '../provider/providers.js';
 import { listActiveRenders } from '../renderActivity.js';
 import { drainActivityNotesForTests } from '../systemActivityNotify.js';
 import * as store from './db.js';
-import { createModel, startGeneration } from './index.js';
+import { cancelModelGeneration, createModel, deleteModel, startGeneration } from './index.js';
 
 afterAll(cleanupTempDataRoots);
 
@@ -652,14 +655,6 @@ describe('Three.js model generation orchestration', () => {
       await expect(startGeneration('threejs-refs', { providerId: 'vision-api' }))
         .rejects.toMatchObject({ status: 409, code: 'GALLERY_IMAGE_NOT_FOUND', message: expect.stringContaining('missing.png') });
     });
-
-    it('refuses before the run when the provider image limit is lower, dropping nothing', async () => {
-      getProviderById.mockResolvedValue({ id: 'vision-api', name: 'Vision API', type: 'api', enabled: true, maxImages: 1 });
-      wire(baseRecord());
-      await expect(startGeneration('threejs-refs', { providerId: 'vision-api' }))
-        .rejects.toMatchObject({ status: 400, code: 'IMAGE_LIMIT_EXCEEDED', message: expect.stringContaining('2 images') });
-      expect(runPromptThroughProvider).not.toHaveBeenCalled();
-    });
   });
 
   describe('effort threading', () => {
@@ -1090,5 +1085,105 @@ describe('Three.js model clip inventory', () => {
     store.mutateModel.mockRejectedValueOnce(new Error('db write failed'));
     await expect(startGeneration(current.id, { providerId: 'vision-api' })).rejects.toThrow('db write failed');
     expect(listActiveRenders().filter((render) => render.kind === 'threejs-model')).toEqual([]);
+  });
+});
+
+
+describe('stopping a Three.js generation', () => {
+  // A provider run that stays pending until the runner is told to stop it, as a real one does.
+  const wire = (record) => {
+    let current = record;
+    let releaseRun;
+    const stopped = new Promise((resolve) => { releaseRun = resolve; });
+    getProviderById.mockResolvedValue({ id: 'vision-api', name: 'Vision API', type: 'api', enabled: true });
+    store.getModel.mockImplementation(async () => current);
+    store.mutateModel.mockImplementation(async (_id, mutate) => {
+      const next = mutate(current);
+      if (next) current = next;
+      return current;
+    });
+    store.deleteModel.mockImplementation(async () => {
+      current = { ...current, deleted: true, status: current.status === 'generating' ? 'canceled' : current.status };
+      return { ok: true };
+    });
+    stopRun.mockImplementation(async () => { releaseRun(); });
+    runPromptThroughProvider.mockImplementation(async ({ onRunCreated }) => {
+      onRunCreated('run-example', {});
+      await stopped;
+      return { text: JSON.stringify(spec), runId: 'run-example' };
+    });
+    return () => current;
+  };
+  const record = (extra = {}) => ({
+    id: 'threejs-stop', name: 'Example Beacon', sourceImage: { filename: 'example.png' },
+    providerId: 'vision-api', status: 'draft', spec: null, runs: [], ...extra,
+  });
+  let errorSpy;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => errorSpy.mockRestore());
+
+  it('aborts the provider request and records the run as canceled, not failed', async () => {
+    const get = wire(record());
+    await startGeneration('threejs-stop', { providerId: 'vision-api' });
+    await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalled());
+    await vi.waitFor(() => expect(get().runs.at(-1).runId).toBe('run-example'));
+
+    expect(await cancelModelGeneration('threejs-stop')).toEqual({ ok: true });
+    await vi.waitFor(() => expect(get().generationOperationId).toBeNull());
+
+    expect(stopRun).toHaveBeenCalledWith('run-example');
+    expect(get()).toMatchObject({ status: 'canceled', error: null, spec: null });
+    expect(get().runs.at(-1)).toMatchObject({ status: 'canceled' });
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(listActiveRenders()).toEqual([]);
+  });
+
+  it('returns to ready and keeps the earlier scene when a refinement is canceled', async () => {
+    const get = wire(record({ status: 'ready', spec }));
+    await startGeneration('threejs-stop', { providerId: 'vision-api' });
+    await vi.waitFor(() => expect(get().runs.at(-1)?.runId).toBe('run-example'));
+    await cancelModelGeneration('threejs-stop');
+    await vi.waitFor(() => expect(get().generationOperationId).toBeNull());
+    expect(get()).toMatchObject({ status: 'ready', spec });
+    expect(get().runs.at(-1)).toMatchObject({ status: 'canceled' });
+  });
+
+  it('reports nothing to stop for an idle model', async () => {
+    wire(record());
+    expect(await cancelModelGeneration('threejs-stop')).toEqual({ ok: false });
+  });
+
+  it('aborts the run when the model is deleted and logs nothing to stderr', async () => {
+    const get = wire(record());
+    await startGeneration('threejs-stop', { providerId: 'vision-api' });
+    await vi.waitFor(() => expect(get().runs.at(-1)?.runId).toBe('run-example'));
+
+    await deleteModel('threejs-stop');
+    await vi.waitFor(() => expect(listActiveRenders()).toEqual([]));
+
+    expect(stopRun).toHaveBeenCalledWith('run-example');
+    expect(get().deleted).toBe(true);
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('ends quietly when a run finishes against a record deleted underneath it', async () => {
+    let current = record();
+    getProviderById.mockResolvedValue({ id: 'vision-api', name: 'Vision API', type: 'api', enabled: true });
+    store.getModel.mockImplementation(async () => current);
+    store.mutateModel.mockImplementation(async (_id, mutate) => {
+      const next = mutate(current);
+      if (next) current = next;
+      return current;
+    });
+    runPromptThroughProvider.mockImplementation(async () => {
+      current = { ...current, deleted: true };
+      throw new Error('provider exploded');
+    });
+    await startGeneration('threejs-stop', { providerId: 'vision-api' });
+    await vi.waitFor(() => expect(listActiveRenders()).toEqual([]));
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 });

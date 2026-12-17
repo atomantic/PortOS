@@ -18,10 +18,12 @@ import Media3DDetail from './Media3DDetail';
 const getImageTo3dModel = vi.fn();
 const generateImageTo3dModel = vi.fn();
 const deleteImageTo3dModel = vi.fn();
+const cancelImageTo3dModel = vi.fn();
 vi.mock('../services/apiImageTo3d.js', () => ({
   getImageTo3dModel: (...a) => getImageTo3dModel(...a),
   generateImageTo3dModel: (...a) => generateImageTo3dModel(...a),
   deleteImageTo3dModel: (...a) => deleteImageTo3dModel(...a),
+  cancelImageTo3dModel: (...a) => cancelImageTo3dModel(...a),
   imageTo3dAssetUrl: (id) => `/api/image-to-3d/models/${id}/asset`,
   imageTo3dFullMeshUrl: (id) => `/api/image-to-3d/models/${id}/full-mesh`,
   imageTo3dUsdzUrl: (id) => `/api/image-to-3d/models/${id}/usdz`,
@@ -137,6 +139,18 @@ describe('Media3DDetail', () => {
     expect(screen.getByTestId('glb-viewer')).toBeInTheDocument();
     expect(getImageTo3dModel).toHaveBeenCalledTimes(4);
     vi.useRealTimers();
+  });
+
+  it('stops an in-flight render from the progress state and leaves Stop off a finished record', async () => {
+    getImageTo3dModel.mockResolvedValue(record({ status: 'generating', assetPath: null, runs: [{ percent: 40 }] }));
+    cancelImageTo3dModel.mockResolvedValue({ ok: true });
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    expect(cancelImageTo3dModel).toHaveBeenCalledWith('image3d-1', { silent: true });
+    expect(await screen.findByRole('button', { name: 'Stopping…' })).toBeDisabled();
+    getImageTo3dModel.mockResolvedValue(record({ status: 'ready' }));
+    await emitModel('image-to-3d:changed', { id: 'image3d-1' });
+    expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull();
   });
 
   it('renders the mesh viewer and source image for a ready record', async () => {

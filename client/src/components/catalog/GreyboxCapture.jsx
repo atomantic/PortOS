@@ -14,7 +14,9 @@ globalThis.captureGreybox = (scene, shot) => new Promise((resolve, reject) => {
   previousRoot = root;
   root.render(<GreyboxSceneViewer scene={scene} shotView={shot} activeShot={shot} aspect={shot.aspect} focalLengthMm={shot.focalLengthMm}
     captureLongEdge={shot.captureLongEdge} fixedFrame={shot.captureLongEdge != null}
-    ref={viewer} onReady={() => {
+    ref={viewer}
+    onRenderError={(error) => reject(error instanceof Error ? error : new Error('Greybox viewer could not render'))}
+    onReady={() => {
       // Let geometry effects and the initial demand frame settle before reading.
       requestAnimationFrame(() => requestAnimationFrame(() => {
         try { resolve(viewer.current.capture()); } catch (error) { reject(error); }

@@ -96,12 +96,6 @@ function providerProvenance({ provider, providerEndpoint, localPromptBudget, lea
     effort,
     modelTier: modelSelection.tier,
     modelReason: modelSelection.reason,
-    // Set only when the learning system substituted a weaker model than the configured default for a task that never
-    // pinned one, so the card can tell that from a run on the default.
-    ...(modelSelection.downgradedFromDefault && {
-      modelDowngradedFromDefault: true,
-      modelConfiguredDefault: modelSelection.configuredDefault
-    })
   };
 }
 

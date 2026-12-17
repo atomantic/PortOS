@@ -58,6 +58,8 @@ export default function Music({ code = false }) {
   return (
     <div className="flex h-full flex-col">
       {!studio && <PageHeader icon={Mic} title="Music" />}
+      {/* The studios drop the visible title bar for height; keep a level-one heading for screen readers. */}
+      {studio && <h1 className="sr-only">{active === 'code' ? 'Music code' : 'Music DAW'}</h1>}
 
       {/* Selection lives in the URL (`/music/:tab`) — TabPills drives onChange
           callbacks rather than links, so we navigate() to keep the route canonical

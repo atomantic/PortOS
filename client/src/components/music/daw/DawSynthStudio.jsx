@@ -12,11 +12,12 @@
 
 import { useMemo, useState } from 'react';
 import toast from '../../ui/Toast';
+import { formatCount } from '../../../lib/formatters';
 import LiveRemix from '../studio/LiveRemix';
 import SectionEditor from '../studio/SectionEditor';
 import StudioRoll from '../studio/StudioRoll';
 
-export default function DawSynthStudio({ lane, live, engine, playing, maxBytes, onSeek, onChange }) {
+export default function DawSynthStudio({ lane, live, engine, playing, maxLength, onSeek, onChange }) {
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState(null); // { name, part }
   const source = lane.synthSource ?? '';
@@ -30,7 +31,7 @@ export default function DawSynthStudio({ lane, live, engine, playing, maxBytes, 
     setGroupRemix: (group, values) => engine.liveSynth(lane.id)?.setGroupRemix(group, values),
   }), [engine, lane.id, onSeek]);
   const apply = (next) => {
-    if (new TextEncoder().encode(next).length > maxBytes) toast.error(`Studio edits exceed the ${Math.round(maxBytes / 1024)} KiB lane source limit.`);
+    if (next.length > maxLength) toast.error(`Studio edits exceed the ${formatCount(maxLength)}-character lane source limit.`);
     else if (next !== source) onChange(next);
   };
 

@@ -8,7 +8,7 @@
  * the board.
  */
 
-import { useState, useMemo } from 'react';
+import { useCallback, useState, useMemo } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { Plus, Palette, Trash2, ImageIcon, FileText, Film, ScanEye, Sparkles } from '../components/icons';
 import CombineMoodBoards from '../components/moodBoard/CombineMoodBoards';
@@ -16,6 +16,8 @@ import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
+import useCoalescedRead from '../hooks/useCoalescedRead';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import toast from '../components/ui/Toast';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import EmptyState from '../components/EmptyState';
@@ -24,28 +26,8 @@ import { timeAgo } from '../lib/formatters';
 import { listMoodBoards, createMoodBoard, deleteMoodBoard } from '../services/apiMoodBoard.js';
 import { moodBoardItemSrc, moodBoardPosterSrc } from '../lib/moodBoardItemSrc';
 
-const itemCounts = (board) => {
-  const items = Array.isArray(board?.items) ? board.items : [];
-  let images = 0;
-  let videos = 0;
-  let texts = 0;
-  for (const it of items) {
-    if (it?.type === 'image') images += 1;
-    else if (it?.type === 'video') videos += 1;
-    else if (it?.type === 'text') texts += 1;
-  }
-  return { images, videos, texts, total: items.length };
-};
-
-// Summary rows carry `analyzed: true` per item in place of the analysis body.
-const analysisCoverage = (board) => {
-  const media = (Array.isArray(board?.items) ? board.items : [])
-    .filter((it) => it?.type === 'image' || it?.type === 'video');
-  return { analyzed: media.filter((it) => it.analyzed || it.analysis?.prompt).length, media: media.length };
-};
-
-const hasTaste = (board) => Boolean(board?.taste && typeof board.taste === 'object');
-
+// Board-card rows come from `GET /api/mood-boards?view=summary`: counts, analysis coverage, taste flag and
+// the first five thumbnails are computed server-side, so no item bodies reach the page.
 function StatusChip({ ok, icon: Icon, label, title }) {
   return (
     <span
@@ -61,8 +43,8 @@ function StatusChip({ ok, icon: Icon, label, title }) {
 }
 
 function BoardStatus({ board }) {
-  const { analyzed, media } = analysisCoverage(board);
-  const taste = hasTaste(board);
+  const { analyzed, media } = board.analysis;
+  const taste = board.hasTaste;
   const allAnalyzed = media > 0 && analyzed === media;
   return (
     <div className="flex flex-wrap items-center gap-1.5" data-testid="mood-board-status">
@@ -87,20 +69,17 @@ function BoardStatus({ board }) {
 const MAX_THUMBNAILS = 4;
 
 function MoodBoardCard({ board, onDelete, isConfirming, onConfirmDelete, onCancelDelete }) {
-  const { images, videos, texts, total } = useMemo(() => itemCounts(board), [board]);
+  const { images, videos, texts, total } = board.itemCounts;
 
-  // Extract visual items (images or videos with a resolvable thumbnail/poster)
-  const visualItems = useMemo(() => {
-    const items = Array.isArray(board?.items) ? board.items : [];
-    return items
-      .map((it) => ({
-        id: it.id,
-        src: moodBoardItemSrc(it),
-        type: it.type,
-        caption: it.caption || '',
-      }))
-      .filter((it) => Boolean(it.src));
-  }, [board]);
+  // The server sends only the first five items that resolve to a thumbnail/poster.
+  const visualItems = useMemo(() => board.previewItems
+    .map((it) => ({
+      id: it.id,
+      src: moodBoardItemSrc(it),
+      type: it.type,
+      caption: it.caption || '',
+    }))
+    .filter((it) => Boolean(it.src)), [board]);
 
   const posterSrc = moodBoardPosterSrc(board);
   const coverSrc = posterSrc || visualItems[0]?.src || null;
@@ -108,7 +87,8 @@ function MoodBoardCard({ board, onDelete, isConfirming, onConfirmDelete, onCance
   // Without one, the first still is the cover and drops out of the strip.
   const stripItems = posterSrc ? visualItems : visualItems.slice(1);
   const subThumbnails = stripItems.slice(0, MAX_THUMBNAILS);
-  const remainingVisualsCount = stripItems.length - subThumbnails.length;
+  // `visualCount` covers every pinned visual, not just the five previews.
+  const remainingVisualsCount = Math.max(0, board.visualCount - (posterSrc ? 0 : 1) - subThumbnails.length);
 
   return (
     <li className="bg-port-card border border-port-border rounded-xl overflow-hidden flex flex-col hover:border-port-accent/40 transition-colors">
@@ -241,6 +221,13 @@ export default function MoodBoards() {
   const navigate = useNavigate();
   const { items: boards, setItems: setBoards, state, error, retry } = useListResource(fetchBoards);
   const loading = state === 'loading';
+  // A board changed elsewhere (another tab, an agent run, a peer sync): re-read the list in place.
+  const rereadBoards = useCallback(async () => {
+    const rows = await fetchBoards().catch(() => null);
+    if (Array.isArray(rows)) setBoards(rows);
+  }, [setBoards]);
+  const refreshBoards = useCoalescedRead(rereadBoards);
+  useSocketEvent('mood-board:changed', refreshBoards, { reconcile: refreshBoards });
   const sortedBoards = useMemo(() => [...boards].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })), [boards]);
   const [combining, setCombining] = useState(false);
   const [creating, setCreating] = useState(false);

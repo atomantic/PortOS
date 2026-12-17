@@ -27,7 +27,7 @@ function TimelineProjectEditor({ projectId }) {
     setSelection, updateLanes, patchLane, removeFromLane, nameDraft, setNameDraft, renameProject,
     isSegmentMissing, isOverlayMissing, isBedMissing, save,
   } = useTimelineProjectData(projectId);
-  const { saveError, savePending, routeGuard, retrySave, discardAndExit, flushForRender } = save;
+  const { saveError, hasConflict, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
   const { segments, overlays, audio } = lanes;
   const { handleRender, handleCancel, renderJobId, renderProgress, canceling } = useTimelineRenderJob({
     projectId, hasSegments: segments.length > 0, flushForRender, navigate,
@@ -123,9 +123,20 @@ function TimelineProjectEditor({ projectId }) {
             {(saveError || routeGuard.blocked) && (
               <div role="status" aria-label="Timeline save status" className="flex items-center gap-2 text-sm text-port-warning">
                 <span>{saveError || 'Saving timeline changes before leaving…'}</span>
-                <button type="button" onClick={retrySave} disabled={savePending} className="px-3 py-2 border border-port-border rounded disabled:opacity-50">
-                  {savePending ? 'Saving…' : 'Retry save'}
-                </button>
+                {hasConflict ? (
+                  <>
+                    <button type="button" onClick={keepMyVersion} disabled={savePending} className="px-3 py-2 border border-port-border rounded disabled:opacity-50">
+                      {savePending ? 'Saving…' : 'Keep my version'}
+                    </button>
+                    <button type="button" onClick={loadSavedVersion} disabled={savePending} className="px-3 py-2 border border-port-border rounded disabled:opacity-50">
+                      Load saved version
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" onClick={retrySave} disabled={savePending} className="px-3 py-2 border border-port-border rounded disabled:opacity-50">
+                    {savePending ? 'Saving…' : 'Retry save'}
+                  </button>
+                )}
               </div>
             )}
             <UnsavedChangesConfirm

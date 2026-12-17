@@ -20,7 +20,7 @@ import { listUniverseNames } from '../../services/apiUniverseBuilder.js';
 import { listPipelineSeriesNames } from '../../services/apiPipeline.js';
 import { listCatalogIngredients } from '../../services/apiCatalog.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
-import { listTracks } from '../../services/apiTracks.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
 import { listVideoModels } from '../../services/apiImageVideo.js';
 import { Clapperboard, FileText, Library } from '../icons';
 
@@ -29,7 +29,7 @@ const STYLE_LIMIT = 5000;
 
 const TABS = [{ id: 'brief', label: 'Brief', icon: FileText }, { id: 'production', label: 'Production', icon: Clapperboard }, { id: 'sources', label: 'Sources', icon: Library }];
 // Module-level so each fetcher identity is stable for useListResource.
-const fetchTracks = () => listTracks({ silent: true }).then(data => Array.isArray(data) ? data : data?.tracks || []);
+const fetchTracks = () => listTrackSummaries({ silent: true }).then(data => Array.isArray(data) ? data : data?.tracks || []);
 const fetchEngines = () => listMusicEngines({ silent: true }).then(data => data?.engines || []);
 const fetchModels = () => listVideoModels({ silent: true }).then(m => m || []);
 const fieldClass = 'w-full mt-1 bg-port-bg border border-port-border rounded px-2 py-2 text-sm';

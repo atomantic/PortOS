@@ -21,6 +21,8 @@ import EmptyState from '../components/EmptyState';
 import { timeAgo } from '../lib/formatters';
 import { DECK_KIND, DECK_KINDS, DECK_KIND_LABELS } from '../lib/decks';
 import useListResource from '../hooks/useListResource';
+import useCoalescedRead from '../hooks/useCoalescedRead';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import Pill from '../components/ui/Pill';
 import { createDeck, deleteDeck, listDecks } from '../services/apiDecks.js';
 import { listUniverseSummaries } from '../services/apiUniverseBuilder.js';
@@ -32,6 +34,14 @@ const fetchDecks = () => listDecks({ silent: true });
 export default function Decks() {
   const navigate = useNavigate();
   const { items: decks, state: decksState, error: decksError, retry: retryDecks, setItems: setDecks } = useListResource(fetchDecks);
+  // A render settling, a sync or a delete elsewhere re-reads the list in place; a failed
+  // background read keeps the rows already shown.
+  const rereadDecks = useCallback(async () => {
+    const rows = await fetchDecks().catch(() => null);
+    if (Array.isArray(rows)) setDecks(rows);
+  }, [setDecks]);
+  const refreshDecks = useCoalescedRead(rereadDecks);
+  useSocketEvent('deck:changed', refreshDecks, { reconcile: refreshDecks });
   const fetchUniverses = useCallback(() => listUniverseSummaries({ silent: true }), []);
   const universesResource = useListResource(fetchUniverses);
   const { items: universes } = universesResource;

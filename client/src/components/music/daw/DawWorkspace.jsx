@@ -21,11 +21,11 @@ import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StudioDeck from '../studio/StudioDeck';
 import { importDawTrack } from '../../../services/apiDaw.js';
 import { createTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
+import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 import { GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 import {
   SNAP_MODES, arrangementSeconds, duplicateClip, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop,
 } from './dawArrangement.js';
-import { synthBufferKey } from './dawAudioEngine.js';
 import { CommitNumber, CommitSlider, CommitText, CommitTextarea } from './DawFields';
 import { newLane, SUPERCOLLIDER_STARTER, synthStarter } from './dawLaneStarters.js';
 import { AiLanePanel, SuperColliderLanePanel } from './DawGeneratedLane';
@@ -81,40 +81,36 @@ function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
   );
 }
 
-// The renderer's own source cap (server/lib/songSynth/songSynthRestrictedSource.js).
-const SYNTH_SOURCE_MAX_BYTES = 32 * 1024;
-
-function LiveStatus({ live }) {
+function LiveStatus({ lane, live }) {
   if (live?.status === 'compiling') return <span role="status" className="text-gray-400"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Compiling…</span>;
   if (live?.status === 'live') return <span role="status" className="text-port-success">Playing live; edits swap in without stopping.</span>;
   if (live?.status === 'error') {
-    return <span role="alert" className="text-port-error">{live.error}{live.validated ? ' The last version keeps playing.' : ''}</span>;
+    // A compile of the current source that cannot play here still bounces; a failed edit leaves the last version.
+    const stale = live.validated && live.source !== lane.synthSource;
+    return <span role="alert" className="text-port-error">{live.error}{stale ? ' The last version keeps playing.' : ''}</span>;
   }
   return null;
 }
 
-function SynthLaneEditor({ lane, source, live, studio, onChange, onRerender }) {
+function SynthLaneEditor({ lane, live, studio, onChange }) {
   return (
     <div className="space-y-1">
-      <CommitTextarea id={`daw-lane-${lane.id}-synth`} label="PortOS Synth source" value={lane.synthSource ?? ''} maxBytes={SYNTH_SOURCE_MAX_BYTES}
+      <CommitTextarea id={`daw-lane-${lane.id}-synth`} label="PortOS Synth source" value={lane.synthSource ?? ''} maxLength={DAW_SYNTH_SOURCE_MAX}
         rows={12} onCommit={(synthSource) => onChange({ synthSource })} />
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <LiveStatus live={live} />
-        {source?.status === 'loading' && <span role="status" className="text-gray-400"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Rendering…</span>}
-        {source?.status === 'ready' && <span role="status" className="text-gray-400">Rendered one {source.seconds.toFixed(1)} s pass from bar 1.</span>}
-        {source?.status === 'error' && <span role="alert" className="text-port-error">{source.error}</span>}
-        <button type="button" className={SMALL_BTN} onClick={onRerender} disabled={!lane.synthSource?.trim()}>Render again</button>
+        <LiveStatus lane={lane} live={live} />
+        {live?.validated && <span className="text-gray-400">One {live.validated.engineScore.seconds.toFixed(1)} s pass from bar 1.</span>}
       </div>
       <p className="text-[11px] text-gray-500">
-        The lane plays live in the browser on the session clock. The bounce renderer also renders it, so the bounce matches, and that render plays until the browser compile is ready.
+        The lane compiles and plays live in the browser on the session clock. A bounce renders the same compiled song on the server.
         Leave the editor (or press ⌘/Ctrl+Enter) to apply a change.
       </p>
-      <DawSynthStudio lane={lane} live={live} maxBytes={SYNTH_SOURCE_MAX_BYTES} onChange={(synthSource) => onChange({ synthSource })} {...studio} />
+      <DawSynthStudio lane={lane} live={live} maxLength={DAW_SYNTH_SOURCE_MAX} onChange={(synthSource) => onChange({ synthSource })} {...studio} />
     </div>
   );
 }
 
-function LaneInspector({ session, lane, source, live, studio, onEdit, onRerender, onPlaceTake }) {
+function LaneInspector({ session, lane, live, studio, onEdit, onPlaceTake }) {
   const { lanes } = session;
   const change = (fields) => onEdit((session) => mapLane(session, lane.id, () => fields));
   const band = (key, label) => (
@@ -152,7 +148,7 @@ function LaneInspector({ session, lane, source, live, studio, onEdit, onRerender
         )}
       </div>
       {lane.kind === 'synth' && !lane.clips.length && (
-        <SynthLaneEditor lane={lane} source={source} live={live} studio={studio} onChange={change} onRerender={onRerender} />
+        <SynthLaneEditor lane={lane} live={live} studio={studio} onChange={change} />
       )}
       {lane.kind === 'supercollider' && <SuperColliderLanePanel key={lane.id} session={session} lane={lane} onChange={change} onPlaceTake={onPlaceTake} />}
       {lane.kind === 'ai' && <AiLanePanel key={lane.id} session={session} lane={lane} onPlaceTake={onPlaceTake} />}
@@ -166,7 +162,7 @@ export default function DawWorkspace({ sessionId }) {
   // Leaving with an unsaved edit (a failed save or one inside the autosave delay) asks first; leaving sends it.
   const routeGuard = useUnsavedChangesGuard(daw.save.status !== 'saved');
   const compiler = useDawSynthCompiler();
-  const { engine, controls, transport, sources, live, rerenderSynth, error: playError } = useDawEngine(session, { compileSynth: compiler.compile });
+  const { engine, controls, transport, sources, live, error: playError } = useDawEngine(session, { compileSynth: compiler.compile });
   const [selection, setSelection] = useState(null); // { laneId, clipId }
   const [snap, setSnap] = useState('beat');
   const [pxPerSec, setPxPerSec] = useState(40);
@@ -175,10 +171,10 @@ export default function DawWorkspace({ sessionId }) {
   const [sunoOpen, setSunoOpen] = useState(false);
   const [positionRevision, setPositionRevision] = useState(0);
 
-  // A live lane's length is its compiled score's; otherwise its render's.
+  // A Synth lane lasts as long as its compiled score.
   const synthSeconds = useMemo(() => Object.fromEntries((session?.lanes ?? [])
-    .map((lane) => [lane.id, live[lane.id]?.validated?.engineScore.seconds ?? sources[synthBufferKey(lane.id)]?.seconds])
-    .filter(([, seconds]) => seconds > 0)), [session, sources, live]);
+    .map((lane) => [lane.id, live[lane.id]?.validated?.engineScore.seconds])
+    .filter(([, seconds]) => seconds > 0)), [session, live]);
   const seconds = session ? arrangementSeconds(session, synthSeconds) : 0;
   const lane = session?.lanes.find((candidate) => candidate.id === selection?.laneId) ?? null;
   const clip = lane?.clips.find((candidate) => candidate.id === selection?.clipId) ?? null;
@@ -233,7 +229,7 @@ export default function DawWorkspace({ sessionId }) {
     label: 'PortOS Synth',
     render: ({ busy, add }) => (
       <div className="space-y-2 text-sm text-gray-300">
-        <p>A PortOS Synth part written as code, rendered on the session clock. It starts with a short part at {session.bpm} BPM that you can edit in the lane inspector.</p>
+        <p>A PortOS Synth part written as code, played on the session clock. It starts with a short part at {session.bpm} BPM that you can edit in the lane inspector.</p>
         <button type="button" className={PRIMARY_BTN} disabled={busy || laneFull}
           onClick={() => add(async () => addLane(newLane('synth', 'Synth', { synthSource: synthStarter(session.bpm) })))}>
           <Plus className="h-4 w-4" /> Add Synth lane
@@ -391,19 +387,18 @@ export default function DawWorkspace({ sessionId }) {
       {clip ? (
         <ClipInspector lane={lane} clip={clip} onSplit={splitSelected} onEdit={edit} onSelect={setSelection} />
       ) : lane ? (
-        <LaneInspector session={session} lane={lane} source={sources[synthBufferKey(lane.id)]} live={live[lane.id]}
-          studio={{ engine, playing: transport.playing, onSeek: seek }} onEdit={edit}
-          onRerender={() => rerenderSynth(lane.id)} onPlaceTake={placeTake(lane.id)} />
+        <LaneInspector session={session} lane={lane} live={live[lane.id]}
+          studio={{ engine, playing: transport.playing, onSeek: seek }} onEdit={edit} onPlaceTake={placeTake(lane.id)} />
       ) : null}
 
       <DawMixerDrawer session={session} onEdit={edit} controls={controls} playing={transport.playing} />
 
       <DawAddLaneModal open={adding} onClose={() => setAdding(false)} onImportTake={importTake} engines={laneEngines} />
       {bouncing && (
-        <DawBounceDialog open onClose={() => setBouncing(false)} session={session} flush={daw.flush}
+        <DawBounceDialog open onClose={() => setBouncing(false)} session={session} live={live} flush={daw.flush}
           onSavedToTrack={(trackId) => edit((current) => (current.trackId === trackId ? current : { ...current, trackId }))} />
       )}
-      <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} flush={daw.flush} onEdit={edit} onImportTake={importTake} />
+      <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} live={live} flush={daw.flush} onEdit={edit} onImportTake={importTake} />
       <iframe {...compiler.frameProps} />
     </div>
   );

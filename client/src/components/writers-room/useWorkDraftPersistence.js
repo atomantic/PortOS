@@ -4,7 +4,7 @@ import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft, snapshotWritersRoomDraft, updateWritersRoomWork } from '../../services/apiWritersRoom';
 import toast from '../ui/Toast';
 
-export default function useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation }) {
+export default function useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation, guardScopePath }) {
   const [body, setBody] = useState(work.activeDraftBody || '');
   const [title, setTitle] = useState(work.title);
   // Optimistic mirror of work.status so the dropdown changes show immediately
@@ -20,6 +20,14 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   // a different draft version of the same work.
   const prevKey = useRef({ id: work.id, draftId: work.activeDraftVersionId });
   const dirty = body !== savedBody;
+  // Pin the revision the writer actually saw, even if metadata refreshes
+  // while they are typing. Older manifests may have no content hash.
+  const baseline = useRef();
+  if (work.activeDraftBody === savedBody) {
+    const active = work.drafts?.find(item => item.id === work.activeDraftVersionId);
+    baseline.current = active?.contentHash ? { id: active.id, contentHash: active.contentHash } : undefined;
+  }
+  const writeOptions = () => baseline.current ? { silent: true, baseDraft: baseline.current } : { silent: true };
   useEffect(() => {
     const key = { id: work.id, draftId: work.activeDraftVersionId };
     const hasNewCleanBody = work.activeDraftBody !== savedBody && !dirty;
@@ -65,7 +73,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (beginDraftMutation && !transaction) return;
     savingRef.current = true;
     setSaving(true);
-    const updated = await saveWritersRoomDraft(work.id, body, { silent: true }).catch((err) => {
+    const updated = await saveWritersRoomDraft(work.id, body, writeOptions()).catch((err) => {
       if (mountedRef.current) toast.error(`Save failed: ${err.message}`);
       return null;
     });
@@ -95,7 +103,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   // close/reload, and any in-app navigation (sidebar link, ⌘K, voice
   // `ui_navigate`, browser Back) — otherwise the body reset in the effect above
   // silently discards them. The confirm renders below the header banners.
-  const routeGuard = useUnsavedChangesGuard(dirty || switchingDraft || exercisePending);
+  const routeGuard = useUnsavedChangesGuard(dirty || switchingDraft || exercisePending, { scopePath: guardScopePath });
   const { proceed: proceedExit } = routeGuard;
   const discardAndExit = useCallback(() => {
     setBody(savedBody);
@@ -114,7 +122,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (beginDraftMutation && !transaction) return;
     draftTransitionRef.current = true;
     setSwitchingDraft(true);
-    const updated = await snapshotWritersRoomDraft(work.id, undefined, { silent: true }).catch((err) => {
+    const updated = await snapshotWritersRoomDraft(work.id, undefined, writeOptions()).catch((err) => {
       if (mountedRef.current) toast.error(`Snapshot failed: ${err.message}`);
       return null;
     });

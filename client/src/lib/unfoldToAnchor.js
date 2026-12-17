@@ -28,3 +28,14 @@ export function unfoldToAnchor(el) {
   }
   return pressed;
 }
+
+/**
+ * The folded `<details>` that declares `anchor` in `data-anchors` (a section whose body renders on
+ * first open, so the anchor's element is not in the DOM yet), or null.
+ */
+export function findFoldedAnchorHost(anchor) {
+  for (const host of document.querySelectorAll('details[data-anchors]')) {
+    if (host.dataset.anchors.split(' ').includes(anchor)) return host;
+  }
+  return null;
+}

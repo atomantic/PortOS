@@ -6,15 +6,12 @@
 
 import { parseMidiFile } from '../../../../../server/lib/midiFile.js';
 import { midiToSynthScore } from '../../../../../server/lib/songSynth/songSynthMidi.js';
-import { normalizeSynthSample } from '../../../../../server/lib/songSynth/songSynthSample.js';
+import { LIBRARY_SAMPLE_SECONDS, normalizeSynthSample } from '../../../../../server/lib/songSynth/songSynthSample.js';
+import { DAW_MAX_SECONDS, DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 import { writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { barSeconds, mapLane, newDawId } from './dawArrangement.js';
 import { newLane } from './dawLaneStarters.js';
 
-/** The longest Synth lane the bounce renderer makes (`LOCAL_SYNTH_MAX_SECONDS`). */
-export const SYNTH_LANE_MAX_SECONDS = 90;
-const SYNTH_SOURCE_MAX_BYTES = 32 * 1024;
-const SESSION_MAX_SECONDS = 6 * 3600;
 const MAX_SECTIONS = 256;
 const round2 = (value) => Math.round(value * 100) / 100;
 
@@ -55,7 +52,7 @@ export function sessionSyncPatch(session, analysis, mapper) {
   if (analysis.key?.key) patch.key = `${analysis.key.key} ${analysis.key.mode ?? ''}`.trim().slice(0, 40);
   const sections = (analysis.sections ?? []).flatMap((section) => {
     const startSec = Math.max(0, round2(mapper.toTimeline(section.startSec)));
-    const endSec = Math.min(SESSION_MAX_SECONDS, round2(mapper.toTimeline(section.endSec)));
+    const endSec = Math.min(DAW_MAX_SECONDS, round2(mapper.toTimeline(section.endSec)));
     const label = String(section.label ?? '').trim().slice(0, 200);
     return label && endSec > startSec ? [{ id: newDawId('section'), label, startSec, endSec }] : [];
   }).slice(0, MAX_SECTIONS);
@@ -85,16 +82,17 @@ const stemName = (clip) => (clip.stemRole ? clip.stemRole[0].toUpperCase() + cli
 /**
  * A PortOS Synth lane that plays a library clip through the sampler (or, with `vocoder`, uses it as
  * the modulator of a sawtooth carrier). The slice starts at the clip's trim point, plays at the
- * source speed and starts where the clip does, within the renderer's length limit. `fileSeconds` is the decoded length of the whole file.
+ * source speed and starts where the clip does, within the session's length limit, for at most the sampler's
+ * `LIBRARY_SAMPLE_SECONDS`. `fileSeconds` is the decoded length of the whole file.
  */
 export function samplerLane(clip, { bpm, fileSeconds, vocoder = false }) {
   if (!(fileSeconds > 0)) throw new Error('Wait for the clip audio to finish loading.');
   const barSec = barSeconds({ bpm, timeSignature: [4, 4] });
   const offset = Math.max(0, clip.startSec);
-  const bars = Math.max(1, Math.floor(SYNTH_LANE_MAX_SECONDS / barSec));
+  const bars = Math.max(1, Math.floor(DAW_MAX_SECONDS / barSec));
   const lengthSec = bars * barSec;
-  if (offset >= lengthSec - 0.1) throw new Error(`A Synth lane renders at most ${SYNTH_LANE_MAX_SECONDS} seconds from bar 1. Move the clip earlier first.`);
-  const hold = Math.min(clip.durationSec, lengthSec - offset - 0.05, SYNTH_LANE_MAX_SECONDS);
+  if (offset >= lengthSec - 0.1) throw new Error(`A Synth lane lasts at most ${DAW_MAX_SECONDS / 3600} hours from bar 1. Move the clip earlier first.`);
+  const hold = Math.min(clip.durationSec, lengthSec - offset - 0.05, LIBRARY_SAMPLE_SECONDS);
   const sliceEnd = Math.min(clip.outSec, clip.inSec + hold);
   const usedBars = Math.min(bars, Math.max(1, Math.ceil((offset + hold + 0.5) / barSec)));
   const label = `${stemName(clip)} · ${clip.label}`.slice(0, 255);
@@ -112,13 +110,13 @@ export function samplerLane(clip, { bpm, fileSeconds, vocoder = false }) {
 
 /**
  * One editable Synth lane per MIDI track of a transcription, placed through the clip's time map and
- * written as real time at `bpm`. Notes past the Synth lane's length limit, and parts too big for one
- * lane, are counted in `dropped` rather than lost silently.
+ * written as real time at `bpm`. Notes past the session's length limit, and parts too big for one
+ * lane's source, are counted in `dropped` rather than lost silently.
  */
 export function midiSynthLanes(bytes, { title, bpm, mapper }) {
   const parsed = parseMidiFile(bytes);
   const barSec = barSeconds({ bpm, timeSignature: [4, 4] });
-  const maxBars = Math.max(1, Math.floor(SYNTH_LANE_MAX_SECONDS / barSec));
+  const maxBars = Math.max(1, Math.floor(DAW_MAX_SECONDS / barSec));
   const rate = mapper.toTimeline(1) - mapper.toTimeline(0) || 1;
   const placed = parsed.notes.flatMap((note) => {
     const startSec = mapper.toTimeline(note.startSec);
@@ -130,7 +128,7 @@ export function midiSynthLanes(bytes, { title, bpm, mapper }) {
     const notes = placed.filter((note) => note.track === track);
     try {
       const result = midiToSynthScore({ ...parsed, notes, tracks: (parsed.tracks ?? []).filter((item) => item.index === track) }, { title, maxBars, ...(parsed.tempos.length <= 1 && { bpm }) });
-      if (new TextEncoder().encode(result.source).length > SYNTH_SOURCE_MAX_BYTES) throw new Error('part too large');
+      if (result.source.length > DAW_SYNTH_SOURCE_MAX) throw new Error('part too large');
       dropped.notes += result.dropped.notes;
       lanes.push(newLane('synth', (result.parts[0]?.name || `Track ${track + 1}`).slice(0, 200), { synthSource: result.source }));
     } catch {

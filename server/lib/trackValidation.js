@@ -10,6 +10,7 @@ import { STEM_MODES } from './music/demucsStemModes.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
 import { musicVideoLyricCueSchema } from './musicVideo/musicVideoValidation.js';
 import { MUSCRIPTOR_MODELS } from './muscriptorModels.js';
+import { paginationQuerySchema } from './queryValidation.js';
 
 const titleField = z.string().trim().min(1).max(tracks.TITLE_MAX);
 
@@ -181,6 +182,10 @@ export const chimeraSchema = z.object({
   bpm: z.number().min(40).max(240),
   vibrato: z.number().min(0).max(100),
 });
+
+// `?view=summary` swaps the full records for picker-sized rows (id, title, artist,
+// durationSec, audioFilename, createdAt); the default stays the full record array.
+export const trackListQuerySchema = paginationQuerySchema.extend({ view: z.enum(['summary']).optional() });
 
 export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
 export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();

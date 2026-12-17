@@ -2,8 +2,10 @@
  * DawBounceDialog — export the session through the server bounce (FFmpeg):
  * the full mix, the loop range, or every lane and bus as aligned stems, in
  * WAV, FLAC or MP3, optionally saved as a take on a new or existing track.
- * The session is saved first, so the bounce renders exactly what is on screen.
- * Progress streams over SSE and the job can be canceled until it commits.
+ * The session is saved first, so the bounce renders exactly what is on screen,
+ * and each Synth lane is sent as the score it compiled to here (`live`), so the
+ * bounce renders what plays. Progress streams over SSE and the job can be
+ * canceled until it commits.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -14,15 +16,17 @@ import { Link } from '../../../lib/router/index.js';
 import { formatLoudness, formatTimecode } from '../../../lib/formatters';
 import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
 import { bounceDawSession, cancelDawBounce, dawBounceEventsUrl } from '../../../services/apiDaw.js';
-import { listTracks, trackAudioUrl } from '../../../services/apiTracks.js';
+import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
+import { bounceSynthScores } from './dawBounceScores.js';
 
 const FORMATS = [['wav', 'WAV (24-bit)'], ['flac', 'FLAC'], ['mp3', 'MP3 (320k)']];
 
 /** The request body for the chosen options; exported for tests of the dialog's contract. */
-export function bounceRequest({ scope, range, loopRange, format, destination, trackTitle, trackId }) {
+export function bounceRequest({ scope, range, loopRange, format, destination, trackTitle, trackId, synthScores }) {
   return {
     format,
+    ...(synthScores && Object.keys(synthScores).length ? { synthScores } : {}),
     scope: scope === 'stems' ? 'stems' : 'mix',
     ...(range === 'loop' && loopRange ? { range: loopRange } : {}),
     ...(destination === 'new' ? { createTrackTitle: trackTitle.trim() } : {}),
@@ -30,7 +34,7 @@ export function bounceRequest({ scope, range, loopRange, format, destination, tr
   };
 }
 
-export default function DawBounceDialog({ open, onClose, session, flush, onSavedToTrack }) {
+export default function DawBounceDialog({ open, onClose, session, live, flush, onSavedToTrack }) {
   const [options, setOptions] = useState({ scope: 'mix', range: 'full', format: 'wav', destination: 'new', trackTitle: session.title, trackId: session.trackId ?? '' });
   const [tracks, setTracks] = useState(null);
   const [job, setJob] = useState(null); // { jobId }
@@ -43,7 +47,7 @@ export default function DawBounceDialog({ open, onClose, session, flush, onSaved
   useEffect(() => {
     if (!open || options.destination !== 'existing' || tracks) return undefined;
     let live = true;
-    listTracks({ silent: true })
+    listTrackSummaries({ silent: true })
       .then((list) => live && setTracks(Array.isArray(list) ? list : []))
       .catch((err) => live && setError(err?.message || 'Could not load tracks'));
     return () => { live = false; };
@@ -72,7 +76,9 @@ export default function DawBounceDialog({ open, onClose, session, flush, onSaved
     setResult(null);
     try {
       await flush();
-      setJob(await bounceDawSession(session.id, bounceRequest({ ...options, loopRange: session.loopRange }), { silent: true }));
+      const { synthScores, problem } = bounceSynthScores(session, live);
+      if (problem) throw new Error(problem);
+      setJob(await bounceDawSession(session.id, bounceRequest({ ...options, loopRange: session.loopRange, synthScores }), { silent: true }));
     } catch (err) {
       setError(err?.message || 'Could not start the bounce');
     } finally {
@@ -86,7 +92,8 @@ export default function DawBounceDialog({ open, onClose, session, flush, onSaved
     setError('');
     onClose();
   };
-  const invalid = (options.destination === 'new' && !options.trackTitle.trim()) || (options.destination === 'existing' && !options.trackId);
+  const synthProblem = bounceSynthScores(session, live).problem;
+  const invalid = (options.destination === 'new' && !options.trackTitle.trim()) || (options.destination === 'existing' && !options.trackId) || !!synthProblem;
   const files = result ? [{ label: 'Mix', audioFilename: result.audioFilename }, ...(result.stems ?? []).map((stem) => ({
     label: `${stem.kind === 'group' ? 'Bus' : 'Lane'} ${session.groups.find((g) => g.id === stem.id)?.name ?? session.lanes.find((l) => l.id === stem.id)?.name ?? stem.id}`,
     audioFilename: stem.audioFilename,
@@ -155,6 +162,7 @@ export default function DawBounceDialog({ open, onClose, session, flush, onSaved
           <p className="text-xs text-gray-400">{latest?.message || (latest?.type === 'queued' ? 'Waiting in the media queue…' : 'Bouncing…')}</p>
         </div>
       )}
+      {synthProblem && !running && <p role="status" className="mt-3 text-xs text-port-warning">{synthProblem}</p>}
       {error && <p role="alert" className="mt-3 text-xs text-port-error">{error}</p>}
       {result && (
         <div className="mt-3 space-y-2 rounded border border-port-success/40 p-2 text-sm" role="status">

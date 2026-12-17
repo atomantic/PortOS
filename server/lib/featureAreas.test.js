@@ -28,6 +28,7 @@ describe('areaForNavPath', () => {
   it('ignores the query string, hash and a trailing slash', () => {
     expect(areaForNavPath('/catalog?settings=1')?.id).toBe('catalog');
     expect(areaForNavPath('/music-video/board/')?.id).toBe('music-video');
+    expect(areaForNavPath('/film/work/script/01')?.id).toBe('film');
     expect(areaForNavPath('/post/morse#top')?.id).toBe('post');
   });
 
@@ -64,6 +65,8 @@ describe('areasForFile', () => {
     expect(areasForFile('server/services/meatspace/meatspaceNicotine.js').map((entry) => entry.id)).toEqual(['health']);
     expect(areasForFile('client/src/components/musicVideo/stages/AssetsStage.jsx').map((entry) => entry.id)).toEqual(['music-video']);
     expect(areasForFile('client/src/pages/MusicVideo.jsx').map((entry) => entry.id)).toEqual(['music-video']);
+    expect(areasForFile('client/src/lib/filmLook.js').map((entry) => entry.id)).toEqual(['music-video']);
+    expect(areasForFile('client/src/lib/filmScript.js').map((entry) => entry.id)).toEqual(['film']);
     expect(areasForFile('server/lib/musicDuration.js').map((entry) => entry.id)).toEqual(['music']);
   });
 

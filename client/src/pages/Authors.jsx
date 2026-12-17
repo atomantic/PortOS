@@ -88,6 +88,7 @@ export default function Authors() {
           fields={FIELDS}
           portrait={PORTRAIT}
           listRecords={listAuthors}
+          changeEvent="author:changed"
           createRecord={createAuthor}
           updateRecord={updateAuthor}
           deleteRecord={deleteAuthor}

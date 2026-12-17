@@ -22,7 +22,7 @@ vi.mock('../../services/apiCodeAnimation.js', async load => {
   };
 });
 vi.mock('../../services/apiTracks.js', () => ({
-  listTracks: vi.fn(),
+  listTrackSummaries: vi.fn(),
 }));
 vi.mock('../../services/apiMedia.js', () => ({
   uploadFile: vi.fn(),
@@ -32,7 +32,7 @@ import ProductionFilm from './ProductionFilm.jsx';
 import { getCodeAnimationProject } from '../../services/apiCodeAnimation';
 import * as filmApi from '../../services/apiCodeAnimation.js';
 import socket from '../../services/socket';
-import { listTracks } from '../../services/apiTracks.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const project = { id, kind: 'film', title: 'Silent example', film: {
@@ -84,7 +84,7 @@ it('keeps film detail drafts after a rejected save', async () => {
 
 it('sends the selected track without analysis and links to the new Music Video with coverage guidance', async () => {
   const duplicateKeyWarnings = vi.spyOn(console, 'error');
-  listTracks.mockResolvedValue([{ id: 'track', title: 'Example song', audioFilename: 'example.wav' }]);
+  listTrackSummaries.mockResolvedValue([{ id: 'track', title: 'Example song', audioFilename: 'example.wav' }]);
   filmApi.promoteFilm.mockResolvedValue({ project: { id: 'mv-copy', name: 'Song version' }, coverageProblems: ['No shot covers the song after 12 s.'] });
   render(<MemoryRouter initialEntries={[`/code-animation/production/films/${id}/shots`]}><Routes>
     <Route path="/code-animation/production/films/:filmId/:tab?" element={<ProductionFilm />} />

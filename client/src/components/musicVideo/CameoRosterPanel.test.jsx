@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { openDisclosure } from '../../test/openDisclosure.js';
 import CameoRosterPanel from './CameoRosterPanel.jsx';
 import SceneCameoLink from './scene/SceneCameoLink.jsx';
 import toast from '../ui/Toast';
@@ -69,6 +70,7 @@ describe('music video cameos', () => {
   it('adds a pasted roll call with on-screen labels and reports what each cameo still needs', async () => {
     const onApply = vi.fn();
     render(<MemoryRouter><CameoRosterPanel project={project} onApply={onApply} /></MemoryRouter>);
+    await openDisclosure('Cameos');
     expect(screen.getByText(/1 shot · needs research, photos, still/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Add cameos, one per line/), { target: { value: 'Cockapoo\nCockapoo | Spoodle\nCavapoo | Cavoodle' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -97,8 +99,9 @@ describe('music video cameos', () => {
 
 describe('reviewing a roster of cameo photos', () => {
   // Uniquely catches the review not reaching every cameo, losing a source link, or ignoring the roster's filters.
-  it('shows every photo grouped by cameo with its source, and honors the search and filters', () => {
+  it('shows every photo grouped by cameo with its source, and honors the search and filters', async () => {
     render(<StatefulPanel entry="/music-video/mv-1/cast-sets" />);
+    await openDisclosure('Cameos');
     expect(screen.queryByAltText('Example Dog photo 1')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Review photos' }));
 
@@ -170,8 +173,9 @@ describe('reviewing a roster of cameo photos', () => {
   });
 
   // Uniquely catches a roster with photos but no stills going back to a list of blanks.
-  it('falls back to the first photo as the list thumbnail until a still is picked', () => {
+  it('falls back to the first photo as the list thumbnail until a still is picked', async () => {
     render(<StatefulPanel entry="/music-video/mv-1/cast-sets" />);
+    await openDisclosure('Cameos');
     const row = (name) => screen.getByRole('button', { name: new RegExp(name) });
     expect(row('Example Dog').querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/a1.webp');
     expect(row('Example Cat').querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/b1.webp');

@@ -9,6 +9,7 @@ vi.mock('../services/threejsModels/index.js', () => ({
   createModel: vi.fn(),
   startGeneration: vi.fn(),
   deleteModel: vi.fn(),
+  cancelModelGeneration: vi.fn(),
   getModelSource: vi.fn(),
 }));
 
@@ -187,5 +188,16 @@ describe('Three.js model routes', () => {
     const res = await request(makeApp()).get('/api/threejs-models/missing');
     expect(res.status).toBe(404);
     expect(res.body.code).toBe('NOT_FOUND');
+  });
+
+  it('stops an active generation and refuses an idle model like Blender does', async () => {
+    models.cancelModelGeneration.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false });
+    const stopped = await request(makeApp()).post('/api/threejs-models/threejs-1/cancel').send({});
+    expect(stopped.status).toBe(200);
+    expect(stopped.body).toEqual({ ok: true });
+    expect(models.cancelModelGeneration).toHaveBeenCalledWith('threejs-1');
+    const idle = await request(makeApp()).post('/api/threejs-models/threejs-1/cancel').send({});
+    expect(idle.status).toBe(404);
+    expect(idle.body.code).toBe('NOT_FOUND');
   });
 });

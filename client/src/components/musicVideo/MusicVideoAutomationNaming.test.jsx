@@ -22,6 +22,7 @@ vi.mock('../../hooks/useProviderModels.js', () => ({
 import AutopilotPanel from './AutopilotPanel.jsx';
 import AutoReviewPanel from './AutoReviewPanel.jsx';
 import ProductionReviewPanel from './ProductionReviewPanel.jsx';
+import { openDisclosure } from '../../test/openDisclosure.js';
 import { deriveNextAction } from '../../lib/musicVideoStages.js';
 
 describe('Music Video Automation Naming Canonical Conventions (#10166)', () => {
@@ -129,7 +130,7 @@ describe('Music Video Automation Naming Canonical Conventions (#10166)', () => {
     expect(link).toHaveAttribute('href', '/music-video/p1/board?mvPanel=autopilot#mv-autonomous-run');
   });
 
-  it('renders "Draft art direction and shots" in Production approvals', () => {
+  it('renders "Draft art direction and shots" in Production approvals', async () => {
     const project = {
       id: 'p1',
       scenes: [],
@@ -162,6 +163,7 @@ describe('Music Video Automation Naming Canonical Conventions (#10166)', () => {
       />
     );
 
+    await openDisclosure('Edit art direction and visual guide');
     expect(screen.getByRole('button', { name: 'Draft art direction and shots' })).toBeInTheDocument();
     expect(screen.queryByText(/Prepare planning draft with autopilot/i)).toBeNull();
   });

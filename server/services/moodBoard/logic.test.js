@@ -16,6 +16,8 @@ import {
   mergeBoardRecord,
   imageUrlToAppAsset,
   MAX_ITEMS_PER_BOARD,
+  summarizeBoard,
+  SUMMARY_PREVIEW_ITEMS,
   applyPinterestLink,
   healPinterestFeedRecord,
   clearPinterestLinkRecord,
@@ -705,4 +707,39 @@ it('returns the original media pin on retry even at capacity, preserving user ed
   const original = { id: 'pin-original', type: 'image', mediaKey: 'image:upload.png', caption: 'Edited caption' };
   const board = { items: [original, ...Array.from({ length: MAX_ITEMS_PER_BOARD - 1 }, (_, i) => ({ id: `note-${i}`, type: 'text', text: 'Note' }))] };
   expect(addItem(board, { type: 'image', mediaKey: original.mediaKey, caption: 'Upload caption' })).toEqual({ board, item: original });
+});
+
+describe('board-card summaries', () => {
+  const pins = (count, extra = {}) => Array.from({ length: count }, (_, i) => ({
+    id: `pin-${i}`, type: 'image', imageUrl: `/data/images/pin-${i}.png`, mediaKey: undefined, caption: `Pin ${i}`, analyzed: false, ...extra,
+  }));
+
+  it('folds rows into counts, coverage, flags and five previews while counting every visual', () => {
+    const items = [
+      ...pins(6),
+      { id: 'clip', type: 'video', mediaKey: 'video:clip.mp4', analyzed: true },
+      { id: 'note', type: 'text', analyzed: false },
+      { id: 'bare', type: 'image', analyzed: true },
+    ];
+    const summary = summarizeBoard({
+      id: 'mb-1', name: 'Ink', description: null, posterImageRef: null, createdAt: 'c', updatedAt: 'u',
+      tasteType: 'object', stylePrompt: '  ', items,
+    });
+    expect(summary).toMatchObject({
+      id: 'mb-1', name: 'Ink', description: '', posterImageRef: '', createdAt: 'c', updatedAt: 'u',
+      itemCounts: { images: 7, videos: 1, texts: 1, total: 9 },
+      analysis: { analyzed: 2, media: 8 },
+      hasTaste: true, hasStyle: false, visualCount: 7,
+    });
+    expect(summary.previewItems.map((item) => item.id)).toEqual(['pin-0', 'pin-1', 'pin-2', 'pin-3', 'pin-4']);
+    expect(summary.previewItems).toHaveLength(SUMMARY_PREVIEW_ITEMS);
+    expect(Object.keys(summary.previewItems[0]).sort()).toEqual(['caption', 'id', 'imageUrl', 'mediaKey', 'type']);
+  });
+
+  it('reports a missing taste, a style prompt and an empty board', () => {
+    expect(summarizeBoard({ id: 'mb-2', name: 'Bare', tasteType: null, stylePrompt: 'Ink washes', items: [] })).toMatchObject({
+      hasTaste: false, hasStyle: true, itemCounts: { total: 0 }, analysis: { analyzed: 0, media: 0 }, visualCount: 0, previewItems: [],
+    });
+    expect(summarizeBoard({ id: 'mb-3', name: 'No items column', items: null }).itemCounts.total).toBe(0);
+  });
 });

@@ -658,16 +658,24 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   return engine;
 }
 
+const RENDER_BLOCK_FRAMES = 4096;
+// About 5.5 s of 48 kHz audio, or 1 MiB of PCM, per streamed write.
+const STREAM_SEGMENT_FRAMES = 64 * RENDER_BLOCK_FRAMES;
+const WAV_HEADER_BYTES = 44;
+
 /**
  * Renders a score offline. Returns `{ left, right, sampleRate, peaks }`;
  * `peaks[track]` holds `peakBuckets` min/max pairs over one loop (the lane
  * picture) when `peakBuckets` is set. `levels` maps track names to fader
  * levels; `onProgress(seconds)` reports as the render advances; `fadeOut`
  * fades the last so many seconds to silence. Use output "wav" or "peaks"
- * to skip allocating two full-length float channels for long arrangements.
+ * to skip allocating two full-length float channels for long arrangements,
+ * or "none" with `onBlock(left, right, frames)` to take each finished block
+ * of at most `RENDER_BLOCK_FRAMES` frames as it is made.
  */
 export function renderSongSynth(score, {
   output = 'channels', sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null, fadeOut = 0,
+  onBlock = null,
 } = {}) {
   const engine = createSongSynthEngine(score, sampleRate, { intensity, levels, offline: true });
   const frames = Math.max(1, Math.round(seconds * sampleRate));
@@ -678,7 +686,7 @@ export function renderSongSynth(score, {
   // filter lengths for true-peak exports, even when no musical fade was set.
   const fadeFrames = Math.min(frames, Math.max(score.master?.truePeak ? 48 : 0, Math.round(fadeOut * sampleRate)));
   const trackCount = score.tracks.length;
-  const chunk = 4096;
+  const chunk = RENDER_BLOCK_FRAMES;
   const taps = peakBuckets > 0 ? score.tracks.map(() => new Float32Array(chunk)) : null;
   const peaks = peakBuckets > 0 ? score.tracks.map(() => new Float32Array(peakBuckets * 2)) : null;
   const loopFrames = Math.round(score.seconds * sampleRate);
@@ -692,7 +700,8 @@ export function renderSongSynth(score, {
       blockL[i] *= gain;
       blockR[i] *= gain;
     }
-    if (wav) writeSamples(wav, blockL, blockR, count, done);
+    if (wav) writeSamples(wav, blockL, blockR, count, WAV_HEADER_BYTES + done * 4);
+    onBlock?.(blockL, blockR, count);
     left?.set(blockL.subarray(0, count), done);
     right?.set(blockR.subarray(0, count), done);
     if (onProgress && (done / chunk) % 32 === 0) onProgress(done / sampleRate);
@@ -716,30 +725,68 @@ export function renderSongSynth(score, {
 export function encodeSongSynthWav(left, right, sampleRate) {
   const frames = Math.min(left.length, right.length);
   const view = wavView(frames, sampleRate);
-  writeSamples(view, left, right, frames, 0);
+  writeSamples(view, left, right, frames, WAV_HEADER_BYTES);
   return view.buffer;
 }
 
-function wavView(frames, sampleRate) {
+/**
+ * Renders a score as 16-bit stereo WAV bytes handed to `write(bytes)` in
+ * order: the header, then segments of PCM, so a long render never holds the
+ * whole file. `write` must consume the bytes before it returns, because the
+ * segment buffer is reused. Returns the number of frames written.
+ */
+export function streamSongSynthWav(score, { sampleRate, seconds = score.seconds, fadeOut = 0, onProgress = null, write }) {
+  const frames = Math.max(1, Math.round(seconds * sampleRate));
+  checkWavFrames(frames);
+  const header = new DataView(new ArrayBuffer(WAV_HEADER_BYTES));
+  writeWavHeader(header, frames, sampleRate);
+  write(new Uint8Array(header.buffer));
+  const segment = new DataView(new ArrayBuffer(STREAM_SEGMENT_FRAMES * 4));
+  let filled = 0;
+  const flush = () => {
+    if (filled) write(new Uint8Array(segment.buffer, 0, filled * 4));
+    filled = 0;
+  };
+  renderSongSynth(score, {
+    output: 'none', sampleRate, seconds, fadeOut, onProgress,
+    onBlock: (left, right, count) => {
+      if (filled + count > STREAM_SEGMENT_FRAMES) flush();
+      writeSamples(segment, left, right, count, filled * 4);
+      filled += count;
+    },
+  });
+  flush();
+  return frames;
+}
+
+function checkWavFrames(frames) {
   if (!Number.isSafeInteger(frames) || 36 + frames * 4 > 0xffffffff) {
     throw new Error('This take exceeds the RIFF WAV file size. Export a shorter take.');
   }
-  const buffer = new ArrayBuffer(44 + frames * 4);
-  const view = new DataView(buffer);
+}
+
+function writeWavHeader(view, frames, sampleRate) {
   const text = (offset, value) => { for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i)); };
   text(0, 'RIFF'); view.setUint32(4, 36 + frames * 4, true); text(8, 'WAVE'); text(12, 'fmt ');
   view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 2, true);
   view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 4, true);
   view.setUint16(32, 4, true); view.setUint16(34, 16, true);
   text(36, 'data'); view.setUint32(40, frames * 4, true);
+}
+
+function wavView(frames, sampleRate) {
+  checkWavFrames(frames);
+  const view = new DataView(new ArrayBuffer(WAV_HEADER_BYTES + frames * 4));
+  writeWavHeader(view, frames, sampleRate);
   return view;
 }
 
-function writeSamples(view, left, right, frames, start) {
+/** Writes `frames` stereo 16-bit samples into `view` from byte `offset`. */
+function writeSamples(view, left, right, frames, offset) {
   for (let i = 0; i < frames; i += 1) {
     const l = clamp(left[i], -1, 1);
     const r = clamp(right[i], -1, 1);
-    view.setInt16(44 + (start + i) * 4, l < 0 ? l * 0x8000 : l * 0x7fff, true);
-    view.setInt16(46 + (start + i) * 4, r < 0 ? r * 0x8000 : r * 0x7fff, true);
+    view.setInt16(offset + i * 4, l < 0 ? l * 0x8000 : l * 0x7fff, true);
+    view.setInt16(offset + 2 + i * 4, r < 0 ? r * 0x8000 : r * 0x7fff, true);
   }
 }

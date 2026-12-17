@@ -119,6 +119,78 @@ describe('useTimelineProjectData', () => {
     expect(result.current.save.routeGuard.dirty).toBe(false);
   });
 
+  describe('conflict resolution against a server that refuses every stale revision', () => {
+    const SERVER_REVISION = 'remote-revision';
+    const remoteClip = { ...clip, outSec: 2 };
+    // Unlike a mock that accepts the second save, this one keeps refusing
+    // until the caller asserts the revision the server last reported.
+    const strictServer = () => {
+      let current = SERVER_REVISION;
+      updateTimelineProject.mockImplementation(async (_id, patch) => {
+        if (patch.expectedUpdatedAt !== current) {
+          throw Object.assign(new Error('stale'), { code: 'CONFLICT', context: { current } });
+        }
+        current = `${current}+`;
+        return { updatedAt: current };
+      });
+    };
+    const mountConflicted = async () => {
+      getTimelineProject.mockResolvedValue(project);
+      strictServer();
+      const hook = await mountProject();
+      act(() => hook.result.current.patchLane('segment', hook.result.current.lanes.segments[0]._key, () => ({ outSec: 3 })));
+      await act(async () => { await hook.result.current.save.retrySave(); });
+      await waitFor(() => expect(hook.result.current.save.hasConflict).toBe(true));
+      return hook;
+    };
+
+    it('Keep my version saves the local edits against the reported revision and clears the guard', async () => {
+      const { result } = await mountConflicted();
+      await act(async () => { await result.current.save.retrySave(); });
+      expect(result.current.save.hasConflict).toBe(true);
+      expect(result.current.save.routeGuard.dirty).toBe(true);
+
+      await act(async () => { await result.current.save.keepMyVersion(); });
+      expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
+        expectedUpdatedAt: SERVER_REVISION, segments: [{ ...clip, outSec: 3 }],
+      }), { silent: true });
+      expect(result.current.save.hasConflict).toBe(false);
+      expect(result.current.save.saveError).toBeNull();
+      expect(result.current.save.routeGuard.dirty).toBe(false);
+    });
+
+    it('Keep my version offers the same choice again when the revision moved once more', async () => {
+      const { result } = await mountConflicted();
+      updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('stale'), { code: 'CONFLICT', context: { current: 'newer' } }));
+      await act(async () => { await result.current.save.keepMyVersion(); });
+      expect(result.current.save.hasConflict).toBe(true);
+      expect(result.current.save.routeGuard.dirty).toBe(true);
+      updateTimelineProject.mockResolvedValueOnce({ updatedAt: 'newer+' });
+      await act(async () => { await result.current.save.keepMyVersion(); });
+      expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({ expectedUpdatedAt: 'newer' }), { silent: true });
+      expect(result.current.save.routeGuard.dirty).toBe(false);
+    });
+
+    it('Load saved version drops local edits, shows the server lanes and clears the guard', async () => {
+      const { result } = await mountConflicted();
+      getTimelineProject.mockResolvedValue({ ...project, updatedAt: SERVER_REVISION, segments: [remoteClip] });
+      await act(async () => { await result.current.save.loadSavedVersion(); });
+      expect(result.current.lanes.segments).toEqual([expect.objectContaining(remoteClip)]);
+      expect(result.current.save.hasConflict).toBe(false);
+      expect(result.current.save.saveError).toBeNull();
+      expect(result.current.save.routeGuard.dirty).toBe(false);
+    });
+
+    it('keeps plain Retry for an ordinary save failure', async () => {
+      const { result } = await mountProject();
+      updateTimelineProject.mockRejectedValueOnce(new Error('offline'));
+      act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 3 })));
+      await act(async () => { await result.current.save.retrySave(); });
+      expect(result.current.save.saveError).toBe('Save failed: offline');
+      expect(result.current.save.hasConflict).toBe(false);
+    });
+  });
+
   it('preserves asset availability on failed reads and treats successful empty results as missing', async () => {
     getGalleryImages.mockRejectedValueOnce(new Error('Images offline')).mockResolvedValueOnce([]);
     getVideoHistoryByIds.mockRejectedValueOnce(new Error('Videos offline')).mockResolvedValueOnce([]);
