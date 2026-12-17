@@ -406,7 +406,7 @@ describe('normalizeRuntimeTiming', () => {
 describe('parseOllamaStreamFrame', () => {
   it('reads native content and thinking deltas', () => {
     expect(parseOllamaStreamFrame(JSON.stringify({ message: { content: 'answer', thinking: 'hmm' } })))
-      .toEqual({ content: 'answer', reasoning: 'hmm', usage: { message: { content: 'answer', thinking: 'hmm' } }, done: false });
+      .toEqual({ content: 'answer', reasoning: 'hmm', usage: { message: { content: 'answer', thinking: 'hmm' } }, done: false, error: null });
   });
 
   it('skips malformed native lines and preserves terminal usage', () => {
@@ -459,6 +459,61 @@ describe('streamOllamaChat', () => {
     }]);
     delete global.fetch;
   });
+  it('rejects on an NDJSON error frame before any content, with no partial output', async () => {
+    const lines = [JSON.stringify({ error: 'model requires more system memory (12 GiB)' })];
+    let index = 0;
+    const reader = {
+      read: vi.fn(async () => index < lines.length
+        ? { done: false, value: new TextEncoder().encode(`${lines[index++]}\n`) }
+        : { done: true, value: undefined }),
+      cancel: vi.fn(async () => {}),
+    };
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    const error = await streamOllamaChat({
+      endpoint: 'http://localhost:11434/v1', model: 'm', messages: [],
+    }).catch((err) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Ollama stream error: model requires more system memory (12 GiB)');
+    expect(error.partialOutput).toBe('');
+    delete global.fetch;
+  });
+
+  it('rejects an error frame after partial content and keeps that content as partialOutput', async () => {
+    const lines = [
+      JSON.stringify({ message: { content: 'Partial ' }, done: false }),
+      JSON.stringify({ error: 'runner crashed' }),
+    ];
+    let index = 0;
+    const reader = {
+      read: vi.fn(async () => index < lines.length
+        ? { done: false, value: new TextEncoder().encode(`${lines[index++]}\n`) }
+        : { done: true, value: undefined }),
+      cancel: vi.fn(async () => {}),
+    };
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    const error = await streamOllamaChat({
+      endpoint: 'http://localhost:11434/v1', model: 'm', messages: [],
+    }).catch((err) => err);
+    expect(error.message).toBe('Ollama stream error: runner crashed');
+    expect(error.partialOutput).toBe('Partial ');
+    delete global.fetch;
+  });
+
+  it('forwards a string think level to the native request', async () => {
+    const reader = {
+      read: vi.fn(async () => ({ done: true, value: undefined })),
+      cancel: vi.fn(async () => {}),
+    };
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    await streamOllamaChat({
+      endpoint: 'http://localhost:11434/v1', model: 'm', messages: [], extraBody: { think: 'low' },
+    });
+    expect(global.fetch).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.objectContaining({
+      body: expect.stringContaining('"think":"low"'),
+    }));
+    delete global.fetch;
+  });
+
   it('decodes a multibyte character split across chunks in an unterminated final line', async () => {
     const bytes = new TextEncoder().encode(`${JSON.stringify({ message: { content: 'é' }, done: false })}`);
     // Split inside the two-byte "é" and send no trailing newline.
