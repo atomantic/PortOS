@@ -163,7 +163,7 @@ describe('TaskConfigDrawer tabbed layout', () => {
       renderDrawer(props, ['/?taskTab=global']);
       fireEvent.click(screen.getByRole('button', { name: 'make dirty' }));
     };
-    const backdrop = () => document.querySelector('[aria-hidden="true"].fixed');
+    const backdrop = () => screen.getByRole('dialog').previousElementSibling;
 
     it('closes immediately when nothing is unsaved', () => {
       const onClose = vi.fn();
