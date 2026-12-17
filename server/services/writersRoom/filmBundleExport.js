@@ -13,9 +13,10 @@ import { listPlaces } from './places.js';
 import { listObjects } from './objects.js';
 import { exportSliceForRef } from '../catalogDB/facets.js';
 import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName, writeFilmBundleArchive } from './filmBundleArchive.js';
+import { filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
+import { planFilmBundleImport } from './filmBundleImportPlan.js';
 
 const MAX_MEDIA_BYTES = FILM_BUNDLE_MAX_BYTES - 4 * 1024 * 1024;
-const mediaArea = { portrait: 'images', reference: 'images', video: 'videos', audio: 'audio', model: 'models' };
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'FILM_BUNDLE_EXPORT' });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -45,15 +46,6 @@ async function readFileSnapshot(path, limit, { optional = false } = {}) {
   } finally { await handle.close(); }
 }
 
-function takeReferences(body) {
-  const refs = [];
-  for (const line of body.split('\n')) {
-    const match = line.trim().match(/^\[\[TAKE\s+([\w-][\w.-]*\.(png|webp|jpe?g|mp4|mov|m4v|webm))(?:\s*\|\s*(.+?))?\]\]$/i);
-    if (match) refs.push({ area: /^(mp4|mov|m4v|webm)$/i.test(match[2]) ? 'videos' : 'images', filename: match[1] });
-  }
-  return refs;
-}
-
 /** Returns a ZIP only after every referenced byte has been read and verified. */
 export async function exportFilmBundle(workId) {
   return queueWorkWrite(workId, async () => {
@@ -68,11 +60,11 @@ export async function exportFilmBundle(workId) {
       if (!isUtf8(bytes) || (draft.contentHash && sha(bytes) !== draft.contentHash)) throw fail('A Film draft is invalid or changed during export');
       const body = bytes.toString('utf8');
       drafts.push({ id: draft.id, body });
-      references.push(...takeReferences(body));
+      references.push(...filmTakeReferences(body));
       for (const track of draft.soundtrack?.tracks ?? []) references.push({ area: 'music', filename: track.filename });
     }
     for (const ingredient of catalog.ingredients) for (const media of ingredient.media ?? []) {
-      const area = mediaArea[media.kind];
+      const area = filmBundleMediaAreas[media.kind];
       if (!area) throw fail(`Unsupported Catalog media kind: ${media.kind}`, 422);
       references.push({ area, filename: media.mediaKey });
     }
@@ -98,6 +90,8 @@ export async function exportFilmBundle(workId) {
       assets.push(asset);
       contents.set(sha256, bytes);
     }
-    return writeFilmBundleArchive({ format: 'portos.film.bundle', version: 1, project: { work, drafts, bibles }, catalog, assets }, contents);
+    const zip = writeFilmBundleArchive({ format: 'portos.film.bundle', version: 1, project: { work, drafts, bibles }, catalog, assets }, contents);
+    planFilmBundleImport(zip);
+    return zip;
   });
 }

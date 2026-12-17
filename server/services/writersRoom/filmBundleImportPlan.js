@@ -1,0 +1,89 @@
+/** Validate Film records and asset references before any import writes. */
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { z } from '../../lib/schema/index.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { validateRequest } from '../../lib/validateRequest.js';
+import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
+import { writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
+import { filmBundleCatalogSchema } from '../../lib/filmBundleCatalogValidation.js';
+import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
+import { readFilmBundleArchive } from './filmBundleArchive.js';
+import { filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
+
+const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().min(1).max(100),
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), createdFromVersionId: z.string().regex(DRAFT_ID_RE).nullable().optional(),
+  referencedIngredientIds: z.array(z.string().min(1).max(120)).max(500).optional(),
+  soundtrack: z.object({ revision: z.string().max(128), tracks: writersRoomSoundtrackSchema.shape.tracks }).passthrough().optional(),
+}).passthrough();
+const work = z.object({ id: z.string().regex(WORK_ID_RE), title: z.string().trim().min(1).max(300),
+  kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
+  drafts: z.array(draft).min(1).max(200),
+}).passthrough();
+const projectSchema = z.strictObject({ work, drafts: z.array(z.strictObject({ id: z.string().regex(DRAFT_ID_RE), body: z.string().max(5_000_000) })).min(1).max(200),
+  bibles: z.strictObject({ characters: z.array(z.unknown()).max(1000), places: z.array(z.unknown()).max(1000), objects: z.array(z.unknown()).max(1000) }) });
+const catalogMedia = z.object({ kind: z.string().min(1).max(32), mediaKey: z.string().min(1).max(255) }).passthrough();
+const catalogItem = z.object({ id: z.string().min(1).max(120), type: z.string().min(1).max(32), name: z.string().min(1).max(300),
+  payload: z.record(z.string(), z.unknown()), tags: z.array(z.string()).max(100), roleForExportedRef: z.string().min(1).max(64),
+  media: z.array(catalogMedia).max(200) }).passthrough();
+const catalogSchema = z.object({ version: z.literal(1), ref: z.object({ kind: z.literal('work'), id: z.string().regex(WORK_ID_RE) }).passthrough(),
+  ingredients: z.array(catalogItem).max(500) }).passthrough();
+const fail = message => new ServerError(message, { status: 400, code: 'FILM_BUNDLE_INVALID' });
+const assetKey = (area, filename) => `${area}\u0000${filename}`;
+const hash = body => createHash('sha256').update(body).digest('hex');
+
+/** Does not publish files or records. Bibles and remaining work fields still need import-specific validation. */
+export function planFilmBundleImport(zip) {
+  const { manifest, bytesByHash } = readFilmBundleArchive(zip);
+  const project = validateRequest(projectSchema, manifest.project);
+  const catalog = validateRequest(catalogSchema, manifest.catalog);
+  if (catalog.ref.id !== project.work.id) throw fail('Catalog slice does not belong to this work');
+  const draftById = new Map(project.drafts.map(value => [value.id, value.body]));
+  const workDraftIds = new Set(project.work.drafts.map(value => value.id));
+  if (draftById.size !== project.drafts.length || workDraftIds.size !== project.work.drafts.length
+      || draftById.size !== workDraftIds.size || !workDraftIds.has(project.work.activeDraftVersionId)) throw fail('Invalid Film draft set');
+  for (const value of project.work.drafts) {
+    const body = draftById.get(value.id);
+    if (body === undefined || !body.isWellFormed() || (value.contentHash && hash(body) !== value.contentHash)
+      || (value.createdFromVersionId && !workDraftIds.has(value.createdFromVersionId))) throw fail('Invalid Film draft body or ancestry');
+  }
+  const metadataById = new Map(project.work.drafts.map(value => [value.id, value]));
+  for (const value of project.work.drafts) {
+    const seen = new Set();
+    for (let id = value.id; id; id = metadataById.get(id)?.createdFromVersionId) {
+      if (seen.has(id)) throw fail('Film draft ancestry is cyclic');
+      seen.add(id);
+    }
+  }
+  const assets = new Map(manifest.assets.map(value => [assetKey(value.area, value.filename), value]));
+  const used = new Set();
+  const need = (area, filename) => {
+    const key = assetKey(area, filename);
+    const asset = assets.get(key);
+    if (!asset) throw fail('A referenced Film asset is missing');
+    used.add(key);
+    return asset;
+  };
+  for (const body of draftById.values()) for (const ref of filmTakeReferences(body)) need(ref.area, ref.filename);
+  for (const value of project.work.drafts) for (const track of value.soundtrack?.tracks ?? []) need('music', track.filename);
+  const grouped = new Map();
+  for (const value of catalog.ingredients) {
+    const base = { id: value.id, type: value.type, name: value.name, payload: value.payload, tags: value.tags };
+    let entry = grouped.get(value.id);
+    if (entry && !isDeepStrictEqual(entry.base, base)) throw fail('Conflicting packaged Catalog records');
+    if (!entry) { entry = { base, roles: [], media: [] }; grouped.set(value.id, entry); }
+    entry.roles.push(value.roleForExportedRef);
+    for (const media of value.media) {
+      const area = filmBundleMediaAreas[media.kind];
+      if (!area) throw fail('Unsupported packaged Catalog media');
+      const file = need(area, media.mediaKey);
+      if (!entry.media.some(item => item.kind === media.kind && item.sha256 === file.sha256)) entry.media.push({ kind: media.kind, sha256: file.sha256 });
+    }
+  }
+  if (used.size !== assets.size) throw fail('Film archive contains unreferenced media');
+  const items = [...grouped.values()].map(({ base, roles, media }) => ({ ...base, roles: [...new Set(roles)], media }));
+  validateRequest(filmBundleCatalogSchema, { workId: project.work.id, items });
+  const catalogIds = new Set(items.map(item => item.id));
+  if (project.work.drafts.some(value => value.referencedIngredientIds?.some(id => !catalogIds.has(id)))) throw fail('A draft references an absent Catalog identity');
+  return { project, catalog, items, assets, bytesByHash };
+}

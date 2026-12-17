@@ -1,5 +1,6 @@
 /** Bounded native Film archive envelope. Domain records must be validated before import. */
 import { createHash } from 'node:crypto';
+import { isUtf8 } from 'node:buffer';
 import { z } from '../../lib/schema/index.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
@@ -68,7 +69,11 @@ export function readFilmBundleArchive(bytes) {
     members.set(entry.name, entry);
   }
   let raw;
-  try { raw = JSON.parse(members.get('manifest.json').read().toString('utf8')); } catch { throw bad('Invalid Film manifest'); }
+  try {
+    const data = members.get('manifest.json').read();
+    if (!isUtf8(data)) throw new Error('Invalid UTF-8');
+    raw = JSON.parse(data.toString('utf8'));
+  } catch { throw bad('Invalid Film manifest'); }
   const manifest = validateEnvelope(raw);
   const digests = new Set(manifest.assets.map(entry => entry.sha256));
   if (members.size !== digests.size + 1 || [...digests].some(hash => !members.has(`assets/${hash}`))) throw bad('Missing or unexpected Film media');

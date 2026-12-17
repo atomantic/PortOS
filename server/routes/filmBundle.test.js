@@ -17,7 +17,8 @@ vi.mock('../services/catalogDB/facets.js', () => ({ exportSliceForRef: vi.fn(asy
 ] })) }));
 const { PATHS } = await import('../lib/fileUtils.js');
 const { createWork, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
-const { readFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
+const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
+const { planFilmBundleImport } = await import('../services/writersRoom/filmBundleImportPlan.js');
 const { default: routes } = await import('./writersRoom.js');
 const app = express();
 app.use('/api/writers-room', routes);
@@ -40,7 +41,10 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
   try {
     const response = await fetch(url);
     expect(response.status).toBe(200);
-    const { manifest, bytesByHash } = readFilmBundleArchive(Buffer.from(await response.arrayBuffer()));
+    const zip = Buffer.from(await response.arrayBuffer());
+    const { manifest, bytesByHash } = readFilmBundleArchive(zip);
+    const plan = planFilmBundleImport(zip);
+    expect(plan.items).toMatchObject([{ id: 'cat-chr-example', roles: ['cast'], media: [{ kind: 'reference', sha256: expect.any(String) }] }]);
     expect(manifest.project.drafts.map(item => item.body)).toEqual([expect.stringContaining('First draft.'), expect.stringContaining('Second draft.')]);
     expect(manifest.project.work.drafts[1].soundtrack.tracks[0].filename).toBe('score.wav');
     expect(manifest.catalog.ingredients[0]).toMatchObject({ name: 'Fictional Ada', roleForExportedRef: 'cast' });
@@ -49,6 +53,15 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(bytesByHash.get(reference.sha256).toString()).toBe('fictional reference image');
     expect(bytesByHash.get(manifest.assets.find(asset => asset.filename === 'shot.png').sha256).toString()).toBe('fictional rendered image');
     expect(bytesByHash.get(manifest.assets.find(asset => asset.filename === 'score.wav').sha256).toString()).toBe('fictional score');
+    const corrupted = structuredClone(manifest);
+    corrupted.project.drafts[0].body += 'altered';
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(corrupted, bytesByHash))).toThrow(/draft/i);
+    const cycle = structuredClone(manifest);
+    cycle.project.work.drafts[0].createdFromVersionId = cycle.project.work.drafts[1].id;
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(cycle, bytesByHash))).toThrow(/cyclic/i);
+    const missingIdentity = structuredClone(manifest);
+    missingIdentity.project.work.drafts[0].referencedIngredientIds = ['cat-chr-missing'];
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(missingIdentity, bytesByHash))).toThrow(/absent Catalog/i);
     await unlink(join(PATHS.images, 'shot.png'));
     expect((await fetch(url)).status).toBe(409);
   } finally { await closeLoopbackServer(server); }
