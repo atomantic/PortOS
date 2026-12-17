@@ -149,6 +149,20 @@ describe('grok provider — generateImage', () => {
     await closeChild();
   });
 
+  it('explains a restricted tool failure from the structured event stream', async () => {
+    const failed = vi.fn();
+    imageGenEvents.on('failed', failed);
+    await grok.generateImage({ prompt: 'a fox' });
+    const { child } = spawnCalls[0];
+    const event = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated image: permission denied /private/out.png' } }] };
+    child.stdout.emit('data', Buffer.from(`${JSON.stringify(event)}\n{"type":"end"}\n`));
+    await closeChild(0, 1);
+    imageGenEvents.off('failed', failed);
+    const error = failed.mock.calls[0][0].error;
+    expect(error).toContain('could not save the image');
+    expect(error).not.toContain('/private');
+  });
+
   it('spawns scoped grok with the prompt staged inside the sandbox', async () => {
     const job = await grok.generateImage({ prompt: 'a small fox' });
     expect(job.mode).toBe('grok');
@@ -158,7 +172,7 @@ describe('grok provider — generateImage', () => {
     const { bin, args } = spawnCalls[0];
     expect(bin).toBe('grok');
     // Restricted media process: only the image tool and no coding approval bypass.
-    expect(args).toEqual(expect.arrayContaining(['--output-format', 'plain']));
+    expect(args).toEqual(expect.arrayContaining(['--output-format', 'streaming-json']));
     expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'GenerateImage', '--sandbox']));
     expect(args).not.toContain('bypassPermissions');
     expect(args[args.indexOf('--allow') + 1]).toBe('Edit');
@@ -478,7 +492,8 @@ describe('grok provider — directed-path harvest', () => {
 
     await grok.generateImage({ prompt: 'a fox' });
     const child = spawnCalls[0].child;
-    child.stdout.emit('data', Buffer.from('I cannot generate that image.\n'));
+    // Restricted unified runs stream JSON events; the narration is the final text.
+    child.stdout.emit('data', Buffer.from(`${JSON.stringify({ type: 'text', data: 'I cannot generate that image.' })}\n`));
     child.exitCode = 0;
     child.emit('close', 0, null);
     await vi.waitFor(() => expect(failedListener).toHaveBeenCalledTimes(1));
