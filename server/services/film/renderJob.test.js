@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import sharp from 'sharp';
 import { basename, join } from 'node:path';
 import { compositeFilmStill, renderFilmCodeFrames } from './codeRender.js';
 import { requireBlenderFilmTool, runBlenderDriver } from './driver.js';
-import { encodeBlenderShot } from './encode.js';
+import { encodeBlenderPoster, encodeBlenderShot } from './encode.js';
 import { __resetBlenderJobsForTests, createBlenderJob } from './jobs.js';
 import { writeBlenderManifest } from './manifest.js';
 import { runBlenderShotRender } from './renderJob.js';
+import { blenderRendersDir } from './workspace.js';
 import { blenderCompositedHandlesDir, blenderFramesDir, blenderLayerFramesDir, blenderRenderFile } from './renderIndex.js';
 
 vi.mock('./driver.js', async (load) => ({
@@ -165,4 +167,56 @@ it('reuses the main and overlapping handle frames when shrinking handles and reb
     join(frames(), overlap), [{ file: join(layerDir, overlap), place: 'over', blend: 'add' }], join(handleDir, overlap),
   );
   expect(await renderMeta()).toMatchObject({ complete: true, handles: shot.handles });
+});
+
+const scratchDirs = async () => (await readdir(blenderRendersDir(owner))).filter((name) => name.startsWith('.scratch-'));
+
+async function layeredCodeShot() {
+  shot = { ...shot, renderer: 'code', entry: 'plate.js', layers: [{ entry: 'overlay.js', place: 'over', blend: 'add' }] };
+  await writeSource('plate.js', 'export const plate = true;');
+  await writeSource('overlay.js', 'export const overlay = true;');
+  await saveManifest();
+  const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#000' } }).png().toBuffer();
+  renderFilmCodeFrames.mockImplementation(async ({ frames: requested }) => {
+    for (const frame of requested) await writeFile(frame.file, png);
+  });
+}
+
+it.each([
+  ['succeeds', async () => {}, undefined],
+  ['fails to composite', async () => { throw new Error('composite broke'); }, { message: 'composite broke' }],
+])('leaves no scratch directory when a layered still %s', async (_name, composite, failure) => {
+  await layeredCodeShot();
+  compositeFilmStill.mockImplementation(composite);
+  const run = render({ quality: 'still', times: [shot.start] });
+  if (failure) await expect(run).rejects.toMatchObject(failure);
+  else await run;
+  expect(renderFilmCodeFrames).toHaveBeenCalledTimes(2);
+  expect(await scratchDirs()).toEqual([]);
+});
+
+it('leaves no scratch directory when a layered render is canceled while drawing the still layer', async () => {
+  await layeredCodeShot();
+  renderFilmCodeFrames.mockImplementation(async ({ entry, frames: requested }) => {
+    for (const frame of requested) await writeFile(frame.file, 'frame');
+    if (entry === 'overlay.js') throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  });
+  await expect(render({ quality: 'still', times: [shot.start] })).rejects.toMatchObject({ canceled: true });
+  expect(await scratchDirs()).toEqual([]);
+});
+
+it.each([
+  ['the poster composite fails', false],
+  ['the poster encode is canceled', true],
+])('leaves no poster scratch directory when %s', async (_name, cancel) => {
+  await layeredCodeShot();
+  const entry = createBlenderJob(owner, { kind: 'render', shotId, quality });
+  compositeFilmStill.mockImplementation(async (_plate, _layers, output) => {
+    if (!output) return;
+    await writeFile(output, 'poster');
+    if (!cancel) throw new Error('poster composite broke');
+  });
+  encodeBlenderPoster.mockImplementation(async () => { entry.abort.abort(); throw new Error('killed'); });
+  await expect(runBlenderShotRender(entry, { owner, shotId, quality })).rejects.toThrow(cancel ? 'Canceled' : 'poster composite broke');
+  expect(await scratchDirs()).toEqual([]);
 });

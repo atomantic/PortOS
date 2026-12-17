@@ -4,7 +4,7 @@ import { FileText, Film, ImageIcon, Images, Plus } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import GalleryVideoPicker from '../videoGen/GalleryVideoPicker';
 import MediaBatchImport from '../media/MediaBatchImport';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
 import { addMoodBoardItem } from '../../services/apiMoodBoard.js';
@@ -115,6 +115,7 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
           activeTab={itemType}
           onChange={setItemType}
           ariaLabel="Item type"
+          controlsIdPrefix="mood-board-add-panel"
         />
         {/* Gallery pins (#4188) — pick or upload, added to the board immediately. */}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -135,7 +136,7 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
         </div>
       </div>
 
-      <div className="space-y-3">
+      <TabPanel prefix="mood-board-add-panel" tabId={itemType} className="space-y-3">
         {itemType === 'image' ? (
           <div>
             <label htmlFor="item-image-url" className="block text-xs text-gray-400 mb-1">Image URL</label>
@@ -196,7 +197,7 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
             <Plus className="w-4 h-4" aria-hidden="true" /> Pin to board
           </button>
         </div>
-      </div>
+      </TabPanel>
       <GalleryImagePicker
         open={imagePickerOpen}
         onClose={() => setImagePickerOpen(false)}

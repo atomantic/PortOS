@@ -923,6 +923,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   },
   cachedStoreOwner('notifications.json', () => import('../notifications.js')),
   cachedStoreOwner('feeds.json', () => import('../feeds.js')),
+  cachedStoreOwner('loops.json', () => import('../loops.js')),
   cachedStoreOwner('github-repos.json', () => import('../github/github.js')),
   {
     name: 'message drafts',
@@ -930,6 +931,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     hold: async inner => (await import('../messageDrafts.js')).withLiveRestore(inner),
   },
   cachedStoreOwner('messages/accounts.json', () => import('../messageAccounts.js')),
+  cachedStoreOwner('messages/cache', () => import('../messageSync.js')),
   {
     name: 'sharing buckets',
     appliesTo: scope => restoresFile(scope, 'sharing/buckets.json'),

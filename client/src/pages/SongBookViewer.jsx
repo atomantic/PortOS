@@ -64,7 +64,7 @@ import PageHeader from '../components/PageHeader';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import AutoSizeTextarea from '../components/ui/AutoSizeTextarea';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import TabSheetView from '../components/songbook/TabSheetView';
 import DrumSheetView from '../components/songbook/DrumSheetView';
 import DrumPreview from '../components/songbook/DrumPreview';
@@ -971,6 +971,7 @@ export default function SongBookViewer() {
                 activeTab={instrumentView}
                 onChange={setInstrumentView}
                 ariaLabel="Instrument view"
+                controlsIdPrefix="songbook-view-panel"
                 mobileCompact
               />
             )}
@@ -1021,7 +1022,7 @@ export default function SongBookViewer() {
             />
           )}
 
-          <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-3 sm:px-4 sm:py-4">
+          <TabPanel prefix="songbook-view-panel" tabId={isDrum ? null : instrumentView} ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-3 sm:px-4 sm:py-4">
             {/* Cross-links to the Round / music Track this song relates to
                 (#4103). Above the sheet so they're reachable without scrolling;
                 inside the scroller so they don't crowd the controls bar. */}
@@ -1137,7 +1138,7 @@ export default function SongBookViewer() {
                 </ul>
               )}
             </div>
-          </div>
+          </TabPanel>
         </>
       )}
     </div>

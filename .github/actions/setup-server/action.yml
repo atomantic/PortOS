@@ -71,19 +71,13 @@ runs:
         # Native npm on Windows can leave a trailing carriage return.
         printf 'path=%s\n' "${cache_path%$'\r'}" >> "$GITHUB_OUTPUT"
 
-    # Pull requests only restore package downloads because their caches are
-    # scoped to the PR merge ref.
+    # Every event restores package downloads; only the designated writer saves
+    # them (below). A save on every non-PR run raced the parallel jobs.
     - name: Restore server npm downloads
-      if: steps.server-modules-usable.outcome != 'success' && github.event_name == 'pull_request'
+      id: server-npm-downloads
+      if: steps.server-modules-usable.outcome != 'success'
+      continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.server-npm-cache.outputs.path }}
-        key: npm-cache-server-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/package-lock.json') }}
-        restore-keys: npm-cache-server-${{ runner.os }}-${{ runner.arch }}-
-
-    - name: Cache server npm downloads
-      if: steps.server-modules-usable.outcome != 'success' && github.event_name != 'pull_request'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.server-npm-cache.outputs.path }}
         key: npm-cache-server-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/package-lock.json') }}
@@ -93,6 +87,16 @@ runs:
       if: steps.server-modules-usable.outcome != 'success'
       shell: bash
       run: npm ci --prefix server
+
+    # Same single-writer rule as the node_modules save: only save-cache jobs
+    # write, and only on non-PR runs after a successful install.
+    - name: Save server npm downloads
+      if: steps.server-modules-usable.outcome != 'success' && inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.server-npm-downloads.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.server-npm-cache.outputs.path }}
+        key: ${{ steps.server-npm-downloads.outputs.cache-primary-key }}
 
     # server/.npmrc pins ignore-scripts=true, so the allowlisted packages need
     # this explicit rebuild. Same condition as the install: whenever this job
@@ -120,6 +124,7 @@ runs:
     # they never upload throwaway PR-scoped entries or race cache writers.
     - name: Save server node_modules
       if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.server-modules.outputs.cache-hit != 'true'
+      continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: server/node_modules

@@ -14,11 +14,11 @@ import {
   musicVideoLibraryArchiveSchema,
   musicVideoPacingRecutSchema,
   musicVideoProjectCloneSchema,
-  musicVideoProjectCreateSchema,
+  musicVideoProjectCreateRequestSchema,
   musicVideoProjectListQuerySchema,
   musicVideoProjectPatchQuerySchema,
   musicVideoProjectPickerQuerySchema,
-  musicVideoProjectUpdateSchema,
+  musicVideoProjectUpdateRequestSchema,
 } from '../../lib/musicVideo/routeValidation/project.js';
 import { activeDcp } from '../../services/musicVideo/dcp.js';
 import { musicVideoReferenceBreakdownSchema } from '../../lib/musicVideo/routeValidation/misc.js';
@@ -27,7 +27,6 @@ import { finishedOutsideBlocker } from '../../lib/musicVideo/musicVideoFinishedO
 import { musicVideoCompletionBlocker } from '../../lib/musicVideo/musicVideoCompletion.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { recordRenderPinFields } from '../../lib/sharedSchemas.js';
 import { writeOriginScope } from '../../lib/writeOrigin.js';
 import { emptyQuerySchema, isPaginationRequested, parsePagination } from '../../lib/queryValidation.js';
 import {
@@ -75,10 +74,6 @@ import castAndSetsRoutes from '../musicVideoCastAndSets.js';
 const router = Router();
 // A take decision's reply carries the change, so its own tab can skip the refetch its broadcast asks for.
 router.use(writeOriginScope);
-
-// #3231 Phase 4: per-record image render pin extended at the route layer so sync schemas stay untouched.
-const projectCreateSchema = musicVideoProjectCreateSchema.extend(recordRenderPinFields);
-const projectUpdateSchema = musicVideoProjectUpdateSchema.extend(recordRenderPinFields);
 
 const withProjectCursor = (page) => ({
   ...page, nextCursor: page.offset + page.limit < page.total ? String(page.offset + page.limit) : null,
@@ -143,7 +138,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 router.post('/', asyncHandler(async (req, res) => {
-  const data = validateRequest(projectCreateSchema, req.body);
+  const data = validateRequest(musicVideoProjectCreateRequestSchema, req.body);
   const project = await createProject(data);
   res.status(201).json(project);
 }));
@@ -161,7 +156,7 @@ router.post('/:id/clone', asyncHandler(async (req, res) => {
 }));
 
 router.patch('/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(projectUpdateSchema, req.body);
+  const data = validateRequest(musicVideoProjectUpdateRequestSchema, req.body);
   if (data.renderHistoryId !== undefined && data.renderHistoryId !== null) {
     const current = await requireProject(req.params.id);
     if (data.renderHistoryId !== current.renderHistoryId) {

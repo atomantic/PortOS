@@ -4,6 +4,7 @@
 
 import { LTX_VIDEO_DECODERS } from './ltxVideoDecoder.js';
 import { z } from './schema/index.js';
+import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { VIDEO_GEN_MODES } from './generationModes.js';
 import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLoraStageValidation.js';
 import { grokVideoLengthSchema, modelDownloadQuerySchema } from './sharedSchemas.js';
@@ -503,15 +504,10 @@ export const uploadVideoSchema = z.object({
 
 export const posterSchema = z.object({ atSec: z.number().finite().nullable() });
 
-// Render jobs use UUID history ids, while shared-gallery uploads use an
-// `upload-<uuid8>` id. These operations derive a NEW artifact path from the
-// resolved record (an anchor frame, an upscale, a stitch output) rather than
-// merely reading or mutating the row, so they hold the tighter of the two
-// contracts and accept only the two id forms this install can mint.
-export const historyIdSchema = z.string().regex(
-  /^(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|upload-[a-f0-9]{8})$/i,
-  'invalid history id',
-);
+// Server pipelines mint several id shapes (`<uuid>`, `upload-<hex8>`,
+// `greybox-<uuid>`, `<jobId>-<format>`, `<jobId>-first-frame`) plus peer-imported
+// ids, so every history-id gate shares the one filename-safe validator.
+export const historyIdSchema = historyRecordIdSchema;
 
 // The method choice, shared by the action's body and the plan endpoint's query
 // so the two can never disagree on what is accepted or what an omission means.

@@ -1,5 +1,7 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import BrailleSpinner from '../../BrailleSpinner';
+import useMounted from '../../../hooks/useMounted';
+import useSingleFlight from '../../../hooks/useSingleFlight';
 import { createCommit } from '../../../services/apiGit.js';
 import RepositorySourcePanel from './RepositorySourcePanel';
 import useGitRepoData from './git/useGitRepoData';
@@ -32,16 +34,24 @@ export default function GitTab({ appId, app, appName, repoPath }) {
   // The unsent commit message, kept in a ref so typing re-renders only the
   // composer while the draft still survives the composer's remounts.
   const commitDraftRef = useRef('');
+  const mountedRef = useMounted();
+  // A draft belongs to one repo: switching repos in place must not carry the
+  // previous repo's unsent message into the next commit.
+  useEffect(() => { commitDraftRef.current = ''; }, [repoPath]);
 
-  const handleCommit = async (message, clearDraft) => {
+  // Single-flight is a synchronous guard: a second submit before the disabled
+  // state commits is dropped rather than creating a duplicate commit.
+  const handleCommit = useSingleFlight(async (message, clearDraft) => {
     setCommitting(true);
     // Keep the typed message when the commit fails (hook, identity, lock) so
     // it can be retried without retyping.
     const committed = await createCommit(repoPath, message).then(() => true, () => false);
+    // Unmounted mid-commit: the tab's state and repo reads are gone with it.
+    if (!mountedRef.current) return;
     if (committed) clearDraft();
     setCommitting(false);
     await loadGitInfo();
-  };
+  });
 
   if (!repoPath) {
     return (
@@ -92,7 +102,7 @@ export default function GitTab({ appId, app, appName, repoPath }) {
             <div className="space-y-4">
               <GitStatusPanel repoPath={repoPath} gitInfo={gitInfo} loadGitInfo={loadGitInfo} />
               {gitInfo.status?.staged > 0 && (
-                <CommitComposer draftRef={commitDraftRef} committing={committing} onCommit={handleCommit} />
+                <CommitComposer key={repoPath} draftRef={commitDraftRef} committing={committing} onCommit={handleCommit} />
               )}
             </div>
 

@@ -190,12 +190,14 @@ export default function TrustTab() {
                   </div>
 
                   <button
+                    type="button"
+                    aria-expanded={Boolean(isExpanded)}
                     onClick={() => setExpandedId(isExpanded ? null : entry.id)}
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white rounded hover:bg-port-border/50"
                     title={isExpanded ? 'Hide details' : 'View details'}
                     aria-label={isExpanded ? 'Hide details' : 'View details'}
                   >
-                    {isExpanded ? <ChevronDown size={16} /> : <Eye size={16} />}
+                    {isExpanded ? <ChevronDown aria-hidden="true" size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
 

@@ -95,7 +95,7 @@ describe('Digital Twin snapshot lifecycle', () => {
 describe('Digital Twin section tabs', () => {
   it('wires the active section tab to the rendered tabpanel', async () => {
     await mount();
-    const panel = screen.getByRole('tabpanel');
+    const panel = screen.getByRole('tabpanel', { name: 'Overview' });
     const tab = screen.getByRole('tab', { name: 'Overview', selected: true });
     expect(tab).toHaveAttribute('aria-controls', panel.id);
     expect(panel).toHaveAttribute('aria-labelledby', tab.id);

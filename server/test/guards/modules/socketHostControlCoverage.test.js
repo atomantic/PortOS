@@ -78,17 +78,11 @@ const OPEN_SOCKET_EVENTS = {
   // mirroring open HTTP GET surfaces (peer sockets are isolated or disconnected
   // by `PEER_RELAY_ALLOWED_EVENTS` in `services/socket.js`).
   'app:operations:list': 'read-subscription',
-  'browser:subscribe': 'read-subscription',
   'code-animation:subscribe': 'read-subscription',
-  'eidoverse-travel:subscribe': 'read-subscription',
-  'errors:subscribe': 'read-subscription',
   'fableloom:subscribe': 'read-subscription',
   'importer:progress:replay': 'read-subscription',
-  'instances:subscribe': 'read-subscription',
   'loaded-models:subscribe': 'read-subscription',
-  'loops:subscribe': 'read-subscription',
   'media-jobs:subscribe': 'read-subscription',
-  'notifications:subscribe': 'read-subscription',
   'provider-readiness:subscribe': 'read-subscription',
   'provider-status:subscribe': 'read-subscription',
   'readiness:subscribe': 'read-subscription',
@@ -258,7 +252,8 @@ function discoverDefaultNamespaceRegistrarModules() {
     } else if (stmt.type === 'VariableDeclaration') {
       for (const decl of stmt.declarations) {
         if (decl.id?.name === 'SOCKET_HANDLER_REGISTRARS' && decl.init?.type === 'ArrayExpression') {
-          registrarNames = decl.init.elements.map((el) => el?.name).filter(Boolean);
+          // `lazyVoiceSockets.register` names its registrar by the lazy wrapper's object.
+          registrarNames = decl.init.elements.map((el) => el?.name ?? el?.object?.name).filter(Boolean);
         } else if (decl.id?.name) {
           localDecls.set(decl.id.name, decl.init);
         }
@@ -266,8 +261,19 @@ function discoverDefaultNamespaceRegistrarModules() {
     }
   }
 
+  // Lazy registrars (`services/socket/lazySocketRegistrars.js`) bind a name to `load: () => import('<module>')`.
+  const lazyFile = resolve(dirname(SOCKET_ENTRY), 'socket/lazySocketRegistrars.js');
+  const lazyModules = new Map();
+  for (const match of readText(lazyFile).matchAll(/export const (\w+) = createLazySocketRegistrar\(\{[^}]*?import\('([^']+)'\)/g)) {
+    lazyModules.set(match[1], resolve(dirname(lazyFile), match[2]));
+  }
+
   const modules = new Set([SOCKET_ENTRY]);
   for (const name of registrarNames) {
+    if (lazyModules.has(name)) {
+      modules.add(lazyModules.get(name));
+      continue;
+    }
     if (imports.has(name)) {
       modules.add(imports.get(name));
       continue;

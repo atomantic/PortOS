@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import { ArrowLeft, BookOpen, Clapperboard, ExternalLink, LayoutGrid, LayoutPanelLeft, ListMusic, Loader2, Play, Plus, Rows3, ScrollText, SlidersHorizontal } from '../icons';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import ListLoadError from '../ui/ListLoadError';
 import LoadFailedState from '../ui/LoadFailedState';
 import toast from '../ui/Toast';
@@ -374,7 +374,7 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
               <SlidersHorizontal size={18} />
             </button>
           )}
-          <TabPills tabs={VIEW_TABS} activeTab={view} onChange={setView} variant="pills" size="sm" mobileCompact ariaLabel="Storyboard view" />
+          <TabPills tabs={VIEW_TABS} activeTab={view} onChange={setView} variant="pills" size="sm" mobileCompact ariaLabel="Storyboard view" controlsIdPrefix="storyboard-view-panel" />
         </div>
         {showSettings && (
           <div id="storyboard-settings" className="flex flex-wrap items-start gap-2">
@@ -435,7 +435,7 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
         </div>
       </header>
 
-      <div className={embedded ? 'pt-2' : 'flex-1 min-h-0 overflow-auto p-2 sm:p-4'}>
+      <TabPanel prefix="storyboard-view-panel" tabId={view} className={embedded ? 'pt-2' : 'flex-1 min-h-0 overflow-auto p-2 sm:p-4'}>
         {board.beats.length === 0 ? (
           <div className="py-10 text-center space-y-3">
             <p className="text-sm text-gray-400">Start with the first story beat, or draw the beats from a plot summary.</p>
@@ -484,7 +484,7 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
             </button>
           </div>
         )}
-      </div>
+      </TabPanel>
 
       {!embedded && (
         <>

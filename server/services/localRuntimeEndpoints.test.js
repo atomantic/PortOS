@@ -4,11 +4,16 @@ const probeOpenAiModels = vi.fn();
 vi.mock('../lib/openAiModelsProbe.js', () => ({ probeOpenAiModels: (...args) => probeOpenAiModels(...args) }));
 vi.mock('./provider/providers.js', () => ({ listProviders: vi.fn(async () => []) }));
 vi.mock('./llamaServerManager.js', () => ({ getLlamaServerEndpoint: vi.fn(async () => 'http://127.0.0.1:9100/v1') }));
-const getMtplxServerStatus = vi.fn(async () => ({ cachedModels: ['cached'] }));
-vi.mock('./mtplxServerManager.js', () => ({
-  getMtplxServerEndpoint: vi.fn(async () => null),
-  getMtplxServerStatus: (...args) => getMtplxServerStatus(...args),
+const mtplxDisk = vi.hoisted(() => ({
+  resolveMtplxBinary: vi.fn(() => '/bin/mtplx'),
+  describeMtplxRuntime: vi.fn(async () => ({ ready: true })),
+  listMtplxCachedModels: vi.fn(async () => ({ models: [{ repo_id: 'cached' }], error: null })),
 }));
+vi.mock('./mtplxServerManager.js', () => ({ getMtplxServerEndpoint: vi.fn(async () => null) }));
+vi.mock('../lib/mtplxRuntime.js', () => ({
+  resolveMtplxBinary: mtplxDisk.resolveMtplxBinary, describeMtplxRuntime: mtplxDisk.describeMtplxRuntime,
+}));
+vi.mock('../lib/mtplxModels.js', () => ({ listMtplxCachedModels: mtplxDisk.listMtplxCachedModels }));
 vi.mock('./slotstreamServerManager.js', () => ({ getSlotstreamServerEndpoint: vi.fn(async () => null) }));
 const installed = vi.hoisted(() => ({
   readInstalledSplashVersion: vi.fn(),
@@ -56,7 +61,7 @@ describe('listEndpointRuntimeModels', () => {
     expect(probeOpenAiModels).toHaveBeenCalledTimes(rows.length);
     expect(global.fetch).not.toHaveBeenCalled();
     // A stopped runtime never pays for the slow disk/status fallback.
-    expect(getMtplxServerStatus).not.toHaveBeenCalled();
+    expect(mtplxDisk.listMtplxCachedModels).not.toHaveBeenCalled();
   });
 
   it('lists only the canonical Splash model but leaves a different runtime alone', async () => {
@@ -132,6 +137,19 @@ describe('durable models for stopped runtimes', () => {
     expect(await listRuntimeModels(kind, { durable: false })).toMatchObject({ models: null, offline: true });
     expect(readInstall).not.toHaveBeenCalled();
     expect(await listRuntimeModels(kind)).toMatchObject({ models: [{ id }], offline: true });
+  });
+
+  it('reads MTPLX checkpoints from disk once the runtime is ready, without the status probes', async () => {
+    mtplxDisk.describeMtplxRuntime.mockClear();
+    expect(await listRuntimeModels('mtplx')).toMatchObject({ models: [{ id: 'cached' }], offline: true });
+    expect(mtplxDisk.listMtplxCachedModels).toHaveBeenCalledTimes(1);
+    expect(probeOpenAiModels).toHaveBeenCalledTimes(1);
+  });
+
+  it('never invokes the MTPLX wrapper before its runtime is ready', async () => {
+    mtplxDisk.describeMtplxRuntime.mockResolvedValueOnce({ ready: false });
+    expect(await listRuntimeModels('mtplx')).toMatchObject({ models: null, offline: true });
+    expect(mtplxDisk.listMtplxCachedModels).not.toHaveBeenCalled();
   });
 
   it.each([

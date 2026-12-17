@@ -341,6 +341,13 @@ describe('Settings routes — apiAccess slice', () => {
     expect(store.usageNativeAccountSelections).toBeUndefined();
   });
 
+  it('drops the retired calendarSync assignment instead of persisting or rejecting it', async () => {
+    const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', calendarSync: { providerId: 'example-cli', model: 'example-model' } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.calendarSync).toBeUndefined();
+    expect(store.calendarSync).toBeUndefined();
+  });
+
   it('accepts a valid apiAccess patch alongside retired SDAPI settings', async () => {
     const res = await request(buildApp())
       .put('/api/settings')
@@ -1884,7 +1891,6 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
     ['softwareAutoMaintenance', { enabled: true, minIntervalHours: 12, updateYtDlp: true }, { enabled: false }],
     ['autofixer', { autoPromote: false, verifyCommand: 'npm test' }, { autoPromote: true }],
     ['backup', { destPath: '/example-backups', retentionCount: 3 }, { enabled: false }],
-    ['calendarSync', { providerId: 'example-cli', model: 'example-model' }, { model: 'other-model' }],
     ['embeddings', { provider: 'ollama', model: 'example-model' }, { model: 'other-model' }],
     ['federation', { strictPullAuthorization: true, futureKey: 'kept' }, { strictPullAuthorization: false }],
     ['imessage', { enabled: true, intervalMinutes: 10 }, { enabled: false }],

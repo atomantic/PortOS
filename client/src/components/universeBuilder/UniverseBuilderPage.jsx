@@ -38,7 +38,7 @@ import MediaPreview from '../media/MediaPreview';
 import OriginBadge from '../sharing/OriginBadge';
 import ShareToButton from '../sharing/ShareToButton';
 import SyncToPeerButton from '../sharing/SyncToPeerButton';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import UniverseBibleTab from './UniverseBibleTab';
 import { appendImageRefById } from '../../lib/bibleLimits';
 import { downloadBlob } from '../../lib/downloadBlob';
@@ -624,6 +624,8 @@ export default function UniverseBuilder({ pageHeader = null }) {
         </header>
 
         <TabPills
+          ariaLabel="Universe sections"
+          controlsIdPrefix="universe-builder-panel"
           variant="pills"
           size="sm"
           mobileCompact
@@ -641,6 +643,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
           ]}
         />
 
+        <TabPanel prefix="universe-builder-panel" tabId={activeTab} className="contents">
         {activeTab === TAB_BIBLE && (
           <UniverseBibleTab
             draft={draft}
@@ -799,6 +802,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
             <UniverseGraphTab universeId={selectedId} universeName={draft.name} />
           )}
         </Suspense>
+        </TabPanel>
       </section>
 
       {/* Single page-level lightbox for every thumb on the page: variation

@@ -1,5 +1,5 @@
 # MuScriptor (Apple Silicon) runtime: direct pins for ~/.portos/venv-muscriptor.
-# Install from the hash locks. Regeneration: docs/RUNTIME_LOCKS.md#muscriptor.
+# Install from the hash locks. Regeneration: docs/internal/RUNTIME_LOCKS.md#muscriptor.
 # Resolve these inference dependencies independently of MuScriptor's metadata.
 beat-this>=1.1
 einops>=0.4

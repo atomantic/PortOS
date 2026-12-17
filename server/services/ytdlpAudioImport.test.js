@@ -71,6 +71,38 @@ describe('downloadAudioToTempMp3 — argv', () => {
     expect(args).toEqual(expect.arrayContaining(['--max-filesize', String(60 * 1024 * 1024)]));
     expect(args).toEqual(expect.arrayContaining(['--match-filters', 'duration <= 1200']));
     expect(args[args.length - 1]).toBe('https://example.com/clip'); // url is last
+    // End of options: a URL that starts with `-` can't be read as a flag.
+    expect(args[args.length - 2]).toBe('--');
+  });
+
+  it('leaves the operator\'s yt-dlp config and proxy env alone without an egress proxy', async () => {
+    spawn.mockReturnValue(fakeChild({ code: 0 }));
+    await downloadAudioToTempMp3(baseArgs);
+    const [, args, opts] = spawn.mock.calls[0];
+    expect(args).not.toContain('--ignore-config');
+    expect(args).not.toContain('--proxy');
+    expect(opts.env.http_proxy).toBe(process.env.http_proxy);
+  });
+
+  it('confines a proxied run: ignores config, proxies yt-dlp and ffmpeg, whitelists ffmpeg protocols', async () => {
+    const egressProxyUrl = 'http://portos:abc123@127.0.0.1:41234';
+    spawn.mockReturnValue(fakeChild({ code: 0 }));
+    await downloadAudioToTempMp3({ ...baseArgs, egressProxyUrl });
+    const [, args, opts] = spawn.mock.calls[0];
+    expect(args).toContain('--ignore-config');
+    expect(args).toEqual(expect.arrayContaining(['--proxy', egressProxyUrl]));
+    expect(args).toEqual(expect.arrayContaining([
+      '--downloader-args', 'ffmpeg_i:-protocol_whitelist http,https,tls,tcp,crypto,httpproxy',
+    ]));
+    // rtmpdump / mpv would ignore the proxy; ffmpeg's whitelist refuses these schemes.
+    expect(args).toEqual(expect.arrayContaining(['--downloader', 'rtmp,rtsp,mms:ffmpeg']));
+    expect(args.slice(-2)).toEqual(['--', 'https://example.com/clip']);
+    // ffmpeg (downloader, ffprobe, postprocessor) reads the proxy from the environment.
+    for (const key of ['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY']) {
+      expect(opts.env[key]).toBe(egressProxyUrl);
+    }
+    expect(opts.env.no_proxy).toBe('');
+    expect(opts.env.NO_PROXY).toBe('');
   });
 });
 

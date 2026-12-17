@@ -84,11 +84,12 @@ export default function SongScoreEditor({ value, onChange }) {
           <Music size={15} className="text-port-accent" /> Sheet music
         </h2>
         <button
+          aria-expanded={Boolean(showLegend)}
           type="button"
           onClick={() => setShowLegend((s) => !s)}
           className="flex items-center gap-1 text-xs text-gray-400 hover:text-white"
         >
-          {showLegend ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Format guide
+          {showLegend ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronRight aria-hidden="true" size={14} />} Format guide
         </button>
       </div>
 

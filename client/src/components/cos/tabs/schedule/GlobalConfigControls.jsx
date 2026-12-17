@@ -21,7 +21,7 @@ import SwarmAndAgentOptionsSection from './SwarmAndAgentOptionsSection';
 import TaskOverrides from './TaskOverrides';
 import { pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, managedAgentOptionsFor } from './scheduleConstants';
 
-export default function GlobalConfigControls({ taskType, config, onUpdate, onTrigger, category: _category, providers, providersLoaded = true, activeProviderId, apps, appsStatus, updating, setUpdating, allTaskTypes, improvementDisabled, dataInputCatalog }) {
+export default function GlobalConfigControls({ taskType, config, onUpdate, onTrigger, category: _category, providers, providersLoaded = true, activeProviderId, apps, appsStatus, updating, setUpdating, allTaskTypes, improvementDisabled, dataInputCatalog, onDirtyChange }) {
   const [editingPrompt, setEditingPrompt] = useState(false);
   const [promptValue, setPromptValue] = useState(config.prompt || '');
   // Every save routes through here so `updating` covers the whole in-flight PATCH:
@@ -75,6 +75,12 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
   const invocationDescription = config.invocation?.description || 'Runs as part of another automation and is not directly invokable.';
 
   const hasUnsavedPrompt = editingPrompt && promptValue !== (config.prompt || '');
+  const dirty = Boolean(hasUnsavedPrompt || edit.hasUnsavedSchedule);
+  // Report unsaved drafts to the drawer; clear on unmount so the flag can't stick.
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
   const runDisabledReason = improvementDisabled ? IMPROVEMENT_DISABLED_TITLE
     : updating ? SAVING_TITLE
     : edit.hasUnsavedSchedule || hasUnsavedPrompt ? 'Save or discard task changes before running.' : '';

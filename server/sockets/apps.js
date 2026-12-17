@@ -1,4 +1,4 @@
-import { emitToOperatorsOn, PEER_SOCKET_ROOM } from '../services/socketIo.js';
+import { emitToOperatorsOn, OPERATOR_SOCKET_ROOM } from '../services/socketIo.js';
 import * as pm2Standardizer from '../services/pm2Standardizer.js';
 import * as appsService from '../services/apps.js';
 import { activeOperationsPayload, appOperationResource, claimAppOperation, claimRepoOperation, endAppOperation, endRepoOperation, recordOperationStep, runAppOperation } from '../services/appOperations.js';
@@ -194,8 +194,9 @@ export const registerAppHandlers = (socket, io) => {
   });
 
   // Push active operations on connect and on demand so remounts rehydrate.
-  // initSocket joins peer sockets to this room before registering handlers.
-  if (!socket.rooms?.has(PEER_SOCKET_ROOM)) {
+  // registerAuthHandlers joins operator sockets to this room before this
+  // registrar runs; other sockets get neither the snapshot nor lifecycle events.
+  if (socket.rooms?.has(OPERATOR_SOCKET_ROOM)) {
     const sendActiveOperations = () => socket.emit('app:operations:active', activeOperationsPayload());
     socket.on('app:operations:list', sendActiveOperations);
     sendActiveOperations();

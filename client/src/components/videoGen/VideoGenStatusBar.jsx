@@ -26,6 +26,7 @@ export default function VideoGenStatusBar({ status, statusLoading, onRefresh, on
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="Local runtime status">
           {status ? (
             <span
+              role={status.connected ? undefined : 'alert'}
               className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full border ${
                 status.connected
                   ? 'border-port-success/40 bg-port-success/10 text-port-success'
@@ -34,10 +35,10 @@ export default function VideoGenStatusBar({ status, statusLoading, onRefresh, on
               title={status.pythonPath || 'Local Python'}
             >
               {status.connected ? (
-                <><span className="w-2 h-2 rounded-full bg-port-success shrink-0" /> {status.pythonVersion ? `Python ${status.pythonVersion}` : 'Python'}</>
+                <><span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.pythonVersion ? `Python ${status.pythonVersion}` : 'Python'}</>
               ) : (
                 <>
-                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <AlertTriangle aria-hidden="true" className="w-3 h-3 shrink-0" />
                   {status.reason || 'Local Python not configured — set one up below'}
                 </>
               )}

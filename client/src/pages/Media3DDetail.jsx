@@ -32,6 +32,12 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 // with a Download .glb, and offers re-render / delete. Refreshes on model events.
 export default function Media3DDetail() {
   const { id } = useParams();
+  // Keyed by id so every per-model state (drafts, busy locks, in-flight
+  // request guards, RigPanel) is discarded on /3d/A -> /3d/B navigation.
+  return <Media3DDetailContent key={id} id={id} />;
+}
+
+function Media3DDetailContent({ id }) {
   const navigate = useNavigate();
   const mountedRef = useMounted();
   const { data: record, updateData: setRecord, refetch, loading, error } = useModelLifecycle(id, getImageTo3dModel);
@@ -56,29 +62,10 @@ export default function Media3DDetail() {
   const [normalMap, setNormalMap] = useState(false);
   const [subjectScale, setSubjectScale] = useState(SUBJECT_SCALE_DEFAULT);
   const optionsSeededFor = useRef(null);
-  const routeIdRef = useRef(id);
-  const routeGenerationRef = useRef(0);
-  // Invalidate an older request during render so it cannot win between the
-  // route commit and the passive effect that starts the replacement request.
-  if (routeIdRef.current !== id) {
-    routeIdRef.current = id;
-    routeGenerationRef.current += 1;
-  }
-  const routeGeneration = routeGenerationRef.current;
   const updateRecordForRoute = useCallback((next) => {
-    if (!next || !mountedRef.current || routeIdRef.current !== id
-      || routeGenerationRef.current !== routeGeneration || String(next.id) !== id) return;
+    if (!next || !mountedRef.current || String(next.id) !== id) return;
     setRecord(next);
-  }, [id, mountedRef, routeGeneration, setRecord]);
-
-  // Reset edit state only on route entry; progress must not clobber drafts.
-  useEffect(() => {
-    setBusy(false); setConfirmingDelete(false);
-    optionsSeededFor.current = null;
-    setSteps(''); setSeed(''); setKeyBackground(false); setDetail('auto');
-    setAlphaMode(''); setNormalMap(false); setSubjectScale(SUBJECT_SCALE_DEFAULT);
-    setLoadedScene(null);
-  }, [id]);
+  }, [id, mountedRef, setRecord]);
 
   // Seed the option fields from the latest run once per id.
   useEffect(() => {
@@ -96,23 +83,18 @@ export default function Media3DDetail() {
 
   const handleRegenerate = useCallback(async () => {
     if (busy || record?.status === 'generating') return;
-    const requestedId = id;
-    const requestedGeneration = routeGenerationRef.current;
-    const isCurrentRoute = () => mountedRef.current
-      && routeIdRef.current === requestedId
-      && routeGenerationRef.current === requestedGeneration;
     setBusy(true);
     const next = await generateImageTo3dModel(
-      requestedId,
+      id,
       renderOptionsBody({ steps, seed, keyBackground, detail, alphaMode, normalMap, subjectScale }),
       { silent: true },
     ).catch((err) => {
-      if (isCurrentRoute()) toast.error(err?.message || 'Could not start the render.');
+      if (mountedRef.current) toast.error(err?.message || 'Could not start the render.');
       return null;
     });
-    if (isCurrentRoute()) {
+    if (mountedRef.current) {
       setBusy(false);
-      if (next && String(next.id) === requestedId) {
+      if (next && String(next.id) === id) {
         setRecord(next);
         // Completion can beat the POST response; reconcile after applying it.
         refetch();
@@ -122,16 +104,11 @@ export default function Media3DDetail() {
     subjectScale, mountedRef, setRecord, refetch]);
 
   const handleDelete = useCallback(async () => {
-    const requestedId = id;
-    const requestedGeneration = routeGenerationRef.current;
-    const isCurrentRoute = () => mountedRef.current
-      && routeIdRef.current === requestedId
-      && routeGenerationRef.current === requestedGeneration;
-    const ok = await deleteImageTo3dModel(requestedId, { silent: true }).then(() => true).catch((err) => {
-      if (isCurrentRoute()) toast.error(err?.message || 'Delete failed');
+    const ok = await deleteImageTo3dModel(id, { silent: true }).then(() => true).catch((err) => {
+      if (mountedRef.current) toast.error(err?.message || 'Delete failed');
       return false;
     });
-    if (ok && isCurrentRoute()) navigate('/3d');
+    if (ok && mountedRef.current) navigate('/3d');
   }, [id, navigate, mountedRef]);
 
   const recordMatchesRoute = record && String(record.id) === id;

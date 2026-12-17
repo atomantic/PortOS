@@ -21,6 +21,7 @@ vi.mock('../services/apiCatalog.js', async (importOriginal) => ({ ...await impor
 vi.mock('../hooks/usePrevizJobs.js', () => ({ default: () => ({ running: [], finished: null, drafted: 0, setCount: 0, step: null }) }));
 vi.mock('../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...await importOriginal(), listQueueMediaJobs: vi.fn(async () => []) }));
+vi.mock('../services/apiMusicVideoStories.js', async (importOriginal) => ({ ...await importOriginal(), getMusicVideoResearchRuns: vi.fn(async () => ({ runs: [] })) }));
 
 const PROJECT_WITH_CLIP = {
   id: 'mv-1', name: 'Neon Run', mode: 'director', status: 'ready',

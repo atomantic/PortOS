@@ -1271,6 +1271,24 @@ describe('mtplxServerManager', () => {
       expect(pm2State.status).toBe('online');
     });
 
+    it('queues a stop behind an in-flight start and then stops the launched daemon (#23827)', async () => {
+      const hold = holdNextPm2Start();
+      const start = startMtplxServer({ port: 8020 });
+      await vi.waitFor(() => expect(hold.reached).toBe(true));
+      const deletesBeforeStop = count('delete');
+
+      const stop = stopMtplxServer();
+      // Not yet run: the stop waits for the slot instead of deleting mid-launch.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(count('delete')).toBe(deletesBeforeStop);
+
+      hold.release();
+      await start;
+      await stop;
+      expect(pm2State).toBeNull();
+      expect(count('delete')).toBe(deletesBeforeStop + 1);
+    });
+
     it('resolves a wake issued during a tuning relaunch after it, with no second start', async () => {
       await startMtplxServer({ port: 8010 });
       execPm2Calls = [];

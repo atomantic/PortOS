@@ -6,10 +6,10 @@ import { FilmApiContext } from './FilmApiContext.jsx';
 
 vi.mock('../../ui/Toast');
 vi.mock('../../../services/apiImageTo3d.js', () => ({
-  listImageTo3dModels: vi.fn(async () => [{ id: 'a', name: 'Robot Dog', status: 'ready' }, { id: 'b', name: 'Draft', status: 'draft' }]),
+  listImageTo3dModelSummaries: vi.fn(async () => [{ id: 'a', name: 'Robot Dog', status: 'ready' }, { id: 'b', name: 'Draft', status: 'draft' }]),
 }));
 vi.mock('../../../services/apiThreejsModels.js', () => ({
-  listThreejsModels: vi.fn(async () => [{ id: 't', name: 'Lamp', spec: {} }]),
+  listThreejsModelSummaries: vi.fn(async () => [{ id: 't', name: 'Lamp', hasSpec: true }]),
 }));
 
 const renderPanel = (api, onChanged = vi.fn()) => {
@@ -46,5 +46,18 @@ describe('BlenderModelsPanel', () => {
     expect(screen.getAllByRole('button', { name: /Update copy/ })).toHaveLength(1);
     await userEvent.click(update);
     await waitFor(() => expect(api.updateMusicVideoBlenderModel).toHaveBeenCalledWith('p1', 'old', { silent: true }));
+  });
+
+  it('reports a failed model list with Retry instead of showing an empty film', async () => {
+    const api = {
+      listMusicVideoBlenderModels: vi.fn()
+        .mockRejectedValueOnce(new Error('models unreadable'))
+        .mockResolvedValueOnce({ models: [{ slug: 'robot-dog', updateAvailable: false }] }),
+    };
+    renderPanel(api);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/models unreadable/);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('robot-dog')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

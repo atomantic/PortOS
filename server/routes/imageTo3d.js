@@ -5,7 +5,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { streamAttachment } from '../lib/streamAttachment.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { BOUNDED_PAGE_DEFAULT_LIMIT, boundedPaginationQuerySchema, isPaginationRequested, pageEnvelope } from '../lib/queryValidation.js';
+import { BOUNDED_PAGE_DEFAULT_LIMIT, isPaginationRequested, pageEnvelope, pagedModelListQuerySchema } from '../lib/queryValidation.js';
 import {
   getTarget,
   listTargets,
@@ -268,10 +268,11 @@ router.post('/targets/:targetId/install', asyncHandler(async (req, res) => {
 // record for status, re-generate, delete, and download the exported GLB.
 
 router.get('/models', asyncHandler(async (req, res) => {
-  const query = validateRequest(boundedPaginationQuerySchema, req.query);
-  if (!isPaginationRequested(query)) return res.json(await listModels());
+  const query = validateRequest(pagedModelListQuerySchema, req.query);
+  const summary = query.view === 'summary';
+  if (!isPaginationRequested(query)) return res.json(await listModels({ summary }));
   const page = { limit: query.limit ?? BOUNDED_PAGE_DEFAULT_LIMIT, offset: query.offset ?? 0 };
-  const { items, total } = await listModelsPage(page);
+  const { items, total } = await listModelsPage({ ...page, summary });
   res.json(pageEnvelope(items, total, page));
 }));
 

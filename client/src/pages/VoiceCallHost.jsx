@@ -23,7 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, PhoneCall, Radio, Volume2 } from '../components/icons';
 import socket from '../services/socket';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import useDrawerTab from '../hooks/useDrawerTab.js';
 import {
   CALL_FRAME_SAMPLES,
@@ -553,12 +553,13 @@ export default function VoiceCallHost() {
         activeTab={mode}
         onChange={setMode}
         ariaLabel="Call host mode"
+        controlsIdPrefix="voice-call-host-panel"
       />
 
       {blocked && <p role="alert" className="rounded border border-port-error bg-port-error/10 p-3 text-sm text-port-error">{blocked}</p>}
       {notice && <p role="status" className="rounded border border-port-warning bg-port-warning/10 p-3 text-sm text-port-warning">{notice}</p>}
 
-      <section className="space-y-3 rounded-lg border border-port-border bg-port-card p-4">
+      <TabPanel prefix="voice-call-host-panel" tabId={mode} className="space-y-3 rounded-lg border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-center gap-2">
           {attached
             ? <button type="button" onClick={stop} className="flex min-h-[44px] items-center gap-2 rounded border border-port-border px-3 text-sm text-gray-300 hover:bg-port-border/50"><MicOff size={16} />{isCall ? 'Detach call host' : 'Stop capture'}</button>
@@ -574,7 +575,7 @@ export default function VoiceCallHost() {
         </div>
 
         <p role="status" className="text-xs text-gray-400">{statusText}</p>
-      </section>
+      </TabPanel>
     </div>
   );
 }

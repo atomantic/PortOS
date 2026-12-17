@@ -153,6 +153,60 @@ describe('VideoEraseDrawer', () => {
     expect(screen.getByRole('button', { name: 'Start Bria erase' })).toBeInTheDocument();
   });
 
+  it('debounces plan reads while typing a range and aborts the superseded one', async () => {
+    render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={vi.fn()} />);
+    await waitFor(() => expect(getVideoErasePlan).toHaveBeenCalledTimes(1));
+    const signals = [getVideoErasePlan.mock.calls[0][1].signal];
+    const start = screen.getByLabelText(/Start time/i);
+    for (const value of ['1', '1.', '1.5']) fireEvent.change(start, { target: { value } });
+    await waitFor(() => expect(getVideoErasePlan).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(getVideoErasePlan).toHaveBeenCalledTimes(2);
+    expect(getVideoErasePlan.mock.calls[1][1]).toMatchObject({ startSec: '1.5' });
+    expect(signals[0].aborted).toBe(true);
+  });
+
+  it('asks before closing with a painted mask', async () => {
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+    });
+    try {
+      const onClose = vi.fn();
+      const { baseElement } = render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={onClose} />);
+      const video = baseElement.querySelector('video');
+      Object.defineProperties(video, {
+        videoWidth: { value: SAMPLE_ITEM.width },
+        videoHeight: { value: SAMPLE_ITEM.height },
+      });
+      fireEvent.loadedMetadata(video);
+      const canvas = screen.getByLabelText('Paint mask over the object to erase');
+      fireEvent.click(screen.getByRole('button', { name: 'Box' }));
+      fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 1, clientY: 1 });
+      fireEvent.pointerUp(canvas, { pointerId: 1 });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Clear' })).toBeEnabled());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      context.mockRestore();
+    }
+  });
+
+  it('closes immediately when nothing is painted', async () => {
+    const onClose = vi.fn();
+    render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={onClose} />);
+    await screen.findByRole('button', { name: 'Start VOID erase' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   describe('loading toast lifecycle', () => {
     const submitVoidErase = async () => {
       vi.mocked(toast.loading).mockReturnValue('loading-toast');

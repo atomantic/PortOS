@@ -305,11 +305,13 @@ describe('requestMaterialization', () => {
     });
 
     it('fires onFailure on a non-zero exit, a signal-kill, and an error — never on exit 0', () => {
+      let n = 0;
       const runOne = (emit) => {
         const child = makeFakeChild();
         spawnMock.mockReturnValueOnce(child);
         const onFailure = vi.fn();
-        icloud.requestMaterialization(ICLOUD_PATH, { retryAfterExit: false, onFailure });
+        // Distinct path per run: a non-zero exit backs the path off.
+        icloud.requestMaterialization(`${UBIQUITY_DIR}/run-${n++}.json`, { retryAfterExit: false, onFailure });
         emit(child);
         return onFailure;
       };
@@ -619,6 +621,82 @@ describe('materializeAndWait', () => {
     spawnMock.mockImplementation(() => { throw Object.assign(new Error('nope'), { code: 'ENOENT' }); });
     await expect(icloud.materializeAndWait(ICLOUD_PATH)).resolves.toBe(false);
     expect(warnSpy.mock.calls.flat().join(' ')).toMatch(/brctl not found/);
+  });
+});
+
+describe('brctl failure backoff', () => {
+  const failOnce = (code = 1) => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValueOnce(child);
+    expect(icloud.requestMaterialization(ICLOUD_PATH, { label: 'Store', retryAfterExit: false })).toBe(true);
+    child.emit('exit', code, null);
+  };
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('refuses the untracked pin path while backing off, and resumes after 60s', () => {
+    failOnce();
+    expect(icloud.isMaterializationBackedOff(ICLOUD_PATH)).toBe(true);
+    expect(icloud.requestMaterialization(ICLOUD_PATH, { retryAfterExit: false })).toBe(false);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(60_001);
+    expect(icloud.isMaterializationBackedOff(ICLOUD_PATH)).toBe(false);
+    expect(icloud.requestMaterialization(ICLOUD_PATH, { retryAfterExit: false })).toBe(true);
+  });
+
+  it('doubles the window per consecutive failure, capped at 15 minutes', () => {
+    failOnce();
+    vi.advanceTimersByTime(60_001);
+    failOnce();
+    vi.advanceTimersByTime(60_001);
+    expect(icloud.isMaterializationBackedOff(ICLOUD_PATH)).toBe(true); // 120s window
+    vi.advanceTimersByTime(60_001);
+    expect(icloud.isMaterializationBackedOff(ICLOUD_PATH)).toBe(false);
+    for (let i = 0; i < 8; i++) { failOnce(); vi.advanceTimersByTime(15 * 60_000 + 1); }
+    failOnce();
+    vi.advanceTimersByTime(15 * 60_000 - 1);
+    expect(icloud.isMaterializationBackedOff(ICLOUD_PATH)).toBe(true);
+    vi.advanceTimersByTime(2);
+    expect(icloud.isMaterializationBackedOff(ICLOUD_PATH)).toBe(false);
+  });
+
+  it('warns on the first exit, then downgrades repeats to a console.log with a non-failure marker', () => {
+    failOnce();
+    expect(warnSpy.mock.calls.flat().join(' ')).toContain('brctl background download exited 1 for Store');
+    expect(warnSpy.mock.calls.flat().join(' ')).not.toContain(ICLOUD_PATH);
+    warnSpy.mockClear();
+    vi.advanceTimersByTime(60_001);
+    failOnce();
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(logSpy.mock.calls.flat().join(' ')).toContain('☁️ brctl background download still failing (exit 1) for Store');
+  });
+
+  it('clears the backoff on a clean exit 0', () => {
+    failOnce();
+    vi.advanceTimersByTime(60_001);
+    const child = makeFakeChild();
+    spawnMock.mockReturnValueOnce(child);
+    icloud.requestMaterialization(ICLOUD_PATH, { retryAfterExit: false });
+    child.emit('exit', 0, null);
+    expect(icloud.isMaterializationBackedOff(ICLOUD_PATH)).toBe(false);
+  });
+
+  it('is cleared by _resetICloudFileStateForTest', () => {
+    failOnce();
+    icloud._resetICloudFileStateForTest();
+    expect(icloud.isMaterializationBackedOff(ICLOUD_PATH)).toBe(false);
+  });
+
+  it('uses a distinct prefix for the blocking materialize path', async () => {
+    const noop = { on: vi.fn() };
+    const child = { stdout: noop, stderr: noop, pid: 1, kill: vi.fn(), unref: vi.fn(),
+      on: vi.fn((evt, cb) => { if (evt === 'close') setTimeout(() => cb(1, null), 0); return child; }) };
+    spawnMock.mockReturnValueOnce(child);
+    const pending = icloud.materializeAndWait(ICLOUD_PATH, { label: 'Store' });
+    await vi.advanceTimersByTimeAsync(5);
+    await expect(pending).resolves.toBe(false);
+    expect(warnSpy.mock.calls.flat().join(' ')).toContain('brctl materialize exited 1 for Store');
   });
 });
 

@@ -6,13 +6,14 @@ import { effortAwareModelOptions } from '../../../lib/providers/providerModels';
 import { isCompositeProviderId } from '../../../lib/providers/providerRef.js';
 import InstancePicker from '../InstancePicker';
 
-export default function TaskItemInlineEditor({ task, idScope, editData, setEditData, hasPromptField, canPinInstance, knownInstances, providers, isConfirmingDiscard, handleConfirmDiscard, cancelDiscardConfirm, handleSave, handleCancelEdit }) {
+export default function TaskItemInlineEditor({ task, idScope, editData, setEditData, saving = false, hasPromptField, canPinInstance, knownInstances, providers, isConfirmingDiscard, handleConfirmDiscard, cancelDiscardConfirm, handleSave, handleCancelEdit }) {
   const editProvider = providers?.find(p => p.id === editData.provider);
   const catalogResolvesProvider = !editProvider && isCompositeProviderId(editData.provider);
   const editModels = catalogResolvesProvider ? [] : effortAwareModelOptions(editProvider, editData.model);
 
   return (
-    <div className="space-y-2" onPointerDown={e => e.stopPropagation()}>
+    // A disabled fieldset locks every native control in the draft while a save is in flight.
+    <fieldset disabled={saving} className="space-y-2 min-w-0 border-0 p-0 m-0" onPointerDown={e => e.stopPropagation()}>
       <AutoSizeTextarea
         value={editData.description}
         aria-label="Task description"
@@ -78,18 +79,20 @@ export default function TaskItemInlineEditor({ task, idScope, editData, setEditD
         <div className="flex gap-2">
           <button
             onClick={handleSave}
+            disabled={saving}
             className="flex items-center gap-1 text-sm px-3 py-2 min-h-[40px] text-port-success hover:text-port-success/80 bg-port-success/10 hover:bg-port-success/20 rounded transition-colors"
           >
-            <Save size={14} aria-hidden="true" /> Save
+            <Save size={14} aria-hidden="true" /> {saving ? 'Saving…' : 'Save'}
           </button>
           <button
             onClick={handleCancelEdit}
+            disabled={saving}
             className="flex items-center gap-1 text-sm px-3 py-2 min-h-[40px] text-gray-400 hover:text-white bg-port-bg hover:bg-port-border rounded transition-colors"
           >
             <X size={14} aria-hidden="true" /> Cancel
           </button>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }

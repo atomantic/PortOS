@@ -521,6 +521,80 @@ describe('perpetualWork', () => {
       expect(query[1]).toEqual(expect.arrayContaining(['--hostname', 'ghe.example.com']));
     });
 
+    describe('fork origin with a different upstream and an ambient gh default', () => {
+      const forkRemote = 'git@github.com:fork-owner/widget.git\n';
+      const forkSpec = 'github.com/fork-owner/widget';
+      // Models gh resolving an unqualified request to upstream (the ambient default);
+      // only a per-call GH_REPO selecting the fork reaches the fork's data.
+      const routeForkAndUpstream = ({ remote = forkRemote, me = 'alice' } = {}) => {
+        spawn.mockImplementation((cmd, args = [], options = {}) => {
+          const target = options.env?.GH_REPO === forkSpec ? 'fork' : 'upstream';
+          if (cmd === 'git' && args[0] === 'remote') return remote ? fakeChild(remote) : fakeChild('', 1);
+          if (cmd === 'gh' && args[0] === 'api' && args.includes('user')) return fakeChild(`${me}\n`);
+          if (cmd === 'gh' && args[0] === 'api' && args.includes('graphql')) return fakePrChild([]);
+          if (cmd === 'gh' && args[0] === 'api') return target === 'fork' ? fakeChild('bob\n') : fakeChild('', 1, 'HTTP 403');
+          if (cmd === 'gh' && args[0] === 'issue') return fakeChild(JSON.stringify(target === 'fork'
+            ? [{ number: 11, title: 'fork work', assignees: [], labels: [], author: { login: 'bob' } }]
+            : [{ number: 99, title: 'upstream work', assignees: [], labels: [], author: { login: 'bob' } }]));
+          if (cmd === 'git' && args[0] === 'branch') return fakeChild('main\n');
+          return fakeChild('');
+        });
+      };
+      const ghCalls = () => spawn.mock.calls.filter(([cmd]) => cmd === 'gh');
+
+      it('pins issue and collaborator queries to the managed fork per call, leaving process.env alone', async () => {
+        const previous = process.env.GH_REPO;
+        process.env.GH_REPO = 'github.com/upstream-owner/widget';
+        try {
+          routeForkAndUpstream();
+          const out = await detectGithubIssues(app, { issueAuthorFilter: 'collaborators' });
+          expect(out).toMatchObject({ actionable: true, sample: [11] });
+          expect(ghCalls().length).toBeGreaterThan(0);
+          expect(ghCalls().every(([, , options]) => options.env.GH_REPO === forkSpec)).toBe(true);
+          expect(process.env.GH_REPO).toBe('github.com/upstream-owner/widget');
+        } finally {
+          if (previous === undefined) delete process.env.GH_REPO; else process.env.GH_REPO = previous;
+        }
+      });
+
+      it('keeps the assigned-login check against the fork listing', async () => {
+        routeForkAndUpstream();
+        const out = await detectGithubIssues(app, { issueAuthorFilter: 'self' });
+        const self = ghCalls().find(([, args]) => args[0] === 'issue')[1];
+        expect(self).toEqual(expect.arrayContaining(['--author', '@me']));
+        expect(out).toMatchObject({ actionable: true, sample: [11] });
+      });
+
+      it('reports collaborator access failures explicitly instead of falling back to upstream', async () => {
+        spawn.mockImplementation((cmd, args = []) => {
+          if (cmd === 'git' && args[0] === 'remote') return fakeChild(forkRemote);
+          if (cmd === 'gh' && args[0] === 'api' && args.includes('user')) return fakeChild('alice\n');
+          if (cmd === 'gh' && args[0] === 'api') return fakeChild('', 1, 'HTTP 403');
+          return fakeChild('');
+        });
+        const out = await listConfiguredForgeIssues('gh', app, { issueAuthorFilter: 'collaborators' });
+        expect(out).toMatchObject({ ok: false, issues: [] });
+        expect(ghCalls().some(([, args]) => args[0] === 'issue')).toBe(false);
+      });
+
+      it('does not carry the fork selection into another app whose checkout has no GitHub origin', async () => {
+        routeForkAndUpstream();
+        await detectGithubIssues(app, { issueAuthorFilter: 'any' });
+        spawn.mockClear();
+        routeForkAndUpstream({ remote: '' });
+        const out = await detectGithubIssues({ id: 'b', repoPath: '/other' }, { issueAuthorFilter: 'any' });
+        expect(ghCalls().every(([, , options]) => options.env?.GH_REPO !== forkSpec)).toBe(true);
+        expect(out).toMatchObject({ sample: [99] });
+      });
+
+      it('still works for a normal single-remote checkout pinned to its own origin', async () => {
+        routeForkAndUpstream({ remote: 'git@github.com:upstream-owner/widget.git\n' });
+        const out = await detectGithubIssues(app, { issueAuthorFilter: 'any' });
+        expect(ghCalls().every(([, , options]) => options.env.GH_REPO === 'github.com/upstream-owner/widget')).toBe(true);
+        expect(out).toMatchObject({ actionable: true, sample: [99] });
+      });
+    });
+
     it('does not need an identity probe to park an assigned-only GitHub queue', async () => {
       spawn.mockImplementation((cmd, args = []) => {
         if (cmd === 'git' && args[0] === 'remote') return fakeChild('git@ghe.example.com:acme/widget.git\n');

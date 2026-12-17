@@ -7,7 +7,7 @@ import FullDiskAccessSteps from '../components/ui/FullDiskAccessSteps';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import useMounted from '../hooks/useMounted';
 
 import WikiOverviewTab from '../components/wiki/tabs/OverviewTab';
@@ -258,7 +258,7 @@ export default function Wiki() {
         }
       />
 
-      <TabPills tabs={TABS} activeTab={activeTab} onChange={(id) => navigate({ pathname: `/wiki/${id}`, search: searchParams.toString() })} mobileCompact ariaLabel="Wiki sections" />
+      <TabPills tabs={TABS} activeTab={activeTab} onChange={(id) => navigate({ pathname: `/wiki/${id}`, search: searchParams.toString() })} mobileCompact ariaLabel="Wiki sections" controlsIdPrefix="wiki-panel" />
 
       {fullDiskAccess ? (
         <div role="alert" className="m-3 space-y-3 rounded-lg border border-port-error/30 bg-port-error/5 p-3 text-sm">
@@ -271,9 +271,9 @@ export default function Wiki() {
 
       {/* Tab content — Browse and Graph manage their own viewport-fill layout,
           so they get a bare flex-fill parent (no padding/scroll) instead of the padded scroller. */}
-      <div className={activeTab === 'browse' || activeTab === 'graph' ? 'flex-1 min-h-0 flex' : 'flex-1 overflow-auto p-4'}>
+      <TabPanel prefix="wiki-panel" tabId={activeTab} className={activeTab === 'browse' || activeTab === 'graph' ? 'flex-1 min-h-0 flex' : 'flex-1 overflow-auto p-4'}>
         {renderTabContent()}
-      </div>
+      </TabPanel>
     </div>
   );
 }

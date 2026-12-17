@@ -13,8 +13,16 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../lib/fileUtils.js', () => ({
-  tryReadFile: vi.fn(),
+vi.mock('../lib/fileUtils.js', () => {
+  const tryReadFile = vi.fn();
+  return {
+  tryReadFile,
+  readJSONFileStrict: async (path, fallback) => {
+    const raw = await tryReadFile(path);
+    if (raw == null) return { ok: true, value: fallback };
+    try { return { ok: true, value: JSON.parse(raw) }; } catch { return { ok: false, value: fallback }; }
+  },
+  unreadableStoreError: (path) => new Error(`Unreadable JSON file: ${path}`),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
   ensureDir: vi.fn(),
   // `data` is needed too: the real humanActivity.js (kept unmocked for its pure
@@ -25,7 +33,8 @@ vi.mock('../lib/fileUtils.js', () => ({
   UUID_RE: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   safeDate: (d) => { const t = new Date(d).getTime(); return Number.isNaN(t) ? 0 : t; },
   filterBySearch: (items) => items,
-}));
+  };
+});
 
 vi.mock('./messageAccounts.js', () => ({
   getAccount: vi.fn(),

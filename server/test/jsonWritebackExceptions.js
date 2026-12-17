@@ -107,10 +107,6 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Cache-only: source path, mtime and size map to hashes rebuilt from authoritative source bytes, without records or tombstones."
   },
   {
-    "key": "sharing/manifest.js :: join ( bucketPath , \"manifests\" , filename )",
-    "reason": "No write-back cycle: transport manifests are input-only; exports build new manifests from authoritative records."
-  },
-  {
     "key": "skills/skillScanner.js :: cachePath ( )",
     "reason": "Cache-only: scan verdicts are keyed by content hash and re-derived on a miss; a lost or unreadable cache costs one rescan."
   },

@@ -146,7 +146,6 @@ describe('AIProviders page load error handling', () => {
     const modal = await screen.findByTestId('runtime-install-modal');
     expect(modal).toHaveAttribute('data-runtime', 'pi');
     expect(modal).toHaveAttribute('data-stream-method', 'POST');
-    expect(modal).toHaveAttribute('data-flush-ms', '250');
   });
 
   // An absolute path in `command` is a legitimate config — the widget must

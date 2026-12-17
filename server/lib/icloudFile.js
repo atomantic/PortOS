@@ -178,6 +178,31 @@ const MAX_PENDING_DOWNLOADS = 4;
 const REQUEST_COOLDOWN_MS = 30_000;
 const lastRequestAt = new Map();
 
+// Per-path failure backoff for non-zero `brctl download` exits (offline / absent
+// iCloud file): the 30s cooldown alone re-spawns and re-warns forever, and the
+// untracked pin path bypasses it entirely. `path -> { count, until }`; cleared on
+// exit 0. Doubles from 60s to a 15m ceiling.
+const FAILURE_BACKOFF_BASE_MS = 60_000;
+const FAILURE_BACKOFF_MAX_MS = 15 * 60_000;
+const failureBackoff = new Map();
+
+/** True while a recent non-zero `brctl download` exit for `path` is still backing off. */
+export function isMaterializationBackedOff(path) {
+  const entry = failureBackoff.get(path);
+  return entry !== undefined && Date.now() < entry.until;
+}
+
+/** Record a non-zero exit; returns the consecutive-failure count (1 on the first). */
+function recordMaterializationFailure(path) {
+  const now = Date.now();
+  // Sweep entries whose backoff lapsed long ago so distinct-path churn can't grow the map unbounded.
+  for (const [p, e] of failureBackoff) if (now - e.until >= FAILURE_BACKOFF_MAX_MS) failureBackoff.delete(p);
+  const count = (failureBackoff.get(path)?.count ?? 0) + 1;
+  const delay = Math.min(FAILURE_BACKOFF_BASE_MS * 2 ** (count - 1), FAILURE_BACKOFF_MAX_MS);
+  failureBackoff.set(path, { count, until: now + delay });
+  return count;
+}
+
 // Every background download gets a deadline: `brctl` is what hangs when iCloud is
 // wedged, and four hung children would hold every slot forever. Exposed (not const)
 // so tests don't wait on it.
@@ -211,6 +236,8 @@ export function requestMaterialization(path, options = {}) {
   if (process.platform !== 'darwin' || !path) return false;
   // `brctl` speaks iCloud only; third-party File Provider files are screened but can't be healed.
   if (!isHealablePath(path)) return false;
+  // Backoff gates BOTH modes: the untracked pin would otherwise re-spawn on every unrelated settings event.
+  if (isMaterializationBackedOff(path)) return false;
   // Only the tracked (read) path uses the shared dedupe + cap; the pin dedupes at its own call site.
   if (retryAfterExit) {
     if (pendingDownloads.has(path)) return false;
@@ -285,14 +312,20 @@ export function requestMaterialization(path, options = {}) {
     if (code === 0) {
       // exit 0 means ACCEPTED/QUEUED, not local (brctl can return 0 before
       // materialization, or when sync ultimately can't fetch): log a request, not a completion.
+      failureBackoff.delete(path);
       console.log(`📥 ${label} iCloud download requested`);
       return;
     }
     notifyFailure();
     if (code !== null) {
-      console.warn(`⚠️ brctl download exited ${code} for ${label}`);
+      // First exit warns; repeats while the file stays offline are a known degraded state, not new news.
+      if (recordMaterializationFailure(path) === 1) {
+        console.warn(`⚠️ brctl background download exited ${code} for ${label}`);
+      } else {
+        console.log(`☁️ brctl background download still failing (exit ${code}) for ${label}; backing off`);
+      }
     } else {
-      console.warn(`⚠️ brctl download killed by ${signal} for ${label}`);
+      console.warn(`⚠️ brctl background download killed by ${signal} for ${label}`);
     }
   });
   return true;
@@ -337,7 +370,7 @@ export async function materializeAndWait(path, options = {}) {
   } else if (result.error) {
     console.warn(`⚠️ brctl download failed for ${label}: ${result.error.code ?? result.error.name ?? 'Error'}`);
   } else {
-    console.warn(`⚠️ brctl download exited ${result.code} for ${label}`);
+    console.warn(`⚠️ brctl materialize exited ${result.code} for ${label}`);
   }
   return false;
 }
@@ -388,6 +421,7 @@ export function _resetICloudFileStateForTest() {
   brctlMissingWarned = false;
   pendingDownloads.clear();
   lastRequestAt.clear();
+  failureBackoff.clear();
   readFlight = createSingleFlight();
   dirCloudCache.clear();
 }

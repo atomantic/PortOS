@@ -36,7 +36,6 @@ Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settin
 ## Product direction
 
 - [Project goals](../GOALS.md) describe the mission and strategic priorities.
-- [Product requirements](../PRD.md) define the runtime and acceptance contract.
 
 ## Operate an install
 
@@ -46,10 +45,10 @@ Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settin
 - [Self-update](SELF_UPDATE.md) explains updates for upstream and forked installs.
 - [Storage](STORAGE.md) and [port assignments](PORTS.md) describe the local deployment.
 - [Local LLM runtimes](features/local-llm-runtimes.md) covers MTPLX, vLLM, SGLang and llama-server, including Slotstream, Splash, mkserve, oMLX, and Claude Ollama. See [dedicated host setup](features/fleet-llm-host.md) for private fleet inference.
-- [App Wizard](features/app-wizard.md) registers or creates a managed app and explains its [update lifecycle](features/app-wizard.md#update-a-managed-app). See [managed-app forge accounts](MANAGED_APP_FORGE_ACCOUNTS.md) to configure a separate GitHub identity or [managed-app visitors](features/managed-visitors.md) to set up scoped visitor access. A managed app that reads untrusted social content uses the [managed untrusted-content API](MANAGED_UNTRUSTED_API.md) for screened analysis, actor presets, reply classification and repository scans.
+- [App Wizard](features/app-wizard.md) registers or creates a managed app and explains its [update lifecycle](features/app-wizard.md#update-a-managed-app). See [managed-app forge accounts](MANAGED_APP_FORGE_ACCOUNTS.md) to configure a separate GitHub identity or [managed-app visitors](features/managed-visitors.md) to set up scoped visitor access.
 - [Agent skills](features/agent-skills.md) and [Agent Tools (MCP)](features/agent-context.md) cover discovery, editing, curation, and context access.
 - [Self-improvement audits](features/self-improvement-audits.md) explains scheduled checks and Deep mode. The [development watchdog](features/development-watchdog.md), [Autofixer](features/autofixer.md), and [autonomous job reliability](features/autonomous-job-reliability.md) cover maintainer scans, crash recovery, and durable jobs.
-- [Chief of Staff](features/chief-of-staff.md), [Persistent Mind](features/persistent-mind-continuous-play.md) (see [CPU-only local mind](features/grok-box-local-mind.md) and [Persistent Mind admin workspace](PERSISTENT_MIND_ADMIN_WORKSPACE.md)), and [peer administration](features/peer-administration.md) cover agent work and federation. [Tailcat peers](features/tailcat-peers.md) explains the private alternative for owned installs that cannot join your tailnet, [peer push auth](PEER_PUSH_AUTH.md) documents pair-token authentication, and [federated media providers](FEDERATED_MEDIA_PROVIDERS.md) covers media offloading.
+- [Chief of Staff](features/chief-of-staff.md), [Persistent Mind](features/persistent-mind-continuous-play.md) (see [CPU-only local mind](features/grok-box-local-mind.md) and [Persistent Mind admin workspace](PERSISTENT_MIND_ADMIN_WORKSPACE.md)), and [peer administration](features/peer-administration.md) cover agent work and federation. [Tailcat peers](features/tailcat-peers.md) explains the private alternative for owned installs that cannot join your tailnet, and [federated media providers](FEDERATED_MEDIA_PROVIDERS.md) covers media offloading.
 - [Overlapping scheduled issue batches](features/scheduled-claim-batches.md) explains how to run parallel GitHub claim batches within CoS agent limits.
 - [Agent API keys](AGENT_API_KEY.md) and [ACP stdio adapter](ACP.md) cover terminal and editor agent integration.
 - [Instance features](INSTANCE_FEATURES.md) covers optional feature toggles. [Browser management](features/browser.md), [Remote Desktop](REMOTE_DESKTOP.md), [the `METRICS.md` convention](METRICS.md) for a managed app's success metrics, and [data maintenance](DATA_MAINTENANCE.md) covers removing retired LoRA training data. The browser and Remote Desktop guides cover managed Chrome and VNC setup.
@@ -57,16 +56,16 @@ Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settin
 - [Decision classifiers](JEV_SETUP.md) covers local decision scoring setup and recovery for Jev and Laya-MLX.
 - [Prompt Guard setup and recovery](PROMPT_GUARD_SETUP.md) covers Abuse Guard runtime checks. [SuperCollider](SUPERCOLLIDER.md) covers the Music Designer render runtime.
 - [Codex usage preview](CODEX_USAGE_PREVIEW.md) explains how to check subscription accounting without changing the usage ledger. [Harness backup usage preview](DATA_MAINTENANCE.md#preview-usage-in-a-harness-backup) compares extracted Claude Code or Codex backups with active logs and saved usage.
-- [Maintenance scripts](SCRIPTS.md) lists operator commands and when to use them.
 - [Media operation controls](features/media-operation-control.md) covers status and cancellation for active media jobs.
 
-## Contribute
+## Contributor and agent specs
+
+Engineering contracts for contributors and agents. They are not setup or operating guides.
 
 - [Contributor guide](../CONTRIBUTING.md) covers development setup, conventions, and testing. See [UX design guide](UX_DESIGN_GUIDE.md) for UI patterns and [security risk assessment](SECURITY_RISK_ASSESSMENT.md) for boundary analysis.
-- [Architecture](ARCHITECTURE.md) and [API guide](API.md) explain the codebase and its interfaces.
+- [Architecture](ARCHITECTURE.md), [API guide](API.md) and [API and MCP tools](API_TOOL_CONTRACT.md) explain the codebase and its interfaces. [Companion API](COMPANION_APP_API.md) covers native clients.
+- [Product requirements](../PRD.md) are the runtime input for requirement evaluation, not a user guide.
+- [Managed untrusted-content API](MANAGED_UNTRUSTED_API.md), [peer push auth](PEER_PUSH_AUTH.md) and [maintenance scripts](SCRIPTS.md) define screened analysis, pair-token authentication and operator commands.
+- [Versioning and releases](VERSIONING.md), [retiring a feature](FEATURE_REMOVAL.md) and [dependencies](DEPS.md) cover release, removal and package policy.
 - [Internal documentation](internal/README.md) indexes implementation contracts, engineering workflows and agent protocols.
-- [Dependencies](DEPS.md) lists the packages PortOS uses.
-- [Companion API](COMPANION_APP_API.md) covers native clients. [API and MCP tools](API_TOOL_CONTRACT.md) covers tool discovery and authority.
-- [Versioning and releases](VERSIONING.md) describes the release workflow.
-- [Retiring a feature](FEATURE_REMOVAL.md) lists what a removal must clean up and how it ships as a breaking change.
 - [Architecture decisions](decisions/README.md) and [configuration examples](examples/) provide targeted references.

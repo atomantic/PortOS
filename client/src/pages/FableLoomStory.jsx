@@ -28,11 +28,14 @@ import Modal from '../components/ui/Modal';
 import OverflowMenu from '../components/ui/OverflowMenu';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useFableLoomAiRun from '../hooks/useFableLoomAiRun';
 import useContainerWidth from '../hooks/useContainerWidth';
+import useFocusTrap from '../hooks/useFocusTrap';
+import useMediaQuery from '../hooks/useMediaQuery';
+import { useEscLayer } from '../hooks/useEscLayer';
 import { useScrollLock } from '../hooks/useScrollLock';
 import LoomBoard from '../components/fableloom/LoomBoard';
 import LoomCanvas from '../components/fableloom/LoomCanvas';
@@ -515,6 +518,14 @@ export default function FableLoomStory({ view = 'graph' }) {
   const clearNodeSelection = () => {
     navigate(episodePath(episodeId) + (playOpen ? '?play=1' : ''));
   };
+  // Below lg the scene details render as a modal bottom sheet over the graph;
+  // from lg up they are the persistent side rail.
+  const desktopRail = useMediaQuery('(min-width: 64rem)');
+  const sceneSheetOpen = Boolean(node) && !desktopRail;
+  const sceneSheetRef = useRef(null);
+  const sceneSheetCloseRef = useRef(null);
+  useFocusTrap(sceneSheetOpen, sceneSheetRef, { initialFocusRef: sceneSheetCloseRef });
+  useEscLayer(sceneSheetOpen, clearNodeSelection);
 
   const setPlayOpen = (open) => {
     setSearchParams((prev) => {
@@ -684,6 +695,7 @@ export default function FableLoomStory({ view = 'graph' }) {
             ariaLabel="Series and episodes"
             mobileCompact
             mobileSelectId="fableloom-series-episode"
+            controlsIdPrefix="loom-episode-panel"
             mobileSelectClassName="sm:hidden min-w-0 flex-1"
             tabs={[
               { id: 'plan', label: 'Series plan' },
@@ -706,6 +718,7 @@ export default function FableLoomStory({ view = 'graph' }) {
               variant="pills"
               size="xs"
               ariaLabel="Episode view"
+              controlsIdPrefix="loom-view-panel"
               tabs={[
                 { id: 'graph', label: 'Graph', icon: Waypoints },
                 { id: 'outline', label: 'Outline', icon: ListTree },
@@ -718,6 +731,7 @@ export default function FableLoomStory({ view = 'graph' }) {
         </div>
       </header>
 
+      <TabPanel prefix="loom-episode-panel" tabId={seriesPlanOpen ? 'plan' : episodeId} className="contents">
       {seriesPlanOpen ? (
         <Suspense fallback={<PageSkeleton label="Loading series plan" sidebar={false} />}><LoomSeriesPlan loom={loom} universe={linkedUniverse} onLoomUpdate={applyLoomUpdate} /></Suspense>
       ) : !episode ? (
@@ -736,7 +750,9 @@ export default function FableLoomStory({ view = 'graph' }) {
             </button>
           </div>
         </div>
-      ) : boardOpen ? (
+      ) : (
+      <TabPanel prefix="loom-view-panel" tabId={outlineOpen ? 'outline' : boardOpen ? 'board' : 'graph'} className="contents">
+      {boardOpen ? (
         <LoomBoard
           loomId={loomId}
           episode={episode}
@@ -762,7 +778,7 @@ export default function FableLoomStory({ view = 'graph' }) {
         // units ignored the header and pushed the rail's content off-screen
         // (the graph claimed 55vh while only ~70vh was left to split).
         <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row">
-          <section className="relative min-h-0 min-w-0 flex-1">
+          <section inert={sceneSheetOpen} className="relative min-h-0 min-w-0 flex-1">
             {episode.nodes.length ? (
               <LoomCanvas
                 episode={episode}
@@ -806,12 +822,16 @@ export default function FableLoomStory({ view = 'graph' }) {
           {node && (
             <button
               type="button"
+              tabIndex={-1}
               aria-label="Return to graph"
               onClick={clearNodeSelection}
               className="absolute inset-0 z-10 bg-black/45 lg:hidden"
             />
           )}
           <aside
+            ref={sceneSheetRef}
+            role={sceneSheetOpen ? 'dialog' : undefined}
+            aria-modal={sceneSheetOpen || undefined}
             data-testid={node ? 'scene-details-sheet' : 'loom-validation-rail'}
             aria-label={node ? `${node.title || 'Scene'} details` : 'Episode validation'}
             className={node
@@ -822,6 +842,7 @@ export default function FableLoomStory({ view = 'graph' }) {
               <div className="relative flex min-h-[4.5rem] shrink-0 items-center justify-center border-b border-port-border px-4 py-3 lg:hidden">
                 <span className="h-1 w-10 rounded-full bg-port-border" aria-hidden="true" />
                 <button
+                  ref={sceneSheetCloseRef}
                   type="button"
                   onClick={clearNodeSelection}
                   aria-label="Close scene details"
@@ -872,6 +893,9 @@ export default function FableLoomStory({ view = 'graph' }) {
           </aside>
         </div>
       )}
+      </TabPanel>
+      )}
+      </TabPanel>
 
       {episode && (
         <EpisodeSetupDrawer

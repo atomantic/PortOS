@@ -10,6 +10,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { join } from 'path';
 import { matchBracket } from '../../../lib/sourceScan.js';
+import { validatedInputs } from '../../../lib/apiContracts/routeInputBindings.js';
 import { blankLiterals } from '../../guardSources.js';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { MODULE_SOURCE_RE, moduleSpecifiers } from '../../../../scripts/lib/moduleGraph.js';
@@ -32,68 +33,11 @@ const ALLOWED_UNVALIDATED = new Map([
   ['routes/imageTo3d.js POST /models/:id/usdz', 'raw binary body (express.raw); validated by byte checks (non-empty, size cap, zip magic)'],
 ]);
 
-// Feature-off routes still importing the schema builder. Remove entries as schemas move to server/lib.
-const ALLOWED_ZOD_IMPORTS = new Set([
-  'routes/gsd.js',
-  'routes/imessage.js',
-  'routes/jira.js',
-  'routes/rigging.js',
-]);
-
-const VALIDATE_CALL = /\bvalidateRequest\s*\(|\bvalidate\s*\(|\bparseBody\s*\(|\.safeParse\s*\(|[Ss]chema\w*\.parse\s*\(/g;
-
-/**
- * Names bound to the whole `source` object (`req.body` / `req.query`) or to a
- * rest-copy of it. A field initializer (`const limit = req.query.limit`) is not
- * an alias: `\b` would stop at the dot and treat `limit` as the query object.
- */
-function inputAliases(text, source) {
-  const escaped = source.replaceAll('.', '\\.');
-  const alias = new RegExp(
-    `\\b(?:const|let|var)\\s+(\\{[^}]*\\}|[A-Za-z_$][\\w$]*)\\s*=\\s*${escaped}\\b(?!\\s*(?:\\?\\.|\\.|\\[))`,
-    'g',
-  );
-  const names = [];
-  for (const m of text.matchAll(alias)) {
-    if (!m[1].startsWith('{')) names.push(m[1]);
-    else for (const rest of m[1].matchAll(/\.\.\.\s*([A-Za-z_$][\w$]*)/g)) names.push(rest[1]);
-  }
-  return names;
-}
-
-/** Index of the first comma outside any bracket pair, or -1 (→ the whole string is one argument). */
-function topLevelComma(args) {
-  let depth = 0;
-  for (let i = 0; i < args.length; i += 1) {
-    const ch = args[i];
-    if ('([{'.includes(ch)) depth += 1;
-    else if (')]}'.includes(ch)) depth -= 1;
-    else if (ch === ',' && depth === 0) return i;
-  }
-  return -1;
-}
-
 /**
  * True when some validation call in `text` receives `source` (`req.body` or
  * `req.query`) as its DATA argument. A field read (`req.body.name`) does not count.
  */
-function validatesInput(text, source) {
-  const escaped = source.replace('.', '\\.');
-  const carries = new RegExp(`\\b(?:${escaped}|${inputAliases(text, source).join('|') || '(?!)'})\\b(?!\\s*(?:\\?\\.|\\.|\\[))`);
-  for (const call of text.matchAll(VALIDATE_CALL)) {
-    const open = call.index + call[0].length - 1;
-    const end = matchBracket(text, open);
-    if (end === -1) continue;
-    const args = text.slice(open + 1, end);
-    // `validateRequest(schema, data)` / `validate(schema, data)` / `parseBody(schema, data, label)` take the data second, so
-    // a value mentioned inside the schema expression does not count. `.safeParse(data)` /
-    // `Schema.parse(data)` take it first.
-    const schemaFirst = /^(?:validateRequest|validate|parseBody)\b/.test(call[0].trim());
-    const dataArg = schemaFirst ? args.slice(topLevelComma(args) + 1) : args;
-    if (carries.test(dataArg)) return true;
-  }
-  return false;
-}
+const validatesInput = (text, source) => validatedInputs(text, source).length > 0;
 
 /** `<VERB> <path>` for every matching handler that reads `source` without validating it. */
 function findUnvalidatedHandlers(src, { verbs, source }) {
@@ -160,18 +104,12 @@ const scanTree = () => runScan().bodyOffenders;
 const scanQueries = () => runScan().queryOffenders;
 
 describe('route schema placement (#19438)', () => {
-  it('only permits direct schema-builder imports in legacy route files', () => {
-    const offenders = runScan().zodImports.filter((file) => !ALLOWED_ZOD_IMPORTS.has(file));
+  it('keeps every route schema in a server/lib module', () => {
+    const offenders = runScan().zodImports;
     expect(
       offenders,
       `Move these routes' schemas into their domain lib/*Validation.js module:\n  ${offenders.join('\n  ')}`,
     ).toEqual([]);
-  });
-
-  it('removes allowlist entries after their direct imports are gone', () => {
-    const live = new Set(runScan().zodImports);
-    const stale = [...ALLOWED_ZOD_IMPORTS].filter((file) => !live.has(file));
-    expect(stale, `Remove stale entries from ALLOWED_ZOD_IMPORTS:\n  ${stale.join('\n  ')}`).toEqual([]);
   });
 
   it('recognizes schema-builder imports and ignores comments and quoted examples', () => {

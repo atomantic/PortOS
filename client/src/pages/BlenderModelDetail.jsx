@@ -5,7 +5,7 @@ import { Activity, ArrowLeft, Box, Boxes, ClipboardCopy, Clapperboard, Columns2,
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';
 import { FilmApiContext } from '../components/musicVideo/blender/FilmApiContext.jsx';
 import BlenderFilesTab from '../components/musicVideo/blender/BlenderFilesTab.jsx';
@@ -134,7 +134,7 @@ function BlenderModelPage({ id }) {
     <FilmApiContext.Provider value={BLENDER_MODEL_FILM_API}>
       <PageLayout
         header={<PageHeader icon={Boxes} title={state.name} subtitle={state.description || 'Blender model'} actions={actions} />}
-        navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => openTab(next)} mobileCompact ariaLabel="Blender model" runningKind={building ? 'builds' : null} />}
+        navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => openTab(next)} mobileCompact ariaLabel="Blender model" controlsIdPrefix="blender-model-panel" runningKind={building ? 'builds' : null} />}
         bodyClassName="overflow-auto space-y-3 p-4 md:p-6"
       >
         <Link to="/3d" className={buttonCls}><ArrowLeft size={14} aria-hidden="true" /> Back to 3D</Link>
@@ -160,7 +160,7 @@ function BlenderModelPage({ id }) {
         {state.workspace.srcChanged && !building && (
           <p role="status" className="text-xs text-port-text-muted">The source changed since the newest completed build. Build again to see it.</p>
         )}
-        <div role="tabpanel" aria-label={TABS.find((entry) => entry.id === tab).label} className="min-w-0">
+        <TabPanel prefix="blender-model-panel" tabId={tab} className="min-w-0">
           {tab === 'model' && (
             <BlenderModelTab model={model} build={build} part={params.get('part')} onOpenTab={openTab}
               reportRead={{ data: report.data, error: report.error, retry: report.refetch }}
@@ -175,7 +175,7 @@ function BlenderModelPage({ id }) {
               onReview={(buildId) => openTab('model', { build: buildId })} />
           )}
           {tab === 'settings' && <BlenderModelSettingsTab model={model} />}
-        </div>
+        </TabPanel>
       </PageLayout>
     </FilmApiContext.Provider>
   );

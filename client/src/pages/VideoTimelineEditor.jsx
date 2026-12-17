@@ -29,7 +29,7 @@ function TimelineProjectEditor({ projectId }) {
   } = useTimelineProjectData(projectId);
   const { saveError, hasConflict, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
   const { segments, overlays, audio } = lanes;
-  const { handleRender, handleCancel, renderJobId, renderProgress, canceling } = useTimelineRenderJob({
+  const { handleRender, handleCancel, starting, renderJobId, renderProgress, canceling } = useTimelineRenderJob({
     projectId, hasSegments: segments.length > 0, flushForRender, navigate,
   });
   const [showLibrary, setShowLibrary] = useState(desktopTimelineLayout);
@@ -181,11 +181,11 @@ function TimelineProjectEditor({ projectId }) {
                 <button
                   type="button"
                   onClick={handleRender}
-                  disabled={segments.length === 0 || !!renderJobId}
+                  disabled={segments.length === 0 || !!renderJobId || starting}
                   className="flex items-center gap-2 px-3 py-1.5 bg-port-success hover:bg-port-success/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm rounded-md"
                 >
-                  {renderJobId ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  {renderJobId ? `Rendering ${formatPercent(renderProgress * 100, { decimals: 0 })}` : 'Render'}
+                  {renderJobId || starting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  {renderJobId ? `Rendering ${formatPercent(renderProgress * 100, { decimals: 0 })}` : starting ? 'Starting…' : 'Render'}
                 </button>
                 {renderJobId && (
                   <button

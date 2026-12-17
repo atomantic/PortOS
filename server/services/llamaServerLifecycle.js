@@ -500,7 +500,7 @@ export async function startLlamaServerUnlocked(options = {}) {
   });
 }
 
-export const stopLlamaServer = daemon.stop;
+export const stopLlamaServerUnlocked = daemon.stop;
 
 // PM2 can return before the kernel releases the listener.
 export const waitForPortRelease = daemon.waitForPortRelease;

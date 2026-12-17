@@ -95,12 +95,12 @@ PostgreSQL runs outside PM2 as a system service or container. See
 
 ### Adding a New Page
 
-A new page is a four-edit workflow: add the page and its route in `client/src/App.jsx`, add the command (without `aliases`/`keywords`) to `NAV_COMMANDS` in `server/lib/navManifest.js`, add matching `aliases`/`keywords` to `NAV_SEARCH_METADATA` in `server/lib/navSearchMetadata.js` (which also exports `resolveNavCommand()`), and add the icon to `NAV_PRESENTATION` in `client/src/lib/navPresentation.js`. Register and tag optional features through the [instance feature registry](INSTANCE_FEATURES.md). Follow the [workspace design guide](UX_DESIGN_GUIDE.md).
+Follow [portos-add-page](../.agents/skills/portos-add-page/SKILL.md) for the route, nav manifest, search metadata and icon registrations. Register optional features through the [instance feature registry](INSTANCE_FEATURES.md) and follow the [workspace design guide](UX_DESIGN_GUIDE.md).
 
 ### Adding an API Endpoint
 
-Mount the route in `server/index.js`. Use reusable `server/lib/schema/` schemas with
-`validateRequest` and send errors through the centralized handler. Register
+Mount the route in `server/index.js`. Validate input and shape errors as described in
+[server conventions](../server/AGENTS.md#validation-and-schema-parity). Register
 operation metadata and errors in `server/lib/apiOperationContracts.js`, adding
 `x-portos-tool` if the operation is agent-callable. Declare emitted events in
 `server/lib/socketContracts/`. Declare a new mount's read access as `'operator'`

@@ -219,7 +219,7 @@ export default function PlaygroundModelSidebar({
                 <span className="text-gray-400">{runtime.label}</span>
                 <span>{runtime.offline ? 'not running' : 'serves no models'}</span>
                 {runtime.error && !/^not reachable/.test(runtime.error) && <span className="text-port-warning">({runtime.error})</span>}
-                <Link to="/models/llms-runtimes" className="text-port-accent hover:underline">
+                <Link to={`/models/llms-runtimes/${encodeURIComponent(runtime.id)}`} className="text-port-accent hover:underline">
                   {getNavPageForPath('/models/llms-runtimes')?.breadcrumb || 'Runtimes'}
                 </Link>
               </div>

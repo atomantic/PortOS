@@ -591,12 +591,14 @@ describe('server suite import growth (#7993)', () => {
 
 // #16096: request validation is its own leaf. ~113 route/service files import
 // only validateRequest. The error handler uses dependency-free leaves for
-// typed errors and the Socket.IO audience filter.
+// typed errors, the Socket.IO audience filter and secret scrubbing (#23785).
 it('keeps validateRequest scoped to the error handler and its leaves', () => {
   const closure = staticImportClosure(abs('lib/validateRequest.js')).files;
   expect([...closure].map((file) => relative(SERVER_DIR, file).replaceAll('\\', '/')).sort()).toEqual([
+    'lib/commandSecurity.js',
     'lib/errorHandler.js',
     'lib/http/serverError.js',
+    'lib/secretText.js',
     'lib/socketAudience.js',
     'lib/validateRequest.js',
   ]);

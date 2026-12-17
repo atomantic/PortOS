@@ -16,6 +16,7 @@ export const ASK_INTENT_RE = /\b(?:ask my ?self|advise me|coach me|draft (?:a|an
 export const ASK_TOOLS = [
   {
     name: 'ui_ask',
+    hostControl: true,
     description:
       'Ask the user\'s digital twin a question that needs retrieval-augmented recall across their Brain (notes, ideas, projects, inbox), Memory (semantic + BM25), Goals, Calendar, and Autobiography. Use for cross-domain questions the cheaper tools cannot answer: ' +
       '"what did I decide about X?", "advise me on Y given my goals", "draft a status update as me", "what\'s on my plate this afternoon?", "why did I prioritize Z?". ' +
@@ -51,7 +52,7 @@ export const ASK_TOOLS = [
       // runAsk yields { sources, delta, done, error }. Collect deltas into an array
       // (avoids O(n²) string reallocation on long answers); the terminal `done` event
       // delivers the canonical full answer + reranked sources and supersedes deltas.
-      for await (const evt of runAsk({ question: trimmed, mode: validMode, signal: ctx.signal, hasHostControl: ctx.hasHostControl })) {
+      for await (const evt of runAsk({ question: trimmed, mode: validMode, signal: ctx.signal, hasHostControl: ctx.hasHostControl, requireHostControl: true })) {
         if (evt.type === 'sources') sources = evt.sources;
         else if (evt.type === 'delta') deltas.push(evt.text);
         else if (evt.type === 'error') { errorMsg = evt.error; break; }

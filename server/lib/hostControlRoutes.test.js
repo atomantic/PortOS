@@ -33,6 +33,17 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
   });
 
+  it('gates the private Human Actions, Sharing, User Actions, Privacy and Daily Driver reads by mount', () => {
+    for (const path of [
+      '/api/human-actions', '/api/sharing/buckets', '/api/user-actions', '/api/privacy/brokers',
+      '/api/privacy/optout/schedule', '/api/daily-driver',
+    ]) {
+      expect(READ_ACCESS_BY_MOUNT[readAccessMountFor(path)], path).toBe('operator');
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+    }
+  });
+
   it('gates a new read under an operator mount with no further edit (#23660)', () => {
     for (const path of ['/api/github/example-new-read', '/api/jira/example/new/read', '/API/Notes/Example-New-Read//']) {
       expect(hostControlGetRouteFor('GET', path), path).toBeNull();

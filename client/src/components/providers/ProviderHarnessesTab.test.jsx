@@ -79,7 +79,7 @@ const LocationProbe = () => <pre data-testid="location">{useLocation().pathname}
 const renderTab = (path = '/ai/harnesses', props = {}) => {
   const tab = (
     <>
-      <ProviderHarnessesTab runtimes={RUNTIMES} selectedHarnessId={props.selectedHarnessId ?? null} onInstallRuntime={props.onInstallRuntime || vi.fn()} />
+      <ProviderHarnessesTab runtimes={RUNTIMES} selectedHarnessId={props.selectedHarnessId ?? null} onRuntimesChanged={props.onRuntimesChanged} />
       <LocationProbe />
     </>
   );
@@ -166,13 +166,37 @@ describe('ProviderHarnessesTab', () => {
     expect(within(pi).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('offers the install for a missing binary whose runtime row allows it', async () => {
-    const onInstallRuntime = vi.fn();
-    renderTab('/ai/harnesses', { onInstallRuntime });
+  it('installs a missing binary through its own modal and flips the card to installed without a reload', async () => {
+    const onRuntimesChanged = vi.fn();
+    api.getHarnesses.mockResolvedValue({ harnesses: [{ id: 'pi', vendor: 'pi', label: 'Pi Coding Agent CLI', command: 'pi', installed: false, installable: true }] });
+    renderTab('/ai/harnesses', { onRuntimesChanged });
     fireEvent.click(await screen.findByRole('button', { name: 'Install Pi Coding Agent CLI' }));
-    expect(onInstallRuntime).toHaveBeenCalledWith(RUNTIMES.pi);
+    expect(await screen.findByTestId('install-modal')).toHaveTextContent('pi · install');
+    const pi = screen.getByRole('article', { name: /^Pi/ });
+    expect(pi).toHaveTextContent('Binary not found');
+
+    api.getHarnesses.mockResolvedValue({ harnesses: [{ id: 'pi', vendor: 'pi', label: 'Pi Coding Agent CLI', command: 'pi', installed: true, version: '1.0.0' }] });
+    fireEvent.click(screen.getByTestId('complete'));
+    await waitFor(() => expect(pi).toHaveTextContent('Installed · 1.0.0'));
+    expect(api.getHarnesses).toHaveBeenLastCalledWith(expect.objectContaining({ fresh: true }));
+    expect(onRuntimesChanged).toHaveBeenCalledTimes(1);
     // An installed harness offers no install.
     expect(screen.queryByRole('button', { name: /Install Claude/ })).not.toBeInTheDocument();
+  });
+
+  it('lets only the newest harness read win and disables Re-check while one is in flight', async () => {
+    let releaseFirst;
+    api.getHarnesses
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = resolve; }))
+      .mockResolvedValueOnce({ harnesses: [{ id: 'pi', vendor: 'pi', label: 'Pi', command: 'pi', installed: true, version: '2.0.0' }] });
+    renderTab();
+    const recheck = await screen.findByRole('button', { name: /Re-check/ });
+    expect(recheck).toBeDisabled();
+    await act(async () => { releaseFirst({ harnesses: [] }); });
+    await waitFor(() => expect(recheck).not.toBeDisabled());
+    fireEvent.click(recheck);
+    const pi = screen.getByRole('article', { name: /^Pi/ });
+    await waitFor(() => expect(pi).toHaveTextContent('Installed · 2.0.0'));
   });
 
   it('bounces a deep link to an unknown harness back to the list', async () => {

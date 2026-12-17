@@ -16,6 +16,8 @@ let previewProps = null;
 vi.mock('../services/apiDecks.js', () => ({
   deleteDeck: vi.fn(),
   generateDeckPrompts: vi.fn(),
+  getDeckPromptStatus: vi.fn(async () => ({ run: null })),
+  cancelDeckPrompts: vi.fn(),
   getDeck: (...a) => getDeck(...a),
   removeDeckSample: vi.fn(),
   renderDeckCard: vi.fn(),

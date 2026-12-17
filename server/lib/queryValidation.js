@@ -31,6 +31,12 @@ export const boundedPaginationQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
+/** `?view=summary` on a 3D model list: list-row fields only, no `spec`/`builds[]`/`runs[]`. */
+export const modelListQuerySchema = z.object({ view: z.enum(['summary']).optional() });
+
+/** The same, with the image-to-3D route's opt-in `?limit=&offset=` page. */
+export const pagedModelListQuerySchema = boundedPaginationQuerySchema.extend({ view: z.enum(['summary']).optional() });
+
 /** Build the `{ items, total, limit, offset }` envelope shared by every paginated list. */
 export function pageEnvelope(items, total, { limit = BOUNDED_PAGE_DEFAULT_LIMIT, offset = 0 } = {}) {
   return { items, total, limit, offset };

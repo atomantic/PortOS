@@ -507,10 +507,12 @@ export default function PrivacyBrokersTab({ subjectId, consentScopes, onManageCo
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
+            type="button"
+            aria-expanded={Boolean(brokerListOpen)}
             onClick={() => setBrokerListOpen((o) => !o)}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-white"
           >
-            {brokerListOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            {brokerListOpen ? <ChevronDown aria-hidden="true" size={16} /> : <ChevronRight aria-hidden="true" size={16} />}
             <Database size={15} className="text-gray-500" /> Broker database{brokers && ` (${brokers.length})`}
           </button>
           <button

@@ -276,7 +276,7 @@ describe('MoodBoardDetail stale-response guards', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited A' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
     fireEvent.click(screen.getByRole('tab', { name: 'Note' }));
-    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'A note' } });
+    fireEvent.change(screen.getByLabelText('Note', { selector: 'textarea' }), { target: { value: 'A note' } });
     fireEvent.click(screen.getByRole('button', { name: 'Pin to board' }));
 
     currentId = 'b';
@@ -506,7 +506,8 @@ describe('MoodBoardDetail item-type tabs (#7244)', () => {
     expect(note).toHaveAttribute('aria-selected', 'true');
     expect(note).toHaveAttribute('tabindex', '0');
     expect(document.activeElement).toBe(note);
-    expect(screen.getByLabelText('Note')).toBeInTheDocument();
+    // The tabpanel is also named "Note" (labelled by its tab), so pin the field itself.
+    expect(screen.getByLabelText('Note', { selector: 'textarea' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Image URL')).not.toBeInTheDocument();
   });
 });
@@ -968,7 +969,7 @@ describe('MoodBoardDetail phone tool sheet', () => {
     const row = screen.getByRole('navigation', { name: 'Board tools' });
     fireEvent.click(within(row).getByRole('button', { name: 'Import' }));
     const sheet = screen.getByRole('dialog', { name: 'Board tools' });
-    expect(sheet.parentElement).toBe(document.body);
+    expect(sheet.parentElement.parentElement).toBe(document.body);
     expect(sheet).toContainElement(screen.getByRole('heading', { name: 'Import from Pinterest' }));
 
     // Switching tools inside the sheet keeps it open on the same entry.

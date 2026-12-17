@@ -40,7 +40,7 @@ import WaveformPanel from './WaveformPanel';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import ListLoadError from '../ui/ListLoadError';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
@@ -428,8 +428,10 @@ export default function MusicDesigner() {
         onChange={goTo}
         mobileCompact
         ariaLabel="Music designer steps"
+        controlsIdPrefix="music-designer-step"
       />
 
+      <TabPanel prefix="music-designer-step" tabId={step} className="contents">
       {step === 'concept' && (
         <div className="space-y-4">
           <label htmlFor="music-designer-concept" className="block">
@@ -680,7 +682,9 @@ export default function MusicDesigner() {
             size="sm"
             mobileCompact
             ariaLabel="Render engine"
+            controlsIdPrefix="music-designer-engine"
           />
+          <TabPanel prefix="music-designer-engine" tabId={renderEngine} className="contents">
           <label htmlFor="music-designer-render-prompt" className="block">
             <span className={LABEL_CLASS}>Prompt for this render</span>
             <textarea
@@ -751,8 +755,10 @@ export default function MusicDesigner() {
               onGenerated={openTrack}
             />
           ))}
+          </TabPanel>
         </div>
       )}
+      </TabPanel>
       </>)}
     </section>
   );

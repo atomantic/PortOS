@@ -13,6 +13,7 @@ import {
   pathParametersFor,
 } from './apiCatalog.js';
 import { resolveApiAccess } from './apiRegistry.js';
+import { loadRouteInputContracts } from './apiContracts/routeInputs.js';
 import { OPENAPI_VERSION, toOpenApi30Operation } from './openapiDowngrade.js';
 
 const SECURITY_SCHEMES = {
@@ -75,20 +76,33 @@ const generatedOperation = (operation) => {
   };
 };
 
+const DERIVED_RESPONSES = Object.freeze({
+  400: { description: 'Invalid request', 'x-portos-error-codes': ['VALIDATION_ERROR'] },
+  default: { description: 'Response shape is not yet modeled.' },
+});
+
 // The contract's schemas are JSON Schema; this document declares 3.0.3, so they
 // convert on the way in. Generated operations model no schemas and need none.
-const modeledOperation = (operation, contract) => {
+// A hand-written contract wins over the route-derived request (`derived`) field by field.
+const modeledOperation = (operation, contract = {}, derived = {}) => {
   const generated = generatedOperation(operation);
   const contractParams = contract.parameters ?? [];
   const declaredNames = new Set(contractParams.map((param) => `${param.in}:${param.name}`));
   const missingPathParams = (generated.parameters ?? []).filter(
     (param) => param.in === 'path' && !declaredNames.has(`path:${param.name}`),
   );
-  const parameters = [...missingPathParams, ...contractParams];
+  const derivedParams = (derived.parameters ?? []).filter((param) => !declaredNames.has(`query:${param.name}`));
+  const parameters = [...missingPathParams, ...contractParams, ...derivedParams];
+  const requestBody = contract.requestBody ?? derived.requestBody;
   return toOpenApi30Operation({
     ...generated,
+    ...(contract.description ? {} : {
+      description: `Request schema from the route's own validation; the response shape is not modeled yet. Source: ${operation.sources.join(', ')}.`,
+    }),
+    responses: DERIVED_RESPONSES,
     ...contract,
     ...(parameters.length ? { parameters } : {}),
+    ...(requestBody ? { requestBody } : {}),
     operationId: apiOperationId(operation.method, operation.path),
     tags: [operation.domain],
     security: operation.access === 'always-public' ? [] : authenticatedSecurity,
@@ -127,24 +141,29 @@ export const buildOpenApiSpec = (settings, { baseUrl, version = '0.0.0' } = {}) 
   });
 };
 
-/** Build the complete internal API reference from the generated route catalog. */
-export const buildInternalOpenApiSpec = (settings, { baseUrl, version = '0.0.0' } = {}) => {
+/**
+ * Build the complete internal API reference from the generated route catalog.
+ * Async because route-derived request schemas load their validation modules on first use.
+ */
+export const buildInternalOpenApiSpec = async (settings, { baseUrl, version = '0.0.0' } = {}) => {
   const catalog = buildApiCatalog(settings);
+  const { contracts: derivedInputs } = await loadRouteInputContracts();
   const paths = {};
 
   for (const operation of catalog.operations) {
     const openApiPath = expressPathToOpenApiPath(operation.path);
     const method = operation.method.toLowerCase();
     const contract = API_OPERATION_CONTRACTS[operation.path]?.[method];
+    const derived = derivedInputs.get(`${operation.method} ${operation.path}`);
     paths[openApiPath] ||= {};
-    paths[openApiPath][method] = contract
-      ? modeledOperation(operation, contract)
+    paths[openApiPath][method] = contract || derived
+      ? modeledOperation(operation, contract, derived)
       : generatedOperation(operation);
   }
 
   return commonEnvelope({
     title: 'PortOS Internal HTTP API',
-    description: 'Complete mounted HTTP route inventory for developers and local agents. Generated operations are discoverable but remain explicitly marked until their request and response schemas are modeled.',
+    description: 'Complete mounted HTTP route inventory for developers and local agents. Modeled operations publish the request schema their route validates; generated operations are discoverable but remain explicitly marked until their schemas are modeled.',
     baseUrl,
     version,
     tags: catalog.domains.map((domain) => ({ name: domain.id, description: `${domain.label} API (${domain.operations} operations)` })),

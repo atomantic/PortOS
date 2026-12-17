@@ -62,10 +62,12 @@ export default function PhaseCard({ phase, pendingAction, appId, expanded, onTog
           the row, so clicking anywhere but the action expands the phase. */}
       <div className="w-full flex items-center gap-3 p-3 hover:bg-port-border/20 transition-colors">
         <button
+          type="button"
+          aria-expanded={Boolean(expanded)}
           onClick={onToggle}
           className="flex items-center gap-3 flex-1 min-w-0 text-left"
         >
-          {expanded ? <ChevronDown size={14} className="text-gray-500 shrink-0" /> : <ChevronRight size={14} className="text-gray-500 shrink-0" />}
+          {expanded ? <ChevronDown aria-hidden="true" size={14} className="text-gray-500 shrink-0" /> : <ChevronRight aria-hidden="true" size={14} className="text-gray-500 shrink-0" />}
           <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusCfg.color}`} title={statusCfg.label} />
           <span className="text-xs text-gray-500 font-mono w-6 shrink-0">{num}</span>
           <span className="text-sm text-gray-200 truncate flex-1">{name || phase.id}</span>
@@ -130,10 +132,12 @@ export default function PhaseCard({ phase, pendingAction, appId, expanded, onTog
                   return (
                     <div key={plan.filename} className="bg-port-bg border border-port-border rounded-lg overflow-hidden">
                       <button
+                        type="button"
+                        aria-expanded={Boolean(isExpanded)}
                         onClick={() => setExpandedPlan(isExpanded ? null : idx)}
                         className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-port-border/20"
                       >
-                        {isExpanded ? <ChevronDown size={12} className="text-gray-500" /> : <ChevronRight size={12} className="text-gray-500" />}
+                        {isExpanded ? <ChevronDown aria-hidden="true" size={12} className="text-gray-500" /> : <ChevronRight aria-hidden="true" size={12} className="text-gray-500" />}
                         <span className="text-xs font-mono text-gray-400">{plan.filename}</span>
                         {plan.frontmatter?.phase && (
                           <span className="text-xs text-gray-500 truncate">{plan.frontmatter.phase}</span>
@@ -214,12 +218,14 @@ export default function PhaseCard({ phase, pendingAction, appId, expanded, onTog
           {phase.research && (
             <div>
               <button
+                type="button"
+                aria-expanded={Boolean(showResearch)}
                 onClick={() => setShowResearch(!showResearch)}
                 className="flex items-center gap-2 text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 hover:text-gray-300"
               >
                 <Search size={12} />
                 Research
-                {showResearch ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                {showResearch ? <ChevronDown aria-hidden="true" size={12} /> : <ChevronRight aria-hidden="true" size={12} />}
               </button>
               {showResearch && (
                 <div className="bg-port-bg border border-port-border rounded-lg p-3 max-h-96 overflow-y-auto">

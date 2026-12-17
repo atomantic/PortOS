@@ -26,6 +26,11 @@ export const BIOME_BIN = join(
 
 export const LINT_MODES = ['files', 'full'];
 
+// CI's lint job used to run this fixture as a separate step. It proves Biome and
+// the GritQL plugins still reject known-bad code, so a rule edit that silently
+// stops biting fails here and in pregate, not only in CI.
+export const RUNTIME_LINT_FIXTURE = 'scripts/fixtures/biome/runtime-lint.mjs';
+
 /** Narrow a repo-wide changed-file list to the client sources Biome lints. */
 export function selectClientFiles(repoFiles) {
   return repoFiles
@@ -87,9 +92,9 @@ export function buildSharedLintArgs({ mode, sharedFiles = [], configChanged = fa
   return [...SERVER_LINT_BASE, '--no-errors-on-unmatched', ...sharedFiles];
 }
 
-function runBiome(args, cwd) {
+function runNode(args, cwd) {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, [BIOME_BIN, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     const stdout = [];
     const stderr = [];
     child.stdout.on('data', chunk => stdout.push(chunk));
@@ -97,6 +102,10 @@ function runBiome(args, cwd) {
     child.on('error', error => stderr.push(Buffer.from(`${error.message}\n`)));
     child.on('close', status => resolve({ status: status ?? 1, stdout, stderr }));
   });
+}
+
+function runBiome(args, cwd) {
+  return runNode([BIOME_BIN, ...args], cwd);
 }
 
 async function main() {
@@ -115,7 +124,8 @@ async function main() {
   const lintClient = mode === 'full' || clientFiles.length > 0;
   const lintServer = fullServerTree || serverFiles.length > 0;
   const lintShared = fullServerTree || sharedFiles.length > 0;
-  if (!lintClient && !lintServer && !lintShared) {
+  const lintRuntimeFixtures = fullServerTree || repoFiles.includes(RUNTIME_LINT_FIXTURE);
+  if (!lintClient && !lintServer && !lintShared && !lintRuntimeFixtures) {
     console.log('No changed client, server, scripts, lib, autofixer, or browser JavaScript files require linting.');
     process.exit(0);
   }
@@ -149,6 +159,13 @@ async function main() {
     checks.push({
       heading,
       result: runBiome(buildSharedLintArgs({ mode, sharedFiles, configChanged }), repoRoot),
+    });
+  }
+
+  if (lintRuntimeFixtures) {
+    checks.push({
+      heading: 'Running runtime lint fixtures.',
+      result: runNode(['--test', RUNTIME_LINT_FIXTURE], repoRoot),
     });
   }
 

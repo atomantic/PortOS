@@ -11,7 +11,7 @@
 // each row to icons below `sm`, and because only the active group's sections
 // render, that is five group icons over at most six section icons — never the
 // 19-wide scroll the groups were introduced to kill.
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import { SECTION_GROUPS, groupSections, sectionGroupId } from './constants';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 import { filterNavByFeatures } from '../../lib/navFeatures';
@@ -42,7 +42,9 @@ export default function SectionNav({ activeSection, onChange }) {
         onChange={handleGroupChange}
         mobileCompact
         ariaLabel="Digital Twin groups"
+        controlsIdPrefix="digital-twin-group"
       />
+      <TabPanel prefix="digital-twin-group" tabId={activeGroupId} className="contents">
       <TabPills
         tabs={sections}
         activeTab={activeSection}
@@ -54,6 +56,7 @@ export default function SectionNav({ activeSection, onChange }) {
         controlsIdPrefix="digital-twin-panel"
         className="m-2"
       />
+      </TabPanel>
     </div>
   );
 }

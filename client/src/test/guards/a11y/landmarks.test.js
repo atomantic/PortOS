@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { join } from 'path';
-import { CLIENT_ROOT, trackedJsxFiles, trackedSourceFiles, maskedSourceOf, rawSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
+import { CLIENT_ROOT, findButtonBody, trackedJsxFiles, trackedSourceFiles, maskedSourceOf, rawSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
 import { attributeValue, normalizedAttributeValue, maskComments } from '../../a11yScanNames.js';
 import { guardExpressionBefore, JUSTIFIED_SILENT_ERROR_RENDERS, silentErrorRenders } from '../../a11yScanRules.js';
 import { readText } from '../../../../../scripts/lib/guardCorpus.js';
@@ -32,6 +32,53 @@ describe('a11y conventions: landmarks', () => {
       if (normalizedAttributeValue(attributeValue(node.tag, 'role')) === 'tablist') yield node;
     }
   };
+
+  it('gives every <TabPills> tablist an accessible name', () => {
+    const unnamed = (src) => [...forEachOpeningTag(src, 'TabPills')]
+      .filter((node) => !/\{\s*\.\.\./.test(node.tag) && attributeValue(node.tag, 'ariaLabel') === null);
+    expect(unnamed('<TabPills tabs={t} activeTab={a} onChange={c} />')).toHaveLength(1);
+    expect(unnamed('<TabPills tabs={t} activeTab={a} onChange={c} ariaLabel="Sections" />')).toEqual([]);
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      if (file === 'src/components/ui/TabPills.jsx') continue;
+      const src = rawSourceOf(file);
+      for (const node of unnamed(src)) offenders.push(`${file}:${lineOf(src, node.index)}`);
+    }
+    expect(offenders, `<TabPills> without ariaLabel renders an unnamed role="tablist" (WCAG 4.1.2):\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  // A tab that never reaches a panel is announced as a control for nothing:
+  // `controlsIdPrefix` is what gives the active tab its `aria-controls` target
+  // (WCAG 4.1.2), and `<TabPanel>` renders the matching `role="tabpanel"`.
+  // `variant="filter"` renders toggle buttons (no tab role) and so owes no
+  // panel. The allowlist only shrinks; both entries are navigation whose panel
+  // is a routed page rather than a sibling region this component can render.
+  const UNPAIRED_TABPILLS_ALLOWLIST = new Set([
+    // Route-link strip: the panel is whichever routed page the link opens.
+    'src/components/ui/RouteTabsHeader.jsx',
+    // PortOS | iTerm2 switch between two separate pages, hidden when the
+    // `iterm` feature is off, so neither page can own a panel naming its tab.
+    'src/components/shell/ShellSourceSwitch.jsx',
+  ]);
+
+  it('pairs every non-filter <TabPills> with a tabpanel via controlsIdPrefix (#23811)', () => {
+    const unpaired = (src) => [...forEachOpeningTag(src, 'TabPills')]
+      .filter((node) => !/\{\s*\.\.\./.test(node.tag)
+        && normalizedAttributeValue(attributeValue(node.tag, 'variant')) !== 'filter'
+        && attributeValue(node.tag, 'controlsIdPrefix') === null);
+    expect(unpaired('<TabPills tabs={t} activeTab={a} onChange={c} ariaLabel="X" />')).toHaveLength(1);
+    expect(unpaired('<TabPills tabs={t} activeTab={a} onChange={c} variant="pills" />')).toHaveLength(1);
+    expect(unpaired('<TabPills tabs={t} activeTab={a} onChange={c} controlsIdPrefix="x-panel" />')).toEqual([]);
+    expect(unpaired("<TabPills tabs={t} activeTab={a} onChange={c} variant='filter' />")).toEqual([]);
+    expect(unpaired('<TabPills tabs={t} activeTab={a} onChange={c} variant={"filter"} />')).toEqual([]);
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      if (file === 'src/components/ui/TabPills.jsx' || UNPAIRED_TABPILLS_ALLOWLIST.has(file)) continue;
+      const src = rawSourceOf(file);
+      for (const node of unpaired(src)) offenders.push(`${file}:${lineOf(src, node.index)}`);
+    }
+    expect(offenders, `<TabPills> tabs without controlsIdPrefix have no aria-controls target (WCAG 4.1.2). Pass controlsIdPrefix and wrap the content in <TabPanel prefix tabId>, or use variant="filter" for an in-place filter strip:\n${offenders.join('\n')}`).toEqual([]);
+  });
 
   it('routes every tablist through the shared <TabPills> primitive (#7244)', () => {
     // Probe first — the tree is green by construction (the four audited sites
@@ -439,5 +486,40 @@ describe('a11y conventions: landmarks', () => {
     const offenders = [];
     for (const file of trackedJsxFiles()) offenders.push(...offendersIn(file, rawSourceOf(file)));
     expect(offenders, `<button> with text-[10px] needs pointer-coarse:min-h-11:\n${offenders.join('\n')}`).toEqual([]);
+  });
+  // --- chevron disclosure buttons expose their state (#23770) -----------------
+  //
+  // A <button> that swaps or rotates a chevron to show a panel opening is a
+  // disclosure widget: without `aria-expanded` a screen reader announces a
+  // bare button and never says whether the panel is open (WCAG 4.1.2). Prefer
+  // `components/ui/CollapsibleSection.jsx`, which owns the contract. Combobox
+  // triggers (`aria-haspopup`, or `tabIndex={-1}` beside an input) report state
+  // through their own role and are out of scope.
+  it('gives every chevron-swapping disclosure <button> aria-expanded (#23770)', () => {
+    // Down/Up only: ChevronLeft/Right pairs are previous/next pagers, not disclosures.
+    const CHEVRON = /<Chevron(?:Down|Up)\b/;
+    const SWAPS = /\?[^:]*<Chevron|<Chevron[\s\S]*?:\s*(?:\(\s*)?<Chevron|&&\s*\(?\s*<Chevron|<Chevron[^>]*(?:rotate-|isOpen|open\b|expanded)/;
+    const offendersIn = (file, src) => {
+      const out = [];
+      for (const node of forEachOpeningTag(src, 'button')) {
+        if (node.selfClosing) continue;
+        if (/\baria-expanded\s*=|\baria-haspopup\s*=|\btabIndex=\{-1\}|\{\.\.\./.test(node.tag)) continue;
+        const body = findButtonBody(src, node.contentStart);
+        if (body === null || !CHEVRON.test(body) || !SWAPS.test(body)) continue;
+        out.push(`${file}:${lineOf(src, node.index)}`);
+      }
+      return out;
+    };
+    const swap = '{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}';
+    expect(offendersIn('probe.jsx', `<button onClick={t}>${swap}</button>`)).toEqual(['probe.jsx:1']);
+    expect(offendersIn('probe.jsx', '<button onClick={t}><ChevronDown className={`w-4 ${open ? "rotate-180" : ""}`} /></button>')).toEqual(['probe.jsx:1']);
+    expect(offendersIn('probe.jsx', `<button aria-expanded={open}>${swap}</button>`)).toEqual([]);
+    expect(offendersIn('probe.jsx', `<button aria-haspopup="listbox">${swap}</button>`)).toEqual([]);
+    expect(offendersIn('probe.jsx', `<button tabIndex={-1}>${swap}</button>`)).toEqual([]);
+    // A static chevron (a "next" affordance) is not a disclosure.
+    expect(offendersIn('probe.jsx', '<button onClick={go}>Next <ChevronRight size={14} /></button>')).toEqual([]);
+    const offenders = [];
+    for (const file of trackedJsxFiles()) offenders.push(...offendersIn(file, rawSourceOf(file)));
+    expect(offenders, `Chevron-swapping <button> needs aria-expanded={Boolean(open)} (or use ui/CollapsibleSection):\n${offenders.join('\n')}`).toEqual([]);
   });
 });

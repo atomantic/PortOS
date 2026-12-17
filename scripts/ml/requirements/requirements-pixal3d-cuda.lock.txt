@@ -1,7 +1,7 @@
 # Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Linux x86_64 / CPython 3.11 / CUDA 12.6; uv 0.13.6.
 # Input: scripts/ml/requirements/requirements-pixal3d-cuda.txt; cutoff 2026-11-04T00:00:00Z.
-# Exact regeneration and OSV/MAL audit: docs/RUNTIME_LOCKS.md#pixal3d-cuda.
+# Exact regeneration and OSV/MAL audit: docs/internal/RUNTIME_LOCKS.md#pixal3d-cuda.
 accelerate==1.15.0 \
     --hash=sha256:5654f8c5eaa0d4fa68b33e287a97765da6849bf6d51dcac874e73fbbddfb6134 \
     --hash=sha256:97eacca0b73e45cb867dbf8c5d5d4dc32219544300e0c8992c7334dc2ef33cec

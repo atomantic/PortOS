@@ -25,7 +25,6 @@
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { getProject, updateProject, updateScene, updateRun, recordRun } from './local.js';
-import { registerCreativeDirectorProjectStarter } from './projectStartSink.js';
 import { resolveCreativeDirectorProjectCommand } from './projectCommands.js';
 import { listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { PATHS, sleep } from '../../lib/fileUtils.js';
@@ -678,13 +677,6 @@ export async function startCreativeDirectorProject(projectId) {
   }
   return advanceAfterSceneSettled(projectId);
 }
-
-// Wire the pipeline-facing seam (#5920). `pipeline/episodeVideo.js` starts the CD
-// project it just built through `projectStartSink.js` rather than importing this
-// module, which is what keeps the two halves out of one import cycle. Registering
-// here (rather than at a call site) means every importer of the completion hook
-// arms the seam — see the sink's header for why boot imports this module.
-registerCreativeDirectorProjectStarter(startCreativeDirectorProject);
 
 // Test-only: clear the module-level in-memory dedup sets so suites that leave
 // a seed-frame defer armed (deferred but never fired the settle event) don't

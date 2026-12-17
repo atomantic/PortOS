@@ -332,6 +332,24 @@ describe('mediaCollections routes — GET /?view=summary', () => {
     expect(noMember.body.find((c) => c.id === withMember.id)).not.toHaveProperty('hasMember');
   });
 
+  it('stays coherent across item add/remove and delete, and pages the summary rows', async () => {
+    const col = await create('Summary coherence');
+    const find = async (query) => (await api('get', query)).body.find((c) => c.id === col.id);
+    expect(await find('?view=summary')).toMatchObject({ itemCount: 0, counts: { image: 0, video: 0 } });
+    await api('post', `/${col.id}/items`, { kind: 'image', ref: 'coh-a.png' });
+    expect(await find('?view=summary')).toMatchObject({ itemCount: 1, counts: { image: 1, video: 0 } });
+    await api('delete', `/${col.id}/items/image:coh-a.png`);
+    expect(await find('?view=summary')).toMatchObject({ itemCount: 0 });
+
+    const all = await api('get', '?view=summary');
+    const page = await api('get', '?view=summary&limit=2&offset=1');
+    expect(page.body).toMatchObject({ total: all.body.length, limit: 2, offset: 1 });
+    expect(page.body.items).toEqual(all.body.slice(1, 3));
+
+    await api('delete', `/${col.id}`);
+    expect(await find('?view=summary')).toBeUndefined();
+  });
+
   it('keeps the full form without a view and rejects a malformed member', async () => {
     const full = await api('get');
     expect(full.body.some((c) => Array.isArray(c.items))).toBe(true);

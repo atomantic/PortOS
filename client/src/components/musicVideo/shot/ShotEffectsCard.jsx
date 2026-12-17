@@ -47,7 +47,8 @@ export default function ShotEffectsCard({ counts, selected = null, onSelect }) {
         <span className="font-medium">Effects</span>
         <span className="min-w-0 truncate text-xs text-port-text-muted">{used.length ? top : 'None set yet'}</span>
       </summary>
-      <table className="w-full table-fixed border-t border-port-border text-xs" aria-label="Effect counts">
+      <div className="overflow-x-auto">
+      <table className="w-full min-w-[20rem] table-fixed border-t border-port-border text-xs" aria-label="Effect counts">
         <thead>
           <tr className="text-port-text-muted">
             <th scope="col" className="w-2/5 px-3 py-1 text-left font-normal">Effect</th>
@@ -73,6 +74,7 @@ export default function ShotEffectsCard({ counts, selected = null, onSelect }) {
           ))}
         </tbody>
       </table>
+      </div>
     </details>
   );
 }

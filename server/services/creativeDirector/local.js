@@ -78,6 +78,16 @@ export async function listProjectSummaries(ids) {
   return projects.map(summarizeCreativeDirectorProject);
 }
 
+/**
+ * One page of live projects (oldest first, same order as `listProjects`), sliced
+ * in storage so only the returned rows are hydrated. `summary` projects each row
+ * through `summarizeCreativeDirectorProject`; `total` counts every live project.
+ */
+export async function listProjectPage({ limit, offset = 0, summary = false } = {}) {
+  const page = await (await selectBackend()).listProjectPage({ limit, offset });
+  return summary ? { ...page, items: page.items.map(summarizeCreativeDirectorProject) } : page;
+}
+
 export async function getProject(id, options = {}) {
   return (await selectBackend()).getProject(id, options);
 }

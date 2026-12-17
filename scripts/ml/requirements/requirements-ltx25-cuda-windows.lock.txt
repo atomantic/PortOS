@@ -1,5 +1,5 @@
 # Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
-# CPython 3.11, x86_64 Windows, CUDA 13.2. Regenerate with docs/RUNTIME_LOCKS.md#ltx-25-cuda.
+# CPython 3.11, x86_64 Windows, CUDA 13.2. Regenerate with docs/internal/RUNTIME_LOCKS.md#ltx-25-cuda.
 --index-url https://pypi.org/simple
 --extra-index-url https://download.pytorch.org/whl/cu132
 

@@ -104,4 +104,45 @@ describe('Image Gen live progress ownership', () => {
     expect(preview()).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Generate$/ })).toBeInTheDocument();
   });
+
+  describe('terminal frames on a resumed render', () => {
+    const resume = async () => {
+      state.activeJob = { generationId: renderId, prompt, progress: 0.25, step: 5, totalSteps: 20 };
+      await renderImageGenPage();
+      await waitFor(() => expect(lastEventSource()?.url).toBe(`/api/image-gen/${renderId}/events`));
+      return lastEventSource();
+    };
+
+    it('shows live stage labels and the finished image, then refreshes the gallery', async () => {
+      const stream = await resume();
+      const callsBefore = state.listImageGalleryPage.mock.calls.length;
+      await act(async () => { stream.emit({ type: 'stage', stage: 'load-transformer' }); });
+      expect(screen.getAllByText('Loading transformer…').length).toBeGreaterThan(0);
+      await act(async () => { stream.emit({ type: 'complete', result: { path } }); });
+      expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('href', path);
+      expect(screen.queryByText('Loading transformer…')).not.toBeInTheDocument();
+      await waitFor(() => expect(state.listImageGalleryPage.mock.calls.length).toBeGreaterThan(callsBefore));
+    });
+
+    it('surfaces a failed resumed render', async () => {
+      const stream = await resume();
+      await act(async () => { stream.emit({ type: 'error', error: 'Out of memory' }); });
+      expect(screen.getByRole('status')).toHaveTextContent('Out of memory');
+      expect(screen.getByRole('button', { name: /^Generate$/ })).toBeInTheDocument();
+    });
+
+    it('reports a cancelled resumed render', async () => {
+      const stream = await resume();
+      await act(async () => { stream.emit({ type: 'canceled', reason: 'Canceled' }); });
+      expect(screen.queryByText('Resuming…')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Generate$/ })).toBeInTheDocument();
+      expect(screen.queryByRole('progressbar', { name: 'Image generation progress' })).not.toBeInTheDocument();
+    });
+
+    it('reports a lost connection on a resumed render', async () => {
+      const stream = await resume();
+      await act(async () => { stream.fail(); });
+      expect(screen.getByRole('status')).toHaveTextContent('Lost connection to server');
+    });
+  });
 });

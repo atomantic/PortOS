@@ -26,20 +26,9 @@
  * is NOT declared here: a retarget report rides the Phase 2 `AUTO_SKIN_REPORT_VERSION`
  * that `publishRigArtifacts` stamps, because there is one rigging report format.
  */
+import { DEFAULT_RETARGET_MODE } from '../../lib/rigging/riggingValidation.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 export const RETARGET_REPORT_KIND = 'retarget';
-
-/**
- * The two head-zone cleanup modes, and why both exist.
- *
- * `diagnostic` measures the proposed cleanup and the cap it would run under, and
- * changes NOTHING. It is the default because the cleanup edits skin weights a
- * human never reviewed; a user gets the number first and opts into the edit second.
- *
- * `write` applies the same proposal, and may not exceed the cap.
- */
-export const RETARGET_MODES = Object.freeze(['diagnostic', 'write']);
-export const DEFAULT_RETARGET_MODE = 'diagnostic';
 
 /**
  * The thresholds, and why each is where it is.
@@ -68,12 +57,6 @@ export const RETARGET_DEFAULTS = Object.freeze({
   minClipDuration: 0.05,
   motionSampleCount: 8,
   minMotionDistance: 1e-4,
-});
-
-/** Advanced-override bounds, mirrored by the route's Zod schema. */
-export const RETARGET_LIMITS = Object.freeze({
-  headCleanupFractionMin: 0,
-  headCleanupFractionMax: 0.1,
 });
 
 /**

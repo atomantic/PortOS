@@ -1,8 +1,8 @@
 import { Router } from '../lib/http/index.js';
-import { z } from '../lib/schema/index.js';
 
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { blocklistAddSchema, eventsQuerySchema, listConversationsQuerySchema } from '../lib/messages/imessageValidation.js';
 import * as imessageSync from '../services/imessageSync.js';
 import * as imessageManage from '../services/imessageManage.js';
 
@@ -35,22 +35,11 @@ router.post('/sync', asyncHandler(async (req, res) => {
 // never opens chat.db writable.
 // ---------------------------------------------------------------------------
 
-const listConversationsQuerySchema = z.object({
-  q: z.string().max(200).optional(),
-  limit: z.coerce.number().int().min(1).max(2000).optional(),
-});
-
 router.get('/conversations', asyncHandler(async (req, res) => {
   const q = validateRequest(listConversationsQuerySchema, req.query);
   const conversations = await imessageManage.listConversations(q);
   res.json({ conversations });
 }));
-
-const eventsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(2000).optional(),
-  before: z.string().datetime().optional(),
-  cursor: z.string().min(1).max(512).optional(),
-});
 
 router.get('/conversations/:chatKey/events', asyncHandler(async (req, res) => {
   const chatKey = String(req.params.chatKey || '');
@@ -84,11 +73,6 @@ router.get('/blocklist', asyncHandler(async (req, res) => {
   const list = await imessageManage.readBlocklist();
   res.json(list);
 }));
-
-const blocklistAddSchema = z.object({
-  handles: z.union([z.string().min(1).max(200), z.array(z.string().min(1).max(200)).min(1).max(100)]),
-  purgeExisting: z.boolean().optional().default(false),
-});
 
 router.post('/blocklist', asyncHandler(async (req, res) => {
   const body = validateRequest(blocklistAddSchema, req.body);

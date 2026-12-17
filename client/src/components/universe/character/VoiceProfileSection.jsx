@@ -4,7 +4,7 @@ import useAsyncAction from '../../../hooks/useAsyncAction';
 import { listVoiceProfiles, promoteVoicePreset, renderVoiceProfileBenchmark, createVoiceDesignCandidate, createClonedVoiceCandidate, promoteVoiceProfile, deleteVoiceProfile } from '../../../services/apiVoice';
 import { prepareProfilePlayback } from '../../../services/voiceProfileBenchmark';
 import VoiceFineTuningPanel from '../../voice/VoiceFineTuningPanel';
-import TabPills from '../../ui/TabPills';
+import TabPills, { TabPanel } from '../../ui/TabPills';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import DraftNumber from '../../ui/DraftNumber';
 import useDrawerTab from '../../../hooks/useDrawerTab';
@@ -180,8 +180,9 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
       {loadError ? <p className="text-[10px] text-port-error">{loadError}</p> : null}
 
       <TabPills tabs={VOICE_LAB_TABS} activeTab={activeTab} onChange={setActiveTab}
-        variant="pills" size="sm" mobileCompact ariaLabel="Voice Lab" />
+        variant="pills" size="sm" mobileCompact ariaLabel="Voice Lab" controlsIdPrefix="voice-lab-panel" />
 
+      <TabPanel prefix="voice-lab-panel" tabId={activeTab} className="contents">
       {activeTab === 'overview' && (
         <div className="space-y-2">
           {approved ? (
@@ -403,6 +404,7 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
           onPromoted={refreshProfiles}
         />
       )}
+      </TabPanel>
     </BoxedSection>
   );
 }

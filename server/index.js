@@ -21,14 +21,8 @@ import { PORTS } from './lib/ports.js';
 import { isSmokeBoot, usesInstallSidecars } from './lib/runtimeEnv.js';
 import { installUpgradeFallback } from './lib/upgradeFallback.js';
 
-import systemHealthRoutes from './routes/systemHealth.js';
 import authRoutes from './routes/auth.js';
 import { allowSocketRequest, authGate, hostControlRouteGate, publicActionRouteGate, socketAuthGate } from './services/authGate.js';
-// Side-effect import (#5920): evaluating the completion hook is what registers the
-// Creative Director project starter on `creativeDirector/projectStartSink.js`, the
-// seam `pipeline/episodeVideo.js` starts a CD project through. Arm it before
-// the first pipeline request, including when the CD router has never loaded.
-import './services/creativeDirector/completionHook.js';
 // Side-effect import (#17896): binds every late-bound service name to its module.
 import './services/serviceLoaders.js';
 import './services/localModelObservations.js';
@@ -40,16 +34,12 @@ import { authEvents } from './services/auth.js';
 import { mountEidoverseOnServer } from './services/eidoverse/eidoverseHost.js';
 import { closeEidoverseProxySockets, closeEidoverseProxySocketsForSessions } from './services/eidoverse/eidoverseProxy.js';
 import { bootstrapServices, runBootSequence, registerShutdownHandlers } from './services/bootstrap.js';
-import { syncLocalProviderModels } from './services/localLlm.js';
 import { errorMiddleware } from './lib/errorHandler.js';
 import { setHttpsEnabledAtBoot } from './lib/httpsState.js';
 import { JSON_BODY_LIMIT } from './lib/uploadLimits.js';
-import { createPortOSProviderRoutes } from './routes/providers.js';
 import { configureTailcatIngress } from './services/tailcatIngress.js';
-import { createPortOSRunsRoutes } from './routes/runs.js';
-import { createPortOSPromptsRoutes } from './routes/prompts.js';
-import { startNativeUsageRefresh } from './services/nativeUsageHistory.js';
 
+const systemHealthRoutes = createLazyRouter(() => import('./routes/systemHealth.js'));
 const shellBootstrapRoutes = createLazyRouter(() => import('./routes/shellBootstrap.js'));
 const systemActivityRoutes = createLazyRouter(() => import('./routes/systemActivity.js'));
 const managedVisitorRoutes = createLazyRouter(() => import('./routes/managedVisitors.js'));
@@ -363,9 +353,14 @@ app.use('/api/scaffold', scaffoldRoutes);
 app.use('/api/provider-fallbacks', providerFallbackRoutes);
 app.use('/api/providers/comparison', modelComparisonRoutes);
 app.use('/api/models/performance/task-benchmark', modelPerformanceBenchmarkRoutes);
-app.use('/api/providers', createPortOSProviderRoutes(aiToolkit, { syncProviderCatalogs: (providers) => syncLocalProviderModels({ providers }) }));
-app.use('/api/runs', createPortOSRunsRoutes(aiToolkit));
-app.use('/api/prompts', createPortOSPromptsRoutes(aiToolkit));
+// Toolkit-backed routers are built on first use: their closures (localLlm, providers) are not boot-critical.
+const syncProviderCatalogs = async (providers) => (await import('./services/localLlm.js')).syncLocalProviderModels({ providers });
+const providerRoutes = createLazyRouter(() => import('./routes/providers.js'), { build: (module) => module.createPortOSProviderRoutes(aiToolkit, { syncProviderCatalogs }) });
+const runsRoutes = createLazyRouter(() => import('./routes/runs.js'), { build: (module) => module.createPortOSRunsRoutes(aiToolkit) });
+const promptsRoutes = createLazyRouter(() => import('./routes/prompts.js'), { build: (module) => module.createPortOSPromptsRoutes(aiToolkit) });
+app.use('/api/providers', providerRoutes);
+app.use('/api/runs', runsRoutes);
+app.use('/api/prompts', promptsRoutes);
 
 app.use('/api/history', historyRoutes);
 app.use('/api/commands', commandsRoutes);
@@ -660,6 +655,6 @@ if (!isSmokeBoot()) {
   // Local file scan only (no provider calls): keeps each provider app's own usage
   // history (Claude Code, Codex, Grok) current for the Usage report and peers
   // even when the usage page is never opened.
-  Promise.resolve().then(() => startNativeUsageRefresh())
+  import('./services/nativeUsageHistory.js').then(({ startNativeUsageRefresh }) => startNativeUsageRefresh())
     .catch((err) => console.error(`❌ Native usage history refresh could not start: ${err.message}`));
 }

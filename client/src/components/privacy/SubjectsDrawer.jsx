@@ -62,10 +62,12 @@ function ConsentTrail({ subjectId, version }) {
   return (
     <div className="mt-2">
       <button
+        type="button"
+        aria-expanded={Boolean(open)}
         onClick={toggle}
         className="inline-flex items-center gap-1 text-[11px] text-gray-500 hover:text-gray-300"
       >
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Consent record
+        {open ? <ChevronDown aria-hidden="true" size={12} /> : <ChevronRight aria-hidden="true" size={12} />} Consent record
       </button>
       {open && (
         consents === null ? (

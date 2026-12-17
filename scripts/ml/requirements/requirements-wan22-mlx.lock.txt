@@ -2,7 +2,7 @@
 # Bounded depfree regeneration: uv 0.13.7; cutoff 2026-11-07T00:00:00Z; omitted unused GUI opencv-python, fonttools, requests, urllib3, charset-normalizer, and hf-transfer; all other pins retained.
 # macOS arm64 CPython 3.11 inference dependencies.
 # uv 0.13.7, exclude-newer 2026-11-07T00:00:00Z.
-# Regenerate with the recipe in docs/RUNTIME_LOCKS.md#regenerating-mlx-inference-locks
+# Regenerate with the recipe in docs/internal/RUNTIME_LOCKS.md#regenerating-mlx-inference-locks
 # using the staged pyproject.toml produced by stage_wan22_source in scripts/setup-image-video.sh.
 annotated-doc==0.0.5 \
     --hash=sha256:117bac03a25ede5df5440e855b32d556049ca169ead221505badf432fed4b101 \

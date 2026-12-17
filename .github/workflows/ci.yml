@@ -406,10 +406,6 @@ jobs:
           CI_LINT_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).lint_files) }}
         run: node scripts/run-ci-lint.js
 
-      - name: Verify runtime lint fixtures
-        if: fromJSON(needs.impact.outputs.plan).lint_mode == 'full' || contains(fromJSON(needs.impact.outputs.plan).lint_files, 'scripts/fixtures/biome/runtime-lint.mjs')
-        run: node --test scripts/fixtures/biome/runtime-lint.mjs
-
       # GitHub silently skips a workflow it rejects, so a bad file never fails a
       # check; actionlint is the only pre-merge proof. The pinned version and
       # archive checksum live only in scripts/lib/actionlint.js.
@@ -900,6 +896,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-server
+        with:
+          save-cache: 'true'
       - name: Prove the profile under a real engine
         working-directory: server
         env:
@@ -1080,6 +1078,8 @@ jobs:
 
       - name: Save SuperCollider build layers
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.supercollider-layers.outputs.cache-hit != 'true'
+        # A cache write must never fail the job: a concurrent job can save the same key first (409).
+        continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sc-buildx-cache

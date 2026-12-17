@@ -63,7 +63,7 @@ export function assertProductionStepOpen(project, runId, stepKey, { sceneId, kin
   }
   if (kind === 'video' && step.plateAdmission) {
     const scene = project.scenes.find((entry) => entry.sceneId === sceneId);
-    if (scene.referenceImageId !== step.plateAdmission.assetId || plateRequirementBasis(scene, 'start', project) !== step.plateAdmission.basis || !selectedPlatePasses(scene, runId, project)
+    if (!scene || scene.referenceImageId !== step.plateAdmission.assetId || plateRequirementBasis(scene, 'start', project) !== step.plateAdmission.basis || !selectedPlatePasses(scene, runId, project)
       || musicVideoTakeChanges(project, scene, selectedPlateTake(scene)).length) throw productionError(409, 'PRODUCTION_PLATE_CHANGED', 'The selected plate or its requirements changed before animation');
   }
   if (kind === 'image' && step.stillRepair) {

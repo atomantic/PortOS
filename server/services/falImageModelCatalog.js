@@ -5,11 +5,11 @@
  * before a paid render is submitted to it.
  */
 
-import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { PATHS } from '../lib/paths.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { createCachedRemoteCatalog } from '../lib/mediaModels/cachedRemoteCatalog.js';
 import { ServerError } from '../lib/errorHandler.js';
 import {
   FAL_FEATURED_IMAGE_MODEL_IDS,
@@ -76,7 +76,7 @@ async function fetchCategory(fetchPage, category) {
 }
 
 function diskLive(disk) {
-  if (!disk || disk.version !== VERSION || !Number.isFinite(disk.fetchedAt) || !Array.isArray(disk.live)) return null;
+  if (!Array.isArray(disk.live) || !Number.isFinite(disk.fetchedAt)) return null;
   const live = [];
   for (const row of disk.live) {
     if (!row || !isPlausibleFalEndpointId(row.id) || typeof row.label !== 'string') return null;
@@ -84,6 +84,22 @@ function diskLive(disk) {
     live.push({ id: row.id.trim(), label: row.label, category: row.category });
   }
   return { fetchedAt: disk.fetchedAt, truncated: disk.truncated === true, live };
+}
+
+async function fetchLive(fetchPage) {
+  const pages = await Promise.all(CATEGORIES.map((category) => fetchCategory(fetchPage, category)));
+  const seen = new Set();
+  const live = [];
+  let truncated = false;
+  for (const page of pages) {
+    truncated = truncated || page.truncated;
+    for (const row of page.rows) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      live.push(row);
+    }
+  }
+  return { truncated, live };
 }
 
 /**
@@ -97,71 +113,24 @@ export function _createFalImageModelCatalog({
   cachePath = join(PATHS.installRoot, '.cache', 'fal-image-model-catalog.json'),
   now = Date.now,
 } = {}) {
-  let cached = null;
-  let loading = null;
-  let pending = null;
-  let pendingForced = false;
-  let retryAt = 0;
-  let error = null;
   const schemas = new Map();
-  const present = () => ({
-    models: falImageModelChoices(cached?.live || []),
+  const remote = createCachedRemoteCatalog({
+    label: 'fal.ai image catalog',
     source: FAL_IMAGE_CATALOG_SOURCE,
-    fetchedAt: cached?.fetchedAt ?? null,
-    stale: !cached || now() - cached.fetchedAt >= TTL || !!error,
-    bundled: !cached,
-    error,
-    truncated: cached?.truncated === true,
+    cachePath,
+    version: VERSION,
+    ttl: TTL,
+    retry: RETRY,
+    now,
+    readDisk: diskLive,
+    fetchLive: () => fetchLive(fetchPage),
+    project: (cached) => ({
+      models: falImageModelChoices(cached?.live || []),
+      truncated: cached?.truncated === true,
+    }),
   });
-  const read = () => (loading ||= load());
-  async function load() {
-    const disk = await readFile(cachePath, 'utf8').then(JSON.parse).catch(() => null);
-    const parsed = diskLive(disk);
-    if (parsed && parsed.fetchedAt <= now()) cached = parsed;
-  }
-  async function refresh() {
-    try {
-      const pages = await Promise.all(CATEGORIES.map((category) => fetchCategory(fetchPage, category)));
-      const seen = new Set();
-      const live = [];
-      let truncated = false;
-      for (const page of pages) {
-        truncated = truncated || page.truncated;
-        for (const row of page.rows) {
-          if (seen.has(row.id)) continue;
-          seen.add(row.id);
-          live.push(row);
-        }
-      }
-      cached = { fetchedAt: now(), truncated, live };
-      error = null;
-      retryAt = 0;
-      await mkdir(dirname(cachePath), { recursive: true });
-      const file = { version: VERSION, fetchedAt: cached.fetchedAt, truncated, live };
-      await writeFile(`${cachePath}.tmp`, JSON.stringify(file));
-      await rename(`${cachePath}.tmp`, cachePath);
-    } catch (err) {
-      error = `fal.ai image catalog refresh unavailable: ${err.message}`;
-      retryAt = now() + RETRY;
-    }
-    return present();
-  }
   return {
-    current: present,
-    ready: read,
-    async get({ refresh: force = false } = {}) {
-      if (pending) {
-        if (force && !pendingForced) return pending.then(() => this.get({ refresh: true }));
-        return pending;
-      }
-      pendingForced = force;
-      pending = (async () => {
-        await read();
-        if (!force && (now() < retryAt || (cached && now() - cached.fetchedAt < TTL))) return present();
-        return refresh();
-      })().finally(() => { pending = null; });
-      return pending;
-    },
+    ...remote,
     async inputSchema(endpointId) {
       const id = typeof endpointId === 'string' ? endpointId.trim() : '';
       const hit = schemas.get(id);
@@ -179,7 +148,7 @@ export function _createFalImageModelCatalog({
       if (!isPlausibleFalEndpointId(id)) {
         throw new ServerError(`fal.ai Imagegen has no model "${modelId}"`, { status: 400, code: 'FAL_IMAGE_MODEL_UNKNOWN' });
       }
-      const current = await this.get();
+      const current = await remote.get();
       if (!current.models.some((row) => row.id === id)) {
         throw new ServerError(
           `fal.ai Imagegen has no model "${id}" — refresh the model list or choose another endpoint`,

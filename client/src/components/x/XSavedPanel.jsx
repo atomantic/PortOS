@@ -104,7 +104,7 @@ function MoodBoardPicker({ boards, busy, onPick, onCancel }) {
       <label htmlFor={nameId} className="sr-only">New mood board name</label>
       <input id={nameId} className={fieldClass} placeholder="New board name" disabled={Boolean(boardId)} value={boardName} maxLength={120} onChange={(event) => setBoardName(event.target.value)} />
       <div className="flex gap-2">
-        <button className={buttonClass} disabled={busy || (!boardId && !boardName.trim())}>Add</button>
+        <button type="submit" className={buttonClass} disabled={busy || (!boardId && !boardName.trim())}>Add</button>
         <button type="button" className={secondaryButton} onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -420,7 +420,7 @@ export default function XSavedPanel({ account }) {
         <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={addPost}>
           <label htmlFor={urlId} className="sr-only">X post URL</label>
           <input id={urlId} className={fieldClass} placeholder="Paste an X post URL to run it through the checklist" value={url} maxLength={2000} onChange={(event) => setUrl(event.target.value)} />
-          <button className={secondaryButton} disabled={Boolean(busy) || !url.trim()}><Plus size={15} className="mr-1 inline" />Add post</button>
+          <button type="submit" className={secondaryButton} disabled={Boolean(busy) || !url.trim()}><Plus size={15} className="mr-1 inline" />Add post</button>
         </form>
         {error && <p role="alert" className="mt-3 text-sm text-port-error">{error}</p>}
         {notice && <p role="status" className="mt-3 text-sm text-port-success">{notice}</p>}
@@ -429,7 +429,7 @@ export default function XSavedPanel({ account }) {
         <TabPills tabs={FILTERS.map((entry) => ({
           ...entry,
           label: counts?.[entry.id] == null ? entry.label : `${entry.label} (${formatCount(counts[entry.id])})`,
-        }))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" />
+        }))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" variant="filter" />
         {loaded
           ? items.length
             ? <div className="mt-4 space-y-3">{items.map((post) => (

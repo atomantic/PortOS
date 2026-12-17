@@ -5,7 +5,7 @@ import { getCalendarAccounts } from '../services/apiCalendar.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { formatCount } from '../lib/formatters';
 import { useValidTab } from '../hooks/useValidTab';
 import useUrlParams from '../hooks/useUrlParams';
@@ -105,9 +105,9 @@ export default function Calendar() {
         }
       />
 
-      <TabPills tabs={TABS} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Calendar sections" mobileCompact />
+      <TabPills tabs={TABS} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Calendar sections" controlsIdPrefix="calendar-panel" mobileCompact />
 
-      <div className="flex-1 overflow-auto p-4">
+      <TabPanel prefix="calendar-panel" tabId={activeTab} className="flex-1 overflow-auto p-4">
         {accountsError && (
           <div role="alert" className="mb-4 p-4 bg-port-error/10 border border-port-error/30 rounded-lg">
             <p className="font-medium text-port-error">Calendar accounts unavailable</p>
@@ -146,7 +146,7 @@ export default function Calendar() {
             )}
           </>
         )}
-      </div>
+      </TabPanel>
     </div>
   );
 }

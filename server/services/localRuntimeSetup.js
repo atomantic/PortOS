@@ -23,6 +23,7 @@
  */
 
 import { LOCAL_RUNTIMES, localEndpointPort } from '../lib/localProviderRuntime.js';
+import { ACTION_CAPABILITIES, PULL_START_LABEL, actionCovers, weightsBlockStart } from '../lib/provider/localRuntimeActions.js';
 import { SPLASH_MODEL, splashModelById } from '../lib/splashRuntime.js';
 import { expandPageToken } from '../lib/navManifest.js';
 import { describeMtplxCache, listMtplxCachedModels } from '../lib/mtplxModels.js';
@@ -98,7 +99,7 @@ const SGLANG_PLATFORM_UNSUPPORTED_REASON = sglangUnsupportedReason({ platform: '
 const PROVISION_STEPS = Object.freeze({
   'pull-start': Object.freeze({
     // Names the download so the click IS the consent.
-    label: (label) => `Download the default model & start ${label}`,
+    label: PULL_START_LABEL,
     begun: (label) => `${label} is already installed — downloading its default checkpoint before starting it.`,
     refused: (label) => `PortOS cannot download model weights for ${label}.`,
     failed: (label, error) => `${label} model download failed: ${error}`,
@@ -107,27 +108,13 @@ const PROVISION_STEPS = Object.freeze({
   }),
 });
 
-/**
- * What each action DOES and what it is called on the button. Capabilities are declared rather than inferred from the
- * action name, so a new action must answer the three axes and
- * `describeRuntimeSetup` can hand the client `provisions` instead of the client re-deriving it.
- */
-const ACTION_CAPABILITIES = Object.freeze({
-  install: Object.freeze({ label: (label) => `Install ${label}`, installs: true, starts: false, provisions: false }),
-  start: Object.freeze({ label: (label) => `Start ${label}`, installs: false, starts: true, provisions: false }),
-  'install-start': Object.freeze({ label: (label) => `Install & start ${label}`, installs: true, starts: true, provisions: false }),
-  ...Object.fromEntries(Object.entries(PROVISION_STEPS).map(([action, step]) => [
-    action,
-    Object.freeze({ label: step.label, installs: false, starts: true, provisions: true }),
-  ])),
-});
+for (const action of Object.keys(PROVISION_STEPS)) {
+  if (!ACTION_CAPABILITIES[action]) throw new Error(`Provision step "${action}" has no entry in lib/provider/localRuntimeActions.js`);
+}
 
 // Accept the retired wire action so an older client gets an explicit refusal.
 const LEGACY_PROVISION_ACTION = 'provision-start';
 export const SETUP_ACTIONS = Object.freeze([...Object.keys(ACTION_CAPABILITIES), LEGACY_PROVISION_ACTION]);
-
-/** Does this action cover `installs` / `starts` / `provisions`? Exported so `providerReadiness.js` points each unmet check at the fixing button by asking THIS table. */
-export const actionCovers = (action, capability) => ACTION_CAPABILITIES[action]?.[capability] === true;
 
 /**
  * The provisioning action a row owns, or `null`. A row declares BOTH halves or neither: an implicit `pull-start` default
@@ -411,9 +398,6 @@ export async function readRuntimeWeights(kind) {
   if (!row?.weights || !platformSupported(row)) return 'unknown';
   return row.weights();
 }
-
-/** The cache states that make a start impossible. */
-export const weightsBlockStart = (weights) => weights === 'empty' || weights === 'partial';
 
 /** True when this host can run the runtime's setup at all. */
 function platformSupported(row) {

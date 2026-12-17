@@ -22,7 +22,7 @@ import EditorialHealthPanel from '../components/pipeline/editorial/EditorialHeal
 import SeriesSeverityConfig from '../components/pipeline/editorial/SeriesSeverityConfig';
 import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';
 import { groupChecksByScope, groupFindingsByCheck, normCategory, canonEntitiesFromUniverse } from '../lib/editorialChecks';
 import useListResource from '../hooks/useListResource';
@@ -718,6 +718,7 @@ export default function PipelineEditorialChecks() {
               variant="pills"
               size="sm"
               ariaLabel="Editorial sections"
+              controlsIdPrefix="editorial-panel"
               tabs={[{ id: 'catalog', label: 'Catalog' }, { id: 'findings', label: 'Findings' }]}
               activeTab={mobileTab}
               onChange={setMobileTab}
@@ -725,7 +726,7 @@ export default function PipelineEditorialChecks() {
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
           {/* Catalog */}
-          <section className={`space-y-3 ${mobileTab !== 'catalog' ? 'hidden' : ''} lg:block`}>
+          <TabPanel prefix="editorial-panel" tabId="catalog" className={`space-y-3 ${mobileTab !== 'catalog' ? 'hidden' : ''} lg:block`}>
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">Catalog</h2>
               {!formOpen ? (
@@ -797,10 +798,10 @@ export default function PipelineEditorialChecks() {
                 ))}
               </div>
             ))}
-          </section>
+          </TabPanel>
 
           {/* Findings */}
-          <section className={`space-y-3 ${mobileTab !== 'findings' ? 'hidden' : ''} lg:block`}>
+          <TabPanel prefix="editorial-panel" tabId="findings" className={`space-y-3 ${mobileTab !== 'findings' ? 'hidden' : ''} lg:block`}>
             <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">Findings</h2>
             {!seriesId ? (
               <p className="rounded-lg border border-dashed border-port-border p-4 text-center text-xs text-gray-500">Select a series to view its findings.</p>
@@ -816,7 +817,7 @@ export default function PipelineEditorialChecks() {
                 )}
               </>
             )}
-          </section>
+          </TabPanel>
           </div>
         </div>
       )}

@@ -34,7 +34,7 @@ function FilmDetails({ project, onSave, onAudio, busy }) {
     <div><label htmlFor="film-title" className="block text-xs">Title</label><input id="film-title" className={inputCls} value={title} disabled={busy} maxLength={200} required onChange={event => setDraft(current => ({ ...current, title: event.target.value }))} /></div>
     <div><label htmlFor="film-duration" className="block text-xs">Duration (seconds)</label><input id="film-duration" type="number" min={1} max={3600} step="any" className={inputCls}
       disabled={busy || !!project.film.audio?.filename} value={durationSec} onChange={event => setDraft(current => ({ ...current, durationSec: Number(event.target.value) }))} /></div>
-    <button className={buttonCls} disabled={busy}>Save film details</button>
+    <button type="submit" className={buttonCls} disabled={busy}>Save film details</button>
     {project.film.audio?.filename && <button type="button" className={buttonCls} disabled={busy} onClick={() => onAudio({ source: 'none' })}>Remove soundtrack</button>}
   </form>;
 }

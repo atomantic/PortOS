@@ -756,3 +756,55 @@ describe('safeMdName (path-traversal guard)', () => {
     expect(safeMdName(42)).toBeNull();
   });
 });
+
+describe('LWW compares instants, not strings (#23800)', () => {
+  // 10:00-07:00 is 17:00Z: the NEWER instant, yet it sorts lexicographically
+  // BEFORE the "16:00:00Z" string, so a string compare picks the wrong winner.
+  const OFFSET_NEWER = '2026-03-01T10:00:00-07:00';
+  const Z_OLDER = '2026-03-01T16:00:00Z';
+  // Same instant-order trap via fractional seconds: ".500Z" is newer than "Z"
+  // of the same second but a string compare ranks "Z" (0x5A) above ".".
+  const FRACTION_NEWER = '2026-03-01T16:00:00.500Z';
+  const WHOLE_OLDER = '2026-03-01T16:00:00Z';
+
+  describe('mergeSocialAccounts', () => {
+    const acct = (updatedAt, handle) => ({ id: 'a1', handle, createdAt: '2026-01-01T00:00:00Z', updatedAt });
+    const run = (localStamp, remoteStamp) => mergeSocialAccounts(
+      { accounts: { a1: acct(localStamp, 'local') } },
+      { accounts: { a1: acct(remoteStamp, 'remote') } },
+    );
+
+    it('remote with a newer instant under a different offset wins', () => {
+      const r = run(Z_OLDER, OFFSET_NEWER);
+      expect(r.merged.accounts.a1.handle).toBe('remote');
+      expect(r.changed).toBe(true);
+    });
+    it('local with a newer instant under a different offset is kept', () => {
+      const r = run(OFFSET_NEWER, Z_OLDER);
+      expect(r.merged.accounts.a1.handle).toBe('local');
+    });
+    it('fractional seconds order correctly', () => {
+      expect(run(WHOLE_OLDER, FRACTION_NEWER).merged.accounts.a1.handle).toBe('remote');
+      expect(run(FRACTION_NEWER, WHOLE_OLDER).merged.accounts.a1.handle).toBe('local');
+    });
+  });
+
+  describe('mergeAutobiographyStories', () => {
+    const story = (updatedAt, title) => ({ id: 's1', title, createdAt: '2026-01-01T00:00:00Z', updatedAt });
+    const run = (localStamp, remoteStamp) => mergeAutobiographyStories(
+      { stories: [story(localStamp, 'local')], usedPrompts: [], deletedStories: [] },
+      { stories: [story(remoteStamp, 'remote')], usedPrompts: [], deletedStories: [] },
+    );
+
+    it('remote with a newer instant under a different offset wins', () => {
+      expect(run(Z_OLDER, OFFSET_NEWER).merged.stories[0].title).toBe('remote');
+    });
+    it('local with a newer instant under a different offset is kept', () => {
+      expect(run(OFFSET_NEWER, Z_OLDER).merged.stories[0].title).toBe('local');
+    });
+    it('fractional seconds order correctly', () => {
+      expect(run(WHOLE_OLDER, FRACTION_NEWER).merged.stories[0].title).toBe('remote');
+      expect(run(FRACTION_NEWER, WHOLE_OLDER).merged.stories[0].title).toBe('local');
+    });
+  });
+});

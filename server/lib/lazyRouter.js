@@ -1,12 +1,15 @@
-/** Load default-exported Express routers on demand and warm them after the server starts listening. */
+/**
+ * Load Express routers on demand and warm them after the server starts listening.
+ * The router is the module's default export, or `build(module)` for a router factory.
+ */
 import { warmModuleLoads } from './moduleWarmup.js';
 
 const routerLoads = [];
 
-export function createLazyRouter(load, { featureId, featureIds } = {}) {
+export function createLazyRouter(load, { featureId, featureIds, build } = {}) {
   let pending;
   const getRouter = () => {
-    pending ??= load().then(module => module.default).catch(error => {
+    pending ??= load().then(module => (build ? build(module) : module.default)).catch(error => {
       pending = undefined;
       throw error;
     });

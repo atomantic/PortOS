@@ -52,7 +52,7 @@ import {
 } from './autoSkinReport.js';
 import { acquireRigLane, releaseRigLane, throwIfCancelled } from './inFlight.js';
 import { requireRiggingInterpreter } from './readiness.js';
-import { buildHumanoidArmatureSpec } from './skeletonMapping.js';
+import { buildHumanoidArmatureSpec } from '../../lib/rigging/skeletonMapping.js';
 import { runRiggingWorker } from './workerProcess.js';
 import { getModel, mutateModel } from '../imageTo3d/db.js';
 import { failedAttemptPatch, isPublishedOnDisk } from '../imageTo3d/lastGoodResult.js';

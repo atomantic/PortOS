@@ -18,7 +18,7 @@ import toast from '../components/ui/Toast';
 import IdeaReviewPanel from '../components/catalog/ingredient/IdeaReviewPanel.jsx';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm.jsx';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { ExploreKindContext } from '../components/explorer/ExploreLink';
 import { CatalogImagePreviewProvider } from '../components/catalog/CatalogImagePreviewProvider';
 import CatalogLockButton from '../components/catalog/CatalogLockButton';
@@ -198,12 +198,13 @@ function IngredientEditor() {
           activeTab={activeTab}
           onChange={(tabId) => navigate(`${detailTabPath(library, record.id, tabId)}${search}`)}
           ariaLabel={`${library.label} record sections`}
+          controlsIdPrefix="catalog-record-panel"
           className="w-full min-w-0 shrink-0"
         />
       )}
 
       <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6">
-      <div className="w-full min-w-0 space-y-5">
+      <TabPanel prefix="catalog-record-panel" tabId={tabs ? activeTab : null} className="w-full min-w-0 space-y-5">
         <CatalogIdentityNotice identity={record.sharedIdentity} type={record.type} />
         {externalDetails && <div role="status" className="rounded border border-port-warning/40 bg-port-warning/10 p-3 text-sm text-gray-300">
           This primitive changed in another view. Your draft is preserved; inspect the latest version before saving.
@@ -261,7 +262,7 @@ function IngredientEditor() {
             onRestore={editor.handleRestore}
           />
         )}
-      </div>
+      </TabPanel>
       </div>
     </fieldset>
     </CatalogImagePreviewProvider>

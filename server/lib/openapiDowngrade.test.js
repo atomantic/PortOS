@@ -106,6 +106,13 @@ describe('toOpenApi30Schema', () => {
       .toEqual({ type: 'string', maxLength: 5, description: 'outer', nullable: true });
   });
 
+  it('rewrites the keywords a sole survivor brings with it when it inlines', () => {
+    expect(toOpenApi30Schema(zodToOpenApiSchema(z.record(z.string(), z.number()).nullable())))
+      .toEqual({ type: 'object', additionalProperties: { type: 'number' }, nullable: true });
+    expect(toOpenApi30Schema({ anyOf: [{ type: 'array', prefixItems: [{ type: 'number' }, { type: 'string' }] }, { type: 'null' }] }))
+      .toEqual({ type: 'array', items: { anyOf: [{ type: 'number' }, { type: 'string' }] }, minItems: 2, maxItems: 2, nullable: true });
+  });
+
   it('recurses through properties, items, and nested unions', () => {
     const result = toOpenApi30Schema({
       type: 'object',
@@ -167,7 +174,7 @@ describe('the published documents are actually 3.0.3', () => {
     ['public', (m) => m.buildOpenApiSpec({ apiAccess: { voice: { exposed: true } } }, { version: '1.0.0' })],
     ['internal', (m) => m.buildInternalOpenApiSpec({}, { version: '1.0.0' })],
   ])('%s document carries no 3.1-only construct', async (_label, build) => {
-    const spec = build(await import('./openapiSpec.js'));
+    const spec = await build(await import('./openapiSpec.js'));
     expect(spec.openapi).toBe(OPENAPI_VERSION);
     const serialized = JSON.stringify(spec);
     for (const construct of FORBIDDEN_IN_30) expect(serialized).not.toContain(construct);

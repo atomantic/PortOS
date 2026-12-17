@@ -201,12 +201,13 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
         <div className="min-w-0 space-y-2">
           <div className="flex items-center gap-2">
             <button
+              aria-expanded={!collapsed}
               type="button"
               onClick={() => setCollapsed(!collapsed)}
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-500 hover:text-white p-0.5"
               aria-label={collapsed ? 'Expand volume / season' : 'Collapse volume / season'}
             >
-              {collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+              {collapsed ? <ChevronRight aria-hidden="true" size={16} /> : <ChevronDown aria-hidden="true" size={16} />}
             </button>
             <span className="text-xs text-gray-500 font-mono" title="Volume / Season">V{season.number}</span>
             <span className="text-sm text-white font-medium truncate">{season.title || '(untitled)'}</span>

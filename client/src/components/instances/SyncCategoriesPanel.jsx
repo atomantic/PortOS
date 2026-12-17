@@ -113,10 +113,12 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
   return (
     <div className="mt-2 pt-2 border-t border-port-border/50">
       <button
+        type="button"
+        aria-expanded={Boolean(expanded)}
         onClick={() => setExpanded(!expanded)}
         className="flex items-center gap-1.5 w-full text-left group py-1.5 pointer-coarse:min-h-11"
       >
-        {expanded ? <ChevronDown size={12} className="text-gray-500" /> : <ChevronRight size={12} className="text-gray-500" />}
+        {expanded ? <ChevronDown aria-hidden="true" size={12} className="text-gray-500" /> : <ChevronRight aria-hidden="true" size={12} className="text-gray-500" />}
         <RefreshCcw size={12} className={enabledCount > 0 ? 'text-port-accent' : 'text-gray-500'} />
         <span className="text-[10px] text-gray-500 uppercase tracking-wider font-medium group-hover:text-gray-400 transition-colors">
           Sync Categories

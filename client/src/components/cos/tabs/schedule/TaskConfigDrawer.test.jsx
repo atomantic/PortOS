@@ -14,7 +14,13 @@ vi.mock('./PipelineStageConfig', () => ({
   default: ({ taskType }) => <div data-testid="stage-config">stages:{taskType}</div>,
 }));
 vi.mock('./GlobalConfigControls', () => ({
-  default: ({ taskType }) => <div data-testid="global-config">global:{taskType}</div>,
+  default: ({ taskType, onDirtyChange, setUpdating }) => (
+    <div data-testid="global-config">
+      global:{taskType}
+      <button type="button" onClick={() => onDirtyChange(true)}>make dirty</button>
+      <button type="button" onClick={() => setUpdating(true)}>start save</button>
+    </div>
+  ),
 }));
 vi.mock('./PerAppOverrideList', () => ({
   default: ({ taskType }) => <div data-testid="override-list">overrides:{taskType}</div>,
@@ -150,5 +156,75 @@ describe('TaskConfigDrawer tabbed layout', () => {
   it('renders nothing when config is not yet loaded', () => {
     const { container } = renderDrawer({ config: null });
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  describe('unsaved edit guard', () => {
+    const openDirtyGlobal = (props = {}) => {
+      renderDrawer(props, ['/?taskTab=global']);
+      fireEvent.click(screen.getByRole('button', { name: 'make dirty' }));
+    };
+    const backdrop = () => screen.getByRole('dialog').previousElementSibling;
+
+    it('closes immediately when nothing is unsaved', () => {
+      const onClose = vi.fn();
+      renderDrawer({ onClose }, ['/?taskTab=global']);
+      fireEvent.click(backdrop());
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['backdrop click', () => fireEvent.click(backdrop())],
+      ['Esc', () => fireEvent.keyDown(document, { key: 'Escape' })],
+    ])('asks before closing on %s with unsaved edits, and Keep editing stays open', (_name, dismiss) => {
+      const onClose = vi.fn();
+      openDirtyGlobal({ onClose });
+      dismiss();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByText('Discard unsaved task changes?')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.queryByText('Discard unsaved task changes?')).not.toBeInTheDocument();
+      expect(screen.getByTestId('global-config')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('closes only after Discard is confirmed', () => {
+      const onClose = vi.fn();
+      openDirtyGlobal({ onClose });
+      fireEvent.click(backdrop());
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks before switching tabs with unsaved edits and switches on Discard', () => {
+      openDirtyGlobal();
+      fireEvent.click(screen.getByRole('tab', { name: /Per-app options/ }));
+      expect(screen.getByText('Discard unsaved task changes?')).toBeInTheDocument();
+      expect(screen.getByTestId('global-config')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByTestId('global-config')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: /Per-app options/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(screen.getByTestId('override-list')).toBeInTheDocument();
+      expect(screen.queryByText('Discard unsaved task changes?')).not.toBeInTheDocument();
+    });
+
+    it('does not prompt on a later tab switch after a discard cleared the draft', () => {
+      openDirtyGlobal();
+      fireEvent.click(screen.getByRole('tab', { name: /Per-app options/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      fireEvent.click(screen.getByRole('tab', { name: /Global defaults/ }));
+      fireEvent.click(screen.getByRole('tab', { name: /Per-app options/ }));
+      expect(screen.queryByText('Discard unsaved task changes?')).not.toBeInTheDocument();
+      expect(screen.getByTestId('override-list')).toBeInTheDocument();
+    });
+
+    it('blocks backdrop clicks while a save is in flight', () => {
+      const onClose = vi.fn();
+      renderDrawer({ onClose }, ['/?taskTab=global']);
+      fireEvent.click(screen.getByRole('button', { name: 'start save' }));
+      fireEvent.click(backdrop());
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.queryByText('Discard unsaved task changes?')).not.toBeInTheDocument();
+    });
   });
 });
