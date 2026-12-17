@@ -32,6 +32,8 @@ export const DIRECTORY_INPUT_LIMIT = 400;
  * CI/runner gates, browser and containment requirements, output verbosity,
  * and the submodule expectation. Worker-count and diagnostics variables are
  * left out on purpose — they change how fast a run is, never what it proves.
+ * `PORTOS_TEST_PYTHON` picks an interpreter, so only the keys of suites that
+ * reach the `python` tool carry it (`verdict` in analyzer.js).
  */
 export const TEST_MEMO_ENV = Object.freeze([
   'CHROME_PATH',
@@ -48,7 +50,6 @@ export const TEST_MEMO_ENV = Object.freeze([
   'PORTOS_REQUIRE_BROWSER_SUITES',
   'PORTOS_REQUIRE_DB',
   'PORTOS_REQUIRE_LINUX_CONTAINMENT',
-  'PORTOS_TEST_PYTHON',
   'PORTOS_TEST_QUIET',
   'SKIP_HEAVY_INTEGRATION',
   'TZ',

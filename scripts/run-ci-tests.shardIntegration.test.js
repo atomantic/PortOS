@@ -497,12 +497,14 @@ describe('ci.yml shard wiring', () => {
         writeFileSync(output, '');
         execFileSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server', '--check-ctc'], {
           env: { ...process.env, CI_TEST_MODE: mode, CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: JSON.stringify(sources),
-            CI_SHARD: shard, GITHUB_OUTPUT: output, PORTOS_CI_BROWSER_OWNER: 'unit', PORTOS_BROWSER_TEST_PROFILE: undefined },
+            CI_SHARD: shard, GITHUB_OUTPUT: output, PORTOS_TEST_MEMO: 'off', PORTOS_CI_BROWSER_OWNER: 'unit', PORTOS_BROWSER_TEST_PROFILE: undefined },
         });
         return readFileSync(output, 'utf8').trim();
       };
       expect(requiresNumpy('related', [ctc], sources)).toBe('required=true');
       expect(requiresNumpy('related', [], sources)).toBe('required=true');
+      // Related reach decides, not the candidate inventory: an unrelated source needs no venv (#24007).
+      expect(requiresNumpy('related', [], ['server/routes/health.js'])).toBe('required=false');
       expect(requiresNumpy('files', [ctc])).toBe('required=true');
       expect(requiresNumpy('files', ['scripts/ml/avatarforcing/avatarforcing.test.js'])).toBe('required=true');
       expect(requiresNumpy('files', ['scripts/run-ci-tests.test.js'])).toBe('required=false');
@@ -511,5 +513,6 @@ describe('ci.yml shard wiring', () => {
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
-  });
+    // Each related plan analyzes the real server workspace.
+  }, 600_000);
 });
