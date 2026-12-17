@@ -38,7 +38,7 @@ import {
   contentHashForRecord, setSyncBaseHash, deleteSyncBaseHash, flushBaseHashes,
   withBaseHashFlushBatch, maybeJournalBeforeOverwrite,
 } from '../lib/conflictJournal.js';
-import { emitRecordUpdated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from './sharing/recordEvents.js';
+import { emitRecordUpdated, emitRecordInvalidated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from './sharing/recordEvents.js';
 
 const notFound = (what = 'Deck') => new ServerError(`${what} not found`, {
   status: 404, code: what === 'Deck' ? 'DECK_NOT_FOUND' : 'DECK_CARD_NOT_FOUND',
@@ -464,7 +464,7 @@ export async function markCardsRenderQueued(deckId, entries = []) {
   if (!entries.length) return;
   await ensureSchema();
   const stampedAt = new Date().toISOString();
-  await queueRecordWrite(deckId, () => query(
+  const { rowCount } = await queueRecordWrite(deckId, () => query(
     `UPDATE deck_cards c
        SET definition = c.definition || jsonb_build_object('render', v.render)
        FROM unnest($2::uuid[], $3::jsonb[]) AS v(id, render)
@@ -472,6 +472,8 @@ export async function markCardsRenderQueued(deckId, entries = []) {
          AND COALESCE(c.definition->'render'->>'jobId', '') <> v.render->>'jobId'`,
     [deckId, entries.map((e) => e.cardId), entries.map((e) => ({ ...e.render, updatedAt: stampedAt }))],
   ));
+  // Wire-stripped bookkeeping: open tabs need to see "queued", peers need nothing.
+  if (rowCount > 0) emitRecordInvalidated(DECK_KIND, deckId);
 }
 
 /**
@@ -481,11 +483,13 @@ export async function markCardsRenderQueued(deckId, entries = []) {
  * queued stamp above this edits only the wire-stripped `render` record, so
  * neither clock moves (#7364).
  */
-export function markCardRenderTerminal(deckId, cardId, { jobId, status, error = null }) {
-  return patchCard(deckId, cardId, (d) => {
+export async function markCardRenderTerminal(deckId, cardId, { jobId, status, error = null }) {
+  const card = await patchCard(deckId, cardId, (d) => {
     if (!d.render || d.render.jobId !== jobId) return false;
     d.render = { ...d.render, status, error: error || null, updatedAt: new Date().toISOString() };
   }, { missingOk: true, touch: false, touchCard: false });
+  if (card) emitRecordInvalidated(DECK_KIND, deckId);
+  return card;
 }
 
 /**
@@ -741,7 +745,11 @@ export async function mergeDecksFromSync(remoteRecords, { source = { via: 'sync'
       if (merged) await setSyncBaseHash(DECK_KIND, id, contentHashForRecord(DECK_KIND, merged));
       return true;
     });
-    if (applied) changed += 1;
+    if (applied) {
+      changed += 1;
+      // Clients only: the merge came from a peer, so it must not queue a push back.
+      emitRecordInvalidated(DECK_KIND, id);
+    }
   }
   await flushBaseHashes();
   if (changed > 0) console.log(`🃏 deck sync: merged ${changed} deck(s)`);

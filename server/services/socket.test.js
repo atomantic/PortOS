@@ -622,10 +622,20 @@ describe('socket.js — initSocket', () => {
     // A write made for a tab's request names that tab's socket, so it can skip refetching its own change.
     writeOriginScope({ get: () => 'socket-example' }, {}, () => emitRecordUpdated('musicVideoProject', 'mv-own'));
     writeOriginScope({ get: () => 'not a socket id!' }, {}, () => emitRecordUpdated('musicVideoProject', 'mv-unlabeled'));
-    emitRecordUpdated('unrelated', 'example');
+    emitRecordUpdated('deck', 'deck-example');
+    emitRecordInvalidated('deck', 'deck-invalidated');
+    emitRecordDeleted('moodBoard', 'board-example');
+    // Kinds with a documented reason for no client channel are not forwarded.
+    emitRecordUpdated('fableLoom', 'loom-example');
     expect(io.emitted.filter(([name]) => name === 'pipeline-series:changed')).toEqual([
       ['pipeline-series:changed', { id: 'series-example' }],
     ]);
+    expect(io.emitted.filter(([name]) => name === 'deck:changed')).toEqual([
+      ['deck:changed', { id: 'deck-example' }],
+      ['deck:changed', { id: 'deck-invalidated' }],
+    ]);
+    expect(io.emitted.filter(([name]) => name === 'mood-board:changed')).toEqual([['mood-board:changed', { id: 'board-example' }]]);
+    expect(io.emitted.some(([name]) => name.startsWith('fableloom') && name.includes('changed'))).toBe(false);
     expect(io.emitted.filter(([name]) => name === 'universe:changed')).toEqual([
       ['universe:changed', { id: 'universe-example' }],
     ]);

@@ -41,6 +41,8 @@ import useUrlParams from '../hooks/useUrlParams';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
 import useFieldDraft from '../hooks/useFieldDraft';
 import useListResource from '../hooks/useListResource';
+import useCoalescedRead from '../hooks/useCoalescedRead';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useSseProgress } from '../hooks/useSseProgress';
 import { DECK_KIND_LABELS, cardInFlightJobId, composeCardRenderPrompt, deckCompletion } from '../lib/decks';
 import {
@@ -110,6 +112,17 @@ function DeckEditor({ id }) {
 
   useEffect(() => { load(); }, [load]);
 
+  // A render finishing in another tab, an agent run or a peer sync re-reads this deck in place.
+  // No spinner, and a failed or 404 read keeps what is shown. Field drafts live in their own
+  // buffers, so only a changed server value replaces what the user is typing over.
+  const readInBackground = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    const data = await getDeck(id, { silent: true }).catch(() => null);
+    if (data && mountedRef.current && seq === loadSeqRef.current) setDeck(data);
+  }, [id, mountedRef]);
+  const refresh = useCoalescedRead(readInBackground);
+  useSocketEvent('deck:changed', (payload) => { if (payload?.id === id) refresh(); }, { reconcile: refresh });
+
   // Merge a patch into one card of the local deck.
   // A saved card replaces the local copy whole: fields the server dropped
   // (a withdrawn approval) must not survive a merge.
@@ -129,7 +142,10 @@ function DeckEditor({ id }) {
       toast.error(`Save failed: ${err.message}`);
       return null;
     });
-    if (next && mountedRef.current) setDeck(next);
+    if (next && mountedRef.current) {
+      loadSeqRef.current += 1; // supersede a background read that began before this save
+      setDeck(next);
+    }
     return !!next;
   }, [id, mountedRef]);
 

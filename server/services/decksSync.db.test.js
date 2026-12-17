@@ -12,6 +12,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-decks-sync-') }));
 import { checkHealth, ensureSchema, query, close } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { recordEvents } from './sharing/recordEvents.js';
 import { sanitizeRecordForWire } from '../lib/syncWire.js';
 import { contentHashForRecord, flushBaseHashes, __resetBaseHashCacheForTests } from '../lib/conflictJournal.js';
 import {
@@ -43,6 +44,39 @@ const make = async (name) => {
 // wire projection, so these tests exercise the same bytes the push ships.
 const asWire = (deck, patch = {}) => ({ ...sanitizeRecordForWire('deck', deck), ...patch });
 const later = (iso, ms) => new Date(new Date(iso).getTime() + ms).toISOString();
+
+// What the client bridge hears while `run` executes, as `${event}:${recordId}` for decks.
+async function deckEventsDuring(run) {
+  const heard = [];
+  const listeners = ['updated', 'invalidated', 'deleted'].map((event) => {
+    const listener = ({ recordKind, recordId }) => { if (recordKind === DECK_KIND) heard.push(`${event}:${recordId}`); };
+    recordEvents.on(event, listener);
+    return [event, listener];
+  });
+  try { await run(); } finally { for (const [event, listener] of listeners) recordEvents.off(event, listener); }
+  return heard;
+}
+
+describe.skipIf(!ready)('deck client invalidation', () => {
+  it('announces render bookkeeping and peer merges to clients only, never as a push-worthy update', async () => {
+    const deck = await make('Live Refresh');
+    const card = deck.cards[0];
+
+    expect(await deckEventsDuring(() => markCardsRenderQueued(deck.id, [{ cardId: card.id, render: { jobId: 'job-live', status: 'queued' } }])))
+      .toEqual([`invalidated:${deck.id}`]);
+    // Re-stamping the same job changes nothing, so it announces nothing.
+    expect(await deckEventsDuring(() => markCardsRenderQueued(deck.id, [{ cardId: card.id, render: { jobId: 'job-live', status: 'queued' } }])))
+      .toEqual([]);
+    // A stale failure for a superseded job changes nothing either.
+    expect(await deckEventsDuring(() => markCardRenderTerminal(deck.id, card.id, { jobId: 'job-old', status: 'failed' }))).toEqual([]);
+    expect(await deckEventsDuring(() => markCardRenderTerminal(deck.id, card.id, { jobId: 'job-live', status: 'failed', error: 'boom' })))
+      .toEqual([`invalidated:${deck.id}`]);
+
+    const remote = asWire(await getDeckForSync(deck.id), { name: 'Renamed by peer', updatedAt: later(deck.updatedAt, 60_000) });
+    expect(await deckEventsDuring(() => mergeDecksFromSync([remote]))).toEqual([`invalidated:${deck.id}`]);
+    expect(await deckEventsDuring(() => mergeDecksFromSync([remote]))).toEqual([]);
+  });
+});
 
 describe.skipIf(!ready)('deck federation', () => {
   it('merges a newer remote deck and leaves an older one alone', async () => {

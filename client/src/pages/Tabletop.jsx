@@ -26,6 +26,7 @@ import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
 import toast from '../components/ui/Toast';
 import { useSocketEvent } from '../hooks/useSocketEvent';
+import useCoalescedRead from '../hooks/useCoalescedRead';
 import TabletopOverview from '../components/tabletop/TabletopOverview.jsx';
 import TabletopComponentsPanel from '../components/tabletop/TabletopComponentsPanel.jsx';
 import TabletopRulebookPanel from '../components/tabletop/TabletopRulebookPanel.jsx';
@@ -58,22 +59,6 @@ const TITLE = 'Board & Card Games';
 const START_EMPTY = '';
 const START_PLAYING = 'roster:playing';
 const START_TAROT = 'roster:tarot';
-
-// Run `read` now, or once more after the read in flight when one is running, so a burst of
-// `tabletop:changed` events (a batch of renders settling) costs at most two reads.
-function useCoalescedRead(read) {
-  const state = useRef({ running: false, again: false });
-  const run = useCallback(() => {
-    if (state.current.running) { state.current.again = true; return; }
-    state.current = { running: true, again: false };
-    Promise.resolve(read()).finally(() => {
-      const again = state.current.again;
-      state.current = { running: false, again: false };
-      if (again) run();
-    });
-  }, [read]);
-  return run;
-}
 
 export default function Tabletop() {
   const { id } = useParams();
