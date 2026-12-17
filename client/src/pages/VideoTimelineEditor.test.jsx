@@ -328,7 +328,7 @@ describe('timeline render jobs', () => {
 
       act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip' } }));
       expect(await screen.findByText('Media History')).toBeInTheDocument();
-      expect(router.state.location.search).toBe('?focus=rendered-clip');
+      expect(router.state.location.search).toBe('?preview=' + encodeURIComponent('video:rendered-clip'));
       expect(toastError).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
