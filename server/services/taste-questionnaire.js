@@ -6,7 +6,7 @@
  * with branching follow-up questions based on responses.
  */
 
-import { readFile, unlink } from 'fs/promises';
+import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
@@ -22,364 +22,20 @@ import { isPlainObject } from '../lib/objects.js';
 import { resolveTextProvider, callProviderAISimple } from './aiProvider.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { digitalTwinEvents, loadMeta, saveMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
-import { ensureDocumentInMeta } from './digitalTwin/digital-twin-helpers.js';
+import { digitalTwinEvents } from './digitalTwin/digital-twin-meta.js';
+import { TASTE_SECTIONS, findQuestionDef, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';
+import { appendToAestheticsDoc, writeAestheticsDocument } from './tasteAestheticsDoc.js';
+
+// Existing importers read the section catalog from this module.
+export { TASTE_SECTIONS };
 
 const DIGITAL_TWIN_DIR = PATHS.digitalTwin;
-const AESTHETICS_DOC = 'AESTHETICS.md';
 const TASTE_PROFILE_FILE = join(DIGITAL_TWIN_DIR, 'taste-profile.json');
 const NO_API_PROVIDER_HINT = 'No API-based AI provider is configured. Open AI Providers (e.g. LM Studio, OpenAI, Anthropic) and add one — CLI providers like Claude Code can\'t run this analysis.';
 
 function now() {
   return new Date().toISOString();
 }
-
-// =============================================================================
-// QUESTION DEFINITIONS
-// =============================================================================
-
-// Each section has core questions and conditional follow-ups.
-// Follow-ups trigger when a core answer matches certain keywords/conditions.
-export const TASTE_SECTIONS = {
-  movies: {
-    label: 'Movies & Film',
-    description: 'Your relationship with cinema — what resonates visually, emotionally, narratively',
-    icon: 'Film',
-    color: 'red',
-    questions: [
-      {
-        id: 'movies-core-1',
-        text: 'Name 3-5 films you consider near-perfect. What specifically makes each one resonate with you?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'movies-fu-visual',
-            trigger: 'visual|cinematography|shot|color|frame|aesthetic|look',
-            text: 'You mentioned visual elements. Do you gravitate more toward naturalistic cinematography (handheld, available light) or highly stylized/composed frames? Any specific directors of photography whose work you love?'
-          },
-          {
-            id: 'movies-fu-narrative',
-            trigger: 'story|narrative|character|plot|writing|dialogue',
-            text: 'You value narrative craft. Do you prefer tight, economical storytelling or sprawling, layered narratives? Are you drawn to ambiguity or resolution?'
-          },
-          {
-            id: 'movies-fu-mood',
-            trigger: 'mood|atmosphere|feeling|tone|vibe|haunting|intense',
-            text: 'Atmosphere matters to you. Describe the ideal emotional texture of a film that really grabs you — dark and brooding? Electric and frenetic? Meditative and slow?'
-          }
-        ]
-      },
-      {
-        id: 'movies-core-2',
-        text: 'What genres or styles do you actively avoid in film, and why?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'movies-fu-exception',
-            trigger: 'except|but|unless|sometimes|one|though',
-            text: 'It sounds like there are exceptions to your avoidance. What is it about those exceptions that overcomes your usual resistance?'
-          }
-        ]
-      },
-      {
-        id: 'movies-core-3',
-        text: 'Think about the last film that genuinely surprised you or changed how you see something. What was it and what shifted?',
-        type: 'text',
-        followUps: []
-      }
-    ]
-  },
-  music: {
-    label: 'Music & Sound',
-    description: 'How you use music — background, active listening, emotional regulation, cognitive tool',
-    icon: 'Music',
-    color: 'green',
-    questions: [
-      {
-        id: 'music-core-1',
-        text: 'Describe your music taste in terms of what it does for you functionally. What do you listen to when you need to focus? To energize? To decompress?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'music-fu-focus',
-            trigger: 'focus|concentrate|work|deep|flow|code|write',
-            text: 'For focus music — do you need something without lyrics, or can you tune out vocals? Do you prefer repetitive/minimal textures or complex evolving soundscapes?'
-          },
-          {
-            id: 'music-fu-energy',
-            trigger: 'energy|pump|gym|run|workout|drive|hype',
-            text: 'For energy music — is it the tempo that matters most, or the emotional intensity? Name a track that always delivers.'
-          }
-        ]
-      },
-      {
-        id: 'music-core-2',
-        text: 'What artists or albums have had a lasting impact on your musical identity? The ones you return to across years.',
-        type: 'text',
-        followUps: [
-          {
-            id: 'music-fu-era',
-            trigger: 'teen|young|college|childhood|growing up|first|early',
-            text: 'Formative music is powerful. Has your taste evolved significantly since then, or do those early influences still define your core preference?'
-          }
-        ]
-      },
-      {
-        id: 'music-core-3',
-        text: 'What sounds, instruments, or production styles do you find actively unpleasant or grating?',
-        type: 'text',
-        followUps: []
-      }
-    ]
-  },
-  visual_art: {
-    label: 'Visual Art & Design',
-    description: 'What you find beautiful, compelling, or worth staring at — from fine art to UI design',
-    icon: 'Palette',
-    color: 'violet',
-    questions: [
-      {
-        id: 'visual-core-1',
-        text: 'Minimalist or maximalist? Where do you fall on this spectrum and why? Think about the spaces, screens, and objects you surround yourself with.',
-        type: 'text',
-        followUps: [
-          {
-            id: 'visual-fu-minimal',
-            trigger: 'minimal|clean|simple|less|sparse|white space|negative space',
-            text: 'Within minimalism, there are flavors — Japanese wabi-sabi (imperfect, organic), Scandinavian (warm functional), or Swiss/Bauhaus (geometric precision). Which resonates most?'
-          },
-          {
-            id: 'visual-fu-maximal',
-            trigger: 'maximal|bold|busy|layer|complex|rich|ornate|detail',
-            text: 'Within maximalism — are you drawn to controlled density (like intricate patterns or data-dense dashboards) or exuberant chaos (like street art or collage)?'
-          }
-        ]
-      },
-      {
-        id: 'visual-core-2',
-        text: 'What color palettes or color combinations make you feel something? Both ones you love and ones you find repulsive.',
-        type: 'text',
-        followUps: [
-          {
-            id: 'visual-fu-dark',
-            trigger: 'dark|black|moody|shadow|contrast|neon',
-            text: 'You lean toward darker palettes. Is this about drama/contrast, or about comfort/coziness? Do you prefer pure black backgrounds or very dark grays/blues?'
-          },
-          {
-            id: 'visual-fu-warm',
-            trigger: 'warm|earth|natural|wood|brown|amber|terracotta|sunset',
-            text: 'You gravitate toward warm tones. Is there a natural material or environment that captures your ideal color world? Desert, forest, coastline?'
-          }
-        ]
-      },
-      {
-        id: 'visual-core-3',
-        text: 'Name a design movement, artist, or visual style that you feel genuinely represents your aesthetic sensibility.',
-        type: 'text',
-        followUps: []
-      }
-    ]
-  },
-  architecture: {
-    label: 'Architecture & Spaces',
-    description: 'The built environments that make you feel at home, inspired, or in awe',
-    icon: 'Building',
-    color: 'amber',
-    questions: [
-      {
-        id: 'arch-core-1',
-        text: 'Describe your ideal living space. Not what you can afford — what you would build if constraints didn\'t exist. Materials, light, layout, relationship to outdoors.',
-        type: 'text',
-        followUps: [
-          {
-            id: 'arch-fu-light',
-            trigger: 'light|window|glass|sun|bright|open|natural light',
-            text: 'Natural light is important to you. Do you prefer dramatic directional light (like a cathedral) or diffuse even illumination? Floor-to-ceiling glass or carefully placed apertures?'
-          },
-          {
-            id: 'arch-fu-material',
-            trigger: 'concrete|wood|steel|stone|brick|glass|material',
-            text: 'You mentioned specific materials. Do you prefer raw/exposed materials (concrete, steel) or finished/refined surfaces? Is tactile quality important?'
-          }
-        ]
-      },
-      {
-        id: 'arch-core-2',
-        text: 'What architectural styles or environments make you uncomfortable or feel wrong? Think about spaces where you feel anxious, uninspired, or trapped.',
-        type: 'text',
-        followUps: []
-      },
-      {
-        id: 'arch-core-3',
-        text: 'Think about a building or space you visited that left a lasting impression. What was it and why did it affect you?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'arch-fu-sacred',
-            trigger: 'church|temple|museum|library|sacred|spiritual|awe',
-            text: 'Sounds like you respond to spaces with a sense of reverence or gravity. Is this about scale, silence, age, or something else? Do secular spaces ever achieve this for you?'
-          }
-        ]
-      }
-    ]
-  },
-  food: {
-    label: 'Food & Culinary',
-    description: 'Your relationship with food — flavor profiles, cuisines, dining experiences, cooking philosophy',
-    icon: 'UtensilsCrossed',
-    color: 'orange',
-    questions: [
-      {
-        id: 'food-core-1',
-        text: 'What cuisines or flavor profiles do you find yourself craving most often? Be specific — not just "Italian" but what about it.',
-        type: 'text',
-        followUps: [
-          {
-            id: 'food-fu-spice',
-            trigger: 'spic|heat|chili|pepper|hot|szechuan|thai|indian|capsaicin',
-            text: 'You gravitate toward heat/spice. Is it about the endorphin rush, the complexity it adds, or the cultural context? Do you have a preferred type of heat (bright chili vs deep smoky)?'
-          },
-          {
-            id: 'food-fu-umami',
-            trigger: 'umami|savory|depth|ferment|miso|soy|mushroom|rich|broth',
-            text: 'You appreciate deep savory flavors. Do you actively seek out fermented foods? How do you feel about acquired-taste ingredients like fish sauce, natto, or blue cheese?'
-          }
-        ]
-      },
-      {
-        id: 'food-core-2',
-        text: 'Do you cook? If so, describe your cooking style — improvisational or recipe-following, simple or ambitious, comfort food or experimental?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'food-fu-improv',
-            trigger: 'improv|experiment|invent|no recipe|freestyle|whatever|fridge',
-            text: 'You cook intuitively. What are your go-to base ingredients or flavor building blocks that you always have on hand?'
-          }
-        ]
-      },
-      {
-        id: 'food-core-3',
-        text: 'Describe the ideal dining experience. Is it about the food quality, the setting, the company, the ritual? What matters most?',
-        type: 'text',
-        followUps: []
-      }
-    ]
-  },
-  fashion: {
-    label: 'Fashion & Texture',
-    description: 'Material preferences, tactile comfort, color wardrobe, style identity',
-    icon: 'Shirt',
-    color: 'pink',
-    questions: [
-      {
-        id: 'fashion-core-1',
-        text: 'What materials or fabrics do you gravitate toward? Think about what feels right against your skin, what you reach for instinctively — cotton, linen, wool, synthetics, leather?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'fashion-fu-texture',
-            trigger: 'texture|soft|rough|smooth|feel|tactile|touch|sensory',
-            text: 'Tactile experience matters to you. Do you choose clothing primarily by how it feels, or is visual appearance more important? Are there textures you absolutely cannot tolerate?'
-          },
-          {
-            id: 'fashion-fu-natural',
-            trigger: 'natural|organic|linen|cotton|wool|silk|sustainable|eco',
-            text: 'You lean toward natural materials. Is this about comfort, ethics, aesthetics, or all three? Do you actively avoid synthetics?'
-          }
-        ]
-      },
-      {
-        id: 'fashion-core-2',
-        text: 'Describe your color wardrobe — what colors dominate your closet? Where do you fall on the formality spectrum, from athleisure to tailored?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'fashion-fu-minimal',
-            trigger: 'minimalist|capsule|neutral|black|simple|uniform|same',
-            text: 'You favor a minimalist wardrobe approach. Is this about decision fatigue, aesthetic conviction, or practicality? Do you have a signature look or uniform?'
-          },
-          {
-            id: 'fashion-fu-color',
-            trigger: 'color|bright|pattern|print|bold|statement|express',
-            text: 'You use color expressively. Do you dress for mood, season, or self-expression? Are there colors you associate with specific feelings or identities?'
-          }
-        ]
-      },
-      {
-        id: 'fashion-core-3',
-        text: 'How would you describe your style identity? What fashion movements, eras, or anti-fashion positions resonate with you? What do you refuse to wear?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'fashion-fu-vintage',
-            trigger: 'vintage|retro|thrift|secondhand|era|classic|timeless',
-            text: 'You connect with vintage or classic style. Is there a specific era that defines your aesthetic? Do you actively seek out vintage pieces, or is it more about the timeless quality?'
-          }
-        ]
-      }
-    ]
-  },
-  digital: {
-    label: 'Digital & Interface',
-    description: 'Dark/light mode, information density, tool aesthetics, digital environment preferences',
-    icon: 'Monitor',
-    color: 'cyan',
-    questions: [
-      {
-        id: 'digital-core-1',
-        text: 'Dark mode or light mode — and why? How do you feel about information density on screen? Do you prefer spacious layouts or packed dashboards? What about animations and transitions?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'digital-fu-darkmode',
-            trigger: 'dark mode|dark theme|dark|night|black background|oled',
-            text: 'You prefer dark interfaces. Is it about eye comfort, aesthetics, or focus? Do you prefer true black (#000) or dark gray? How do you feel about pure white text on dark backgrounds vs softer contrast?'
-          },
-          {
-            id: 'digital-fu-minimal',
-            trigger: 'minimal|clean|simple|spacious|breathing room|whitespace',
-            text: 'You value visual breathing room. Does this extend to your desktop, file organization, and browser tabs? Or is the preference purely about UI design?'
-          },
-          {
-            id: 'digital-fu-dense',
-            trigger: 'dense|packed|data|dashboard|information|everything visible|power user',
-            text: 'You like information-dense interfaces. Is this about efficiency, control, or the satisfaction of seeing everything at once? Name a tool that gets information density right for you.'
-          }
-        ]
-      },
-      {
-        id: 'digital-core-2',
-        text: 'What software tools feel genuinely good to use — not just functional, but aesthetically satisfying? What makes them feel that way?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'digital-fu-craft',
-            trigger: 'craft|polish|attention to detail|animation|smooth|responsive|fast',
-            text: 'You appreciate software craftsmanship. How much does performance (speed, responsiveness) factor into your aesthetic experience of software vs visual design alone?'
-          },
-          {
-            id: 'digital-fu-cluttered',
-            trigger: 'cluttered|bloated|heavy|slow|electron|ugly|hate',
-            text: 'You have strong negative reactions to certain software aesthetics. Is it the visual clutter, the performance overhead, or the feeling of disrespect for your attention?'
-          }
-        ]
-      },
-      {
-        id: 'digital-core-3',
-        text: 'Describe your ideal notification and attention style. How do you manage digital interruptions? What does your ideal digital environment look like in terms of focus and distraction?',
-        type: 'text',
-        followUps: [
-          {
-            id: 'digital-fu-focus',
-            trigger: 'focus|distraction|notification|dnd|do not disturb|quiet|silence|zen',
-            text: 'You actively manage digital attention. Do you use specific tools or systems for this? Is your approach about discipline, environment design, or both?'
-          }
-        ]
-      }
-    ]
-  }
-};
 
 // =============================================================================
 // DATA ACCESS
@@ -501,8 +157,7 @@ function staleSummaryError(scopeLabel) {
 
 function buildTranscript(sectionId, responses) {
   return responses.map(r => {
-    const qDef = findQuestionDef(sectionId, r.questionId);
-    return `Q: ${qDef?.text || r.questionId}\nA: ${r.answer}`;
+    return `Q: ${resolveQuestionText(sectionId, r)}\nA: ${r.answer}`;
   }).join('\n\n');
 }
 
@@ -640,10 +295,12 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
 
     // Prevent duplicate answers
     const existing = section.responses.find(r => r.questionId === questionId);
+    let stored = existing;
     if (existing) {
       existing.answer = answer;
       existing.updatedAt = now();
       if (source) existing.source = source;
+      if (generatedQuestion && !existing.generatedQuestion) existing.generatedQuestion = generatedQuestion;
     } else {
       const responseEntry = {
         questionId,
@@ -654,6 +311,7 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
       if (generatedQuestion) responseEntry.generatedQuestion = generatedQuestion;
       if (identityContextUsed) responseEntry.identityContextUsed = identityContextUsed;
       section.responses.push(responseEntry);
+      stored = responseEntry;
     }
 
     if (!profile.createdAt) profile.createdAt = now();
@@ -665,7 +323,7 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
 
     // Also update the AESTHETICS.md document with the response — inside the
     // boundary, since it is a read-modify-write of its own.
-    await appendToAestheticsDoc(sectionId, config, questionId, answer);
+    await appendToAestheticsDoc(sectionId, config, resolveQuestionText(sectionId, stored), answer);
 
     return { sectionStatus: section.status, totalResponses: section.responses.length };
   }));
@@ -880,11 +538,10 @@ export async function getSectionResponses(sectionId) {
   const sectionData = profile.sections[sectionId] || { responses: [] };
 
   return sectionData.responses.map(r => {
-    const qDef = findQuestionDef(sectionId, r.questionId);
     const isPersonalized = r.questionId.includes('-p25-') || r.source === 'personalized';
     return {
       questionId: r.questionId,
-      questionText: isPersonalized ? (r.generatedQuestion || r.questionId) : (qDef?.text || r.questionId),
+      questionText: resolveQuestionText(sectionId, r),
       answer: r.answer,
       isFollowUp: r.questionId.includes('-fu-'),
       isPersonalized,
@@ -953,8 +610,7 @@ async function aggregateIdentityContext(sectionId) {
     const config = TASTE_SECTIONS[sid];
     if (!config) continue;
     const excerpt = sectionData.responses.slice(0, 3).map(r => {
-      const qDef = findQuestionDef(sid, r.questionId);
-      return `Q: ${qDef?.text || r.questionId}\nA: ${r.answer.slice(0, 300)}`;
+      return `Q: ${resolveQuestionText(sid, r)}\nA: ${r.answer.slice(0, 300)}`;
     }).join('\n\n');
     if (excerpt) {
       sources.push({ name: `taste:${sid}`, heading: `Taste: ${config.label}`, content: excerpt });
@@ -1063,131 +719,4 @@ Generate exactly ONE question. Do not include any preamble, numbering, or explan
     },
     reason: null
   };
-}
-
-// =============================================================================
-// HELPERS
-// =============================================================================
-
-function findQuestionDef(sectionId, questionId) {
-  const config = TASTE_SECTIONS[sectionId];
-  if (!config) return null;
-
-  for (const q of config.questions) {
-    if (q.id === questionId) return q;
-    for (const fu of q.followUps) {
-      if (fu.id === questionId) return fu;
-    }
-  }
-  return null;
-}
-
-// Peer sync replaces a document body whose peer stamp is strictly newer, so every
-// AESTHETICS.md write must stamp its meta entry in the same meta-locked section.
-// Callers hold the backup lease outside the taste queue, matching live restore
-// (lock order: backup lease → taste queue → meta lock; sync takes the taste
-// queue outside the meta lock).
-//
-// The taste-profile write already committed before this helper runs. Publication
-// stamps a private meta clone and, if that save fails, puts the previous
-// markdown bytes back (or removes a file this attempt created). The hot cache
-// stays on the persisted record because loadMeta returns that object and
-// saveMeta replaces it only after the write lands. A retry then appends the
-// already-saved answer once onto the restored document.
-const publishAestheticsDoc = (write) => withMetaLock(async () => {
-  const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
-  const previousContent = await readAestheticsBytes(targetPath);
-  const wrote = await write();
-  try {
-    const meta = structuredClone(await loadMeta());
-    ensureDocumentInMeta(meta, AESTHETICS_DOC, 'Aesthetic Preferences', 'creative');
-    await saveMeta(meta);
-  } catch (err) {
-    if (wrote) await restoreAestheticsBytes(targetPath, previousContent);
-    throw err;
-  }
-});
-
-async function readAestheticsBytes(targetPath) {
-  try {
-    return await readFile(targetPath);
-  } catch (err) {
-    if (err.code === 'ENOENT') return null;
-    throw err;
-  }
-}
-
-async function restoreAestheticsBytes(targetPath, previousContent) {
-  try {
-    if (previousContent === null) await unlink(targetPath);
-    else await atomicWrite(targetPath, previousContent, { mode: 0o600, dirMode: 0o700 });
-  } catch (restoreErr) {
-    console.error(`❌ Taste aesthetics restore failed: ${restoreErr.message}`);
-  }
-}
-
-const appendToAestheticsDoc = (...args) => publishAestheticsDoc(() => appendToAestheticsFile(...args));
-
-async function appendToAestheticsFile(sectionId, config, questionId, answer) {
-  const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
-  let content = '';
-
-  if (existsSync(targetPath)) {
-    content = await readFile(targetPath, 'utf-8');
-  } else {
-    content = '# Aesthetic Preferences\n\n';
-  }
-
-  const qDef = findQuestionDef(sectionId, questionId);
-  const questionText = qDef?.text || questionId;
-  const sectionHeader = `## ${config.label}`;
-  const entry = `### ${questionText}\n\n${answer}\n\n`;
-
-  // Add section header if not present
-  if (!content.includes(sectionHeader)) {
-    content += `\n${sectionHeader}\n\n`;
-  }
-
-  // Insert after the section header. A retry whose profile row already saved
-  // must not copy the same block again when the body still has it.
-  const headerIdx = content.indexOf(sectionHeader);
-  const afterHeader = headerIdx + sectionHeader.length;
-  const nextSection = content.indexOf('\n## ', afterHeader + 1);
-  const sectionBody = nextSection > -1 ? content.slice(afterHeader, nextSection) : content.slice(afterHeader);
-  if (sectionBody.includes(entry)) return false;
-
-  if (nextSection > -1) {
-    content = content.slice(0, nextSection) + entry + content.slice(nextSection);
-  } else {
-    content += entry;
-  }
-
-  await atomicWrite(targetPath, content, { mode: 0o600, dirMode: 0o700 });
-  return true;
-}
-
-const writeAestheticsDocument = (...args) => publishAestheticsDoc(() => writeAestheticsFile(...args));
-
-async function writeAestheticsFile(profileSummary, completedSections) {
-  const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
-
-  let content = '# Aesthetic Preferences\n\n';
-  content += '## Taste Profile Summary\n\n';
-  content += profileSummary + '\n\n';
-  content += '---\n\n';
-  content += '## Detailed Responses\n\n';
-
-  for (const [sectionId, data] of completedSections) {
-    const config = TASTE_SECTIONS[sectionId];
-    content += `### ${config.label}\n\n`;
-
-    for (const r of data.responses) {
-      const qDef = findQuestionDef(sectionId, r.questionId);
-      content += `**Q: ${qDef?.text || r.questionId}**\n\n`;
-      content += `${r.answer}\n\n`;
-    }
-  }
-
-  await atomicWrite(targetPath, content, { mode: 0o600, dirMode: 0o700 });
-  return true;
 }

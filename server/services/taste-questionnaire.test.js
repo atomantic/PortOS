@@ -673,3 +673,82 @@ describe('AESTHETICS.md metadata write failures (#17643)', () => {
     await expectAgreedPublication(previous);
   });
 });
+
+describe('personalized question text and unknown synced sections (#23832)', () => {
+  const PROVIDER = { id: 'provider-1', name: 'Example Provider', defaultModel: 'model-1' };
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const twinDir = () => join(tempRoot, 'digital-twin');
+  const profilePath = () => join(twinDir(), 'taste-profile.json');
+  const aestheticsPath = () => join(twinDir(), 'AESTHETICS.md');
+  const PERSONALIZED_ID = 'movies-p25-example';
+  const PERSONALIZED_TEXT = 'Which example film changed how you watch?';
+
+  beforeEach(() => rm(twinDir(), { recursive: true, force: true }));
+
+  const seedProfile = async (sections) => {
+    await mkdir(twinDir(), { recursive: true });
+    await writeFile(profilePath(), JSON.stringify({
+      version: '1.0.0', createdAt: T0, updatedAt: T0, profileSummary: null, lastSessionAt: T0, sections,
+    }));
+  };
+  const personalizedResponse = () => ({
+    questionId: PERSONALIZED_ID, answer: 'Example Film Two', answeredAt: T0,
+    source: 'personalized', generatedQuestion: PERSONALIZED_TEXT,
+  });
+
+  it('writes the generated question text, not its id, when a personalized answer is submitted', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    await taste.submitAnswer('movies', PERSONALIZED_ID, 'Example Film Two', {
+      source: 'personalized', generatedQuestion: PERSONALIZED_TEXT,
+    });
+    const body = await readFile(aestheticsPath(), 'utf-8');
+    expect(body).toContain(`### ${PERSONALIZED_TEXT}`);
+    expect(body).not.toContain(PERSONALIZED_ID);
+  });
+
+  it('feeds the generated question text into the section summary prompt and AESTHETICS.md', async () => {
+    await seedProfile({ movies: { status: 'completed', summary: null, responses: [personalizedResponse()] } });
+    const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
+    resolveTextProvider.mockResolvedValue(PROVIDER);
+    callProviderAISimple.mockResolvedValue({ text: '### Summary\n- fine' });
+    const taste = await import('./taste-questionnaire.js');
+
+    await taste.generateSectionSummary('movies');
+    expect(callProviderAISimple.mock.calls[0][2]).toContain(`Q: ${PERSONALIZED_TEXT}`);
+    expect(callProviderAISimple.mock.calls[0][2]).not.toContain(PERSONALIZED_ID);
+
+    await taste.generateOverallSummary();
+    const overallPrompt = callProviderAISimple.mock.calls[1][2];
+    expect(overallPrompt).toContain(`Q: ${PERSONALIZED_TEXT}`);
+    const body = await readFile(aestheticsPath(), 'utf-8');
+    expect(body).toContain(`**Q: ${PERSONALIZED_TEXT}**`);
+    expect(body).not.toContain(PERSONALIZED_ID);
+  });
+
+  it('keeps one block per question when an answer is edited', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    await taste.submitAnswer('movies', 'movies-core-1', 'Example Film One');
+    await taste.submitAnswer('movies', 'movies-core-2', 'Slow and quiet');
+    await taste.submitAnswer('movies', 'movies-core-1', 'Example Film Edited');
+    const body = await readFile(aestheticsPath(), 'utf-8');
+    expect(body).toContain('Example Film Edited');
+    expect(body).not.toContain('Example Film One');
+    expect(body).toContain('Slow and quiet');
+    expect(body.match(/^### /gm)).toHaveLength(2);
+  });
+
+  it('renders an unknown synced section instead of throwing after the summary persisted', async () => {
+    await seedProfile({
+      future_section: { status: 'completed', summary: null, responses: [{ questionId: 'future-1', answer: 'Example Answer', answeredAt: T0 }] },
+    });
+    const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
+    resolveTextProvider.mockResolvedValue(PROVIDER);
+    callProviderAISimple.mockResolvedValue({ text: '### Overall\n- fine' });
+    const taste = await import('./taste-questionnaire.js');
+
+    await expect(taste.generateOverallSummary()).resolves.toBeDefined();
+    const body = await readFile(aestheticsPath(), 'utf-8');
+    expect(body).toContain('### future_section');
+    expect(body).toContain('**Q: future-1**');
+  });
+});
