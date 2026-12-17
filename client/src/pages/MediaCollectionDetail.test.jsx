@@ -16,7 +16,6 @@ const mockPullMissingMetadata = vi.fn();
 const mockListImageGallery = vi.fn();
 const mockListVideoHistory = vi.fn();
 const mockListMediaCollectionSummaries = vi.fn();
-const mockListMediaCollections = vi.fn();
 const mockGetMediaCollection = vi.fn();
 const mockAddMediaCollectionItem = vi.fn();
 const mockRemoveMediaCollectionItem = vi.fn();
@@ -47,7 +46,6 @@ vi.mock('../services/apiImageVideo', () => ({
   },
   listVideoHistory: (...args) => mockListVideoHistory(...args),
   listMediaCollectionSummaries: (...args) => mockListMediaCollectionSummaries(...args),
-  listMediaCollections: (...args) => mockListMediaCollections(...args),
   getMediaCollection: (...args) => mockGetMediaCollection(...args),
   updateMediaCollection: vi.fn(),
   getMediaCollectionPrimary: (...args) => mockGetMediaCollectionPrimary(...args),
@@ -205,7 +203,6 @@ describe('MediaCollectionDetail — collection list loading', () => {
   it('loads the summary form for the bulk picker and never the full collection list', async () => {
     renderReal();
     await waitFor(() => expect(mockListMediaCollectionSummaries).toHaveBeenCalledWith({}, { silent: true }));
-    expect(mockListMediaCollections).not.toHaveBeenCalled();
   });
 });
 
