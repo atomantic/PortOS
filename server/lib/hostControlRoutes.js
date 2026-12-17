@@ -436,6 +436,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/voice/llm/residency',
   'GET /api/image-gen/setup/check',
   'GET /api/image-gen/setup/install',
+  // Both run nvidia-smi on every request on CUDA hosts.
+  'GET /api/system/gpu-telemetry',
+  'GET /api/system/processing',
 ]);
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
