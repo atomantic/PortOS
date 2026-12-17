@@ -320,7 +320,7 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
     return Promise.reject(ghQuotaError(until));
   }
   if (backoffKey !== null && ghBackoffActive(backoffKey)) {
-    return Promise.reject(new Error(`gh command backing off for ${backoffKey} after repeated failures`));
+    return Promise.reject(Object.assign(new Error(`gh command backing off for ${backoffKey} after repeated failures`), { code: 'GH_BACKOFF_ACTIVE' }));
   }
   noteGhCall(args);
   return new Promise((resolve, reject) => {

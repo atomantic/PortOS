@@ -28,6 +28,7 @@ import { readRepoBranchSnapshot } from './repoBranchSnapshot.js';
 import { execGit } from '../lib/execGit.js';
 import { listWorktrees, reapMergedWorktrees } from './worktreeManager.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
+import { isGhHandledWait } from '../lib/ghHandledWait.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { isForgeNoAccessError, logForgeNoAccessOnce } from '../lib/forgeAccessErrors.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
@@ -194,6 +195,8 @@ async function getOpenPrsByHead(repoPath, providedOrigin, { forgeExec = null, fo
       // Permanent until credentials change — one actionable line naming the
       // remedy, not one per scheduler tick.
       logForgeNoAccessOnce('branch-reconcile', repoSpec, err.message);
+    } else if (isGhHandledWait(err)) {
+      console.log(`⏭️ branch-reconcile: gh pr list waiting for ${repoSpec}: ${err.message}`);
     } else if (!isHostShuttingDown() && err.name !== 'AbortError') {
       console.error(`❌ branch-reconcile: gh pr list failed for ${repoSpec}: ${err.message}`);
     }

@@ -146,6 +146,24 @@ describe('unreachable forge (#3358)', () => {
     expect(resolveForgeExecOptionsMock).toHaveBeenCalledOnce();
   });
 
+  it.each(['GITHUB_QUOTA_WAIT', 'GH_BACKOFF_ACTIVE'])('logs a handled %s wait on stdout, never stderr', async (code) => {
+    git.getBranches.mockResolvedValue([
+      { name: 'claim/issue-1', isDefault: false, current: false, tracking: 'origin/claim/issue-1', merged: false }
+    ]);
+    wt.listWorktrees.mockResolvedValue([]);
+    git.hasBranchMergeEvidence.mockResolvedValue(false);
+    execGh.mockRejectedValue(Object.assign(new Error('gh waiting'), { code }));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await reconcile('/repo');
+      expect(error).not.toHaveBeenCalledWith(expect.stringContaining('gh pr list failed'));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('⏭️ branch-reconcile: gh pr list waiting'));
+    } finally {
+      log.mockRestore(); error.mockRestore();
+    }
+  });
+
   it('logs a no-access 404 ONCE per repo instead of once per cycle', async () => {
     // #7540: `Could not resolve to a Repository` is permanent until credentials
     // change, so re-narrating it every scheduler tick is pure noise.
@@ -815,6 +833,16 @@ describe('formatInFlightForPrompt', () => {
     );
     expect(block).toContain("Recommended dispatch (issue #77's labels): model:heavy, effort:max");
     expect(getIssueDispatchHintMock).toHaveBeenCalledWith(77, expect.objectContaining({ cwd: '/repo' }));
+  });
+
+  it("looks the issue's labels up with the app's per-repo forgeAccount credential", async () => {
+    getIssueDispatchHintMock.mockResolvedValue({ status: 'known', model: 'heavy', effort: null });
+    await formatInFlightForPrompt(
+      [{ branch: 'claim/issue-77', state: 'NEEDS_PR' }],
+      { defaultBranch: 'main', actions: {}, repoPath: '/repo', app: { forgeAccount: 'other-account' } }
+    );
+    expect(resolveForgeExecOptionsMock).toHaveBeenCalledWith('/repo', { forgeAccount: 'other-account' });
+    expect(getIssueDispatchHintMock).toHaveBeenCalledWith(77, { cwd: '/repo', env: PINNED_ENV });
   });
 
   it("names the issue's number from a cos/<task>/issue-<num>/<agent> branch", async () => {
