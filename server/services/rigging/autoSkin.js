@@ -55,6 +55,7 @@ import { requireRiggingInterpreter } from './readiness.js';
 import { buildHumanoidArmatureSpec } from './skeletonMapping.js';
 import { runRiggingWorker } from './workerProcess.js';
 import { getModel, mutateModel } from '../imageTo3d/db.js';
+import { failedAttemptPatch, isPublishedOnDisk } from '../imageTo3d/lastGoodResult.js';
 
 /** Per-record directory holding every rig run's published pair. */
 export const RIG_DIR_NAME = 'rig';
@@ -302,16 +303,20 @@ export async function rigImageTo3dModel(modelId, options = {}, { run = runAutoSk
     })));
   } catch (error) {
     if (!entered) throw error;
+    // A rejected re-rig keeps the earlier rig usable for animation (#23656): the
+    // published fields (`rigId`, `assetPath`, `summary`) are never overwritten here.
+    const published = Boolean(model.rig?.rigId) && await isPublishedOnDisk(model.rig?.assetPath);
     await mutateModel(modelId, (current) => ({
       ...current,
       rig: {
         ...(current.rig || {}),
-        status: 'failed',
-        error: String(error?.message || error).slice(0, 2_000),
-        reason: error?.context?.reason || error?.code || null,
-        metrics: error?.context?.metrics || null,
-        startedAt,
-        completedAt: now(),
+        ...failedAttemptPatch(published, {
+          error: String(error?.message || error).slice(0, 2_000),
+          reason: error?.context?.reason || error?.code || null,
+          metrics: error?.context?.metrics || null,
+          startedAt,
+          completedAt: now(),
+        }),
       },
     })).catch(() => {});
     throw error;
