@@ -1,5 +1,6 @@
 import { inputClass } from './controlClasses.js';
-import { useEffect, useState } from 'react';
+import useListResource from '../../hooks/useListResource.js';
+import ListLoadError from '../ui/ListLoadError.jsx';
 import ToggleChip from '../ui/ToggleChip.jsx';
 import {
   AUTONOMOUS_SONG_SOURCES,
@@ -11,6 +12,10 @@ import {
 } from '../../lib/musicVideoAutonomous.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 
+// Module-level so the hook's fetcher identity is stable across renders.
+const fetchEngines = () => listMusicEngines({ silent: true })
+  .then((data) => (Array.isArray(data?.engines) ? data.engines : (Array.isArray(data) ? data : [])));
+
 /**
  * Where an autonomous run's song comes from — Suno through the PortOS Browser or
  * a local Music Studio engine — plus the Suno-only opt-in to render locally when
@@ -19,21 +24,10 @@ import { listMusicEngines } from '../../services/apiMusic.js';
  * a partial draft patch.
  */
 export default function SongSourcePicker({ idPrefix, songSource, localFallback, localMusic, engines: propEngines, onChange }) {
-  const [engines, setEngines] = useState(propEngines || []);
   const showLocalOptions = songSource === 'local' || localFallback === true;
-
-  useEffect(() => {
-    if (propEngines || !showLocalOptions) return;
-    let active = true;
-    listMusicEngines({ silent: true })
-      .then((data) => {
-        if (!active) return;
-        const list = Array.isArray(data?.engines) ? data.engines : (Array.isArray(data) ? data : []);
-        setEngines(list);
-      })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [propEngines, showLocalOptions]);
+  const fetched = useListResource(fetchEngines, { enabled: !propEngines && showLocalOptions });
+  const engines = propEngines || fetched.items;
+  const enginesFailed = !propEngines && fetched.state === 'error';
 
   const type = localMusic?.type === 'code' ? 'code' : 'model';
   const engine = localMusic?.engine || '';
@@ -108,6 +102,7 @@ export default function SongSourcePicker({ idPrefix, songSource, localFallback, 
                     <option value={engine}>{engine} (configured)</option>
                   )}
                 </select>
+                {enginesFailed && <ListLoadError what="the audio engines" error={fetched.error} onRetry={fetched.retry} className="mt-1" />}
               </div>
             ) : (
               <div>

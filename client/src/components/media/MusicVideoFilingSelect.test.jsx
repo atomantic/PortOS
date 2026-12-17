@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 import MusicVideoFilingSelect from './MusicVideoFilingSelect';
 
+import { listMusicVideoProjectPicker } from '../../services/apiMusicVideo.js';
+
 vi.mock('../../services/apiMusicVideo.js', () => ({
   listMusicVideoProjectPicker: vi.fn(async () => ({ items: [{ id: 'mv-a', name: 'Example Video' }, { id: 'mv-b', name: 'Second Video' }] })),
 }));
@@ -27,5 +29,13 @@ describe('MusicVideoFilingSelect', () => {
     expect(screen.getByTestId('search').textContent).toBe('?musicVideo=mv-b');
     fireEvent.change(select, { target: { value: '' } });
     expect(screen.getByTestId('search').textContent).toBe('');
+  });
+
+  it('reports a failed project read with Retry instead of vanishing', async () => {
+    listMusicVideoProjectPicker.mockRejectedValueOnce(new Error('projects unreadable'));
+    render(<MemoryRouter initialEntries={['/media/video']}><MusicVideoFilingSelect /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/projects unreadable/);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText(/Music video/)).toBeInTheDocument();
   });
 });

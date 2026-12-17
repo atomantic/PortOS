@@ -1,8 +1,12 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
-import { useEffect, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { listMusicVideoProjectPicker } from '../../services/apiMusicVideo.js';
 import { MUSIC_VIDEO_FILING_PARAM } from '../../lib/musicVideoFiling.js';
+import useListResource from '../../hooks/useListResource.js';
+import ListLoadError from '../ui/ListLoadError.jsx';
+
+// Module-level so the hook's fetcher identity is stable across renders.
+const fetchProjects = () => listMusicVideoProjectPicker({ limit: 100 }, { silent: true }).then((page) => page?.items || []);
 
 /**
  * "For music video" picker on the Image Gen and Video Gen forms: the render
@@ -13,20 +17,14 @@ import { MUSIC_VIDEO_FILING_PARAM } from '../../lib/musicVideoFiling.js';
 export default function MusicVideoFilingSelect({ id = 'media-gen-music-video', disabled = false }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const value = searchParams.get(MUSIC_VIDEO_FILING_PARAM) || '';
-  const [projects, setProjects] = useState([]);
-  useEffect(() => {
-    let active = true;
-    listMusicVideoProjectPicker({ limit: 100 }, { silent: true })
-      .then((page) => { if (active) setProjects(page?.items || []); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const { items: projects, state, error, retry } = useListResource(fetchProjects);
   const pick = (projectId) => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
     if (projectId) next.set(MUSIC_VIDEO_FILING_PARAM, projectId);
     else next.delete(MUSIC_VIDEO_FILING_PARAM);
     return next;
   }, { replace: true });
+  if (state === 'error') return <ListLoadError what="music videos" error={error} onRetry={retry} />;
   if (!value && projects.length === 0) return null;
   const listed = projects.some((project) => project.id === value);
   return (
