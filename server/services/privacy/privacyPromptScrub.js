@@ -7,6 +7,7 @@ import { atomicWrite, PATHS, safeJSONParse } from '../../lib/fileUtils.js';
 import { COS_AGENT_ID_RE, COS_ARCHIVE_DATE_RE } from '../../lib/peerSyncValidation.js';
 import { hasStoredPrivacyFacts, redactActivePrivateOutput, redactStoredPrivacyPrompt } from '../../lib/privacyPrompt.js';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
+import { invalidateArchivedRecord } from '../cos/cosAgentIndex.js';
 import { scrubAgentRecordings } from '../cos/cosAgentStorage.js';
 import { childDirectories, readArtifact, withPrivacyScrub } from './privacyScrubFiles.js';
 import { historicalRedactor, scrubHistoricalScorer, updateHistoricalFeedback } from './privacyTwinHistory.js';
@@ -22,17 +23,31 @@ async function* agentDirectories(root) {
   }
 }
 
+// Archived metadata.json is the persisted agent record (summaries, task
+// description, result, error), so every string in it can echo a vault value.
+function scrubStrings(value, scrubValue) {
+  if (typeof value === 'string') return scrubValue(value);
+  if (Array.isArray(value)) return value.map(item => scrubStrings(item, scrubValue));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrubStrings(item, scrubValue)]));
+  }
+  return value;
+}
+
 async function scrubDirectory(directory, scrubValue, privateAgentIds, values) {
   const promptPath = join(directory, 'prompt.txt');
   const prompt = await readArtifact(promptPath);
   const promptHasFacts = prompt !== null && hasStoredPrivacyFacts(prompt);
   const metadataPath = join(directory, 'metadata.json');
-  const metadata = values ? null : safeJSONParse(await readArtifact(metadataPath), null);
+  const metadata = safeJSONParse(await readArtifact(metadataPath), null);
+  // Revocation passes (values set) also scrub echoed values from archived agent records.
+  const scrubbedMetadata = values && metadata && typeof metadata === 'object' ? scrubStrings(metadata, scrubValue) : metadata;
+  const metadataHasFacts = scrubbedMetadata !== metadata && JSON.stringify(scrubbedMetadata) !== JSON.stringify(metadata);
   const preview = typeof metadata?.prompt === 'string' ? metadata.prompt : null;
   const previewHasFacts = preview !== null && hasStoredPrivacyFacts(preview);
   const outputPath = join(directory, 'output.txt');
   const activePrivateOutput = redactActivePrivateOutput(outputPath, scrubValue);
-  if (!activePrivateOutput && !promptHasFacts && !previewHasFacts && !privateAgentIds.has(metadata?.agentId)) {
+  if (!activePrivateOutput && !promptHasFacts && !previewHasFacts && !metadataHasFacts && !privateAgentIds.has(metadata?.agentId)) {
     if (!values) return scrubHistoricalScorer(directory, metadata, prompt, scrubValue);
     return;
   }
@@ -54,7 +69,10 @@ async function scrubDirectory(directory, scrubValue, privateAgentIds, values) {
     const storedPreview = (promptHasFacts ? stored : redactStoredPrivacyPrompt(preview)).slice(0, 500);
     if (storedPreview !== preview) metadataPatch.prompt = storedPreview;
   }
-  if (Object.keys(metadataPatch).length) await atomicWrite(metadataPath, { ...metadata, ...metadataPatch });
+  if (metadataHasFacts || Object.keys(metadataPatch).length) {
+    await atomicWrite(metadataPath, { ...scrubbedMetadata, ...metadataPatch });
+    if (values) invalidateArchivedRecord(basename(directory));
+  }
   // Preserve the provenance marker after the rewrite so later vault
   // revocations can still find outputs from the same historical request.
   if (stored !== prompt) await atomicWrite(promptPath, stored);
