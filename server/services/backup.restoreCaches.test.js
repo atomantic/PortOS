@@ -47,6 +47,9 @@ import { withLock as withAutonomousJobsLock } from './autonomousJobs/constants.j
 import * as videoHistory from './videoGen/history.js';
 import * as autobiography from './autobiography.js';
 import * as sharingBuckets from './sharing/buckets.js';
+import * as calendarAccounts from './calendarAccounts.js';
+import * as epigenetic from './epigenetic.js';
+import { mutateGoals, queueDerivedIdentityWrite, loadJSON, saveJSON, GOALS_FILE, CHRONOTYPE_FILE, LONGEVITY_FILE } from './identity/store.js';
 
 vi.mock('../lib/jevPaths.js', async importOriginal => ({
   ...(await importOriginal()),
@@ -117,6 +120,80 @@ describe('live file restore caches', () => {
     await pending;
     await edited;
     expect(JSON.parse(await fs.readFile(path, 'utf8'))).toMatchObject(expected);
+  });
+
+  it.each([
+    {
+      name: 'goals.json',
+      subdirFilter: 'digital-twin/goals.json',
+      path: () => GOALS_FILE,
+      original: { goals: [], note: 'before' },
+      restored: { goals: [], note: 'restored' },
+      edit: () => mutateGoals(goals => ({ ...goals, edited: true }), { localOnly: true }),
+      expected: { note: 'restored', edited: true },
+    },
+    {
+      name: 'chronotype.json',
+      subdirFilter: 'digital-twin/chronotype.json',
+      path: () => CHRONOTYPE_FILE,
+      original: { type: 'before' },
+      restored: { type: 'restored' },
+      edit: () => queueDerivedIdentityWrite(CHRONOTYPE_FILE, async () => {
+        await saveJSON(CHRONOTYPE_FILE, { ...(await loadJSON(CHRONOTYPE_FILE, {})), edited: true });
+      }),
+      expected: { type: 'restored', edited: true },
+    },
+    {
+      name: 'longevity.json',
+      subdirFilter: 'digital-twin/longevity.json',
+      path: () => LONGEVITY_FILE,
+      original: { longevityScore: 1 },
+      restored: { longevityScore: 2 },
+      edit: () => queueDerivedIdentityWrite(LONGEVITY_FILE, async () => {
+        await saveJSON(LONGEVITY_FILE, { ...(await loadJSON(LONGEVITY_FILE, {})), edited: true });
+      }),
+      expected: { longevityScore: 2, edited: true },
+    },
+    {
+      name: 'calendar accounts.json',
+      subdirFilter: 'calendar/accounts.json',
+      path: () => join(PATHS.calendar, 'accounts.json'),
+      original: { 'cal-1': { id: 'cal-1', name: 'Before', type: 'outlook-calendar' } },
+      restored: { 'cal-1': { id: 'cal-1', name: 'Restored', type: 'outlook-calendar' } },
+      edit: () => calendarAccounts.updateSyncStatus('cal-1', 'success'),
+      expected: { 'cal-1': { name: 'Restored', lastSyncStatus: 'success' } },
+    },
+    {
+      name: 'epigenetic.json',
+      subdirFilter: 'meatspace/epigenetic.json',
+      path: () => join(PATHS.meatspace, 'epigenetic.json'),
+      original: { interventions: {}, lastUpdated: null },
+      restored: { interventions: { restored: { id: 'restored', name: 'Restored', logs: [] } }, lastUpdated: null },
+      edit: () => epigenetic.addIntervention({ id: 'queued', name: 'Queued' }),
+      expected: { interventions: { restored: { name: 'Restored' }, queued: { name: 'Queued' } } },
+    },
+  ])('fences $name so a queued write lands on the restored bytes', async ({ subdirFilter, path, original, restored, edit, expected }) => {
+    const file = path();
+    await fs.mkdir(dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify(original));
+    const proc = fakeProc();
+    spawn.mockReturnValueOnce(proc);
+    const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter });
+    let edited;
+    try {
+      await Promise.race([flush(), pending]);
+      edited = edit();
+      await new Promise(resolve => setImmediate(resolve));
+      // The queued write must not have touched the file while the restore holds the fence.
+      expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual(original);
+      await fs.writeFile(file, JSON.stringify(restored));
+    } finally {
+      proc.emit('close', 0);
+      await Promise.allSettled([pending, edited]);
+    }
+    await pending;
+    await edited;
+    expect(JSON.parse(await fs.readFile(file, 'utf8'))).toMatchObject(expected);
   });
 
   it('refreshes both Review Hub caches before a queued edit resumes after a partial restore', async () => {

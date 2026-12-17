@@ -214,6 +214,18 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
   });
 }
 
+/**
+ * Live-restore fence for goals.json, chronotype.json and longevity.json: drains
+ * in-flight read-modify-write turns on all three queues and holds them while
+ * the restore transfers. Acquisition order is goals, chronotype, longevity; no
+ * derived-write turn takes the goals queue, so the order cannot deadlock.
+ */
+export function withLiveRestore(restore) {
+  return goalsQueue('goals', () =>
+    queueDerivedIdentityWrite(CHRONOTYPE_FILE, () =>
+      queueDerivedIdentityWrite(LONGEVITY_FILE, () => restore())));
+}
+
 /** Edit the fresh document in place while returning a caller-specific result. */
 export async function editGoals(fn, options) {
   let result;
