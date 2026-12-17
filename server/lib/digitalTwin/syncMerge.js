@@ -1,7 +1,8 @@
 /**
- * Pure Digital Twin merge functions (no I/O). Cross-peer sync merges for the
- * identity dataset live here; `services/digitalTwin/digital-twin-sync.js` owns
- * the snapshot/apply file I/O and re-exports these for existing importers.
+ * Pure Digital Twin peer-sync merge functions (no I/O): LWW, union and tombstone merges.
+ *
+ * `services/digitalTwin/digital-twin-sync.js` owns the snapshot/apply file I/O and
+ * re-exports these for existing importers.
  */
 
 import { documentFilenameSchema, confidenceOverall } from '../digitalTwinSchemas.js';
