@@ -325,11 +325,55 @@ describe('taskDataInputs', () => {
         },
       },
     });
-    expect(resolveTokenEnv).not.toHaveBeenCalled();
+    expect(resolveTokenEnv).toHaveBeenCalledOnce();
     expect(listIssues).toHaveBeenCalledWith(expect.objectContaining({
       cli: 'gh',
       env: { PATH: '/bin' },
     }));
+  });
+
+  it('forwards the app forgeAccount pin and the host-scoped GHES credential overlay', async () => {
+    const listIssues = vi.fn().mockResolvedValue({ ok: true, issues: [] });
+    const resolveTokenEnv = vi.fn().mockResolvedValue({ GH_HOST: 'github.example.com', GH_ENTERPRISE_TOKEN: 'fixture-ghes-token' });
+    await resolveTaskDataInputs(['open-issues'], {
+      app: { ...APP, workTracker: 'github', forgeAccount: 'example-account' },
+      dependencies: {
+        resolveTracker: vi.fn().mockResolvedValue({ forge: 'gh', host: 'github.example.com' }),
+        resolveTokenEnv,
+        listIssues,
+        environment: { GH_TOKEN: 'ambient', GH_ENTERPRISE_TOKEN: 'ambient-enterprise', PATH: '/bin' },
+      },
+    });
+    expect(resolveTokenEnv).toHaveBeenCalledWith('/repo', expect.objectContaining({ forgeAccount: 'example-account' }));
+    expect(listIssues).toHaveBeenCalledWith(expect.objectContaining({
+      env: { PATH: '/bin', GH_HOST: 'github.example.com', GH_ENTERPRISE_TOKEN: 'fixture-ghes-token' },
+    }));
+  });
+
+  it('logs a handled GitHub quota wait on stdout, not stderr', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const waiting = vi.fn().mockResolvedValue({ code: -1, stdout: '', stderr: 'Waiting for GitHub quota', wait: true });
+      const failing = vi.fn().mockResolvedValue({ code: -1, stdout: '', stderr: 'boom' });
+      const run = (exec) => resolveTaskDataInputs(['open-issues'], {
+        app: APP,
+        dependencies: {
+          resolveTracker: vi.fn().mockResolvedValue({ forge: 'gh', host: 'github.com' }),
+          resolveTokenEnv: vi.fn().mockResolvedValue({}),
+          listIssues: (args) => listForgeOpenIssues({ ...args, exec }),
+        },
+      });
+      await run(waiting);
+      expect(warn).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('⏭️ Task data input "Open issues"'));
+      await run(failing);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      log.mockRestore(); warn.mockRestore(); error.mockRestore();
+    }
   });
 
   it('uses an explicitly resolved GitLab tracker even on an ambiguous host', async () => {

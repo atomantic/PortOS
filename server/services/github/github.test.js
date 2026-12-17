@@ -200,7 +200,7 @@ describe('execGh backoffKey', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
 
     await expect(execGh(['pr', 'list'], 5000, { backoffKey: 'github.com/o/r' }))
-      .rejects.toThrow(/backing off/);
+      .rejects.toMatchObject({ code: 'GH_BACKOFF_ACTIVE', message: expect.stringMatching(/backing off/) });
     expect(spawn).toHaveBeenCalledTimes(1); // second call never spawned a child
   });
 

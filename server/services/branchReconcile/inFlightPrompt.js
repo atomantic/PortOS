@@ -4,6 +4,7 @@ import { RECONCILE_AGENT_ID_PLACEHOLDER } from '../../lib/claimContinuation.js';
 import { agentApiCurl } from '../../lib/agent/agentApiToken.js';
 import { localApiBaseUrl } from '../../lib/networkExposure.js';
 import { getIssueDispatchHint } from '../github/github.js';
+import { resolveForgeExecOptions } from '../forgeExecOptions.js';
 import { issueNumberFromRef } from '../issueReconcile.js';
 import { ledgerPath, recordVerdictInstruction } from '../supersededLedger.js';
 import { readGithubPromptRequirements } from '../promptSections/githubRequiredCi.js';
@@ -212,10 +213,14 @@ export function limitBranchesForAgent(inFlight, branchesPerAgent) {
  * @param {string} [repoPath] - repo dir gh resolves the remote from
  * @returns {Promise<string>}
  */
-async function dispatchHintLineForBranch(branchName, repoPath) {
+async function dispatchHintLineForBranch(branchName, repoPath, forgeAccount = null) {
   const issueNumber = issueNumberFromRef(branchName);
   if (!issueNumber) return '';
-  const hint = await getIssueDispatchHint(issueNumber, { cwd: repoPath }).catch(() => ({ status: 'unavailable', model: null, effort: null }));
+  // Same per-repo credential as the PR scan, or a secondary-account repo's
+  // labels read as unavailable and the routing hint is silently dropped.
+  const hint = await resolveForgeExecOptions(repoPath, { forgeAccount })
+    .then(({ cwd, env }) => getIssueDispatchHint(issueNumber, { cwd, env }))
+    .catch(() => ({ status: 'unavailable', model: null, effort: null }));
   if (hint.status !== 'known' || (!hint.model && !hint.effort)) return '';
   // Rendered from the shared vocabulary rather than hand-spelled, so this line
   // cannot drift from the tiers/levels a filer writes. Canonical GitHub spelling:
@@ -240,7 +245,7 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
   // inline in the loop below) so N branches cost one round-trip's latency,
   // not N of them in series.
   const [dispatchLines, requirements] = await Promise.all([
-    Promise.all(inFlight.map((b) => dispatchHintLineForBranch(b.branch, repoPath))),
+    Promise.all(inFlight.map((b) => dispatchHintLineForBranch(b.branch, repoPath, app?.forgeAccount ?? null))),
     Promise.all(inFlight.map((b) => {
       if (!app || !actionOn(actions, 'autoMerge')) return null;
       const base = b.openPr?.baseRefName;

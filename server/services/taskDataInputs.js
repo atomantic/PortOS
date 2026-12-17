@@ -20,6 +20,7 @@ import { MAX_AUDIT_SLICE_CHARS, QUALITY_HEALTHY_THRESHOLD } from '../lib/auditDo
 import { describeLaneFlag, laneHealthFor } from '../lib/laneHealth.js';
 import { resolveForgeTokenEnv } from './forgeAuth.js';
 import { classifyGhProbe, execGh, ghRemedy } from './github/github.js';
+import { isGhHandledWait } from '../lib/ghHandledWait.js';
 import { execGlabJson } from './gitlab.js';
 
 const MAX_DOCUMENT_FILES = 3;
@@ -136,11 +137,13 @@ export function renderForgeItems(items, { emptyMessage }) {
 export async function runForgeCli(cli, args, { cwd, env } = {}) {
   if (cli === 'gh') {
     let stderr = '';
+    let wait = false;
     const stdout = await execGh(args, FORGE_TIMEOUT_MS, { cwd, env }).catch((err) => {
       stderr = err?.ghStderr || err?.message || '';
+      wait = isGhHandledWait(err);
       return null;
     });
-    return stdout === null ? { code: -1, stdout: '', stderr } : { code: 0, stdout };
+    return stdout === null ? { code: -1, stdout: '', stderr, wait } : { code: 0, stdout };
   }
   if (cli === 'glab') {
     const { rows, reason } = await execGlabJson(args, cwd, FORGE_TIMEOUT_MS);
@@ -170,15 +173,21 @@ function failedRead(cli, result) {
   return result.code !== 0 ? (result.stderr || '') : `${cli} returned no parseable list`;
 }
 
+// `wait` marks a handled quota/backoff pause so forgeUnavailable can log it as
+// a non-failure instead of a stderr warning.
+function failedList(cli, result, key) {
+  return { ok: false, [key]: [], error: failedRead(cli, result), wait: result.wait === true };
+}
+
 export async function listForgeOpenIssues({ cli, cwd, env, exec = runForgeCli } = {}) {
   if (!cwd || (cli !== 'gh' && cli !== 'glab')) return { ok: false, issues: [] };
   const args = cli === 'glab'
     ? ['issue', 'list', '-P', String(GLAB_PAGE_LIMIT)]
     : ['issue', 'list', '--state', 'open', '--limit', String(GH_LIST_LIMIT), '--json', 'number,title,state,url,labels'];
   const result = await exec(cli, args, { cwd, env });
-  if (result.code !== 0 || !result.stdout.trim()) return { ok: false, issues: [], error: failedRead(cli, result) };
+  if (result.code !== 0 || !result.stdout.trim()) return failedList(cli, result, 'issues');
   const parsed = safeJSONParse(result.stdout, null, { logError: false });
-  if (!Array.isArray(parsed)) return { ok: false, issues: [], error: failedRead(cli, result) };
+  if (!Array.isArray(parsed)) return failedList(cli, result, 'issues');
   return {
     ok: true,
     // A full page may hide older rows; surface it so the preload says so.
@@ -208,9 +217,9 @@ export async function listForgePullRequests({ cli, cwd, env, state = 'open', exe
         '--json', 'number,title,author,url,isDraft,headRefName,baseRefName,labels,closedAt'
       ];
   const result = await exec(cli, args, { cwd, env });
-  if (result.code !== 0 || !result.stdout.trim()) return { ok: false, items: [], error: failedRead(cli, result) };
+  if (result.code !== 0 || !result.stdout.trim()) return failedList(cli, result, 'items');
   const parsed = safeJSONParse(result.stdout, null, { logError: false });
-  if (!Array.isArray(parsed)) return { ok: false, items: [], error: failedRead(cli, result) };
+  if (!Array.isArray(parsed)) return failedList(cli, result, 'items');
   // GitLab's --closed excludes merged MRs on current glab versions. Keep the
   // explicit filter as a compatibility guard if a version returns both.
   const items = closed
@@ -227,7 +236,8 @@ function forgeUnavailable(label, forge, result) {
   const reason = result?.error != null
     ? describeForgeReadFailure({ cli: forge.cli, stderr: result.error, host: forge.host })
     : undefined;
-  if (reason) console.warn(`⚠️ Task data input "${label}" not preloaded: ${reason}`);
+  if (reason && result.wait) console.log(`⏭️ Task data input "${label}" not preloaded (waiting on GitHub): ${reason}`);
+  else if (reason) console.warn(`⚠️ Task data input "${label}" not preloaded: ${reason}`);
   return unavailableMessage(label, reason);
 }
 
@@ -243,13 +253,14 @@ export async function resolveForgeContext(app, deps) {
     delete env.GH_ENTERPRISE_TOKEN;
     delete env.GITHUB_ENTERPRISE_TOKEN;
     // A github.com token must never be forwarded to an arbitrary GHES host.
-    // Enterprise hosts use gh's host-scoped credential store instead.
-    if (githubApiHost(tracker.host) === 'github.com') {
-      Object.assign(env, await deps.resolveTokenEnv(app.repoPath, { timeoutMs: TOKEN_TIMEOUT_MS }));
-    } else {
+    // Non-github.com hosts drop the ambient github.com token; the host-scoped
+    // overlay from resolveTokenEnv (empty when none resolved, so gh's own
+    // credential store applies) supplies the right credential instead.
+    if (githubApiHost(tracker.host) !== 'github.com') {
       delete env.GH_TOKEN;
       delete env.GITHUB_TOKEN;
     }
+    Object.assign(env, await deps.resolveTokenEnv(app.repoPath, { timeoutMs: TOKEN_TIMEOUT_MS, forgeAccount: app.forgeAccount ?? null }));
   }
   return { cli: tracker.forge, env, host: tracker.host };
 }
