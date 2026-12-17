@@ -477,9 +477,17 @@ async function runFal(job, jobId, {
     // so there is nothing to pay for or cancel remotely.
     if (entry.aborted) return finalizeCanceled(job, jobId);
 
-    const submitted = await submitFalRequest({ apiKey, modelId: request.endpointId, body: request.body });
+    const submitted = await submitFalRequest({
+      apiKey, modelId: request.endpointId, body: request.body, signal: entry.controller.signal,
+    });
     entry.cancelUrl = submitted.cancel_url;
     meta.falRequestId = submitted.request_id;
+    // Canceled after fal accepted the POST but before it resolved: the paid
+    // request exists remotely, so cancel it rather than report it as queued.
+    if (entry.aborted) {
+      await cancelFalRequest(entry);
+      return finalizeCanceled(job, jobId);
+    }
     currentStep = 'poll';
     broadcastSse(job, { type: 'status', message: 'Queued at fal.ai…' });
 
