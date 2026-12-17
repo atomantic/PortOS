@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { requiresInstallWideTarget } from '../../../../../../server/lib/taskTargetScope.js';
 import Drawer from '../../../Drawer';
+import InlineConfirmRow from '../../../ui/InlineConfirmRow';
 import GuidedSteps from '../../../setup/GuidedSteps.jsx';
 import { formatDateTime } from '../../../../lib/formatters.js';
 import useDrawerTab from '../../../../hooks/useDrawerTab';
@@ -50,6 +51,10 @@ export default function TaskConfigDrawer({
   dataInputCatalog,
 }) {
   const [updating, setUpdating] = useState(false);
+  // Mirrors GlobalConfigControls' unsaved prompt/schedule drafts (reset on its
+  // unmount). pendingAction holds the close/tab switch awaiting confirmation.
+  const [dirty, setDirty] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
 
   const stages = pipelineStages(config);
   const hasStages = stages.length > 0;
@@ -70,24 +75,56 @@ export default function TaskConfigDrawer({
   const defaultTab = 'guide';
   const [activeTab, setActiveTab] = useDrawerTab('taskTab', defaultTab, tabIds);
 
+  // A save in flight blocks every exit; unsaved drafts ask before being dropped.
+  const guard = (action) => {
+    if (updating) return;
+    if (dirty) setPendingAction(action);
+    else runAction(action);
+  };
+  const runAction = (action) => {
+    setPendingAction(null);
+    if (action.type === 'close') onClose();
+    else setActiveTab(action.tab);
+  };
+  const confirmDiscard = () => {
+    // Leaving the Global tab unmounts the editor (resetting dirty); a close
+    // keeps this component mounted, so clear the flag explicitly.
+    setDirty(false);
+    runAction(pendingAction);
+  };
+
   return (
     <Drawer
       open={open && !!config}
-      onClose={onClose}
+      onClose={() => guard({ type: 'close' })}
       title={config?.displayName || taskType || 'Task'}
       size="md"
       tabs={tabs}
       activeTab={activeTab}
-      onTabChange={setActiveTab}
-      // Don't allow an Esc keystroke to discard a config change mid-save.
+      onTabChange={(tab) => guard({ type: 'tab', tab })}
+      // Esc and backdrop clicks must not discard a change mid-save or unsaved
+      // drafts; they fall through to the confirmation via a plain close request.
       closeOnEsc={!updating}
+      closeOnBackdrop={!updating}
+      beforeBody={pendingAction && (
+        <InlineConfirmRow
+          className="shrink-0"
+          variant="separator"
+          question="Discard unsaved task changes?"
+          confirmText="Discard"
+          cancelText="Keep editing"
+          onConfirm={confirmDiscard}
+          onCancel={() => setPendingAction(null)}
+          autoFocus
+        />
+      )}
     >
       {config && (
         <div className="space-y-6">
           <TaskHeader taskType={taskType} config={config} orderStep={orderStep} />
 
           {activeTab === 'guide' && <ScheduleSetupGuide {...{ taskType, config, hasOverrides, hasStages, hasVideoSettings, improvementDisabled }}
-            onOpen={setActiveTab} />}
+            onOpen={(tab) => guard({ type: 'tab', tab })} />}
 
           {activeTab === 'stages' && hasStages && (
             <PipelineStageConfig
@@ -118,6 +155,7 @@ export default function TaskConfigDrawer({
               taskType={taskType}
               config={config}
               onUpdate={onUpdate}
+              onDirtyChange={setDirty}
               onTrigger={onTrigger}
               category="appImprovement"
               providers={providers}
