@@ -1,3 +1,4 @@
+import { appListResponse, appRecord } from '../../lib/apiContracts/responseSchemas.js';
 import { callRoute } from '../../test/helpers/hostControlTestHarness.js';
 import { recordingOperatorIo } from '../../test/recordingOperatorIo.js';
 vi.mock('../../services/appQualityFederation.js', () => ({ exportPortosQuality: vi.fn() }));
@@ -218,6 +219,7 @@ describe('Apps CRUD Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body).toHaveLength(1);
       expect(response.body[0].overallStatus).toBe('online');
+      expect(appListResponse.safeParse(response.body)).toMatchObject({ success: true });
     });
 
     it('flags non-git directories with isGitRepo and leaves a missing directory unknown', async () => {
@@ -584,6 +586,7 @@ describe('Apps CRUD Routes', () => {
 
       expect(response.status).toBe(201);
       expect(response.body.id).toBe('app-001');
+      expect(appRecord.safeParse(response.body)).toMatchObject({ success: true });
       expect(appsService.createApp).toHaveBeenCalledWith(expect.objectContaining({ name: 'New App' }));
       expect(appsService.notifyAppsChanged).toHaveBeenCalledWith('create', 'app-001');
     });

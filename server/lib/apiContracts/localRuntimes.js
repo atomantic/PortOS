@@ -10,13 +10,14 @@ import {
   localLlmLlamaServerStartSchema, localLlmMtplxStartSchema, localLlmSlotstreamStartSchema,
   managedInklingActionSchema, managedInklingCancelSchema, mkserveInstallSchema,
 } from '../mediaValidation.js';
+import { localRuntimeStatusResponse } from './responseSchemas.js';
 import { jsonBody, summarized, validationFailure } from './shared.js';
 
 const optionalBody = (schema) => ({ ...jsonBody(schema, { io: 'input' }), required: false });
 const conflict = (description) => ({ 409: { description } });
 
 const statusOperation = (label) => ({
-  get: summarized(`Read ${label} runtime status`, `Install, process and endpoint state for ${label}; log tails only for operator callers`),
+  get: summarized(`Read ${label} runtime status`, `Install, process and endpoint state for ${label}; log tails only for operator callers`, { schema: localRuntimeStatusResponse }),
 });
 
 // Foreground runtimes: start/stop answer once the process changed; install streams `localLlm:progress`.
