@@ -172,6 +172,12 @@ export async function repairCommittedRestore(record) {
     await runDbMigrations();
     const { reloadRestoredUsageLedger } = await import('./usage/usage.js');
     await reloadRestoredUsageLedger();
+    // The restore replaced cos_agents and cos_tasks; in-memory copies would be
+    // written back over the restored rows.
+    const { invalidateCosStateAfterDbRestore } = await import('./cos/cosState.js');
+    const { clearTaskWorkingSetCache } = await import('./cos/cosTaskWorkingSet.js');
+    await invalidateCosStateAfterDbRestore();
+    clearTaskWorkingSetCache();
   })().then(() => null, (err) => err);
   if (reconciliationError) {
     console.error(`❌ DB restore ${record.id}: schema reconciliation failed: ${reconciliationError.message}`);
