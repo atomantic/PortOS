@@ -425,3 +425,77 @@ it('does not re-read agent records or transcripts for newly reserved jobs in nex
   // loadAgentIndex called once in candidates() + once per transcript() (2), not re-read during projection.
   expect(mocks.loadAgentIndex).toHaveBeenCalledTimes(3);
 });
+
+// #23732: an already-reviewed first page must not mask later pending work.
+const seedTwoPages = async () => {
+  mocks.records = {};
+  const reviewed = {};
+  for (let i = 0; i < 100; i++) {
+    const id = `agent-a${String(i).padStart(3, '0')}`;
+    mocks.records[id] = { id, status: 'completed', completedAt: new Date().toISOString(), metadata: { taskApp: 'example' }, result: {} };
+    reviewed[`receipt-${id}`] = { id: `receipt-${id}`, appId: 'example', agentId: id, outcome: 'clean' };
+  }
+  for (const id of ['agent-b001', 'agent-b002', 'agent-b003']) await addJob(id, `unknown tool: ${id}`);
+  await writeFile(storePath(), JSON.stringify({ version: 1, receipts: reviewed, turns: {}, findings: {}, checkpoints: {}, turnBytes: {} }));
+};
+for (const name of ['reports.next', 'reports_next']) it(`binds the reservation to the pending page found by the summary (${name})`, async () => {
+  await seedTwoPages();
+  const authority = { scope: 'mind', capabilities: mocks.root.config.persistentMindCapabilities };
+  const invoke = (arguments_, requestId, turnId) => registry.executeCosToolCall({ call: { name, arguments: arguments_, requestId }, authority, context: { turnId } });
+  await registry.executeCosToolCall({ call: { name: 'tools.activate', arguments: { families: ['reports'] }, requestId: `activate-${name}` }, authority, context: turn });
+
+  // Wake 1 sees the reviewed first page; the default tool call reserves nothing.
+  const wake1 = await audit.readProcessAuditSummary({ appIds: ['example'] });
+  expect(wake1.sources[0]).toMatchObject({ pending: 0, partial: true });
+  expect((await invoke({ appId: 'example' }, 'first-default', 'wake-1')).result).toMatchObject({
+    jobs: [], scan: { state: 'page-exhausted-more-pages', startedFrom: 'archive-start', queueExhausted: false } });
+
+  // Wake 2: the summary reaches the pending page, never naming a job, and the default call reserves it.
+  const wake2 = await audit.readProcessAuditSummary({ appIds: ['example'] });
+  expect(wake2.sources[0]).toMatchObject({ pending: 3 });
+  expect(JSON.stringify(wake2)).not.toMatch(/agent-b00|receipt/);
+  const reserved = (await invoke({ appId: 'example' }, 'bound-default', 'wake-2')).result;
+  expect(reserved.jobs.map(job => job.agentId)).toEqual(['agent-b001', 'agent-b002', 'agent-b003']);
+  expect(reserved.scan).toMatchObject({ startedFrom: 'pending-page', state: 'queue-exhausted', queueExhausted: true, eligibleOnPage: 3 });
+
+  // Revoked permissions refuse the bound read.
+  mocks.root.config.persistentMindCapabilities.allowedAppIds = ['slashdo'];
+  await expect(invoke({ appId: 'example' }, 'revoked', 'wake-2b')).rejects.toThrow('app-revoked');
+  delete mocks.root.config.persistentMindCapabilities.allowedAppIds;
+
+  // Review all three; a later wake reserves nothing and nothing is reviewed twice.
+  for (const job of reserved.jobs) {
+    expect(await audit.recordProcessAuditOutcome({ appId: 'example', receiptId: job.receiptId, outcome: 'clean' }, { turnId: 'wake-2' })).toMatchObject({ outcome: 'clean' });
+  }
+  expect((await audit.readProcessAuditSummary({ appIds: ['example'] })).sources[0].pending).toBe(0);
+  const wake3 = (await invoke({ appId: 'example' }, 'wake-3-default', 'wake-3')).result;
+  expect(wake3.jobs).toEqual([]);
+  expect(wake3.scan).toMatchObject({ eligibleOnPage: 0 });
+});
+it('keeps an explicit cursor authoritative over the bound page', async () => {
+  await seedTwoPages();
+  await audit.readProcessAuditSummary({ appIds: ['example'] });
+  await audit.readProcessAuditSummary({ appIds: ['example'] });
+  const explicit = await audit.nextProcessAuditBatch({ appId: 'example', cursor: '' }, { turnId: 'explicit' });
+  expect(explicit.scan.startedFrom).toBe('explicit-cursor');
+  expect(explicit.jobs).toEqual([]);
+});
+it('distinguishes a terminal empty page, an empty nonterminal page and missing metadata', async () => {
+  mocks.records = {};
+  const terminal = await audit.nextProcessAuditBatch({ appId: 'example' }, { turnId: 'terminal-empty' });
+  expect(terminal).toMatchObject({ jobs: [], nextCursor: null, scan: { state: 'queue-exhausted', queueExhausted: true, scanned: 0 } });
+
+  for (let i = 0; i < 101; i++) {
+    const id = `agent-n${String(i).padStart(3, '0')}`;
+    mocks.records[id] = { id, status: 'completed', completedAt: new Date().toISOString(), metadata: { taskApp: 'other-app' }, result: {} };
+  }
+  const nonterminal = await audit.nextProcessAuditBatch({ appId: 'example' }, { turnId: 'nonterminal-empty' });
+  expect(nonterminal).toMatchObject({ jobs: [], scan: { state: 'page-exhausted-more-pages', queueExhausted: false, scanned: 100 } });
+  expect(nonterminal.nextCursor).toEqual(expect.any(String));
+
+  mocks.records = {};
+  mocks.records['agent-gone'] = { id: 'agent-gone', status: 'completed', completedAt: new Date().toISOString(), metadata: { taskApp: 'example' }, result: {} };
+  mocks.getAgentRecord.mockImplementationOnce(async () => null);
+  const missing = await audit.nextProcessAuditBatch({ appId: 'example' }, { turnId: 'missing-metadata' });
+  expect(missing).toMatchObject({ jobs: [], missingMetadata: 1, scan: { state: 'queue-exhausted-incomplete', queueExhausted: true } });
+});

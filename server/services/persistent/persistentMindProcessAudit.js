@@ -151,7 +151,7 @@ async function candidates(appId, cursor = '', sweep = null) {
     else if (!appOf(record)) unknownApp++;
     if (record?.status === 'completed' && appOf(record) === appId) records.push({ ...record, auditKey: item.key });
   }
-  return { records, missingMetadata, unknownApp, nextCursor: page.length > selected.length ? selected.at(-1)?.key : null };
+  return { records, missingMetadata, unknownApp, scanned: selected.length, nextCursor: page.length > selected.length ? selected.at(-1)?.key : null };
 }
 function project(record, evidence, receipt) {
   return { receiptId: receipt.id, agentId: record.id, taskId: record.taskId, completedAt: record.completedAt,
@@ -173,7 +173,13 @@ export async function nextProcessAuditBatch(raw, context = {}) {
     const reserved = store.turns[turnKey] || [];
     if ((store.turnBytes[turnKey] || 0) >= 18000) throw new Error('Process audit excerpt budget exhausted for this turn');
     if (Object.keys(store.turns).length >= LIMITS.records && !store.turns[turnKey]) throw new Error('Process audit turn ledger at capacity; retain history and request maintenance');
-    const page = await candidates(args.appId, args.cursor, { root });
+    // An omitted cursor resumes at the page the automatic summary found pending
+    // work on, so an already-reviewed first page cannot mask later jobs. An
+    // explicit cursor (even '') always wins.
+    const pendingCursor = store.checkpoints[args.appId]?.pendingCursor;
+    const startCursor = args.cursor ?? (typeof pendingCursor === 'string' ? pendingCursor : '');
+    const startedFrom = args.cursor !== undefined ? 'explicit-cursor' : typeof pendingCursor === 'string' ? 'pending-page' : 'archive-start';
+    const page = await candidates(args.appId, startCursor, { root });
     const reviewedAgentIds = collectReviewedAgentIds(store.receipts);
     const reservedAgentIds = new Set(reserved.map(id => store.receipts[id]?.agentId).filter(Boolean));
     const available = page.records.filter(record => !reviewedAgentIds.has(record.id) && !reservedAgentIds.has(record.id));
@@ -182,8 +188,19 @@ export async function nextProcessAuditBatch(raw, context = {}) {
     // returned jobs, never past eligible jobs the turn budget left unread.
     // Pages containing only ineligible/already-reviewed records still advance.
     const nextCursor = chosen.length < available.length
-      ? chosen.at(-1)?.auditKey ?? args.cursor ?? ''
+      ? chosen.at(-1)?.auditKey ?? startCursor
       : page.nextCursor;
+    // Page exhaustion (every eligible job here is reserved) is not queue
+    // exhaustion (no later page); incomplete metadata keeps the latter honest.
+    const pageExhausted = chosen.length >= available.length;
+    const scan = { state: !pageExhausted ? 'more-eligible-on-page' : nextCursor ? 'page-exhausted-more-pages'
+      : page.missingMetadata > 0 ? 'queue-exhausted-incomplete' : 'queue-exhausted',
+    startedFrom, scanned: page.scanned, eligibleOnPage: available.length, pageExhausted, queueExhausted: pageExhausted && !nextCursor };
+    // Nothing left to reserve on the bound page: release the binding.
+    if (!available.length && typeof pendingCursor === 'string') {
+      const { pendingCursor: _released, ...checkpoint } = store.checkpoints[args.appId];
+      store.checkpoints[args.appId] = checkpoint;
+    }
     const ids = [...reserved];
     const loadedJobs = new Map();
     for (const record of chosen) {
@@ -210,7 +227,7 @@ export async function nextProcessAuditBatch(raw, context = {}) {
         const record = await getAgentRecord(receipt.agentId);
         return record ? project(record, await transcript(record), receipt) : { receiptId, evidence: { state: 'retained-away' } };
       }));
-    return { ok: true, jobs, nextCursor, remainingJobsThisTurn: LIMITS.jobsPerTurn - ids.length,
+    return { ok: true, jobs, nextCursor, scan, remainingJobsThisTurn: LIMITS.jobsPerTurn - ids.length,
       metrics: processAuditMetrics(page.records), missingMetadata: page.missingMetadata, unattributedJobs: page.unknownApp, windowDays: LIMITS.windowDays, limited: true };
   });
 }
@@ -379,14 +396,25 @@ function buildPendingSummary(appId, app, store, page, reviewedAgentIds) {
   };
 }
 
+// Rotating the scan cursor must not hide a page that still has pending work:
+// remember its starting cursor privately for the explicit reservation tool.
+// An unbound default start is the archive start, so '' needs no stored binding.
+const scanUpdate = (checkpoint, page, pending) => {
+  const previousCursor = checkpoint?.scanCursor || '';
+  const scanCursor = page.nextCursor || '';
+  const bind = pending > 0 && previousCursor !== (checkpoint?.pendingCursor ?? '');
+  return scanCursor === previousCursor && !bind ? null : { scanCursor, ...(bind ? { pendingCursor: previousCursor } : {}) };
+};
+
 async function persistScanCursors(updates) {
   if (!updates.size) return;
   await serialize(async () => {
     const latest = await readStore();
     let changed = false;
-    for (const [appId, nextCursor] of updates) {
-      if ((latest.checkpoints[appId]?.scanCursor || '') !== nextCursor) {
-        latest.checkpoints[appId] = { ...latest.checkpoints[appId], scanCursor: nextCursor };
+    for (const [appId, { scanCursor, pendingCursor }] of updates) {
+      const current = latest.checkpoints[appId];
+      if ((current?.scanCursor || '') !== scanCursor || (pendingCursor !== undefined && current?.pendingCursor !== pendingCursor)) {
+        latest.checkpoints[appId] = { ...current, scanCursor, ...(pendingCursor !== undefined ? { pendingCursor } : {}) };
         changed = true;
       }
     }
@@ -400,9 +428,10 @@ export async function readPendingProcessAudit(appId) {
   const store = await readStore();
   const previousCursor = store.checkpoints[appId]?.scanCursor || '';
   const page = await candidates(appId, previousCursor, { root });
-  const nextCursor = page.nextCursor || '';
-  if (previousCursor !== nextCursor) await persistScanCursors(new Map([[appId, nextCursor]]));
-  return buildPendingSummary(appId, app, store, page, collectReviewedAgentIds(store.receipts));
+  const summary = buildPendingSummary(appId, app, store, page, collectReviewedAgentIds(store.receipts));
+  const update = scanUpdate(store.checkpoints[appId], page, summary.pending);
+  if (update) await persistScanCursors(new Map([[appId, update]]));
+  return summary;
 }
 
 /** Safe automatic-wake projection: no transcript prose, job identifiers or task titles. */
@@ -454,9 +483,9 @@ export async function readProcessAuditSummary({ appIds = [] } = {}) {
     try {
       const previousCursor = store.checkpoints[appId]?.scanCursor || '';
       const page = await candidates(appId, previousCursor, sweep);
-      const nextCursor = page.nextCursor || '';
-      if (previousCursor !== nextCursor) cursorUpdates.set(appId, nextCursor);
       const summary = buildPendingSummary(appId, app, store, page, reviewedAgentIds);
+      const update = scanUpdate(store.checkpoints[appId], page, summary.pending);
+      if (update) cursorUpdates.set(appId, update);
       sources.push({ appId, state: 'available', observedAt: new Date().toISOString(), pending: summary.pending,
         partial: summary.truncated, missingMetadata: summary.missingMetadata, unattributedJobs: summary.unattributedJobs, windowDays: LIMITS.windowDays,
         metrics: summary.metrics, fixes: summary.fixes, knownCleanupFix: summary.knownCleanupFix });
