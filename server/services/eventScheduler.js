@@ -21,6 +21,8 @@ const MAX_TIMEOUT = 2147483647
 
 // Boot grace period for overdue interval schedules across restarts (#12624)
 const BOOT_GRACE_MS = 2 * 60 * 1000 // 2 minutes
+// Overdue interval schedules resumed together start this far apart instead of all at the grace deadline
+const BOOT_STAGGER_MS = 10 * 1000
 
 function parseTimestamp(value) {
   if (value == null) return null
@@ -459,6 +461,19 @@ function createSafeTimer(callback, delayMs, eventId) {
 }
 
 /**
+ * Push an overdue schedule's first run past any other event already due within
+ * the stagger window, so a restart does not start every overdue job together.
+ * @param {string} id - Event being scheduled (excluded from the collision check)
+ * @param {number} target - Earliest start (boot grace deadline)
+ * @returns {number} - First free start time
+ */
+function staggerBootRun(id, target) {
+  const taken = [...scheduledEvents.values()].filter(e => e.id !== id && e.active && e.nextRunAt)
+  while (taken.some(e => Math.abs(e.nextRunAt - target) < BOOT_STAGGER_MS)) target += BOOT_STAGGER_MS
+  return target
+}
+
+/**
  * Schedule an event
  *
  * @param {Object} config - Event configuration
@@ -523,7 +538,9 @@ function schedule(config) {
     case 'interval':
       if (!intervalMs) throw new Error('Interval type requires intervalMs')
       if (parsedLastRunAt !== null) {
-        event.nextRunAt = Math.max(parsedLastRunAt + intervalMs, Date.now() + BOOT_GRACE_MS)
+        const dueAt = parsedLastRunAt + intervalMs
+        const graceAt = Date.now() + BOOT_GRACE_MS
+        event.nextRunAt = dueAt >= graceAt ? dueAt : staggerBootRun(id, graceAt)
       } else {
         event.nextRunAt = Date.now() + intervalMs
       }

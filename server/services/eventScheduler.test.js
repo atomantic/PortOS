@@ -480,6 +480,16 @@ describe('schedule() lifecycle with fake timers', () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
+  it('staggers overdue interval schedules registered together after boot', async () => {
+    const intervalMs = 60 * 60 * 1000;
+    const lastRunAt = FIXED_NOW.getTime() - 5 * intervalMs;
+    for (const id of ['iv-a', 'iv-b', 'iv-c']) {
+      schedule({ id, type: 'interval', intervalMs, lastRunAt, handler: vi.fn() });
+    }
+    const starts = ['iv-a', 'iv-b', 'iv-c'].map(id => getEvent(id).nextRunAt - FIXED_NOW.getTime());
+    expect(starts).toEqual([BOOT_GRACE_MS, BOOT_GRACE_MS + 10_000, BOOT_GRACE_MS + 20_000]);
+  });
+
   it('first fires at lastRunAt + intervalMs when last run was recent (#12624)', async () => {
     const handler = vi.fn();
     const intervalMs = 60 * 60 * 1000; // 1 hour
