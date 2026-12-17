@@ -102,19 +102,18 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   const { confirm: downloadConfirm, request: requestWeightDownload, cancel: cancelDownloadConfirm, confirmRun: runDownloadConfirm } = useDownloadPreflightConfirm();
   const [llamaDownloading, setLlamaDownloading] = useState(false);
   const loadRuntime = useCallback(async (id) => {
-    const { api, kind } = LOCAL_RUNTIME_DESCRIPTORS[id];
+    const { api } = LOCAL_RUNTIME_DESCRIPTORS[id];
     const requestId = Symbol(id);
     const progressAtRequest = bundleProgress.current[id];
     statusRequests.current[id] = requestId;
     const result = await api.status({ silent: true }).catch(() => null);
     if (statusRequests.current[id] !== requestId) return result;
-    if (result || kind === 'bundle') {
-      setStatuses((previous) => {
-        if (bundleProgress.current[id] === progressAtRequest) return { ...previous, [id]: result };
-        const { operation, lastError } = previous[id] ?? {};
-        return { ...previous, [id]: { ...(result ?? previous[id]), operation, lastError } };
-      });
-    }
+    // A failed probe settles an unloaded runtime to `null` (unknown) but never wipes a live card.
+    setStatuses((previous) => {
+      if (bundleProgress.current[id] === progressAtRequest) return { ...previous, [id]: result ?? previous[id] ?? null };
+      const { operation, lastError } = previous[id] ?? {};
+      return { ...previous, [id]: { ...(result ?? previous[id]), operation, lastError } };
+    });
     // Keep version/package-manager probing off the lifecycle status critical path.
     if (result?.installed && api.updateStatus) {
       api.updateStatus({ silent: true }).then((update) => {

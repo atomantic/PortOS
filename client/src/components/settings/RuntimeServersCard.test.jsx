@@ -83,6 +83,21 @@ describe('RuntimeServersCard', () => {
     expect(handlers.onControlLmStudio).toHaveBeenCalledWith('stop');
   });
 
+  it('labels unavailable and repairing bundle states instead of calling them Not installed', () => {
+    const splash = LOCAL_RUNTIME_DESCRIPTORS.splash;
+    const runtimes = (state) => [{ descriptor: splash, status: { supported: true, installed: true, state } }];
+    renderCard({ runtimes: runtimes('unavailable') });
+    expect(within(row('Splash')).getByText('Unavailable')).toBeTruthy();
+    expect(within(row('Splash')).queryByText('Not installed')).toBeNull();
+  });
+
+  it('points an unprepared Splash model at Configure', () => {
+    const splash = LOCAL_RUNTIME_DESCRIPTORS.splash;
+    const status = { supported: true, installed: true, state: 'stopped', selectedModelPrepared: false };
+    renderCard({ runtimes: [{ descriptor: splash, status }] });
+    expect(within(row('Splash')).getByText(/not prepared — open Configure/)).toBeTruthy();
+  });
+
   it('will not offer to stop a PM2 runtime PortOS did not start', () => {
     renderCard({
       llamaStatus: { installed: true, running: true, managed: false, endpoint: 'http://127.0.0.1:5568/v1' },

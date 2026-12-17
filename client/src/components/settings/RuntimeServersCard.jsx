@@ -30,6 +30,7 @@ const STATE_META = {
   starting: { label: 'Starting', cls: 'bg-port-accent/20 text-port-accent', dot: 'bg-port-accent animate-pulse' },
   stopping: { label: 'Stopping', cls: 'bg-port-accent/20 text-port-accent', dot: 'bg-port-accent animate-pulse' },
   uninstalling: { label: 'Uninstalling', cls: 'bg-port-accent/20 text-port-accent', dot: 'bg-port-accent animate-pulse' },
+  repairing: { label: 'Repairing', cls: 'bg-port-accent/20 text-port-accent', dot: 'bg-port-accent animate-pulse' },
   error: { label: 'Needs attention', cls: 'bg-port-error/20 text-port-error', dot: 'bg-port-error' },
   unknown: { label: 'Status unavailable', cls: 'bg-gray-500/20 text-gray-400', dot: 'bg-gray-500' },
   running: { label: 'Running', cls: 'bg-port-success/20 text-port-success', dot: 'bg-port-success animate-pulse' },
@@ -40,6 +41,7 @@ const STATE_META = {
   missing: { label: 'Not installed', cls: 'bg-gray-500/20 text-gray-400', dot: 'bg-gray-500' },
   disabled: { label: 'Disabled', cls: 'bg-gray-500/20 text-gray-400', dot: 'bg-gray-600' },
   unsupported: { label: 'Unavailable on this platform', cls: 'bg-gray-500/20 text-gray-400', dot: 'bg-gray-600' },
+  unavailable: { label: 'Unavailable', cls: 'bg-gray-500/20 text-gray-400', dot: 'bg-gray-600' },
 };
 
 const btnClass = 'min-h-[44px] flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded transition-colors disabled:opacity-50';
@@ -101,8 +103,9 @@ function backendRow({ id, label, icon, data, onStart, onStop, onInstall, onUpgra
  */
 function fleetHostRow({ status, onStop }) {
   const up = Boolean(status?.listening || status?.runtimeReachable);
-  const state = up ? 'running'
-    : status?.enabled ? 'stopped'
+  const state = !status ? 'unknown'
+    : up ? 'running'
+      : status?.enabled ? 'stopped'
       : status?.recommendation?.supported === false ? 'unsupported' : 'missing';
   return {
     id: 'fleet-host',
@@ -563,7 +566,7 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
   const cancellable = ['install', 'upgrade', 'repair'].includes(operation?.action);
   const splashModel = id === 'splash' ? splashModelById(status?.selectedModel) ?? splashModelById(SPLASH_MODEL) : null;
   const canPrepare = splashModel && status?.installed && status.selectedModelPrepared === false && !status.updateAvailable
-    && status.state === 'stopped' && !operation;
+    && ['stopped', 'error'].includes(status.state) && !operation;
   return (
     <section className="@container bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-3">
       <h3 className="text-sm font-medium text-white">{[label, splashModel?.label ?? model].filter(Boolean).join(' · ')}</h3>
