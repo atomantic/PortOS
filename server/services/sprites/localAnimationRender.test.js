@@ -218,12 +218,7 @@ describe('resolveAnimationProvider', () => {
 
   it('REFUSES an unknown provider rather than silently billing the cloud lane', () => {
     expect(() => resolveAnimationProvider('minimax')).toThrow(/Unknown animation provider/);
-    try {
-      resolveAnimationProvider('minimax');
-    } catch (err) {
-      expect(err.status).toBe(400);
-      expect(err.code).toBe('ANIMATION_PROVIDER_INVALID');
-    }
+    expect(() => resolveAnimationProvider('minimax')).toThrow(expect.objectContaining({ status: 400, code: 'ANIMATION_PROVIDER_INVALID' }));
   });
 });
 
