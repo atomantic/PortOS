@@ -13,7 +13,7 @@ const extensions = Object.freeze({
   images: ['.png', '.jpg', '.jpeg', '.webp', '.gif'], videos: ['.mp4', '.mov', '.m4v', '.webm'],
   music: ['.wav', '.mp3', '.m4a', '.ogg', '.flac'], audio: ['.wav', '.mp3', '.m4a', '.ogg', '.webm', '.aac'], models: ['.glb'],
 });
-export const isFilmBundleAssetName = (area, filename) => Boolean(extensions[area]) && isSafeFilename(filename, extensions[area])
+export const isFilmBundleAssetName = (area, filename) => Object.hasOwn(extensions, area) && isSafeFilename(filename, extensions[area])
   && !/[\x00-\x1f\x7f:<>"|?*]/.test(filename) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename);
 const asset = z.strictObject({ area: z.enum(['images', 'videos', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0).max(FILM_BUNDLE_MAX_BYTES), provenance: z.unknown().optional() })
