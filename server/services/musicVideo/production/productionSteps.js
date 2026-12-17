@@ -81,7 +81,8 @@ export function reserveProductionStep(project, runId, {
     if (run.steps.length >= MAX_RUN_STEPS) throw productionError(409, 'PRODUCTION_STEP_LIMIT', 'This run recorded its maximum number of steps');
     const scene = (project.scenes || []).find((entry) => entry.sceneId === sceneId);
     // A shot deleted mid-production must refuse cleanly, not fault the run with a TypeError below.
-    if (!scene && !author) throw productionError(409, 'PRODUCTION_SCENE_MISSING', 'This shot no longer exists in the project');
+    // Only frame and clip steps are shot-bound: Cast & Sets check-ins key their step by asset, not scene.
+    if (!scene && ['frame', 'clip'].includes(kind)) throw productionError(409, 'PRODUCTION_SCENE_MISSING', 'This shot no longer exists in the project');
     if (stillRepair && (kind !== 'frame' || pendingStillRepair(scene)?.at !== stillRepair.at || scene.referenceImageId !== stillRepair.replaces)) {
       throw productionError(409, 'PRODUCTION_PLATE_CHANGED', 'The selected frame changed before its repair was reserved');
     }
