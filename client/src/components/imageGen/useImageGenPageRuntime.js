@@ -240,30 +240,46 @@ export function useImageGenPageRuntime() {
       setCanCancel(false);
       setGenerating(false);
       setStreamProgress(null);
+      setStage(null);
       setJobId(null);
     };
     startRun(
       () => getActiveImageJob().then(({ activeJob }) => activeJob),
-      {
-        onAcknowledged: (activeJob) => {
-          actions.restoreActiveJob(activeJob);
+      (activeJob) => ({
+        onAcknowledged: (job) => {
+          actions.restoreActiveJob(job);
           setCanCancel(true);
-          setJobId(activeJob.generationId);
+          setJobId(job.generationId);
           setGenerating(true);
           setStatusMsg('Resuming…');
-          updateStreamProgress(activeJob);
+          updateStreamProgress(job);
         },
+        onStage: (message) => setStage({ name: message.stage, detail: message.detail }),
         onStatus: (message) => setStatusMsg(message.message),
         onProgress: updateStreamProgress,
         onPreview: updateStreamProgress,
-        onComplete: finishResume,
-        onError: finishResume,
-        onCanceled: finishResume,
-        onConnectionError: finishResume,
-      },
+        onComplete: (message) => {
+          setResult({ ...activeJob, ...message.result });
+          gallery.refreshRecent();
+          finishResume();
+        },
+        onError: (message) => {
+          setError(message?.error || 'Image generation failed');
+          setErrorMeta(message?.kind ? { kind: message.kind, repo: message.repo } : null);
+          finishResume();
+        },
+        onCanceled: () => {
+          setStatusMsg('Cancelled');
+          finishResume();
+        },
+        onConnectionError: () => {
+          setError('Lost connection to server');
+          finishResume();
+        },
+      }),
       { ifIdle: true, jobIdOf: (activeJob) => submittedRef.current ? null : activeJob?.generationId },
     ).catch(() => {});
-  }, [actions.restoreActiveJob, startRun, updateStreamProgress]);
+  }, [actions.restoreActiveJob, startRun, updateStreamProgress, gallery.refreshRecent]);
 
   const regenAvailable = !!regenInfo?.available;
   const refreshRegenAvailability = useCallback(() => {
