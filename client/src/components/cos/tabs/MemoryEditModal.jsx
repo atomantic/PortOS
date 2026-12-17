@@ -1,15 +1,15 @@
 import { useState, useEffect } from 'react';
-import { X, Save, Plus, Trash2, Archive, Lock } from '../../icons';
+import { X, Save, Archive, Lock } from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import Modal from '../../ui/Modal';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { FormField } from '../../ui/FormField';
+import MemoryEditFields from './MemoryEditFields';
 import { getMemory, updateMemory } from '../../../services/apiMemory.js';
 import useMounted from '../../../hooks/useMounted';
 import { useSocketResource } from '../../../hooks/useSocketResource';
-import { MEMORY_TYPES, MEMORY_TYPE_COLORS } from '../constants';
-import { getAppName, formatPercent } from '../../../lib/formatters';
+import { getAppName } from '../../../lib/formatters';
 import MemoryHistory from './MemoryHistory';
 import MemoryRunsUsedBy from './MemoryRunsUsedBy';
 import { normalizeMemoryType } from '../../../lib/legacyMemoryType';
@@ -34,7 +34,6 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
     importance: memory.importance ?? 0.5,
     confidence: memory.confidence ?? 0.8
   });
-  const [newTag, setNewTag] = useState('');
   const [saving, setSaving] = useState(false);
   const [fullMemory, setFullMemory] = useState(memory.content && Number.isInteger(memory.version) && memory.version > 0 ? memory : null);
   const [changeReason, setChangeReason] = useState('');
@@ -109,29 +108,15 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
   const handleArchive = async () => {
     if (archiving) return;
     setArchiving(true);
-    const archived = await onArchive(memory.id);
-    if (!mounted.current) return;
-    setArchiving(false);
-    if (!archived) setConfirmingArchive(false);
-  };
-
-  const handleAddTag = () => {
-    const tag = newTag.trim().toLowerCase();
-    if (tag && !formData.tags.includes(tag)) {
-      setFormData({ ...formData, tags: [...formData.tags, tag] });
-      setNewTag('');
+    let archived = false;
+    try {
+      archived = await onArchive(memory.id);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to archive memory');
+    } finally {
+      if (mounted.current) setArchiving(false);
     }
-  };
-
-  const handleRemoveTag = (tagToRemove) => {
-    setFormData({ ...formData, tags: formData.tags.filter(t => t !== tagToRemove) });
-  };
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleAddTag();
-    }
+    if (mounted.current && !archived) setConfirmingArchive(false);
   };
 
   return (
@@ -171,182 +156,7 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
             {retired ? 'This memory has been retired.' : 'A newer revision exists.'} Your draft and loaded version are preserved. Close and reopen to load the latest revision.
           </p>}
           <fieldset disabled={!loaded || saving || readOnly} hidden={!loaded} className="min-w-0 space-y-4">
-          {/* Type */}
-          <div>
-            <span className="block text-sm text-gray-400 mb-2">Type</span>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Memory type">
-              {MEMORY_TYPES.map(type => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setFormData({ ...formData, type })}
-                  aria-pressed={formData.type === type}
-                  className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
-                    formData.type === type
-                      ? MEMORY_TYPE_COLORS[type]
-                      : 'border-port-border text-gray-500 hover:text-gray-300'
-                  }`}
-                >
-                  {type}
-                </button>
-              ))}
-            </div>
-          </div>
-
-
-          {/* Content */}
-          <FormField
-            label={<>Content <span className="text-port-accent">*</span></>}
-            labelClassName="block text-sm text-gray-400 mb-2"
-          >
-            <textarea
-              value={formData.content}
-              onChange={e => setFormData({ ...formData, content: e.target.value })}
-              placeholder="Memory content..."
-              rows={5}
-              className="w-full px-3 py-3 min-h-[120px] bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden resize-none"
-              autoFocus={!readOnly}
-            />
-            {!readOnly && (
-              <p className="text-xs text-gray-500 mt-1">
-                Editing content will regenerate the embedding for semantic search.
-              </p>
-            )}
-          </FormField>
-
-          {/* Summary */}
-          <FormField label="Summary (optional)" labelClassName="block text-sm text-gray-400 mb-2">
-            <input
-              type="text"
-              value={formData.summary}
-              onChange={e => setFormData({ ...formData, summary: e.target.value })}
-              placeholder="Brief summary..."
-              className="w-full px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
-            />
-          </FormField>
-
-          {/* Category and App */}
-          <div className="flex flex-col sm:flex-row gap-3">
-            <FormField label="Category" className="flex-1" labelClassName="block text-sm text-gray-400 mb-2">
-              <select
-                value={formData.category}
-                onChange={e => setFormData({ ...formData, category: e.target.value })}
-                className="w-full px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
-              >
-                <option value="other">Other</option>
-                <option value="codebase">Codebase</option>
-                <option value="workflow">Workflow</option>
-                <option value="tools">Tools</option>
-                <option value="architecture">Architecture</option>
-                <option value="patterns">Patterns</option>
-                <option value="conventions">Conventions</option>
-                <option value="preferences">Preferences</option>
-                <option value="values">Values</option>
-                <option value="system">System</option>
-                <option value="project">Project</option>
-                {!['other', 'codebase', 'workflow', 'tools', 'architecture', 'patterns', 'conventions', 'preferences', 'values', 'system', 'project'].includes(formData.category) && (
-                  <option value={formData.category}>{formData.category}</option>
-                )}
-              </select>
-            </FormField>
-            <FormField label="Associated App" className="flex-1" labelClassName="block text-sm text-gray-400 mb-2">
-              <select
-                value={formData.sourceAppId}
-                onChange={e => setFormData({ ...formData, sourceAppId: e.target.value })}
-                className="w-full px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
-              >
-                <option value="">None (General)</option>
-                {formData.sourceAppId === 'brain' && <option value="brain">Brain</option>}
-                {apps?.map(app => (
-                  <option key={app.id} value={app.id}>{app.name}</option>
-                ))}
-                {formData.sourceAppId && formData.sourceAppId !== 'brain' && !apps?.some(app => app.id === formData.sourceAppId) && (
-                  <option value={formData.sourceAppId}>{getAppName(formData.sourceAppId, apps, formData.sourceAppId)}</option>
-                )}
-              </select>
-            </FormField>
-          </div>
-
-          {/* Tags */}
-          <div>
-            <span className="block text-sm text-gray-400 mb-2">Tags</span>
-            <div className="flex flex-wrap gap-2 mb-3">
-              {formData.tags.map(tag => (
-                <span
-                  key={tag}
-                  className="flex items-center gap-2 px-3 py-2 min-h-[36px] bg-port-border rounded-lg text-sm text-gray-300"
-                >
-                  {tag}
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveTag(tag)}
-                      aria-label={`Remove tag ${tag}`}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </span>
-              ))}
-            </div>
-            {!readOnly && (
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newTag}
-                  onChange={e => setNewTag(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Add tag..."
-                  aria-label="Add tag"
-                  className="flex-1 px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddTag}
-                  disabled={!newTag.trim()}
-                  aria-label="Add tag"
-                  className="px-4 py-3 min-h-[44px] min-w-[44px] flex items-center justify-center bg-port-border hover:bg-port-border/70 text-gray-300 rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Plus size={20} />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Importance and Confidence */}
-          <div className="flex flex-col sm:flex-row gap-4">
-            <FormField
-              label={<>Importance: {formatPercent(formData.importance * 100, { decimals: 0 })}</>}
-              className="flex-1"
-              labelClassName="block text-sm text-gray-400 mb-2"
-            >
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={formData.importance}
-                onChange={e => setFormData({ ...formData, importance: parseFloat(e.target.value) })}
-                className="w-full h-8 accent-port-accent"
-              />
-            </FormField>
-            <FormField
-              label={<>Confidence: {formatPercent(formData.confidence * 100, { decimals: 0 })}</>}
-              className="flex-1"
-              labelClassName="block text-sm text-gray-400 mb-2"
-            >
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={formData.confidence}
-                onChange={e => setFormData({ ...formData, confidence: parseFloat(e.target.value) })}
-                className="w-full h-8 accent-port-accent"
-              />
-            </FormField>
-          </div>
+          <MemoryEditFields formData={formData} setFormData={setFormData} readOnly={readOnly} apps={apps} />
 
           {/* Source Info (read-only) */}
           {(memory.sourceTaskId || memory.sourceAgentId || (fullMemory?.sourceTaskId) || (fullMemory?.sourceAgentId)) && (

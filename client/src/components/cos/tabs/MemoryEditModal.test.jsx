@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import toast from '../../ui/Toast';
 import MemoryEditModal from './MemoryEditModal';
 import { getMemory, getMemoryVersions, getMemoryVersion, getMemoryRuns, updateMemory } from '../../../services/apiMemory.js';
 
@@ -44,6 +45,7 @@ describe('MemoryEditModal', () => {
     expect(within(typeGroup).getByRole('button', { name: 'fact' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Remove tag preference' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add tag' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'New tag' })).toBeInTheDocument();
     expect(screen.getByLabelText('Associated App')).toHaveValue('brain');
     expect(screen.getByLabelText('Associated App').selectedOptions[0]).toHaveTextContent('Brain');
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
@@ -151,5 +153,17 @@ describe('MemoryEditModal', () => {
     expect(screen.getByLabelText(/Importance:/)).toHaveValue('0');
     expect(screen.getByLabelText(/Confidence:/)).toHaveValue('0');
     await act(async () => {});
+  });
+
+  it('recovers from a rejected onArchive without an unhandled rejection', async () => {
+    const onArchive = vi.fn().mockRejectedValue(new Error('Synthetic archive failure'));
+    renderEditor([], { onArchive });
+    await screen.findByDisplayValue('Original content');
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    const confirm = within(screen.getByRole('group', { name: 'Confirm archive memory' })).getByRole('button', { name: 'Archive' });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Synthetic archive failure'));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Confirm archive memory' })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Archive' })).not.toBeDisabled();
   });
 });

@@ -1,5 +1,5 @@
 import { cardRecordLabels } from '../cardRecordLabels';
-import { useState, useCallback, useRef, useMemo, Suspense } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, Suspense } from 'react';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { Link, useNavigate, useParams, useSearchParams } from '../../../lib/router/index.js';
 import {Trash2, X, Check, XCircle, Pencil, Eye, AlertTriangle, Brain, Bot, Sparkles} from '../../icons';
@@ -17,6 +17,7 @@ import {
   deleteMemory,
 } from '../../../services/apiMemory.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
+import useMounted from '../../../hooks/useMounted';
 import { MEMORY_TYPES, MEMORY_TYPE_COLORS } from '../constants';
 import { getAppName, formatCount, formatDateNumeric, formatPercent } from '../../../lib/formatters';
 import MemoryTimeline from './MemoryTimeline';
@@ -166,6 +167,15 @@ export default function MemoryTab({ apps = [] }) {
       : prev));
   };
 
+  // Bumped on every source-filter change so a Load more started under the
+  // previous filter discards its page instead of appending it to the new queue.
+  const pendingFilterSeq = useRef(0);
+  useEffect(() => {
+    pendingFilterSeq.current += 1;
+    setPendingLoadingMore(false);
+  }, [sourceFilter]);
+  const mounted = useMounted();
+
   const [actionInFlight, setActionInFlight] = useState(null);
   const actionRef = useRef(false);
 
@@ -178,6 +188,7 @@ export default function MemoryTab({ apps = [] }) {
       return null;
     });
     actionRef.current = false;
+    if (!mounted.current) return;
     setActionInFlight(null);
     if (!result) return;
     toast.success(`Memory ${label}`);
@@ -214,11 +225,13 @@ export default function MemoryTab({ apps = [] }) {
     if (pendingLoadingMore) return;
     setPendingLoadingMore(true);
     const removalsAtStart = pendingRemovals.current;
+    const seqAtStart = pendingFilterSeq.current;
     const page = await getMemories({ status: 'pending_approval', limit: MEMORY_PAGE_SIZE, offset: pendingMemories.length, appId }, { silent: true })
       .catch(err => {
         toast.error(err?.message || 'Failed to load more pending memories');
         return null;
       });
+    if (!mounted.current || pendingFilterSeq.current !== seqAtStart) return;
     setPendingLoadingMore(false);
     if (!Array.isArray(page?.memories)) return;
     // A removal during the load makes the page offsets and total stale: reread.
