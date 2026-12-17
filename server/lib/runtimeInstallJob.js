@@ -43,7 +43,7 @@ export function createRuntimeInstallJob({ name, steps, onProgress = () => {}, er
     const hookFailure = () => {
       if (job.hookFailed) return;
       job.hookFailed = true;
-      console.error(`❌ ${name} setup status notification failed.`);
+      console.error(`❌ runtime install: ${name} setup status notification failed.`);
     };
     try {
       Promise.resolve(onProgress(status())).catch(hookFailure);

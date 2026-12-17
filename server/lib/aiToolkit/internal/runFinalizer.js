@@ -51,9 +51,9 @@ export function createRunFinalizer({
     try {
       const result = fn();
       if (result?.then) pendingHooks.push(Promise.resolve(result).catch(err => {
-        failed(); console.error(`❌ ${label} failed: ${err.message}`);
+        failed(); console.error(`❌ AI toolkit run: ${label} failed: ${err.message}`);
       }));
-    } catch (err) { failed(); console.error(`❌ ${label} failed: ${err.message}`); }
+    } catch (err) { failed(); console.error(`❌ AI toolkit run: ${label} failed: ${err.message}`); }
   };
   const readMetadata = async () => metadataObject(
     safeJsonParse(await readFile(metadataPath, 'utf-8').catch(() => { failed(); return '{}'; }))

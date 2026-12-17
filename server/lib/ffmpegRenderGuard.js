@@ -43,7 +43,7 @@ export function attachFfmpegRenderGuard(proc, { label, onSpawnError, onProcessEr
       terminal = true;
       await onSpawnError(err);
     } catch (e) {
-      console.error(`❌ ${label} error handler failed: ${e.message}`);
+      console.error(`❌ ffmpeg render: ${label} error handler failed: ${e.message}`);
     }
   });
 
@@ -53,7 +53,7 @@ export function attachFfmpegRenderGuard(proc, { label, onSpawnError, onProcessEr
       terminal = true;
       await onClose(code, signal);
     } catch (e) {
-      console.error(`❌ ${label} close handler failed: ${e.message}`);
+      console.error(`❌ ffmpeg render: ${label} close handler failed: ${e.message}`);
     }
   });
 }
@@ -73,7 +73,7 @@ export function attachFfmpegProgress(proc, { durationUs, onProgress, onStderrLin
         onProgress?.(1);
       }
     } catch (err) {
-      console.error(`❌ ${guardOpts.label} progress handler failed: ${err.message}`);
+      console.error(`❌ ffmpeg render: ${guardOpts.label} progress handler failed: ${err.message}`);
     }
   });
   proc.stderr.on('data', reader.push);

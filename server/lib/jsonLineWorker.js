@@ -67,7 +67,7 @@ export function createJsonLineWorker({
       try {
         if (stop()) console.log(`💤 ${label} unloaded after idle timeout`);
       } catch (error) {
-        console.error(`❌ ${label} idle unload failed: ${error.message}`);
+        console.error(`❌ JSON-line worker: ${label} idle unload failed: ${error.message}`);
       }
     }, idleUnloadMs);
     idleTimer.unref?.();
@@ -86,7 +86,7 @@ export function createJsonLineWorker({
     try {
       workerStops.stop(state.proc, label);
     } catch (error) {
-      console.error(`❌ ${label} stop failed: ${error.message}`);
+      console.error(`❌ JSON-line worker: ${label} stop failed: ${error.message}`);
     }
   }
 
@@ -125,7 +125,7 @@ export function createJsonLineWorker({
     release(state);
     if (!worker) clearIdleTimer();
     state.waiter?.({ exited: true });
-    if (code) console.error(`❌ ${label} exited with code ${code}`);
+    if (code) console.error(`❌ JSON-line worker: ${label} exited with code ${code}`);
   }
 
   async function startWorker(resolveTarget) {

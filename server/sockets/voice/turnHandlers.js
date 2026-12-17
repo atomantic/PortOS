@@ -84,7 +84,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
         if (err.code === 'HOST_CONTROL_FORBIDDEN') {
           socket.emit('voice:error', { turnId, stage: errorStage, code: err.code, message: err.message });
         } else {
-          console.error(`🎙️  ${errorStage} failed: ${err.message}`);
+          console.error(`🎙️  voice turn: ${errorStage} failed: ${err.message}`);
           socket.emit('voice:error', { turnId, stage: errorStage, message: err.message });
         }
         socket.emit('voice:idle', { turnId, reason: 'error' });

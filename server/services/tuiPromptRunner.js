@@ -169,7 +169,7 @@ function watchTuiSession(options, invocation, session) {
       getLastOutputAt: () => state.lastOutputAt,
       settleRule: isCodexCommand(command) ? 'codex' : 'default',
       unsubmittedPollMs: UNSUBMITTED_PROMPT_POLL_MS,
-      logError: (message) => console.error(`${message} (TUI run ${runId})`),
+      logError: (message) => console.error(`❌ TUI run ${runId}: ${message}`),
       onEvent: (event) => {
         if (event.type === 'pasted') {
           const attempt = event.attempt > 1 ? ` [attempt ${event.attempt}]` : '';

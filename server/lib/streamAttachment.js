@@ -38,7 +38,7 @@ export function streamAttachment(res, stream, {
 }) {
   stream.on('error', (err) => {
     if (res.destroyed || res.writableEnded) return; // Cancellation can emit an error during teardown.
-    console.warn(`⚠️ ${label} stream error: ${err.code || err.message}`);
+    console.warn(`⚠️ stream attachment: ${label} stream error: ${err.code || err.message}`);
     if (res.headersSent) {
       res.destroy(err);
       return;

@@ -631,7 +631,7 @@ async function drainMediaDeleteQueue(peer) {
         } else if (retired || result.outcome === 'invalid-ack') {
           await setPendingFlag(entry.kind, entry.key, null);
           await notifyQueuedDeleteFailed(entry, current, 'unusable');
-          console.warn(`⚠️ ${peerLabel(current)} answered queued delete of ${entry.kind} ${entry.key} without a usable tombstone; nothing deleted here`);
+          console.warn(`⚠️ media delete: ${peerLabel(current)} answered queued delete of ${entry.kind} ${entry.key} without a usable tombstone; nothing deleted here`);
         } else {
           await setPendingFlag(entry.kind, entry.key, null);
           await notifyQueuedDeleteFailed(entry, current, 'refused');

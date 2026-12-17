@@ -54,7 +54,7 @@ export function createSettingsGatedScheduler({
 
   function scheduleCorruptRetry() {
     scheduleRetry(CORRUPT_SETTINGS_RETRY_MS, err =>
-      console.error(`❌ ${label}: corrupt-settings retry failed: ${err.message}`));
+      console.error(`❌ scheduler: ${label}: corrupt-settings retry failed: ${err.message}`));
   }
 
   async function maybeCatchUp(registration, settings, currentGeneration) {
@@ -71,7 +71,7 @@ export function createSettingsGatedScheduler({
         handler: () => run(undefined, 'missed-slot catch-up'), metadata: { source },
       });
     } catch (err) {
-      console.error(`❌ ${label}: missed-slot check failed: ${err.message}`);
+      console.error(`❌ scheduler: ${label}: missed-slot check failed: ${err.message}`);
     }
   }
 
@@ -122,7 +122,7 @@ export function createSettingsGatedScheduler({
         read = snapshot == null ? await readSettings() : { settings: snapshot };
         if (currentGeneration !== generation) return registered.size;
         if (read.corrupt) {
-          console.error(`❌ ${label}: settings unreadable — keeping current registration and scheduling a retry`);
+          console.error(`❌ scheduler: ${label}: settings unreadable — keeping current registration and scheduling a retry`);
           scheduleCorruptRetry();
           return registered.size;
         }
@@ -134,7 +134,7 @@ export function createSettingsGatedScheduler({
             const { onError, retryDelays } = inventorySource;
             onError(err, registered.size);
             if (scheduleRetry(retryDelays[retryTier], error =>
-              console.error(`❌ ${resyncLabel} reconciliation retry failed: ${error.message}`))) {
+              console.error(`❌ scheduler: ${resyncLabel} reconciliation retry failed: ${error.message}`))) {
               retryTier = Math.min(retryTier + 1, retryDelays.length - 1);
             }
             return registered.size;
@@ -147,7 +147,7 @@ export function createSettingsGatedScheduler({
         const delay = RECONCILIATION_RETRY_DELAYS_MS[retryAttempt];
         if (delay !== undefined) {
           scheduleRetry(delay, error =>
-            console.error(`❌ ${resyncLabel} reconciliation retry failed: ${error.message}`), retryAttempt + 1);
+            console.error(`❌ scheduler: ${resyncLabel} reconciliation retry failed: ${error.message}`), retryAttempt + 1);
         }
         throw err;
       }
@@ -197,10 +197,10 @@ export function createSettingsGatedScheduler({
     const updateAction = useSettingsSnapshot ? 're-sync' : 'reconciliation';
     settingsEvents.on('settings:updated', (settings) =>
       reconcile(useSettingsSnapshot ? settings : undefined).catch(err =>
-        console.error(`❌ ${resyncLabel} ${updateAction} failed: ${err.message}`)));
+        console.error(`❌ scheduler: ${resyncLabel} ${updateAction} failed: ${err.message}`)));
     if (listenForInvalidation) {
       settingsEvents.on('settings:invalidated', () => reconcile().catch(err =>
-        console.error(`❌ ${resyncLabel} invalidation re-sync failed: ${err.message}`)));
+        console.error(`❌ scheduler: ${resyncLabel} invalidation re-sync failed: ${err.message}`)));
     }
   }
   return { reconcile, stop };
@@ -230,7 +230,7 @@ export function createSyncScheduler({ id, label, icon, source, featureId, getCon
       try {
         return await getLastRunAt();
       } catch (err) {
-        console.warn(`${logLabel}: failed to read lastRunAt: ${err.message}`);
+        console.warn(`⚠️ scheduler: ${logLabel}: failed to read lastRunAt: ${err.message}`);
         return null;
       }
     },

@@ -84,7 +84,7 @@ function notifyControllersChanged() {
     try {
       emitToOperators('eidoverse:controllers', {});
     } catch (error) {
-      console.error(`❌ ${LOG_PREFIX}: controller change notification failed: ${error.message}`);
+      console.error(`❌ Eidoverse controllers: controller change notification failed: ${error.message}`);
     }
   }, CONTROLLERS_CHANGE_INTERVAL_MS);
   controllersChangeTimer.unref();
@@ -490,7 +490,7 @@ function recordedEffects(existing, effects, { at, tick }) {
  * wait out `maxConsecutiveFailures` before saying so.
  */
 function disarmedWithoutStepping(record, { reason, nextTickAt, at }) {
-  console.error(`❌ ${LOG_PREFIX}: disarming "${record.id}" — ${reason}`);
+  console.error(`❌ Eidoverse controllers: disarming "${record.id}" — ${reason}`);
   return {
     record: {
       ...record, armed: false, disarmedReason: reason, nextTickAt, lastTickAt: at,
@@ -547,7 +547,7 @@ async function stepInstall(record, { nowMs, at, resolveDefinition, storeSchemaVe
   if (!outcome.ok) {
     const consecutiveFailures = record.consecutiveFailures + 1;
     const exhausted = consecutiveFailures >= EIDOVERSE_CONTROLLER_LIMITS.maxConsecutiveFailures;
-    console.error(`❌ ${LOG_PREFIX}: "${record.id}" tick ${tick} failed (${consecutiveFailures}/${EIDOVERSE_CONTROLLER_LIMITS.maxConsecutiveFailures}): ${outcome.reason}`);
+    console.error(`❌ Eidoverse controllers: "${record.id}" tick ${tick} failed (${consecutiveFailures}/${EIDOVERSE_CONTROLLER_LIMITS.maxConsecutiveFailures}): ${outcome.reason}`);
     return {
       record: {
         ...record,
@@ -612,7 +612,7 @@ async function deliverPassEffects(stepped, { deliver, signal }) {
       deliveries.push({ id: record.id, at, tick: record.tick, delivered, error: reason });
     } catch (error) {
       const message = (String(error?.message ?? error).trim() || 'World delivery failed.').slice(0, EIDOVERSE_CONTROLLER_LIMITS.reasonMax);
-      console.error(`❌ ${LOG_PREFIX}: "${record.id}" tick ${record.tick} stepped but could not reach the world: ${message}`);
+      console.error(`❌ Eidoverse controllers: "${record.id}" tick ${record.tick} stepped but could not reach the world: ${message}`);
       deliveries.push({ id: record.id, at, tick: record.tick, delivered: 0, error: message });
     }
   }
@@ -648,7 +648,7 @@ async function recordDeliveries(deliveries) {
       const consecutiveDeliveryFailures = error ? (current.consecutiveDeliveryFailures ?? 0) + 1 : 0;
       const exhausted = error && consecutiveDeliveryFailures >= EIDOVERSE_CONTROLLER_LIMITS.maxConsecutiveFailures;
       if (exhausted) {
-        console.error(`❌ ${LOG_PREFIX}: disarming "${id}" — ${consecutiveDeliveryFailures} consecutive delivery failures: ${error}`);
+        console.error(`❌ Eidoverse controllers: disarming "${id}" — ${consecutiveDeliveryFailures} consecutive delivery failures: ${error}`);
       }
       installs[id] = {
         ...current,
@@ -789,7 +789,7 @@ async function supervisorPass() {
   try {
     return await tickEidoverseControllers();
   } catch (error) {
-    console.error(`❌ ${LOG_PREFIX}: tick pass failed: ${error.message}`);
+    console.error(`❌ Eidoverse controllers: tick pass failed: ${error.message}`);
     return { ticked: 0, due: 0, results: [] };
   }
 }

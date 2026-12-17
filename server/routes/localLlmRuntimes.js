@@ -230,7 +230,7 @@ const bundleActionRoute = (runtime, action) => asyncHandler(async (req, res) => 
         return
       }
       const message = err instanceof ServerError ? (err.responseMessage || err.message) : 'Operation failed. See PortOS server logs for details.'
-      if (!(err instanceof ServerError)) console.error(`❌ ${label} ${action} failed: ${err?.message ?? 'Unknown error'}`)
+      if (!(err instanceof ServerError)) console.error(`❌ local LLM runtime: ${label} ${action} failed: ${err?.message ?? 'Unknown error'}`)
       bundleErrors.set(runtime, message)
       emit('error', `${label}: ${message}`, { ...scope, operation: null, lastError: message })
     },

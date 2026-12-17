@@ -18,7 +18,7 @@ const dataDirArg = args.indexOf('--data-dir');
 const DATA_DIR = resolve(dataDirArg >= 0 ? args[dataDirArg + 1] : 'data');
 
 const log = (msg) => console.log(`${DRY_RUN ? '[dry-run] ' : ''}${msg}`);
-const warn = (msg) => console.warn(`⚠️  ${msg}`);
+const warn = (msg) => console.warn(`⚠️  world migration: ${msg}`);
 
 function rewriteJson(path, transform, description) {
   if (!existsSync(path)) {

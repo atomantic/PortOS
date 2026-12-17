@@ -43,7 +43,7 @@ export async function buildUniverseRunTag({
         universeName,
         description: `Universe Builder renders for "${universeName}"`,
       }).catch((err) => {
-        console.error(`❌ ${errorContext}: ${err?.message || err}`);
+        console.error(`❌ universe run: ${errorContext}: ${err?.message || err}`);
         return null;
       });
 

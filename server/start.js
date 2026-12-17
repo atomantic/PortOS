@@ -16,7 +16,7 @@ if (args.length === 0) {
     try {
       await awaitDatabaseCutoverRelease();
     } catch (err) {
-      console.error(`❌ ${err.code === 'DATABASE_MAINTENANCE' ? err.message : 'Database maintenance is fenced; boot refused.'}`);
+      console.error(`❌ boot: ${err.code === 'DATABASE_MAINTENANCE' ? err.message : 'Database maintenance is fenced; boot refused.'}`);
       process.exit(1);
     }
   }

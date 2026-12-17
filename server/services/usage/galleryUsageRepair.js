@@ -36,7 +36,7 @@ export async function readJson(path, fallback, { label = 'file', scope = 'Usage 
     return JSON.parse(await readFile(path, 'utf8'));
   } catch (err) {
     if (err.code === 'ENOENT') return fallback;
-    console.warn(`⚠️ ${scope} skipped unreadable ${label} (${faultLabel(err)})`);
+    console.warn(`⚠️ gallery usage: ${scope} skipped unreadable ${label} (${faultLabel(err)})`);
     return fallback;
   }
 }
@@ -55,7 +55,7 @@ export async function listNames(dir, { directories = false, scope = 'Usage repai
     entries = await readdir(dir, { withFileTypes: true });
   } catch (err) {
     if (err.code !== 'ENOENT') {
-      console.warn(`⚠️ ${scope} skipped a directory (${faultLabel(err)})`);
+      console.warn(`⚠️ gallery usage: ${scope} skipped a directory (${faultLabel(err)})`);
     }
     return [];
   }
@@ -96,7 +96,7 @@ export async function collectGallery(dataDir, { toEvent, label }) {
       const event = toEvent(meta);
       if (event) media.push(event);
     } catch (err) {
-      console.warn(`⚠️ ${scope} skipped gallery file ${oneLine(name)} (${faultLabel(err)})`);
+      console.warn(`⚠️ gallery usage: ${scope} skipped gallery file ${oneLine(name)} (${faultLabel(err)})`);
     }
   }
   return media;

@@ -557,7 +557,7 @@ export function _withTestCaptureDiagnostics(encode, { logIntervalMs = 15000, sta
       const now = Date.now();
       if (now - lastProgress >= stallMs) {
         const error = new Error(`Test Chrome capture stalled; ${snapshot()}`);
-        console.error(`❌ ${error.message}`);
+        console.error(`❌ HTML composition: ${error.message}`);
         // The encoder's existing abort/close boundary terminates only its own
         // ffmpeg child. Existing CDP deadlines settle pending browser commands.
         controller.abort(error);

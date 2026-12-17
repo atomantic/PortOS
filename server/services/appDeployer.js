@@ -148,7 +148,7 @@ export async function runDeployFlow(
     () => runDeploy(app, flags, onOutput || (() => {})));
   if (result.cancelled) console.log(`⏹️ Deploy cancelled for ${app.name}`);
   else if (result.success) console.log(`✅ Deploy complete for ${app.name}`);
-  else console.error(`❌ ${result.timedOut ? 'Deploy timed out' : 'Deploy failed'} for ${app.name}`);
+  else console.error(`❌ app deploy: ${result.timedOut ? 'Deploy timed out' : 'Deploy failed'} for ${app.name}`);
 
   return { ok: true, ...result };
 }

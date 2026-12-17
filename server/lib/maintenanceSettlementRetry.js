@@ -14,7 +14,7 @@ export function settleAdmissionEventually(permit, label) {
       try { done = !permit.isCurrent(); } catch { /* retry an unavailable journal */ }
     }
     if (done) { pending.delete(permit); return true; }
-    console.warn(`⚠️ ${label} admission settlement is waiting; it will retry.`);
+    console.warn(`⚠️ maintenance settlement: ${label} admission settlement is waiting; it will retry.`);
     const timer = setTimeout(() => { void attempt(); }, RETRY_MS);
     timer.unref?.();
     return false;

@@ -13,7 +13,7 @@ let serverModuleTracker;
 
 function logWarmupFailure(label, error) {
   const message = String(error?.message ?? error).replace(/[\r\n]+/g, ' ');
-  console.error(`❌ ${label} warmup failed: ${message}`);
+  console.error(`❌ warmup: ${label} warmup failed: ${message}`);
 }
 
 function scheduleUnrefTimer(fn, delayMs) {

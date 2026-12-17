@@ -104,13 +104,13 @@ export function createSseJobRunner({
     if (active.get(projectId) === job.id) release(projectId);
     // A failing cleanup, listener or dead client must not strand the frame or the close.
     for (const [what, step] of [['cleanup', cleanup], ['settle hook', beforeFrame]]) {
-      try { await step?.(); } catch (err) { console.error(`❌ ${label} [${tag(job.id)}] ${what} failed: ${err?.message || err}`); }
+      try { await step?.(); } catch (err) { console.error(`❌ sse-job: ${label} [${tag(job.id)}] ${what} failed: ${err?.message || err}`); }
     }
-    try { if (frame) broadcastSse(job, frame); } catch (err) { console.error(`❌ ${label} [${tag(job.id)}] terminal frame failed: ${err?.message || err}`); }
+    try { if (frame) broadcastSse(job, frame); } catch (err) { console.error(`❌ sse-job: ${label} [${tag(job.id)}] terminal frame failed: ${err?.message || err}`); }
     if (!retain) closeJobAfterDelay(jobs, job.id);
     if (endClients) {
       for (const client of job.clients) {
-        try { client.end(); } catch (err) { console.error(`❌ ${label} [${tag(job.id)}] closing a stream failed: ${err?.message || err}`); }
+        try { client.end(); } catch (err) { console.error(`❌ sse-job: ${label} [${tag(job.id)}] closing a stream failed: ${err?.message || err}`); }
       }
     }
   };
@@ -161,8 +161,8 @@ export function createSseJobRunner({
         } else {
           try {
             if (onError) onError(err, job);
-            else console.error(`❌ ${label} failed [${tag(jobId)}]: ${err?.message || err}`);
-          } catch (hookErr) { console.error(`❌ ${label} [${tag(jobId)}] error hook failed: ${hookErr?.message || hookErr}`); }
+            else console.error(`❌ sse-job: ${label} failed [${tag(jobId)}]: ${err?.message || err}`);
+          } catch (hookErr) { console.error(`❌ sse-job: ${label} [${tag(jobId)}] error hook failed: ${hookErr?.message || hookErr}`); }
           outcome = terminal(failureFrame(err));
         }
       }
@@ -170,7 +170,7 @@ export function createSseJobRunner({
         await settle(job, projectId, outcome, cleanup);
       } catch (err) {
         // Never strand the job: an unhandled rejection here would crash the process.
-        console.error(`❌ ${label} [${tag(jobId)}] settle failed: ${err?.message || err}`);
+        console.error(`❌ sse-job: ${label} [${tag(jobId)}] settle failed: ${err?.message || err}`);
       }
       return failure ? { error: failure, canceled: outcome.frame?.type === 'canceled' } : { value };
     })();

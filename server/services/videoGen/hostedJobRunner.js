@@ -59,7 +59,7 @@ export function createHostedVideoJobRunner({
     videoGenEvents.emit('started', { generationId: jobId, totalSteps: 1, ...meta });
     activeJobs.set(jobId, { ...meta, generationId: jobId, totalSteps: 1, step: 0, progress: 0 });
     emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, submitMessage);
-    run(job).catch((err) => console.error(`❌ ${logName} video run failed [${jobId.slice(0, 8)}]: ${err?.message}`));
+    run(job).catch((err) => console.error(`❌ video gen: ${logName} video run failed [${jobId.slice(0, 8)}]: ${err?.message}`));
     return { jobId, filename, path: `/data/videos/${filename}`, generationId: jobId, mode, status: 'running' };
   };
 
@@ -86,7 +86,7 @@ export function createHostedVideoJobRunner({
         await unlink(path).catch((error) => {
           if (error.code === 'ENOENT') return;
           markUnsettled(jobId);
-          console.error(`❌ ${logName} staged-input cleanup failed [${jobId.slice(0, 8)}]: ${error.message}`);
+          console.error(`❌ video gen: ${logName} staged-input cleanup failed [${jobId.slice(0, 8)}]: ${error.message}`);
         });
       }
     })());

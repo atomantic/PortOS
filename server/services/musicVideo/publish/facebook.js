@@ -140,7 +140,7 @@ export const facebookAdapter = {
       commented.add(payload);
       // Typed, never sent: the director presses Enter. A miss still records the post.
       await typeFacebookComment(page, payload.firstComment)
-        .catch((err) => console.warn(`⚠️ ${label}: could not type the first comment (${err?.message?.split('\n')[0]})`));
+        .catch((err) => console.warn(`⚠️ Facebook publish: ${label}: could not type the first comment (${err?.message?.split('\n')[0]})`));
     }
     return url;
   },

@@ -92,7 +92,7 @@ export function createRuntimeDaemon({
   async function restorePrevious(previous, failure) {
     await watcher.waitForPortRelease(previous.port ?? defaultPort);
     const restored = await start(previous).catch((err) => {
-      console.error(`❌ ${label}: could not restore the previous configuration: ${err.message}`);
+      console.error(`❌ managed daemon: ${label}: could not restore the previous configuration: ${err.message}`);
       return null;
     });
     const back = restored && await readyAfterStart(restored);
@@ -104,7 +104,7 @@ export function createRuntimeDaemon({
     }
     if (!restored) return null;
     if (back.ready) return restored.config;
-    console.error(`❌ ${label}: restored configuration never answered (${back.reason})`);
+    console.error(`❌ managed daemon: ${label}: restored configuration never answered (${back.reason})`);
     if (stopFailedRestore) await stop().catch(() => {});
     return null;
   }
@@ -117,7 +117,7 @@ export function createRuntimeDaemon({
     if (ready?.ready) return { ok: true, config: started.config };
     const rejected = started.error?.message ?? null;
     const reason = started.error ? (describeFailure?.(started.error) ?? rejected) : ready.reason;
-    console.error(`❌ ${label}: relaunch failed (${reason}) — restoring the previous configuration`);
+    console.error(`❌ managed daemon: ${label}: relaunch failed (${reason}) — restoring the previous configuration`);
     if (!started.error) await stop().catch(() => {});
     const config = await restorePrevious(previous, rememberFailure && reason);
     return { ok: false, rejected, reason, config };

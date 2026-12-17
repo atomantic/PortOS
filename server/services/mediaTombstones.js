@@ -154,7 +154,7 @@ async function commitWithRetry(kind, tombstone, attempt) {
     if (attempt > 0) console.log(`✅ ${kind} ${tombstone.key} delete record committed after ${attempt} retr${attempt === 1 ? 'y' : 'ies'}`);
   } catch (err) {
     const delay = COMMIT_RETRY_DELAYS_MS[Math.min(attempt, COMMIT_RETRY_DELAYS_MS.length - 1)];
-    console.error(`❌ ${kind} ${tombstone.key} delete record left in flight (retrying in ${delay / 1000}s): ${err.message}`);
+    console.error(`❌ media tombstone: ${kind} ${tombstone.key} delete record left in flight (retrying in ${delay / 1000}s): ${err.message}`);
     setTimeout(() => { void commitWithRetry(kind, tombstone, attempt + 1); }, delay).unref?.();
   }
 }

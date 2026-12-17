@@ -49,7 +49,7 @@ export const registerVoiceHandlers = (socket) => {
   realtime = createRealtimeHandlers(socket, { state: turns.state, pushHistory: turns.pushHistory });
 
   const emitStageError = (event, stage, err) => {
-    console.error(`❌ ${event} failed: ${err.message}`);
+    console.error(`❌ voice: ${event} failed: ${err.message}`);
     socket.emit('voice:error', { stage, message: err.message });
   };
 

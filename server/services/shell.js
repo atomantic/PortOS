@@ -33,9 +33,9 @@ function runHook(label, session, fn, arg) {
     try {
       return Promise.resolve(fn(arg));
     } catch (err) {
-      console.error(`🐚 ${label} sync error in ${session._id}: ${err.message}`);
+      console.error(`🐚 shell: ${label} sync error in ${session._id}: ${err.message}`);
     }
-  }).catch(err => console.error(`🐚 ${label} async error in ${session._id}: ${err.message}`));
+  }).catch(err => console.error(`🐚 shell: ${label} async error in ${session._id}: ${err.message}`));
 }
 
 // Allowlist of safe env var prefixes for PTY sessions; keeps secrets (API keys, tokens) out of the shell.
@@ -668,7 +668,7 @@ export function pasteToSession(sessionId, text, { label = 'paste' } = {}) {
       expectedInputRevision = session.inputRevision;
     } catch (err) {
       // Timer callback: a write to a live-but-broken PTY can throw.
-      console.error(`🐚 ${label} submit Enter failed for ${sessionId.slice(0, 8)}: ${err.message}`);
+      console.error(`🐚 shell: ${label} submit Enter failed for ${sessionId.slice(0, 8)}: ${err.message}`);
     }
   };
   return scheduleSubmitEnters(

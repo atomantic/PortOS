@@ -488,7 +488,7 @@ export async function verifyCollectionVersions(stores = []) {
     if (status.ok) {
       console.log(`📋 ${status.message}`);
     } else {
-      console.error(`❌ ${status.message}`);
+      console.error(`❌ collection store: ${status.message}`);
     }
     statuses.push(status);
   }

@@ -23,10 +23,10 @@
 const bestEffort = (result, onError) => Promise.resolve(result).catch(onError);
 
 /** Shared shape for the "log it and keep booting" handlers below. */
-const logFailure = (label) => (err) => console.error(`❌ ${label}: ${err?.message ?? err}`);
+const logFailure = (label) => (err) => console.error(`❌ bootstrap: ${label}: ${err?.message ?? err}`);
 
 /** Same, but keeping the stack — used where a failure is worth a full trace. */
-const logFailureWithStack = (label) => (err) => console.error(`❌ ${label}: ${err?.stack ?? err}`);
+const logFailureWithStack = (label) => (err) => console.error(`❌ bootstrap: ${label}: ${err?.stack ?? err}`);
 
 /**
  * Steps the server boot smoke (`scripts/smoke-boot.js`, #8343) replaces with

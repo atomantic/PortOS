@@ -63,7 +63,7 @@ export function createSoftwareJobRunner({ reserve, busyError, recordMaintenance 
             const entry = typeof record === 'function' ? record(result, terminal) : record;
             await recordMaintenance({ kind, error: terminal.event === 'error' ? terminal.message : null, ...entry });
           } catch (error) {
-            console.error(`❌ ${kind} job history failed: ${error.message}`);
+            console.error(`❌ software job: ${kind} job history failed: ${error.message}`);
           }
         }
         const finalFrame = append(terminal);
@@ -77,7 +77,7 @@ export function createSoftwareJobRunner({ reserve, busyError, recordMaintenance 
         }
       };
       setImmediate(() => {
-        run().catch((error) => console.error(`❌ ${kind} job notification failed: ${error.message}`));
+        run().catch((error) => console.error(`❌ software job: ${kind} job notification failed: ${error.message}`));
       });
       return { started: true, jobId: log.id };
     },

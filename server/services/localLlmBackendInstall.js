@@ -655,7 +655,7 @@ async function upgradeBackendRuntime(backend, label, emit, signal, assertIdle) {
   emit(`Upgrading ${label} via Homebrew (${source.packageName}) — this can take a few minutes…`)
   const r = await runStreaming('brew', source.upgradeArgs, emit, BACKEND_INSTALL_TIMEOUT_MS)
   if (!r.success) {
-    console.error(`⚠️ ${label} upgrade via brew ${source.upgradeArgs.join(' ')} failed: ${r.error}`)
+    console.error(`⚠️ local LLM install: ${label} upgrade via brew ${source.upgradeArgs.join(' ')} failed: ${r.error}`)
     return { success: false, error: `Homebrew upgrade failed: ${r.error}` }
   }
   console.log(`🍺 Homebrew upgrade command completed for ${label} (${source.source})`)

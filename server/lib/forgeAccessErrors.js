@@ -126,7 +126,7 @@ export function logForgeNoAccessOnce(scope, repoSpec, detail = '') {
   if (loggedNoAccess.has(key)) return false;
   loggedNoAccess.add(key);
   const because = detail ? ` (${String(detail).split('\n')[0].slice(0, 160)})` : '';
-  console.error(`❌ ${scope}: ${forgeNoAccessRemedy(repoSpec)}${because}`);
+  console.error(`❌ forge access: ${scope}: ${forgeNoAccessRemedy(repoSpec)}${because}`);
   return true;
 }
 

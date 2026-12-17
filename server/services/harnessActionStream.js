@@ -523,7 +523,7 @@ async function executeHarnessAction({
       safeEnd();
     } catch (err) {
       // Child-process completion runs outside Express's request lifecycle.
-      console.error(`❌ ${status.label} ${action} completion check failed: ${err.message}`);
+      console.error(`❌ harness action: ${status.label} ${action} completion check failed: ${err.message}`);
       emit({ type: 'error', message: `${status.label} ${action} completion check failed: ${err.message}` });
       safeEnd();
     } finally {

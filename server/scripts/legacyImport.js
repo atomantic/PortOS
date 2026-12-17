@@ -32,6 +32,6 @@ export async function parkLegacyFile(path, aside) {
 
 export function incompleteImport(domain, counts, incomplete) {
   const sources = [...new Set(incomplete.map(path => relative(PATHS.data, path)))];
-  console.warn(`⚠️ ${domain}→DB import incomplete: ${sources.length} source(s) could not be verified or parked; retained for retry: ${sources.slice(0, 5).join(', ')}${sources.length > 5 ? ' (more sources omitted)' : ''}`);
+  console.warn(`⚠️ legacy import: ${domain}→DB import incomplete: ${sources.length} source(s) could not be verified or parked; retained for retry: ${sources.slice(0, 5).join(', ')}${sources.length > 5 ? ' (more sources omitted)' : ''}`);
   return { ok: true, reason: 'incomplete', ...counts, incomplete: sources.length, sources };
 }

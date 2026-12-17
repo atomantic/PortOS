@@ -96,7 +96,7 @@ const safeEmit = (socket, event, payload) => {
   try {
     socket.emit(event, payload);
   } catch (err) {
-    console.error(`❌ ${LOG_PREFIX}: emit ${event} failed: ${err.message}`);
+    console.error(`❌ iTerm2 bridge: emit ${event} failed: ${err.message}`);
   }
 };
 
@@ -211,7 +211,7 @@ export function createItermBridge(deps = {}) {
   const subscribeScreen = (entry, subscribe) => request({
     notificationRequest: { session: entry.uuid, subscribe, notificationType: ITERM_NOTIFICATION.SCREEN_UPDATE },
   }).catch((err) => {
-    console.error(`❌ ${LOG_PREFIX}: screen ${subscribe ? 'subscribe' : 'unsubscribe'} failed: ${err.message}`);
+    console.error(`❌ iTerm2 bridge: screen ${subscribe ? 'subscribe' : 'unsubscribe'} failed: ${err.message}`);
   });
 
   const fetchFrame = (entry) => {
@@ -270,7 +270,7 @@ export function createItermBridge(deps = {}) {
           if (lineCount > 0 && lineCount !== entry.rows && lineCount !== entry.lastLineCount) {
             // The grid may have changed under us; the list call refreshes
             // cols/rows. Once per distinct line count, never once per frame.
-            refreshSessions().catch((err) => console.error(`❌ ${LOG_PREFIX}: resize refresh failed: ${err.message}`));
+            refreshSessions().catch((err) => console.error(`❌ iTerm2 bridge: resize refresh failed: ${err.message}`));
           }
           entry.lastLineCount = lineCount;
           entry.lastFrame = renderItermFrame({
@@ -306,7 +306,7 @@ export function createItermBridge(deps = {}) {
           entry.lastScreenStartLine = visibleLine;
         } while (entry.fetchQueued && entry.viewers.size > 0);
       } catch (err) {
-        console.error(`❌ ${LOG_PREFIX}: screen fetch failed: ${err.message}`);
+        console.error(`❌ iTerm2 bridge: screen fetch failed: ${err.message}`);
       } finally {
         entry.fetchInFlight = null;
       }
@@ -343,7 +343,7 @@ export function createItermBridge(deps = {}) {
     } catch (err) {
       if (conn && !conn.warnedVariables) {
         conn.warnedVariables = true;
-        console.warn(`⚠️ ${LOG_PREFIX}: session variables unavailable: ${err.message}`);
+        console.warn(`⚠️ iTerm2 bridge: session variables unavailable: ${err.message}`);
       }
     }
   };
@@ -408,7 +408,7 @@ export function createItermBridge(deps = {}) {
       if (entry && entry.viewers.size > 0) fetchFrame(entry);
     }
     if (notification.newSessionNotification) {
-      refreshSessions().catch((err) => console.error(`❌ ${LOG_PREFIX}: new-session refresh failed: ${err.message}`));
+      refreshSessions().catch((err) => console.error(`❌ iTerm2 bridge: new-session refresh failed: ${err.message}`));
     }
     const terminated = notification.terminateSessionNotification?.sessionId;
     if (terminated) removeSession(`${ITERM_SESSION_PREFIX}${terminated}`);
@@ -461,7 +461,7 @@ export function createItermBridge(deps = {}) {
       const code = typeof err?.code === 'string' && /^[A-Z0-9_]{1,32}$/u.test(err.code)
         ? ` (${err.code})`
         : '';
-      if (!conn || conn.ws === ws) console.error(`❌ ${LOG_PREFIX}: local socket error${code}`);
+      if (!conn || conn.ws === ws) console.error(`❌ iTerm2 bridge: local socket error${code}`);
       reject(err);
     });
     ws.once('open', () => resolve(ws));
@@ -483,14 +483,14 @@ export function createItermBridge(deps = {}) {
       try {
         handleFrame(data);
       } catch (err) {
-        console.error(`❌ ${LOG_PREFIX}: bad frame: ${err.message}`);
+        console.error(`❌ iTerm2 bridge: bad frame: ${err.message}`);
       }
     });
     ws.on('close', () => {
       try {
         onConnectionLost(ws);
       } catch (err) {
-        console.error(`❌ ${LOG_PREFIX}: close handling failed: ${err.message}`);
+        console.error(`❌ iTerm2 bridge: close handling failed: ${err.message}`);
       }
     });
   };
@@ -502,7 +502,7 @@ export function createItermBridge(deps = {}) {
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       reconcileItermBridge({ reason: 'reconnect' }).catch((err) => {
-        console.error(`❌ ${LOG_PREFIX}: reconnect failed: ${err.message}`);
+        console.error(`❌ iTerm2 bridge: reconnect failed: ${err.message}`);
       });
     }, delay);
   };
@@ -578,7 +578,7 @@ export function createItermBridge(deps = {}) {
       try {
         current.ws.close();
       } catch (err) {
-        console.error(`❌ ${LOG_PREFIX}: close failed: ${err.message}`);
+        console.error(`❌ iTerm2 bridge: close failed: ${err.message}`);
       }
     }
     clearSessions();
@@ -591,7 +591,7 @@ export function createItermBridge(deps = {}) {
       idleTimer = null;
       idleExpired = true;
       reconcileItermBridge({ reason: 'idle' }).catch((err) => {
-        console.error(`❌ ${LOG_PREFIX}: idle reconcile failed: ${err.message}`);
+        console.error(`❌ iTerm2 bridge: idle reconcile failed: ${err.message}`);
       });
     }, idleMs);
   };
@@ -600,7 +600,7 @@ export function createItermBridge(deps = {}) {
     const enabled = await Promise.resolve()
       .then(() => isFeatureEnabled())
       .catch((err) => {
-        console.error(`❌ ${LOG_PREFIX}: feature check failed: ${err.message}`);
+        console.error(`❌ iTerm2 bridge: feature check failed: ${err.message}`);
         return false;
       });
     const active = Boolean(conn || reconnectTimer);
@@ -621,7 +621,7 @@ export function createItermBridge(deps = {}) {
   /** Idempotent; serialized so overlapping triggers settle on the last answer. */
   function reconcileItermBridge({ reason = 'unspecified' } = {}) {
     const run = () => reconcileOnce(reason).catch((err) => {
-      console.error(`❌ ${LOG_PREFIX}: reconcile (${reason}) failed: ${err.message}`);
+      console.error(`❌ iTerm2 bridge: reconcile (${reason}) failed: ${err.message}`);
       return { enabled: false, connected: Boolean(conn), state: status.state };
     });
     return queueReconcile(run);
@@ -696,7 +696,7 @@ export function createItermBridge(deps = {}) {
     // acknowledgement, so order survives however fast the viewer types.
     entry.inputTail = entry.inputTail
       .then(() => request({ sendTextRequest: { session: entry.uuid, text: data } }))
-      .catch((err) => console.error(`❌ ${LOG_PREFIX}: send text failed: ${err.message}`));
+      .catch((err) => console.error(`❌ iTerm2 bridge: send text failed: ${err.message}`));
     return true;
   };
 

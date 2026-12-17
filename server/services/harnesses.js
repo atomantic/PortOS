@@ -289,7 +289,7 @@ async function applyHarnessCatalog(runtime, models, targets) {
     const alreadyListed = async () => ({ ok: true, models });
     for (const [serviceId, providerIds] of derivedProviderIdsByService) {
       const outcome = await refreshServiceCatalog(serviceId, { harnessModels: alreadyListed }).catch((err) => {
-        console.error(`❌ ${runtime.label}: could not refresh service "${serviceId}"'s catalog: ${err?.message || err}`);
+        console.error(`❌ harness: ${runtime.label}: could not refresh service "${serviceId}"'s catalog: ${err?.message || err}`);
         return null;
       });
       if (outcome?.service?.catalog?.state !== 'failed') updated.push(...providerIds);
