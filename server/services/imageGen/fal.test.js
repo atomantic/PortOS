@@ -381,6 +381,56 @@ describe('imageGen/fal — generateImage', () => {
     expect(fal.cancel(job.jobId)).toBe(false);
   });
 
+  it('aborts the in-flight submit POST when canceled during submission and never reports it queued', async () => {
+    let submitSignal = null;
+    const { calls } = fakeFal({
+      endpoint: 'fal-ai/nano-banana-pro',
+      customFetch: (url, opts) => {
+        if (url === `${QUEUE}/fal-ai/nano-banana-pro` && opts.method === 'POST') {
+          submitSignal = opts.signal;
+          return new Promise((_, reject) => {
+            opts.signal.addEventListener('abort', () => reject(opts.signal.reason), { once: true });
+          });
+        }
+        return undefined;
+      },
+    });
+    const job = await fal.generateImage({ prompt: 'cancel during submit' });
+    await vi.waitFor(() => expect(submitSignal).not.toBeNull());
+
+    expect(fal.cancel(job.jobId)).toBe(true);
+    const event = await waitForTerminal(job.jobId);
+
+    expect(submitSignal.aborted).toBe(true);
+    expect(event).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(calls.some((c) => c.url.endsWith('/status'))).toBe(false);
+    expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
+  });
+
+  it('cancels the accepted remote request when canceled just before the submit receipt resolves', async () => {
+    let resolveJobId;
+    const jobIdReady = new Promise((resolve) => { resolveJobId = resolve; });
+    const { calls } = fakeFal({
+      endpoint: 'fal-ai/nano-banana-pro',
+      customFetch: async (url, opts) => {
+        if (url === `${QUEUE}/fal-ai/nano-banana-pro` && opts.method === 'POST') {
+          expect(fal.cancel(await jobIdReady)).toBe(true);
+          const base = `${QUEUE}/fal-ai/nano-banana-pro/requests/req-late`;
+          return jsonResponse({ request_id: 'req-late', status_url: `${base}/status`, response_url: base, cancel_url: `${base}/cancel` });
+        }
+        return undefined;
+      },
+    });
+    const job = await fal.generateImage({ prompt: 'cancel as receipt lands' });
+    resolveJobId(job.jobId);
+    const event = await waitForTerminal(job.jobId);
+
+    expect(event).toMatchObject({ type: 'failed', error: 'Canceled' });
+    const cancels = calls.filter((c) => c.url.endsWith('/cancel'));
+    expect(cancels).toHaveLength(1);
+    expect(calls.some((c) => c.url.endsWith('/status'))).toBe(false);
+  });
+
   it('retries a reference upload that fails once and then succeeds', async () => {
     await writeFile(join(FAKE_IMAGES_DIR, 'flaky-ref.png'), await noiseImage(16, 16));
     let uploadAttempts = 0;
