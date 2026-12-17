@@ -19,7 +19,7 @@ Released: 2026-12-17
 
 - Compare gallery takes against a Film scene and carry editable scene details into Image Gen and Video Gen.
 - Archive a Music Video project from the library to remove it from navigation while retaining its history.
-- Stop image-to-3D renders, Three.js generation, deck prompt jobs, and collection cover generation from their respective screens.
+- Stop image-to-3D renders, Three.js generation, deck prompt jobs, and media collection consolidation from their respective screens.
 - Tune Skill Curator thresholds and external skill directories in the curator panel.
 - See what each Feature Agent run did and reopen its recorded output.
 - See the next manual step on a Privacy opt-out case.
@@ -42,7 +42,8 @@ Released: 2026-12-17
 - Keep unsaved changes recoverable in the DAW and preserve a recorded Suno submission when session autosave runs.
 - Autosave Music Code while you type and offer Undo when switching languages clears the editor.
 - Preserve the last successful 3D model, rig, or animation after a failed refinement.
-- Recover from voice capture and playback errors and keep completed learning rounds after a reload.
+- Recover from voice capture failures and stop voice previews when leaving settings.
+- Keep completed practice drills after a reload.
 - Keep Process History paging through older entries, including after a deletion.
 - Reconcile interrupted saved-post triage and retain private Mind journals across backup and restore.
 - Limit access to private operator data and keep private agent records off peer activity feeds.
