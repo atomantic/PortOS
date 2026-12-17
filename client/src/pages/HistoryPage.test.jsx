@@ -53,7 +53,7 @@ function renderHistory(suffix = '') {
 describe('HistoryPage list resources (#12171)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.getHistory.mockResolvedValue({ entries: [] });
+    api.getHistory.mockResolvedValue({ entries: [], total: 0 });
     api.getHistoryStats.mockResolvedValue({ total: 0, successRate: 100, last24h: 0, byAction: {} });
   });
 
@@ -80,6 +80,7 @@ describe('HistoryPage list resources (#12171)', () => {
   it('gives row disclosure and deletion independent keyboard controls', async () => {
     api.getHistoryActions.mockResolvedValue(['command']);
     api.getHistory.mockResolvedValue({
+      total: 1,
       entries: [{
         id: 'example-1', action: 'command', targetName: 'Example target',
         success: true, timestamp: '2026-08-20T00:00:00Z', details: { output: 'Example output' },
@@ -109,6 +110,72 @@ describe('HistoryPage list resources (#12171)', () => {
     await user.keyboard('[Space]');
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Example output')).not.toBeInTheDocument();
+  });
+
+  it('pages process history 100 at a time with a count and Load more', async () => {
+    const entry = (i) => ({ id: `entry-${i}`, action: 'start', targetName: `Target ${i}`, success: true, timestamp: '2026-08-20T00:00:00Z' });
+    const all = Array.from({ length: 150 }, (_, i) => entry(i + 1));
+    api.getHistory.mockImplementation(async ({ offset = 0, limit }) => ({
+      total: 150, entries: all.slice(offset, offset + limit),
+    }));
+    const user = userEvent.setup();
+    renderHistory();
+
+    expect(await screen.findByText('Showing 100 of 150')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Expand start details/ })).toHaveLength(100);
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Showing 150 of 150')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Expand start details/ })).toHaveLength(150);
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(api.getHistory).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 100, offset: 100 }));
+  });
+
+  it('does not skip an entry on Load more after deleting a loaded row', async () => {
+    const entry = (i) => ({ id: `entry-${i}`, action: 'start', targetName: `Target ${i}`, success: true, timestamp: '2026-08-20T00:00:00Z' });
+    let all = Array.from({ length: 150 }, (_, i) => entry(i + 1));
+    api.getHistory.mockImplementation(async ({ offset = 0, limit }) => ({
+      total: all.length, entries: all.slice(offset, offset + limit),
+    }));
+    api.deleteHistoryEntry.mockImplementation(async (id) => {
+      all = all.filter(item => item.id !== id);
+      return { success: true };
+    });
+    const user = userEvent.setup();
+    renderHistory();
+
+    expect(await screen.findByText('Showing 100 of 150')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: /^Delete start entry/ })[0]);
+    expect(await screen.findByText('Showing 99 of 149')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Showing 149 of 149')).toBeInTheDocument();
+    expect(api.getHistory).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 100, offset: 99 }));
+    expect(screen.getByRole('button', { name: 'Expand start details for Target 101' })).toBeInTheDocument();
+  });
+
+  it('restarts at the first page when a filter changes', async () => {
+    api.getHistoryActions.mockResolvedValue(['start']);
+    api.getHistory.mockResolvedValue({ total: 150, entries: Array.from({ length: 100 }, (_, i) => ({ id: `e-${i}`, action: 'start', success: true, timestamp: '2026-08-20T00:00:00Z' })) });
+    const user = userEvent.setup();
+    renderHistory();
+    await screen.findByText('Showing 100 of 150');
+    await user.selectOptions(screen.getByLabelText('Filter by result status'), 'false');
+    await waitFor(() => expect(api.getHistory).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0, success: false })));
+  });
+
+  it('keeps the first page when a later page fails and retries it', async () => {
+    const page = (ids) => ids.map(id => ({ id, action: 'start', success: true, timestamp: '2026-08-20T00:00:00Z' }));
+    api.getHistory
+      .mockResolvedValueOnce({ total: 150, entries: page(Array.from({ length: 100 }, (_, i) => `a-${i}`)) })
+      .mockRejectedValueOnce(new Error('Example network failure'))
+      .mockResolvedValueOnce({ total: 150, entries: page(Array.from({ length: 50 }, (_, i) => `b-${i}`)) });
+    const user = userEvent.setup();
+    renderHistory();
+    await screen.findByText('Showing 100 of 150');
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more history entries');
+    expect(screen.getAllByRole('button', { name: /^Expand start details/ })).toHaveLength(100);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Showing 150 of 150')).toBeInTheDocument();
   });
 
   it('shows empty option when history actions list is empty', async () => {
@@ -142,7 +209,7 @@ describe('HistoryPage operator ledger', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.ledgerRequest.mockReset().mockResolvedValue({ events: [], filterOptions });
-    api.getHistory.mockResolvedValue({ entries: [] });
+    api.getHistory.mockResolvedValue({ entries: [], total: 0 });
     api.getHistoryActions.mockResolvedValue([]);
     api.getHistoryStats.mockResolvedValue(null);
   });
