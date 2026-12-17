@@ -245,7 +245,7 @@ it.each(['api', 'tui'])('archives opted-in vault facts safely for %s dispatch', 
   expect(stored).not.toContain(fact);
   expect(stored).toContain('Identity facts were included in the provider request and are not stored.');
   expect(stored).toContain('Keep this reference.');
-  expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ machineLocal: true }));
+  expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ machineLocal: true, privacyVaultInjected: true }));
   expect(task.metadata).not.toHaveProperty('machineLocal');
   expect(updateTask.mock.calls[0][1].metadata).not.toHaveProperty('machineLocal');
 });
@@ -260,7 +260,7 @@ it.each([
   await dispatchAgentRun(context);
 
   expect(writeFileGuarded).toHaveBeenCalledWith(expect.stringMatching(/prompt\.txt$/), f.prompt);
-  expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ machineLocal }));
+  expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ machineLocal, privacyVaultInjected: false }));
 });
 
 describe('dispatchAgentRun with a server-provisioned claim checkout (#15517)', () => {
