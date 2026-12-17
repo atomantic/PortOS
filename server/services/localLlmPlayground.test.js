@@ -607,6 +607,38 @@ describe('endpoint runtimes in the Playground', () => {
     expect(isLocalEndpointBusy('http://127.0.0.1:9100/v1')).toBe(false);
   });
 
+  it('runEndpointLlmTest itself holds the endpoint gate (assessments and capability tests call it directly)', async () => {
+    _resetLocalLlmSlotsForTests();
+    const endpoint = 'http://127.0.0.1:9100/v1';
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => ({
+      read: vi.fn(async () => { await gate; return { done: true, value: undefined }; }),
+      cancel: vi.fn(async () => {}),
+    }) } });
+    const running = runEndpointLlmTest({ runtime: 'mtplx', endpoint, modelId: 'm', prompt: 'hi' });
+    await vi.waitFor(() => expect(isLocalEndpointBusy(endpoint)).toBe(true));
+    release();
+    await running;
+    expect(isLocalEndpointBusy(endpoint)).toBe(false);
+  });
+
+  it('runEndpointLlmTest resolves a canceled result when aborted while queued, leaking no slot', async () => {
+    _resetLocalLlmSlotsForTests();
+    const endpoint = 'http://127.0.0.1:9100/v1';
+    const { acquireLocalSlot, releaseLocalSlot } = await import('../lib/localLlmConcurrency.js');
+    await acquireLocalSlot(endpoint);
+    global.fetch = vi.fn();
+    const controller = new AbortController();
+    const queued = runEndpointLlmTest({ runtime: 'mtplx', endpoint, modelId: 'm', prompt: 'hi', signal: controller.signal });
+    await Promise.resolve();
+    controller.abort();
+    expect(await queued).toMatchObject({ canceled: true, backend: 'mtplx', endpoint });
+    expect(global.fetch).not.toHaveBeenCalled();
+    releaseLocalSlot(endpoint);
+    expect(isLocalEndpointBusy(endpoint)).toBe(false);
+  });
+
   it('returns an inline error, not a throw, when the daemon is down', async () => {
     runtimeEndpoint.mockResolvedValue('http://127.0.0.1:9100/v1');
     global.fetch = vi.fn().mockRejectedValue(new Error('fetch failed'));

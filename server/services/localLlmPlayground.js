@@ -270,33 +270,14 @@ export async function runLocalLlmTest({
       };
     }
     const apiKey = await runtimeApiKey(backend);
-    // The per-endpoint gate is what the MTPLX/Slotstream idle reapers read (`isLocalEndpointBusy`), so a
-    // generation holds a slot for its whole run and a long answer is not stopped mid-stream. It also queues
-    // behind an agent run already using the daemon instead of racing it.
-    try {
-      return await withLocalConcurrencyGate({ type: 'api', endpoint }, () => runEndpointLlmTest({
-        runtime: backend,
-        endpoint,
-        apiKey,
-        modelId, prompt, systemPrompt, images, temperature, maxTokens, timeoutMs, progressBound, extraBody,
-        signal: clientSignal,
-        onToken,
-      }), { signal: clientSignal });
-    } catch (err) {
-      // Canceled while still queued for a slot: same resolved-result contract as a canceled run.
-      if (!clientSignal?.aborted) throw err;
-      const now = Date.now();
-      return {
-        backend,
-        modelId,
-        endpoint,
-        error: 'Local LLM test canceled by client',
-        text: '',
-        canceled: true,
-        timings: summarizeTimings({ startedAt: now, firstChunkAt: null, endedAt: now, text: '' }),
-        options: { temperature, maxTokens, timeoutMs },
-      };
-    }
+    return runEndpointLlmTest({
+      runtime: backend,
+      endpoint,
+      apiKey,
+      modelId, prompt, systemPrompt, images, temperature, maxTokens, timeoutMs, progressBound, extraBody,
+      signal: clientSignal,
+      onToken,
+    });
   }
   const provider = await resolveLocalProvider(backend);
   const fullPrompt = buildPrompt({ systemPrompt, prompt });
@@ -417,22 +398,42 @@ export async function runEndpointLlmTest({
   signal: clientSignal,
   onToken,
 }) {
-  const outcome = await runTimedChatStream({
-    timeoutMs, progressBound, signal: clientSignal, onToken,
-    stream: ({ signal, onStats, onChunk }) => streamOpenAiChat({
-      endpoint,
-      apiKey,
-      model: modelId,
-      messages: buildMessages({ systemPrompt, prompt, images }),
-      temperature,
-      maxTokens,
-      extraBody,
-      signal,
-      onStats,
-      onChunk,
-    }),
-  });
   const options = { temperature, maxTokens, timeoutMs };
+  // The per-endpoint gate is what the MTPLX/Slotstream idle reapers read (`isLocalEndpointBusy`), so every
+  // caller (Playground, assessments, capability tests) holds a slot for its whole run and a long answer is
+  // not stopped mid-stream. It also queues behind an agent run already using the daemon instead of racing it.
+  let outcome;
+  try {
+    outcome = await withLocalConcurrencyGate({ type: 'api', endpoint }, () => runTimedChatStream({
+      timeoutMs, progressBound, signal: clientSignal, onToken,
+      stream: ({ signal, onStats, onChunk }) => streamOpenAiChat({
+        endpoint,
+        apiKey,
+        model: modelId,
+        messages: buildMessages({ systemPrompt, prompt, images }),
+        temperature,
+        maxTokens,
+        extraBody,
+        signal,
+        onStats,
+        onChunk,
+      }),
+    }), { signal: clientSignal });
+  } catch (err) {
+    // Canceled while still queued for a slot: same resolved-result contract as a canceled run.
+    if (!clientSignal?.aborted) throw err;
+    const now = Date.now();
+    return {
+      backend: runtime,
+      modelId,
+      endpoint,
+      error: 'Local LLM test canceled by client',
+      text: '',
+      canceled: true,
+      timings: summarizeTimings({ startedAt: now, firstChunkAt: null, endedAt: now, text: '' }),
+      options,
+    };
+  }
   if (outcome.ok) {
     return { backend: runtime, modelId, endpoint, text: outcome.text, timings: outcome.timings, options };
   }
