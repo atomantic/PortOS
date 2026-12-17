@@ -37,6 +37,11 @@ export default function EnrichTab({ onRefresh }) {
   // A failed progress read must not render as "0/10 categories complete".
   const [progressError, setProgressError] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Only the newest progress read may apply.
+  const progressRequestRef = useRef(0);
+  // Bumped on every category start/exit, so a submit that outlives its session
+  // cannot replace the question of the next one.
+  const sessionRef = useRef(0);
 
   // Active session state
   const [activeCategory, setActiveCategory] = useState(null);
@@ -70,10 +75,13 @@ export default function EnrichTab({ onRefresh }) {
     ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
   const [savingWritingStyle, setSavingWritingStyle] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  // `background` refreshes progress in place, keeping the current view mounted.
+  const loadData = useCallback(async ({ background = false } = {}) => {
+    const requestId = ++progressRequestRef.current;
+    if (!background) setLoading(true);
     const result = await getDigitalTwinEnrichProgress({ silent: true })
       .then((data) => ({ data, error: null }), (error) => ({ data: null, error }));
+    if (requestId !== progressRequestRef.current) return;
     setProgress(result.data);
     setProgressError(result.error ? (result.error instanceof Error ? result.error : new Error('Request failed')) : null);
     setLoading(false);
@@ -150,11 +158,11 @@ export default function EnrichTab({ onRefresh }) {
         }, { silent: true });
       });
       toast.success('Writing style saved');
+      onRefresh?.();
     } catch (err) {
       toast.error(`Failed to save writing style: ${err.message}`);
     }
     setSavingWritingStyle(false);
-    onRefresh();
   };
 
   const loadQuestion = useCallback(async (categoryId, skipList = []) => {
@@ -176,6 +184,7 @@ export default function EnrichTab({ onRefresh }) {
 
   const startCategory = useCallback(async (categoryId) => {
     const config = ENRICHMENT_CATEGORIES[categoryId];
+    sessionRef.current += 1;
     setActiveCategory(categoryId);
     // Only load question for non-list-based categories
     if (!config?.listBased) {
@@ -206,6 +215,7 @@ export default function EnrichTab({ onRefresh }) {
     }
 
     setSubmitting(true);
+    const session = sessionRef.current;
 
     const payload = {
       questionId: currentQuestion.questionId,
@@ -229,13 +239,13 @@ export default function EnrichTab({ onRefresh }) {
     }
 
     toast.success(isScale ? 'Rating saved' : 'Answer saved');
-    setSkippedIndices([]);
-    await loadData();
+    if (session === sessionRef.current) setSkippedIndices([]);
+    await loadData({ background: true });
 
-    // Load next question
-    await loadQuestion(activeCategory);
+    // Load next question, unless the user left this session meanwhile
+    if (session === sessionRef.current) await loadQuestion(activeCategory);
     setSubmitting(false);
-    onRefresh();
+    onRefresh?.();
   };
 
   const skipQuestion = async () => {
@@ -251,6 +261,7 @@ export default function EnrichTab({ onRefresh }) {
   };
 
   const exitCategory = () => {
+    sessionRef.current += 1;
     questionRequestRef.current += 1;
     setLoadingQuestion(false);
     setActiveCategory(null);
@@ -277,7 +288,7 @@ export default function EnrichTab({ onRefresh }) {
         categoryId={activeCategory}
         onBack={exitCategory}
         onRefresh={() => {
-          loadData();
+          loadData({ background: true });
           onRefresh?.();
         }}
         providers={providers}
@@ -390,7 +401,8 @@ export default function EnrichTab({ onRefresh }) {
         </div>
 
         {/* Question */}
-        {loadingQuestion ? (
+        {/* After a submit the form stays mounted while the next question loads. */}
+        {loadingQuestion && !submitting ? (
           <div className="flex items-center justify-center h-48">
             <BrailleSpinner text="Loading" />
           </div>
@@ -415,7 +427,10 @@ export default function EnrichTab({ onRefresh }) {
               ) : (
                 <>
                   <textarea
+                    // Remount per question so autoFocus returns to the answer box.
+                    key={currentQuestion.questionId}
                     aria-label="Your answer"
+                    readOnly={submitting}
                     value={answer}
                     onChange={(e) => setAnswer(e.target.value)}
                     placeholder="Type your answer here..."
@@ -433,7 +448,8 @@ export default function EnrichTab({ onRefresh }) {
             <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <button
                 onClick={skipQuestion}
-                className="flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-gray-400 hover:text-white transition-colors"
+                disabled={submitting || loadingQuestion}
+                className="flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-gray-400 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <SkipForward size={18} />
                 Skip
