@@ -361,6 +361,32 @@ describe('music video production run (#9066)', () => {
     }
   });
 
+  // Uniquely catches an event-driven advance throw leaving the run `running` with nothing in flight
+  // (#23970), and coalesced events halting (and logging) one failure more than once.
+  it('stops the run once and reports it idle when the advance after landed takes throws', async () => {
+    seedProject();
+    await start();
+    const actions = [];
+    const onProduction = ({ action }) => actions.push(action);
+    musicVideoEvents.on('production', onProduction);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const listJobs = vi.spyOn(queue, 'listJobs').mockImplementation(() => { throw new Error('queue blip'); });
+    let lines;
+    try {
+      completeJob('job-1');
+      completeJob('job-2');
+      await service.__settleProductionForTests();
+      lines = errors.mock.calls.map(([line]) => String(line));
+    } finally {
+      listJobs.mockRestore();
+      errors.mockRestore();
+      musicVideoEvents.off('production', onProduction);
+    }
+    expect(theRun()).toMatchObject({ status: 'stopped', stopReason: 'A step failed: queue blip', error: 'queue blip' });
+    expect(actions).toEqual([{ type: 'idle' }]);
+    expect(lines.filter((line) => line.includes('step failed: queue blip'))).toHaveLength(1);
+  });
+
   it('produces a reviewed draft from one Start: frames, then clips, then the continuous-excerpt review', async () => {
     seedProject();
     await start();

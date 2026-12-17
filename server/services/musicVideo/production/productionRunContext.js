@@ -146,3 +146,21 @@ export async function cancelOwnedJobs(runId, { includeRunning = false, jobIds = 
 }
 
 export const runningHere = (run) => run?.status === 'running' && run.processId === PROCESS_ID;
+
+/** The auto-review runs a production run owns: its draft review and its pilots' reviews. */
+export const ownedReviewIds = (run) => new Set([run.reviewRunId, ...(run.pilot?.scenes || []).map((p) => p.reviewRunId)]);
+
+// 404/409 = the review is gone or already closed; anything else leaves it running, so say so.
+export function logReviewStopFailure(verb, projectId, reviewId, err) {
+  if (err?.status === 404 || err?.status === 409) return;
+  console.error(`❌ Music video production could not ${verb} auto-review ${reviewId} (project ${projectId}): ${err?.message || err}`);
+}
+
+/** Pause every review the run owns that is still running; a Resume resumes them with the run. */
+export async function stopOwnedReviews(projectId, project, run) {
+  const owned = ownedReviewIds(run);
+  for (const review of (project.autoReviews || []).filter((r) => owned.has(r.id) && r.status === 'running')) {
+    const { stopAutoReview } = await deps.autoReview();
+    await stopAutoReview(projectId, review.id).catch((err) => logReviewStopFailure('stop', projectId, review.id, err));
+  }
+}
