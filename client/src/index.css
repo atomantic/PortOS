@@ -1,8 +1,5 @@
 @import "tailwindcss" source(".");
 @source not "**/*.test.*";
-@source not "**/*.testFixtures.*";
-@source not "**/*.fixture.*";
-@source not "./components/icons/iconNodes.js";
 @source not "./test";
 
 /* Compact notification actions only when the primary input can both hover and
