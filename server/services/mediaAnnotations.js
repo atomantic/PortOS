@@ -21,6 +21,7 @@ export const ERR_VALIDATION = 'VALIDATION_ERROR';
 
 const DEFAULT_STATE = { annotations: {} };
 const queueWrite = createFileWriteQueue();
+export const withLiveRestore = (restore) => queueWrite(() => restore());
 
 export { isValidKey };
 

@@ -7,6 +7,7 @@ import { parseTsMs } from '../../lib/lwwTimestamp.js';
 import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createCollectionStore } from '../../lib/collectionStore.js';
+import { createFileWorkFence } from '../../lib/fileWriteQueue.js';
 import { emitRecordUpdated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { NAME_MAX_LENGTH, DESCRIPTION_MAX_LENGTH, COLLECTION_SOURCES, ITEMS_MAX } from '../../lib/mediaCollectionConstraints.js';
 export { NAME_MAX_LENGTH, DESCRIPTION_MAX_LENGTH, COLLECTION_SOURCES, ITEMS_MAX } from '../../lib/mediaCollectionConstraints.js';
@@ -203,6 +204,9 @@ const TYPE_SCHEMA_VERSION = 1;
 // roots). Mirrors universeBuilder.js's `store()` pattern: re-create when the
 // resolved dir changes so a remapped data root takes effect.
 let _store = null;
+// One fence for every record and type-index queue, so a live restore drains
+// in-flight writes and holds new ones until the restored records are readable.
+const collectionWrites = createFileWorkFence();
 export const store = () => {
   const dir = join(PATHS.data, 'media-collections');
   if (_store && _store.dir === dir) return _store;
@@ -216,6 +220,7 @@ export const store = () => {
     // Tombstones survive sanitization so mutators and the merge path can see them.
     sanitizeRecord: sanitizeCollection,
     cacheBulkReads: true,
+    withWrite: collectionWrites.run,
   });
   return _store;
 };
@@ -226,6 +231,8 @@ export const mediaCollectionStore = () => store();
 export function invalidateMediaCollectionCache() {
   _store?.invalidateBulkReadCache();
 }
+
+export const withLiveRestore = (restore) => collectionWrites.exclusive(() => restore(invalidateMediaCollectionCache));
 
 export async function listCollections({ includeDeleted = false, requireComplete = false } = {}) {
   const { records: all, failedIds } = await store().loadAllResult();
