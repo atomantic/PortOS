@@ -39,9 +39,10 @@ coding access, and your interactive Grok sessions are unchanged.
 Every other Grok render, such as one started by an agent key, runs restricted.
 It offers only the media tools and may read only the job's staged input images,
 the first frame it saves for a storyboard clip, and images it generated in the
-same session. It needs the unified Grok Build 2 CLI. A 1.x CLI asks for approval
-before its media tools run, which a restricted render cannot give, so PortOS
-refuses that render before submitting it (`GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE`).
+same session. A 1.x CLI asks for approval before its image-edit and
+image-to-video tools run, which a restricted render cannot give, so PortOS
+refuses such a render before submitting it (`GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE`).
+Use the unified Grok Build 2 CLI for those renders.
 
 ## Local model downloads
 

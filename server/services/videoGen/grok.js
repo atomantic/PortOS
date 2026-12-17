@@ -283,7 +283,7 @@ async function generateVideoPrepared({
     });
     // Restricted runs can exhaust their turns while the actionable file error
     // appears only in a native tool event, never in the CLI's stderr.
-    mediaRun.structured = !operator;
+    mediaRun.structured = !operator && catalog.kind === 'unified';
     if (mediaRun.structured) mediaRun.args = _withGrokStreamingJsonOutput(mediaRun.args);
   } catch (error) {
     await rmGuarded(scratchDir, { recursive: true, force: true });

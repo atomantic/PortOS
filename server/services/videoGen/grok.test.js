@@ -238,6 +238,12 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     await closeChild();
   });
 
+  it('refuses a restricted 1.x text-to-video chain, whose image_to_video step needs approval', async () => {
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await expect(grok.generateVideo({ prompt: 'a fox running' })).rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' });
+    expect(spawnCalls).toHaveLength(0);
+  });
+
   it('ignores a failed attempt when the last tool succeeded', async () => {
     const failed = vi.fn();
     videoGenEvents.on('failed', failed);

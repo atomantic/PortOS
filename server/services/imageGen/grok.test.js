@@ -279,6 +279,28 @@ describe('grok provider — generateImage', () => {
     await closeChild();
   });
 
+  // #23709: only the 1.x tools that ask for approval are refused up front.
+  it('keeps a restricted 1.x text-to-image render on the blanket Read deny', async () => {
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await grok.generateImage({ prompt: 'a small fox' });
+    const { args } = spawnCalls[0];
+    const rules = flag => args.flatMap((arg, i) => arg === flag ? [args[i + 1]] : []);
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
+    expect(args[args.indexOf('--tools') + 1]).toBe('image_gen');
+    expect(rules('--allow')).toEqual(['Edit']);
+    expect(rules('--deny')).toEqual(['Bash', 'Read', 'Grep', 'WebFetch', 'WebSearch', 'MCPTool']);
+    await closeChild();
+  });
+
+  it('refuses a restricted 1.x image edit before spawning', async () => {
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await mkdir(FAKE_IMAGES_DIR, { recursive: true });
+    await writeFile(join(FAKE_IMAGES_DIR, 'proof.png'), 'fake');
+    await expect(grok.generateImage({ prompt: 'cover art', initImagePath: 'proof.png' }))
+      .rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' });
+    expect(spawnCalls).toHaveLength(0);
+  });
+
   it('allows concurrent generations (parallel cloud lane)', async () => {
     const a = await grok.generateImage({ prompt: 'one' });
     const b = await grok.generateImage({ prompt: 'two' });

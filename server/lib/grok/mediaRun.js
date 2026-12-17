@@ -10,6 +10,8 @@ import { withSpawnCwdEnv } from '../spawnCwd.js';
 
 const MEDIA_TOOLS = new Set(['GenerateImage', 'GenerateVideo', 'image_gen', 'image_edit', 'image_to_video', 'reference_to_video']);
 const IMAGE_TOOLS = new Set(['GenerateImage', 'image_gen', 'image_edit']);
+// Grok 1.x tools observed asking a person to approve each call (1.0.112).
+const LEGACY_APPROVAL_TOOLS = new Set(['image_edit', 'image_to_video']);
 const OPERATOR_TOOLS = ['run_terminal_command', 'read_file', 'write', 'search_replace'];
 const IMAGE_OUTPUT = /^(?:[1-9][0-9]*|output|base|first-frame)\.(?:png|jpe?g|webp)$/i;
 const VIDEO_OUTPUT = /^(?:[1-9][0-9]*|output)\.mp4$/i;
@@ -41,10 +43,10 @@ const readGrantUnavailable = () => new ServerError(
   { status: 503, code: 'GROK_MEDIA_INPUT_READ_UNAVAILABLE' },
 );
 
-// Grok 1.x asks a person to approve its native media tools before they run,
-// and dontAsk refuses that ask, so a restricted render there can never finish.
+// Grok 1.x asks a person to approve image_edit and image_to_video before they
+// run, and dontAsk refuses that ask, so such a restricted render cannot finish.
 const legacyToolsUnavailable = () => new ServerError(
-  'This Grok CLI (1.x) asks for approval before its image and video tools run, which a restricted render cannot give, so the render was not submitted. Update to the unified Grok Build 2 CLI, or start the render from the operator\'s own PortOS session. No unrestricted fallback was used.',
+  'This Grok CLI (1.x) asks for approval before its image-edit and image-to-video tools run, which a restricted render cannot give, so the render was not submitted. Update to the unified Grok Build 2 CLI, or start the render from the operator\'s own PortOS session. No unrestricted fallback was used.',
   { status: 503, code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' },
 );
 
@@ -104,7 +106,8 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
   // Grok the named sandbox also blocks native asset saves; using the coding
   // runner is explicit, not a retry/fallback from an automated render.
   const coding = operator === true;
-  if (!coding && catalog?.kind !== 'unified') throw legacyToolsUnavailable();
+  const legacy = catalog?.kind !== 'unified';
+  if (!coding && legacy && tools.some(tool => LEGACY_APPROVAL_TOOLS.has(tool))) throw legacyToolsUnavailable();
   const cwd = await realpath(scratchDir);
   const grokHome = await realpath(resolve(process.env.GROK_HOME || join(homedir(), '.grok')))
     .catch(() => { throw scopeError('Grok is not set up in this account'); });
@@ -117,7 +120,8 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
   const sessionRoot = join(grokHome, 'sessions', encodeURIComponent(cwd), sessionId);
   // An image tool chained into a video tool reads its own session output.
   const chained = tools.some(tool => IMAGE_TOOLS.has(tool)) && tools.some(tool => !IMAGE_TOOLS.has(tool));
-  const grants = coding ? [] : await readGrants({ cwd, sessionRoot, inputs, intermediates, chained });
+  // Other 1.x runs keep the blanket Read deny; scoped grants are for the unified CLI.
+  const grants = coding || legacy ? [] : await readGrants({ cwd, sessionRoot, inputs, intermediates, chained });
   const configDir = join(cwd, '.grok');
   await mkdir(configDir, { mode: 0o700 });
   await writeFile(join(configDir, 'sandbox.toml'),
@@ -143,7 +147,7 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
     // Grok classifies GenerateImage/GenerateVideo's native artifact save as
     // Edit. Restricted renders still use dontAsk and expose no coding tools.
     '--allow', 'Edit', ...grants,
-    ...(coding ? [] : ['--deny', 'Bash', '--deny', 'Grep']),
+    ...(coding ? [] : ['--deny', 'Bash', ...(legacy ? ['--deny', 'Read'] : []), '--deny', 'Grep']),
     '--deny', 'WebFetch', '--deny', 'WebSearch', '--deny', 'MCPTool',
     '--no-subagents', '--disable-web-search', '--no-memory', '--no-plan',
     '--max-turns', String(coding ? 10 : allowed.length + 2), '--prompt-file', promptPath,
