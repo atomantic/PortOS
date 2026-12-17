@@ -11,7 +11,7 @@ import { cosEvents, emitLog } from './cosEvents.js';
 import { getUserTasks, getCosTasks } from './cosTaskStore.js';
 import { ensureInstanceId } from '../instanceIdentity.js';
 import { admitAutoApprovedSystemTasks, admitPendingUserTasks, resolveAutonomyBudget, countRunningAgentsByProject, isWithinProjectLimit } from './cosTaskGenerator.js';
-import { admitFeatureAgentTasks, admitIdleReviewTask, createDequeueCapacity, countRunningAgentsByLocalEndpoint } from './cosDequeueAdmission.js';
+import { admitFeatureAgentTasks, admitIdleReviewTask, createDequeueCapacity, countRunningAgentsByLocalEndpoint, countAvailableGlobalSlots } from './cosDequeueAdmission.js';
 import { buildLocalEndpointSlotContext } from './cosLocalEndpointSlots.js';
 
 export { admitFeatureAgentTasks, admitIdleReviewTask, closeStolenIdleReviewCard, countRunningAgentsByLocalEndpoint, countUnregisteredInFlight, createDequeueCapacity, isIdleTierEligible, isUserTaskRunnableUnattended } from './cosDequeueAdmission.js';
@@ -49,7 +49,7 @@ export async function tryImmediateSpawn(task) {
 
   const state = await loadState();
   const runningAgents = Object.values(state.agents).filter(a => a.status === 'running').length;
-  const availableSlots = state.config.maxConcurrentAgents - runningAgents;
+  const availableSlots = countAvailableGlobalSlots(state, spawningTasks);
 
   if (availableSlots <= 0) {
     emitLog('debug', `⏳ Queued task ${task.id} - no available slots (${runningAgents}/${state.config.maxConcurrentAgents})`);
@@ -271,15 +271,14 @@ export async function dequeueNextTask({ ignoreTaskId = null } = {}) {
   // triggers: on-demand requests (Priority 0) are processed even while paused so
   // a manual "Run" from an app's automation page still fires. The autonomous
   // tiers (Priority 1+) are skipped below when paused.
-  const { paused } = await loadState();
-
   const state = await loadState();
+  const { paused } = state;
 
   // Bail before the provider fetch below. This function fires from ~8 event
   // sources plus a setImmediate on every completion, and a saturated pool — the
   // state that makes those fire in bursts — would otherwise pay two awaits and
   // a full agent scan per trigger for a tracker discarded immediately.
-  if (state.config.maxConcurrentAgents - Object.values(state.agents).filter(a => a.status === 'running').length <= 0) return;
+  if (countAvailableGlobalSlots(state, spawningTasks) <= 0) return;
 
   // Per-local-endpoint agent slots (#4834). A CoS agent runs a vendor CLI that
   // talks to the local model server directly, so promptRunner's in-flight gate

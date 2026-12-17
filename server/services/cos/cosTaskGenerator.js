@@ -38,7 +38,7 @@ import { isAppOnCooldown, } from '../appActivity.js';
 // The single Priority-0 on-demand loop body, shared with the dequeueNextTask
 // engine in cos.js so the two can no longer drift (#6618).
 import { drainOnDemandRequests } from '../onDemandDrain.js';
-import { admitFeatureAgentTasks, admitIdleReviewTask, countUnregisteredInFlight, isUserTaskRunnableUnattended } from './cosDequeueAdmission.js';
+import { admitFeatureAgentTasks, admitIdleReviewTask, countAvailableGlobalSlots, isUserTaskRunnableUnattended } from './cosDequeueAdmission.js';
 import { spawningTasks } from '../agent/agentState.js';
 import { getSkipReason } from './cosTaskClaim.js';
 import { ensureInstanceId } from '../instanceIdentity.js';
@@ -783,7 +783,7 @@ export async function evaluateTasks(options) {
   const runningAgentEntries = Object.values(state.agents).filter(a => a.status === 'running');
   const runningAgents = runningAgentEntries.length;
   // In-flight spawns hold a slot before their agent registers as running.
-  const availableSlots = state.config.maxConcurrentAgents - runningAgents - countUnregisteredInFlight(spawningTasks, state.agents);
+  const availableSlots = countAvailableGlobalSlots(state, spawningTasks);
 
   const perProjectLimit = state.config.maxConcurrentAgentsPerProject || state.config.maxConcurrentAgents;
   const agentsByProject = countRunningAgentsByProject(state.agents);

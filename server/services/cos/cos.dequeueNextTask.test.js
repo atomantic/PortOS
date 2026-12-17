@@ -101,6 +101,7 @@ const { maintenance } = await import('../../lib/maintenanceAdmission.js');
 const { dequeueNextTask, forceSpawnTask, init } = await import('./cos.js');
 const { cosEvents } = await import('./cosEvents.js');
 const { setUseRunner, useRunner } = await import('../agent/agentState.js');
+const { acquireCosGlobalSlot, __resetCosAdmissionReservations } = await import('./cosAdmissionReservations.js');
 
 const originalUseRunner = useRunner;
 const pendingTask = (id, metadata = {}) => ({
@@ -138,6 +139,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __resetCosAdmissionReservations();
   emit.mockRestore();
   setUseRunner(originalUseRunner);
 });
@@ -199,6 +201,35 @@ describe.each([['dequeueNextTask', dequeueNextTask], ['evaluateTasks', evaluateT
 
     expect(mocks.drainCalls).toBe(0);
     expect(readyIds(emit)).toEqual([]);
+  });
+
+  it('a persistent-Mind slot reservation fills the cap: no tier drains and nothing is consumed', async () => {
+    mocks.state.config.maxConcurrentAgents = 1;
+    const held = acquireCosGlobalSlot({ agents: {}, limit: 1, reservationId: 'persistent-mind:turn-1' });
+    mocks.onDemand = [pendingTask('od-1')];
+    mocks.userPending = [pendingTask('user-1')];
+    mocks.autoApproved = [pendingTask('sys-1', { analysisType: 'enabled' })];
+
+    await run();
+
+    expect(mocks.drainCalls).toBe(0);
+    expect(readyIds(emit)).toEqual([]);
+
+    held.release();
+    await run();
+    expect(readyIds(emit)).toEqual(['od-1']);
+  });
+
+  it('a reservation shrinks the budget shared by the tiers', async () => {
+    mocks.state.config.maxConcurrentAgents = 2;
+    const held = acquireCosGlobalSlot({ agents: {}, limit: 2, reservationId: 'persistent-mind:turn-1' });
+    mocks.onDemand = [pendingTask('od-1')];
+    mocks.userPending = [pendingTask('user-1')];
+
+    await run();
+
+    expect(readyIds(emit)).toEqual(['od-1']);
+    held.release();
   });
 
   it('lets an eligible user task use global capacity when the project cap is unset', async () => {
