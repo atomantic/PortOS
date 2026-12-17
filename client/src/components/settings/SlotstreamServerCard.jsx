@@ -112,6 +112,13 @@ export default function SlotstreamServerCard({
   const catalog = status?.catalog || [];
   const downloading = Boolean(download);
   const selectedEntry = catalog.find((entry) => entry.id === downloadModel) || null;
+  // Mirrors the server's 409 guard: re-downloading rewrites the directory
+  // Slotstream is serving. An unknown served model (no config) is treated as
+  // possibly the selected one, as the Remove button does.
+  const downloadServed = Boolean(
+    status?.running && selectedEntry
+      && (!status.config?.model || status.config.model === selectedEntry.repo.replace('/', '__')),
+  );
 
   const launchPayload = () => ({
     model: selectedModel || null,
@@ -354,9 +361,11 @@ export default function SlotstreamServerCard({
             </div>
             <button
               onClick={() => onDownloadModel(downloadModel)}
-              disabled={busy || downloading || !downloadModel}
+              disabled={busy || downloading || !downloadModel || downloadServed}
               className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent shrink-0`}
-              title="Check the size and free disk, then download this checkpoint"
+              title={downloadServed
+                ? 'Stop Slotstream before re-downloading the checkpoint it is serving'
+                : 'Check the size and free disk, then download this checkpoint'}
             >
               {actionInProgress === 'slotstream-download' ? <BrailleSpinner /> : <Download size={13} />}
               Download checkpoint

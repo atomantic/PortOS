@@ -139,6 +139,23 @@ async function linkSlotstreamCheckpoint(source, modelDir) {
   await symlink(resolve(source), modelDir, 'dir');
 }
 
+/**
+ * Run `mutate` (the phase that rewrites `modelDir`) only while Slotstream is
+ * not serving that checkpoint, answering `409 SLOTSTREAM_CHECKPOINT_IN_USE`
+ * otherwise. A directory that does not exist yet cannot be served, so a fresh
+ * download skips the PM2 check. Only the short mutating phases run under the
+ * guard: the long network transfer writes behind the incomplete marker, which
+ * keeps the checkpoint unservable.
+ */
+async function withCheckpointUnserved({ repo, modelDir, cacheDir }, mutate) {
+  const entry = await lstat(modelDir).catch((err) => (err?.code === 'ENOENT' ? null : Promise.reject(err)));
+  if (!entry) return mutate();
+  return withUnusedSlotstreamCheckpoint(
+    { model: slotstreamModelDirName(repo), modelDir, cacheDir: cacheDirFor(cacheDir), linked: entry.isSymbolicLink() },
+    mutate,
+  );
+}
+
 async function reuseDownloadResult(repo, found, modelDir) {
   const { dirSize } = await import('../lib/fileUtils.js');
   const sizeBytes = await dirSize(modelDir).catch(() => 0);
@@ -321,7 +338,7 @@ export async function downloadSlotstreamModel({ model = null, cacheDir, onProgre
   }, async ({ slot, emit, stream }) => {
     const found = await findReusableSlotstreamCheckpoint(repo, { cacheDir });
     if (found) {
-      await linkSlotstreamCheckpoint(found.source, modelDir);
+      await withCheckpointUnserved({ repo, modelDir, cacheDir }, () => linkSlotstreamCheckpoint(found.source, modelDir));
       if (!(await isServableCheckpoint(modelDir))) {
         throw new Error('Existing checkpoint could not be linked into the Slotstream model directory.');
       }
@@ -342,9 +359,11 @@ export async function downloadSlotstreamModel({ model = null, cacheDir, onProgre
     }));
 
     slot.throwIfAborted();
-    await mkdir(plan.modelDir, { recursive: true });
     const marker = join(plan.modelDir, SLOTSTREAM_INCOMPLETE_MARKER);
-    await writeFile(marker, 'Download incomplete; retry to finish.\n');
+    await withCheckpointUnserved({ repo, modelDir: plan.modelDir, cacheDir }, async () => {
+      await mkdir(plan.modelDir, { recursive: true });
+      await writeFile(marker, 'Download incomplete; retry to finish.\n');
+    });
 
     console.log(`⬇️  Slotstream checkpoint download started: ${repo} (${plan.files.length} files, ${plan.totalBytes} bytes)`);
     emit('progress', {

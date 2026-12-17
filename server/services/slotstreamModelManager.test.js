@@ -1,9 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { lstat, mkdtemp, mkdir, readFile, readlink, rm, writeFile } from 'fs/promises';
+import { ServerError } from '../lib/errorHandler.js';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 vi.mock('./hfToken.js', () => ({ getHfToken: async () => null }));
+
+// The real guard consults PM2; here it is a controllable stand-in so the download
+// can be driven through "Slotstream is serving this checkpoint".
+const { checkpointGuard } = vi.hoisted(() => ({ checkpointGuard: vi.fn() }));
+vi.mock('./slotstreamServerManager.js', () => ({ withUnusedSlotstreamCheckpoint: checkpointGuard }));
 
 const { listSlotstreamCachedModels, SLOTSTREAM_INCOMPLETE_MARKER } = await import('../lib/slotstreamModels.js');
 const {
@@ -68,6 +74,8 @@ beforeEach(async () => {
   savedEnv = Object.fromEntries(ROOT_ENV.map((key) => [key, process.env[key]]));
   for (const key of ROOT_ENV) process.env[key] = join(isolatedRoots, key);
   _resetSlotstreamDownloadsForTests();
+  checkpointGuard.mockReset();
+  checkpointGuard.mockImplementation(async (_target, mutate) => mutate());
   installFetch();
 });
 
@@ -169,6 +177,50 @@ describe('previewSlotstreamDownload', () => {
 });
 
 describe('downloadSlotstreamModel', () => {
+  const inUse = () => new ServerError('Stop Slotstream before changing a checkpoint it may be serving.', {
+    status: 409, code: 'SLOTSTREAM_CHECKPOINT_IN_USE',
+  });
+
+  it('refuses to rewrite a checkpoint Slotstream is serving, leaving the directory untouched', async () => {
+    const dir = join(cacheDir, DIR_NAME);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'config.json'), 'live config');
+    await writeFile(join(dir, 'model.safetensors'), 'live weights');
+    checkpointGuard.mockRejectedValue(inUse());
+
+    const result = await downloadSlotstreamModel({ model: REPO, cacheDir });
+
+    expect(result).toMatchObject({ success: false, status: 409, code: 'SLOTSTREAM_CHECKPOINT_IN_USE' });
+    expect(checkpointGuard).toHaveBeenCalledWith(expect.objectContaining({ model: DIR_NAME, modelDir: dir, linked: false }), expect.any(Function));
+    expect(await readFile(join(dir, 'config.json'), 'utf8')).toBe('live config');
+    expect(await readFile(join(dir, 'model.safetensors'), 'utf8')).toBe('live weights');
+    await expect(lstat(join(dir, SLOTSTREAM_INCOMPLETE_MARKER))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('refuses to relink a served checkpoint from an existing copy', async () => {
+    const dir = join(cacheDir, DIR_NAME);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'config.json'), 'live config');
+    const external = join(isolatedRoots, 'HF_HOME', 'hub', `models--${REPO.replace('/', '--')}`, 'snapshots', 'abc');
+    await mkdir(external, { recursive: true });
+    await writeFile(join(external, 'config.json'), CONFIG);
+    await writeFile(join(external, 'model.safetensors'), SHARD);
+    process.env.HF_HUB_CACHE = join(isolatedRoots, 'HF_HOME', 'hub');
+    checkpointGuard.mockRejectedValue(inUse());
+
+    const result = await downloadSlotstreamModel({ model: REPO, cacheDir });
+
+    expect(result).toMatchObject({ success: false, status: 409, code: 'SLOTSTREAM_CHECKPOINT_IN_USE' });
+    expect((await lstat(dir)).isSymbolicLink()).toBe(false);
+    expect(await readFile(join(dir, 'config.json'), 'utf8')).toBe('live config');
+  });
+
+  it('does not consult the guard for a checkpoint directory that does not exist yet', async () => {
+    const result = await downloadSlotstreamModel({ model: REPO, cacheDir });
+    expect(result.success).toBe(true);
+    expect(checkpointGuard).not.toHaveBeenCalled();
+  });
+
   it('lands a servable checkpoint the cache walk reports, and skips mirrored formats', async () => {
     const frames = [];
     const result = await downloadSlotstreamModel({ model: REPO, cacheDir, onProgress: (f) => frames.push(f) });

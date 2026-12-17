@@ -176,6 +176,28 @@ describe('SlotstreamServerCard', () => {
     expect(screen.getByRole('button', { name: /Stop Slotstream/ })).toBeInTheDocument();
   });
 
+  it('blocks re-downloading the checkpoint being served but allows a different one', () => {
+    const handlers = renderCard({
+      installed: true,
+      running: true,
+      supported: true,
+      config: { model: 'someone__small-moe' },
+      cachedModels: ['someone__small-moe'],
+      catalog: CATALOG,
+    });
+    const picker = screen.getByLabelText('Add a checkpoint');
+    const download = screen.getByRole('button', { name: /Download checkpoint/ });
+
+    fireEvent.change(picker, { target: { value: 'small-moe' } });
+    expect(download).toBeDisabled();
+    expect(download).toHaveAttribute('title', expect.stringMatching(/Stop Slotstream before re-downloading/));
+
+    fireEvent.change(picker, { target: { value: 'big-moe' } });
+    expect(download).toBeEnabled();
+    fireEvent.click(download);
+    expect(handlers.onDownloadModel).toHaveBeenCalledWith('big-moe');
+  });
+
   it('leaves the picker out when the runtime is not installed', () => {
     renderCard({ installed: false, running: false, supported: true, catalog: CATALOG });
     expect(screen.queryByLabelText('Add a checkpoint')).toBeNull();
