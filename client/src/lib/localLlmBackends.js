@@ -15,3 +15,8 @@ export const LOCAL_LLM_BACKENDS = [
 ];
 
 export const localLlmBackendLabel = (id) => LOCAL_LLM_BACKENDS.find((b) => b.id === id)?.label || id;
+
+const TERMINAL_PROGRESS = new Set(['complete', 'error', 'canceled', 'cancelled']);
+
+/** Whether a `localLlm:progress` frame says its operation is over. */
+export const isTerminalLocalLlmProgress = (frame) => TERMINAL_PROGRESS.has(frame?.event);
