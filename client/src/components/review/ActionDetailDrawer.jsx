@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Check, ExternalLink, Save } from '../icons';
 import Drawer from '../Drawer';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import RequiredCiMigrationApproval from './RequiredCiMigrationApproval';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import useAsyncAction from '../../hooks/useAsyncAction';
@@ -53,6 +54,8 @@ export default function ActionDetailDrawer({
   const [draft, setDraft] = useState(() => (isThread ? threadDraft(item) : todoDraft(item)));
   const savedDraft = isThread ? threadDraft(record) : todoDraft(record);
   const isDirty = Object.keys(savedDraft).some(key => draft[key] !== savedDraft[key]);
+  const [pendingExit, setPendingExit] = useState(null); // 'close' | 'drill' | null
+  if (pendingExit && !isDirty) setPendingExit(null);
 
   const [threadLoadState, setThreadLoadState] = useState(() => {
     if (!isThread) return 'idle';
@@ -119,11 +122,35 @@ export default function ActionDetailDrawer({
   const externalState = item.meta?.externalState;
   const pullRequestUrl = safeExternalHttpUrl(item.meta?.reviewLoopPRUrl);
   const updateDraft = (patch) => setDraft((previous) => ({ ...previous, ...patch }));
+  const dismissBlocked = saving || isDirty;
+  const exit = (kind) => {
+    onClose();
+    if (kind === 'drill') onDrill(item);
+  };
+  // Every exit waits out a save (a failed one keeps the edits) and asks before dropping dirty edits.
+  const requestExit = (kind) => {
+    if (saving) return;
+    if (isDirty) setPendingExit(kind);
+    else exit(kind);
+  };
   return (
     <Drawer
       open
-      onClose={onClose}
-      closeOnEsc={!saving && !isDirty}
+      onClose={() => requestExit('close')}
+      closeOnEsc={!dismissBlocked}
+      closeOnBackdrop={!dismissBlocked}
+      beforeBody={pendingExit && isDirty && !saving ? (
+        <InlineConfirmRow
+          className="shrink-0"
+          variant="separator"
+          question="Discard unsaved commitment edits?"
+          confirmText="Discard"
+          cancelText="Keep editing"
+          onConfirm={() => { setPendingExit(null); exit(pendingExit); }}
+          onCancel={() => setPendingExit(null)}
+          autoFocus
+        />
+      ) : null}
       title={item.title}
       subtitle={item.sourceLabel}
       size={item.source === 'feedback' ? 'lg' : 'md'}
@@ -283,7 +310,7 @@ export default function ActionDetailDrawer({
               {item.drillTo && (
                 <button
                   type="button"
-                  onClick={() => { onClose(); onDrill(item); }}
+                  onClick={() => requestExit('drill')}
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-port-accent hover:text-port-accent/80 hover:underline py-1.5 px-2.5 rounded border border-port-accent/30 hover:bg-port-accent/10 transition-colors"
                 >
                   <ExternalLink size={13} /> {item.drillLabel || (item.source === 'health' ? (item.drillTo?.startsWith('/cos/learning') ? 'Open Learning' : 'View details') : 'Open source')}
