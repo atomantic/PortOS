@@ -3,8 +3,10 @@
  * Socket.IO bridges.
  */
 import { currentWriteOrigin } from '../../lib/writeOrigin.js';
+import { isFederatableCosAgent } from '../../lib/cos/cosFederationPolicy.js';
 import { toAgentListItem } from '../../lib/cos/cosAgentListProjection.js';
 import { runEventLogEvents } from '../agent/agentRunEventLog.js';
+import { getAgentRecord } from '../cos/cosAgentRecord.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { settingsEvents } from './settingsEvents.js';
@@ -16,6 +18,8 @@ export const PEER_COS_EVENTS = new Set([
   'cos:agent:output',
   'cos:agent:completed',
 ]);
+
+const PEER_VISIBILITY_CACHE_MAX = 2000;
 
 function projectCompactTaskChange(data) {
   const completedChanged = data?.task?.status === 'completed'
@@ -33,8 +37,31 @@ function projectCompactTaskChange(data) {
 }
 
 export function setupCosBridge(subscribers) {
+  // agentId -> Promise<boolean> (may a peer see this run?). Output events carry only an ID, so
+  // the verdict is learned from the lifecycle record and cached. An unreadable record fails closed.
+  const peerVisibility = new Map();
+  const rememberPeerVisibility = (agent) => {
+    if (typeof agent?.id !== 'string') return;
+    if (peerVisibility.size >= PEER_VISIBILITY_CACHE_MAX) peerVisibility.delete(peerVisibility.keys().next().value);
+    peerVisibility.set(agent.id, Promise.resolve(isFederatableCosAgent(agent)));
+  };
+  const relayAgentOutputToPeers = (event, data) => {
+    const agentId = data?.agentId;
+    if (!peerVisibility.has(agentId)) {
+      peerVisibility.set(agentId, getAgentRecord(agentId).then(
+        (agent) => agent != null && isFederatableCosAgent(agent),
+        () => false,
+      ));
+    }
+    // Chain on the stored promise so lines keep their order while the first lookup is pending.
+    peerVisibility.get(agentId).then((visible) => {
+      if (visible) subscribers.broadcast('peerCos', event, data);
+    });
+  };
+
   const broadcastToCos = (event, data) => {
-    if (PEER_COS_EVENTS.has(event)) subscribers.broadcast('peerCos', event, data);
+    if (event === 'cos:agent:output') relayAgentOutputToPeers(event, data);
+    else if (PEER_COS_EVENTS.has(event) && isFederatableCosAgent(data)) subscribers.broadcast('peerCos', event, data);
     if (event !== 'cos:tasks:changed') {
       subscribers.broadcast('cos', event, data);
       return;
@@ -147,7 +174,10 @@ export function setupCosBridge(subscribers) {
   // row. Project HERE rather than at emit time so server-side `cosEvents`
   // listeners still receive the full record without shipping pasted prompts.
   for (const event of ['agent:spawned', 'agent:updated', 'agent:completed']) {
-    cosEvents.on(event, (data) => broadcastToCos(`cos:${event}`, toAgentListItem(data)));
+    cosEvents.on(event, (data) => {
+      rememberPeerVisibility(data);
+      broadcastToCos(`cos:${event}`, toAgentListItem(data));
+    });
   }
 
   cosEvents.on('persistent-mind:status', (data) => broadcastToCos('cos:mind:status', data));

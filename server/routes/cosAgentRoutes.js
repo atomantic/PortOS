@@ -14,6 +14,7 @@ import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonito
 import * as agentOrchestrator from '../services/agent/agentOrchestrator.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { toAgentListItems } from '../lib/cos/cosAgentListProjection.js';
+import { isFederatableCosAgent } from '../lib/cos/cosFederationPolicy.js';
 import { isDeliveryCleanupHeld, retryHoldOwnerId } from '../lib/taskRetryHold.js';
 import { getDeliveryActivity } from '../services/agent/agentDeliveryActivity.js';
 import { securityScanRequestSchema } from '../lib/securityScanEvidence.js';
@@ -128,7 +129,9 @@ router.get('/agents', asyncHandler(async (req, res) => {
     getAgents(),
     active ? getTaskView({ kind: 'queue' }) : null,
   ]);
-  if (!active) return res.json(toAgentListItems(agents));
+  // A paired peer never sees private-security, machine-local or Privacy-Vault runs.
+  const forPeer = list => req.portosAuthContext?.method === 'peer' ? list.filter(isFederatableCosAgent) : list;
+  if (!active) return res.json(toAgentListItems(forPeer(agents)));
 
   const resident = new Map(agents.map(agent => [agent.id, agent]));
   const visible = new Map(agents.filter(agent => agent.status !== 'completed').map(agent => [agent.id, agent]));
@@ -149,7 +152,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
       visible.set(id, { ...agent, deliveryPending: true, ...(deliveryActivity && { deliveryActivity }) });
     }
   }));
-  res.json(toAgentListItems([...visible.values()]));
+  res.json(toAgentListItems(forPeer([...visible.values()])));
 }));
 
 router.get('/agents/completed', asyncHandler(async (req, res) => {
