@@ -123,7 +123,7 @@ function LiveStatus({ lane, live }) {
   return null;
 }
 
-function SynthLaneEditor({ lane, live, studio, onChange }) {
+function SynthLaneEditor({ lane, live, studio, onChange, inert }) {
   return (
     <div className="space-y-1.5">
       <CommitTextarea
@@ -134,14 +134,14 @@ function SynthLaneEditor({ lane, live, studio, onChange }) {
         rows={10}
         onCommit={(synthSource) => onChange({ synthSource })}
       />
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      {!inert && <div className="flex flex-wrap items-center gap-2 text-xs">
         <LiveStatus lane={lane} live={live} />
         {live?.validated && <span className="text-port-text-muted">One {live.validated.engineScore.seconds.toFixed(1)} s pass from bar 1.</span>}
-      </div>
+      </div>}
       <p className="text-[11px] text-port-text-subtle">
-        Plays live on the session clock; leave the editor or press ⌘/Ctrl+Enter to apply.
+        {inert ? 'Imported source is kept as text and cannot run in this session.' : 'Plays live on the session clock; leave the editor or press ⌘/Ctrl+Enter to apply.'}
       </p>
-      <DawSynthStudio lane={lane} live={live} maxLength={DAW_SYNTH_SOURCE_MAX} onChange={(synthSource) => onChange({ synthSource })} {...studio} />
+      {!inert && <DawSynthStudio lane={lane} live={live} maxLength={DAW_SYNTH_SOURCE_MAX} onChange={(synthSource) => onChange({ synthSource })} {...studio} />}
     </div>
   );
 }
@@ -204,7 +204,7 @@ function LaneInspector({ session, lane, live, studio, onEdit, onPlaceTake }) {
         )}
       </div>
       {lane.kind === 'synth' && !lane.clips.length && (
-        <SynthLaneEditor lane={lane} live={live} studio={studio} onChange={change} />
+        <SynthLaneEditor lane={lane} live={live} studio={studio} onChange={change} inert={session.importedCodeInert} />
       )}
       {lane.kind === 'supercollider' && <SuperColliderLanePanel key={lane.id} session={session} lane={lane} onChange={change} onPlaceTake={onPlaceTake} />}
       {lane.kind === 'ai' && <AiLanePanel key={lane.id} session={session} lane={lane} onPlaceTake={onPlaceTake} />}
@@ -217,7 +217,7 @@ export default function DawWorkspace({ sessionId }) {
   const { session, edit } = daw;
   const routeGuard = useUnsavedChangesGuard(daw.save.status !== 'saved');
   const compiler = useDawSynthCompiler();
-  const { engine, controls, transport, sources, live, error: playError } = useDawEngine(session, { compileSynth: compiler.compile });
+  const { engine, controls, transport, sources, live, error: playError } = useDawEngine(session, { compileSynth: session?.importedCodeInert ? null : compiler.compile });
   const [selection, setSelection] = useState(null); // { laneId, clipId }
   const [snap, setSnap] = useState('beat');
   const [pxPerSec, setPxPerSec] = useState(40);

@@ -1,0 +1,86 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { createZip } from '../lib/zipWriter.js';
+import { readZipArchive } from '../lib/zipArchive.js';
+
+const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-' });
+vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
+vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
+vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+const { PATHS } = await import('../lib/fileUtils.js');
+const { createTrack, getTrack } = await import('../services/tracks/index.js');
+const { default: routes } = await import('./daw.js');
+const app = express();
+app.use(express.json());
+app.use('/api/daw', routes);
+app.use(errorMiddleware);
+afterAll(cleanup);
+
+it('exports and imports an arrangement, source take and audio through the DAW API', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const audio = Buffer.from('fictional audio bytes');
+  await writeFile(join(PATHS.music, 'example.wav'), audio);
+  const track = await createTrack({ title: 'Fictional source', audioFilename: 'example.wav', renders: [{
+    id: 'take-one', audioFilename: 'example.wav', source: 'upload', createdAt: '2026-01-01T00:00:00.000Z',
+  }] });
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  try {
+    const created = await fetch(`${base}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      title: 'Fictional mix', lanes: [{ id: 'lane', name: 'Lead', kind: 'synth', synthSource: 'export default 42;', clips: [{
+        id: 'clip', label: 'Take', audioFilename: 'example.wav', sourceTrackId: track.id, sourceRenderId: 'take-one', startSec: 1, durationSec: 2, outSec: 2,
+      }] }],
+    }) });
+    expect(created.status).toBe(201);
+    const session = await created.json();
+    const exported = await fetch(`${base}/sessions/${session.id}/bundle`);
+    expect(exported.status).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    const entries = readZipArchive(zip);
+    const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
+    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 1, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }] });
+    const upload = async bytes => {
+      const form = new FormData();
+      form.append('file', new Blob([bytes], { type: 'application/zip' }), 'daw.zip');
+      return fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+    };
+    const imported = await upload(zip);
+    expect(imported.status).toBe(201);
+    const result = await imported.json();
+    expect(result.id).not.toBe(session.id);
+    expect(result.importedCodeInert).toBe(true);
+    const patchFlag = await fetch(`${base}/sessions/${result.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ importedCodeInert: false }) });
+    expect(patchFlag.status).toBe(400);
+    expect((await (await fetch(`${base}/sessions/${result.id}`)).json()).importedCodeInert).toBe(true);
+    expect(result.lanes[0]).toMatchObject({ synthSource: 'export default 42;', clips: [{ sourceTrackId: track.id, sourceRenderId: 'take-one', startSec: 1, durationSec: 2 }] });
+    expect(await readFile(join(PATHS.music, result.lanes[0].clips[0].audioFilename))).toEqual(audio);
+    const newId = 'track-00000000-0000-4000-8000-000000000001';
+    const other = structuredClone(manifest);
+    other.tracks[0].id = newId;
+    other.session.lanes[0].clips[0].sourceTrackId = newId;
+    const packageWith = value => createZip([{ name: 'manifest.json', data: JSON.stringify(value) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    const importedElsewhere = await upload(packageWith(other));
+    expect(importedElsewhere.status).toBe(201);
+    const copied = await importedElsewhere.json();
+    const copiedTrack = await getTrack(copied.lanes[0].clips[0].sourceTrackId);
+    expect(copiedTrack).toMatchObject({ title: track.title, renders: [{ id: 'take-one', source: 'upload' }] });
+    expect(await readFile(join(PATHS.music, copiedTrack.renders[0].audioFilename))).toEqual(audio);
+    const missingAlbum = structuredClone(other);
+    missingAlbum.tracks[0].albumId = 'album-example';
+    expect((await upload(packageWith(missingAlbum))).status).toBe(422);
+    const conflict = structuredClone(manifest);
+    conflict.tracks[0].title = 'Different track';
+    expect((await upload(packageWith(conflict))).status).toBe(409);
+    await writeFile(join(PATHS.music, 'example.wav'), Buffer.from('different bytes here'));
+    expect((await upload(zip)).status).toBe(409);
+    await writeFile(join(PATHS.music, 'example.wav'), audio);
+    const badZip = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, { name: `assets/${manifest.assets[0].sha256}`, data: 'tampered' }]);
+    expect((await upload(badZip)).status).toBe(400);
+    expect((await upload(createZip([{ name: '../escape', data: 'bad' }]))).status).toBe(400);
+  } finally { await closeLoopbackServer(server); }
+});

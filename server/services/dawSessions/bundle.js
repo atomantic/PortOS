@@ -1,0 +1,194 @@
+/** Portable, bounded DAW session bundles. Imported source is stored as data, never run. */
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { link, lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { z } from '../../lib/schema/index.js';
+import { validateRequest } from '../../lib/validateRequest.js';
+import { createZip } from '../../lib/zipWriter.js';
+import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
+import { dawSessionSchema, isDawAudioFilename } from '../../lib/daw/dawValidation.js';
+import { DAW_BUNDLE_MAX_BYTES } from '../../lib/daw/dawLimits.js';
+import { sanitizeTrack } from '../tracks/logic.js';
+import { createTrack, getTrack, updateTrack } from '../tracks/index.js';
+import { withMusicMutation } from '../musicMembershipMutation.js';
+import { createDawSession, getDawSession } from './index.js';
+
+const MANIFEST_MAX = 4 * 1024 * 1024;
+const HASH = /^[a-f0-9]{64}$/;
+const assetSchema = z.strictObject({ filename: z.string().max(256).refine(isDawAudioFilename), sha256: z.string().regex(HASH), size: z.number().int().min(0).max(DAW_BUNDLE_MAX_BYTES) });
+const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.literal(1), session: dawSessionSchema,
+  tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096) });
+const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const namesOf = session => [...session.lanes.flatMap(lane => lane.clips.map(clip => clip.audioFilename)), ...session.ingredients.map(item => item.audioFilename)];
+const trackIdsOf = session => [...new Set([session.trackId, ...session.lanes.flatMap(lane => lane.clips.map(clip => clip.sourceTrackId))].filter(Boolean))];
+const trackNames = track => [track.audioFilename, ...track.renders.map(render => render.audioFilename)].filter(Boolean);
+const jsonEqual = (a, b) => isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
+
+async function readLocalAudio(filename, maximum) {
+  const path = join(PATHS.music, filename);
+  const before = await lstat(path).catch(error => { if (error.code === 'ENOENT') throw bad(`Missing audio: ${filename}`, 409); throw error; });
+  if (!before.isFile()) throw bad(`Unsafe audio: ${filename}`, 409);
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.ino !== before.ino || info.dev !== before.dev) throw bad(`Unsafe audio: ${filename}`, 409);
+    if (info.size > maximum) throw bad('Bundle audio exceeds the size limit', 413);
+    const buffer = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    const after = await file.stat();
+    if (offset !== info.size || after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) throw bad('Audio changed during export', 409);
+    return buffer.subarray(0, offset);
+  } finally { await file.close(); }
+}
+
+function validateTrack(raw) {
+  const track = sanitizeTrack(raw);
+  if (!track || track.deleted || !jsonEqual(track, raw) || !track.renders.every(render => isDawAudioFilename(render.audioFilename))
+      || (track.audioFilename && !isDawAudioFilename(track.audioFilename))) throw bad('Invalid track record in bundle');
+  return track;
+}
+function validateReferences(session, tracks, assets) {
+  if (session.lanes.some(lane => lane.midiFilename)) throw bad('MIDI file bundles are not supported yet', 422);
+  const byId = new Map(tracks.map(track => [track.id, track]));
+  const trackIds = trackIdsOf(session);
+  if (byId.size !== tracks.length || byId.size !== trackIds.length || trackIds.some(id => !byId.has(id))) throw bad('Missing, extra or duplicate source track');
+  for (const lane of session.lanes) for (const clip of lane.clips) {
+    if (clip.sourceRenderId && (!clip.sourceTrackId || !byId.get(clip.sourceTrackId)?.renders.some(render => render.id === clip.sourceRenderId))) {
+      throw bad('A clip references a missing source take');
+    }
+  }
+  const required = new Set([...namesOf(session), ...tracks.flatMap(trackNames)]);
+  const declared = new Set(assets.map(asset => asset.filename));
+  if (declared.size !== assets.length || required.size !== declared.size || [...required].some(name => !declared.has(name))) throw bad('Bundle media references do not match its assets');
+}
+
+export async function exportDawBundle(id) {
+  const { id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted, ...fields } = await getDawSession(id);
+  const session = validateRequest(dawSessionSchema, fields);
+  const tracks = [];
+  const trackIds = trackIdsOf(session);
+  if (trackIds.length > 129) throw bad('Bundle has too many referenced tracks', 413);
+  for (const trackId of trackIds) {
+    const track = await getTrack(trackId);
+    if (!track || track.deleted) throw bad('A referenced track is missing', 409);
+    tracks.push(validateTrack(track));
+  }
+  const filenames = [...new Set([...namesOf(session), ...tracks.flatMap(trackNames)])];
+  if (filenames.length > 4096) throw bad('Bundle has too many audio files', 413);
+  const assets = [], contents = new Map();
+  let total = 0;
+  for (const filename of filenames) {
+    if (!isDawAudioFilename(filename)) throw bad('Invalid audio filename');
+    const bytes = await readLocalAudio(filename, DAW_BUNDLE_MAX_BYTES - MANIFEST_MAX - total);
+    total += bytes.length;
+    const sha256 = hash(bytes);
+    assets.push({ filename, sha256, size: bytes.length });
+    contents.set(sha256, bytes);
+  }
+  validateReferences(session, tracks, assets);
+  const payload = { format: 'portos.daw.bundle', version: 1, session, tracks, assets };
+  if (!manifestSchema.safeParse(payload).success) throw bad('Session cannot be represented by this bundle version', 422);
+  const manifest = JSON.stringify(payload);
+  if (Buffer.byteLength(manifest) > MANIFEST_MAX) throw bad('Bundle manifest exceeds 4 MiB', 413);
+  const zip = createZip([{ name: 'manifest.json', data: manifest }, ...[...contents].map(([digest, data]) => ({ name: `assets/${digest}`, data }))]);
+  if (zip.length > DAW_BUNDLE_MAX_BYTES) throw bad('Bundle exceeds 64 MiB', 413);
+  return zip;
+}
+
+function parseBundle(bytes) {
+  if (bytes.length > DAW_BUNDLE_MAX_BYTES) throw bad('Bundle exceeds 64 MiB', 413);
+  let entries;
+  try { entries = readZipArchive(bytes, { maxEntries: 4097 }); } catch { throw bad('Malformed or unsupported ZIP'); }
+  const members = new Map();
+  let total = 0;
+  for (const entry of entries) {
+    if (unsafeZipEntryName(entry.name) || entry.isDirectory || entry.isSymlink || members.has(entry.name)
+      || !/^(manifest\.json|assets\/[a-f0-9]{64})$/.test(entry.name) || (total += entry.size) > DAW_BUNDLE_MAX_BYTES
+      || (entry.name === 'manifest.json' && entry.size > MANIFEST_MAX)) throw bad('Invalid ZIP member');
+    members.set(entry.name, entry);
+  }
+  let raw;
+  try { raw = JSON.parse(members.get('manifest.json').read().toString('utf8')); } catch { throw bad('Invalid bundle manifest'); }
+  const parsed = manifestSchema.safeParse(raw);
+  if (!parsed.success) throw bad('Invalid or unsupported bundle manifest');
+  const { session, assets } = parsed.data;
+  const tracks = parsed.data.tracks.map(validateTrack);
+  validateReferences(session, tracks, assets);
+  const digests = new Set(assets.map(asset => asset.sha256));
+  if (members.size !== digests.size + 1 || [...digests].some(digest => !members.has(`assets/${digest}`))) throw bad('Missing or unexpected bundle media');
+  const contents = new Map();
+  for (const digest of digests) {
+    let data;
+    try { data = members.get(`assets/${digest}`).read(); } catch { throw bad('Corrupt bundle media'); }
+    if (hash(data) !== digest || assets.some(asset => asset.sha256 === digest && asset.size !== data.length)) throw bad('Bundle media checksum or size mismatch');
+    contents.set(digest, data);
+  }
+  return { session, tracks, assets, contents };
+}
+
+export async function importDawBundle(bytes) {
+  const { session, tracks, assets, contents } = parseBundle(bytes);
+  const existing = new Map();
+  const byFilename = new Map(assets.map(asset => [asset.filename, asset]));
+  for (const track of tracks) {
+    const local = await getTrack(track.id);
+    if (local && !jsonEqual(local, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+    if (!local && (track.albumId || track.artistId)) throw bad(`Cannot restore ${track.title}: linked artist or album records are not included`, 422);
+    if (local) {
+      for (const filename of trackNames(track)) {
+        const expected = byFilename.get(filename);
+        if (hash(await readLocalAudio(filename, expected.size)) !== expected.sha256) throw new ServerError(`Track audio conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+      }
+      existing.set(track.id, local.id);
+    }
+  }
+  const filenameMap = new Map(assets.map(asset => [asset.filename, `bundle-${asset.sha256}${extname(asset.filename).toLowerCase()}`]));
+  const remap = filename => filenameMap.get(filename) ?? filename;
+  return withBackupAssetPublication(async () => {
+    await mkdir(PATHS.music, { recursive: true });
+    const scratch = await mkdtemp(join(PATHS.music, '.daw-bundle-'));
+    try {
+      for (const [index, asset] of assets.entries()) {
+        const path = join(PATHS.music, remap(asset.filename));
+        const staged = join(scratch, String(index));
+        const file = await open(staged, 'wx');
+        try { await file.writeFile(contents.get(asset.sha256)); await file.sync(); } finally { await file.close(); }
+        try { await link(staged, path); }
+        catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+          if (hash(await readLocalAudio(remap(asset.filename), asset.size)) !== asset.sha256) throw bad('Conflicting destination audio', 409);
+        }
+      }
+      await syncDirectory(PATHS.music);
+    } finally { await rm(scratch, { recursive: true, force: true }); }
+    await withMusicMutation(async () => {
+      for (const track of tracks) {
+        const current = await getTrack(track.id);
+        if (current && !jsonEqual(current, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        if (current && existing.has(track.id)) continue;
+        if (current) throw new ServerError(`Track appeared during import: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        if (existing.has(track.id)) throw new ServerError(`Track disappeared during import: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        const input = { ...track, audioFilename: remap(track.audioFilename), renders: track.renders.map(render => ({ ...render, audioFilename: remap(render.audioFilename) })) };
+        const created = await createTrack(input);
+        await updateTrack(created.id, { chiptuneScore: track.chiptuneScore, chiptunePrompt: track.chiptunePrompt, waveSketch: track.waveSketch, waveSketchPrompt: track.waveSketchPrompt });
+        existing.set(track.id, created.id);
+      }
+    });
+    const restored = { ...session, importedCodeInert: true, trackId: session.trackId ? existing.get(session.trackId) : session.trackId,
+      lanes: session.lanes.map(lane => ({ ...lane, clips: lane.clips.map(clip => ({ ...clip, audioFilename: remap(clip.audioFilename),
+        ...(clip.sourceTrackId ? { sourceTrackId: existing.get(clip.sourceTrackId) } : {}) })) })),
+      ingredients: session.ingredients.map(item => ({ ...item, audioFilename: remap(item.audioFilename) })) };
+    return createDawSession(restored);
+  });
+}

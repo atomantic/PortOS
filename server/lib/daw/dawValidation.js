@@ -79,6 +79,7 @@ const sessionFields = z.strictObject({
 });
 const fields = sessionFields.shape;
 const createFields = sessionFields.extend({
+  importedCodeInert: z.boolean().default(false),
   bpm: fields.bpm.default(120), timeSignature: fields.timeSignature.default([4, 4]),
   key: fields.key.optional(), bars: fields.bars.default(8), sampleRate: fields.sampleRate.default(DAW_SAMPLE_RATE),
   loopRange: fields.loopRange.default(null), sections: fields.sections.default([]), master: master.prefault({}),

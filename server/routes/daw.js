@@ -11,8 +11,31 @@ import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importT
 import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSessions/suno.js';
 import { dawBounceSynthLanes } from '../services/dawSessions/synthScores.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
+import { readFile, unlink } from 'node:fs/promises';
+import { uploadSingle } from '../lib/multipart.js';
+import { DAW_BUNDLE_MAX_BYTES } from '../lib/daw/dawLimits.js';
 
 const router = Router();
+
+const bundleUpload = uploadSingle('file', { limits: { fileSize: DAW_BUNDLE_MAX_BYTES, parts: 1 } });
+router.post('/sessions/import-bundle', bundleUpload, asyncHandler(async (req, res) => {
+  if (!req.file) throw new ServerError('Upload a DAW bundle', { status: 400, code: 'VALIDATION_ERROR' });
+  try {
+    validateRequest(emptyQuerySchema, req.query);
+    const { importDawBundle } = await import('../services/dawSessions/bundle.js');
+    res.status(201).json(await importDawBundle(await readFile(req.file.path)));
+  }
+  finally { await unlink(req.file.path).catch(() => {}); }
+}));
+
+router.get('/sessions/:id/bundle', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { exportDawBundle } = await import('../services/dawSessions/bundle.js');
+  const zip = await exportDawBundle(validateRequest(dawSessionId, req.params.id));
+  res.set('Content-Type', 'application/zip');
+  res.set('Content-Disposition', 'attachment; filename="portos-daw.zip"');
+  res.send(zip);
+}));
 
 router.get('/sessions', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

@@ -4,8 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
-  bounceDawSession, createDawSession, getDawSession, importDawTrack, listDawSessions, patchDawSession,
+  bounceDawSession, createDawSession, exportDawBundle, getDawSession, importDawBundle, importDawTrack, listDawSessions, patchDawSession,
 } from '../../../services/apiDaw.js';
+import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import { createTrack, getTrack, listMusicLibrary, listTracks, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { renderSuperCollider } from '../../../services/apiMusic.js';
@@ -14,9 +15,10 @@ import { validateSynthScore } from '../synthPlayer';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
-  deleteDawSession: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
+  deleteDawSession: vi.fn(), exportDawBundle: vi.fn(), importDawBundle: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
   dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
 }));
+vi.mock('../../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../../../hooks/useSseProgress', () => ({
   useSseProgress: vi.fn(() => ({ latest: null, closed: false })),
   isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
@@ -102,6 +104,33 @@ describe('<DawStudio>', () => {
     cleanup();
     vi.clearAllMocks();
     useSseProgress.mockImplementation(() => ({ latest: null, closed: false }));
+  });
+
+  it('exports and imports a session bundle from the session list', async () => {
+    listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, updatedAt: '2026-12-01T00:00:00.000Z' }]);
+    const bundle = new Blob(['bundle'], { type: 'application/zip' });
+    exportDawBundle.mockResolvedValue(bundle);
+    importDawBundle.mockResolvedValue(session());
+    getDawSession.mockResolvedValue(session());
+    renderAt('/music/daw');
+    fireEvent.click(await screen.findByRole('button', { name: 'Export bundle' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(bundle, 'portos-daw.zip', 'application/zip'));
+    const file = new File(['bundle'], 'test.zip', { type: 'application/zip' });
+    fireEvent.change(screen.getByLabelText('Import DAW bundle'), { target: { files: [file] } });
+    await waitFor(() => expect(importDawBundle).toHaveBeenCalledWith(file, { silent: true }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
+  });
+
+  it('does not compile imported live Synth source when opening the session', async () => {
+    engine.current = null;
+    getDawSession.mockResolvedValue({ ...session(), importedCodeInert: true, lanes: [{
+      ...session().lanes[0], kind: 'synth', synthSource: 'export default 1;', clips: [],
+    }] });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    await screen.findByDisplayValue('Night drive');
+    await waitFor(() => expect(engine.current).not.toBeNull());
+    await act(async () => {});
+    expect(compiler.compile).not.toHaveBeenCalled();
   });
 
   it('lists sessions and opens a newly created one', async () => {

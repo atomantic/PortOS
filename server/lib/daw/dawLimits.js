@@ -5,3 +5,4 @@ export const DAW_SAMPLE_RATE = 48000;
 export const DAW_MAX_SECONDS = 6 * 3600;
 // A Synth lane holds any song the Code tab holds and may last as long as the session.
 export const DAW_SYNTH_SOURCE_MAX = MUSIC_CODE_MAX;
+export const DAW_BUNDLE_MAX_BYTES = 64 * 1024 * 1024;

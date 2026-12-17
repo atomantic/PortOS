@@ -183,7 +183,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
         {phase === 'rendering' ? (
           <button type="button" className={GHOST_BTN} onClick={cancel}>Cancel render</button>
         ) : (
-          <button type="button" className={PRIMARY_BTN} disabled={!!phase || !validLength || !source.trim()} onClick={render}>
+          <button type="button" className={PRIMARY_BTN} disabled={session.importedCodeInert || !!phase || !validLength || !source.trim()} onClick={render}>
             {phase ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {trackId ? 'Render new take' : 'Render'}
           </button>
         )}
@@ -191,6 +191,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
       <p className="text-[11px] text-gray-500">
         Renders at the session tempo ({clamp(session.bpm, SC_TEMPO)} BPM) in the contained SuperCollider runtime and places the take at bar 1.
       </p>
+      {session.importedCodeInert && <p className="text-xs text-port-warning">Imported source is kept as text and cannot run in this session.</p>}
       {phase === 'rendering' && (
         <div role="status" className="space-y-1">
           <ProgressBar percent={typeof latest?.progress === 'number' ? Math.round(latest.progress * 100) : null} label="SuperCollider render progress" />
