@@ -6,7 +6,6 @@
  */
 
 import { Router } from '../lib/http/index.js'
-import { z } from '../lib/schema/index.js'
 import { existsSync } from 'fs'
 import { readFile } from 'fs/promises'
 import { asyncHandler, ServerError } from '../lib/errorHandler.js'
@@ -18,20 +17,9 @@ import { addTask } from '../services/cos/cosTaskStore.js'
 import { getActiveApps } from '../services/apps.js'
 import * as git from '../services/git/status.js'
 import { documentUpdateSchema } from '../lib/documentValidation.js';
+import { concernIdsSchema, phaseActionSchema } from '../lib/cos/gsdValidation.js';
 
 const router = Router()
-
-// Validation schemas
-const concernIdsSchema = z.object({
-  concernIds: z.array(z.string()).optional(),
-  all: z.boolean().optional()
-}).refine(data => data.all || (data.concernIds && data.concernIds.length > 0), {
-  message: 'Either concernIds or all:true is required'
-})
-
-const phaseActionSchema = z.object({
-  action: z.enum(['plan', 'execute', 'verify'])
-})
 
 const GSD_ALLOWED_DOCUMENTS = ['PROJECT.md', 'ROADMAP.md', 'STATE.md', 'CONCERNS.md', 'RETROSPECTIVE.md', 'MILESTONES.md']
 

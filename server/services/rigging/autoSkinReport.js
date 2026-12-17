@@ -49,14 +49,6 @@ export const AUTO_SKIN_DEFAULTS = Object.freeze({
   maxComponentVertices: 8,
 });
 
-/** Advanced-override bounds, mirrored by the route's Zod schema. */
-export const AUTO_SKIN_LIMITS = Object.freeze({
-  weldDistanceMin: 1e-9,
-  weldDistanceMax: 1e-3,
-  unweightedCeilingMin: 0,
-  unweightedCeilingMax: 0.25,
-});
-
 /**
  * Why a rig was refused. Codes are stable; the user-facing sentence is built by
  * `describeAutoSkinFailure` below so it can name the measured numbers — a generic

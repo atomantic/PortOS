@@ -2,6 +2,7 @@
 
 import { voiceOverLinesSchema } from '../../projectVoiceOver.js';
 import { z } from '../../schema/index.js';
+import { recordRenderPinFields } from '../../sharedSchemas.js';
 import { filmLookSchema } from '../../filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greyboxVocabulary.js';
 import { MUSCRIPTOR_MODELS } from '../../muscriptorModels.js';
@@ -694,6 +695,11 @@ export const musicVideoProjectUpdateSchema = z.object({
   // Dismiss the note of shots that followed their words after re-alignment (#14820).
   lyricAnchorSync: z.null().optional(),
 }).strict();
+
+// #3231 Phase 4: the HTTP create/update bodies add the per-record image render pin;
+// the base schemas above stay as the sync contract.
+export const musicVideoProjectCreateRequestSchema = musicVideoProjectCreateSchema.extend(recordRenderPinFields);
+export const musicVideoProjectUpdateRequestSchema = musicVideoProjectUpdateSchema.extend(recordRenderPinFields);
 
 // The director's completion mark (musicVideoCompletion.js); `auto` clears it. The server stamps `markedAt`.
 export const musicVideoCompletionSchema = z.object({

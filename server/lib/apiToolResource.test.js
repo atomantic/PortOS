@@ -102,7 +102,7 @@ describe('buildToolResource', () => {
   it('stays smaller than the OpenAPI document it is derived from', async () => {
     // The point of the resource is that an agent can read it whole.
     const { buildInternalOpenApiSpec } = await import('./openapiSpec.js');
-    const internal = JSON.stringify(buildInternalOpenApiSpec({}, { version: '9.9.9' }));
+    const internal = JSON.stringify(await buildInternalOpenApiSpec({}, { version: '9.9.9' }));
     expect(JSON.stringify(resource).length).toBeLessThan(internal.length / 100);
   });
 });

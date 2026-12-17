@@ -43,7 +43,7 @@ router.get('/openapi.json', asyncHandler(async (req, res) => {
 // GET /api/api-docs/internal/openapi.json — every mounted HTTP operation.
 router.get('/internal/openapi.json', asyncHandler(async (req, res) => {
   const [settings, version] = await Promise.all([getSettings(), getCurrentVersion()]);
-  res.json(buildInternalOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version }));
+  res.json(await buildInternalOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version }));
 }));
 
 // GET /api/api-docs/catalog.json — compact searchable metadata for the UI.

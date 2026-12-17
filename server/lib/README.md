@@ -53,6 +53,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `provider/` | Provider models, execution options, harness and gateway registries, and configuration projections. Orchestration lives in `server/services/provider/`. |
 | `uv/` | The pinned uv release: version and per-target archive digests shared by every uv bootstrap. |
 | `print/` | Print layout shared by the board game studio and the deck designer: paper sizes, card trims, bleed, N-up imposition with duplex backs, board tiling, crop marks and print resolution (`printLayout.js`, re-exported by `client/src/lib/printLayout.js`), the print-ready PDF builder (`printSheetPdf.js`) and the print query schema (`printValidation.js`). |
+| `rigging/` | Character rigging route schemas, their override bounds, and the skeleton bone mappings shared by the route and the rigging services in `server/services/rigging/`. |
 | `primitives/` | One-line pure helpers shared by server and client code instead of per-file copies: `round3` and `nowIso`. |
 | `threejs/` | Three.js model schemas, rigging, animation, and geometry audits. Orchestration lives in `server/services/threejsModels/`. |
 | `editorial/` | Extensible editorial-check registry (#1284) — `EDITORIAL_CHECKS` + fail-fast guards + lookup/state helpers. See `editorial/README.md`. The runner that executes checks lives at `server/services/pipeline/editorial/checkRunner.js`. |
@@ -62,7 +63,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `db/` | Boot DDL for the PostgreSQL schema, split per domain (#2832). `db/schema/index.js` re-exports each module's statement array and composes the two ordered lists `ensureSchemaImpl()` runs on every boot (`buildUpgradeDdl()` then `buildCatalogDdl()`). **Statement order is load-bearing** — append inside the domain module and leave the composer order alone. See `db/schema/README.md` for the module catalog. |
 | `backup/` | Backup state, snapshot identity, and interrupted-run settlement. |
 | `databaseMaintenance/` | Database maintenance request schemas and state transitions. |
-| `messages/` | Shared Messages defaults imported by both the server and the Config tab. |
+| `messages/` | Shared Messages defaults imported by both the server and the Config tab, and the iMessage route schemas. |
 | `footageArchive/` | Portable footage catalog schema, search filters, and an attributed starter record. |
 | `ffmpeg/` | FFmpeg binary discovery, probe parsing, process handling, and media transforms. |
 | `http/` | HTTP application, router, body parsers, and static-file handling. |
@@ -78,6 +79,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `sharing/` | Shared peer sync result codes and user-facing labels. |
 | `skills/` | Skill applicability, linting, and registry metadata. |
 | `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |
+| `apiContracts/` | Domain-owned OpenAPI operation contracts composed by `apiOperationContracts.js`, and the loader that publishes each route's own request schema (`routeInputs.js`). |
 | `voice/` | Voice source routes, source cards, and UI text bounds. |
 
 ## Notes
