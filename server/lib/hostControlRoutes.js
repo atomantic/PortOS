@@ -225,7 +225,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/system/capabilities': 'open',
   '/api/system/gpu-quiet-hours': 'operator',
   '/api/tabletop': 'open',
-  '/api/telegram': 'open',
+  // The private Telegram bot and chat posture (#24004).
+  '/api/telegram': 'operator',
   '/api/threejs-models': 'open',
   // GPS coordinates, browsing URLs and correspondents (#23349).
   '/api/timeline': 'operator',
@@ -233,7 +234,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/tracks': 'open',
   '/api/tribe': 'operator',
   '/api/universe-builder': 'open',
-  '/api/update': 'open',
+  // Fork URLs, update logs and live agent state; the status read also clears stale locks (#24004).
+  '/api/update': 'operator',
   '/api/uploads': 'operator',
   '/api/usage': 'open',
   '/api/user-actions': 'operator',
@@ -417,10 +419,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/system/maintenance/runner-owner/:agentId',
   // Spawns `pm2 logs` per request or streams live PM2 output (#18224).
   'GET /api/apps/:id/logs',
-  // Runs `brew update --quiet` and host runtime probes on `fresh=1` or cache miss (#18224).
-  'GET /api/update/software/homebrew',
-  // Reads host Homebrew support and live activity blockers for unattended software maintenance.
-  'GET /api/update/software/auto',
   // Host runtime probes and repository inspection (#19025).
   'GET /api/capabilities/getting-started',
   'GET /api/image-gen/setup/moss-install',
@@ -429,12 +427,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/voice/realtime/status',
   'GET /api/voice/qwen3/status',
   'GET /api/local-llm/conversational-gemma/status',
-  'GET /api/update/software',
-  'GET /api/update/node-runtime',
   // Spawns bun/pm2 probes and fans out credentialed peer probes (#21365).
   'GET /api/eidoverse/world/status',
   // Host-probing, directory-creating, and path-disclosing GET routes (#21919).
-  'GET /api/update/auto',
   'GET /api/voice/llm/residency',
   'GET /api/image-gen/setup/check',
   'GET /api/image-gen/setup/install',

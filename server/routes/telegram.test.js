@@ -80,6 +80,21 @@ describe('Telegram forwarding catalog contract', () => {
     expect(switched.body.availableForwardTypes).toEqual(status.body.availableForwardTypes);
   });
 
+  it('never returns the bridge chat id (#24004)', async () => {
+    getSettings.mockResolvedValue({ telegram: { method: 'mcp-bridge' } });
+    updateSettingsWith.mockResolvedValue({});
+    telegramBridge.getStatus.mockReturnValue({ connected: true, chatId: '87654321', hasBotToken: true, hasChatId: true });
+
+    for (const response of [
+      await request(app).get('/api/telegram/status'),
+      await request(app).put('/api/telegram/method').send({ method: 'mcp-bridge' }),
+    ]) {
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ connected: true, hasChatId: true });
+      expect(response.body).not.toHaveProperty('chatId');
+    }
+  });
+
   it('rejects manual bot configuration while the MCP bridge is active', async () => {
     getSettings.mockResolvedValue({ telegram: { method: 'mcp-bridge' } });
 

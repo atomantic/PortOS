@@ -324,7 +324,7 @@ export function TelegramTab() {
               {tgStatus?.connected ? (
                 <span className="flex items-center gap-2 text-port-success">
                   <span className="w-2 h-2 rounded-full bg-port-success" />
-                  @{tgStatus.botUsername} → {tgStatus.chatId}
+                  @{tgStatus.botUsername}{tgStatus.hasChatId ? ' → chat configured' : ''}
                 </span>
               ) : (
                 <span className="flex items-center gap-2 text-port-warning">

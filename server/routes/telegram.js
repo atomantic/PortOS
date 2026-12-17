@@ -19,13 +19,19 @@ async function getActiveService() {
   return settings.telegram?.method === 'mcp-bridge' ? telegramBridge : telegram;
 }
 
+// The bridge status carries the private chat id; `hasChatId` is all a client needs.
+function getBridgeStatus() {
+  const { chatId: _chatId, ...status } = telegramBridge.getStatus();
+  return status;
+}
+
 // GET /api/telegram/status
 router.get('/status', asyncHandler(async (req, res) => {
   const settings = await getSettings();
   const method = settings.telegram?.method || 'manual';
 
   if (method === 'mcp-bridge') {
-    const status = telegramBridge.getStatus();
+    const status = getBridgeStatus();
     res.json({
       method,
       ...status,
@@ -72,7 +78,7 @@ router.put('/method', asyncHandler(async (req, res) => {
     if (settings.telegram?.forwardTypes) {
       telegramBridge.updateCachedForwardTypes(settings.telegram.forwardTypes);
     }
-    const status = telegramBridge.getStatus();
+    const status = getBridgeStatus();
     res.json({
       method,
       ...status,
