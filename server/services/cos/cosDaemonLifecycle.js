@@ -259,9 +259,13 @@ async function bootDaemon(state) {
 
   // Queue due improvement tasks shortly after startup (not during initial eval
   // to avoid overwhelming fresh installs, but soon enough to not stall)
-  setTimeout(() => {
-    if (!isDaemonRunning()) return;
-    loadState().then(async (state) => {
+  scheduleEvent({
+    id: 'cos-post-startup-queue',
+    type: 'once',
+    delayMs: POST_STARTUP_QUEUE_DELAY_MS,
+    handler: async () => {
+      if (!isDaemonRunning()) return;
+      const state = await loadState();
       // Gate on the CoS auto-run domain (parity with evaluateTasks and the
       // cos-improvement-check timer) — see canQueueImprovementTasks.
       if (!canQueueImprovementTasks(state)) return;
@@ -269,8 +273,9 @@ async function bootDaemon(state) {
       const { queueEligibleImprovementTasks } = await import('./cosImprovementTasks.js');
       await queueEligibleImprovementTasks(state, cosTaskData);
       scheduleDequeue();
-    }).catch(err => emitLog('warn', `Post-startup improvement queuing failed: ${err.message}`));
-  }, POST_STARTUP_QUEUE_DELAY_MS);
+    },
+    metadata: { description: 'Queue due improvement tasks shortly after CoS startup' }
+  });
 }
 
 /** Replay the initial pending snapshot in bounded batches on a lifecycle wake-up.
@@ -322,6 +327,7 @@ async function teardownDaemon() {
   cancelEvent('cos-improvement-check');
   cancelEvent('cos-runtime-verification');
   cancelEvent('cos-pending-merge-sweep');
+  cancelEvent('cos-post-startup-queue');
   (await import('../prWatcher.js')).cancelHandoffFollowUps();
   await unregisterJobSchedules();
 

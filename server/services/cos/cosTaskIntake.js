@@ -2,7 +2,7 @@
  * CoS task INTAKE — the pure mapping from a non-raw `addTask` request onto the task
  * record the store persists.
  *
- * `lib/cos/cosValidation.js#createCosTaskSchema` says which top-level fields a request may
+ * `lib/cos/cosTaskValidation.js#createCosTaskSchema` says which top-level fields a request may
  * carry; this module says which reach `metadata`, and how. `cosTaskIntake.test.js` fails
  * when a schema field is added without a mapping here or an explicit non-metadata verdict.
  *
