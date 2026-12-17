@@ -94,7 +94,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/cos/gsd': 'operator',
   '/api/creative-commission': 'open',
   '/api/creative-director': 'open',
-  '/api/daily-driver': 'open',
+  '/api/daily-driver': 'operator',
   '/api/dashboard/layouts': 'open',
   // Private storage inventory and raw CoS recordings (#18851).
   '/api/data': 'operator',
@@ -129,7 +129,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/history': 'operator',
   '/api/html-composition': 'open',
   '/api/html-pages': 'open',
-  '/api/human-actions': 'open',
+  '/api/human-actions': 'operator',
   '/api/image-clean': 'open',
   '/api/image-gen': 'open',
   '/api/image-to-3d': 'open',
@@ -186,7 +186,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   // The integrity diagnostic fetches credentialed peer manifests (#23137).
   '/api/peer-sync': 'operator',
   '/api/pipeline': 'open',
-  '/api/privacy': 'open',
+  '/api/privacy': 'operator',
   '/api/prompts': 'open',
   '/api/provider-fallbacks': 'open',
   '/api/providers': 'open',
@@ -205,7 +205,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   // Cross-source search over Brain, memory, Tribe and Obsidian records.
   '/api/search': 'operator',
   '/api/settings': 'open',
-  '/api/sharing': 'open',
+  '/api/sharing': 'operator',
   '/api/shell': 'open',
   // The Signal Safe Storage keychain secret and the database it decrypts.
   '/api/signal': 'operator',
@@ -232,7 +232,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/update': 'open',
   '/api/uploads': 'operator',
   '/api/usage': 'open',
-  '/api/user-actions': 'open',
+  '/api/user-actions': 'operator',
   '/api/video-gen': 'open',
   '/api/video-timeline': 'open',
   '/api/voice': 'open',
@@ -350,22 +350,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/html-pages/runs/:id/pages/:index/path',
   // Raw backup archives export private records and credentials (#8772).
   'GET /api/backup/snapshots/:snapshotId/download',
-  // Household records, subject-scoped counts and account links expose private data.
-  'GET /api/privacy/subjects',
-  'GET /api/privacy/subjects/:id/consents',
-  'GET /api/privacy/status',
-  'GET /api/privacy/vault',
-  'GET /api/privacy/logins',
-  'GET /api/privacy/orgs',
-  'GET /api/privacy/orgs/:id/holdings',
-  'GET /api/privacy/social-account-links',
-  'GET /api/privacy/changes',
-  'GET /api/privacy/changes/:id',
-  'GET /api/privacy/broker-cases',
-  'GET /api/privacy/scan/status',
-  // Broker evidence and digest search URLs reveal sealed identity data (#18851).
-  'GET /api/privacy/broker-cases/:id/evidence',
-  'GET /api/privacy/optout/digest',
   // The directory picker lists any readable host directory, not a PortOS record.
   'GET /api/scaffold/directories',
   // Status of a Topaz upscale, part of the gated host upscale workflow (#11076).
