@@ -12,7 +12,7 @@
  *    route, and the development watchdog so each previews exactly what a claim
  *    run will use.
  *
- * Split out of `cosTaskGenerator.js` (the periodic scheduling engine) because
+ * Split out of `cosTaskGenerator.js` (the evaluation pass) because
  * none of these run inside `evaluateTasks`, yet the routes and the watchdog had
  * to import the whole scheduler graph to reach them. Nothing here imports the
  * generator back; `taskSchedule.js` is imported lazily, as the generator does.

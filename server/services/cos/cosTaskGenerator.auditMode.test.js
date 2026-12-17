@@ -594,10 +594,8 @@ describe('mode is honored identically from schedule, manual run, and quota burn'
     expect(prompt).not.toMatch(/## Merge Gate|## Review Loop|gh pr merge|glab mr merge/);
   });
 
-  // Either Priority-0 engine may drain any given request, so a burn step's run
-  // parameters must reach the generator whichever one got there first. They do
-  // by construction now — both engines delegate to the one shared drain — so
-  // this asserts the forwarding survives in that single owner.
+  // A burn step's run parameters must reach the generator through the one
+  // on-demand drain; this asserts the forwarding survives in that owner.
   it('the shared on-demand drain forwards the burn step run parameters', async () => {
     const { readFile } = await import('fs/promises');
     const { PATHS } = await import('../../lib/fileUtils.js');
