@@ -38,10 +38,9 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
     }
   });
 
-  it('saves Vitest transform and APT caches only outside pull requests', () => {
+  it('saves Vitest transform caches only outside pull requests', () => {
     // A PR-saved entry is scoped to its merge ref, so nothing reads it again.
     const jobs = readCiJobs();
-    const dbTools = readFileSync(new URL('../.github/actions/db-tools/action.yml', import.meta.url), 'utf8');
     const cachePairs = ['client', 'server', 'database', 'browser', 'windows-server', 'macos-native'].map(id => vitestCacheSteps(jobs[id]));
     for (const steps of cachePairs) {
       expect(steps).toHaveLength(2);
