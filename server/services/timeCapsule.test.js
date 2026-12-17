@@ -212,6 +212,42 @@ describe('genome capture', () => {
     expect(raw).not.toContain('rs1');
   });
 
+  it('omits raw SNP marker maps from chronotype and longevity while keeping derived fields', async () => {
+    writeTwinJson('chronotype.json', {
+      type: 'morning',
+      confidence: 0.5,
+      scores: { genetic: 1, behavioral: 0, composite: 0.5 },
+      geneticMarkers: { mtnr1b: { rsid: 'rs10830963', genotype: 'GG', status: 'typical' } },
+      caffeineMarkers: { cyp1a2: { rsid: 'rs762551', genotype: 'AA', status: 'beneficial' } },
+      recommendations: { caffeineCutoff: '14:00' }
+    });
+    writeTwinJson('longevity.json', {
+      longevityMarkers: { foxo3a: { rsid: 'rs2802292', genotype: 'GG', status: 'beneficial' } },
+      cardiovascularMarkers: { cad9p21: { rsid: 'rs1333049', genotype: 'CC', status: 'concern' } },
+      longevityScore: 1,
+      lifeExpectancy: { baseline: 78.5, adjusted: 81.5 }
+    });
+
+    const snapshot = await createSnapshot('no raw markers');
+    const stored = await getSnapshot(snapshot.id);
+
+    expect(stored.data['chronotype.json']).toEqual({
+      type: 'morning',
+      confidence: 0.5,
+      scores: { genetic: 1, behavioral: 0, composite: 0.5 },
+      recommendations: { caffeineCutoff: '14:00' }
+    });
+    expect(stored.data['longevity.json']).toEqual({
+      longevityScore: 1,
+      lifeExpectancy: { baseline: 78.5, adjusted: 81.5 }
+    });
+    const raw = JSON.stringify(stored);
+    expect(raw).not.toContain('rs10830963');
+    expect(raw).not.toContain('rs762551');
+    expect(raw).not.toContain('rs2802292');
+    expect(raw).not.toContain('rs1333049');
+  });
+
   it('records zero genome markers when no genome file exists', async () => {
     const snapshot = await createSnapshot('no genome');
 
