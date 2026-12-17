@@ -23,6 +23,22 @@ const ISSUE_STATE_PROBE_BATCH = 10;
 
 const MODEL_ABUSE_REPORT_LIMIT = 100;
 
+// Deterministic per-item size refusals. They depend only on the item's own
+// bytes and configured limits, so retrying can never succeed and the item is
+// withheld on its own. Every other failure code (guard unavailable, transport,
+// settings, provider) is a guard-wide outage and still aborts the whole batch.
+const ISSUE_ITEM_REFUSAL_CODES = new Set([
+  'security-guard-input-too-large',
+  'untrusted-content-too-large',
+  'untrusted-content-context-too-small',
+  'issue-context-too-large',
+]);
+
+const issueItemSize = (item) => String(item?.issueTitle || '').length
+  + String(item?.issueBody || '').length
+  + String(item?.commentBody || '').length
+  + 200;
+
 async function gatherIssueComments(ctx, { app, since, trust, state }) {
   const rows = await listPaginated(ctx, `repos/${ctx.repoFullName}/issues`, [
     ['state', 'open'], ['since', since], ['sort', 'updated'], ['direction', 'asc'], ['per_page', LIST_LIMIT],
@@ -147,23 +163,37 @@ async function screenModelAbuseInputs({ app, state, issueComments }) {
   const safeCommentFingerprints = new Map();
 
   const screenOne = async (item, content) => {
-    if (typeof content !== 'string' || content.length > MODEL_ABUSE_GUARD_MAX_INPUT_CHARS) {
-      return { ok: false, code: 'security-guard-input-too-large' };
-    }
+    if (typeof content !== 'string') return { ok: false, code: 'security-guard-input-too-large' };
     const fingerprint = abuseFingerprint(item, content);
     const known = previous.get(fingerprint);
     if (known) return { ok: true, safe: false, report: known, reused: true };
+    // One item larger than the analysis budget could never be batched, and
+    // would otherwise be force-selected first on every tick. It is refused
+    // before any model sees it, screened or not.
+    if (content.length > MODEL_ABUSE_GUARD_MAX_INPUT_CHARS) {
+      return { ok: false, code: 'security-guard-input-too-large', fingerprint };
+    }
+    if (issueItemSize(item) > MAX_ISSUE_CONTEXT_CHARS) {
+      return { ok: false, code: 'issue-context-too-large', fingerprint };
+    }
     const { screenUntrustedContent } = await import('../untrustedContent.js');
     const screened = await screenUntrustedContent({ content, source: 'github-issue' });
     const verdict = screened.screening || screened;
-    if (!verdict.ok) return { ok: false, code: verdict.code || 'security-guard-unavailable' };
+    if (!verdict.ok) return { ok: false, code: verdict.code || 'security-guard-unavailable', fingerprint };
     const report = modelAbuseReport(item, fingerprint, verdict);
     return { ok: true, safe: verdict.safe === true, report, reused: false };
   };
 
   for (const item of issueComments) {
     const result = await screenOne(item, issueAbuseInput(item));
-    if (!result.ok) return { ok: false, code: result.code };
+    if (!result.ok) {
+      if (!ISSUE_ITEM_REFUSAL_CODES.has(result.code) || !result.fingerprint) return { ok: false, code: result.code };
+      const report = modelAbuseReport(item, result.fingerprint, { safe: false, code: result.code, findings: [] });
+      blocked.push(report);
+      newBlocked.push(report);
+      console.log(`🛡️ issue-watcher: withheld issue #${item.issueNumber} item ${item.commentId} (${result.code}); screening continues`);
+      continue;
+    }
     if (result.safe) {
       safeComments.push(item);
       safeCommentFingerprints.set(issueCommentKey(item), result.report.fingerprint);
@@ -200,10 +230,7 @@ function takeIssueCommentsWithinBudget(comments) {
   let used = 0;
   for (const item of comments) {
     if (selected.length >= MAX_ISSUE_COMMENTS_PER_RUN) break;
-    const size = String(item?.issueTitle || '').length
-      + String(item?.issueBody || '').length
-      + String(item?.commentBody || '').length
-      + 200;
+    const size = issueItemSize(item);
     if (selected.length > 0 && used + size > MAX_ISSUE_CONTEXT_CHARS) break;
     selected.push(item);
     used += size;
@@ -329,12 +356,22 @@ export async function gatherIssueWatcherInput({ app } = {}) {
     const existingBlocked = Array.isArray(latest.modelAbuse?.blocked) ? latest.modelAbuse.blocked : [];
     const blockedByFingerprint = new Map(existingBlocked.map((report) => [report?.fingerprint, report]));
     for (const report of screened.blocked) blockedByFingerprint.set(report.fingerprint, report);
+    // An unedited withheld issue body must not be re-enqueued by the next gather.
+    const withheldIssueSnapshots = screened.blocked
+      .filter((report) => report.commentId === 0)
+      .map((report) => [String(report.issueNumber), report.fingerprint]);
     return {
       modelAbuse: {
         guardId: MODEL_ABUSE_GUARD_ID,
         lastScanAt: startedAt,
         blocked: [...blockedByFingerprint.values()].filter(Boolean).slice(-MODEL_ABUSE_REPORT_LIMIT),
       },
+      ...(withheldIssueSnapshots.length > 0 ? {
+        issueSnapshots: Object.fromEntries([
+          ...Object.entries(latest.issueSnapshots || {}),
+          ...withheldIssueSnapshots,
+        ].slice(-MAX_PENDING_ISSUE_COMMENTS)),
+      } : {}),
       pendingIssueComments: [...pendingCommentsById(latest).values()].filter((item) => {
         const fingerprint = consumed.get(issueCommentKey(item));
         return !fingerprint || fingerprint !== abuseFingerprint(item, issueAbuseInput(item));
