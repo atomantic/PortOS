@@ -46,6 +46,16 @@ export async function beginOllamaRun(provider, model) {
   if (!isSameOllamaDaemon(ollamaBaseFromProvider(provider), getBaseUrl())) return { provider, release: noop }
 
   const release = await beginOllamaWorkAfterReload()
+  try {
+    return await reconcileWindow(provider, model, release)
+  } catch (err) {
+    // The slot was taken above; a throw here means the caller never receives `release`.
+    release()
+    throw err
+  }
+}
+
+function reconcileWindow(provider, model, release) {
   const target = Number(withModelNumCtx(provider, model)?.numCtx)
   if (!model || !(target > 0)) return { provider, release }
 
