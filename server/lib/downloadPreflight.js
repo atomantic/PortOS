@@ -648,6 +648,7 @@ export function createDownloadSlot({
         controller: new AbortController(),
         abortReason: null,
         state: { received: 0, total: 0, ...meta },
+        protectedPaths: new Set(),
       };
       inFlight.set(key, record);
 
@@ -655,6 +656,15 @@ export function createDownloadSlot({
       return {
         signal: record.controller.signal,
         get cancelled() { return record.abortReason === 'cancelled'; },
+
+        /**
+         * Shield a destination the transfer writes somewhere other than its
+         * claim key (a hub-cache file under a configured-path key) from the
+         * orphaned-partial GC. Dropped with the claim on `release()`.
+         */
+        protect(path) {
+          record.protectedPaths.add(String(path));
+        },
 
         /** Record byte counters so a status read can report this transfer's progress. */
         track(received, total) {
@@ -741,6 +751,11 @@ export function createDownloadSlot({
       if (inFlight.has(target)) return true;
       const dest = destPathForPartial(target);
       if (dest !== target && inFlight.has(dest)) return true;
+      for (const record of inFlight.values()) {
+        for (const path of record.protectedPaths) {
+          if (target === path || dest === path || target === etagPathFor(path)) return true;
+        }
+      }
       for (const key of inFlight.keys()) {
         // `sep`, not `/`: the sweep hands us paths built with `join`, so on
         // Windows a hardcoded slash would never match and the GC would be free
