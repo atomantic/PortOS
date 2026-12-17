@@ -43,6 +43,7 @@
 import { execGit } from '../lib/execGit.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
+import { forgeExecOptionsOrSkip } from './forgeExecOptions.js';
 import { isListedTrustedIssueAuthor } from '../lib/prReviewerAuthors.js';
 import { formatUntrustedContent } from '../lib/untrustedContent.js';
 import { execGlab, execGlabJson } from './gitlab.js';
@@ -363,16 +364,19 @@ async function listGithubMergedWindow(ghList, fullName, apiHost) {
  * `--repo <repoSpec>`, the host-qualified `HOST/OWNER/REPO` selector (mirroring
  * prWatcher, so enterprise repos and fork+upstream checkouts resolve
  * deterministically); `fullName` is plain `OWNER/REPO` for display.
+ * @param {string} repoPath - checkout whose account every `gh` call runs as
  * @param {string} repoSpec - host-qualified `HOST/OWNER/REPO` selector for gh
  * @param {string} fullName - plain `OWNER/REPO`, returned for display/logging
  * @returns {Promise<{forge:'github', fullName:string, repoSpec:string, ownerLogin:string|null, inProgress:object[], mergedPrs:object[], openPrs:object[]}|null>}
  */
-async function getGithubState(repoSpec, fullName, apiHost = null, app = null) {
+async function getGithubState(repoPath, { repoSpec, fullName, apiHost = null }, app = null) {
+  const execOpts = await forgeExecOptionsOrSkip('issue-reconcile', repoPath, app?.forgeAccount);
+  if (!execOpts) return null;
   // Probe first (#3358): an unreachable gh otherwise returns three empty pages read as "nothing to reconcile".
-  const forge = await ensureForgeReachable('issue-reconcile', { hostname: apiHost });
+  const forge = await ensureForgeReachable('issue-reconcile', { hostname: apiHost, env: execOpts.env });
   if (!forge.ok) return null;
 
-  const runGh = (args) => execGh(args, undefined, { backoffKey: repoSpec });
+  const runGh = (args) => execGh(args, undefined, { ...execOpts, backoffKey: repoSpec });
   const ghList = (args, what) => runGh(args).catch((err) => {
     console.error(`❌ issue-reconcile: ${what} failed for ${fullName}: ${err.message}`);
     return null;
@@ -404,7 +408,9 @@ async function getGithubState(repoSpec, fullName, apiHost = null, app = null) {
   const closedParsed = safeJSONParse(closedRaw, null);
   const closedClaims = Array.isArray(closedParsed) ? closedParsed.map(normalizeGithubIssue) : null;
 
-  const trust = await createGithubActorTrust({ runGh: execGh, host: apiHost, repoFullName: fullName });
+  const trust = await createGithubActorTrust({
+    runGh: (args) => execGh(args, undefined, execOpts), host: apiHost, repoFullName: fullName,
+  });
   const trustedIssues = [];
   for (const issue of inProgressRaw) {
     const author = issue.author?.login;
@@ -566,7 +572,7 @@ async function getForgeState(repoPath, app = null) {
     ? (await resolveAppForgeTarget(app, { repoPath })).target
     : await resolveRepoForgeTarget(repoPath);
   if (!target) return null;
-  if (target.forge === 'github') return getGithubState(target.repoSpec, target.fullName, target.apiHost, app);
+  if (target.forge === 'github') return getGithubState(repoPath, target, app);
   // `glab` is cwd-based; `fullName` is display only.
   return getGitlabState(repoPath, target.fullName);
 }
@@ -746,12 +752,15 @@ export async function reconcile(repoPath = PATHS.root, { activeAgentIssueNums = 
  *
  * @param {object[]} abandoned - classified ABANDONED or expired RESERVED issues
  * @param {{ forge:string, repoSpec:string|null, fullName:string, repoPath?:string }} ctx
- *   `repoPath` is required on GitLab: `glab` resolves the project from its cwd.
+ *   `repoPath` is required: `glab` resolves the project from its cwd, and `gh` runs
+ *   as the repo's account (`forgeAccount` is the app's pin).
  * @returns {Promise<number>} how many issues were actually released
  */
-export async function releaseAbandonedClaims(abandoned, { forge, repoSpec, fullName, repoPath }) {
+export async function releaseAbandonedClaims(abandoned, { forge, repoSpec, fullName, repoPath, forgeAccount }) {
   if (forge === 'gitlab') return releaseGitlabReservations(abandoned, { fullName, repoPath });
   if (forge !== 'github' || !repoSpec || !abandoned?.length) return 0;
+  const execOpts = await forgeExecOptionsOrSkip('issue-reconcile', repoPath, forgeAccount);
+  if (!execOpts) return 0;
   let released = 0;
   for (const issue of abandoned) {
     const number = String(issue.number);
@@ -761,7 +770,7 @@ export async function releaseAbandonedClaims(abandoned, { forge, repoSpec, fullN
       : `Releasing the \`${IN_PROGRESS_LABEL}\` claim: this issue has had no linked pull request, no claim branch, and no activity for ${issue.staleDays} days. It is back in the queue — comment again to pick it up.`;
     const unassign = issue.assignees.flatMap((login) => ['--remove-assignee', login]);
     const ok = await execGh(['issue', 'edit', number, '--repo', repoSpec,
-      '--remove-label', IN_PROGRESS_LABEL, ...unassign])
+      '--remove-label', IN_PROGRESS_LABEL, ...unassign], undefined, execOpts)
       .then(() => true)
       .catch((err) => {
         console.error(`❌ issue-reconcile: could not release abandoned #${number} in ${fullName}: ${err.message}`);
@@ -770,7 +779,7 @@ export async function releaseAbandonedClaims(abandoned, { forge, repoSpec, fullN
     if (!ok) continue;
     released += 1;
     console.log(`🔓 issue-reconcile released #${number} in ${fullName}: ${isReservation ? 'reservation' : 'claim'} stale ${issue.staleDays}d, ${isReservation ? 'never claimed' : 'nothing shipped'}`);
-    await execGh(['issue', 'comment', number, '--repo', repoSpec, '--body', note])
+    await execGh(['issue', 'comment', number, '--repo', repoSpec, '--body', note], undefined, execOpts)
       .catch((err) => {
         console.log(`⏭️ issue-reconcile: released #${number} in ${fullName} but could not comment: ${err.message}`);
       });
@@ -788,14 +797,16 @@ export async function releaseAbandonedClaims(abandoned, { forge, repoSpec, fullN
  * @param {{ forge:string, repoSpec:string|null, fullName:string, repoPath?:string }} ctx
  * @returns {Promise<number>} how many issues were actually released
  */
-export async function releaseClosedClaims(closed, { forge, repoSpec, fullName, repoPath }) {
+export async function releaseClosedClaims(closed, { forge, repoSpec, fullName, repoPath, forgeAccount }) {
   if (!Array.isArray(closed) || !closed.length) return 0;
+  const execOpts = forge === 'github' ? await forgeExecOptionsOrSkip('issue-reconcile', repoPath, forgeAccount) : null;
+  if (forge === 'github' && !execOpts) return 0;
   let released = 0;
   for (const issue of closed) {
     const number = String(issue.number);
     let ok = false;
     if (forge === 'github' && repoSpec) {
-      ok = await execGh(['issue', 'edit', number, '--repo', repoSpec, '--remove-label', IN_PROGRESS_LABEL])
+      ok = await execGh(['issue', 'edit', number, '--repo', repoSpec, '--remove-label', IN_PROGRESS_LABEL], undefined, execOpts)
         .then(() => true)
         .catch((err) => {
           console.error(`❌ issue-reconcile: could not release closed #${number} in ${fullName}: ${err.message}`);

@@ -35,3 +35,22 @@ export async function resolveForgeExecOptions(repoPath, { forgeAccount = null } 
   const customEnv = forgeAuth?.env && forgeAuth.env !== process.env ? forgeAuth.env : null;
   return { cwd: repoPath || undefined, env: customEnv || process.env, customEnv };
 }
+
+/**
+ * `{ cwd, env }` for an unattended scan, or null when the repo's account cannot
+ * be resolved. Null means skip: running `gh` as the active account instead could
+ * read its claims as foreign and strip them.
+ *
+ * @param {string} label - job name for the warning
+ * @param {string|null} repoPath
+ * @param {string|null} [forgeAccount] - The app record's explicit pin
+ * @returns {Promise<{cwd: string|undefined, env: object}|null>}
+ */
+export async function forgeExecOptionsOrSkip(label, repoPath, forgeAccount = null) {
+  return resolveForgeExecOptions(repoPath, { forgeAccount })
+    .then(({ cwd, env }) => ({ cwd, env }))
+    .catch((err) => {
+      console.warn(`⚠️ ${label}: skipping, the repo's GitHub account is unavailable: ${err.message}`);
+      return null;
+    });
+}

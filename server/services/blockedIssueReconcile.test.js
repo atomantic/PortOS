@@ -24,6 +24,8 @@ vi.mock('./gitlab.js', () => ({
   execGlab: (...args) => execGlabMock(...args),
   execGlabJson: (...args) => execGlabJsonMock(...args),
 }));
+const resolveForgeForRepoMock = vi.hoisted(() => vi.fn(async () => ({ env: process.env })));
+vi.mock('./forgeAuth.js', () => ({ resolveForgeForRepo: (...args) => resolveForgeForRepoMock(...args) }));
 vi.mock('../lib/gitRemote.js', () => ({
   getOriginInfo: vi.fn(async () => ({ isGithub: true, host: 'github.com', fullName: 'atomantic/PortOS' })),
   readOriginRemoteUrl: vi.fn(async () => 'git@github.com:atomantic/PortOS.git'),
@@ -138,7 +140,7 @@ describe('gatherBlockedIssueState (GitHub)', () => {
     const result = await gatherBlockedIssueState('/repo');
     expect(result.forge).toBe('github');
     expect(result.ready).toEqual([]);
-    expect(execGhMock.mock.calls[0][2]).toEqual({ backoffKey: 'github.com/atomantic/PortOS' });
+    expect(execGhMock.mock.calls[0][2]).toMatchObject({ backoffKey: 'github.com/atomantic/PortOS' });
   });
 
   it('resolves a blocked issue whose named blocker is now closed', async () => {
@@ -148,7 +150,7 @@ describe('gatherBlockedIssueState (GitHub)', () => {
     ]);
     const lookup = execGhMock.mock.calls.find(([args]) => args[0] === 'api' && args[1].startsWith('repos/'));
     expect(lookup[0].slice(1)).toEqual(['repos/atomantic/PortOS/issues/10', '--hostname', 'github.com']);
-    expect(lookup[2]).toEqual({ backoffKey: 'github.com/atomantic/PortOS' });
+    expect(lookup[2]).toMatchObject({ backoffKey: 'github.com/atomantic/PortOS' });
   });
 
   it('unblocks on a merged PR blocker but not an open or closed-unmerged one', async () => {
@@ -356,5 +358,42 @@ describe('unblockIssues (GitLab)', () => {
     execGlabMock.mockResolvedValueOnce('ok').mockResolvedValueOnce(null);
     const count = await unblockIssues(ready, ctx);
     expect(count).toBe(0);
+  });
+});
+
+describe('pinned forge account', () => {
+  const app = { id: 'example', repoPath: '/repo', forgeAccount: 'pinned-user' };
+  const env = { GH_TOKEN: 'fake-pinned-token' };
+
+  it('runs every gh read and write as the pinned account', async () => {
+    resolveForgeForRepoMock.mockResolvedValue({ env });
+    execGhMock.mockImplementation(async (args) => {
+      if (args[0] === 'issue' && args[1] === 'list') {
+        return JSON.stringify([{ number: 5, body: 'Blocked by #4', author: { login: 'helper' } }]);
+      }
+      if (args.at(-1) === 'user') return JSON.stringify({ login: 'pinned-user' });
+      if (args.at(-1).includes('/collaborators/')) return JSON.stringify({ permission: 'write', user: { login: 'helper' } });
+      if (args[0] === 'api') return JSON.stringify({ state: 'closed' });
+      return '';
+    });
+
+    const state = await gatherBlockedIssueState('/repo', { app });
+    expect(await unblockIssues(state.ready, { ...state, repoPath: '/repo', forgeAccount: app.forgeAccount })).toBe(1);
+
+    expect(resolveForgeForRepoMock).toHaveBeenCalledWith('/repo', { forgeAccount: 'pinned-user' });
+    expect(ensureForgeReachableMock.mock.calls[0][1].env).toBe(env);
+    expect(execGhMock.mock.calls.some(([args]) => args[1] === 'comment')).toBe(true);
+    for (const call of execGhMock.mock.calls) expect(call[2]?.env).toBe(env);
+  });
+
+  it('fails closed when the pinned account is unavailable', async () => {
+    resolveForgeForRepoMock.mockRejectedValue(new Error('account unavailable'));
+    expect(await gatherBlockedIssueState('/repo', { app })).toBeNull();
+    expect(await unblockIssues([{ number: 5, closedBlockers: [4] }], {
+      forge: 'github', repoSpec: 'github.com/atomantic/PortOS', fullName: 'atomantic/PortOS', repoPath: '/repo', forgeAccount: 'pinned-user',
+    })).toBe(0);
+    expect(execGhMock).not.toHaveBeenCalled();
+    expect(ensureForgeReachableMock).not.toHaveBeenCalled();
+    resolveForgeForRepoMock.mockResolvedValue({ env: process.env });
   });
 });
