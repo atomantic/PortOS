@@ -21,6 +21,8 @@ import { DISPATCH_HINT_FANOUT_GUIDANCE } from '../../lib/dispatchLabels.js';
 
 const reconcileIssues = vi.hoisted(() => vi.fn());
 const releaseAbandonedClaims = vi.hoisted(() => vi.fn(async () => 1));
+const agentSnapshot = vi.hoisted(() => vi.fn(async () => ({ trusted: true, agents: {} })));
+vi.mock('./cosState.js', async original => ({ ...await original(), readAgentsStateForSafetyCheck: agentSnapshot }));
 vi.mock('../issueReconcile.js', async original => ({ ...await original(), reconcile: reconcileIssues, releaseAbandonedClaims }));
 vi.mock('../blockedIssueReconcile.js', async original => ({
   ...await original(), gatherBlockedIssueState: async () => null,
@@ -47,6 +49,39 @@ describe('resolveIssueReconcileBlock', () => {
     expect(parkPerpetual).toHaveBeenCalledWith('issue-reconcile', app.id, {
       reason: 'no-zombie-issues', actionableCount: 0, signature: null,
     });
+  });
+
+  it('passes the issues and tickets live agents of this app hold to the scan', async () => {
+    const agent = (status, metadata) => ({ status, metadata: { sourceWorkspace: app.repoPath, ...metadata } });
+    agentSnapshot.mockResolvedValueOnce({
+      trusted: true,
+      agents: {
+        pinned: agent('running', { claimBranch: 'claim/issue-11' }),
+        subAgent: agent('paused', { worktreeBranch: 'cos/task-a/issue-12/agent-b' }),
+        numbered: agent('running', { issueNumber: '13' }),
+        ticket: agent('running', { jiraTicketId: 'PROJ-14', claimBranches: ['claim/PROJ-15'] }),
+        finished: agent('completed', { claimBranch: 'claim/issue-16' }),
+        elsewhere: agent('running', { sourceWorkspace: '/repos/other', claimBranch: 'claim/issue-17' }),
+      },
+    });
+    reconcileIssues.mockClear();
+    reconcileIssues.mockResolvedValueOnce(null);
+
+    await resolveIssueReconcileBlock(app, 'issue-reconcile', {}, {});
+    const { activeAgentIssueNums } = reconcileIssues.mock.calls[0][1];
+    expect(activeAgentIssueNums).toEqual(new Set([11, 12, 13, 'PROJ-14', 'PROJ-15']));
+  });
+
+  it('skips without scanning or releasing when agent records are untrusted', async () => {
+    agentSnapshot.mockResolvedValueOnce({ trusted: false, agents: {} });
+    reconcileIssues.mockClear();
+    releaseAbandonedClaims.mockClear();
+    const parkPerpetual = vi.fn();
+
+    expect(await resolveIssueReconcileBlock(app, 'issue-reconcile', {}, { parkPerpetual })).toEqual({ skip: true });
+    expect(reconcileIssues).not.toHaveBeenCalled();
+    expect(releaseAbandonedClaims).not.toHaveBeenCalled();
+    expect(parkPerpetual).not.toHaveBeenCalled();
   });
 
   it('skips a failed scan without releasing anything or parking', async () => {
