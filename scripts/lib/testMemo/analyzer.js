@@ -77,6 +77,7 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
     setupMembers: (entry) => closureOf(a, entry, null, null, { followMockOnly: false }).members,
     setupReplaced: null,
     environmentLines: environmentLinesFor(env, caseFilter, host),
+    testPython: env.PORTOS_TEST_PYTHON,
     // Node, platform and arch stay this run's: only the env and case filter may differ.
     acceptedEnvironments: acceptVerdictsFrom.map(({ label, env: overrides, caseFilter: otherFilter }) => (
       { label, lines: environmentLinesFor({ ...env, ...overrides }, otherFilter, host) })),
@@ -213,6 +214,7 @@ function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges, readC
   for (const rel of [...gathered.absent].sort()) lines.push(`absent ${rel}`);
   const versions = new Map([...baseClosure.packages, ...gathered.packages]);
   for (const name of [...versions.keys()].sort()) lines.push(`pkg ${name} ${versions.get(name)}`);
+  if (gathered.tools.has('python')) lines.push(`env PORTOS_TEST_PYTHON ${a.testPython ?? '<unset>'}`);
   const unavailableTools = [];
   for (const tool of [...gathered.tools].sort()) {
     const version = a.toolVersion(tool);

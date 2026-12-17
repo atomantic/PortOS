@@ -376,10 +376,11 @@ async function main() {
     return;
   }
   if (checkCtc) {
-    // Related mode can reach beyond CI_TEST_FILES. Use its full candidate
-    // inventory, which the runner partitions before checking related reach.
-    const { owned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard });
-    writeStepOutput('required', String(NUMPY_PYTHON_SUITES.some((suite) => owned.includes(suite))));
+    // Plan exactly what the test step will run (related reach and memo
+    // verdicts), without publishing anything into the memo. The venv does not
+    // exist yet, so a CTC suite in reach never hits and stays selected.
+    const { plan } = planLauncherMemo(input, { memoDir: resolveMemoDir(), readOnlyMemo: true });
+    writeStepOutput('required', String(NUMPY_PYTHON_SUITES.some((suite) => plan.run.includes(suite))));
     return;
   }
   // process.exitCode, not process.exit(): the runner streams the child's

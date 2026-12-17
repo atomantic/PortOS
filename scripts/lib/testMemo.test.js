@@ -37,6 +37,14 @@ describe('floor key', () => {
     expect(keyOf(TREE, 'server/lib/a.test.js', { nodeVersion: '24.1.1' }).floor.key).not.toBe(baseline.floor.key);
   });
 
+  it('keys PORTOS_TEST_PYTHON only for a suite that reaches python (#24007)', () => {
+    const py = 'server/lib/py.test.js';
+    const tree = { ...TREE, [py]: "import { it } from 'vitest';\nimport { spawnSync } from 'node:child_process';\nit('p', () => spawnSync('python3', ['-V']));\n" };
+    const keys = (test, python) => keyOf(tree, test, { env: { ...ENV, ...(python ? { PORTOS_TEST_PYTHON: python } : {}) }, toolVersion: () => 'Python 3' }).floor.key;
+    expect(keys('server/lib/plain.test.js', '/venv/bin/python')).toBe(keys('server/lib/plain.test.js'));
+    expect(keys(py, '/venv/bin/python')).not.toBe(keys(py));
+  });
+
   it('scans readFileSync(new URL(..., import.meta.url)) and pathWithin calls nested inside template-literal expressions (#22053)', () => {
     const templateUrl = [
       "import { it } from 'vitest';",

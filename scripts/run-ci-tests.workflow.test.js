@@ -17,7 +17,17 @@ describe('ci.yml shard wiring', () => {
     const ctc = steps.filter(step => /^(Check CTC test selection|(?:Restore|Cache) CTC numpy virtualenv|Provide numpy for the CTC Viterbi tests)\n/.test(step));
     expect(ctc).toHaveLength(4);
     const [select, restore, cache, install] = ctc;
-    expect(select).toContain('id: ctc-selection\n        run: node scripts/run-ci-tests.js server --check-ctc');
+    expect(select).toContain('id: ctc-selection\n');
+    expect(select).toContain('run: node scripts/run-ci-tests.js server --check-ctc');
+    // The check plans against the restored memo under the test step's keyed environment.
+    const names = steps.map(step => step.split('\n')[0]);
+    expect(names.indexOf('Restore the test memo')).toBeLessThan(names.indexOf('Check CTC test selection'));
+    const testStep = steps.find(step => step.startsWith('Run server tests\n'));
+    for (const name of ['PORTOS_TEST_MEMO_DIR', 'CI_EXPECT_SLASHDO_SUBMODULE', 'PORTOS_TEST_QUIET']) {
+      const line = testStep.split('\n').find(text => text.trim().startsWith(`${name}:`));
+      expect(line, name).toBeTruthy();
+      expect(select).toContain(line);
+    }
     for (const step of [restore, cache, install]) expect(step).toContain("if: steps.ctc-selection.outputs.required == 'true'");
     expect(restore).toContain("&& github.event_name == 'pull_request'");
     expect(restore).toContain('uses: actions/cache/restore@');
