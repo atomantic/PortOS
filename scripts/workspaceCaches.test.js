@@ -63,6 +63,21 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
     expect(jobs.browser).toContain('save-cache: ${{ matrix.shard == 1 }}');
   });
 
+  it('keeps setup-action cache saves behind the single designated writer and never fails the job', () => {
+    // Parallel jobs race any unguarded save of the same key (409), and setup-node's npm cache adds a duplicate.
+    for (const action of ['setup-server', 'setup-client', 'setup-node-server']) {
+      const body = readFileSync(new URL(`../.github/actions/${action}/action.yml`, import.meta.url), 'utf8');
+      expect(body, action).not.toContain('uses: actions/cache@');
+      expect(body, action).not.toContain('cache: npm');
+      const saves = body.split(/\n {4}- name: /).filter(step => step.includes('uses: actions/cache/save@'));
+      expect(saves.length, action).toBeGreaterThan(0);
+      for (const save of saves) {
+        expect(save, action).toContain("inputs.save-cache == 'true' && github.event_name != 'pull_request'");
+        expect(save, action).toContain('continue-on-error: true');
+      }
+    }
+  });
+
   for (const [configName, cacheName] of [['vitest.config.js', 'vitest'], ['vitest.config.db.js', 'vitest-db']]) {
     it.concurrent(`server ${configName} keeps concurrent publications separate and reuses its owned cache`, async ({ signal, onTestFailed }) => {
       const children = new Map();

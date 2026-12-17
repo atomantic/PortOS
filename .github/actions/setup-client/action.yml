@@ -51,19 +51,13 @@ runs:
         # Native npm on Windows can leave a trailing carriage return.
         printf 'path=%s\n' "${cache_path%$'\r'}" >> "$GITHUB_OUTPUT"
 
-    # Pull requests only restore package downloads because their caches are
-    # scoped to the PR merge ref.
+    # Every event restores package downloads; only the designated writer saves
+    # them (below). A save on every non-PR run raced the parallel jobs.
     - name: Restore client npm downloads
-      if: steps.client-modules.outputs.cache-hit != 'true' && github.event_name == 'pull_request'
+      id: client-npm-downloads
+      if: steps.client-modules.outputs.cache-hit != 'true'
+      continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.client-npm-cache.outputs.path }}
-        key: npm-cache-client-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('client/package-lock.json') }}
-        restore-keys: npm-cache-client-${{ runner.os }}-${{ runner.arch }}-
-
-    - name: Cache client npm downloads
-      if: steps.client-modules.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.client-npm-cache.outputs.path }}
         key: npm-cache-client-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('client/package-lock.json') }}
@@ -74,11 +68,22 @@ runs:
       shell: bash
       run: npm ci --prefix client
 
+    # Same single-writer rule as the node_modules save: only save-cache jobs
+    # write, and only on non-PR runs after a successful install.
+    - name: Save client npm downloads
+      if: steps.client-modules.outputs.cache-hit != 'true' && inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.client-npm-downloads.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.client-npm-cache.outputs.path }}
+        key: ${{ steps.client-npm-downloads.outputs.cache-primary-key }}
+
     # Only the single designated writer per OS/arch saves on non-PR runs, after
     # install succeeds. Pull requests only restore so they never upload
     # throwaway PR-scoped entries or race cache writers.
     - name: Save client node_modules
       if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.client-modules.outputs.cache-hit != 'true'
+      continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: client/node_modules
