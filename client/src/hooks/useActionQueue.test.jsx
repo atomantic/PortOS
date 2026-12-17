@@ -14,8 +14,11 @@ vi.mock('../services/socket', () => ({
   },
 }));
 import { __resetActionQueue, useActionQueue } from './useActionQueue';
+let refetch;
 function Consumer({ name }) {
-  const { data } = useActionQueue();
+  const queue = useActionQueue();
+  const { data } = queue;
+  refetch = queue.refetch;
   return <div data-testid={name}>{data?.items[0]?.title || 'Loading'}</div>;
 }
 const snapshot = (title) => ({ items: [{ id: 'example', title }], partial: false });
@@ -127,4 +130,23 @@ it('reconciles invalidation during a pending shared read instead of publishing s
   await settle(() => resolve(snapshot('Stale')));
   expect(screen.getByTestId('first')).toHaveTextContent('Fresh');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
+});
+it.each([false, true])('resolves refetch only after a post-mutation snapshot lands (pending socket burst: %s)', async (burst) => {
+  const reads = [];
+  mocks.getReviewQueue.mockImplementation(() => new Promise((resolve) => { reads.push(resolve); }));
+  render(<Consumer name="first" />);
+  let done = false;
+  await settle(() => {
+    void refetch().then(() => { done = true; });
+    if (burst) mocks.handlers.get('review:queue:changed')();
+  });
+  await settle(() => reads[0](snapshot('Stale')));
+  expect(screen.getByTestId('first')).toHaveTextContent('Loading');
+  expect(done).toBe(false);
+  expect(reads).toHaveLength(2);
+  await settle(() => reads[1](snapshot('Fresh')));
+  expect(screen.getByTestId('first')).toHaveTextContent('Fresh');
+  expect(done).toBe(true);
+  await settle(() => vi.advanceTimersByTime(150));
+  expect(reads).toHaveLength(2);
 });
