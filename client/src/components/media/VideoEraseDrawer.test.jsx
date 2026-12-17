@@ -154,16 +154,27 @@ describe('VideoEraseDrawer', () => {
   });
 
   it('debounces plan reads while typing a range and aborts the superseded one', async () => {
-    render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={vi.fn()} />);
-    await waitFor(() => expect(getVideoErasePlan).toHaveBeenCalledTimes(1));
-    const signals = [getVideoErasePlan.mock.calls[0][1].signal];
-    const start = screen.getByLabelText(/Start time/i);
-    for (const value of ['1', '1.', '1.5']) fireEvent.change(start, { target: { value } });
-    await waitFor(() => expect(getVideoErasePlan).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(getVideoErasePlan).toHaveBeenCalledTimes(2);
-    expect(getVideoErasePlan.mock.calls[1][1]).toMatchObject({ startSec: '1.5' });
-    expect(signals[0].aborted).toBe(true);
+    vi.useFakeTimers();
+    try {
+      // Longer than the drawer's debounce, so any pending read has fired.
+      const settle = () => act(() => vi.advanceTimersByTimeAsync(400));
+      render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={vi.fn()} />);
+      await settle();
+      expect(getVideoErasePlan).toHaveBeenCalledTimes(1);
+      const signals = [getVideoErasePlan.mock.calls[0][1].signal];
+      const start = screen.getByLabelText(/Start time/i);
+      for (const value of ['1', '1.', '1.5']) {
+        fireEvent.change(start, { target: { value } });
+        await act(() => vi.advanceTimersByTimeAsync(100));
+      }
+      expect(getVideoErasePlan).toHaveBeenCalledTimes(1);
+      await settle();
+      expect(getVideoErasePlan).toHaveBeenCalledTimes(2);
+      expect(getVideoErasePlan.mock.calls[1][1]).toMatchObject({ startSec: '1.5' });
+      expect(signals[0].aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('asks before closing with a painted mask', async () => {

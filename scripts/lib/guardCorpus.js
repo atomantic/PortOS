@@ -13,7 +13,7 @@ export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
 let parse;
 
-export function parseGuardSource(source, { tokens = false } = {}) {
+export function parseGuardSource(source, { tokens = false, plugins = [] } = {}) {
   parse ??= requireServer('@babel/parser').parse;
   return parse(source, {
     sourceType: 'module',
@@ -21,6 +21,7 @@ export function parseGuardSource(source, { tokens = false } = {}) {
     attachComment: false,
     locations: false,
     tokens,
+    plugins,
   });
 }
 

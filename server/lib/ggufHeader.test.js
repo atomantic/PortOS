@@ -26,12 +26,11 @@ describe('parseGgufHeader', () => {
 
   it('asks for more bytes when the prefix stops inside the header', () => {
     const file = buildGguf({ metadata: [['tokenizer.chat_template', 'y'.repeat(5000)]] });
-    expect(() => parseGgufHeader(file.subarray(0, 100))).toThrow(expect.objectContaining({ code: 'GGUF_NEED_MORE' }));
-    try {
-      parseGgufHeader(file.subarray(0, 100));
-    } catch (err) {
-      expect(err.needed).toBeGreaterThan(100);
-    }
+    let error;
+    expect(() => {
+      try { parseGgufHeader(file.subarray(0, 100)); } catch (err) { error = err; throw err; }
+    }).toThrow(expect.objectContaining({ code: 'GGUF_NEED_MORE' }));
+    expect(error.needed).toBeGreaterThan(100);
   });
 
   it('reports duplicate keys and refuses non-GGUF bytes or absurd counts', () => {
