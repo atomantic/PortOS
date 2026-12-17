@@ -110,6 +110,8 @@ import {
   queuePendingMerge,
   isPendingMergeReady,
   processPendingMergePrs,
+  nudgeLocalPendingMergePrs,
+  setHandoffFollowUpGate,
   clearPendingMergeAssessmentHolds,
   sweepPendingMergePrs,
   MAX_PENDING_MERGE_TICKS,
@@ -262,6 +264,60 @@ describe('merge-only PR watcher', () => {
     expect(await processPendingMergePrs(app)).toMatchObject({ merged: 0 });
     expect(mergePrMock).not.toHaveBeenCalled();
     expect(readPendingMergePrs(mockApps.get(app.id))[0].ticks).toBe(1);
+  });
+
+  describe('overlapping sweeps and queue snapshots', () => {
+    // A ready PR whose assessment is unavailable stays queued and is charged a tick.
+    const keepQueued = () => { installPendingEvidence(); screenMock.mockResolvedValue({ ok: false }); };
+    const bound = (receiptId, n) => ({
+      headSha: String(n).repeat(40), repository: 'github.com/o/r', agentId: `agent-${n}`, taskId: `task-${n}`,
+      receiptId, prCompletion: 'merge-on-green',
+    });
+
+    it('runs the timer sweep over the whole queue and charges ticks after a narrow nudge', async () => {
+      const local = pendingMerge({ prNumber: 88, prBranch: 'cos/local', handoff: bound('receipt-a', 1) });
+      const remote = pendingMerge({ prNumber: 89, prBranch: 'cos/remote' });
+      const app = pendingApp([local, remote]);
+      mockApps.set(app.id, app);
+      keepQueued();
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      const read = execGhMock.getMockImplementation();
+      let first = true;
+      execGhMock.mockImplementation(async (...args) => {
+        if (first) { first = false; await gate; }
+        return read(...args);
+      });
+
+      setHandoffFollowUpGate(async () => null);
+      const nudge = nudgeLocalPendingMergePrs(app.id, {
+        getBranches: async () => [{ name: 'cos/local' }], listWorktrees: async () => [],
+      });
+      await vi.waitFor(() => expect(execGhMock).toHaveBeenCalledOnce());
+      const timer = processPendingMergePrs(mockApps.get(app.id));
+      release();
+      await nudge;
+      expect(await timer).toMatchObject({ checked: 2 });
+      expect(readPendingMergePrs(mockApps.get(app.id)).map(entry => [entry.prNumber, entry.ticks])).toEqual([[88, 0], [89, 1]]);
+    });
+
+    it('sweeps the fresh queue, not the caller snapshot taken before earlier apps ran', async () => {
+      mockApps.set('app1', pendingApp());
+      keepQueued();
+      const stale = pendingApp([]);
+      expect(await processPendingMergePrs(stale)).toMatchObject({ checked: 1 });
+      expect(readPendingMergePrs(mockApps.get('app1'))[0].ticks).toBe(1);
+    });
+
+    it('matches nudged receipts by receiptId regardless of handoff key order', async () => {
+      const handoff = bound('receipt-a', 1);
+      const app = pendingApp([pendingMerge({ prBranch: 'cos/local', handoff })]);
+      mockApps.set(app.id, app);
+      keepQueued();
+      const reordered = Object.fromEntries(Object.entries(handoff).reverse());
+      const result = await processPendingMergePrs(mockApps.get(app.id), { spendTicks: false, receipts: [reordered.receiptId] });
+      expect(result).toMatchObject({ checked: 1 });
+    });
   });
 
   describe('a withheld contribution assessment', () => {
