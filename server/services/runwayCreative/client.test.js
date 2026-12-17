@@ -13,7 +13,7 @@ describe('Runway Creative MCP wire protocol', () => {
         { jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} } } },
         { headers: { 'Mcp-Session-Id': 'test-session' } },
       );
-      const result = { tools: [{ name: 'generate_video' }, { name: 'run_workflow' }] };
+      const result = { tools: ['generate_video', 'list_models', 'get_model', 'generate_speech', 'run_workflow'].map(name => ({ name })) };
       const data = (message) => `data: ${JSON.stringify(message)}\r\n\r\n`;
       return new Response(data({ jsonrpc: '2.0', id: id + 1, result: {} }) + data({ jsonrpc: '2.0', id, result }), {
         headers: { 'Content-Type': 'text/event-stream' },
@@ -21,7 +21,8 @@ describe('Runway Creative MCP wire protocol', () => {
     });
     vi.stubGlobal('fetch', remote);
     const client = await openCreativeMcp('test-bearer');
-    expect(await client.listTools()).toEqual([{ name: 'generate_video' }]);
+    expect(await client.listTools()).toEqual([{ name: 'generate_video' }, { name: 'list_models' }, { name: 'get_model' }]);
+    await expect(client.call('generate_speech', {})).rejects.toThrow('Unsupported');
     await expect(client.call('run_workflow', {})).rejects.toThrow('Unsupported');
     await client.close();
     expect(remote.mock.calls[2]).toEqual([
