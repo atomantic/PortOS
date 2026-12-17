@@ -89,6 +89,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `tribe/` | Tribe leaf modules that write paths import without loading a Tribe service, such as the unanswered-thread detection cache. |
 | `tuiPromptRunner/` | TUI prompt invocation, session lifecycle, response capture, and provider recovery. |
 | `videoInspection/` | Cached, timestamped listening samples for downloaded-video analysis. |
+| `xSaved/` | X saved-post inbox internals behind the `xSaved.js` barrel: storage and locks, watch polling, triage dispatch, and action settlement. |
 
 
 ## Common entry points
