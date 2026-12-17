@@ -52,10 +52,27 @@ export function useUpdateChecker() {
   useEffect(() => {
     let active = true;
     let receivedUpdate = false;
+    let receivedInstallState = false;
     const onUpdateAvailable = (data) => {
       receivedUpdate = true;
       if (!mountedRef.current || ignoredRef.current.has(data.latestVersion)) return;
       setUpdate({ currentVersion: data.currentVersion, latestVersion: data.latestVersion });
+    };
+
+    // Bootstrap serves the last known install state (null right after boot); the
+    // server pushes the refreshed value here, so a newer push wins over the read.
+    const onInstallState = (installState) => {
+      if (!mountedRef.current) return;
+      if (!installState?.outOfSync) {
+        setOutOfSync(null);
+        return;
+      }
+      const commit = installState.currentCommit || 'unknown';
+      if (dismissedCommit() !== commit) setOutOfSync({ commit });
+    };
+    const onInstallStatePush = (installState) => {
+      receivedInstallState = true;
+      onInstallState(installState);
     };
 
     readShellBootstrap('updateStatus', () => getUpdateStatus({ silent: true })).then(status => {
@@ -68,16 +85,15 @@ export function useUpdateChecker() {
       }
       // Distinct from the release advisory — a half-updated install needs a
       // reconcile (run update.sh), not a version bump.
-      if (status.installState?.outOfSync) {
-        const commit = status.installState.currentCommit || 'unknown';
-        if (dismissedCommit() !== commit) setOutOfSync({ commit });
-      }
+      if (!receivedInstallState) onInstallState(status.installState);
     }).catch(() => {});
 
     const stopUpdateAvailable = subscribeSocketEvent('portos:update:available', onUpdateAvailable);
+    const stopInstallState = subscribeSocketEvent('portos:update:install-state', onInstallStatePush);
     return () => {
       active = false;
       stopUpdateAvailable();
+      stopInstallState();
     };
   }, []);
 

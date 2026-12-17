@@ -36,6 +36,7 @@ import { execGit } from '../lib/execGit.js';
 import { parseSubmoduleStatusLine } from '../lib/gitOutputParsers.js';
 import { listPendingMigrations } from '../../scripts/lib/migrationLedger.js';
 import { isWorktreeRoot } from '../lib/dataRoot.js';
+import { updateEvents } from './socket/updateEvents.js';
 
 // The commit the running process was launched at. Captured once at boot (see
 // captureBootCommit, called from server/index.js). null when not yet captured
@@ -319,6 +320,60 @@ export async function getInstallState({
     submodules,
     outOfSync
   };
+}
+
+// How old the remembered state may get before a read serves it and refreshes behind it.
+export const INSTALL_STATE_MAX_AGE_MS = 60 * 1000;
+
+// Last full state, when it was read, and the single read in flight. Regenerable:
+// a restart just starts empty and the next bootstrap repopulates it.
+let cached = null;
+let cachedAt = 0;
+let inFlight = null;
+
+const advisoryOf = (state) => state && { outOfSync: state.outOfSync, currentCommit: state.currentCommit };
+
+/**
+ * Read fresh (like getInstallState), remember it, and push it when the advisory
+ * changed. Concurrent callers share one read. Rejects when the read fails; the
+ * previous value is kept.
+ */
+export function refreshInstallState({ read = getInstallState, now = Date.now } = {}) {
+  if (inFlight) return inFlight;
+  const run = (async () => {
+    const next = await read();
+    const before = advisoryOf(cached);
+    const after = advisoryOf(next);
+    cached = next;
+    cachedAt = now();
+    if (!before || before.outOfSync !== after.outOfSync || before.currentCommit !== after.currentCommit) {
+      updateEvents.emit('update:install-state', after);
+    }
+    return next;
+  })();
+  inFlight = run;
+  const clear = () => { if (inFlight === run) inFlight = null; };
+  run.then(clear, clear);
+  return run;
+}
+
+/**
+ * The last known install state, never waiting on a read. null before the first
+ * read completes. A value older than `maxAgeMs` (or none) starts a background
+ * refresh whose change is pushed on `update:install-state`.
+ */
+export function getCachedInstallState({ maxAgeMs = INSTALL_STATE_MAX_AGE_MS, now = Date.now, read } = {}) {
+  if (!inFlight && (!cached || now() - cachedAt > maxAgeMs)) {
+    refreshInstallState({ now, ...(read && { read }) }).catch(err => console.log(`⚠️ install state refresh skipped: ${err.message}`));
+  }
+  return cached;
+}
+
+/** Test-only: forget the remembered state and any in-flight read. */
+export function __resetInstallStateCacheForTest() {
+  cached = null;
+  cachedAt = 0;
+  inFlight = null;
 }
 
 // Exported for unit tests of the individual detectors.

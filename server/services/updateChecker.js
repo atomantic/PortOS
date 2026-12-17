@@ -9,7 +9,7 @@ import { createMutex } from '../lib/asyncMutex.js';
 import { isPlainObject } from '../lib/objects.js';
 import { getOriginInfo, UPSTREAM_OWNER, UPSTREAM_REPO, UPSTREAM_FULL_NAME } from '../lib/gitRemote.js';
 import { compareSemver } from '../lib/versionUtils.js';
-import { getInstallState } from './installState.js';
+import { getInstallState, getCachedInstallState } from './installState.js';
 import { execGh } from './github/github.js';
 import { schedule } from './eventScheduler.js';
 
@@ -261,11 +261,10 @@ export async function getReleaseActionEvidence() {
 }
 
 export async function getShellUpdateStatus() {
-  const [state, currentVersion, installState] = await Promise.all([
-    loadState(),
-    getCurrentVersion(),
-    getInstallState().catch(() => null),
-  ]);
+  // The install-state read costs ~170 ms, so bootstrap serves the last known
+  // value and lets a background refresh push any change (update:install-state).
+  const [state, currentVersion] = await Promise.all([loadState(), getCurrentVersion()]);
+  const installState = getCachedInstallState();
   return {
     ...releaseAdvisory(state, currentVersion),
     latestRelease: typeof state.latestRelease?.version === 'string' ? { version: state.latestRelease.version } : null,
