@@ -28,7 +28,7 @@ import { CATALOG_BADGE_BY_ID, catalogReferenceRole } from '../lib/catalogTypes';
 
 function snippet(payload) {
   if (!payload || typeof payload !== 'object') return '';
-  const text = String(payload.description || payload.summary || payload.notes || '').trim().replace(/\s+/g, ' ');
+  const text = String(payload.physicalDescription || payload.description || payload.summary || payload.notes || '').trim().replace(/\s+/g, ' ');
   if (text.length <= 160) return text;
   return `${text.slice(0, 157)}…`;
 }

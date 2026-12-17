@@ -2,8 +2,9 @@
  * `useVideoGenForm(...)` returns the VideoGen form as named groups (lane, prompt, model, sampler, frames, …) plus the payload builder.
  */
 
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useSearchParams } from '../../lib/router/index.js';
+import { useEffect, useMemo, useCallback, useRef } from 'react';
+import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { useLocation, useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import { icLoraFrameIssue, LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegistry.js';
 import { extractLastFrame } from '../../services/apiImageVideo.js';
@@ -65,25 +66,14 @@ import { useVideoGenValidation } from './useVideoGenValidation.js';
  *     so the page doesn't need its own copy of that gate to build the payload —
  *     only to decide whether to show the control at all.
  */
-// Object URL for a selected upload File so previews render before submit;
-// revoked on change or unmount so blobs are released.
-function useFileObjectUrl(file) {
-  const [url, setUrl] = useState(null);
-  useEffect(() => {
-    if (!(file instanceof File)) { setUrl(null); return undefined; }
-    const nextUrl = URL.createObjectURL(file);
-    setUrl(nextUrl);
-    return () => URL.revokeObjectURL(nextUrl);
-  }, [file]);
-  return url;
-}
-
 export function useVideoGenForm({
   models, modelContext, availableLoras, grokEnabled, falEnabled = false, reactorEnabled = false, runwayEnabled = false, geminiEnabled = false, higgsfieldEnabled = false, googleEnabled = false,
   remoteSubmissionFields = null, displaySleepEnabled = false,
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const incoming = readVideoGenIncoming(searchParams);
+  const draft = useLocation().state?.mediaPrompt;
+  if (typeof draft === 'string' && !incoming.incomingPrompt) incoming.incomingPrompt = draft;
   const fields = useVideoGenFieldState(incoming);
   const {
     prompt, setPrompt, negativePrompt, setNegativePrompt,

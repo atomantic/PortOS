@@ -53,14 +53,14 @@ export const promoteWritersRoomWorkToPipeline = (id, { force } = {}, options = {
   });
 
 // Drafts
-export const saveWritersRoomDraft = (id, body, options = {}) => request(`/writers-room/works/${enc(id)}/draft`, {
+export const saveWritersRoomDraft = (id, body, { baseDraft, ...options } = {}) => request(`/writers-room/works/${enc(id)}/draft`, {
   method: 'PUT',
-  body: JSON.stringify({ body }),
+  body: JSON.stringify({ body, baseDraft }),
   ...options,
 });
-export const snapshotWritersRoomDraft = (id, label, options = {}) => request(`/writers-room/works/${enc(id)}/versions`, {
+export const snapshotWritersRoomDraft = (id, label, { baseDraft, ...options } = {}) => request(`/writers-room/works/${enc(id)}/versions`, {
   method: 'POST',
-  body: JSON.stringify(label ? { label } : {}),
+  body: JSON.stringify({ label: label || undefined, baseDraft }),
   ...options,
 });
 export const setWritersRoomActiveDraft = (id, draftId, options = {}) => request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}`, {

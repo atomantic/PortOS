@@ -15,9 +15,9 @@ import useTimelineEffectSelection from '../useTimelineEffectSelection.js';
 
 // About the width of a ruler label ("12:30") at its 10px size.
 const TICK_LABEL_PX = 30;
-// A clip narrower than this has no room for its number, a lyric line for its words.
+// A clip narrower than this has no room for its number, a cue for its words.
 const NUMBER_MIN_PX = 26;
-const LYRIC_TEXT_MIN_PX = 28;
+const CUE_TEXT_MIN_PX = 28;
 // A cut's handle shows only where the shots on both sides stay tappable around it.
 const CUT_MIN_CLIP_PX = 56;
 // Every row is labeled in a column at the left; an effects row is tall enough to tap on a touch screen.
@@ -70,6 +70,9 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * it runs), the lyric lines under them, and a playhead that follows the
  * preview player.
  *
+ * Scripted projects supply their own sections and cue tracks on the same
+ * seconds clock. Each track has a label and timed text cues.
+ *
  * `songClock()` answers `{ t, playing } | null`, the player's time on the song;
  * it is read every frame and the playhead is moved without a render, so
  * playback costs this component nothing. `onSeek(t)` moves the player (tap or
@@ -117,7 +120,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, onMoveCut, onReorder, effectOptions, onEditShot, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, range, onRangeChange, excerpts, draftUnavailable }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, onMoveCut, onReorder, effectOptions, onEditShot, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel }) {
   const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
   const durationSec = timelineDurationSec(project, savedShots);
   const { validRange, rangeLimit, rangeMessage } = timelineRange(project, savedShots, range);
@@ -133,7 +136,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   ], [project.audioAnalysis, project.lyricCues]);
   const cues = useMemo(() => lyricSpans(project.lyricCues), [project.lyricCues]);
   const wave = useMemo(() => waveformPath(project.audioAnalysis?.features?.envelopes), [project.audioAnalysis]);
-  const sections = project.audioAnalysis?.sections || [];
+  const textRows = cues.length ? [{ label: 'Lyrics', cues }, ...cueTracks] : cueTracks;
   const audioLayers = useMemo(() => (Array.isArray(project.audioLayers) ? project.audioLayers : []), [project.audioLayers]);
   const [audioLayerId, setAudioLayerId] = useState(null);
   const selectedLayer = audioLayers.find((layer) => layer.id === audioLayerId) || null;
@@ -249,8 +252,8 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   });
   const effectRows = timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, selectedFx, selectEffects, selectEffect, onEditShot, snapPoints });
   const rowLabels = [
-    ['Time', RULER_ROW_H], ...(sections.length ? [['Sections', 'h-4']] : []), ['Shots', 'h-14'],
-    ...effectRows.map((row) => [row.label, FX_ROW_H]), ...(cues.length ? [['Lyrics', 'h-5']] : []), ...(wave ? [['Song', 'h-8']] : []),
+    ['Time', RULER_ROW_H], ...(sections.length ? [[sectionLabel, 'h-4']] : []), ['Shots', 'h-14'],
+    ...effectRows.map((row) => [row.label, FX_ROW_H]), ...textRows.map(row => [row.label, 'h-5']), ...(wave ? [['Song', 'h-8']] : []),
     ...audioLayers.map((layer) => [layer.label || 'Audio', AUDIO_LAYER_ROW_H, `audio:${layer.id}`]),
   ];
 
@@ -261,7 +264,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
 
   return (
     <section aria-label="Timeline" className="min-w-0 rounded-lg border border-port-border bg-port-card">
-      <ShotTimelineToolbar playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
+      <ShotTimelineToolbar fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
         onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
         onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
         addingLayer={addingLayer} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
@@ -364,20 +367,20 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           {effectRows.map((row) => (
             <div key={row.id} role="group" aria-label={row.label} className={`${ROW_CLS} ${FX_ROW_H}`}>{row.content}</div>
           ))}
-          {cues.length > 0 && (
-            <div className={`${ROW_CLS} h-5`} aria-hidden="true">
-              {cues.map((cue) => {
+          {textRows.map((row) => (
+            <div key={row.label} className={`${ROW_CLS} h-5`} aria-hidden="true">
+              {row.cues.map((cue) => {
                 const width = Math.max(2, (cue.endSec - cue.startSec) * pxPerSec);
                 return (
                   <span key={cue.id} title={cue.text}
                     className="absolute inset-y-0.5 overflow-hidden truncate rounded-sm border border-port-warning/40 bg-port-warning/15 px-1 text-[10px] leading-4 text-port-text"
                     style={{ left: cue.startSec * pxPerSec, width }}>
-                    {width >= LYRIC_TEXT_MIN_PX ? cue.text : null}
+                    {width >= CUE_TEXT_MIN_PX ? cue.text : null}
                   </span>
                 );
               })}
             </div>
-          )}
+          ))}
           {wave && (
             <svg aria-hidden="true" data-testid="shot-timeline-waveform" className={`${ROW_CLS} block h-8 text-port-accent/60`} width={durationSec * pxPerSec}
               viewBox={`0 0 ${durationSec} 1`} preserveAspectRatio="none">

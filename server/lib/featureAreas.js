@@ -290,8 +290,17 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/pages/MusicVideo*',
       'client/src/components/musicVideo/!(EidoverseVideoPanel*)',
       'client/src/components/musicVideo/*/**',
-      'client/src/{hooks,lib}/{useMusicVideo,musicVideo,useFilm,film,shot}*',
+      'client/src/{hooks,lib}/{useMusicVideo,musicVideo,useFilm,filmLook,shot}*',
       'client/src/services/apiMusicVideo.js',
+    ],
+  }),
+  area({
+    id: 'film', label: 'Film',
+    navPathPrefixes: ['/film'],
+    codeGlobs: [
+      'client/src/pages/Film*',
+      'client/src/components/film/**',
+      'client/src/lib/filmScript*',
     ],
   }),
   area({

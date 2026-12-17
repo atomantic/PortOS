@@ -93,6 +93,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.creative-director', path: '/creative-director', label: 'Creative Director', section: 'Create', parentPath: '/media', previousPaths: ['/video', '/video/:id', '/video/:id/:tab', '/video/:id/:tab/:sceneId', '/media/creative-director', '/media/creative-director/:id', '/media/creative-director/:id/:tab', '/media/creative-director/:id/:tab/:sceneId'] },
   { id: 'nav.create.creative-commission', path: '/creative-commission', label: 'Creative Commissions', section: 'Create', parentPath: '/media' },
   { id: 'nav.create.creative-commission.new', path: '/creative-commission/new', label: 'New Creative Commission', section: 'Create' },
+  { id: 'nav.create.film', path: '/film', label: 'Film', section: 'Create' },
   { id: 'nav.create.fableloom', path: '/fableloom', label: 'FableLoom', section: 'Create', parentPath: '/writers-room' },
   { id: 'nav.create.game', path: '/game', label: 'Game', section: 'Create' },
   { id: 'nav.create.music-video', path: '/music-video', label: 'Music Video', section: 'Create', parentPath: '/media', previousPaths: ['/media/music-video', '/media/music-video/:projectId', '/media/music-video/*'] },
