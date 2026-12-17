@@ -152,34 +152,17 @@ export const COS_SOCKET_CONTRACTS = {
     summary: 'Invalidate operational goal progress after learning statistics persist.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
-  'cos:subscribe': Object.freeze({
-    'client-to-server': Object.freeze({
-      direction: 'client-to-server',
-      summary: 'Join the CoS room. `taskLists: "invalidate"` sends compact task-change frames for pages that refetch their own lists; the default `full` sends whole task records.',
-      payloadSchema: {
-        type: ['object', 'null'], additionalProperties: false,
-        properties: { taskLists: { type: 'string', enum: ['invalidate', 'full'] } },
-      },
-    }),
-    'server-to-client': Object.freeze({
-      direction: 'server-to-client',
-      summary: 'A federated peer relay (this server acting as a socket client) joins a remote install\'s peer CoS stream; it receives only federatable agent events.',
-      payloadSchema: { type: 'null' },
-    }),
-  }),
-  'cos:subscribed': {
-    direction: 'server-to-client',
-    summary: 'Acknowledges `cos:subscribe`; the socket now receives CoS events.',
-    payloadSchema: { type: 'null' },
+  'cos:subscribe': {
+    direction: 'client-to-server',
+    summary: 'Join the CoS room (a federated peer relay sends the same frame to a remote install, scoped to federatable agent events). `taskLists: "invalidate"` sends compact task-change frames for pages that refetch their own lists; the default `full` sends whole task records.',
+    payloadSchema: {
+      type: ['object', 'null'], additionalProperties: false,
+      properties: { taskLists: { type: 'string', enum: ['invalidate', 'full'] } },
+    },
   },
   'cos:unsubscribe': {
     direction: 'client-to-server',
     summary: 'Leave the CoS room.',
-    payloadSchema: { type: 'null' },
-  },
-  'cos:unsubscribed': {
-    direction: 'server-to-client',
-    summary: 'Acknowledges `cos:unsubscribe`; the socket no longer receives CoS events.',
     payloadSchema: { type: 'null' },
   },
   'cos:status': {

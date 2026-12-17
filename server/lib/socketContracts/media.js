@@ -112,16 +112,6 @@ export const MEDIA_SOCKET_CONTRACTS = {
       properties: { key: { type: 'string' }, sketch: { type: ['object', 'null'] } },
     },
   },
-  'media-jobs:subscribed': {
-    direction: 'server-to-client',
-    summary: 'Acknowledges `media-jobs:subscribe`; the socket now receives media queue progress.',
-    payloadSchema: { type: 'null' },
-  },
-  'media-jobs:unsubscribed': {
-    direction: 'server-to-client',
-    summary: 'Acknowledges `media-jobs:unsubscribe`; the socket no longer receives media queue progress.',
-    payloadSchema: { type: 'null' },
-  },
   'footageArchive:sync': {
     direction: 'server-to-client',
     summary: 'Footage archive sync progress: the whole sync state, resent on each change until it is complete, stopped or failed.',
