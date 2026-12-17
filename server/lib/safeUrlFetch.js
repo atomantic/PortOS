@@ -159,7 +159,7 @@ export function isPrivateAddress(ip) {
  *
  * @returns {Promise<{ safe: boolean, address?: string|null, family?: number }>}
  */
-async function resolvePublicHttpUrl(target, { blockPrivate = false } = {}) {
+export async function resolvePublicHttpUrl(target, { blockPrivate = false } = {}) {
   if (!isSafeIngestUrl(target)) return { safe: false };
   const { hostname } = new URL(target);
   // Host literals were already classified by isSafeIngestUrl and need no pinning

@@ -46,6 +46,42 @@ export async function cleanupYtDlpTemp(tempPrefix) {
   );
 }
 
+// ffmpeg protocols a proxied fetch needs: http(s) over tcp/tls, `httpproxy` for
+// the CONNECT tunnel tls opens through the proxy, `crypto` for AES-128 HLS.
+// Anything else — file:, rtmp:, udp:, ftp: … — is refused by ffmpeg itself.
+const FFMPEG_PROTOCOL_WHITELIST = 'http,https,tls,tcp,crypto,httpproxy';
+
+/**
+ * argv + env that confine one yt-dlp run (and every ffmpeg/ffprobe it spawns)
+ * to a `publicEgressProxy` (#23782):
+ * - `--ignore-config`: a yt-dlp config could set its own proxy or an external
+ *   downloader (aria2c, curl) that bypasses ours.
+ * - `--proxy`: yt-dlp's own requests, including native HLS/DASH fragments.
+ * - `http_proxy` & co. in the env: ffmpeg ignores `--proxy` but reads these
+ *   (lowercase `http_proxy` covers its https too); `no_proxy` is cleared so an
+ *   inherited exemption can't route around the proxy.
+ * - ffmpeg protocol whitelist on the downloader input, so a playlist can't name
+ *   `file:` or another non-http protocol.
+ * - rtmp/rtsp/mms go to ffmpeg rather than rtmpdump/mpv, which ignore proxies;
+ *   the whitelist then refuses them.
+ */
+function egressConfinement(proxyUrl) {
+  const env = { no_proxy: '', NO_PROXY: '' };
+  for (const key of ['http_proxy', 'https_proxy', 'all_proxy']) {
+    env[key] = proxyUrl;
+    env[key.toUpperCase()] = proxyUrl;
+  }
+  return {
+    args: [
+      '--ignore-config',
+      '--proxy', proxyUrl,
+      '--downloader', 'rtmp,rtsp,mms:ffmpeg',
+      '--downloader-args', `ffmpeg_i:-protocol_whitelist ${FFMPEG_PROTOCOL_WHITELIST}`,
+    ],
+    env,
+  };
+}
+
 /**
  * Download + extract audio to a temp mp3 via one yt-dlp invocation.
  *
@@ -58,19 +94,23 @@ export async function cleanupYtDlpTemp(tempPrefix) {
  * @param {number}   opts.maxDurationSec `--match-filters duration<=` cap.
  * @param {function} opts.onProgress     ({ percent, stage }) => void
  * @param {function} opts.registerProcess (proc|null) => void — lets the caller wire cancel.
+ * @param {string}   [opts.egressProxyUrl] A `publicEgressProxy` URL. Given one, the run
+ *   is confined to it (see `egressConfinement`) — required for an untrusted source URL.
  * @returns {Promise<{ outcome:'complete'|'canceled'|'failed', outPath?:string, title?:string, reason?:string }>}
  *
  * Never throws for a yt-dlp runtime failure (returns `failed` + `reason`). Cleans
  * temp files on `canceled`/`failed`; on `complete` the caller owns `outPath`.
  */
 export async function downloadAudioToTempMp3({
-  url, ytDlp, ffmpeg, tempPrefix, maxBytes, maxDurationSec, onProgress, registerProcess,
+  url, ytDlp, ffmpeg, tempPrefix, maxBytes, maxDurationSec, onProgress, registerProcess, egressProxyUrl,
 }) {
   // -x --audio-format mp3 forces the container, so the output path is known up front.
   const tempBase = join(tmpdir(), tempPrefix);
   const outPath = `${tempBase}.mp3`;
 
+  const confinement = egressProxyUrl ? egressConfinement(egressProxyUrl) : { args: [], env: undefined };
   const args = [
+    ...confinement.args,
     '-f', 'bestaudio/best',
     '-x', '--audio-format', 'mp3', '--audio-quality', '0',
     '--no-playlist',
@@ -80,10 +120,12 @@ export async function downloadAudioToTempMp3({
     '--max-filesize', String(maxBytes),
     '--match-filters', `duration <= ${maxDurationSec}`,
     '-o', `${tempBase}.%(ext)s`,
+    // End of options: a URL beginning with `-` stays a URL.
+    '--',
     url,
   ];
 
-  const exit = await runYtDlp({ ytDlp, args, url, onProgress, registerProcess });
+  const exit = await runYtDlp({ ytDlp, args, url, onProgress, registerProcess, env: confinement.env });
 
   if (exit.canceled) {
     await cleanupYtDlpTemp(tempPrefix);
