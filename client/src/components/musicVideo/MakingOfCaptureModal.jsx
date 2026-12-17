@@ -132,7 +132,7 @@ export default function MakingOfCaptureModal({ open, projectId, draft, story, on
 
   const idFor = (name) => `${fieldPrefix}-${name}`;
   return (
-    <Modal open={open} onClose={onClose} size="lg" labelledBy={titleId} closeOnBackdrop={false}
+    <Modal open={open} onClose={onClose} size="lg" ariaLabelledBy={titleId} closeOnBackdrop={false}
       panelClassName="rounded-lg border border-port-border bg-port-card p-4 shadow-xl">
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="flex items-start justify-between gap-2">

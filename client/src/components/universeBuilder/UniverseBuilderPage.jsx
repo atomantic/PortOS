@@ -624,6 +624,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
         </header>
 
         <TabPills
+          ariaLabel="Universe sections"
           variant="pills"
           size="sm"
           mobileCompact
