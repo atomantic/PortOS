@@ -127,6 +127,33 @@ describe('MemoryTab graph filters', () => {
     expect(await screen.findByRole('button', { name: 'Load more pending (showing 50 of 72)' })).toBeInTheDocument();
   });
 
+  it('discards a Load more page that resolves after the source filter changed', async () => {
+    const records = Array.from({ length: 73 }, (_, index) => ({
+      ...pending, id: `synthetic-pending-${index}`, summary: `Pending ${index + 1}`,
+    }));
+    const stalePage = deferred();
+    getMemories.mockImplementation(async ({ status, offset = 0, limit, appId }) => {
+      if (!status) return pageOf([]);
+      if (offset > 0) {
+        await stalePage.promise;
+        return { memories: records.slice(offset, offset + limit), total: records.length };
+      }
+      return appId === 'brain'
+        ? { memories: [{ ...pending, id: 'synthetic-brain-1', summary: 'Brain pending' }], total: 1 }
+        : { memories: records.slice(0, 50), total: records.length };
+    });
+
+    renderTab();
+    await screen.findByText('Pending Approval (73)');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more pending (showing 50 of 73)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Brain' }));
+    await screen.findByText('Brain pending');
+    await act(async () => stalePage.resolve());
+
+    expect(screen.queryByText('Pending 51')).not.toBeInTheDocument();
+    expect(screen.getByText('Pending Approval (1)')).toBeInTheDocument();
+  });
+
   it('shows the true pending total and loads the rest of the approval queue', async () => {
     const records = Array.from({ length: 73 }, (_, index) => ({
       ...pending, id: `synthetic-pending-${index}`, summary: `Pending ${index + 1}`,
