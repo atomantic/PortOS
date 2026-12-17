@@ -3,6 +3,14 @@ import { buildSocketEventCatalog } from './socketEventCatalog.js';
 import { SOCKET_EVENT_ROOMS } from './socketContracts/rooms.js';
 import { SOCKET_EVENT_CONTRACTS, socketEventContract, socketEventContractDirections } from './socketEventContracts.js';
 
+// Domains whose every observed event and direction must carry a payload schema, so a new CoS, Mind,
+// Music Video, Media or local-runtime event cannot ship unmodeled. Extend this list as a domain reaches
+// full coverage; it never shrinks.
+const FULLY_MODELED_DOMAINS = [
+  'cos', 'music-video',
+  'media', 'media-jobs', 'media-prompt-history', 'image-gen', 'video-gen', 'audio-gen', 'sprites',
+  'providers', 'llamaServer', 'mtplx', 'slotstream', 'footageArchive',
+];
 const FORBIDDEN_FALSE_POSITIVE_EVENTS = [
   'literal', 'close', 'end', 'timeout', 'error', 'connect', 'connect_error', 'disconnect',
 ];
@@ -25,8 +33,15 @@ describe('socket event catalog', () => {
       payloadSchemas: { 'client-to-server': expect.objectContaining({ type: 'object' }) },
     });
     expect(catalog.events.find((event) => event.event === 'cos:mind:event')).toMatchObject({
-      contractStatus: 'generated',
+      contractStatus: 'modeled',
       directions: ['server-to-client'],
+      payloadSchemas: { 'server-to-client': expect.objectContaining({ type: 'object', required: expect.arrayContaining(['eventId', 'kind']) }) },
+    });
+    // A bidirectional event (the peer relay is a socket client of a remote CoS) models each direction on its own.
+    expect(catalog.events.find((event) => event.event === 'cos:subscribe')).toMatchObject({
+      contractStatus: 'modeled',
+      directions: ['client-to-server', 'server-to-client'],
+      modeledDirections: ['client-to-server', 'server-to-client'],
     });
   });
 
@@ -88,5 +103,15 @@ describe('socket event catalog', () => {
         },
       });
     }
+  });
+
+  it.each(FULLY_MODELED_DOMAINS)('models every event and direction of the %s domain', async (domain) => {
+    const catalog = await buildSocketEventCatalog();
+    const events = catalog.events.filter((event) => event.domain === domain);
+    expect(events.length, `${domain} has events`).toBeGreaterThan(0);
+    const unmodeled = events.flatMap((event) => event.directions
+      .filter((direction) => !event.modeledDirections.includes(direction) || !event.payloadSchemas[direction])
+      .map((direction) => `${event.event} (${direction})`));
+    expect(unmodeled).toEqual([]);
   });
 });

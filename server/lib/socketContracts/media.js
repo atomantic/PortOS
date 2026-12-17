@@ -88,6 +88,53 @@ export const MEDIA_SOCKET_CONTRACTS = {
       },
     },
   },
+  'media:history:changed': {
+    direction: 'server-to-client',
+    summary: 'Local media history rows of one kind changed (`ids` empty with `op: "reconcile"` means the whole list may have changed); refetch open lists or the matching records.',
+    payloadSchema: {
+      type: 'object', required: ['kind', 'op', 'ids'],
+      properties: { kind: { type: 'string' }, op: { type: 'string' }, ids: { type: 'array', items: { type: 'string' } } },
+    },
+  },
+  'media:annotation:updated': {
+    direction: 'server-to-client',
+    summary: 'A media annotation changed locally or through a peer merge; `entry` is `{ own, others }` with `own` null once the local author cleared theirs.',
+    payloadSchema: {
+      type: 'object', required: ['key', 'entry'],
+      properties: { key: { type: 'string' }, entry: { type: ['object', 'null'] } },
+    },
+  },
+  'media:sketch:updated': {
+    direction: 'server-to-client',
+    summary: 'A media sketch was saved; drop stale annotation badges and refresh the record.',
+    payloadSchema: {
+      type: 'object', required: ['key', 'sketch'],
+      properties: { key: { type: 'string' }, sketch: { type: ['object', 'null'] } },
+    },
+  },
+  'media-jobs:subscribed': {
+    direction: 'server-to-client',
+    summary: 'Acknowledges `media-jobs:subscribe`; the socket now receives media queue progress.',
+    payloadSchema: { type: 'null' },
+  },
+  'media-jobs:unsubscribed': {
+    direction: 'server-to-client',
+    summary: 'Acknowledges `media-jobs:unsubscribe`; the socket no longer receives media queue progress.',
+    payloadSchema: { type: 'null' },
+  },
+  'footageArchive:sync': {
+    direction: 'server-to-client',
+    summary: 'Footage archive sync progress: the whole sync state, resent on each change until it is complete, stopped or failed.',
+    payloadSchema: {
+      type: 'object', required: ['kind', 'status', 'phase', 'total', 'done', 'saved', 'missing', 'rights'],
+      properties: {
+        kind: { type: 'string' }, id: { type: 'string' },
+        status: { type: 'string', enum: ['running', 'complete', 'stopped', 'failed'] },
+        phase: { type: 'string' }, total: { type: 'integer' }, done: { type: 'integer' },
+        saved: { type: 'integer' }, missing: { type: 'integer' }, rights: { type: 'integer' }, error: { type: 'string' },
+      },
+    },
+  },
   'image-to-3d:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate one model after a persisted lifecycle change, including progress and deletion.',
