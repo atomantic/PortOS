@@ -3,7 +3,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { normalizeIdentifier } from '../../lib/tribeMatch.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { gmailApiThreadIdFromThrid } from '../../lib/gmailThreadKey.js';
-import { messageActivityCandidates, normalizeCandidate, normalizeEmailList, shortSummary } from '../../lib/humanActivity/normalizers.js';
+import { normalizeCandidate, normalizeEmailList, shortSummary } from '../../lib/humanActivity/normalizers.js';
 import { ensureReady, notifyTimelineChanged } from './shared.js';
 
 // Idempotently persist a batch of activity candidates. Returns
