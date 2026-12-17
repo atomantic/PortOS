@@ -26,7 +26,13 @@ const PersistentMindWakeSignalsPanel = lazyWithReload(() => import('../Persisten
 
 const PanelFallback = () => <BrailleSpinner text="Loading…" />;
 
-const CONTEXT_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted'];
+// The context carries the maintainer config, profile and continuation notes, so
+// a config save or a finished turn must refresh it. Mind events are noisy; only
+// turn completion and continuation changes alter the context.
+const CONTEXT_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted', 'cos:config:changed', 'cos:mind:event'];
+const CONTEXT_MIND_EVENT_KINDS = /^mind\.(turn\.completed|continuation\.)/;
+const matchesContextEvent = (payload, event) => event !== 'cos:mind:event'
+  || (typeof payload?.kind === 'string' && CONTEXT_MIND_EVENT_KINDS.test(payload.kind));
 
 export default function MindWorkspaceDrawers({
   activePanel,
@@ -72,6 +78,7 @@ export default function MindWorkspaceDrawers({
     {
       namespace: 'cos',
       events: CONTEXT_EVENTS,
+      matchesEvent: matchesContextEvent,
       enabled: activePanel === 'context' || activePanel === 'memories',
       resourceKey: contextRefreshKey,
     },
