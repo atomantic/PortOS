@@ -77,9 +77,8 @@ export default function PersistentMindTaskAccessControls({
     if (!saving) setDraft(normalizeCapabilities(capabilities));
   }, [capabilities?.schemaVersion, capabilities?.createTasks, capabilities?.fileIssues, capabilities?.auditReports, capabilities?.manageMind, capabilities?.manageToolRecipes, capabilities?.manageEidoverse, capabilities?.visitEidoversePeers, capabilities?.callUser, capabilities?.adjustLocalContext, capabilities?.manageSkills, capabilities?.readPortos, capabilities?.repairManagedMkserve, capabilities?.writePortos, capabilities?.taskModelAllowlist, capabilities?.taskModelAllowlistInvalid, capabilities?.allowedAppIds?.join('\0'), saving]);
 
-  const save = async (key, enabled) => {
-    const previous = draft;
-    const next = { ...draft, [key]: enabled };
+  const save = async (patch, message, narrow = false) => {
+    const next = { ...draft, ...patch };
     const payload = { ...next };
     delete payload.repairManagedMkserve;
     delete payload.taskModelAllowlistInvalid;
@@ -88,12 +87,11 @@ export default function PersistentMindTaskAccessControls({
     setSaving(true);
     onSavingChange?.(true);
     try {
-      await updateCosConfig({ persistentMindCapabilities: key === 'repairManagedMkserve' ? { repairManagedMkserve: enabled } : payload }, { silent: true });
-      onSaved?.({ ...capabilities, ...next });
-      const option = OPTIONS.find((candidate) => candidate.key === key);
-      toast.success(`${option?.label || 'Capability'} ${enabled ? 'enabled' : 'disabled'}`);
+      const config = await updateCosConfig({ persistentMindCapabilities: narrow ? patch : payload }, { silent: true });
+      onSaved?.(config?.persistentMindCapabilities ?? { ...capabilities, ...next });
+      toast.success(message);
     } catch (error) {
-      setDraft(previous);
+      setDraft(draft);
       toast.error(error.message);
     } finally {
       setSaving(false);
@@ -101,31 +99,15 @@ export default function PersistentMindTaskAccessControls({
     }
   };
 
-  const saveAllowedAppIds = async (appId, enabled) => {
-    const current = allowedAppIds || apps.map((app) => app.id);
-    const next = enabled
-      ? [...new Set([...current, appId])]
-      : current.filter((id) => id !== appId);
-    const previous = draft;
-    const nextCapabilities = { ...draft, allowedAppIds: next };
-    delete nextCapabilities.taskModelAllowlistInvalid;
-    if (draft.taskModelAllowlistInvalid) delete nextCapabilities.taskModelAllowlist;
-    setDraft(nextCapabilities);
-    setSaving(true);
-    onSavingChange?.(true);
-    try {
-      const payload = { ...nextCapabilities };
-      delete payload.repairManagedMkserve;
-      await updateCosConfig({ persistentMindCapabilities: payload }, { silent: true });
-      onSaved?.(nextCapabilities);
-      toast.success(`${apps.find((app) => app.id === appId)?.name || 'Managed app'} access ${enabled ? 'enabled' : 'disabled'}`);
-    } catch (error) {
-      setDraft(previous);
-      toast.error(error.message);
-    } finally {
-      setSaving(false);
-      onSavingChange?.(false);
-    }
+  const appAllowed = app => allowedAppIds ? allowedAppIds.includes(app.id) : app.granted !== false;
+  const toggleApp = (app, enabled) => {
+    const current = allowedAppIds ?? apps.filter(appAllowed).map(item => item.id);
+    const next = enabled ? [...current, app.id] : current.filter(id => id !== app.id);
+    save({ allowedAppIds: next }, `${app.name} access ${enabled ? 'enabled' : 'disabled'}`);
+  };
+  const allowAll = () => {
+    const ids = new Set([...(allowedAppIds ?? []), ...apps.map(app => app.id)]);
+    save({ allowedAppIds: [...ids] }, 'All listed apps allowed', true);
   };
 
   return (
@@ -146,7 +128,7 @@ export default function PersistentMindTaskAccessControls({
                   type="checkbox"
                   checked={draft[option.key]}
                   disabled={disabled || saving}
-                  onChange={(event) => save(option.key, event.target.checked)}
+                  onChange={(event) => save({ [option.key]: event.target.checked }, `${option.label} ${event.target.checked ? 'enabled' : 'disabled'}`, option.key === 'repairManagedMkserve')}
                   className="mt-1 h-4 w-4 shrink-0 accent-port-accent disabled:opacity-50"
                 />
               </div>
@@ -156,13 +138,21 @@ export default function PersistentMindTaskAccessControls({
       ))}
       {managedApps && (
         <div className="border-t border-port-border pt-4">
-          <p className="text-sm text-port-text">Managed app access</p>
-          <p className="mt-0.5 text-xs text-port-text-muted">Apps the task and issue grants may use. Existing installs start with every runnable app allowed.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-port-text">Managed app access</p>
+            {apps.length > 0 && <button type="button"
+              disabled={disabled || saving || (!draft.createTasks && !draft.fileIssues) || apps.every(appAllowed)}
+              onClick={allowAll}
+              className="min-h-11 rounded border border-port-accent/50 px-3 py-2 text-xs font-medium text-port-accent hover:bg-port-accent/10 focus-visible:ring-2 disabled:opacity-50">
+              Allow all listed apps
+            </button>}
+          </div>
+          <p className="mt-0.5 text-xs text-port-text-muted">These permissions apply immediately to enabled task and issue tools. To include repositories in maintenance too, use Select and allow all in Context → Role &amp; playbook.</p>
           {apps.length > 0 ? (
             <div className="mt-3 space-y-3">
               {apps.map((app) => {
                 const id = `${idPrefix}-app-${app.id}`;
-                const checked = allowedAppIds ? allowedAppIds.includes(app.id) : app.granted !== false;
+                const checked = appAllowed(app);
                 return (
                   <div key={app.id} className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
@@ -178,7 +168,7 @@ export default function PersistentMindTaskAccessControls({
                       type="checkbox"
                       checked={checked}
                       disabled={disabled || saving || (!draft.createTasks && !draft.fileIssues)}
-                      onChange={(event) => saveAllowedAppIds(app.id, event.target.checked)}
+                      onChange={(event) => toggleApp(app, event.target.checked)}
                       className="mt-1 h-4 w-4 shrink-0 accent-port-accent disabled:opacity-50"
                     />
                   </div>

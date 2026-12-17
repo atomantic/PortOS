@@ -1,10 +1,12 @@
 import { useEffect, useId, useState } from 'react';
-import { getPersistentMindMaintainer, previewPersistentMindMaintenance, updateCosConfig } from '../../services/apiAgents.js';
+import { formatCount, plural } from '../../lib/formatters.js';
+import { getCosConfig, getPersistentMindMaintainer, previewPersistentMindMaintenance, updateCosConfig } from '../../services/apiAgents.js';
 
-export default function PersistentMindMaintainerControls({ onOpenTools }) {
+export default function PersistentMindMaintainerControls({ onOpenTools, onAccessSaved }) {
   const id = useId();
   const [data, setData] = useState(null);
   const [draft, setDraft] = useState(null);
+  const [pendingGrants, setPendingGrants] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [saved, setSaved] = useState(false);
@@ -19,18 +21,50 @@ export default function PersistentMindMaintainerControls({ onOpenTools }) {
     return () => { active = false; };
   }, []);
   const change = patch => { setDraft(current => ({ ...current, ...patch })); setSaved(false); setRehearsal(null); setPreviewError(null); };
-  const dirty = draft && JSON.stringify(draft) !== JSON.stringify(data?.role);
+  const available = (data?.availableApps || []).filter(app => app.available);
+  const selected = available.filter(app => draft?.appIds.includes(app.id));
+  const allCovered = selected.length === available.length && draft?.appIds.length === available.length
+    && selected.every(app => app.granted || pendingGrants.includes(app.id));
+  const dirty = pendingGrants.length > 0 || (draft && JSON.stringify(draft) !== JSON.stringify(data?.role));
+  const selectAll = () => {
+    change({ appIds: available.map(app => app.id) });
+    setPendingGrants(available.filter(app => !app.granted).map(app => app.id));
+  };
+  const toggleApp = (appId, checked) => {
+    change({ appIds: checked ? [...draft.appIds, appId] : draft.appIds.filter(value => value !== appId) });
+    if (!checked) setPendingGrants(current => current.filter(value => value !== appId));
+  };
   const save = async event => {
     event.preventDefault();
     if (saving || !dirty) return;
     setSaving(true); setError(null); setSaved(false);
-    await updateCosConfig({ persistentMindMaintainer: draft }, { silent: true }).then(async config => {
+    try {
+      const patch = { persistentMindMaintainer: draft };
+      if (pendingGrants.length) {
+        // The shared allowlist can include task-only apps outside this roster.
+        // An omitted list already grants every app, including future additions.
+        const { persistentMindCapabilities } = await getCosConfig({ silent: true });
+        const current = persistentMindCapabilities?.allowedAppIds;
+        if (!persistentMindCapabilities || (current !== undefined && !Array.isArray(current))) {
+          throw new Error('Could not read existing app permissions. Try saving again.');
+        }
+        if (Array.isArray(current)) {
+          patch.persistentMindCapabilities = { allowedAppIds: [...new Set([...current, ...pendingGrants])] };
+        }
+      }
+      const config = await updateCosConfig(patch, { silent: true });
       const role = config.persistentMindMaintainer;
       setDraft(role);
       setData(current => ({ ...current, role }));
+      setPendingGrants([]);
       setSaved(true);
-      await getPersistentMindMaintainer({ silent: true }).then(next => setData(next));
-    }).catch(err => setError(err?.message || 'Could not save maintainer settings')).finally(() => setSaving(false));
+      onAccessSaved?.(config.persistentMindCapabilities);
+      setData(await getPersistentMindMaintainer({ silent: true }));
+    } catch (err) {
+      setError(err?.message || 'Could not save maintainer settings');
+    } finally {
+      setSaving(false);
+    }
   };
   const preview = async () => {
     setRehearsing(true);
@@ -46,7 +80,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools }) {
   return (
     <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby={`${id}-heading`}>
       <h3 id={`${id}-heading`} className="text-sm font-semibold text-port-text">Development maintainer</h3>
-      <p className="mt-1 text-xs text-port-text-muted">Save the repos you want covered, rehearse with the role off, then enable it when you are ready for scheduled checks. Scope never grants permission.</p>
+      <p className="mt-1 text-xs text-port-text-muted">Save your repository selection and rehearse with the role off. Enable the role when you want scheduled checks.</p>
       {error && <p role="alert" className="mt-2 text-xs text-port-error">{error}</p>}
       {!draft ? <p className="mt-2 text-xs text-port-text-muted">{error ? 'Settings unavailable.' : 'Loading maintainer settings…'}</p> : <form onSubmit={save} className="mt-3 space-y-3">
         <fieldset disabled={saving || rehearsing} className="space-y-3 disabled:opacity-60">
@@ -56,10 +90,24 @@ export default function PersistentMindMaintainerControls({ onOpenTools }) {
           </div>
           <fieldset className="space-y-2">
             <legend className="mb-2 text-xs font-medium text-port-text">Repository scope</legend>
+            {available.length > 0 && <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="mr-auto text-xs text-port-text">{formatCount(selected.length)} of {formatCount(available.length)} available repositories selected</span>
+                <button type="button" onClick={selectAll}
+                  disabled={allCovered}
+                  className="min-h-11 rounded border border-port-accent/50 px-3 py-2 text-xs font-medium text-port-accent hover:bg-port-accent/10 focus-visible:ring-2 disabled:opacity-50">
+                  Select and allow all
+                </button>
+                {dirty && <button type="button" onClick={() => { change(data.role); setPendingGrants([]); }}
+                  className="min-h-11 rounded border border-port-border px-3 py-2 text-xs text-port-text hover:bg-port-bg focus-visible:ring-2">Reset changes</button>}
+              </div>
+              <p className="text-xs text-port-text-muted">Select and allow all replaces the selection with currently available repositories and adds missing permissions on save. Checkboxes alone change only the maintenance scope.</p>
+              {pendingGrants.length > 0 && <p role="status" className="text-xs text-port-warning">Saving will give enabled tools access to {plural(pendingGrants.length, 'additional app')}.</p>}
+            </>}
             {apps.length === 0 && <p className="text-xs text-port-text-muted">No managed repositories are available. Add an app and configure its repository first.</p>}
             {apps.map(app => <div key={app.id} className="flex items-start gap-2">
-              <input id={`${id}-app-${app.id}`} type="checkbox" checked={draft.appIds.includes(app.id)} onChange={event => change({ appIds: event.target.checked ? [...draft.appIds, app.id] : draft.appIds.filter(value => value !== app.id) })} />
-              <label htmlFor={`${id}-app-${app.id}`} className="min-w-0 break-words text-xs text-port-text">{app.name}{app.repository ? ` · ${app.repository}` : ''}<span className="text-port-text-muted">{!app.available ? ' · Repository unavailable' : !app.granted ? ' · Permission required' : ''}</span></label>
+              <input id={`${id}-app-${app.id}`} type="checkbox" checked={draft.appIds.includes(app.id)} onChange={event => toggleApp(app.id, event.target.checked)} />
+              <label htmlFor={`${id}-app-${app.id}`} className="min-w-0 break-words text-xs text-port-text">{app.name}{app.repository ? ` · ${app.repository}` : ''}<span className="text-port-text-muted">{!app.available ? ' · Repository unavailable' : pendingGrants.includes(app.id) ? ' · Access on save' : !app.granted ? ' · Permission required' : ''}</span></label>
             </div>)}
           </fieldset>
           <div className="max-w-xs">

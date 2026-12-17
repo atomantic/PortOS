@@ -168,6 +168,27 @@ describe('PersistentMindTools', () => {
     expect(screen.getByRole('checkbox', { name: 'Allow bounded PortOS updates' })).not.toBeChecked();
   });
 
+  it('allows all listed apps without changing maintenance scope or other permissions', async () => {
+    const user = userEvent.setup();
+    const allowedAppIds = ['unlisted', 'first', 'second'];
+    api.getPersistentMindTools.mockResolvedValueOnce(response({
+      capabilities: { createTasks: true, allowedAppIds: ['unlisted', 'first'] },
+      managedApps: [
+        { id: 'first', name: 'First', granted: true, forge: null },
+        { id: 'second', name: 'Second', granted: false, forge: 'github' },
+      ],
+    }));
+    api.updateCosConfig.mockResolvedValueOnce({ persistentMindCapabilities: { createTasks: true, allowedAppIds } });
+    renderPage();
+    const allow = await screen.findByRole('button', { name: 'Allow all listed apps' });
+    await user.click(allow);
+    expect(api.updateCosConfig).toHaveBeenCalledExactlyOnceWith({ persistentMindCapabilities: { allowedAppIds } }, { silent: true });
+    expect(screen.getByLabelText('First')).toBeChecked();
+    expect(screen.getByLabelText('Second')).toBeChecked();
+    expect(allow).toBeDisabled();
+    expect(screen.getByLabelText(/Allow mind to read and file/)).not.toBeChecked();
+  });
+
   it('lets the user narrow task access to individual managed apps', async () => {
     const user = userEvent.setup();
     api.getPersistentMindTools.mockResolvedValueOnce(response({

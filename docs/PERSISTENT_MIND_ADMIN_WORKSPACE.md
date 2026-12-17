@@ -34,8 +34,17 @@ The owner should be able to explain a wake without reading its whole prompt.
   only stops it reaching the prompt. Below them is every other input a wake
   carries, with whether it is on and which control changes it. Signal
   providers live in `server/services/persistent/persistentMindWakeSignals.js`.
-- To evaluate a maintainer: select and save the app scope while the role is
-  off, review permissions in Tools, and choose **Rehearse maintenance**.
+- In **Context → Role & playbook → Development maintainer**, choose **Select
+  and allow all** to cover every available repository in the list. Uncheck
+  any exceptions and choose **Save maintainer settings**. Saving adds missing
+  app permissions for the remaining selection. It preserves existing grants,
+  tool switches and the role's enabled state. Individual checkboxes only
+  change maintenance scope. Repeat the shortcut to include new repositories.
+- For app permissions alone, use **Tools → Managed app access → Allow all
+  listed apps**. It takes effect immediately and includes task-only apps.
+  Use the individual switches there to revoke access.
+- To evaluate a maintainer, save the app scope while the role is off, review
+  permissions in Tools, and choose **Rehearse maintenance**.
   This checks the saved scope through the existing watchdog without
   writing its history, dispatching a task, or running a model. Candidates
   can still be held by admission checks at execution time.

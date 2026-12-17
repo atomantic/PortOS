@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { Suspense, useState } from 'react';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { MIND_CONTEXT_VIEWS } from '../mindContextViews.js';
 import ListLoadError from '../../ui/ListLoadError';
@@ -67,6 +67,7 @@ export default function MindWorkspaceDrawers({
   loading,
   runLifecycle,
 }) {
+  const [accessRevision, setAccessRevision] = useState(0);
   const context = useSocketResource(
     ({ signal }) => getPersistentMindContext({ signal, silent: true }),
     {
@@ -99,6 +100,10 @@ export default function MindWorkspaceDrawers({
             view={MIND_CONTEXT_VIEWS.some(item => item.id === contextView) ? contextView : 'role'}
             onViewChange={(view) => setMindParam('contextView', view)}
             onOpenTools={() => openPanel('tools')}
+            onAccessSaved={capabilities => {
+              if (capabilities) updateCapabilities(capabilities);
+              setAccessRevision(current => current + 1);
+            }}
             onOpenProfile={() => openPanel('settings')}
             runtimeDetails={(
               <>
@@ -122,7 +127,7 @@ export default function MindWorkspaceDrawers({
         </div>}
         {(visitedPanels.has('tools') || activePanel === 'tools') && <div hidden={activePanel !== 'tools'}>
           {loadError && <ListLoadError what="the persistent mind conversation" error={{ message: loadError }} onRetry={() => loadHistory({ reset: true })} retrying={loading} className="mb-3" />}
-          <PersistentMindToolsPanel onCapabilitiesChange={updateCapabilities} onSavingChange={setCapabilitiesSaving} />
+          <PersistentMindToolsPanel accessRevision={accessRevision} onCapabilitiesChange={updateCapabilities} onSavingChange={setCapabilitiesSaving} />
         </div>}
         {(visitedPanels.has('models') || activePanel === 'models') && <div hidden={activePanel !== 'models'} className="space-y-6">
           <PersistentMindThinkingRequests

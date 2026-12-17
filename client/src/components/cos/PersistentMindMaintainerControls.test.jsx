@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PersistentMindMaintainerControls from './PersistentMindMaintainerControls';
-const api = vi.hoisted(() => ({ getPersistentMindMaintainer: vi.fn(), updateCosConfig: vi.fn(), previewPersistentMindMaintenance: vi.fn() }));
+const api = vi.hoisted(() => ({ getCosConfig: vi.fn(), getPersistentMindMaintainer: vi.fn(), updateCosConfig: vi.fn(), previewPersistentMindMaintenance: vi.fn() }));
 vi.mock('../../services/apiAgents.js', () => ({
+  getCosConfig: api.getCosConfig,
   getPersistentMindMaintainer: api.getPersistentMindMaintainer,
   updateCosConfig: api.updateCosConfig,
   previewPersistentMindMaintenance: api.previewPersistentMindMaintenance,
@@ -14,6 +15,69 @@ const initial = {
 };
 beforeEach(() => { vi.clearAllMocks(); api.getPersistentMindMaintainer.mockResolvedValue(initial); });
 describe('PersistentMindMaintainerControls', () => {
+  it('stages available repositories and merges only the remaining new grants on save', async () => {
+    const role = { ...initial.role, appIds: ['old'] };
+    const roster = [
+      ...initial.availableApps,
+      { id: 'second', name: 'Second', available: true, granted: false },
+      { id: 'existing', name: 'Existing', available: true, granted: true },
+      { id: 'local', name: 'Local', available: false, granted: true },
+    ];
+    api.getPersistentMindMaintainer.mockResolvedValueOnce({ ...initial, role, availableApps: roster, apps: [{ id: 'old', name: 'Removed', available: false }] });
+    api.getCosConfig.mockResolvedValue({ persistentMindCapabilities: { allowedAppIds: ['existing', 'local', 'unlisted'] } });
+    const nextRole = { ...role, appIds: ['example', 'existing'] };
+    const grants = { allowedAppIds: ['existing', 'local', 'unlisted', 'example'] };
+    api.updateCosConfig.mockResolvedValue({ persistentMindMaintainer: nextRole, persistentMindCapabilities: grants });
+    api.getPersistentMindMaintainer.mockResolvedValue({ ...initial, role: nextRole, availableApps: roster.map(app => ({ ...app, granted: grants.allowedAppIds.includes(app.id) })) });
+    const onAccessSaved = vi.fn();
+    render(<PersistentMindMaintainerControls onAccessSaved={onAccessSaved} />);
+    const selectAll = await screen.findByRole('button', { name: 'Select and allow all' });
+    fireEvent.click(selectAll);
+    expect(screen.getByText('3 of 3 available repositories selected')).toBeVisible();
+    expect(screen.getByLabelText(/Removed/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Local/)).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Rehearse maintenance' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset changes' }));
+    expect(screen.getByLabelText(/Removed/)).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Save maintainer settings' })).toBeDisabled();
+    fireEvent.click(selectAll);
+    fireEvent.click(screen.getByLabelText(/Second/));
+    expect(screen.getByRole('status')).toHaveTextContent('1 additional app');
+    expect(api.updateCosConfig).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save maintainer settings' }));
+    await screen.findByText('Maintainer settings saved.');
+    expect(api.updateCosConfig).toHaveBeenCalledExactlyOnceWith({ persistentMindMaintainer: nextRole, persistentMindCapabilities: grants }, { silent: true });
+    expect(onAccessSaved).toHaveBeenCalledWith(grants);
+    expect(screen.getByLabelText(/Example app/)).toBeChecked();
+    expect(screen.queryByText(/Access on save/)).toBeNull();
+  });
+
+  it('can grant a fully selected scope and retains the draft when the permission read fails', async () => {
+    api.getPersistentMindMaintainer.mockResolvedValueOnce({ ...initial, role: { ...initial.role, appIds: ['example'] } });
+    api.getCosConfig.mockRejectedValueOnce(new Error('Permissions unavailable'));
+    render(<PersistentMindMaintainerControls />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select and allow all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save maintainer settings' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Permissions unavailable');
+    expect(screen.getByRole('button', { name: 'Save maintainer settings' })).toBeEnabled();
+    expect(screen.getByLabelText(/Access on save/)).toBeChecked();
+    expect(api.updateCosConfig).not.toHaveBeenCalled();
+  });
+
+  it('keeps the implicit all-app grant when only scope needs to change', async () => {
+    const setup = { ...initial, availableApps: [{ ...initial.availableApps[0], granted: true }] };
+    const role = { ...initial.role, appIds: ['example'] };
+    api.getPersistentMindMaintainer.mockResolvedValueOnce(setup).mockResolvedValue({ ...setup, role });
+    api.updateCosConfig.mockResolvedValue({ persistentMindMaintainer: role });
+    render(<PersistentMindMaintainerControls />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select and allow all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save maintainer settings' }));
+    await screen.findByText('Maintainer settings saved.');
+    expect(api.getCosConfig).not.toHaveBeenCalled();
+    expect(api.updateCosConfig).toHaveBeenCalledExactlyOnceWith({ persistentMindMaintainer: role }, { silent: true });
+    expect(screen.getByRole('button', { name: 'Select and allow all' })).toBeDisabled();
+  });
+
   it('saves only explicit role intent and gates edits until persistence completes', async () => {
     let finish;
     api.updateCosConfig.mockImplementation(() => new Promise(resolve => { finish = resolve; }));

@@ -9,7 +9,7 @@ import PersistentMindTaskModelAllowlistControls from './PersistentMindTaskModelA
 import PersistentMindSandboxControls from './PersistentMindSandboxControls';
 import PersistentMindToolExposureControls from './PersistentMindToolExposureControls';
 
-export default function PersistentMindTools({ onCapabilitiesChange, onSavingChange }) {
+export default function PersistentMindTools({ accessRevision, onCapabilitiesChange, onSavingChange }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -35,7 +35,7 @@ export default function PersistentMindTools({ onCapabilitiesChange, onSavingChan
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, accessRevision]);
 
   const tools = Array.isArray(data?.tools) ? data.tools : [];
   const managedApps = data?.managedApps;
