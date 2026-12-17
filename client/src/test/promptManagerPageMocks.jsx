@@ -39,6 +39,8 @@ export const api = {
   editSkill: vi.fn(),
   getCuratorStatus: vi.fn(() => Promise.resolve({ config: { staleAfterDays: 14, archiveAfterDays: 30 }, counts: null, lastRun: null, job: null })),
   runCurator: vi.fn(),
+  getSkillsConfig: vi.fn(() => Promise.resolve({ externalDirs: [], curator: { staleAfterDays: 14, archiveAfterDays: 30, ledgerMaxBytes: 5242880 } })),
+  updateSkillsConfig: vi.fn(),
   applySkillAction: vi.fn(),
   getSkillLedger: vi.fn(() => Promise.resolve({ entries: [] })),
   rollbackSkillLedgerEntry: vi.fn(),
@@ -51,7 +53,7 @@ vi.mock('../services/apiPrompts', () => Object.fromEntries(
     .map((name) => [name, (...args) => api[name](...args)]),
 ));
 vi.mock('../services/apiSkills', () => Object.fromEntries(
-  ['getSkills', 'viewSkill', 'editSkill', 'getCuratorStatus', 'runCurator', 'applySkillAction', 'getSkillLedger', 'rollbackSkillLedgerEntry']
+  ['getSkills', 'viewSkill', 'editSkill', 'getCuratorStatus', 'runCurator', 'getSkillsConfig', 'updateSkillsConfig', 'applySkillAction', 'getSkillLedger', 'rollbackSkillLedgerEntry']
     .map((name) => [name, (...args) => api[name](...args)]),
 ));
 vi.mock('../services/apiProviders', () => ({

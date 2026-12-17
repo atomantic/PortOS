@@ -119,7 +119,7 @@ async function reviewCompletedBuild(id, buildId, signal) {
   // An older build's review still rendering gives way to this one.
   for (const entry of activeJobs(id, 'review')) {
     entry.abort.abort();
-    await entry.done;
+    await entry.done?.catch(() => {});
   }
   await startBlenderModelReview(id, buildId, { signal })
     .catch((error) => console.log(`🧊 Blender model ${id.slice(0, 15)} build ${buildId} was not rendered for review: ${error.message}`));
@@ -162,6 +162,7 @@ async function runBuild({ id, buildId, quality, tool, entry, startedAt, srcHash 
   const out = blenderModelBuildDir(id, buildId);
   const collector = collectBlenderModelFacts();
   let log = null;
+  let settled = false;
   try {
     await mkdir(out, { recursive: true });
     log = await openBlenderJobLogFile({ directory: out, name: 'build.log', label: `Blender model build ${buildId}` });
@@ -188,7 +189,7 @@ async function runBuild({ id, buildId, quality, tool, entry, startedAt, srcHash 
     const facts = collector.facts();
     if (outcome.ok) {
       await settleCompletedBuild({ id, buildId, quality, entry, startedAt, finishedAt, srcHash, facts, bake });
-      await reviewCompletedBuild(id, buildId, entry.abort.signal);
+      settled = true;
     }
     else await settleUnfinishedBuild({ id, buildId, entry, finishedAt, result: outcome, facts });
   } catch (error) {
@@ -198,6 +199,11 @@ async function runBuild({ id, buildId, quality, tool, entry, startedAt, srcHash 
       status: 'failed', finishedAt: new Date().toISOString(), error: error.message,
     }), { includeDeleted: true }).catch((mutateError) => console.error(`❌ Blender model build ${buildId} could not be marked failed: ${mutateError.message}`));
     registry.update(entry, { status: 'error', error: error.message });
+  }
+  // Outside the build try/catch: a review failure must not rewrite the settled build as failed.
+  if (settled) {
+    await reviewCompletedBuild(id, buildId, entry.abort.signal)
+      .catch((error) => console.log(`🧊 Blender model ${id.slice(0, 15)} build ${buildId} review did not run: ${error.message}`));
   }
   await pruneBlenderModelBuilds(id).catch((error) => console.error(`❌ Blender model ${id.slice(0, 15)} builds could not be pruned: ${error.message}`));
 }

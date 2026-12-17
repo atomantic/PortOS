@@ -4,7 +4,7 @@
  */
 
 import { query, arrayToPgvector } from '../../lib/db.js';
-import { MEMORY_META_COLUMNS, excludePersistentMindWhere, memoryMetaColumns, rowToMeta } from './memoryDBShared.js';
+import { MEMORY_META_COLUMNS, buildMemoryFilterWhere, memoryMetaColumns, rowToMeta } from './memoryDBShared.js';
 
 // Tally and page the same filtered matches in one snapshot. The left join
 // preserves the total when the requested page is empty.
@@ -35,36 +35,15 @@ export async function searchMemories(queryEmbedding, options = {}) {
   const minRelevance = options.minRelevance || 0.7;
   const limit = options.limit || 20;
 
-  const conditions = ["status = 'active'"];
-  const params = [arrayToPgvector(queryEmbedding), minRelevance];
-  let paramIdx = 3;
-
-  if (options.types?.length > 0) {
-    conditions.push(`type = ANY($${paramIdx++})`);
-    params.push(options.types);
-  }
-  if (options.categories?.length > 0) {
-    conditions.push(`category = ANY($${paramIdx++})`);
-    params.push(options.categories);
-  }
-  if (options.tags?.length > 0) {
-    conditions.push(`tags && $${paramIdx++}`);
-    params.push(options.tags);
-  }
-  if (options.appId === '__not_brain') {
-    conditions.push(`(source_app_id IS NULL OR source_app_id != 'brain')`);
-  } else if (options.appId) {
-    conditions.push(`source_app_id = $${paramIdx++}`);
-    params.push(options.appId);
-  }
-
-  if (options.excludePersistentMind) conditions.push(excludePersistentMindWhere(params));
+  // $1 is the query vector and $2 the relevance floor; filter binds start at $3.
+  const filter = buildMemoryFilterWhere(options, { startParamIdx: 3 });
+  const params = [arrayToPgvector(queryEmbedding), minRelevance, ...filter.params];
 
   // pgvector's cosine distance is 1 minus cosine similarity.
   const score = '1 - (embedding <=> $1)';
   const { total, rows } = await querySearchPage({
     score,
-    where: `embedding IS NOT NULL AND ${conditions.join(' AND ')} AND ${score} >= $2`,
+    where: `embedding IS NOT NULL AND ${filter.conditions.join(' AND ')} AND ${score} >= $2`,
     params,
     limit,
     offset: options.offset ?? 0
@@ -82,37 +61,10 @@ export async function hybridSearchMemories(queryText, queryEmbedding, options = 
   const { limit = 20, offset, minRelevance = 0.5, ftsWeight = options.bm25Weight ?? 0.4, vectorWeight = 0.6, lexicalMatch = 'all' } = options;
   const RRF_K = 60;
 
-  const filterConditions = ["status = 'active'"];
-  const filterParams = [];
-  let paramIdx = 1;
-
-  if (options.types?.length > 0) {
-    filterConditions.push(`type = ANY($${paramIdx++})`);
-    filterParams.push(options.types);
-  }
-  if (options.categories?.length > 0) {
-    filterConditions.push(`category = ANY($${paramIdx++})`);
-    filterParams.push(options.categories);
-  }
-  if (options.tags?.length > 0) {
-    filterConditions.push(`tags && $${paramIdx++}`);
-    filterParams.push(options.tags);
-  }
-  if (options.appId === '__not_brain') {
-    filterConditions.push(`(source_app_id IS NULL OR source_app_id != 'brain')`);
-  } else if (options.appId) {
-    filterConditions.push(`source_app_id = $${paramIdx++}`);
-    filterParams.push(options.appId);
-  }
-  if (options.sourceAgentId) {
-    filterConditions.push(`source_agent_id = $${paramIdx++}`);
-    filterParams.push(options.sourceAgentId);
-  }
-
-  if (options.excludePersistentMind) filterConditions.push(excludePersistentMindWhere(filterParams));
-
-  const filterWhere = filterConditions.join(' AND ');
-  const queryParam = filterParams.length + 1;
+  const filter = buildMemoryFilterWhere(options);
+  const filterParams = filter.params;
+  const filterWhere = filter.conditions.join(' AND ');
+  const queryParam = filter.nextParamIdx;
   const fetchLimit = limit * 2;
   const searches = [];
 

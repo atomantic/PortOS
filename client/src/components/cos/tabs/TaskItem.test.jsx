@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { formatDateTime } from '../../../lib/formatters';
 import { formatCompositeId } from '../../../lib/providers/providerRef.js';
@@ -1166,5 +1166,45 @@ describe('TaskItem editing a pin whose instance has left the registry (#4520)', 
     fireEvent.click(screen.getByText('Save'));
     await waitFor(() => expect(api.updateCosTask).toHaveBeenCalled());
     expect(api.updateCosTask.mock.calls[0][1].targetInstanceId).toBe('peer-instance-id');
+  });
+});
+
+describe('TaskItem single-flight actions (#23809)', () => {
+  it('sends one save for a double-clicked Save and locks the draft while it runs', async () => {
+    let resolveSave;
+    api.updateCosTask.mockReturnValue(new Promise(resolve => { resolveSave = resolve; }));
+    render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Edit task ${task.id}` }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    fireEvent.click(save);
+    fireEvent.click(save);
+
+    expect(api.updateCosTask).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    expect(screen.getByLabelText('Task description')).toBeDisabled();
+    await act(async () => { resolveSave({ ...task }); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Saving…' })).not.toBeInTheDocument());
+  });
+
+  it('sends one status change for a double-clicked status toggle', () => {
+    api.updateCosTask.mockReturnValue(new Promise(() => {}));
+    render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
+
+    const toggle = screen.getByRole('button', { name: /^Task sys-model-edit\. Status:/ });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+
+    expect(api.updateCosTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports its draft dirty only while an open edit has real changes', () => {
+    const onDirtyChange = vi.fn();
+    render(<TaskItem task={task} isSystem onRefresh={vi.fn()} onDirtyChange={onDirtyChange} providers={providers} />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Edit task ${task.id}` }));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(task.id, false);
+    fireEvent.change(screen.getByLabelText('Task description'), { target: { value: 'changed text' } });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(task.id, true);
   });
 });

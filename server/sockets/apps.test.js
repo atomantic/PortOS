@@ -44,7 +44,7 @@ const { runStandardizeFlow: runRealStandardizeFlow } = await vi.importActual('..
 import { logAction } from '../services/history.js';
 import { checkPortosUpdatePreflight } from '../services/updatePreflight.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { PEER_SOCKET_ROOM } from '../services/socketIo.js';
+import { OPERATOR_SOCKET_ROOM, PEER_SOCKET_ROOM } from '../services/socketIo.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import * as systemActivityNotify from '../services/systemActivityNotify.js';
 import { __resetAppOperations, registerAppHandlers } from '../sockets/apps.js';
@@ -68,21 +68,20 @@ const deferred = () => {
 // Delivery uses the same client rooms for broadcasts and direct connection replies.
 const makeBus = () => {
   const sockets = [];
-  const broadcast = (event, payload, excludedRoom) => {
-    for (const socket of sockets) {
-      if (!socket.rooms.has(excludedRoom)) socket.emit(event, payload);
-    }
-  };
   return {
     io: {
-      emit: broadcast,
-      except: (room) => ({ emit: (event, payload) => broadcast(event, payload, room) }),
+      to: (room) => ({
+        emit: (event, payload) => {
+          for (const socket of sockets) if (socket.rooms.has(room)) socket.emit(event, payload);
+        },
+      }),
     },
     connect: (socket) => sockets.push(socket),
   };
 };
 
-const connect = (bus, rooms = []) => {
+// Defaults to an operator socket, as registerAuthHandlers joins it.
+const connect = (bus, rooms = [OPERATOR_SOCKET_ROOM]) => {
   const handlers = new Map();
   const emitted = [];
   const socket = {
@@ -144,8 +143,11 @@ describe('app socket handlers', () => {
     const operator = connect(bus);
     const observer = connect(bus);
     const peer = connect(bus, [PEER_SOCKET_ROOM]);
+    // A remote socket on a password-free install joins neither room (#23736).
+    const remote = connect(bus, []);
     expect(observer.last('app:operations:active').payload).toEqual({ operations: [] });
     expect(peer.emitted).toEqual([]);
+    expect(remote.emitted).toEqual([]);
 
     runDeployFlow.mockImplementationOnce(async (_id, _flags, { onOutput }) => {
       onOutput('output', { text: 'Example output', stream: 'stderr' });
@@ -173,6 +175,7 @@ describe('app socket handlers', () => {
     ]));
     expect(observer.events('app:operations:active').some(({ payload }) => payload.operations.length > 0)).toBe(true);
     expect(peer.emitted).toEqual([]);
+    expect(remote.emitted).toEqual([]);
   });
 
   it('refuses repo-level standardization for an app using its own lifecycle', async () => {

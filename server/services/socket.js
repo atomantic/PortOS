@@ -36,7 +36,6 @@ import {
   commandSubscribers,
   emitToOperatorsOn,
   getIo,
-  PEER_SOCKET_ROOM,
   setIo,
 } from './socketIo.js';
 import { bindSystemActivityIo } from './systemActivityNotify.js';
@@ -170,7 +169,6 @@ export function initSocket(io) {
     // Each registrar hangs its own per-socket cleanup on 'disconnect' (13+
     // today), past Node's default cap of 10 — which warned on every connect.
     socket.setMaxListeners(50);
-    if (isPeerSocket(socket)) socket.join?.(PEER_SOCKET_ROOM);
     for (const registerHandlers of SOCKET_HANDLER_REGISTRARS) {
       registerHandlers(socket, io);
     }

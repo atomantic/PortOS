@@ -6,7 +6,7 @@ import { ListPlus, MonitorOff, Sparkles, X } from '../icons';
  * progress line. `run` is `useVideoGenRun()`; `gates` is `useVideoGenSubmitGates()`.
  */
 export default function VideoGenPrimaryActions({ run, gates, enqueueing, onEnqueue, unavailableReferenceImageNames, rendersSleepDisplay }) {
-  const { generating, handleCancel, progressPct, error, statusMsg } = run;
+  const { generating, submitting, handleCancel, progressPct, error, statusMsg } = run;
   const { canEnqueue, generateTitle, queueTitle, optionsHint, effectiveBatchSize } = gates;
   return (
     <div
@@ -24,7 +24,7 @@ export default function VideoGenPrimaryActions({ run, gates, enqueueing, onEnque
       ) : (
         <button
           type="submit"
-          disabled={!canEnqueue}
+          disabled={!canEnqueue || submitting}
           className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-50"
           title={generateTitle}
         >

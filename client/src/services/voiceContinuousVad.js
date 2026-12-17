@@ -163,6 +163,13 @@ const submitUtterance = async (capture) => {
   capture.callbacks?.onSubmit?.({ submitted: true, peak, size: wav.byteLength });
 };
 
+// A rejected submission must still settle the widget, which already left
+// 'listening' for 'thinking' when speech ended.
+const failSubmit = (capture, label, err) => {
+  console.warn(`⚠️ [voice] ${label}: ${err?.message || err}`);
+  if (isCurrentContinuousAttempt(capture)) capture.callbacks?.onSubmit?.({ submitted: false, peak: 0, discarded: true });
+};
+
 const finishCalibration = (vad) => {
   vad.calibrating = false;
   const samples = vad.calibrationSamples;
@@ -268,7 +275,7 @@ const handleFrame = (frame, capture) => {
     returnToIdle(vad);
     capture.callbacks?.onSpeechEnd?.();
     if (vad.speechChunks.length) {
-      submitUtterance(capture).catch((err) => console.warn('[voice] watchdog submit failed:', err));
+      submitUtterance(capture).catch((err) => failSubmit(capture, 'watchdog submit failed', err));
     } else {
       capture.callbacks?.onSubmit?.({ submitted: false, peak: 0, discarded: true });
     }
@@ -282,7 +289,7 @@ const handleFrame = (frame, capture) => {
       returnToIdle(vad);
       capture.callbacks?.onSpeechEnd?.();
       if (speechMs >= vadThreshold(capture.callbacks?.vad?.minUtteranceMs, VAD.minSpeechMs)) {
-        submitUtterance(capture).catch((err) => console.warn('[voice] submit failed:', err));
+        submitUtterance(capture).catch((err) => failSubmit(capture, 'submit failed', err));
       } else {
         // Too short to submit — notify the widget so it leaves 'thinking'
         // instead of waiting for a server response that won't arrive.

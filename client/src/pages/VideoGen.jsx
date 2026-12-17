@@ -42,8 +42,7 @@ import { continuityFields } from '../lib/continuityHandoff.js';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
 import { ChevronDown } from '../components/icons';
-import Drawer from '../components/Drawer';
-import { ImageGenTab } from '../components/settings/ImageGenTab';
+import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
 import RenderStatusCard from '../components/videoGen/RenderStatusCard';
 import VideoGenGallery from '../components/videoGen/VideoGenGallery';
@@ -444,9 +443,7 @@ export default function VideoGen() {
         onUpscaled={history.handleUpscaled}
       />
 
-      <Drawer open={settingsOpen} onClose={closeSettings} title="Media Generation Settings" size="lg">
-        <ImageGenTab />
-      </Drawer>
+      <MediaSettingsDrawer open={settingsOpen} onClose={closeSettings} />
 
       <VideoGenEpisodeDrawer episode={episode} onQueued={history.refreshHistory} />
 

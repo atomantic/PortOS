@@ -71,7 +71,7 @@ PortOS no longer ships or provisions the legacy HyperQwen build. For new single-
 4. Use the checklist **Start** after preparing a complete checkpoint. Start uses the serving service without building, pulling or starting Compose dependencies. Stop other GPU workloads first. If WSL2 startup fails on the GPU memory gate, try `GPU_UTIL=0.93` in the project `.env`.
 5. Verify model discovery with `curl -H "Authorization: Bearer $VLLM_API_KEY" http://127.0.0.1:18020/v1/models`. Enable **OpenCode vLLM TUI (Qwen3.8-27B)**. Supply the key from the project, refresh models, and use the served ID (seeded as `qwen3.8-27b`). In **Generation Defaults**, set thinking off and temperature near 0.7 for coding.
 
-PortOS checks the project's `models/` or configured `MODELS_DIR`. `VLLM_QWEN_WEIGHTS_DIR` points readiness checks at an alternate host-visible path. The Compose bind mount must also match. If `MODEL` names a Hub repo, mount its cache, set `HF_HUB_OFFLINE=1` and `VERIFY=0`, and keep the selected snapshot under `refs/main`. Leave `DFLASH_TOKENS` at the default for long agent contexts.
+PortOS checks the project's `models/` or configured `MODELS_DIR`. `VLLM_QWEN_WEIGHTS_DIR` points readiness checks at an alternate host-visible path. The Compose bind mount must also match. If `MODEL` names a Hub repo, mount its cache, set `HF_HUB_OFFLINE=1` and `VERIFY=0`, and keep the selected snapshot under `refs/main`.
 
 ## SGLang on Hopper or Blackwell
 
@@ -289,7 +289,7 @@ variants:
   (`claude --dangerously-skip-permissions`), the interactive harness CoS agents
   drive in TUI mode.
 
-> **Since #7561 this is a preset example.** Claude Ollama is what the composed model
+> **This is a preset example.** Claude Ollama is what the composed model
 > calls `claude.cli@ollama` / `claude.tui@ollama`: the Claude Code **harness**
 > pointed at the Ollama **service** instance. The shipped records below are
 > **presets** of that pair, derived from the Ollama service where the boot
@@ -298,7 +298,7 @@ variants:
 > [AI_PROVIDERS.md](../AI_PROVIDERS.md). The rest of this page still describes
 > how the pair works and how to set it up.
 
-## Why a special provider?
+### Why a special provider?
 
 PortOS has two provider classes:
 
@@ -315,7 +315,7 @@ file-editing harness while Ollama does the generation. **Claude Ollama** is exac
 that: a `claude` CLI/TUI provider whose `envVars` route Claude Code to your Ollama
 daemon, with its model list pulled live from Ollama.
 
-## Setup
+### Setup
 
 1. **Install the `claude` CLI on the PortOS host** — `npm i -g @anthropic-ai/claude-code`
    (the harness runs locally; only token generation is remote).
@@ -337,7 +337,7 @@ daemon, with its model list pulled live from Ollama.
 Both providers are `enabled: false` by default — adopting them doesn't change your
 active provider until you choose one.
 
-## Coding-task restrictions
+### Coding-task restrictions
 
 - The **task form only offers coding providers** (CLI/TUI). Raw Ollama / LM Studio /
   kimi (`api`) providers are not file-writing runners and are excluded. If your only
@@ -348,7 +348,7 @@ active provider until you choose one.
 - Claude Ollama's model list is filtered to **tool-use-capable** models (Qwen 2.5/3,
   Llama 3.1+, Mistral/Mixtral, Cohere Command, GLM-4, Granite 3, gpt-oss, Hermes, …).
 
-## ⚠️ Tool-use caveat
+### ⚠️ Tool-use caveat
 
 Small generic models (Mistral 7B, base Llama, Phi) **"run" but fail ~35–85% of tool
 calls** and silently stop editing files mid-task. Use a tool-capable model and treat

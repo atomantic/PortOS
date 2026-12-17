@@ -283,7 +283,7 @@ describe('Pipeline agent-backed generation behind the default-deny gate (#10068,
     effects.titleLogo.mockRejectedValueOnce(new Error('Invalid JSON in AI response'));
     const app = await hostControlApp('127.0.0.1', mounts);
     const forward = vi.fn();
-    app.set('io', { except: () => ({ emit: vi.fn() }) });
+    app.set('io', { to: () => ({ emit: vi.fn() }) });
     errorEvents.on('error', forward);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {

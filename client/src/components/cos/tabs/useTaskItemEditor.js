@@ -3,6 +3,8 @@ import toast from '../../ui/Toast';
 import { updateCosTask } from '../../../services/apiAgents.js';
 import { seedModelEffort } from '../../../lib/providers/providerModels';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
+import useSingleFlight from '../../../hooks/useSingleFlight';
+import useMounted from '../../../hooks/useMounted';
 
 const getTaskEditData = (task, providers) => {
   const provider = task.metadata?.provider || '';
@@ -27,8 +29,10 @@ const getTaskEditData = (task, providers) => {
   };
 };
 
-export default function useTaskItemEditor({ task, taskSource, providers, instances, onEditingChange, onRefresh }) {
+export default function useTaskItemEditor({ task, taskSource, providers, instances, onEditingChange, onDirtyChange, onRefresh }) {
   const [editing, setEditingInternal] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const mountedRef = useMounted();
   const setEditing = useCallback((val) => {
     setEditingInternal(val);
     onEditingChange?.(val);
@@ -75,7 +79,8 @@ export default function useTaskItemEditor({ task, taskSource, providers, instanc
     if (!editing) setEditData(getTaskEditData(task, providers));
   }, [editing, task.id, task.description, taskPrompt, taskContext, taskModel, taskProvider, taskEffort, task, providers]);
 
-  const handleSave = async () => {
+  // Single-flight: a repeated Save click while the PATCH is in flight is dropped.
+  const handleSave = useSingleFlight(async () => {
     const { prompt, targetInstanceId: draftInstanceId, ...rest } = editData;
     const payload = {
       ...rest,
@@ -85,15 +90,22 @@ export default function useTaskItemEditor({ task, taskSource, providers, instanc
       // schema preserves (absent would leave the pin untouched).
       ...(canPinInstance ? { targetInstanceId: draftInstanceId || null } : {})
     };
-    const result = await updateCosTask(task.id, payload, { silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    if (!result) return;
-    toast.success('Task updated');
-    setEditing(false);
-    onRefresh();
-  };
+    setSaving(true);
+    try {
+      const result = await updateCosTask(task.id, payload, { silent: true }).catch(err => {
+        toast.error(err.message);
+        return null;
+      });
+      if (!result) return;
+      toast.success('Task updated');
+      // The row can unmount while the PATCH is in flight (a queue refresh moved it).
+      if (!mountedRef.current) return;
+      setEditing(false);
+      onRefresh();
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
+  });
 
   // Compares the draft against the same task fields editData was seeded from
   // (see the useState initializer above) — true only when the user actually
@@ -107,6 +119,14 @@ export default function useTaskItemEditor({ task, taskSource, providers, instanc
     editData.effort !== savedEditData.effort ||
     JSON.stringify(editData.executionOptions) !== JSON.stringify(savedEditData.executionOptions) ||
     editData.targetInstanceId !== savedEditData.targetInstanceId;
+
+  // Reports the draft's dirtiness up to the queue, so one route guard covers every
+  // open inline edit. Only an open edit with real changes counts.
+  const dirty = editing && hasUnsavedEdits;
+  useEffect(() => {
+    onDirtyChange?.(task.id, dirty);
+  }, [onDirtyChange, task.id, dirty]);
+  useEffect(() => () => onDirtyChange?.(task.id, false), [onDirtyChange, task.id]);
 
   const handleCancelEdit = () => {
     if (hasUnsavedEdits) {
@@ -127,7 +147,7 @@ export default function useTaskItemEditor({ task, taskSource, providers, instanc
   };
 
   return {
-    editing, setEditing, hasPromptField, canPinInstance, knownInstances, targetInstanceId, targetInstanceName,
+    editing, setEditing, saving, hasPromptField, canPinInstance, knownInstances, targetInstanceId, targetInstanceName,
     taskModel, taskProvider, taskEffort, editData, setEditData, isConfirmingDiscard,
     handleConfirmDiscard, cancelDiscardConfirm, handleSave, handleCancelEdit,
   };

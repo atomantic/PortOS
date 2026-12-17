@@ -167,8 +167,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     // docs/features/app-wizard.md: raw scaffold request for explicit ports and forge provisioning.
     'POST /api/scaffold',
     // docs/features/agent-skills.md: manage external skill directories and curator thresholds.
-    'GET /api/skills/config',
-    'PUT /api/skills/config',
   ]),
   'client-dynamic': Object.freeze([
     // client/src/pages/CharacterSheet.jsx: charPost builds `/character${path}`.

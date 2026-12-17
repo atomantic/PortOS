@@ -175,6 +175,28 @@ describe('createShellSession', () => {
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('onData'));
   });
 
+  it('survives a throwing socket on PTY output and on PTY exit', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const socket = makeSocket();
+    socket.emit.mockImplementation(() => { throw new Error('socket gone'); });
+    const id = shell.createShellSession(socket, {});
+    expect(() => ptyInstances[0].emitData('x')).not.toThrow();
+    expect(() => ptyInstances[0].emitExit({ exitCode: 0 })).not.toThrow();
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('pty.onData'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('pty.onExit'));
+    expect(shell.getSession(id)).toBeNull();
+  });
+
+  it('does not fire onInitialCommandSent when the session exited before the timer', () => {
+    vi.useFakeTimers();
+    const onInitialCommandSent = vi.fn();
+    shell.createShellSession(makeSocket(), { initialCommand: 'ls', initialCommandDelayMs: 50, onInitialCommandSent });
+    ptyInstances[0].emitExit({ exitCode: 0 });
+    vi.advanceTimersByTime(50);
+    expect(onInitialCommandSent).not.toHaveBeenCalled();
+    expect(ptyInstances[0].write).not.toHaveBeenCalled();
+  });
+
   it('on PTY exit: deletes session, emits shell:exit, runs onExit hook', async () => {
     const onExit = vi.fn();
     const socket = makeSocket();

@@ -31,7 +31,7 @@ describe('App Management update recovery', () => {
     ] });
     const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const io = { except: () => ({ emit: vi.fn() }) };
+      const io = { to: () => ({ emit: vi.fn() }) };
       await expect(runAppUpdate({ io, appId: 'portos-default' })).resolves.toMatchObject({ ok: false, reason: 'failed' });
       expect(logError).toHaveBeenCalledWith(`❌ Update failed for PortOS at pull: ${`Merge conflict ${detail}`.slice(0, 300)}`);
     } finally {
@@ -63,7 +63,7 @@ describe('App Management update recovery', () => {
           command: scenario === 'reused-short' ? '/usr/bin/cat' : 'node /other/scripts/deferred-update.mjs' }] });
       return { success: true, selfUpdateStarted: true, supervisorPid: launched.supervisorPid, completion: launched.completion, steps: [] };
     });
-    const io = { except: () => ({ emit: vi.fn() }) };
+    const io = { to: () => ({ emit: vi.fn() }) };
     await expect(runAppUpdate({ io, appId: 'portos-default' })).resolves.toEqual({ ok: true });
     expect(checkManualUpdateActivity).toHaveBeenCalledWith({ automatic: false, acknowledgeInterruption: false, ignoreAppId: 'portos-default' });
     await vi.waitFor(() => expect(listActiveAppOperations()).toEqual([]));

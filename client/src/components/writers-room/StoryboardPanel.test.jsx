@@ -4,7 +4,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../ui/Toast');
 vi.mock('../Drawer', () => ({ default: () => null }));
-vi.mock('../settings/ImageGenTab', () => ({ ImageGenTab: () => null }));
+vi.mock('../settings/MediaSettingsDrawer', () => ({ default: () => null }));
 vi.mock('./StoryboardBibleTab', () => ({ default: () => null }));
 vi.mock('./StoryboardScenesTab', () => ({ default: () => null }));
 vi.mock('./StoryboardBoardsTab', () => ({

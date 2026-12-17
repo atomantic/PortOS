@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, act, within } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { MemoryRouter, createMemoryRouter, RouterProvider } from '../../../lib/router/index.js';
 import { formatDateTime } from '../../../lib/formatters.js';
 
 vi.mock('../../../hooks/useAssignableInstances', () => ({ default: () => ({ instances: [{ instanceId: 'self', isSelf: true }], isFederated: false }) }));
@@ -547,5 +547,38 @@ describe('a challenged task in the queue', () => {
     rerender(view({ user: { tasks: [challenged] }, cos: { tasks: [] } }));
     await screen.findByRole('button', { name: 'Uphold' });
     expect(screen.getByText('Disputed user work').closest('[data-task-group]')).toBe(before);
+  });
+});
+
+describe('TasksTab unsaved task edits (#23809)', () => {
+  const guardedTask = { id: 'guard-task', description: 'Guarded task', status: 'pending', metadata: {} };
+  const renderWithRoutes = () => {
+    const router = createMemoryRouter([
+      { path: '/cos/tasks', element: <TasksTab tasks={{ user: { tasks: [guardedTask] }, cos: { tasks: [] } }} onRefresh={vi.fn()} providers={[]} apps={[]} /> },
+      { path: '/cos/agents', element: <div>agents page</div> },
+    ], { initialEntries: ['/cos/tasks'] });
+    render(<RouterProvider router={router} />);
+    return router;
+  };
+  const navigate = (router, to) => act(async () => { await router.navigate(to); });
+
+  it('lets navigation through when no task edit is unsaved', async () => {
+    const router = renderWithRoutes();
+    await navigate(router, '/cos/agents');
+    expect(await screen.findByText('agents page')).toBeInTheDocument();
+  });
+
+  it('parks navigation behind a confirm while an inline task edit has unsaved changes', async () => {
+    const router = renderWithRoutes();
+    fireEvent.click(screen.getByRole('button', { name: `Edit task ${guardedTask.id}` }));
+    fireEvent.change(screen.getByLabelText('Task description'), { target: { value: 'unsaved text' } });
+
+    await navigate(router, '/cos/agents');
+    expect(await screen.findByText('Discard your unsaved task edits?')).toBeInTheDocument();
+    expect(screen.queryByText('agents page')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByText('Discard your unsaved task edits?')).not.toBeInTheDocument());
+    expect(screen.queryByText('agents page')).not.toBeInTheDocument();
   });
 });

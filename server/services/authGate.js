@@ -382,6 +382,9 @@ export const socketAuthGate = async (socket, next) => {
   socket.data.portosLocalConnection = !isRemoteRequest(socket.request)
     && !hasManagedAppCredential(fakeReq)
     && isLocalConnection(socket.handshake?.address, fakeReq.headers);
+  // Operator broadcast audience (lib/socketAudience.js): set below only for a
+  // verified session, or a local non-peer socket on a password-free install.
+  socket.data.portosOperator = false;
   // Before the auth-off bypass: a foreign page must not drive shell:start /
   // iterm:input on a password-free install. server/index.js also refuses the
   // engine.io handshake itself with the same predicate.
@@ -395,11 +398,13 @@ export const socketAuthGate = async (socket, next) => {
   if (!enabled) {
     const peer = await verifyPeerToken(fakeReq.headers);
     if (peer) markAuthMethod(socket, 'peer', peer);
+    else socket.data.portosOperator = socketHasHostControl(socket);
     return next();
   }
   const session = await verifyRequestSessionIdentity(fakeReq);
   if (session) {
     markAuthMethod(socket, 'session');
+    socket.data.portosOperator = true;
     socket.data.portosSessionId = session.sessionId;
     return next();
   }
