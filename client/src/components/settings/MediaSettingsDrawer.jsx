@@ -8,12 +8,13 @@ import { ImageGenTab } from './ImageGenTab';
 const CLEAN = { isDirty: false, saving: false };
 
 // Closing the drawer only changes a search param, which the router guard inside ImageGenTab ignores,
-// so the drawer guards its own dismissal: while the form is dirty, Esc and the backdrop are inert and
-// the X asks before the tab unmounts and drops the edits.
+// so the drawer guards its own dismissal: while the form is dirty or saving, Esc and the backdrop are
+// inert; the X waits out a save (a failed save keeps the edits) and asks before dropping dirty edits.
 export default function MediaSettingsDrawer({ open, onClose, title = 'Media Generation Settings' }) {
   const [{ isDirty, saving }, setFormState] = useState(CLEAN);
   const [confirming, setConfirming] = useState(false);
   const guarded = isDirty && !saving;
+  const dismissBlocked = isDirty || saving;
 
   const handleDirtyChange = useCallback((next) => {
     setFormState(next);
@@ -21,6 +22,7 @@ export default function MediaSettingsDrawer({ open, onClose, title = 'Media Gene
   }, []);
 
   const requestClose = () => {
+    if (saving) return;
     if (guarded) setConfirming(true);
     else onClose();
   };
@@ -31,8 +33,8 @@ export default function MediaSettingsDrawer({ open, onClose, title = 'Media Gene
       onClose={requestClose}
       title={title}
       size="lg"
-      closeOnEsc={!guarded}
-      closeOnBackdrop={!guarded}
+      closeOnEsc={!dismissBlocked}
+      closeOnBackdrop={!dismissBlocked}
       beforeBody={confirming && guarded ? (
         <InlineConfirmRow
           className="shrink-0"

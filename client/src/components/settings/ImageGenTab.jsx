@@ -534,13 +534,13 @@ export function ImageGenTab({ onDirtyStateChange }) {
     failureLabel: 'Failed to save settings',
     guardUnsaved: true,
   });
-  // The Local tab's own verdict, for the model IT has pinned — independent of
-  // `status`, which follows whichever backend tab is active. Probed from the
-  // drawer's first render so the verdict is ready when the Local tab opens.
   useEffect(() => {
     onDirtyStateChange?.({ isDirty, saving });
   }, [onDirtyStateChange, isDirty, saving]);
   useEffect(() => () => onDirtyStateChange?.({ isDirty: false, saving: false }), [onDirtyStateChange]);
+  // The Local tab's own verdict, for the model IT has pinned — independent of
+  // `status`, which follows whichever backend tab is active. Probed from the
+  // drawer's first render so the verdict is ready when the Local tab opens.
   const localRuntime = useLocalImageRuntime(values.localModelId || LOCAL_IMAGEGEN_DEFAULT_MODEL);
 
   // The settings are persisted once the slices land; the tool registry sync follows on its own and
