@@ -106,6 +106,8 @@ function taskProvenance({ task, privacyFactsIncluded = false, resolvedAppName })
     // HANDOFF (`lib/agent/agentOutcome.js`); this lets the card say what it is continuing.
     resumedFromAgentId: metadata.resumedFromAgentId || null,
     // Preserve privacy after the task becomes an archived agent.
+    // Completion reads this to keep the run's output out of default-RAG memory extraction.
+    privacyVaultInjected: privacyFactsIncluded,
     machineLocal: privacyFactsIncluded || isTruthyMeta(metadata.machineLocal),
     taskAnalysisType: metadata.analysisType || null,
     taskReviewType: metadata.reviewType || null,

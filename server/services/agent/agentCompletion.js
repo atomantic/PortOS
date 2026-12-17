@@ -16,6 +16,7 @@ import { getConfig } from '../cos/cosState.js';
 import { startAppCooldown, updateAppActivity } from '../appActivity.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { extractAndStoreMemories } from '../memory/memoryExtractor.js';
+import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 import { finalizeMalwareScan } from '../malwareScanReports.js';
 
@@ -23,9 +24,32 @@ import { finalizeMalwareScan } from '../malwareScanReports.js';
  * The agent's own closing report, when finalization recorded one from its done
  * sentinel or terminal result. Never a heuristic cut of the transcript.
  */
-async function reportedSummary(agentId) {
-  const { taskSummary, taskSummarySource } = (await getAgentRecord(agentId))?.metadata || {};
+function reportedSummary(metadata) {
+  const { taskSummary, taskSummarySource } = metadata || {};
   return ['sentinel', 'terminal-result'].includes(taskSummarySource) && typeof taskSummary === 'string' ? taskSummary : null;
+}
+
+async function extractRunMemories(agentId, task, outputBuffer) {
+  const metadata = (await getAgentRecord(agentId))?.metadata;
+  // Privacy Vault facts reached this run's provider prompt; its output must not become a federatable default-RAG memory.
+  if (isTruthyMeta(metadata?.privacyVaultInjected) || isTruthyMeta(task.metadata?.privacyVaultInjected)) {
+    console.log(`🔒 Skipping memory extraction for ${agentId}: Privacy Vault facts were injected`);
+    return;
+  }
+  const summary = () => reportedSummary(metadata);
+  const memoryResult = await extractAndStoreMemories(agentId, task.id, outputBuffer, task, { summary }).catch(err => {
+    console.log(`⚠️ Memory extraction failed: ${err.message}`);
+    return { created: 0, pendingApproval: 0 };
+  });
+  if (memoryResult.created > 0 || memoryResult.pendingApproval > 0) {
+    await updateAgent(agentId, {
+      memoryExtraction: {
+        created: memoryResult.created,
+        pendingApproval: memoryResult.pendingApproval,
+        extractedAt: new Date().toISOString()
+      }
+    });
+  }
 }
 
 /**
@@ -46,21 +70,7 @@ export async function processAgentCompletion(agentId, task, success, outputBuffe
 
   // Claim transcripts are issue/PR work logs, not a source of durable preferences.
   if (success && outputBuffer.length > 100 && !hasClaimFlowContract(task)) {
-    // Read only if the extraction gate asks a classifier about this run.
-    const summary = () => reportedSummary(agentId);
-    const memoryResult = await extractAndStoreMemories(agentId, task.id, outputBuffer, task, { summary }).catch(err => {
-      console.log(`⚠️ Memory extraction failed: ${err.message}`);
-      return { created: 0, pendingApproval: 0 };
-    });
-    if (memoryResult.created > 0 || memoryResult.pendingApproval > 0) {
-      await updateAgent(agentId, {
-        memoryExtraction: {
-          created: memoryResult.created,
-          pendingApproval: memoryResult.pendingApproval,
-          extractedAt: new Date().toISOString()
-        }
-      });
-    }
+    await extractRunMemories(agentId, task, outputBuffer);
   }
 
   // Handle app cooldown

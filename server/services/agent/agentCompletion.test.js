@@ -80,13 +80,20 @@ describe('processAgentCompletion - memory extraction', () => {
     { metadata: { taskSummary: 'Synthetic closing report.' }, summary: null },
     { metadata: undefined, summary: null },
   ])('offers the extraction gate only a closing report the agent itself gave (%j)', async ({ metadata, summary }) => {
-    await processAgentCompletion(agentId, task, true, output);
-    // The record is read only if the gate asks for the report.
-    expect(getAgentRecord).not.toHaveBeenCalled();
-
     getAgentRecord.mockResolvedValueOnce(metadata ? { id: agentId, metadata } : null);
-    await expect(extractAndStoreMemories.mock.calls[0][4].summary()).resolves.toBe(summary);
+    await processAgentCompletion(agentId, task, true, output);
+    expect(extractAndStoreMemories.mock.calls[0][4].summary()).toBe(summary);
     expect(getAgentRecord).toHaveBeenCalledExactlyOnceWith(agentId);
+  });
+
+  it.each([
+    { agentMetadata: { privacyVaultInjected: true }, taskMetadata: {} },
+    { agentMetadata: {}, taskMetadata: { privacyVaultInjected: 'true' } },
+  ])('does not extract memories from a Privacy Vault run (%j)', async ({ agentMetadata, taskMetadata }) => {
+    getAgentRecord.mockResolvedValueOnce({ id: agentId, metadata: agentMetadata });
+    await processAgentCompletion(agentId, { ...task, metadata: { ...task.metadata, ...taskMetadata } }, true, output);
+    expect(extractAndStoreMemories).not.toHaveBeenCalled();
+    expect(appActivity.startAppCooldown).toHaveBeenCalledWith('example-app', 1800000);
   });
 
   it.each([
