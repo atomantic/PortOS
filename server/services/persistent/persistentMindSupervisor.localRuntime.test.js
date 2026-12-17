@@ -76,7 +76,7 @@ vi.mock('./persistentMindMaintainerInference.js', async (importOriginal) => {
 
 const { schedule } = await import('../eventScheduler.js');
 const { probeOpenAiModels } = await import('../../lib/openAiModelsProbe.js');
-const { localRuntimeReadyEvents } = await import('../localRuntimeReadyEvents.js');
+const { localRuntimeReadyEvents } = await import('../localLlm/localRuntimeReadyEvents.js');
 const supervisor = await import('./persistentMindSupervisor.js');
 
 const OFFLINE = Object.freeze({ reachable: false, models: null, contextWindows: null, error: 'ECONNREFUSED' });

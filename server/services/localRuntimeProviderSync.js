@@ -11,7 +11,7 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { refreshProviderModelsBatch, listProviders } from './provider/providers.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
-import { announceLocalRuntimeReady } from './localRuntimeReadyEvents.js';
+import { announceLocalRuntimeReady } from './localLlm/localRuntimeReadyEvents.js';
 
 // kind -> { running, again }. Single-flight with a trailing run: a notification arriving mid-refresh may follow a change
 // (a removal after a download) the running refresh already read past, so it schedules one more pass instead of joining it.

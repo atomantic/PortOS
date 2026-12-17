@@ -5,7 +5,7 @@ const providers = vi.hoisted(() => ({ listProviders: vi.fn(), refreshProviderMod
 vi.mock('./provider/providers.js', () => providers);
 
 import { syncRuntimeProviderModels } from './localRuntimeProviderSync.js';
-import { localRuntimeReadyEvents } from './localRuntimeReadyEvents.js';
+import { localRuntimeReadyEvents } from './localLlm/localRuntimeReadyEvents.js';
 
 const mtplxApi = (id, extra = {}) => ({ id, type: 'api', name: id, enabled: true, endpoint: 'http://127.0.0.1:8000/v1', models: [], ...extra });
 const mtplxOpencode = (id, baseURL, extra = {}) => ({

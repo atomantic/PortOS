@@ -31,7 +31,7 @@ import { admitPersistentMindMessage } from './persistentMindMessageIntake.js';
 import { createUsageLimitRecovery, turnHasLiveCall } from './persistentMindRecoveryProbes.js';
 import { createLocalRuntimeRecovery } from './persistentMindLocalRuntimeRecovery.js';
 import { activeLocalRuntimeWait } from '../../lib/persistent/persistentMindLocalRuntimeWait.js';
-import { localRuntimeReadyEvents } from '../localRuntimeReadyEvents.js';
+import { localRuntimeReadyEvents } from '../localLlm/localRuntimeReadyEvents.js';
 import { createPersistentMindTurnRunner, quietSelfWake, releaseClaimedWake, turnElapsedMs } from './persistentMindTurnRunner.js';
 
 export { createPersistentMindAttachment, deletePersistentMindAttachment } from './persistentMindAttachments.js';
