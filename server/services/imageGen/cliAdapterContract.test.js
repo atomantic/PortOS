@@ -104,7 +104,7 @@ const ADAPTERS = [
 
 beforeEach(async () => {
   spawnCalls.length = 0;
-  catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.legacy);
+  catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.unified);
   imageGenEvents.removeAllListeners();
   for (const { adapter } of ADAPTERS) adapter._internals.setHarvestTimeoutForTests(10);
   vi.stubEnv('CODEX_HOME', join(FAKE_TMP_DIR, '.codex'));

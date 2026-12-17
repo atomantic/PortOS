@@ -85,7 +85,7 @@ Default branch: {defaultBranch}
 5. Review \`EDITORIAL_FAMILY_RANK\` in \`server/lib/localModelHeuristics.js\` (used to recommend a model for editorial review/editing — it favors tight instruction-following over chatty/RAG-tuned families). Only adjust it if a new family clearly belongs or an existing one should move; keep the longest-match-first ordering (\`command-r-plus\` before \`command-r\` before \`command\`). Do not change the function signatures or other exports.
 
 6. Run the affected tests and make sure they pass:
-   \`cd {repoPath}/server && npx vitest run lib/localLlmCatalog lib/localModelHeuristics lib/moduleSummaries.test.js\`.
+   \`cd {repoPath}/server && npx vitest run lib/localLlmCatalog lib/localModelHeuristics test/guards/modules.guard.test.js\`.
    Update catalog/picker tests when you intentionally add recommendation metadata; do not change existing cross-backend install-id mapping semantics.
 
 7. Do NOT create or edit a changelog file or fragment. PortOS release notes are synthesized from the commit log, so write a clear conventional commit subject that names the catalog change and its user-visible effect.

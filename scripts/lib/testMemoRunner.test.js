@@ -1087,7 +1087,7 @@ describe('planTestMemo and recordTestMemo', () => {
     root = mkdtempSync(join(tmpdir(), 'portos-memo-never-'));
     memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-never-store-'));
     const guard = 'server/lib/layering.guard.test.js'; // always-run guard
-    const listed = 'server/lib/moduleSummaries.test.js'; // TEST_MEMO_NEVER entry
+    const listed = 'server/lib/promptSystemStages.test.js'; // TEST_MEMO_NEVER entry
     const marked = 'server/lib/marked.test.js';
     const ordinary = 'server/lib/c.test.js';
     writeRepo(root, {

@@ -23,7 +23,14 @@ vi.mock('../services/apiMedia.js', () => ({ getUploadUrl: api.getUploadUrl }));
 vi.mock('../components/songs/SongAiPanel', () => ({ default: () => null }));
 vi.mock('../components/songs/SongRecordings', () => ({ default: () => null }));
 vi.mock('../components/songs/SongScoreEditor', () => ({ default: () => null }));
+vi.mock('../components/songs/SongScoreParts', () => ({ default: () => null }));
 vi.mock('../components/ui/Toast');
+// Records when the analysis module is first evaluated so the test can prove it loads on demand.
+const analysisLoad = vi.hoisted(() => ({ loaded: false }));
+vi.mock('../components/songs/ReferenceAnalysis', () => {
+  analysisLoad.loaded = true;
+  return { default: () => <div>analysis-workbench</div> };
+});
 
 import RoundEditor from './RoundEditor.jsx';
 
@@ -96,5 +103,73 @@ describe('RoundEditor failed read', () => {
     expect(screen.queryByText('Round not found.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Song A' })).toBeTruthy();
+  });
+});
+
+describe('RoundEditor unsaved-changes guard', () => {
+  const open = async (entry = '/rounds/a?mode=edit') => {
+    api.getRound.mockReset().mockImplementation((id) => Promise.resolve({ round: song(id, `Song ${id.toUpperCase()}`) }));
+    api.updateRound.mockReset().mockImplementation((id, patch) => Promise.resolve({ round: { ...song(id, patch.title), updatedAt: '2026-02-01T00:00:00.000Z' } }));
+    api.listRounds.mockReset().mockResolvedValue({ rounds: [song('a', 'Song A'), song('b', 'Song B')] });
+    render(<MemoryRouter initialEntries={[entry]}><Harness /></MemoryRouter>);
+    await screen.findByRole('heading', { level: 1, name: 'Song A' });
+  };
+  const edit = () => fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Song A2' } });
+
+  it('never asks when nothing changed', async () => {
+    await open();
+    fireEvent.click(screen.getByText('go-b'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Song B' })).toBeTruthy();
+    expect(screen.queryByText(/unsaved changes/i)).toBeNull();
+  });
+
+  it('parks a partner-round link until the user chooses, and Stay keeps the draft', async () => {
+    await open();
+    edit();
+    fireEvent.click(screen.getByText('go-b'));
+    expect(await screen.findByText(/Save your unsaved changes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(screen.queryByText(/Save your unsaved changes/)).toBeNull();
+    expect(screen.getByLabelText('Title').value).toBe('Song A2');
+  });
+
+  it('Discard leaves without saving', async () => {
+    await open();
+    edit();
+    fireEvent.click(screen.getByText('go-b'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Song B' })).toBeTruthy();
+    expect(api.updateRound).not.toHaveBeenCalled();
+  });
+
+  it('Save persists the draft, clears the dirty state and then leaves', async () => {
+    await open();
+    edit();
+    fireEvent.click(screen.getByText('go-b'));
+    const bar = await screen.findByRole('group', { name: /Unsaved changes/ });
+    fireEvent.click(bar.querySelector('button.bg-port-accent'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Song B' })).toBeTruthy();
+    expect(api.updateRound).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays clean after a plain Save (no prompt on the next exit)', async () => {
+    await open();
+    edit();
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => expect(api.updateRound).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('go-b'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Song B' })).toBeTruthy();
+  });
+
+  it('loads the analysis workbench only when ?analyze= opens', async () => {
+    await open('/rounds/a');
+    expect(analysisLoad.loaded).toBe(false);
+  });
+
+  it('renders the analysis workbench after it loads when ?analyze= is set', async () => {
+    api.getRound.mockReset().mockResolvedValue({ round: song('a', 'Song A') });
+    api.listRounds.mockReset().mockResolvedValue({ rounds: [song('a', 'Song A')] });
+    render(<MemoryRouter initialEntries={['/rounds/a?analyze=ref-1']}><Harness /></MemoryRouter>);
+    expect(await screen.findByText('analysis-workbench')).toBeTruthy();
   });
 });

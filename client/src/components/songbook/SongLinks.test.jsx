@@ -3,9 +3,9 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from '../../lib/router/index.js';
 
 // Mock the api barrel — the editor loads both picker lists on mount.
-const api = vi.hoisted(() => ({ listRounds: vi.fn(), listTracks: vi.fn() }));
+const api = vi.hoisted(() => ({ listRounds: vi.fn(), listTrackSummaries: vi.fn() }));
 vi.mock('../../services/apiRounds.js', () => ({ listRounds: api.listRounds }));
-vi.mock('../../services/apiTracks.js', () => ({ listTracks: api.listTracks }));
+vi.mock('../../services/apiTracks.js', () => ({ listTrackSummaries: api.listTrackSummaries }));
 
 import { SongLinkChips, SongLinksEditor } from './SongLinks.jsx';
 
@@ -45,7 +45,7 @@ describe('SongLinkChips', () => {
 describe('SongLinksEditor', () => {
   beforeEach(() => {
     api.listRounds.mockReset().mockResolvedValue({ rounds: ROUNDS });
-    api.listTracks.mockReset().mockResolvedValue(TRACKS);
+    api.listTrackSummaries.mockReset().mockResolvedValue(TRACKS);
   });
 
   it('hides already-linked records from the picker options', async () => {

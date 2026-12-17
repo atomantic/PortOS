@@ -33,6 +33,14 @@ describe('system automations on the timeline', () => {
     ]);
   });
 
+  it('draws a running loop once even though it also registers a scheduler event', () => {
+    const nodes = buildAutomationNodes({
+      events: [{ id: 'loop:l1', type: 'interval', intervalMs: 3_600_000, active: true, metadata: { source: 'loops' } }],
+      loops: [{ id: 'l1', name: 'Nightly digest', status: 'running', intervalMs: 3_600_000, lastRun: NOW }],
+    });
+    expect(nodes.map(node => node.id)).toEqual(['automation:loop:l1']);
+  });
+
   it('projects automations and never rings a collision for one that runs no agent', () => {
     const [backup] = buildAutomationNodes({ events: [{ id: 'backup-daily', type: 'cron', cron: '0 13 * * *', active: true }] });
     const job = { id: 'job:x', kind: 'job', enabled: true, label: 'X', schedule: { type: 'custom', cronExpression: '5 13 * * *' }, lastRun: null };

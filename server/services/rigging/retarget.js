@@ -68,6 +68,7 @@ import {
 import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from './skeletonMapping.js';
 import { runRiggingWorker } from './workerProcess.js';
 import { getModel, mutateModel } from '../imageTo3d/db.js';
+import { failedAttemptPatch, isPublishedOnDisk } from '../imageTo3d/lastGoodResult.js';
 
 /** Per-record directory holding every retarget run's published pair. */
 export const RETARGET_DIR_NAME = 'retarget';
@@ -392,18 +393,20 @@ export async function retargetImageTo3dModel(modelId, options = {}, {
     })));
   } catch (error) {
     if (!entered) throw error;
+    // A failed re-animation keeps the earlier clip (#23656): `clipFile` and `mode`
+    // describe the published artifact, so only a first attempt records them.
+    const published = Boolean(model.retarget?.retargetId) && await isPublishedOnDisk(model.retarget?.assetPath);
     await mutateModel(modelId, (current) => ({
       ...current,
       retarget: {
         ...(current.retarget || {}),
-        status: 'failed',
-        clipFile: basename(clipPath),
-        mode,
-        error: String(error?.message || error).slice(0, 2_000),
-        reason: error?.context?.reason || error?.code || null,
-        metrics: error?.context?.metrics || null,
-        startedAt,
-        completedAt: now(),
+        ...failedAttemptPatch(published, {
+          error: String(error?.message || error).slice(0, 2_000),
+          reason: error?.context?.reason || error?.code || null,
+          metrics: error?.context?.metrics || null,
+          startedAt,
+          completedAt: now(),
+        }, { clipFile: basename(clipPath), mode }),
       },
     })).catch(() => {});
     throw error;

@@ -142,10 +142,10 @@ export default function RigPanel({ record, onRecordChange }) {
         </p>
       )}
 
-      {rig?.status === 'failed' && rig.error && (
+      {rig?.error && rig.status !== 'rigging' && (
         <div role="status" className="mt-2 flex items-start gap-1.5 rounded-md border border-port-error/30 bg-port-error/10 px-3 py-2 text-xs text-port-error">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{rig.error}</span>
+          <span>{rig.status === 'ready' ? `Last rig attempt failed, the earlier rig is kept: ${rig.error}` : rig.error}</span>
         </div>
       )}
 
@@ -223,10 +223,10 @@ export default function RigPanel({ record, onRecordChange }) {
           </div>
         )}
 
-        {retarget?.status === 'failed' && retarget.error && (
+        {retarget?.error && retarget.status !== 'retargeting' && (
           <div role="status" className="mt-2 flex items-start gap-1.5 rounded-md border border-port-error/30 bg-port-error/10 px-3 py-2 text-xs text-port-error">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{retarget.error}</span>
+            <span>{retarget.status === 'ready' ? `Last animation attempt failed, the earlier animation is kept: ${retarget.error}` : retarget.error}</span>
           </div>
         )}
 

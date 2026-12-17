@@ -3,9 +3,7 @@ import { LayoutGrid, Check } from '../icons';
 import { resolveMoodBoardPin } from './mediaDetail.js';
 import toast from '../ui/Toast';
 import CollectionPickerShell from './CollectionPickerShell';
-import { listMoodBoards, createMoodBoard, addMoodBoardItem, removeMoodBoardItem } from '../../services/apiMoodBoard.js';
-
-const loadBoardSummaries = (options) => listMoodBoards({ ...options, view: 'summary' });
+import { listMoodBoardPins, createMoodBoard, addMoodBoardItem, removeMoodBoardItem } from '../../services/apiMoodBoard.js';
 
 // Self-contained "Pin to mood board" popover button, the mood-board sibling of
 // AddToCollectionMenu (issue #1455, follow-up to #911). It reuses the shared
@@ -35,13 +33,9 @@ const SIZES = {
 
 const boardName = (board) => board.name;
 
-// Find the board item this asset is pinned as — by mediaKey when we have a real
-// one, else by the imageUrl we pinned it under.
-const findPinned = (board, { mediaKey, imageUrl }) =>
-  (Array.isArray(board?.items) ? board.items : []).find((it) => (
-    mediaKey ? it?.mediaKey === mediaKey : (!!imageUrl && it?.imageUrl === imageUrl)
-  ));
-
+// Rows are `{ id, name, pinnedItemId }`: the server finds the board item this asset is pinned as —
+// by mediaKey when we have a real one, else by the imageUrl we pinned it under — so the menu never
+// downloads the boards' items.
 export default function PinToMoodBoardMenu({ item, size = 'sm' }) {
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -72,17 +66,19 @@ export default function PinToMoodBoardMenu({ item, size = 'sm' }) {
     setOpen((prev) => !prev);
   };
 
+  // Re-read the rows whenever the asset's identity changes, since `pinnedItemId` is per asset.
+  const loadBoardPins = useCallback((options) => listMoodBoardPins(pinKey, options), [pinKey]);
+
   const handleTogglePin = useCallback(async (board, updateBoards) => {
-    const pinned = findPinned(board, pinKey);
     setBusyId(board.id);
-    if (pinned) {
-      const updated = await removeMoodBoardItem(board.id, pinned.id, { silent: true }).catch((err) => {
+    if (board.pinnedItemId) {
+      const updated = await removeMoodBoardItem(board.id, board.pinnedItemId, { silent: true }).catch((err) => {
         toast.error(err?.message || 'Unpin failed');
         return null;
       });
       setBusyId(null);
       if (!updated) return;
-      updateBoards((prev) => (prev || []).map((b) => (b.id === board.id ? updated : b)));
+      updateBoards((prev) => (prev || []).map((b) => (b.id === board.id ? { ...b, pinnedItemId: null } : b)));
       toast.success(`Removed from ${board.name}`);
       return;
     }
@@ -92,16 +88,13 @@ export default function PinToMoodBoardMenu({ item, size = 'sm' }) {
     });
     setBusyId(null);
     if (!created) return;
-    // The add endpoint returns the new item, not the board — merge it into the
-    // board's items locally so the checkmark flips without a refetch.
-    updateBoards((prev) => (prev || []).map((b) => (
-      b.id === board.id ? { ...b, items: [...(Array.isArray(b.items) ? b.items : []).filter(existing => existing.id !== created.id), created] } : b
-    )));
+    // The add endpoint returns the new item — record its id so the checkmark flips without a refetch.
+    updateBoards((prev) => (prev || []).map((b) => (b.id === board.id ? { ...b, pinnedItemId: created.id } : b)));
     toast.success(`Pinned to ${board.name}`);
-  }, [pinKey, pinPayload]);
+  }, [pinPayload]);
 
   const renderItem = (board, { updateCollections }) => {
-    const pinned = !!findPinned(board, pinKey);
+    const pinned = !!board.pinnedItemId;
     return (
       <button
         type="button"
@@ -125,10 +118,7 @@ export default function PinToMoodBoardMenu({ item, size = 'sm' }) {
       pinError = err;
       return null;
     });
-    const withItem = pinnedItem
-      ? { ...created, items: [...(Array.isArray(created.items) ? created.items : []).filter(existing => existing.id !== pinnedItem.id), pinnedItem] }
-      : created;
-    addToCollectionsState((prev) => ([...(prev || []), withItem]));
+    addToCollectionsState((prev) => ([...(prev || []), { id: created.id, name: created.name, pinnedItemId: pinnedItem?.id ?? null }]));
     if (pinError) {
       toast.error(`Created "${created.name}" but failed to pin: ${pinError.message}`);
     } else {
@@ -167,7 +157,7 @@ export default function PinToMoodBoardMenu({ item, size = 'sm' }) {
         searchPlaceholder="Search boards…"
         renderItem={renderItem}
         onCreated={handleCreated}
-        loadItems={loadBoardSummaries}
+        loadItems={loadBoardPins}
         createItem={createMoodBoard}
         getSortLabel={boardName}
       />

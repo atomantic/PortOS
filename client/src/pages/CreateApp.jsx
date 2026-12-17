@@ -40,6 +40,7 @@ const STANDARDIZE_STEPS = [
   { id: 'apply', label: 'Writing ecosystem.config.cjs' }
 ];
 
+const DETECT_CONNECTION_LOST_MESSAGE = 'Connection lost during detection. Run Import again.';
 const STANDARDIZE_CONNECTION_LOST_MESSAGE = "Connection lost during standardization; it may still finish on the server. Wait for it to finish, then check the app's ecosystem.config.cjs or run Standardize again.";
 
 const stepIconFor = (step) => {
@@ -111,6 +112,8 @@ export default function CreateApp() {
   // The socket handlers are registered once, so they read the live flag from here.
   const standardizingRef = useRef(false);
   useEffect(() => { standardizingRef.current = standardizing; }, [standardizing]);
+  const detectingRef = useRef(false);
+  useEffect(() => { detectingRef.current = detecting; }, [detecting]);
 
   const [setupErrors, setSetupErrors] = useState({});
   const [setupAttempt, setSetupAttempt] = useState(0);
@@ -198,7 +201,14 @@ export default function CreateApp() {
     // terminal frame is lost with the old socket id, so settle rather than spin;
     // re-running is safe because the server refuses a second concurrent run
     // for the same repo (server/services/appOperations.js).
+    // Detection reports only to its socket too, so a drop mid-detection would
+    // leave Import stuck on "Detecting...". Detection only reads files, so a
+    // re-run is safe.
     socketRef.current.on('disconnect', () => {
+      if (detectingRef.current) {
+        setDetecting(false);
+        setError(DETECT_CONNECTION_LOST_MESSAGE);
+      }
       if (!standardizingRef.current) return;
       setStandardizing(false);
       setStandardizeError(STANDARDIZE_CONNECTION_LOST_MESSAGE);

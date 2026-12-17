@@ -20,6 +20,9 @@ export default function useThreejsModelActions({ id, record, setRecord, refetch 
   // after the viewer scrubbed away from it; the URL alone would not change.
   const [seekToken, setSeekToken] = useState(0);
   const previewRef = useRef(null);
+  // The feedback sent with the accepted run, keyed by its operation. The box is
+  // cleared only when that run completes and the box still holds this text.
+  const pendingFeedbackRef = useRef(null);
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
 
@@ -35,6 +38,17 @@ export default function useThreejsModelActions({ id, record, setRecord, refetch 
   useEffect(() => {
     setReferenceImages(record?.referenceImages || []);
   }, [record?.id]);
+
+  useEffect(() => {
+    const pending = pendingFeedbackRef.current;
+    if (!pending) return;
+    const run = record?.runs?.find((entry) => entry.operationId === pending.operationId);
+    if (!run || run.status === 'running') return;
+    pendingFeedbackRef.current = null;
+    if (run.status === 'completed') {
+      setFeedback((current) => (current === pending.text ? '' : current));
+    }
+  }, [record]);
 
   const handleGenerate = async () => {
     if (record?.status === 'generating') return;
@@ -60,7 +74,7 @@ export default function useThreejsModelActions({ id, record, setRecord, refetch 
     if (next) {
       setRecord(next);
       refetch();
-      setFeedback('');
+      pendingFeedbackRef.current = { operationId: next.generationOperationId, text: feedback };
       toast.success(record.spec ? 'Refinement started' : 'Generation started');
     }
   };

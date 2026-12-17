@@ -2,7 +2,6 @@ import { BASE, ENV, TREE, keyOf, memoryFs, options } from './testMemo.testFixtur
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { getAlwaysRunTests } from './ciPlanRules.js';
-import { CATALOG_DIRS, moduleSummaryTestPath } from './moduleCatalog.js';
 import { DIRECTORY_INPUT_LIMIT } from './testMemo/constants.js';
 import { TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createTestMemoAnalyzer, relatedTests } from './testMemo.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
@@ -89,11 +88,6 @@ describe('floor key', () => {
     expect(keyOf({ ...TREE, [alwaysRun]: "import { it } from 'vitest';\nit('x', () => {});\n" }, alwaysRun).floor).toMatchObject({ memoizable: false, reason: 'always-run guard' });
     const never = Object.keys(TEST_MEMO_NEVER).find((path) => path.startsWith('server/') && !getAlwaysRunTests().includes(path));
     expect(keyOf({ ...TREE, [never]: "import { it } from 'vitest';\nit('x', () => {});\n" }, never).floor).toMatchObject({ memoizable: false, reason: TEST_MEMO_NEVER[never] });
-  });
-
-  it('opts every catalog summary guard out of the memo', () => {
-    const summaryGuards = Object.keys(TEST_MEMO_NEVER).filter((path) => path.endsWith('moduleSummaries.test.js'));
-    expect(summaryGuards.sort()).toEqual(CATALOG_DIRS.map(moduleSummaryTestPath).sort());
   });
 
   it('keeps tree scanners out of the memo', () => {

@@ -4,11 +4,16 @@
  * caller sized; colors are passed in so the deck can follow the theme.
  */
 
-/** Size a canvas to its box in device pixels. Returns the 2D context, or null where there is none. */
-export function fitCanvas(canvas) {
+/**
+ * Size a canvas to its box in device pixels. `maxWidth` caps the backing width
+ * (browsers refuse canvases over 32,767 px); CSS stretches the result back to the box.
+ * Returns the 2D context, or null where there is none.
+ */
+export function fitCanvas(canvas, { maxWidth = Infinity } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return null;
   const ratio = Math.min(2, globalThis.devicePixelRatio || 1);
-  const width = Math.max(1, Math.round((canvas.clientWidth || 300) * ratio));
+  let width = Math.max(1, Math.round((canvas.clientWidth || 300) * ratio));
+  if (width > maxWidth) width = Math.max(1, Math.floor(maxWidth));
   const height = Math.max(1, Math.round((canvas.clientHeight || 40) * ratio));
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;

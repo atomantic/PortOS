@@ -28,6 +28,8 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 // re-exporting startingImageFilename).
 export {
   listBoards,
+  listBoardSummaries,
+  listBoardPins,
   listBoardIds,
   listBoardNames,
   mergeBoardsFromSync,

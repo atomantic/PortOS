@@ -3,11 +3,12 @@
 /**
  * Print the shared-module catalog, derived on demand from module headers.
  *
- * Every module directly inside a catalog directory (`CATALOG_DIRS`) opens with
+ * Every module directly inside a catalog directory (discovered from disk) opens with
  * a comment whose first paragraph is a one-sentence summary of at most
  * `SUMMARY_MAX` characters. Longer rationale follows in the same comment, next
- * to the code it describes. Each catalog directory has a test that fails on a
- * missing or over-length summary, and this
+ * to the code it describes. The structural guard
+ * `server/test/guards/modules/moduleSummaries.test.js` fails on a missing or
+ * over-length summary, and this
  * script prints `path — summary — exported names` for every module whose path,
  * exports or header matches all of the given terms (case-insensitive).
  *
@@ -27,7 +28,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { staticImportSpecifiersFromSource } from '../server/lib/staticImportGraph.js';
 import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, exportedNames, isCatalogModuleFile, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
-export { CATALOG_DIRS, exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
+export { exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 

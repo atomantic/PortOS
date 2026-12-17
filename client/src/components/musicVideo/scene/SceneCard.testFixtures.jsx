@@ -16,7 +16,7 @@ vi.mock('../../../services/apiImageVideo.js', async (importOriginal) => ({
 
 vi.mock('../../../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), cancelMediaJob: vi.fn(async () => ({ ok: true })) }));
 
-vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({ ...(await importOriginal()), listTracks: vi.fn(async () => []) }));
+vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({ ...(await importOriginal()), listTrackSummaries: vi.fn(async () => []) }));
 
 const GROK_MAX = GROK_VIDEO_DURATIONS.at(-1);
 

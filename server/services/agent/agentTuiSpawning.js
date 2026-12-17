@@ -713,7 +713,6 @@ export async function spawnTuiAgent({
       phase: 'working',
       executionMode: useDurableRunner ? 'runner-tui' : 'tui',
       tuiSessionId: sessionId,
-      tuiCommand: tuiConfig.commandLine,
       tuiKind,
     }
   });

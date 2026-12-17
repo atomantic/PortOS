@@ -19,13 +19,17 @@ Engineering workflows for PortOS contributors and agents. See the [documentation
 
 ## Auditing the repo
 
+- [Audit method](../../.agents/skills/portos-audit/SKILL.md) gives the order for a whole-repo audit, the recurring defect classes and the false-positive traps.
 - [Audit ledger](AUDIT_LEDGER.md) records structural proposals that were measured and declined, with what would re-open each.
 - `npm run audit:health` checks repository structure, including large files, module sprawl, boot paths, hygiene, bundles, and docs.
 - `npm run audit:fixes -- --days 10` uses the current checkout’s Git history to rank fix-heavy areas and files and find recurring file pairs. It folds tests with a matching source file into that file and counts feature commits that changed a Registry, Manifest, or Catalog file.
 - `npm run audit:runs -- --days 7` summarizes completed CoS runs in `data/cos/agents` by task type and outcome. Prompt sizes are in UTF-8 bytes. The repetition share measures bytes on nonblank lines whose trimmed text occurs at least three times in the largest prompt of each type.
 - `npm run audit:logs -- --days 3` summarizes timestamped stderr entries in `$PM2_HOME/logs` (default `~/.pm2/logs`). The attributed table shows the longest matching static source head and its candidate `file:line` locations from this checkout. The unattributed table uses redacted diagnostic shapes. Both show entry counts, first and last seen in UTC, and how many entries included a stack. Stack frames and untimestamped continuations fold into the preceding timestamped entry in the same file. The PM2 process table groups active and rotated files by process stem and shows entries in the window and untimestamped lines skipped before a timestamped entry. Process names outside the checked-in ecosystem use numbered placeholders.
 
-All four accept `--json` and run locally without model or network calls.
+- `npm run audit:pages -- [--width 390] [--only <regex>]` opens every static `NAV_COMMANDS` page on the running install in a headless browser and prints the pages over a threshold, worst first: time to settle, requests, bytes, slow or large endpoints, duplicate requests (compared with their query strings), HTTP and console errors, element count, sideways overflow and controls without an accessible name. Shell, Browser and paid-generation pages are skipped and listed. Pages the browser never reached (for example during an install restart) are listed apart from measured pages.
+- `npm run audit:endpoints -- [/api/path ...]` reads the GET endpoints a page walk saw (or the paths given) four times each and prints times, size and the largest fields by name and size, never values.
+
+The first four accept `--json` and run locally without model or network calls. The last two target the running install over loopback through the write-blocking transport in `scripts/perf/liveTraffic.js` (writes are refused and listed), accept `--json`, report findings with exit 0, and exit 2 with the existing next-step message when no agent key or browser is usable. They need Chrome (or `LIVE_AUDIT_BROWSER`).
 
 ## Local experiments
 

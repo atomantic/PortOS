@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { link, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertGrokMediaInspection, findGrokMediaOutput, prepareGrokMediaRun } from './mediaRun.js';
+import { GROK_CATALOGS } from '../../services/imageGen/grokCatalog.js';
 
 const scratch = '/render/scratch';
 const inspection = { cwd: scratch, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] };
@@ -26,6 +27,47 @@ describe('Grok media scope', () => {
 
   it('does not let callers supply shell or arbitrary tool names', async () => {
     await expect(prepareGrokMediaRun({ tools: ['GenerateImage', 'run_terminal_command'] })).rejects.toMatchObject({ code: 'GROK_MEDIA_SCOPE_UNAVAILABLE' });
+  });
+
+  describe('restricted read grants (#23709)', () => {
+    afterEach(() => vi.unstubAllEnvs());
+    // Each case is refused before the CLI is spawned.
+    const prepare = async (root, workspace, options) => {
+      const scratchDir = join(root, workspace);
+      await mkdir(join(root, 'grok-home'), { recursive: true });
+      await mkdir(scratchDir, { recursive: true });
+      vi.stubEnv('GROK_HOME', join(root, 'grok-home'));
+      return { scratchDir, run: () => prepareGrokMediaRun({ bin: 'grok', scratchDir, tools: ['image_to_video'], prompt: 'p', catalog: GROK_CATALOGS.unified, ...options }) };
+    };
+
+    it('refuses a 1.x CLI before it writes the workspace profile', async () => fixture(async root => {
+      const { scratchDir, run } = await prepare(root, 'job', { catalog: GROK_CATALOGS.legacy, inputs: ['input-1.png'] });
+      await expect(run()).rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' });
+      await expect(lstat(join(scratchDir, '.grok'))).rejects.toMatchObject({ code: 'ENOENT' });
+    }));
+
+    it.each([['../secret.png'], ['*.png'], ['.grok'], ['input-1.png']])('grants no path, glob or missing input (%s)', async name => fixture(async root => {
+      const { run } = await prepare(root, 'job', { inputs: [name] });
+      await expect(run()).rejects.toMatchObject({ code: 'GROK_MEDIA_SCOPE_UNAVAILABLE' });
+    }));
+
+    it.skipIf(process.platform === 'win32')('never grants a staged input that links elsewhere', async () => fixture(async root => {
+      const { scratchDir, run } = await prepare(root, 'job', { inputs: ['input-1.png'] });
+      await writeFile(join(root, 'private.png'), 'private');
+      await symlink(join(root, 'private.png'), join(scratchDir, 'input-1.png'));
+      await expect(run()).rejects.toMatchObject({ code: 'GROK_MEDIA_SCOPE_UNAVAILABLE' });
+      await rm(join(scratchDir, 'input-1.png'));
+      await link(join(root, 'private.png'), join(scratchDir, 'input-1.png'));
+      await expect(run()).rejects.toMatchObject({ code: 'GROK_MEDIA_SCOPE_UNAVAILABLE' });
+    }));
+
+    it('reports an unavailable scoped read when the workspace path is rule syntax', async () => fixture(async root => {
+      const { scratchDir, run } = await prepare(root, 'job (1)', { inputs: ['input-1.png'] });
+      await writeFile(join(scratchDir, 'input-1.png'), 'frame');
+      const refused = run();
+      await expect(refused).rejects.toMatchObject({ code: 'GROK_MEDIA_INPUT_READ_UNAVAILABLE', status: 503 });
+      await expect(refused).rejects.not.toThrow(root);
+    }));
   });
 
   it('uses this session’s media directory, rejects ambiguity, and prefers the exact staged path', async () => fixture(async root => {

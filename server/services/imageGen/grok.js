@@ -26,7 +26,7 @@ import {
 } from './modes.js';
 import { detectGrokCatalog, grokImageToolFor } from './grokCatalog.js';
 import { GROK_ASPECT_RATIOS } from '../../lib/imageGenCapabilities.js';
-import { cliPromptImageNames, resolveInputImages, stageCliPromptImages } from './inputImages.js';
+import { cliPromptImageName, cliPromptImageNames, resolveInputImages, stageCliPromptImages } from './inputImages.js';
 import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/imageInputProvenance.js';
 import { assertSnapshotForAdapter } from './reviewedReference.js';
 import { cloudPromptRequired } from './cloudProviderConfig.js';
@@ -219,7 +219,10 @@ async function generateImagePrepared({
   try {
     const reviewedReferenceBytes = await assertSnapshotForAdapter(reviewedReferenceSnapshot, jobId, inputImages.initPath, inputImages.referencePaths);
     await stageCliPromptImages({ paths: inputImages.paths, scratchDir, reviewedReferenceBytes });
-    mediaRun = await prepareGrokMediaRun({ bin: grokPath || DEFAULT_BIN, scratchDir, tools: [toolName], prompt: fullPrompt, operator: grokOperatorRender === true && !mindResearch });
+    mediaRun = await prepareGrokMediaRun({
+      bin: grokPath || DEFAULT_BIN, scratchDir, tools: [toolName], prompt: fullPrompt, catalog,
+      operator: grokOperatorRender === true && !mindResearch, inputs: inputImages.paths.map(cliPromptImageName),
+    });
   } catch (error) {
     await runner.removeScratchDirectory(scratchDir);
     throw error;

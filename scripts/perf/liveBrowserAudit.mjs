@@ -12,36 +12,13 @@ import { performance } from 'node:perf_hooks';
 import { createTrafficAccumulator, idleBytesPerMinute } from './collectionTraffic.js';
 import {
   NEXT_STEPS, createEndpointRedactor, installLiveTransport, liveFindings, parseLiveAuditArgs,
-  phaseTotals, preflightLiveTransport, resolveLiveOrigin, sameOrigin,
+  phaseTotals, sameOrigin,
 } from './liveTraffic.js';
-import { requestApi, resolveCredentials } from '../portos-api.js';
-import { isDirectlyInvoked } from '../lib/directInvocation.js';
+import { CDP_EVENTS, STAGE_TIMEOUT_MS, openLiveSession, waitForUsefulContent } from './liveBrowserSession.js';
+import { requestApi } from '../portos-api.js';
 
-const EVENTS = ['requestWillBeSent', 'responseReceived', 'dataReceived', 'loadingFinished', 'loadingFailed',
-  'webSocketCreated', 'webSocketClosed', 'webSocketFrameSent', 'webSocketFrameReceived'];
-const STAGE_TIMEOUT_MS = 30000;
 const OBSERVATION_TAIL_MS = 2000;
-// Completed-data state: the shell is mounted and no loading skeleton
-// (PageSkeleton / Skeleton render role=status aria-busy=true) remains.
-const settled = () => document.getElementById('main-content') !== null
-  && document.querySelector('[role="status"][aria-busy="true"]') === null;
-
-// Useful content also requires no HTTP request still in flight (route chunks,
-// API reads, media): right after an in-app navigation the previous page's
-// settled DOM is still mounted, so the DOM check alone would pass early.
-// Socket.IO polling is excluded: an engine.io long-poll is held open by design
-// (it is transport, not page content) and would otherwise stall the gate
-// whenever the websocket upgrade is slow. Its bytes are still accounted.
-async function waitForUsefulContent(page, traffic, signal) {
-  const deadline = performance.now() + STAGE_TIMEOUT_MS;
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  for (;;) {
-    const contentPending = Object.keys(traffic.pendingByEndpoint()).some(endpoint => endpoint !== '/socket.io/');
-    if (!contentPending && await page.evaluate(settled)) return;
-    if (performance.now() > deadline) throw new Error('useful content not reached');
-    await delay(50, undefined, { signal });
-  }
-}
+import { isDirectlyInvoked } from '../lib/directInvocation.js';
 
 // Prefer a real in-app link (what a user clicks); otherwise drive the data
 // router through history so the shell is not reloaded.
@@ -79,7 +56,7 @@ async function measure({ browser, origin, token, args, catalog, report, signal }
     const page = await context.newPage();
     page.setDefaultTimeout(STAGE_TIMEOUT_MS);
     const cdp = await context.newCDPSession(page);
-    for (const name of EVENTS) cdp.on('Network.' + name, event => traffic.event(name, event));
+    for (const name of CDP_EVENTS) cdp.on('Network.' + name, event => traffic.event(name, event));
     await cdp.send('Network.enable');
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
     try {
@@ -151,23 +128,12 @@ export async function runLiveAudit({ args, env = process.env, chromium, catalog,
     report.unverified = { reason, nextStep: NEXT_STEPS[reason] };
     return report;
   };
-  const { url, token } = await resolveCredentials(env);
-  let origin;
-  try { origin = resolveLiveOrigin(url); } catch (error) { return unverified(error.reason || 'invalid-origin'); }
-  const preflight = await preflightLiveTransport({ origin, token, request });
-  if (!preflight.ok) return unverified(preflight.reason);
-  const delegated = preflight.mode === 'delegated-session';
-  report.transport = {
-    mode: preflight.mode, origin: 'loopback-http',
-    credentialSource: !delegated ? 'none' : env.PORTOS_API_TOKEN ? 'PORTOS_API_TOKEN' : 'agent-key-file',
-  };
-  let browser;
+  const session = await openLiveSession({ env, chromium, request });
+  if (session.unverified) return unverified(session.unverified);
+  const { origin, token, browser } = session;
+  report.transport = session.transport;
   try {
-    browser = await chromium.launch({ headless: true, chromiumSandbox: true, ...(env.LIVE_AUDIT_BROWSER
-      ? { executablePath: env.LIVE_AUDIT_BROWSER } : { channel: 'chrome' }) });
-  } catch { return unverified('browser-unavailable'); }
-  try {
-    await measure({ browser, origin, token: delegated ? token : null, args, catalog, report, signal });
+    await measure({ browser, origin, token, args, catalog, report, signal });
   } catch {
     report.status = 'failed';
     report.findings.push({ phase: 'setup', endpoint: 'browser', reason: 'browser-setup', count: 1 });

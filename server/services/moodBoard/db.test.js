@@ -131,22 +131,44 @@ describe.skipIf(!runDb)('mood board DB round-trip', () => {
     expect(list.some((b) => b.id === board.id)).toBe(true);
   });
 
-  it('projects item analysis out of list summaries without changing the board or item order', async () => {
-    const board = await db.createBoard({ name: 'Summary fixture' });
+  it('summarizes boards in SQL without shipping taste, style or item analysis', async () => {
+    const board = await db.createBoard({ name: 'Summary fixture', description: 'Fixture notes' });
     created.push(board.id);
-    const empty = (await db.listBoards({ omitItemAnalysis: true })).find(row => row.id === board.id);
-    expect(empty).toEqual(board);
+    const empty = (await db.listBoardSummaries()).find(row => row.id === board.id);
+    expect(empty).toMatchObject({
+      name: 'Summary fixture', description: 'Fixture notes', itemCounts: { total: 0 }, hasTaste: false, hasStyle: false, previewItems: [], visualCount: 0,
+    });
 
     const image = await db.addBoardItem(board.id, { type: 'image', mediaKey: 'image:summary-fixture.png' });
     await db.addBoardItem(board.id, { type: 'text', text: 'Retain this note' });
     await db.updateBoardItem(board.id, image.id, { analysis: { prompt: 'Example analysis' } });
-    const full = (await db.listBoards()).find(row => row.id === board.id);
-    const { analysis, ...imageSummary } = full.items[0];
-    expect(analysis.prompt).toBe('Example analysis');
+    await db.updateBoard(board.id, { style: { prompt: 'Ink washes' } });
+    const full = await db.getBoard(board.id);
 
-    const summary = (await db.listBoards({ omitItemAnalysis: true })).find(row => row.id === board.id);
-    expect(summary).toEqual({ ...full, items: [{ ...imageSummary, analyzed: true }, full.items[1]] });
+    const summary = (await db.listBoardSummaries()).find(row => row.id === board.id);
+    expect(summary).toMatchObject({
+      itemCounts: { images: 1, videos: 0, texts: 1, total: 2 }, analysis: { analyzed: 1, media: 1 }, hasStyle: true, visualCount: 1,
+    });
+    expect(summary.previewItems).toEqual([{ id: image.id, type: 'image', mediaKey: 'image:summary-fixture.png', imageUrl: undefined, caption: undefined }]);
+    expect(summary.updatedAt).toBe(full.updatedAt);
+    expect(JSON.stringify(summary)).not.toContain('Example analysis');
     expect(await db.getBoard(board.id)).toEqual(full);
+  });
+
+  it('finds the item an asset is pinned as by media key, else by image URL', async () => {
+    const pinned = await db.createBoard({ name: 'Pinned here' });
+    const other = await db.createBoard({ name: 'Not pinned' });
+    created.push(pinned.id, other.id);
+    const byKey = await db.addBoardItem(pinned.id, { type: 'image', mediaKey: 'image:pin-fixture.png', imageUrl: '/data/images/pin-fixture.png' });
+    const byUrl = await db.addBoardItem(pinned.id, { type: 'image', imageUrl: '/data/image-refs/sheet-fixture.png' });
+    const pinFor = async (lookup, id) => (await db.listBoardPins(lookup)).find(row => row.id === id);
+
+    expect(await pinFor({ mediaKey: 'image:pin-fixture.png' }, pinned.id)).toEqual({ id: pinned.id, name: 'Pinned here', pinnedItemId: byKey.id });
+    expect(await pinFor({ imageUrl: '/data/image-refs/sheet-fixture.png' }, pinned.id)).toMatchObject({ pinnedItemId: byUrl.id });
+    expect(await pinFor({ mediaKey: 'image:pin-fixture.png' }, other.id)).toEqual({ id: other.id, name: 'Not pinned', pinnedItemId: null });
+    // A media key wins: a URL that matches another item is ignored when a key is given.
+    expect(await pinFor({ mediaKey: 'image:absent.png', imageUrl: '/data/image-refs/sheet-fixture.png' }, pinned.id)).toMatchObject({ pinnedItemId: null });
+    expect(await pinFor({}, pinned.id)).toMatchObject({ pinnedItemId: null });
   });
 
   it('persists a complete composite independently from its source boards', async () => {

@@ -39,7 +39,7 @@ import {
   ALBUM_RELEASE_YEAR_MIN,
   ALBUM_RELEASE_YEAR_MAX,
 } from '../../services/apiAlbums.js';
-import { listTracks } from '../../services/apiTracks.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
 
 // Cap cover uploads so the base64 round-trip stays small. Enforced by
 // GalleryImagePicker's `maxBytes`.
@@ -105,7 +105,7 @@ export default function AlbumsManager() {
     setLoadError(null);
     Promise.all([
       listAlbums({ silent: true }),
-      listTracks({ silent: true }),
+      listTrackSummaries({ silent: true }),
     ])
       .then(([albumList, trackList]) => {
         if (!active) return;

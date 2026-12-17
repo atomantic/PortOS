@@ -16,6 +16,8 @@ import { Link } from '../../../lib/router/index.js';
 import { Copy, Disc3, Loader2, Plus, Repeat, Scissors, Trash2, Undo2 } from '../../icons';
 import useKeyCapture from '../../../hooks/useKeyCapture';
 import LoadFailedState from '../../ui/LoadFailedState';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StudioDeck from '../studio/StudioDeck';
 import { importDawTrack } from '../../../services/apiDaw.js';
 import { createTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
@@ -161,6 +163,8 @@ function LaneInspector({ session, lane, source, live, studio, onEdit, onRerender
 export default function DawWorkspace({ sessionId }) {
   const daw = useDawSession(sessionId);
   const { session, edit } = daw;
+  // Leaving with an unsaved edit (a failed save or one inside the autosave delay) asks first; leaving sends it.
+  const routeGuard = useUnsavedChangesGuard(daw.save.status !== 'saved');
   const compiler = useDawSynthCompiler();
   const { engine, controls, transport, sources, live, rerenderSynth, error: playError } = useDawEngine(session, { compileSynth: compiler.compile });
   const [selection, setSelection] = useState(null); // { laneId, clipId }
@@ -312,6 +316,15 @@ export default function DawWorkspace({ sessionId }) {
 
   return (
     <div className="@container flex min-h-full flex-col gap-3 p-3">
+      <UnsavedChangesConfirm
+        guard={routeGuard}
+        when={daw.save.status !== 'saving'}
+        question="Leave with unsaved DAW edits? They will be saved as you leave."
+        label={`Leave ${session.title} with unsaved edits`}
+        confirmText="Leave"
+        cancelText="Stay"
+        onDiscard={routeGuard.proceed}
+      />
       <header className="flex flex-wrap items-end gap-2 rounded-lg border border-port-border bg-port-card p-3">
         <Link to="/music/daw" className="self-center text-xs text-port-accent hover:underline">Sessions</Link>
         <CommitText id={`${prefix}-title`} label="Session" value={session.title} maxLength={200} onCommit={(title) => setField({ title })} className="min-w-48 flex-1" />

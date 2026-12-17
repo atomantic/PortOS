@@ -8,9 +8,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { BOUNDED_DYNAMIC_IMPORTS, createModuleGraph, MODULE_SOURCE_RE, moduleSpecifiers, resolveModuleCandidates } from './lib/moduleGraph.js';
-import { CATALOG_DIRS, moduleSummaryTestPath } from './lib/moduleCatalog.js';
 import { auditBundle } from './lib/repoHealthBundle.js';
-import { TEST_MEMO_NEVER } from './lib/testMemo/constants.js';
 
 const WORKSPACES = ['server', 'client', 'scripts', 'autofixer', 'browser'];
 const SPRAWL_ROOTS = ['server/lib', 'server/services', 'server/routes', 'client/src/lib',
@@ -270,14 +268,7 @@ function docs(root, flat) {
       && !readme.includes(`\`${posix.basename(path)}/\``)
       && !readme.includes(`](${posix.basename(path)}/`)).sort();
   }
-  const catalogTests = new Set(CATALOG_DIRS.map(moduleSummaryTestPath));
-  const memoExemptionWithoutCatalog = Object.keys(TEST_MEMO_NEVER)
-    .filter((path) => /(?:\/|\.)moduleSummaries\.test\.js$/.test(path) && !catalogTests.has(path))
-    .map((path) => path === moduleSummaryTestPath('lib') ? 'lib' : posix.dirname(path))
-    .sort();
-  return { unindexedFeatureCount: unindexedFeatures.length, unindexedFeatures, undocumented, missingReadmes,
-    catalogWithoutMemoExemption: CATALOG_DIRS.filter((dir) => !Object.hasOwn(TEST_MEMO_NEVER, moduleSummaryTestPath(dir))).sort(),
-    memoExemptionWithoutCatalog };
+  return { unindexedFeatureCount: unindexedFeatures.length, unindexedFeatures, undocumented, missingReadmes };
 }
 
 function pathSummary(label, paths) {
@@ -328,9 +319,7 @@ function markdown(report) {
       case 'docs':
         lines.push(...pathSummary('Unindexed feature docs', value.unindexedFeatures),
           ...Object.entries(value.undocumented).flatMap(([path, dirs]) => pathSummary(`Undocumented directories in \`${path}\``, dirs)),
-          ...(value.missingReadmes.length ? pathSummary('Missing READMEs', value.missingReadmes) : []),
-          `- Catalog directories without memo exemption: ${value.catalogWithoutMemoExemption.join(', ') || 'none'}`,
-          `- Memo exemptions without catalog directory: ${value.memoExemptionWithoutCatalog.join(', ') || 'none'}`);
+          ...(value.missingReadmes.length ? pathSummary('Missing READMEs', value.missingReadmes) : []));
         break;
     }
   }

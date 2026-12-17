@@ -20,7 +20,7 @@ import { useState, useMemo } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Link2, Plus, X } from '../icons';
 import { listRounds } from '../../services/apiRounds.js';
-import { listTracks } from '../../services/apiTracks.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import {
@@ -29,7 +29,7 @@ import {
 
 // The editor owns the error UI, so the requests are silent.
 const fetchRounds = () => listRounds({ silent: true }).then((res) => res?.rounds);
-const fetchTracks = () => listTracks({ silent: true });
+const fetchTracks = () => listTrackSummaries({ silent: true });
 
 // What a chip/row shows: the target's current title when we can see it, else the
 // label captured when the link was made, else the raw id (never blank).

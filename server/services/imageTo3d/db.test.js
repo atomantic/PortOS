@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as connection from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
+vi.mock('./lastGoodResult.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  // Stand-in for the disk probe: only paths naming "kept" have a published file.
+  isPublishedOnDisk: async (path) => typeof path === 'string' && path.includes('kept'),
+}));
+
 import { getModel, listGeneratingModelSummaries, listModels, listModelsPage, recoverInterruptedModels } from './db.js';
 
 const health = await connection.checkHealth();
@@ -96,5 +102,36 @@ describe.skipIf(!runDb)('image-to-3D activity projection', () => {
 
     expect((await getModel('fine')).rig.status).toBe('ready');
     expect((await getModel('gone', { includeDeleted: true })).rig.status).toBe('rigging');
+  });
+
+  it('boot recovery restores the earlier result of an interrupted or failed attempt (#23656)', async () => {
+    await connection.query('DELETE FROM image_to_3d_models');
+    const base = { name: 'Example mesh', updatedAt: '2026-01-01T00:00:00Z', deleted: false };
+    const records = [
+      { ...base, id: 'rerender', status: 'generating', assetPath: '/kept/model.glb', generationOperationId: 'op', runs: [{ operationId: 'op', status: 'running' }] },
+      { ...base, id: 'first', status: 'generating', assetPath: null, generationOperationId: 'op', runs: [] },
+      { ...base, id: 'legacy', status: 'failed', assetPath: '/kept/model.glb', error: 'old failure', rig: { status: 'failed', rigId: 'r', assetPath: '/kept/rig.glb', error: 'refused' } },
+      { ...base, id: 'lost', status: 'failed', assetPath: '/gone/model.glb', error: 'old failure' },
+      { ...base, id: 'rerig', status: 'ready', assetPath: '/kept/model.glb', rig: { status: 'rigging', rigId: 'r', assetPath: '/kept/rig.glb' }, retarget: { status: 'retargeting', retargetId: 't', clipFile: 'a.glb', assetPath: '/kept/t.glb' } },
+    ];
+    await connection.query(
+      `INSERT INTO image_to_3d_models (id, name, status, deleted, updated_at, data)
+       SELECT value->>'id', value->>'name', value->>'status',
+              (value->>'deleted')::boolean, (value->>'updatedAt')::timestamptz, value
+       FROM jsonb_array_elements($1::jsonb)`,
+      [JSON.stringify(records)],
+    );
+
+    expect(await recoverInterruptedModels()).toEqual({ recovered: 4 });
+
+    expect(await getModel('rerender')).toMatchObject({ status: 'ready', assetPath: '/kept/model.glb', generationOperationId: null });
+    expect((await getModel('rerender')).error).toMatch(/interrupted by a server restart/);
+    expect(await getModel('first')).toMatchObject({ status: 'failed' });
+    expect(await getModel('legacy')).toMatchObject({ status: 'ready', error: 'old failure', rig: { status: 'ready', rigId: 'r' } });
+    expect((await getModel('lost')).status).toBe('failed');
+    const rerig = await getModel('rerig');
+    expect(rerig.rig).toMatchObject({ status: 'ready', rigId: 'r', assetPath: '/kept/rig.glb' });
+    expect(rerig.rig.error).toMatch(/interrupted/);
+    expect(rerig.retarget).toMatchObject({ status: 'ready', retargetId: 't', clipFile: 'a.glb' });
   });
 });

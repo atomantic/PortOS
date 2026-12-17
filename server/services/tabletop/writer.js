@@ -23,6 +23,7 @@ import {
 import { checkTabletopRules, TABLETOP_RULES_GRAMMAR } from '../../lib/tabletop/tabletopRules.js';
 import { tabletopRulesSchema } from '../../lib/tabletop/tabletopValidation.js';
 import { appendWriterHistory, requireTabletopGame } from './records.js';
+import { assertTextFitsKnownWindow } from '../promptRunner/windowCheck.js';
 
 const promptRunner = () => import('../promptRunner.js');
 
@@ -36,6 +37,13 @@ const formatLine = (game) => (game.format === TABLETOP_FORMAT.CARD
   : 'FORMAT: Board game.');
 const rosterKind = (c) => (isTabletopCardBack(c) ? 'card back' : c.kind);
 
+// Component printed text is shortened in the roster; the heading says so, so
+// the model never reads a cut sentence as the real card text. Rulebook bodies
+// are never shortened (AGENTS.md: send model input as written).
+const ROSTER_TEXT_CHARS = 160;
+const RULES_COMPONENT_TEXT_CHARS = 300;
+const componentsHeading = (count, chars) => `COMPONENTS (${count}; printed text shortened to ${chars} characters)`;
+
 function gameContext(game) {
   const facts = [
     game.theme && `Theme: ${game.theme}`,
@@ -44,34 +52,31 @@ function gameContext(game) {
     game.minAge ? `Ages: ${game.minAge}+` : '',
     game.artStyle && `Art style: ${game.artStyle}`,
   ].filter(Boolean);
-  const roster = game.components.map((c) => `- [${rosterKind(c)}] ${c.name}${c.group ? ` (${c.group})` : ''} ×${c.quantity}${c.text ? `: ${c.text.slice(0, 160)}` : ''}`);
+  const roster = game.components.map((c) => `- [${rosterKind(c)}] ${c.name}${c.group ? ` (${c.group})` : ''} ×${c.quantity}${c.text ? `: ${c.text.slice(0, ROSTER_TEXT_CHARS)}` : ''}`);
   const sections = game.rulebook.map((s) => `- ${s.title}`);
   return [
     `GAME: ${game.name}`,
     formatLine(game),
     game.pitch ? `PITCH:\n${game.pitch}` : 'PITCH: (none yet)',
     facts.length ? `FACTS:\n${facts.join('\n')}` : '',
-    `EXISTING COMPONENTS (${game.components.length}):\n${roster.join('\n') || '(none yet)'}`,
+    `EXISTING ${componentsHeading(game.components.length, ROSTER_TEXT_CHARS)}:\n${roster.join('\n') || '(none yet)'}`,
     `EXISTING RULEBOOK SECTIONS (${game.rulebook.length}):\n${sections.join('\n') || '(none yet)'}`,
   ].filter(Boolean).join('\n\n');
 }
 
 // Rulebook bodies are what a rules spec is translated from, so the rules
-// target carries them (bounded per section and overall), plus every
-// component's id so card rules and fills can reference them.
-const RULES_SECTION_CHARS = 4000;
-const RULES_CONTEXT_CHARS = 60000;
-
+// target carries every section body whole, plus every component's id so card
+// rules and fills can reference them.
 function rulesContext(game) {
-  const components = game.components.map((c) => `- id "${c.id}" [${rosterKind(c)}] ${c.name}${c.group ? ` group "${c.group}"` : ''} ×${c.quantity}${c.text ? `: ${c.text.slice(0, 300)}` : ''}`);
-  const rulebook = game.rulebook.map((s) => `## ${s.title}\n${s.body.slice(0, RULES_SECTION_CHARS)}`).join('\n\n');
+  const components = game.components.map((c) => `- id "${c.id}" [${rosterKind(c)}] ${c.name}${c.group ? ` group "${c.group}"` : ''} ×${c.quantity}${c.text ? `: ${c.text.slice(0, RULES_COMPONENT_TEXT_CHARS)}` : ''}`);
+  const rulebook = game.rulebook.map((s) => `## ${s.title}\n${s.body}`).join('\n\n');
   return [
     `GAME: ${game.name}`,
     formatLine(game),
     game.pitch ? `PITCH:\n${game.pitch}` : '',
     game.players.min || game.players.max ? `PLAYERS: ${game.players.min ?? '?'}–${game.players.max ?? '?'}` : '',
-    `COMPONENTS (${game.components.length}):\n${components.join('\n') || '(none yet)'}`,
-    `RULEBOOK:\n${rulebook || '(none yet)'}`.slice(0, RULES_CONTEXT_CHARS),
+    `${componentsHeading(game.components.length, RULES_COMPONENT_TEXT_CHARS)}:\n${components.join('\n') || '(none yet)'}`,
+    `RULEBOOK:\n${rulebook || '(none yet)'}`,
     game.rules ? `CURRENT RULES SPEC (revise it rather than starting over unless asked):\n${JSON.stringify(game.rules)}` : '',
   ].filter(Boolean).join('\n\n');
 }
@@ -199,6 +204,8 @@ export async function runTabletopWriter(gameId, { target, kind = null, request, 
   assertProvider(provider, { message: `No AI provider is available — add or enable one under ${PROVIDERS_PAGE_BREADCRUMB}`, code: 'NO_PROVIDER' });
 
   const { sentPrompt, promptAdditions } = buildTabletopWriterRequest(game, { target, kind, request });
+  // Refuse rather than cut: the model gets exactly the text the designer sees in the preview.
+  await assertTextFitsKnownWindow(provider, selectedModel, sentPrompt, 'Tabletop writer prompt');
   const shapePredicate = {
     rulebook: (o) => o && Array.isArray(o.sections),
     rules: (o) => o && o.rules && typeof o.rules === 'object' && !Array.isArray(o.rules),

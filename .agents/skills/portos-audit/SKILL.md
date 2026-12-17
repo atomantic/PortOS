@@ -1,0 +1,39 @@
+---
+name: portos-audit
+description: How to run a whole-repository audit in PortOS - read the ledger and open work first, run the audit:* probes, group recent fixes by root cause, trace each area from component to storage and back, verify every claim on main before filing, and check the recurring defect classes and false-positive traps. Invoke when auditing the repo, sweeping for a defect class, or deciding whether a finding is real.
+---
+
+# Auditing the repo
+
+Run the steps in order. Each one narrows the work for the next.
+
+1. **Read first.** Read the [audit ledger](../../../docs/internal/AUDIT_LEDGER.md) so declined proposals are not measured again. List open work with `gh issue list --state open` and `gh pr list --state open`. Skip anything already claimed, assigned or in an open PR.
+2. **Run the probes.** All four run locally with no model or network calls and accept `--json`:
+   - `npm run audit:health` checks structure, large files, boot paths, hygiene, bundles and docs.
+   - `npm run audit:fixes -- --days 10` ranks fix-heavy areas and recurring file pairs from Git history.
+   - `npm run audit:runs -- --days 7` summarizes completed CoS runs by task type and outcome.
+   - `npm run audit:logs -- --days 3` summarizes stderr entries in the PM2 logs and attributes them to source.
+3. **Group recent fixes by root cause.** Three or more fixes with one cause suggest a structural problem. Check the ledger before proposing a structural change.
+4. **Trace each chosen area** from the component to its route, service and storage, then back through the change event that should refresh the view. Most defects sit at one of those seams.
+5. **Verify, then file.** Reproduce the claim, or re-read the code on freshly fetched `main`, before filing. File each confirmed finding as you go with [portos-file-issue](../portos-file-issue/SKILL.md). Record each measured-and-declined proposal as a ledger row.
+
+## Recurring defect classes
+
+- Unsaved input with no guard before navigation or replacement.
+- A change event that the bridge or page ignores, so the view goes stale.
+- A failed attempt that replaces good output.
+- Model input cut without a label. Additions must be labeled and the exact sent prompt must be shown ([AI Provider Usage Policy](../../../AGENTS.md#ai-provider-usage-policy)).
+- Lists that send whole records where an id or a summary is enough.
+
+## False-positive traps
+
+- Unnamed controls judged by their text content. Read the accessible name in the markup.
+- Redacted URLs read as duplicates. Compare the real route or value.
+- "Never called" routes added recently. Check the caller allowlist in `server/lib/apiRouteCallerAllowlist.js` and the client wrappers first.
+- A timeout seen only under local load. Re-run the test alone before filing, as [portos-file-issue](../portos-file-issue/SKILL.md) describes.
+
+## Before publishing
+
+- Browser findings need reproduction on macOS, the primary target, or shared-code, server, security or data impact ([AGENTS.md](../../../AGENTS.md)).
+- Security findings are assessed against the Security Model in [AGENTS.md](../../../AGENTS.md) and [the risk assessment](../../../docs/SECURITY_RISK_ASSESSMENT.md).
+- Keep live data, machine identifiers and home paths out of issue bodies and ledger rows. Cite issues, SHAs and repo-relative paths.

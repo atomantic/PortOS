@@ -459,7 +459,11 @@ describe('StoryboardAnimatic clips', () => {
     expect(screen.getByLabelText('Clip for Three')).toBeTruthy();
     expect(screen.queryByLabelText('Clip for Four')).toBeNull();
     expect(next.getAttribute('aria-hidden')).toBe('true');
-    // The next clip loads in full; the one after it only its metadata until it is next.
+    // Before any play or seek nothing is downloaded beyond the current shot's first frame.
+    expect(next.getAttribute('preload')).toBe('none');
+    expect(screen.getByLabelText('Clip for Three').getAttribute('preload')).toBe('none');
+    // The first seek of the visit starts the gapless loading: the next clip in full, the one after only its metadata.
+    fireEvent.seeked(screen.getByLabelText('Song for the storyboard animatic'));
     expect(next.getAttribute('preload')).toBe('auto');
     expect(screen.getByLabelText('Clip for Three').getAttribute('preload')).toBe('metadata');
     Object.defineProperty(next, 'readyState', { value: 4, configurable: true });

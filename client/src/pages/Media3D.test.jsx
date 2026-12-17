@@ -173,14 +173,15 @@ describe('Media3D — generation workspace', () => {
     await emitModel('image-to-3d:changed', { id: 'm1' });
     expect(screen.getByRole('button', { name: /Generating 70%/ })).toBeInTheDocument();
     await emitModel('connect');
-    expect(getImageTo3dModel).toHaveBeenCalledTimes(3);
+    // The m1 event reads it twice (generation lifecycle + its library row); the library row is not re-read on connect.
+    expect(getImageTo3dModel).toHaveBeenCalledTimes(4);
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     getImageTo3dModel.mockResolvedValue({ id: 'm1', status: 'ready', assetPath: '/example.glb', runs: [] });
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(screen.getByTestId('glb-viewer')).toHaveTextContent('/example.glb');
-    expect(getImageTo3dModel).toHaveBeenCalledTimes(4);
+    expect(getImageTo3dModel).toHaveBeenCalledTimes(5);
     vi.useRealTimers();
   });
 
@@ -396,6 +397,45 @@ describe('Media3D — Blender models', () => {
     await act(async () => blenderRead.reject(new Error('Blender unavailable')));
     expect(screen.getByRole('link', { name: /Example mesh/ })).toBeInTheDocument();
     expect(screen.getByText(/Could not load your Blender models.*Blender unavailable/)).toBeInTheDocument();
+  });
+
+  it('updates a render tile in place when its completion event arrives, without reloading the list', async () => {
+    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' }]);
+    getImageTo3dModel.mockResolvedValue({ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-03T00:00:00.000Z' });
+    renderAt();
+    expect(await screen.findByRole('link', { name: /Example mesh/ })).toHaveTextContent('Rendering on-device');
+    listImageTo3dModels.mockClear();
+    await emitModel('image-to-3d:changed', { id: 'm1' });
+    await waitFor(() => expect(screen.getByRole('link', { name: /Example mesh/ })).toHaveTextContent('Ready'));
+    expect(getImageTo3dModel).toHaveBeenCalledTimes(1);
+    expect(getImageTo3dModel).toHaveBeenCalledWith('m1', { silent: true });
+    expect(listImageTo3dModels).not.toHaveBeenCalled();
+  });
+
+  it('coalesces a burst of progress events into one in-flight read plus one trailing read', async () => {
+    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' }]);
+    getImageTo3dModel.mockResolvedValue({ id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' });
+    renderAt();
+    await screen.findByRole('link', { name: /Example mesh/ });
+    getImageTo3dModel.mockClear();
+    getImageTo3dModel.mockImplementation(() => new Promise((resolve) => { setTimeout(() => resolve({ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-03T00:00:00.000Z' }), 0); }));
+    await act(async () => {
+      for (let i = 0; i < 100; i += 1) {
+        for (const fn of socketHandlers.get('image-to-3d:changed') || []) fn({ id: 'm1' });
+      }
+    });
+    await waitFor(() => expect(screen.getByRole('link', { name: /Example mesh/ })).toHaveTextContent('Ready'));
+    expect(getImageTo3dModel.mock.calls.length).toBeLessThanOrEqual(2);
+    getImageTo3dModel.mockReset();
+  });
+
+  it('removes a row whose record was deleted elsewhere', async () => {
+    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-01T00:00:00.000Z' }]);
+    getImageTo3dModel.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
+    renderAt();
+    await screen.findByRole('link', { name: /Example mesh/ });
+    await emitModel('image-to-3d:changed', { id: 'm1' });
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Example mesh/ })).toBeNull());
   });
 
   it('lists them in the same library with a tag, newest first, and updates on a socket event', async () => {

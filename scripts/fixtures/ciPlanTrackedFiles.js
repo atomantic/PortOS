@@ -1,6 +1,5 @@
 // Synthetic inventory shared by the CI planner's scoped and full plan cases.
 export const TRACKED = [
-  'server/lib/moduleSummaries.test.js',
   'server/lib/bufferedSpawn.js',
   'server/routes/auth.test.js',
   'server/routes/sprites.test.js',
@@ -35,7 +34,6 @@ export const TRACKED = [
   'client/src/components/sprites/WalkWorkflow.test.jsx',
   'client/src/hooks/useAsyncAction.js',
   'client/src/lib/catalogLinks.js',
-  'client/src/lib/moduleSummaries.test.js',
   'client/src/services/apiSprites.test.js',
   'scripts/migrations/210-example.js',
   'scripts/migrations/210-example.test.js',

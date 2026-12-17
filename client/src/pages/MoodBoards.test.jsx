@@ -18,6 +18,13 @@ const renderPage = async () => {
   return result;
 };
 
+// A `GET /api/mood-boards?view=summary` row: counts, flags and previews instead of items.
+const summary = (overrides = {}) => ({
+  id: 'x', name: 'X', description: '', posterImageRef: '', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  itemCounts: { images: 0, videos: 0, texts: 0, total: 0 }, analysis: { analyzed: 0, media: 0 },
+  hasTaste: false, hasStyle: false, visualCount: 0, previewItems: [], ...overrides,
+});
+
 describe('MoodBoards index', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -27,9 +34,9 @@ describe('MoodBoards index', () => {
 
   it('lists boards alphabetically regardless of API order and name case', async () => {
     listMoodBoards.mockResolvedValue(Object.freeze([
-      { id: 'z', name: 'Zebra', items: [] },
-      { id: 'b', name: 'birch', items: [] },
-      { id: 'a', name: 'Amber', items: [] },
+      summary({ id: 'z', name: 'Zebra' }),
+      summary({ id: 'b', name: 'birch' }),
+      summary({ id: 'a', name: 'Amber' }),
     ]));
     await renderPage();
     expect(screen.getAllByRole('button', { name: /^Delete / }).map(button => button.getAttribute('aria-label')))
@@ -38,10 +45,8 @@ describe('MoodBoards index', () => {
 
   it('shows analysis coverage and design-reference status on each card', async () => {
     listMoodBoards.mockResolvedValue([
-      { id: 'a', name: 'Amber', taste: { palette: [] }, items: [
-        { id: '1', type: 'image', analyzed: true }, { id: '2', type: 'video', analyzed: true }, { id: '3', type: 'text', text: 'n' },
-      ] },
-      { id: 'b', name: 'Birch', items: [{ id: '4', type: 'image', analyzed: true }, { id: '5', type: 'image' }] },
+      summary({ id: 'a', name: 'Amber', hasTaste: true, itemCounts: { images: 1, videos: 1, texts: 1, total: 3 }, analysis: { analyzed: 2, media: 2 } }),
+      summary({ id: 'b', name: 'Birch', itemCounts: { images: 2, videos: 0, texts: 0, total: 2 }, analysis: { analyzed: 1, media: 2 } }),
     ]);
     await renderPage();
     const [amber, birch] = screen.getAllByTestId('mood-board-status');
@@ -65,22 +70,22 @@ describe('MoodBoards index', () => {
   });
 
   it('renders the board cards with cover and item thumbnails once boards exist', async () => {
+    // The server keeps the first five visual items; visualCount covers all six.
     listMoodBoards.mockResolvedValue([
-      {
+      summary({
         id: 'board-1',
         name: 'Retro Sci-Fi',
         description: 'Neon aesthetics and space vibes',
-        items: [
+        itemCounts: { images: 5, videos: 1, texts: 1, total: 7 },
+        visualCount: 6,
+        previewItems: [
           { id: 'it-1', type: 'image', imageUrl: '/data/images/cover.png', caption: 'Cyber city' },
           { id: 'it-2', type: 'image', imageUrl: '/data/images/thumb1.png', caption: 'Neon sign' },
           { id: 'it-3', type: 'video', mediaKey: 'video:clip.mp4', imageUrl: '/data/video-thumbnails/clip.jpg', caption: 'Hovercar' },
-          { id: 'it-4', type: 'text', text: 'Some notes on lighting' },
           { id: 'it-5', type: 'image', imageUrl: '/data/images/thumb3.png', caption: 'Spaceship' },
           { id: 'it-6', type: 'image', imageUrl: '/data/images/thumb4.png', caption: 'Terminal' },
-          { id: 'it-7', type: 'image', imageUrl: '/data/images/thumb5.png', caption: 'Astronaut' },
         ],
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
+      }),
     ]);
     await renderPage();
     expect(await screen.findByText('Retro Sci-Fi')).toBeInTheDocument();
@@ -107,16 +112,14 @@ describe('MoodBoards index', () => {
 
   it('uses the canonical poster as the cover and keeps the first pin in the strip', async () => {
     listMoodBoards.mockResolvedValue([
-      {
+      summary({
         id: 'board-2',
         name: 'Ink',
-        description: '',
         posterImageRef: 'board poster.png',
-        items: [
-          { id: 'it-1', type: 'image', imageUrl: '/data/images/pin.png', caption: 'First pin' },
-        ],
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
+        itemCounts: { images: 1, videos: 0, texts: 0, total: 1 },
+        visualCount: 1,
+        previewItems: [{ id: 'it-1', type: 'image', imageUrl: '/data/images/pin.png', caption: 'First pin' }],
+      }),
     ]);
     await renderPage();
     expect((await screen.findByAltText('Ink')).getAttribute('src')).toBe('/data/image-thumbnails/board%20poster.webp');
@@ -125,7 +128,7 @@ describe('MoodBoards index', () => {
 
   it('allows deleting a board with confirmation', async () => {
     listMoodBoards.mockResolvedValue([
-      { id: 'board-1', name: 'Board To Delete', items: [], updatedAt: '2026-01-01T00:00:00.000Z' },
+      summary({ id: 'board-1', name: 'Board To Delete' }),
     ]);
     await renderPage();
     expect(await screen.findByText('Board To Delete')).toBeInTheDocument();
@@ -147,7 +150,7 @@ describe('MoodBoards failed list read', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('shows a Retry instead of the onboarding copy, and recovers on Retry', async () => {
-    listMoodBoards.mockRejectedValueOnce(new Error('503 down')).mockResolvedValue([{ id: 'a', name: 'Amber', items: [] }]);
+    listMoodBoards.mockRejectedValueOnce(new Error('503 down')).mockResolvedValue([summary({ id: 'a', name: 'Amber' })]);
     await renderPage();
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load mood boards');
     expect(screen.queryByText('No mood boards yet')).not.toBeInTheDocument();

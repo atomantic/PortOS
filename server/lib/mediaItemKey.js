@@ -44,3 +44,16 @@ const ANNOTATION_KIND = new Set(ANNOTATION_KINDS);
 
 const parseAnnotationKey = parseKeyOf(ANNOTATION_KIND);
 export const isValidAnnotationKey = (key) => parseAnnotationKey(key) !== null;
+
+/**
+ * True when an item resolves to a display image: an explicit `imageUrl`, a pinned
+ * `image:<file>` key, or a `video:<file>` key whose derived thumbnail has a name.
+ * Mirrors `moodBoardItemSrc` in client/src/lib/moodBoardItemSrc.js — the card
+ * filters the previews it receives with that function, so the two must agree.
+ */
+export function hasItemDisplaySource(item) {
+  if (item?.imageUrl) return true;
+  const key = typeof item?.mediaKey === 'string' ? item.mediaKey : '';
+  if (key.startsWith('image:')) return true;
+  return item?.type === 'video' && key.startsWith('video:') && key.slice('video:'.length).replace(/\.[a-z0-9]+$/i, '') !== '';
+}

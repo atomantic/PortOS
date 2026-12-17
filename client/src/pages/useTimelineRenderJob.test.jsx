@@ -46,7 +46,7 @@ it('tracks progress, navigates on completion, and accepts a second render after 
   expect(first.closed).toBe(true);
   expect(result.current.renderJobId).toBeNull();
   expect(result.current.renderProgress).toBe(0);
-  expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/history?focus=new-clip');
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/history?preview=' + encodeURIComponent('video:new-clip'));
 
   await act(() => result.current.handleRender());
   expect(result.current.renderJobId).toBe('job-2');

@@ -164,6 +164,13 @@ describe('Media3DDetail', () => {
     expect(screen.queryByTestId('glb-viewer')).toBeNull();
   });
 
+  it('shows why the last render failed next to the earlier mesh that still works (#23656)', async () => {
+    getImageTo3dModel.mockResolvedValue(record({ status: 'ready', error: 'Example re-render failure' }));
+    renderAt();
+    expect(await screen.findByText(/earlier mesh is kept: Example re-render failure/)).toBeInTheDocument();
+    expect(screen.getByTestId('glb-viewer')).toBeInTheDocument();
+  });
+
   it('shows a not-found fallback for a stale id', async () => {
     getImageTo3dModel.mockRejectedValue(Object.assign(new Error('nope'), { status: 404 }));
     renderAt('gone');

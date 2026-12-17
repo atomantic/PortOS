@@ -58,6 +58,10 @@ vi.mock('../localMemory.js', async (importOriginal) => ({
   prepareLocalMemory: vi.fn(async () => ({ unloaded: [], availableGb: 64, totalGb: 64, budgetGb: 64, blockers: [] })),
 }));
 
+vi.mock('./lastGoodResult.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isPublishedOnDisk: vi.fn(() => Promise.resolve(false)),
+}));
 vi.mock('./db.js', () => ({
   listModels: vi.fn(),
   listModelsPage: vi.fn(),
@@ -75,6 +79,7 @@ import { isTrellis2Installed, runTrellis2Generate } from './trellis2.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
 import { prepareSourceImage } from './sourceKeying.js';
 import * as store from './db.js';
+import { isPublishedOnDisk } from './lastGoodResult.js';
 import { drainActivityNotesForTests } from '../systemActivityNotify.js';
 import {
   createModel, startGeneration, getModelAsset, getModelFullMesh, getModelUsdz, saveModelUsdz,
@@ -214,6 +219,36 @@ describe('image-to-3D model orchestration', () => {
     await vi.waitFor(() => expect(current.status).toBe('failed'));
     expect(current.error).toMatch(/exited 1/);
     expect(current.runs.at(-1)).toMatchObject({ status: 'failed' });
+    expect(drainActivityNotesForTests().map((note) => note.phase)).toEqual(['start', 'failure', 'drained']);
+  });
+
+  it('keeps the earlier mesh ready when a re-render fails (#23656)', async () => {
+    let current = {
+      ...draftRecord(), status: 'ready', assetPath: '/data/image-to-3d/image3d-example/model.glb',
+      generatedAt: '2026-01-01T00:00:00Z',
+    };
+    store.getModel.mockImplementation(async () => current);
+    store.mutateModel.mockImplementation(async (_id, mutate) => {
+      const next = mutate(current);
+      if (next) current = next;
+      return current;
+    });
+    isPublishedOnDisk.mockResolvedValue(true);
+    runTrellis2Generate.mockImplementation(() => ({
+      promise: Promise.reject(new Error('TRELLIS.2 generate exited 1')),
+      kill: vi.fn(),
+    }));
+
+    await startGeneration('image3d-example');
+    await vi.waitFor(() => expect(current.generationOperationId).toBeNull());
+    expect(current).toMatchObject({
+      status: 'ready',
+      assetPath: '/data/image-to-3d/image3d-example/model.glb',
+      generatedAt: '2026-01-01T00:00:00Z',
+    });
+    expect(current.error).toMatch(/exited 1/);
+    expect(current.runs.at(-1)).toMatchObject({ status: 'failed' });
+    await expect(getModelAsset('image3d-example')).resolves.toHaveProperty('path');
     expect(drainActivityNotesForTests().map((note) => note.phase)).toEqual(['start', 'failure', 'drained']);
   });
 

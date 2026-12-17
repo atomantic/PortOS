@@ -9,6 +9,8 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 | Command | Purpose |
 | --- | --- |
 | `npm run audit:health` | Read-only local health report for oversized sources, directory sprawl, static server boot, relative import coverage, built client assets, and documentation/catalog drift. |
+| `npm run audit:pages` | Read-only walk of every static nav page on the running install (`--width`, `--only <regex>`, `--json`); prints pages over a threshold and lists skipped host-session pages, blocked writes and never-reached pages. Exits 0 on findings. |
+| `npm run audit:endpoints` | Reads the GET endpoints seen by a page walk, or `/api/...` arguments, four times each; reports times, size and the largest field names and sizes, never values. Exits 0 on findings. |
 | `npm run quality:complexity` | Reports cyclomatic complexity. Repeat `--dir <prefix>` to scope to repository-relative directories, use `--exclude <glob>` to omit paths, and set `--limit <n>` to cap each shortlist. Use `--json` for structured output. |
 | `npm run lint` | Biome over client, server, scripts, lib, autofixer and browser, the same command pregate and CI run (`scripts/run-ci-lint.js`). Exits non-zero on any diagnostic. Use it as the local lint step, e.g. `npm run lint && npm test`. |
 | `npm run eval:agent-context` | Evaluate the agent instruction context (`server/services/agent/agentContextEval.js`). Accepts `--fixture <path>` or `--fixture=<path>` and `--failure-threshold <n>`. Use `--help` for usage. |

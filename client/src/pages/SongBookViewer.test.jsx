@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   songAttachmentUrl: (id, filename) => `/api/brain/songbook/${id}/attachments/${filename}`,
   // Cross-link picker options (#4103) — the editor loads both lists on mount.
   listRounds: vi.fn(),
-  listTracks: vi.fn(),
+  listTrackSummaries: vi.fn(),
 }));
 vi.mock('../services/apiSongbook.js', () => ({
   getSong: api.getSong,
@@ -27,7 +27,7 @@ vi.mock('../services/apiSongbook.js', () => ({
   songAttachmentUrl: api.songAttachmentUrl,
 }));
 vi.mock('../services/apiRounds.js', () => ({ listRounds: api.listRounds }));
-vi.mock('../services/apiTracks.js', () => ({ listTracks: api.listTracks }));
+vi.mock('../services/apiTracks.js', () => ({ listTrackSummaries: api.listTrackSummaries }));
 vi.mock('../components/ui/Toast');
 
 import toast from '../components/ui/Toast';
@@ -100,7 +100,7 @@ describe('SongBookViewer', () => {
     api.deleteSong.mockReset();
     api.practiceSong.mockReset();
     api.listRounds.mockReset().mockResolvedValue({ rounds: [{ id: 'r1', title: 'Example Round' }] });
-    api.listTracks.mockReset().mockResolvedValue([{ id: 't1', title: 'Example Track' }]);
+    api.listTrackSummaries.mockReset().mockResolvedValue([{ id: 't1', title: 'Example Track' }]);
     globalThis.localStorage?.clear?.();
   });
 
@@ -109,7 +109,7 @@ describe('SongBookViewer', () => {
       api.listRounds.mockImplementation(() => Promise.resolve().then(() => ({
         rounds: [{ id: 'r1', title: 'Example Round' }],
       })));
-      api.listTracks.mockImplementation(() => Promise.resolve().then(() => [
+      api.listTrackSummaries.mockImplementation(() => Promise.resolve().then(() => [
         { id: 't1', title: 'Example Track' },
       ]));
 
@@ -838,7 +838,7 @@ K:  o - - - - - o -`;
 
     it('keeps editing usable when the picker lists fail to load', async () => {
       api.listRounds.mockRejectedValue(new Error('boom'));
-      api.listTracks.mockRejectedValue(new Error('boom'));
+      api.listTrackSummaries.mockRejectedValue(new Error('boom'));
       await renderEditPage();
       const target = await screen.findByLabelText('Record to link');
       await waitFor(() => expect(target.disabled).toBe(true));
@@ -963,7 +963,7 @@ K:  o - - - - - o -`;
       api.listRounds.mockImplementation(() => Promise.resolve().then(() => ({
         rounds: [{ id: 'r1', title: 'Example Round' }],
       })));
-      api.listTracks.mockImplementation(() => Promise.resolve().then(() => [
+      api.listTrackSummaries.mockImplementation(() => Promise.resolve().then(() => [
         { id: 't1', title: 'Example Track' },
       ]));
     });

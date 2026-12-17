@@ -224,18 +224,25 @@ export function useTimelineProjectData(projectId) {
 
   const [pendingLanes, setPendingLanes] = useState(null);
   const [saveError, setSaveError] = useState(null);
+  // Set while the server has refused our edits as stale; holds the revision it
+  // reported so "Keep my version" can assert THAT one instead of the stale
+  // revision a plain retry would resend forever. `{ current: null }` means the
+  // server named no revision and it is fetched on demand.
+  const [conflict, setConflict] = useState(null);
   const [savePending, setSavePending] = useState(false);
   const saveTimeline = useCallback((next) => queueWrite(async () => {
     if (updatedAtRef.current == null) return false;
     setSavePending(true);
     setSaveError(null);
+    setConflict(null);
     const updated = await updateTimelineProject(projectId, {
       ...timelinePatch(next),
       expectedUpdatedAt: updatedAtRef.current,
     }, { silent: true }).catch((err) => {
       if (err.code === 'CONFLICT') {
         if (pendingLanesRef.current) {
-          setSaveError('Project was modified elsewhere. Your edits are retained; retry after resolving the conflict, or discard to leave.');
+          setSaveError('Project was modified elsewhere. Your edits are retained. Keep my version overwrites the other changes with yours; Load saved version discards your unsaved edits.');
+          setConflict({ current: typeof err.context?.current === 'string' ? err.context.current : null });
         } else {
           toast.error('Project was modified elsewhere — reloading');
           refresh();
@@ -281,6 +288,35 @@ export function useTimelineProjectData(projectId) {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
     if (pendingLanesRef.current) saveTimeline(pendingLanesRef.current);
+  };
+  // Resolve a conflict in favour of the local edits: assert the revision the
+  // server reported, so the write lands instead of replaying the stale one.
+  const keepMyVersion = async () => {
+    if (!pendingLanesRef.current || !conflict) return;
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    let current = conflict.current;
+    if (current == null) {
+      const latest = await getTimelineProject(projectId, { silent: true }).catch(() => null);
+      current = latest?.updatedAt ?? null;
+    }
+    if (current == null || !pendingLanesRef.current) {
+      setSaveError("Couldn't read the saved version. Try again.");
+      return;
+    }
+    updatedAtRef.current = current;
+    saveTimeline(pendingLanesRef.current);
+  };
+  // Resolve a conflict in favour of the saved project: drop local edits and
+  // reload, which also clears the unsaved-changes guard.
+  const loadSavedVersion = async () => {
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    pendingLanesRef.current = null;
+    setPendingLanes(null);
+    setSaveError(null);
+    setConflict(null);
+    await refresh();
   };
   const discardAndExit = () => {
     clearTimeout(saveTimerRef.current);
@@ -473,6 +509,8 @@ export function useTimelineProjectData(projectId) {
       usedClipIds, musicTracks, musicStatus, retryMusic,
       addClip, addStill, addOverlay, addBed,
     },
-    save: { saveError, savePending, routeGuard, retrySave, discardAndExit, flushForRender },
+    save: {
+      saveError, hasConflict: conflict !== null, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender,
+    },
   };
 }

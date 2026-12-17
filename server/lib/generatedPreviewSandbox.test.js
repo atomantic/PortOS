@@ -56,6 +56,13 @@ describe('generated preview isolation plan', () => {
       '--ro-bind-try', '/dev/null', '/run/systemd/resolve/io.systemd.Resolve',
     ]);
     expect(cover).toBeGreaterThan(rootBind);
+    const withDriver = previewIsolationPlan({
+      platform: 'linux', seatbeltAvailable: false, bubblewrapAvailable: true, executable, profileDir,
+      extraChromeArgs: ['--use-gl=angle', '--use-angle=swiftshader'],
+    });
+    expect(withDriver.args).toContain('--use-gl=angle');
+    expect(withDriver.args).toContain('--use-angle=swiftshader');
+    expect(withDriver.args.indexOf('--use-gl=angle')).toBeGreaterThan(withDriver.args.indexOf(executable));
   });
 
   it('refuses Windows and a host missing its mechanism', () => {

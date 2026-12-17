@@ -318,7 +318,8 @@ export async function launchCompositionBrowser({
     // launches pass --no-sandbox. Legacy renders keep Chrome's sandbox.
     const jailed = isolation === 'required' || isolation === 'os';
     const plan = isolation !== 'legacy' ? previewIsolationPlan({
-      ...facts, executable, profileDir: profile, dropSandbox: sandboxArgs().length > 0 || jailed, isolation,
+      ...facts, executable, profileDir: profile, dropSandbox: sandboxArgs().length > 0 || jailed,
+      extraChromeArgs: testChromeRenderArgs(facts?.platform), isolation,
     }) : null;
     if ((isolation === 'required' || isolation === 'os') && !plan.supported) throw isolationUnavailable(plan.reason);
     const command = plan ? plan.command : executable;

@@ -48,10 +48,13 @@ import { CodePanelTransport, TakeLengthField } from './CodePanelTransport';
 import { CodePanelWriter, useCodeWriter } from './CodePanelWriter';
 import useCodeTake from './useCodeTake';
 import useCodeSongLibrary from './useCodeSongLibrary';
+import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
 
 export { supportsCodeLanguage };
 
 const CODE_KEY = 'portos.musicDesigner.strudelCode';
+// Typed code is saved this long after the last keystroke, and again on blur.
+const DRAFT_SAVE_MS = 500;
 // Only the most recent code (and the language it was written in) is kept —
 // one record per storage key, tagged with its draft track. Hosts that are not
 // editing a track's draft (the Music Code tab) pass their own `storageKey` so
@@ -134,6 +137,19 @@ export default function CodePanel({
     const id = draftKey || saveContextRef.current.trackId;
     if (id) safeWriteJsonStorage(storageKey, { trackId: id, code: next, language: lang });
   };
+  // A pending typed-draft save. Unmount flushes it so a keystroke just before leaving is kept.
+  const draftSaveRef = useRef(null);
+  const cancelDraftSave = () => {
+    clearTimeout(draftSaveRef.current?.timer);
+    draftSaveRef.current = null;
+  };
+  const flushDraftSave = () => {
+    const pending = draftSaveRef.current;
+    if (!pending) return;
+    cancelDraftSave();
+    pending.save();
+  };
+  useEffect(() => flushDraftSave, []);
 
   // Keep code authored before the Designer's track existed when that same
   // session gains its persisted id. Existing soundtrack callers use draftKey.
@@ -150,7 +166,13 @@ export default function CodePanel({
     frame.reset({ switching, typing });
     score.reset({ clearHistory: switching || clearHistory, typing });
     setCode(next);
-    if (!typing) rememberCode(next, target);
+    if (typing) {
+      cancelDraftSave();
+      draftSaveRef.current = { save: () => rememberCode(next, target), timer: setTimeout(flushDraftSave, DRAFT_SAVE_MS) };
+    } else {
+      cancelDraftSave();
+      rememberCode(next, target);
+    }
     if (switching || clearHistory) {
       setFocus(null);
       setGuidance('');
@@ -167,9 +189,16 @@ export default function CodePanel({
 
   // Switching languages invalidates the code in the box (it's the wrong
   // dialect for the new frame), so clear it and remount the player fresh.
+  // The replaced code comes back from the toast's Undo, language and all.
   const switchLanguage = (next) => {
     if (next === languageRef.current || busy) return;
+    const previous = { code, language: languageRef.current };
     replaceCode('', { target: next });
+    if (!previous.code.trim()) return;
+    showBoardUndoToast(`Cleared the ${LANGUAGES[previous.language]?.label ?? 'previous'} code. Undo brings it back.`, async () => {
+      replaceCode(previous.code, { target: previous.language, clearHistory: true });
+      return true;
+    });
   };
 
   // A host that keeps the language in the URL (`/music/code/:language`) moves

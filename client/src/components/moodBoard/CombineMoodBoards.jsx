@@ -33,7 +33,7 @@ export default function CombineMoodBoards({ boards, onClose, onCreated }) {
   const { providers, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel, loading, error: providersError, retry: retryProviders } = useProviderModels({
     filter: visionProviderFilter, silent: true, withEffort: true, modelFilter, preferInitialProvider,
   });
-  const missing = boards.filter(board => [firstId, secondId].includes(board.id) && !board.style?.prompt?.trim());
+  const missing = boards.filter(board => [firstId, secondId].includes(board.id) && !board.hasStyle);
   const canSubmit = !busy && !loading && selectedProviderId && firstId && secondId && firstId !== secondId && name.trim();
   const fieldClass = 'w-full min-h-[44px] rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 

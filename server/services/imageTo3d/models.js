@@ -25,6 +25,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, resolveGalleryImage, ensureDir, rmGuarded, writeFileGuarded } from '../../lib/fileUtils.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
 import { noteSystemActivity } from '../systemActivityNotify.js';
+import { failedAttemptPatch, isPublishedOnDisk } from './lastGoodResult.js';
 
 // One heavy render occupies the generating set. Leaving it (ready, failed, or
 // canceled) drains that set; the client re-reads rather than trusting the phase.
@@ -160,6 +161,8 @@ function assertTargetReady(targetId, caps) {
 
 async function failGeneration(id, operationId, error) {
   const message = cleanError(error);
+  // A re-render that fails leaves the earlier mesh on disk: keep serving it (#23656).
+  const published = await isPublishedOnDisk((await store.getModel(id, { includeDeleted: true }).catch(() => null))?.assetPath);
   // includeDeleted so a record the user deleted mid-render resolves (rather than
   // throwing NOT_FOUND → a spurious "failure could not be persisted" log); the
   // `deleted` guard then no-ops the write — the delete already recorded the intent.
@@ -167,9 +170,7 @@ async function failGeneration(id, operationId, error) {
     if (current.deleted || current.generationOperationId !== operationId) return null;
     return {
       ...current,
-      status: 'failed',
-      error: message,
-      generationOperationId: null,
+      ...failedAttemptPatch(published && Boolean(current.assetPath), { error: message, generationOperationId: null }),
       runs: updateRun(current.runs, operationId, {
         status: 'failed',
         error: message,
@@ -184,7 +185,7 @@ async function failGeneration(id, operationId, error) {
   // A deleted record no-ops the write (delete already noted cancellation).
   // A failed persist stays unnoted: the reconnect read must not be told the
   // build ended when the row may still say generating.
-  if (updated && !updated.deleted && updated.status === 'failed') noteImageTo3d('failure');
+  if (updated && !updated.deleted && updated.runs?.some((run) => run.operationId === operationId && run.status === 'failed')) noteImageTo3d('failure');
 }
 
 async function executeRender({ id, operationId, adapter, sourcePath, caps, options }) {

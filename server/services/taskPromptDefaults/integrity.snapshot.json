@@ -38,7 +38,7 @@
     "pr-watcher": "ac15c6867a765dfdf91f0a99556f4978",
     "privacy": "41360f9e784197cf46658afb90d97185",
     "reference-watch": "dd681a28e84c361ed9da5cf4b19f6270",
-    "refresh-local-llm-catalog": "fea35391200653db59c35f85300bb7ca",
+    "refresh-local-llm-catalog": "07455df6ea544f8ac0849aa280f9aac3",
     "reliability-error-handling": "6ce2b7bfb7777e3098c492f9ec1087fd",
     "repo-maintenance": "8982b9048a4b54dfae129dee8274709f",
     "repo-sync": "0a648d35d43b023b758226b9c709c8ea",
@@ -84,7 +84,7 @@
     "pr-watcher": 3,
     "privacy": 3,
     "reference-watch": 6,
-    "refresh-local-llm-catalog": 6,
+    "refresh-local-llm-catalog": 7,
     "reliability-error-handling": 2,
     "repo-maintenance": 3,
     "repo-sync": 1,
@@ -651,7 +651,8 @@
       "a9dce67bb9f0837ba904f3412b03637f",
       "ca7324a0f2251a66b46ea534940c9da8",
       "9741ca6a8419fcdea2743e3b64781a8b",
-      "a02928079b46bf9323274db7b135834b"
+      "a02928079b46bf9323274db7b135834b",
+      "fea35391200653db59c35f85300bb7ca"
     ],
     "reliability-error-handling": [
       "26225ac04f2f35feb61151b2e6474465",
