@@ -1,8 +1,31 @@
 # Music DAW
 
-The **DAW** tab of Music (`/music/daw`) arranges audio takes and generated parts
-on one multi-track timeline. Sessions are machine-local and save as you edit;
+The **DAW** tab of Music (`/music/daw`) opens saved music, edits and renders
+code, and arranges audio takes and generated parts on a multi-track timeline. Sessions are machine-local and save as you edit;
 the [DAW API](../API.md#local-daw-sessions) stores them.
+
+## Open existing music or write code
+
+**Open track** searches the music library by title, artist or engine. Use
+**Edit code** on any take with supported saved source, or **Arrange audio**
+on any saved audio take. Tracks with only a current audio file are also
+available. **Browse audio files** selects files directly from the shared music
+library, even when they are not attached to a track. Opening code reads the original track and take rather than creating
+a session or copying the track. **Save as take** keeps the edited version on
+the same track; **Arrange saved take** hands that exact recording to the
+arrangement workspace.
+
+The DAW timeline already had live PortOS Synth lanes and contained SuperCollider
+renders. The former Code page also had Tone.js and Strudel, provider-assisted
+creation and revision, prompt preview, code recovery, reference audio and MIDI
+inputs, source-specific playback tools, and a saved-take editor. **Code editor**
+in DAW reuses that workflow, including its drafts and tools. Links to the former
+Code page still open the same take or demo.
+
+PortOS Synth and SuperCollider can be arranged as editable source lanes with
+**Arrange source**. Tone.js and Strudel run in their existing browser editors;
+save a take to arrange their audio. Those two engines are not live timeline
+lanes.
 
 ## Sessions
 
@@ -12,7 +35,7 @@ the [DAW API](../API.md#local-daw-sessions) stores them.
 - **Open in DAW** on a track take (Music › Tracks) goes to `/music/daw/new`
   with that take. From there, create a session around it or add it as a lane
   of an existing session.
-- **Open in DAW** in the Code tab (PortOS Synth or SuperCollider) creates a
+- **Arrange source** in the DAW code editor (PortOS Synth or SuperCollider) creates a
   session whose first lane holds the editor's code. A Synth session uses the
   tempo its `song({ bpm })` header names.
 - In Music › Generate, check **Open the take in the DAW when it is ready** on
@@ -30,13 +53,13 @@ the [DAW API](../API.md#local-daw-sessions) stores them.
 - **Add lane › PortOS Synth** adds a lane of Synth code, starting with a short
   part at the session tempo. Edit it in the lane inspector. A change applies
   when you leave the editor or press ⌘/Ctrl+Enter. The inspector's **Synth
-  studio** drawer opens the Code tab's live remix, section, piano-roll and
+  studio** drawer opens the code editor's live remix, section, piano-roll and
   automation editors on the lane. Their edits rewrite the lane's code, and
   each one is one undo step.
 - **Add lane › SuperCollider** adds a lane of SuperCollider code. In the lane
   inspector, set a length and choose **Render**. The contained SuperCollider
   runtime renders it at the session tempo (40–240 BPM). Set up the runtime once
-  from Music › Code › SuperCollider.
+  from Music › DAW › Code editor › SuperCollider.
 - **Add lane › AI generator** adds a lane filled by a local music generator
   (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3 and the other engines the
   Tracks generator offers). Write a prompt in the lane inspector and generate.
@@ -98,14 +121,14 @@ use the same mute, solo, pan and EQ rules as the server bounce. Sidechain
 ducking is heard only in a bounce.
 
 A Synth lane plays as one pass from bar 1. Its code compiles in the browser,
-in the Code tab's sandboxed frame, and plays live through an AudioWorklet on the
+in the code editor's sandboxed frame, and plays live through an AudioWorklet on the
 DAW's clock. Each pass starts and stops on the same samples as the audio clips,
 through play, pause, seek and loop. A committed edit swaps in at the same place
 in the bar without stopping the transport. A failed edit leaves the last version
 playing and shows the compile error in the lane inspector.
 
 The lane's waveform on the timeline is drawn from the same compiled song. A lane
-holds as much code as the Code tab and may last as long as a session (six hours).
+holds as much code as the code editor and may last as long as a session (six hours).
 A browser without AudioWorklet cannot play Synth lanes, but it still compiles
 them for a bounce.
 

@@ -31,7 +31,7 @@ const renderPanel = () => render(
   <MemoryRouter initialEntries={['/music/tracks/track-1']}>
     <Routes>
       <Route path="/music/tracks/:id" element={<TrackMidiPanel trackId="track-1" title="Example Song" />} />
-      <Route path="/music/code/synth" element={<Where />} />
+      <Route path="/music/daw/code/synth" element={<Where />} />
     </Routes>
   </MemoryRouter>,
 );
@@ -60,6 +60,6 @@ describe('<TrackMidiPanel>', () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: 'Open MIDI in PortOS Synth' }));
     expect(slot.attach).toHaveBeenCalledWith('job-7', 'track-1');
-    expect(screen.getByTestId('where')).toHaveTextContent('/music/code/synth {"midiTrack":{"trackId":"track-1","title":"Example Song"}}');
+    expect(screen.getByTestId('where')).toHaveTextContent('/music/daw/code/synth {"midiTrack":{"trackId":"track-1","title":"Example Song"}}');
   });
 });

@@ -1,5 +1,5 @@
 /**
- * MusicCodeStudio — the Music page's Code tab (`/music/code/:language`).
+ * MusicCodeStudio — the DAW's code editor (`/music/daw/code/:language`).
  *
  * Code-written music as its own place: pick a language, write or load code,
  * play it and save a take. The same `CodePanel` also serves the designer's
@@ -21,6 +21,7 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS } from './designerStyles';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack } from '../../services/apiTracks.js';
 import { loadSavedCodeSong, savedCodeSongPath } from './studio/savedCodeSong.js';
+import { activeRenderId, dawTakePath } from './daw/dawArrangement.js';
 import OpenCodeInDaw, { DAW_CODE_LANGUAGES } from './daw/OpenCodeInDaw';
 
 const DRAFT_KEY = 'music-code-studio';
@@ -38,7 +39,7 @@ export const codeSongTitle = (brief) => {
 };
 
 export default function MusicCodeStudio() {
-  const { id: language, trackId: linkedTrackId, renderId: linkedRenderId } = useParams();
+  const { language, trackId: linkedTrackId, renderId: linkedRenderId } = useParams();
   const navigate = useNavigate();
   const { key: locationKey, pathname, state } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -100,29 +101,39 @@ export default function MusicCodeStudio() {
     const path = song?.trackId && song.renderId ? savedCodeSongPath(song.language, song.trackId, song.renderId) : null;
     appliedPathRef.current = path;
     setSongPath(path);
-    const next = path || (editorLanguage && `/music/code/${editorLanguage}`);
+    const next = path || (editorLanguage && `/music/daw/code/${editorLanguage}`);
     if (next && (next !== pathname || (remixRequested && !linkedTrackId))) navigate(next, { replace: true });
   };
   const changeLanguage = (next) => {
     appliedPathRef.current = null;
     setSongPath(null);
-    navigate(`/music/code/${next}`, { replace: true });
+    navigate(`/music/daw/code/${next}`, { replace: true });
   };
   const newTrackTitle = songTitle.trim() || codeSongTitle(brief);
+  const onTakeSaved = (saved) => {
+    const renderId = activeRenderId(saved);
+    const take = saved.renders?.find((render) => render.id === renderId);
+    if (!take?.codeProvenance?.language) return;
+    onSongLoaded({ trackId: saved.id, renderId, title: saved.title, language: take.codeProvenance.language });
+  };
 
   return (
     <section className="w-full p-2">
+      <Link to="/music/daw" className={GHOST_BTN}>Back to DAW workspace</Link>
       {loadingTake && <p role="status" className="mb-2 text-sm">Loading take…</p>}
       {currentRemix?.notice && <p role="status" className="mb-2 text-sm">{currentRemix.notice}{' '}
-        <Link to="/music/code" replace className="text-port-accent underline">Back to Code studio</Link>
+        <Link to="/music/daw/code" replace className="text-port-accent underline">Back to code editor</Link>
       </p>}
       <CodePanel
         layout="studio"
         disabled={loadingTake || Boolean(currentRemix?.notice)}
         songLink={alreadyOpen && (
-          <button type="button" className={GHOST_BTN} onClick={() => copyToClipboard(new URL(songPath, window.location.origin).href, 'Track link copied')}>
-            Copy track link
-          </button>
+          <>
+            <button type="button" className={GHOST_BTN} onClick={() => copyToClipboard(new URL(songPath, window.location.origin).href, 'Track link copied')}>
+              Copy track link
+            </button>
+            <Link className={GHOST_BTN} to={dawTakePath(linkedTrackId, linkedRenderId)}>Arrange saved take</Link>
+          </>
         )}
         codeActions={({ code, language: editorLanguage, hasCode, locked }) => DAW_CODE_LANGUAGES.includes(editorLanguage) && hasCode && (
           <OpenCodeInDaw code={code} language={editorLanguage} title={songTitle.trim() || codeSongTitle(brief)} disabled={locked} />
@@ -168,7 +179,7 @@ export default function MusicCodeStudio() {
         model={selection.model}
         effort={selection.effort}
         providerPicker={<DefaultModelRunsOn />}
-        onRendered={(track) => navigate(`/music/tracks/${encodeURIComponent(track.id)}`)}
+        onRendered={onTakeSaved}
         initialLanguage={remixRequested ? null : language || null}
         defaultLanguage="synth"
         onLanguageChange={changeLanguage}

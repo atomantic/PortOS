@@ -140,13 +140,13 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.music', path: '/music', label: 'Music', section: 'Create' },
   { id: 'nav.create.music-generate', path: '/music/generate', parentPath: '/music', label: 'Music Designer', section: 'Create', tabGroup: 'music', tabId: 'generate', tabLabel: 'Generate' },
   // Code-written music: its own Music tab. The language rides in the `:id`
-  // slot (`/music/code/:language`), so each language is linkable from ⌘K.
-  { id: 'nav.create.music-code', path: '/music/code', parentPath: '/music', label: 'Music Code', section: 'Create', tabGroup: 'music', tabId: 'code', tabLabel: 'Code' },
-  { id: 'nav.create.music-code-synth', path: '/music/code/synth', label: 'PortOS Synth Music Code', section: 'Create', previousPaths: ['/music/code/walzer'] },
-  { id: 'nav.create.music-synth-demo', path: '/music/code/synth?demo=1', label: 'Synth Demo Song', section: 'Create' },
-  { id: 'nav.create.music-code-strudel', path: '/music/code/strudel', label: 'Strudel Music Code', section: 'Create' },
-  { id: 'nav.create.music-code-tonejs', path: '/music/code/tonejs', label: 'Tone.js Music Code', section: 'Create' },
-  { id: 'nav.create.music-code-supercollider', path: '/music/code/supercollider', label: 'SuperCollider Music Code', section: 'Create' },
+  // slot (`/music/daw/code/:language`), so each language is linkable from ⌘K.
+  { id: 'nav.create.music-code', path: '/music/daw/code', parentPath: '/music', label: 'Music Code', section: 'Create', previousPaths: ['/music/code', '/music/code/:language', '/music/code/:language/:trackId/:renderId'] },
+  { id: 'nav.create.music-code-synth', path: '/music/daw/code/synth', label: 'PortOS Synth Music Code', section: 'Create', previousPaths: ['/music/daw/code/walzer'] },
+  { id: 'nav.create.music-synth-demo', path: '/music/daw/code/synth?demo=1', label: 'Synth Demo Song', section: 'Create' },
+  { id: 'nav.create.music-code-strudel', path: '/music/daw/code/strudel', label: 'Strudel Music Code', section: 'Create' },
+  { id: 'nav.create.music-code-tonejs', path: '/music/daw/code/tonejs', label: 'Tone.js Music Code', section: 'Create' },
+  { id: 'nav.create.music-code-supercollider', path: '/music/daw/code/supercollider', label: 'SuperCollider Music Code', section: 'Create' },
   { id: 'nav.create.music-daw', path: '/music/daw', parentPath: '/music', label: 'Music DAW', section: 'Create', tabGroup: 'music', tabId: 'daw', tabLabel: 'DAW' },
   { id: 'nav.create.music-artists', path: '/music/artists', parentPath: '/music', label: 'Music Artists', section: 'Create', tabGroup: 'music', tabId: 'artists', tabLabel: 'Artists' },
   { id: 'nav.create.music-albums', path: '/music/albums', parentPath: '/music', label: 'Music Albums', section: 'Create', tabGroup: 'music', tabId: 'albums', tabLabel: 'Albums' },
