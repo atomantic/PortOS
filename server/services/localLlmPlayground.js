@@ -179,6 +179,7 @@ async function runTimedChatStream({ stream, timeoutMs, progressBound, signal: cl
   // so a run that died before any frame records "no token count" rather than a fabricated zero.
   let usage = null;
   let streamChunks = 0;
+  let reasoning = '';
   const timeoutController = new AbortController();
   let timeoutHandle = null;
   const armTimeout = () => {
@@ -188,6 +189,8 @@ async function runTimedChatStream({ stream, timeoutMs, progressBound, signal: cl
   };
   armTimeout();
   const signal = anyAbortSignal([clientSignal, timeoutController.signal]);
+  // Reasoning is kept only when it adds something beyond the answer; absent otherwise.
+  const reasoningFor = (text) => (reasoning && reasoning !== text ? { reasoning } : {});
   const timingsFor = (text) => summarizeTimings({ startedAt, firstChunkAt, endedAt: Date.now(), text, usage, streamChunks });
   try {
     const text = await stream({
@@ -199,13 +202,14 @@ async function runTimedChatStream({ stream, timeoutMs, progressBound, signal: cl
         // timing from that chunk is the honest time-to-first-token.
         if (!firstChunkAt && chunk) firstChunkAt = Date.now();
         if (chunk) streamChunks += 1;
+        if (chunk && kind === 'reasoning') reasoning += chunk;
         // Await the consumer so socket backpressure from the streaming route propagates back up to
         // the upstream read loop. Non-streaming callers pass no onToken, so this no-ops.
         if (chunk) return onToken?.(chunk, kind);
         return undefined;
       },
     });
-    return { ok: true, text, timings: timingsFor(text) };
+    return { ok: true, text, ...reasoningFor(text), timings: timingsFor(text) };
   } catch (err) {
     // Some transports wrap a rejected fetch before headers as a status-0 error. The source
     // controller identifies our deadline even in that case.
@@ -217,6 +221,7 @@ async function runTimedChatStream({ stream, timeoutMs, progressBound, signal: cl
       canceled,
       error: canceled ? CANCELED_MESSAGE : timedOut ? `Timed out after ${timeoutMs}ms` : err?.message || 'Local LLM test failed',
       partialText,
+      ...reasoningFor(partialText),
       timings: timingsFor(partialText),
     };
   } finally {
@@ -352,7 +357,7 @@ export async function runLocalLlmTest({
 
   const options = { temperature, maxTokens, timeoutMs, nativeOllamaUsage };
   if (outcome.ok) {
-    return { backend, modelId, providerId: provider.id, runId, text: outcome.text, timings: outcome.timings, options };
+    return { backend, modelId, providerId: provider.id, runId, text: outcome.text, ...(outcome.reasoning ? { reasoning: outcome.reasoning } : {}), timings: outcome.timings, options };
   }
   const { canceled, error, partialText } = outcome;
   // A timeout/abort mid-stream still has tokens worth keeping — surface what the
@@ -378,6 +383,7 @@ export async function runLocalLlmTest({
     runId,
     error,
     text: partialText,
+    ...(outcome.reasoning ? { reasoning: outcome.reasoning } : {}),
     ...(canceled ? { canceled: true } : {}),
     timings: outcome.timings,
     options,
@@ -434,7 +440,7 @@ export async function runEndpointLlmTest({
   });
   const options = { temperature, maxTokens, timeoutMs };
   if (outcome.ok) {
-    return { backend: runtime, modelId, endpoint, text: outcome.text, timings: outcome.timings, options };
+    return { backend: runtime, modelId, endpoint, text: outcome.text, ...(outcome.reasoning ? { reasoning: outcome.reasoning } : {}), timings: outcome.timings, options };
   }
   return {
     backend: runtime,
@@ -442,6 +448,7 @@ export async function runEndpointLlmTest({
     endpoint,
     error: outcome.error,
     text: outcome.partialText,
+    ...(outcome.reasoning ? { reasoning: outcome.reasoning } : {}),
     ...(outcome.canceled ? { canceled: true } : {}),
     timings: outcome.timings,
     options,
