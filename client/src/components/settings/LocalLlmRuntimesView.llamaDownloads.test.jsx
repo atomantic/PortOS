@@ -250,8 +250,8 @@ describe('LocalLlmRuntimesView llama-server management', () => {
       expect(toast.warning).toHaveBeenCalledWith(expect.stringMatching(/still running in the background/));
     });
     expect(toast.error).not.toHaveBeenCalled();
-    // Mount + the catch's check + the finally's refresh.
-    await waitFor(() => expect(getLlamaServerStatus).toHaveBeenCalledTimes(3));
+    // Mount + the catch's check; a transfer still running needs no second read.
+    await waitFor(() => expect(getLlamaServerStatus).toHaveBeenCalledTimes(2));
   });
 
   // The download runs server-side and can finish while this page is not waiting
