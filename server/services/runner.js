@@ -520,7 +520,7 @@ async function executeAdmittedCliRun({
   // subtree either. ~160 suites reach runner.js and none of them run ollama.
   const ollamaContext = isOllamaBackedProvider(provider)
     ? await import('./ollamaAgentContext.js')
-      .then(({ ensureOllamaAgentContext }) => ensureOllamaAgentContext(provider, { model: provider.defaultModel ?? null }))
+      .then(({ ensureOllamaAgentContext }) => ensureOllamaAgentContext(provider, { model: launchModel ?? null }))
     : null;
   if (ollamaContext?.warning) onData?.(`${ollamaContext.warning}\n`);
 
@@ -554,8 +554,9 @@ async function executeAdmittedCliRun({
     runCwd = openCodeCwd || vision?.invocation.cwd || effectiveCwd;
     const childEnv = buildCliChildEnv({
       before: visionSettingsEnv, provider: launchProvider, cwd: runCwd, guard: true,
-      ...(toolFreeOpenCode ? { toolFree: true, model: launchModel } : {}),
-      ...(toolFree && maxTokens != null ? { model: launchModel, splashClaudeMaxTokens: maxTokens } : {}),
+      model: launchModel,
+      ...(toolFreeOpenCode ? { toolFree: true } : {}),
+      ...(toolFree && maxTokens != null ? { splashClaudeMaxTokens: maxTokens } : {}),
       ...(isolateMtplxOpenCode ? {
         openCodeIsolationDir: resolve(runDir, 'opencode'),
         openCodeNpmCache: resolve(runnerConfig.dataDir, 'cache', 'opencode-isolated-npm'),
@@ -638,7 +639,7 @@ async function executeAdmittedCliRun({
   // otherwise reject executeCliRun with the child already spawned and
   // registered, leaving the run permanently non-terminal.
   safeSettle(
-    () => runnerConfig.hooks?.onRunStarted?.({ runId, provider: provider.name, model: provider.defaultModel }),
+    () => runnerConfig.hooks?.onRunStarted?.({ runId, provider: provider.name, model: launchModel }),
     `Run ${runId} onRunStarted hook`,
   );
 
