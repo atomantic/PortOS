@@ -139,6 +139,7 @@ export default function ArtistsManager() {
       listSecondaryKey="genre"
       portrait={PORTRAIT}
       listRecords={listArtists}
+      changeEvent="artist:changed"
       createRecord={createArtist}
       updateRecord={updateArtist}
       deleteRecord={deleteArtist}
