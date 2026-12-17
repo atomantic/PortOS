@@ -1,8 +1,8 @@
-import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { PATHS } from '../lib/paths.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { createCachedRemoteCatalog } from '../lib/cachedRemoteCatalog.js';
 import { RUNWAY_CATALOG_SNAPSHOT } from '../lib/runwayCatalogSnapshot.js';
 import { runwaySpecialSchemaContract } from '../lib/runwaySpecialVideoModels.js';
 
@@ -65,6 +65,14 @@ function parseCatalog(spec) {
   return { available, unsupported };
 }
 
+function diskCatalog(disk) {
+  const { catalog } = disk;
+  if (!Object.keys(fallback).every((key) => Array.isArray(catalog?.available?.[key])
+    && catalog.available[key].every((id) => fallback[key].includes(id)))
+    || !Array.isArray(catalog?.unsupported) || !catalog.unsupported.every((row) => typeof row?.id === 'string' && typeof row?.reason === 'string')) return null;
+  return { fetchedAt: disk.fetchedAt, catalog };
+}
+
 /** Public documentation, never an invented /models API or an authenticated generation probe.
  * One bounded, machine-local disposable cache; no user data, credentials or federation.
  */
@@ -72,63 +80,22 @@ export function _createRunwayModelCatalog({
   fetchSchema = () => fetchWithTimeout(RUNWAY_CATALOG_SOURCE, {}, 15_000),
   cachePath = join(PATHS.installRoot, '.cache', 'runway-model-catalog.json'), now = Date.now,
 } = {}) {
-  let cached = null;
-  let loading = null;
-  let pending = null;
-  let pendingForced = false;
-  let retryAt = 0;
-  let error = null;
-  const present = () => ({
-    ...(cached?.catalog || { available: fallback, unsupported: limitations }),
-    source: RUNWAY_CATALOG_SOURCE, fetchedAt: cached?.fetchedAt ?? null,
-    stale: !cached || now() - cached.fetchedAt >= TTL || !!error,
-    bundled: !cached, error,
-  });
-  // One shared promise: an overlapping caller waits for the disk load instead of seeing the bundled list.
-  const read = () => (loading ||= load());
-  async function load() {
-    const disk = await readFile(cachePath, 'utf8').then(JSON.parse).catch(() => null);
-    if (disk?.version === VERSION && Number.isFinite(disk.fetchedAt) && disk.fetchedAt <= now()
-      && Object.keys(fallback).every((key) => Array.isArray(disk.catalog?.available?.[key])
-        && disk.catalog.available[key].every((id) => fallback[key].includes(id)))
-      && Array.isArray(disk.catalog?.unsupported) && disk.catalog.unsupported.every((row) => typeof row?.id === 'string' && typeof row?.reason === 'string')) cached = disk;
-  }
-  async function refresh() {
-    try {
+  return createCachedRemoteCatalog({
+    label: 'Runway catalog',
+    source: RUNWAY_CATALOG_SOURCE,
+    cachePath,
+    version: VERSION,
+    ttl: TTL,
+    retry: RETRY,
+    now,
+    readDisk: diskCatalog,
+    fetchLive: async () => {
       const res = await fetchSchema();
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const catalog = parseCatalog(await res.json());
-      cached = { version: VERSION, fetchedAt: now(), catalog };
-      error = null;
-      retryAt = 0;
-      // A disk failure must not throw away a valid in-memory catalog.
-      await mkdir(dirname(cachePath), { recursive: true });
-      await writeFile(`${cachePath}.tmp`, JSON.stringify(cached));
-      await rename(`${cachePath}.tmp`, cachePath);
-    } catch (err) {
-      error = `Runway catalog refresh unavailable: ${err.message}`;
-      retryAt = now() + RETRY;
-    }
-    return present();
-  }
-  return {
-    current: present,
-    /** Loads the persisted cache only; never fetches documentation. */
-    ready: read,
-    async get({ refresh: force = false } = {}) {
-      if (pending) {
-        if (force && !pendingForced) return pending.then(() => this.get({ refresh: true }));
-        return pending;
-      }
-      pendingForced = force;
-      pending = (async () => {
-        await read();
-        if (!force && (now() < retryAt || (cached && now() - cached.fetchedAt < TTL))) return present();
-        return refresh();
-      })().finally(() => { pending = null; });
-      return pending;
+      return { catalog: parseCatalog(await res.json()) };
     },
-  };
+    project: (cached) => cached?.catalog || { available: fallback, unsupported: limitations },
+  });
 }
 const catalog = _createRunwayModelCatalog();
 export const getRunwayModelCatalog = (options) => catalog.get(options);
