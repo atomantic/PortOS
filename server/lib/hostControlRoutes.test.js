@@ -52,6 +52,17 @@ describe('isHostControlRoute (#16018)', () => {
     }
   });
 
+  it('gates the Feature Agents reads and the private per-app agent reads (#24003)', () => {
+    for (const path of [
+      '/api/feature-agents', '/api/feature-agents/example-agent', '/api/feature-agents/example-agent/runs',
+      '/api/feature-agents/example-agent/output', '/api/apps/example-app/work-tracker',
+      '/api/apps/example-app/claim-reviewers', '/api/apps/example-app/layered-intelligence/outcomes',
+    ]) {
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+    }
+  });
+
   it('gates a new read under an operator mount with no further edit (#23660)', () => {
     for (const path of ['/api/github/example-new-read', '/api/jira/example/new/read', '/API/Notes/Example-New-Read//']) {
       expect(hostControlGetRouteFor('GET', path), path).toBeNull();
