@@ -4,6 +4,7 @@ import { Upload, Trash2, Download, FileText, Image, File, FolderOpen, RefreshCw 
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
+import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
 import { formatBytes, formatDateTime } from '../lib/formatters';
 import { pluralize } from '../lib/textUtils';
 import toast from '../components/ui/Toast';
@@ -25,12 +26,18 @@ function isPreviewableImage(mimeType) {
   return mimeType?.startsWith('image/') && !mimeType?.includes('svg');
 }
 
+const PAGE_SIZE = 50;
+
 export default function Uploads() {
   const [uploads, setUploads] = useState([]);
+  // Server-reported totals for the whole folder, not just the loaded pages.
+  const [totals, setTotals] = useState({ count: 0, size: 0 });
   // false until a read succeeds — a failed read must never read as "0 files".
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
   const [inventoryError, setInventoryError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
@@ -38,13 +45,15 @@ export default function Uploads() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const fetchUploads = useCallback(async () => {
-    const data = await listUploads({ silent: true }).catch(err => {
+    const data = await listUploads({ limit: PAGE_SIZE, offset: 0, silent: true }).catch(err => {
       toast.error(err.message);
       return null;
     });
     if (data) {
-      setUploads(data.uploads || []);
+      setUploads(data.items);
+      setTotals({ count: data.total, size: data.totalSize });
       setInventoryLoaded(true);
+      setLoadMoreError(null);
     }
     setInventoryError(!data);
     setLoading(false);
@@ -54,11 +63,29 @@ export default function Uploads() {
     fetchUploads();
   }, [fetchUploads]);
 
-  // Own mutations patch the list in place (no refetch, no scroll reset); the
-  // header totals are derived from the rows. `inventoryLoaded` stays false until
-  // a read succeeds, so a mutation against an unloaded inventory refetches
-  // instead of presenting a partial list as the whole.
-  const totalSize = uploads.reduce((sum, file) => sum + (file.size || 0), 0);
+  // Offset is the loaded row count: in-place deletes shrink both, so the next page
+  // still starts at the first unloaded server row.
+  const loadMore = useCallback(async () => {
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    const data = await listUploads({ limit: PAGE_SIZE, offset: uploads.length, silent: true }).catch(err => {
+      setLoadMoreError(err);
+      return null;
+    });
+    if (data) {
+      setUploads(prev => {
+        const seen = new Set(prev.map(file => file.filename));
+        return [...prev, ...data.items.filter(file => !seen.has(file.filename))];
+      });
+      setTotals({ count: data.total, size: data.totalSize });
+    }
+    setLoadingMore(false);
+  }, [uploads.length]);
+
+  // Own mutations patch the list and totals in place (no refetch, no scroll reset).
+  // `inventoryLoaded` stays false until a read succeeds, so a mutation against an
+  // unloaded inventory refetches instead of presenting a partial list as the whole.
+  const hasMore = uploads.length < totals.count;
 
   const handleFileUpload = async (files) => {
     if (!files || files.length === 0) return;
@@ -84,6 +111,10 @@ export default function Uploads() {
     if (added.length > 0) {
       const names = new Set(added.map(file => file.filename));
       setUploads(prev => [...added.reverse(), ...prev.filter(file => !names.has(file.filename))]);
+      setTotals(prev => ({
+        count: prev.count + added.length,
+        size: prev.size + added.reduce((sum, file) => sum + (file.size || 0), 0),
+      }));
     }
   };
 
@@ -95,6 +126,7 @@ export default function Uploads() {
 
     if (result?.success) {
       toast.success('File deleted');
+      setTotals(prev => ({ count: prev.count - 1, size: prev.size - (result.size || 0) }));
       setRemovingNames(prev => new Set(prev).add(filename));
     }
   };
@@ -113,6 +145,7 @@ export default function Uploads() {
     if (result?.success) {
       toast.success(`Deleted ${pluralize(result.deleted, 'file')} (${result.freedSpaceFormatted})`);
       setUploads([]);
+      setTotals({ count: 0, size: 0 });
     }
     setConfirmingDeleteAll(false);
   };
@@ -146,7 +179,7 @@ export default function Uploads() {
         icon={Upload}
         title="File Uploads"
         subtitle={inventoryLoaded
-          ? `${uploads.length} file${uploads.length !== 1 ? 's' : ''} (${formatBytes(totalSize)})`
+          ? `${totals.count} file${totals.count !== 1 ? 's' : ''} (${formatBytes(totals.size)})`
           : 'Upload totals unavailable'}
         actions={<>
           <button
@@ -259,6 +292,8 @@ export default function Uploads() {
                     <img
                       src={getUploadUrl(file.filename)}
                       alt={file.filename}
+                      loading="lazy"
+                      decoding="async"
                       className="w-12 h-12 object-cover rounded-lg"
                     />
                   ) : (
@@ -312,6 +347,9 @@ export default function Uploads() {
               </CollapsibleListItem>
             ))}
           </div>
+          {(hasMore || loadMoreError) && (
+            <InfiniteScrollFooter hasMore={hasMore} loading={loadingMore} error={loadMoreError} onLoadMore={loadMore} />
+          )}
         </div>
       )}
       </div>

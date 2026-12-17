@@ -73,7 +73,8 @@ export async function checkConnection(sdapiUrl) {
   let baseUrl;
   try { baseUrl = validateSdUrl(sdapiUrl); } catch (err) { return { connected: false, reason: err.message }; }
 
-  const res = await fetchWithTimeout(`${baseUrl}/sdapi/v1/options`, {}, 10000).catch(() => null);
+  // Status polls the UI, so an unresponsive address fails fast; generation timeouts are unchanged.
+  const res = await fetchWithTimeout(`${baseUrl}/sdapi/v1/options`, {}, 3000).catch(() => null);
   if (!res?.ok) return { connected: false, reason: 'SD API unreachable' };
   const options = await res.json().catch(() => null);
   const model = options?.sd_model_checkpoint || 'unknown';

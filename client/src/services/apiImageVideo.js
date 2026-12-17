@@ -586,7 +586,6 @@ export const autoOrganizeMediaCollections = (options = {}) => request('/media/co
   method: 'POST',
   ...options,
 });
-export const listMediaCollections = ({ silent = false } = {}) => request('/media/collections', { silent });
 // Collections without their `items` arrays: rows carry `itemCount`/`counts`, and `member`
 // (`<kind>:<ref>`) adds a server-computed `hasMember`. Pickers and indexes use this form.
 export const listMediaCollectionSummaries = ({ member } = {}, options = {}) => request(

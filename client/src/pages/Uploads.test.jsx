@@ -20,16 +20,16 @@ vi.mock('../components/ui/Toast');
 import Uploads from './Uploads';
 
 const oneFile = {
-  uploads: [{ filename: 'a.txt', mimeType: 'text/plain', sizeFormatted: '1 B', size: 1, createdAt: '2026-01-01T00:00:00Z' }],
-  count: 1,
-  totalSizeFormatted: '1 B',
+  items: [{ filename: 'a.txt', mimeType: 'text/plain', sizeFormatted: '1 B', size: 1, createdAt: '2026-01-01T00:00:00Z' }],
+  total: 1,
+  totalSize: 1,
 };
 
 describe('Uploads inventory states', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('initial read failure shows unavailable state, not the empty claim; retry recovers', async () => {
-    api.listUploads.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ uploads: [], count: 0, totalSizeFormatted: '0 B' });
+    api.listUploads.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ items: [], total: 0, totalSize: 0 });
     render(<Uploads />);
     expect(await screen.findByText('Uploads could not be loaded')).toBeTruthy();
     expect(screen.getByText('Upload totals unavailable')).toBeTruthy();
@@ -77,5 +77,22 @@ describe('Uploads inventory states', () => {
     await waitFor(() => expect(screen.queryByText('a.txt')).toBeNull());
     expect(screen.getByText('1 file (2 B)')).toBeTruthy();
     expect(api.listUploads).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Uploads paging', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows server totals and loads the next page from the loaded offset', async () => {
+    const second = { filename: 'b.txt', mimeType: 'text/plain', sizeFormatted: '2 B', size: 2, createdAt: '2025-12-31T00:00:00Z' };
+    api.listUploads.mockResolvedValueOnce({ ...oneFile, total: 2, totalSize: 3 }).mockResolvedValueOnce({ items: [second], total: 2, totalSize: 3 });
+    render(<Uploads />);
+    expect(await screen.findByText('a.txt')).toBeTruthy();
+    expect(screen.getByText('2 files (3 B)')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('b.txt')).toBeTruthy();
+    expect(api.listUploads).toHaveBeenLastCalledWith({ limit: 50, offset: 1, silent: true });
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 });

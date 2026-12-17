@@ -2,7 +2,7 @@
  * Storage: file-primary, externally portable manifest; local MP4s are not federated here.
  */
 import { lstat, readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { PATHS } from '../../lib/paths.js';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
@@ -109,9 +109,8 @@ export async function readFootage(id) {
   return present(shot, names);
 }
 
-export async function localFootagePath(id, kind = 'video') {
-  const shot = await readFootage(id);
-  if (kind === 'poster' ? !shot.posterUrl : !shot.localVideoUrl) throw notFound('This media is not stored on this instance.');
+// A stored asset is a non-empty regular file; anything else is "not stored here".
+async function storedAssetPath(id, kind) {
   const file = footageAssetPath(id, kind);
   try {
     const fileInfo = await lstat(file);
@@ -120,4 +119,21 @@ export async function localFootagePath(id, kind = 'video') {
     if (!missing(error)) throw error;
   }
   throw notFound('This media is not stored on this instance.');
+}
+
+// Catalog-checked path, used where the shot record is needed anyway (gallery copy).
+export async function localFootagePath(id, kind = 'video') {
+  const shot = await readFootage(id);
+  if (kind === 'poster' ? !shot.posterUrl : !shot.localVideoUrl) throw notFound('This media is not stored on this instance.');
+  return storedAssetPath(id, kind);
+}
+
+// Serving path for poster and video requests: no manifest read. The id must already be
+// validated by the route schema; the resolved file must still stay inside the media directory.
+export async function footageAssetFile(id, kind = 'video') {
+  const dir = resolve(mediaDir());
+  if (!resolve(footageAssetPath(id, kind)).startsWith(`${dir}${sep}`)) {
+    throw new ServerError('Footage asset id is outside the media directory.', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  return storedAssetPath(id, kind);
 }

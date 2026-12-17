@@ -45,7 +45,7 @@ import { getMediaJob } from '../services/apiMediaJobs';
 import {
   stitchVideos,
   makeVideoVertical,
-  listMediaCollections,
+  listMediaCollectionSummaries,
 } from '../services/apiImageVideo.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
@@ -58,7 +58,7 @@ const DENSITIES = [
   { id: 'large', label: 'L', title: 'Large tiles', gridClassName: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4', gap: 10 },
 ];
 
-const loadCollections = () => listMediaCollections({ silent: true });
+const loadCollections = () => listMediaCollectionSummaries({}, { silent: true });
 
 function readInitialDensity() {
   const saved = safeReadStorage(DENSITY_STORAGE_KEY);
