@@ -193,8 +193,9 @@ describe('genome deletion erases derived identity', () => {
     const recentBefore = await getSnapshot(recent.id);
     expect(recentBefore.data['genome.json'].savedMarkers).toBeUndefined();
     expect(recentBefore.data['genome.json'].filename).toBeUndefined();
-    expect(Object.keys(recentBefore.data['chronotype.json'].geneticMarkers)).not.toHaveLength(0);
-    expect(Object.keys(recentBefore.data['longevity.json'].longevityMarkers)).not.toHaveLength(0);
+    // New snapshots never carry raw SNP marker maps (#23786).
+    expect(recentBefore.data['chronotype.json'].geneticMarkers).toBeUndefined();
+    expect(recentBefore.data['longevity.json'].longevityMarkers).toBeUndefined();
 
     // Seed a legacy snapshot retaining full genome.json with savedMarkers and upload filename.
     const legacyId = '11111111-2222-3333-4444-555555555555';
