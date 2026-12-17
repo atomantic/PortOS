@@ -1036,8 +1036,14 @@ describe('mergeMediaCollectionsFromSync', () => {
       createdAt: '2026-05-22T00:00:00Z', updatedAt: '2026-05-22T00:00:00Z',
     });
 
+    const { recordEvents } = await import('./sharing/recordEvents.js');
+    const announced = [];
+    const listener = ({ recordKind, recordId }) => announced.push(`${recordKind}:${recordId}`);
+    recordEvents.on('invalidated', listener);
     const result = await svc.mergeMediaCollectionsFromSync(remotes);
+    recordEvents.off('invalidated', listener);
     expect(result).toEqual({ applied: true, count: 12 }); // 12 new, the identical one no-ops
+    expect(announced.sort()).toEqual(Array.from({ length: 12 }, (_, i) => `mediaCollection:c-batch-${i}`).sort());
     const ids = (await svc.listCollections()).map((c) => c.id).sort();
     expect(ids).toContain('c-existing');
     for (let i = 0; i < 12; i++) expect(ids).toContain(`c-batch-${i}`);

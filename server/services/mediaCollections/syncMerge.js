@@ -8,6 +8,7 @@ import {
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { parseTsMs, compareNewerWins, compareEarlierWins } from '../../lib/lwwTimestamp.js';
 import { itemKey } from '../../lib/mediaItemKey.js';
+import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 
 // Hard-remove tombstoned collections whose deletedAt is older than the cutoff.
 // Called by tombstoneGc once every subscribed peer has acked the deletion.
@@ -120,6 +121,7 @@ export async function mergeMediaCollectionsFromSync(remoteCollections, { source 
         // No local counterpart to lose — nothing to journal, but seed the base
         // hash so a FUTURE scalar divergence on this collection is detected.
         await setSyncBaseHash('mediaCollection', sanitized.id, contentHashForRecord('mediaCollection', sanitized));
+        emitRecordInvalidated('mediaCollection', sanitized.id);
         return true;
       }
       const { items: mergedItems, removedItems: mergedRemovals } = mergeCollectionItems(local, sanitized);
@@ -183,6 +185,7 @@ export async function mergeMediaCollectionsFromSync(remoteCollections, { source 
       });
       if (collectionsEqual(local, next)) return false;
       await store().saveOneNow(sanitized.id, next);
+      emitRecordInvalidated('mediaCollection', sanitized.id);
       return true;
     }).catch((err) => { if (!firstError) firstError = err; return false; });
   });

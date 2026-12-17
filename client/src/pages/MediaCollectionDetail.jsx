@@ -29,6 +29,8 @@ import useMediaPreviewActions from '../hooks/useMediaPreviewActions';
 import usePreviewRoute from '../hooks/usePreviewRoute';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import useListResource from '../hooks/useListResource';
+import useCoalescedRead from '../hooks/useCoalescedRead';
+import useMounted from '../hooks/useMounted';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 const COLLECTION_GALLERY_KEY = 'portos:mediaCollectionGalleryView';
@@ -117,7 +119,7 @@ function MediaCollectionDetailContent() {
   const returningBulkFocus = useRef(false);
   const { annotations, toggleStar, updateAnnotation, getCardProps } = useMediaAnnotations();
 
-  const page = useGalleryPage({ collectionId: id, kind: 'all' }, { media: true });
+  const page = useGalleryPage({ collectionId: id, kind: 'all' }, { media: true, preserveLoadedOnRefresh: true });
   const refresh = useCallback(async () => {
     setLoading(true);
     page.refresh();
@@ -151,33 +153,29 @@ function MediaCollectionDetailContent() {
     const result = await localizeMediaCollection(id, remoteKeys, { silent: true });
     toast.success(`Copying ${result?.started ?? remoteKeys.length} hosted item(s) to this machine…`);
   });
-  // Re-read location annotations and gallery rows when bytes or video
-  // history arrive. Debounce batches of socket events.
+  // Re-read the record and gallery rows in place when either changes elsewhere.
+  // No skeleton, and a failed read keeps what is shown.
+  const mounted = useMounted();
+  const readInBackground = useCallback(async () => {
+    page.refresh();
+    if (isUnsorted) return;
+    const next = await getMediaCollection(id, { silent: true }).catch(() => null);
+    if (next && mounted.current) setCollection(next);
+  }, [id, isUnsorted, page.refresh, mounted]);
+  const rereadCollection = useCoalescedRead(readInBackground);
   useEffect(() => {
-    let active = true;
-    let timer = null;
-    const onArrived = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!isUnsorted) getMediaCollection(id, { silent: true }).then((c) => { if (active) setCollection(c); }).catch(() => {});
-        page.refresh();
-      }, 500);
-    };
-    const onPrimaryChanged = (event) => { if (event.id === id) onArrived(); };
-    const onHistoryChanged = (event) => { if (event.kind === 'video') onArrived(); };
+    // Unsorted is derived from every collection's membership, so any change applies to it.
+    const onCollectionChanged = (event) => { if (isUnsorted || event?.id === id) rereadCollection(); };
     const unsubscribe = [
-      subscribeSocketEvent('peerSync:asset-arrived', onArrived),
-      subscribeSocketEvent('media:collection-primary:changed', onPrimaryChanged),
-      subscribeSocketEvent('media:holders:changed', onArrived),
-      subscribeSocketEvent('media:history:changed', onHistoryChanged),
-      subscribeSocketReconcile(onArrived),
+      subscribeSocketEvent('media-collection:changed', onCollectionChanged),
+      subscribeSocketEvent('media:collection-primary:changed', onCollectionChanged),
+      subscribeSocketEvent('peerSync:asset-arrived', rereadCollection),
+      subscribeSocketEvent('media:holders:changed', rereadCollection),
+      subscribeSocketEvent('media:history:changed', rereadCollection),
+      subscribeSocketReconcile(rereadCollection),
     ];
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      unsubscribe.forEach(stop => stop());
-    };
-  }, [id, isUnsorted, page.refresh]);
+    return () => unsubscribe.forEach(stop => stop());
+  }, [id, isUnsorted, rereadCollection]);
   const resolvePreview = useGalleryPreviewResolver({ collectionId: id });
   const [preview, setPreview] = usePreviewRoute(items, { resolveItem: resolvePreview });
 
@@ -324,7 +322,7 @@ function MediaCollectionDetailContent() {
     },
   });
 
-  if (loading || (page.loading && page.items.length === 0)) {
+  if (loading || (page.loading && page.total === null && page.items.length === 0)) {
     return (
       <div ref={pageFocusRef} tabIndex={-1} role="region" aria-label="Media collection">
         <PageSkeleton

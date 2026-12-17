@@ -126,6 +126,7 @@ describe('MediaCollections', () => {
   });
 
   it.each([
+    'media-collection:changed',
     'media:history:changed',
     'media:collection-primary:changed',
     'image-gen:completed',
