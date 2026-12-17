@@ -147,17 +147,59 @@ export const startCapture = async () => {
   const mimeType = pickMime();
   const recordedChunks = [];
   chunks = recordedChunks;
-  const nextRecorder = new MediaRecorder(stream, { mimeType });
-  recorder = nextRecorder;
-  recorderStartPendingGeneration = null;
-  nextRecorder.addEventListener('dataavailable', (e) => {
-    if (isOwnerCurrent(ownerGeneration) && recorderGeneration === generation && e.data.size > 0) {
-      recordedChunks.push(e.data);
+  let nextRecorder;
+  try {
+    nextRecorder = new MediaRecorder(stream, { mimeType });
+    nextRecorder.addEventListener('dataavailable', (e) => {
+      if (isOwnerCurrent(ownerGeneration) && recorderGeneration === generation && e.data.size > 0) {
+        recordedChunks.push(e.data);
+      }
+    });
+    recorder = nextRecorder;
+    nextRecorder.start(250);
+  } catch (err) {
+    // A throwing constructor/start() would otherwise leave the mic hot, the
+    // play-and-record claim held and the pending marker set, which blocks every
+    // later startCapture().
+    nextStream.getTracks().forEach((track) => track.stop());
+    if (recorder === nextRecorder) recorder = null;
+    if (recorderGeneration === generation) {
+      stream = null;
+      chunks = [];
     }
-  });
-  nextRecorder.start(250);
+    if (recorderSessionGeneration === generation) {
+      sessionRelease();
+      releaseCaptureSession = null;
+      recorderSessionGeneration = null;
+    }
+    if (recorderStartPendingGeneration === generation) recorderStartPendingGeneration = null;
+    throw err;
+  }
+  recorderStartPendingGeneration = null;
   return { mimeType };
 };
+
+// Bounded wait for MediaRecorder's final event: an already-inactive recorder
+// (mic auto-stopped) throws on stop(), and some WebKit builds never fire 'stop'.
+const RECORDER_STOP_TIMEOUT_MS = 2000;
+const waitForRecorderStop = (rec) => new Promise((resolve) => {
+  if (rec.state === 'inactive') {
+    resolve();
+    return;
+  }
+  const timer = setTimeout(resolve, RECORDER_STOP_TIMEOUT_MS);
+  const done = () => {
+    clearTimeout(timer);
+    resolve();
+  };
+  rec.addEventListener('stop', done, { once: true });
+  rec.addEventListener('error', done, { once: true });
+  try {
+    rec.stop();
+  } catch {
+    done();
+  }
+});
 
 export const stopCapture = async ({ submit = true } = {}) => {
   const ownerGeneration = captureOwnerGeneration;
@@ -191,10 +233,7 @@ export const stopCapture = async ({ submit = true } = {}) => {
     recorderSessionGeneration = null;
   }
 
-  await new Promise((resolve) => {
-    rec.addEventListener('stop', resolve, { once: true });
-    rec.stop();
-  });
+  await waitForRecorderStop(rec);
   if (recorderGeneration === generation) recorderGeneration += 1;
   const stoppedGeneration = recorderGeneration;
   if (!isOwnerCurrent(ownerGeneration) || stoppedGeneration !== generation + 1) return null;
