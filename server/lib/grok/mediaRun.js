@@ -36,6 +36,7 @@ export function assertGrokMediaInspection(raw, cwd) {
     || inspected.plugins.length || inspected.mcpServers.length || inspected.lspServers.length) {
     throw scopeError('the Grok profile loads hooks, plugins, MCP or language servers');
   }
+  return inspected.grokVersion;
 }
 
 const readGrantUnavailable = () => new ServerError(
@@ -138,7 +139,17 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
   if (!result.success || /sandbox could not be applied|profile is not in effect/i.test(result.stderr)) {
     throw scopeError(coding ? 'the CLI could not inspect the operator workspace' : 'the CLI could not enforce the media sandbox');
   }
-  assertGrokMediaInspection(result.stdout, cwd);
+  const version = assertGrokMediaInspection(result.stdout, cwd);
+  // #23709: the macOS 2.0.21 native tool reads the frame but then fails
+  // saving the paid result, even with a job-specific project asset grant.
+  // Limit this to the verified failing path so fixed builds can run normally.
+  if (!coding && !legacy && process.platform === 'darwin' && version === '2.0.21'
+    && inputs.length && tools.length === 1 && tools[0] === 'image_to_video') {
+    throw new ServerError(
+      'Grok 2.0.21 on macOS cannot save a restricted image-to-video clip. No generation was submitted. Update Grok, choose another renderer or import an existing clip.',
+      { status: 503, code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE' },
+    );
+  }
   const allowed = [...new Set([...tools, ...(coding ? OPERATOR_TOOLS : [])])];
   const scopedArgs = [
     ...scoped, '--session-id', sessionId, '--output-format', 'plain',
