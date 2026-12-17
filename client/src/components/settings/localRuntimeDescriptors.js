@@ -107,6 +107,8 @@ function bundleRow(status, action) {
     onStart: idle && status.installed && !occupied && status.canStart !== false && status.selectedModelPrepared !== false ? action('start') : null,
     onUninstall: idle && status.canUninstall && (!occupied || (id === 'omlx' && status.managed)) ? action('uninstall') : null,
     onStop: idle && status.managed === true && occupied ? action('stop') : null,
+    startBlockedReason: id === 'splash' && idle && status.installed && !occupied && status.selectedModelPrepared === false
+      ? 'Selected model not prepared — open Configure to prepare it' : null,
   };
 }
 

@@ -151,7 +151,7 @@ const startRoute = (runtime) => asyncHandler(async (req, res) => {
     throw err
   })
   resetProviderReadinessCache()
-  if (label) emit('complete', `${label} is running at ${result.endpoint}`)
+  if (label) emit('complete', result.online === false ? `${label} is loading its checkpoint at ${result.endpoint}` : `${label} is running at ${result.endpoint}`)
   res.json(result)
   refreshRuntimeModels(req, runtime, result, waitForReady)
 })

@@ -108,13 +108,12 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     statusRequests.current[id] = requestId;
     const result = await api.status({ silent: true }).catch(() => null);
     if (statusRequests.current[id] !== requestId) return result;
-    if (result || kind === 'bundle') {
-      setStatuses((previous) => {
-        if (bundleProgress.current[id] === progressAtRequest) return { ...previous, [id]: result };
-        const { operation, lastError } = previous[id] ?? {};
-        return { ...previous, [id]: { ...(result ?? previous[id]), operation, lastError } };
-      });
-    }
+    // A failed probe settles an unloaded runtime to `null` (unknown) but never wipes a live card.
+    setStatuses((previous) => {
+      if (bundleProgress.current[id] === progressAtRequest) return { ...previous, [id]: result ?? previous[id] ?? null };
+      const { operation, lastError } = previous[id] ?? {};
+      return { ...previous, [id]: { ...(result ?? previous[id]), operation, lastError } };
+    });
     // Keep version/package-manager probing off the lifecycle status critical path.
     if (result?.installed && api.updateStatus) {
       api.updateStatus({ silent: true }).then((update) => {

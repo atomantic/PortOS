@@ -141,7 +141,11 @@ async function pullMtplxDefaultCheckpoint({ emit, isCancelled }) {
   if (!binary) return { success: false, error: 'MTPLX was not found. Install it from the Local Runtime Servers card, then try again.' };
   // Same disk-space guard as the Models → Runtimes MTPLX card (shared previewMtplxPull cache path). A refusal throws; the
   // SSE route treats a throw from this step as a clean `{success:false}`.
-  assertDownloadFits(await previewMtplxPull({}));
+  try {
+    assertDownloadFits(await previewMtplxPull({}));
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
   emit('Downloading MTPLX\'s default verified checkpoint. This is a multi-gigabyte download and can take a long while — leave this window open to watch it.');
   // `mtplx pull` redraws one line with a bare `\r`, so split on it. `isCancelled` is load-bearing: this step can run for HOURS
   // while the route holds its single-setup lock, so closing the modal must stop the download.
@@ -348,7 +352,7 @@ const SETUP_ROWS = Object.freeze({
         'docker',
         ['compose', 'up', '-d', '--no-build', '--pull', 'never'],
         emit,
-        { timeoutMs: CONTROL_TIMEOUT_MS, cwd: project.dir },
+        { timeoutMs: CONTROL_TIMEOUT_MS, cwd: project.dir, isCancelled },
       );
     },
   }),
@@ -553,6 +557,9 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
       : `${runtime.label} is already installed — starting it.`);
   }
 
+  if (action !== null && !actionCovers(action, 'starts')) {
+    return { success: true, message: `${runtime.label} is installed.` };
+  }
   if (!row.start) {
     return { success: true, message: expandPageToken(`${runtime.label} is installed. Pick a model on {page} to start it.`, runtime) };
   }
@@ -561,7 +568,7 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   // Explicit opt-in for a separate provisioning step. The offline read offers it when a plain Start would exit before binding.
   if (resolved === provision) {
     const step = PROVISION_STEPS[provision];
-    const pulled = await row.provision.run({ emit, isCancelled });
+    const pulled = await row.provision.run({ emit, isCancelled }).catch((err) => ({ success: false, error: err.message }));
     if (!pulled.success) return { success: false, error: step.failed(runtime.label, pulled.error) };
     emit(step.done(runtime.label));
     if (isCancelled()) return { success: false, error: step.cancelled };

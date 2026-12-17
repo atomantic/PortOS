@@ -85,6 +85,6 @@ export async function startVllmQwenProject({ emit, endpoint, isCancelled }) {
     'docker',
     ['compose', '--profile', 'single', 'up', '-d', '--no-deps', '--no-build', '--pull', 'never', 'single'],
     emit,
-    { timeoutMs: CONTROL_TIMEOUT_MS, cwd: project.dir, env: { PORT: String(port) } },
+    { timeoutMs: CONTROL_TIMEOUT_MS, cwd: project.dir, env: { PORT: String(port) }, isCancelled },
   );
 }

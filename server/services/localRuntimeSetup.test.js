@@ -496,6 +496,31 @@ describe('runLocalRuntimeSetup', () => {
     expect((await getModelManifest()).models).toHaveLength(1);
   });
 
+  it('action `install` on an installed runtime stops before starting the daemon', async () => {
+    pathLookup.findCommandOnPath.mockReturnValue('/opt/homebrew/bin/mtplx');
+    probe.probeOpenAiModels.mockResolvedValue(unreachable);
+    const restore = pinPlatform('darwin');
+
+    const result = await runLocalRuntimeSetup('mtplx', { endpoint: 'http://127.0.0.1:8000/v1', action: 'install' });
+    restore();
+
+    expect(result).toMatchObject({ success: true, message: expect.stringContaining('installed') });
+    expect(mtplx.startMtplxServer).not.toHaveBeenCalled();
+  });
+
+  it('returns a failure value when the default checkpoint step throws', async () => {
+    pathLookup.findCommandOnPath.mockReturnValue('/opt/homebrew/bin/mtplx');
+    probe.probeOpenAiModels.mockResolvedValue(unreachable);
+    mtplxCache.listMtplxCachedModels.mockResolvedValue(cachedModels([]));
+    streaming.runStreamingCommand.mockRejectedValueOnce(new Error('spawn exploded'));
+    const restore = pinPlatform('darwin');
+
+    const result = await runLocalRuntimeSetup('mtplx', { endpoint: 'http://127.0.0.1:8000/v1', action: 'pull-start' });
+    restore();
+
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('spawn exploded') });
+  });
+
   it('never downloads weights behind an explicit plain start', async () => {
     // A multi-gigabyte download is a decision; only the action that says so may
     // spend it. A `start` names the download BUTTON in prose and spends nothing.
@@ -868,7 +893,7 @@ describe('sglang — a hardware gate in front of the same never-provision postur
       'docker',
       ['compose', 'up', '-d', '--no-build', '--pull', 'never'],
       expect.any(Function),
-      expect.objectContaining({ cwd: preparedSglangProject.dir }),
+      expect.objectContaining({ cwd: preparedSglangProject.dir, isCancelled: expect.any(Function) }),
     );
     restore();
   });
