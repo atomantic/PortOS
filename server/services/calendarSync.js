@@ -2,7 +2,7 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { readdir, unlink } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, readJSONFile, UUID_RE } from '../lib/fileUtils.js';
-import { createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { createFileWorkFence, createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { overlapsSyncWindow } from '../lib/calendarSyncWindow.js';
 import { calendarTouchpointDedupeKey } from '../lib/tribeMatch.js';
@@ -12,7 +12,13 @@ import { getAccount, updateSyncStatus, listAccounts } from './calendarAccounts.j
 
 export const CACHE_DIR = join(PATHS.calendar, 'cache');
 const syncLocks = new Map();
-const queueCacheWrite = createKeyedFileWriteQueue();
+const queueAccountCacheWrite = createKeyedFileWriteQueue();
+// Live restore drains admitted cache writers before replacing `calendar/cache`
+// and holds new ones out until it finishes.
+const cacheFence = createFileWorkFence();
+const queueCacheWrite = (accountId, work) => cacheFence.run(() => queueAccountCacheWrite(accountId, work));
+
+export const withLiveRestore = restore => cacheFence.exclusive(restore);
 
 const CALENDAR_SEARCH_FIELDS = ['title', 'description', 'location', 'organizer.name'];
 function filterBySearch(events, search) {
@@ -90,7 +96,8 @@ export function withCalendarAccountWrite(accountId, write) {
 
 export function mutateCache(accountId, mutate, sync) {
   return withCalendarAccountWrite(accountId, async account => {
-    const cache = await loadCache(accountId);
+    // Strict: an unreadable cache must abort, not be rewritten as empty.
+    const cache = await loadCache(accountId, { strict: true });
     const result = await mutate(cache, account);
     await saveCache(accountId, cache);
     if (sync) {
@@ -277,7 +284,9 @@ async function runAccountSync(accountId, io, options) {
   console.log(`📅 Starting calendar sync for account ${accountId} (${account.type})`);
 
   const providerSync = async () => {
-    const cache = await loadCache(accountId);
+    // Strict: the provider sync derives its cursor from this cache, and its
+    // result is written back, so an unreadable cache must abort the sync.
+    const cache = await loadCache(accountId, { strict: true });
     // Every started event needs a terminal event: clients flip to 'syncing' on
     // calendar:sync:started and only leave it on completed/failed.
     const noOpSync = status => {
