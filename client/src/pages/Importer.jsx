@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from '../lib/router/index.js';
 import { FileInput } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useImporterProgress } from '../hooks/useImporterProgress';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
@@ -112,6 +114,17 @@ export default function Importer() {
   // Review panel shows a retry affordance instead of throwing the run away.
   const [issueSplitFailed, setIssueSplitFailed] = useState(false);
   const [issueSplitError, setIssueSplitError] = useState(null);
+  // Set once a commit succeeds: the draft is persisted, so the page is clean
+  // and the post-import navigation must not prompt. Holds the destination.
+  const [importedPath, setImportedPath] = useState(null);
+  // A pasted source or a reviewed analysis is unsaved work; an empty intake is not.
+  const isDirty = !importedPath && (phase === 'review' || intake.source.trim() !== '');
+  const guard = useUnsavedChangesGuard(isDirty);
+
+  // Navigate only after the re-render clears `isDirty`, so the guard sees a clean draft.
+  useEffect(() => {
+    if (importedPath) navigate(importedPath);
+  }, [importedPath, navigate]);
 
   // Stale hint after the source changes would mislead the user.
   useEffect(() => { setClassifyHint(null); }, [intake.source]);
@@ -277,7 +290,7 @@ export default function Importer() {
     if (Array.isArray(result.remappedIssues) && result.remappedIssues.length > 0) {
       toast.warning(formatRemappedIssuesWarning(result.remappedIssues));
     }
-    navigate(`/pipeline/series/${result.series.id}`);
+    setImportedPath(`/pipeline/series/${result.series.id}`);
     return result;
   }, { errorMessage: 'Failed to commit import' });
 
@@ -316,6 +329,12 @@ export default function Importer() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <UnsavedChangesConfirm
+        guard={guard}
+        question="Discard your unsaved import? The pasted source and any review edits will be lost."
+        label="Discard unsaved import"
+        onDiscard={guard.proceed}
+      />
       <PageHeader
         icon={FileInput}
         title="Importer"
