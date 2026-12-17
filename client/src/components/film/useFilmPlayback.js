@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 
 // Elapsed editorial time keeps advancing over missing footage and short takes.
-// A narration recording and the current picture both follow that clock.
-export default function useFilmPlayback(plan, shotId) {
+// Narration, the saved soundtrack and the current picture all follow that clock.
+const NO_TRACKS = [];
+
+export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS) {
   const { scenes, duration } = plan;
   const start = scenes.find(scene => scene.sceneId === shotId)?.startSec ?? 0;
   const [position, setPosition] = useState({ t: start, playing: false });
@@ -11,6 +13,11 @@ export default function useFilmPlayback(plan, shotId) {
   const clock = useRef({ t: start, since: null });
   const voice = useRef(null);
   const video = useRef(null);
+  // Soundtrack <audio> elements by role. A broken one is reported on its own
+  // track and never stops the others.
+  const trackMedia = useRef(new Map());
+  const [trackErrors, setTrackErrors] = useState({});
+  const failTrack = useCallback((filename) => setTrackErrors((prev) => ({ ...prev, [filename]: true })), []);
   const read = useCallback(() => {
     const { t, since } = clock.current;
     const time = since == null ? t : t + (performance.now() - since) / 1000;
@@ -32,32 +39,40 @@ export default function useFilmPlayback(plan, shotId) {
     const tick = () => {
       const next = read();
       if (!next.playing || !shot) preview(duration);
-      else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)) setPosition(next);
+      else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)
+        // A track starting between whole seconds must start on time.
+        || soundtrack.some(({ offsetSec }) => position.t < offsetSec && next.t >= offsetSec)) setPosition(next);
       else frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [position, read, preview, duration, shot]);
+  }, [position, read, preview, duration, shot, soundtrack]);
 
-  const sync = useCallback((media, offset) => {
+  const sync = useCallback((media, offset, onFail) => {
     if (!media?.readyState) return;
     const { t, playing } = read();
-    const time = Math.max(0, t - offset);
+    const at = t - offset;
+    const time = Math.max(0, at);
     // MediaRecorder WebM and streaming takes can report a NaN/Infinity duration.
     const finiteDuration = Number.isFinite(media.duration) && media.duration > 0;
     const target = finiteDuration ? Math.min(media.duration, time) : time;
     if (Number.isFinite(target) && Math.abs(media.currentTime - target) > (playing ? 0.15 : 0.001)) media.currentTime = target;
-    if (!playing || (finiteDuration && time >= media.duration)) media.pause();
+    // Silent before its start offset and after a short recording ends.
+    if (!playing || at < 0 || (finiteDuration && at >= media.duration)) media.pause();
     else if (media.paused) media.play().catch(err => {
-      if (media.isConnected && err.name !== 'AbortError') {
-        preview(read().t);
-        setError('Playback failed. Check the local media file and try again.');
-      }
+      if (!media.isConnected || err.name === 'AbortError') return;
+      if (onFail) return onFail();
+      preview(read().t);
+      setError('Playback failed. Check the local media file and try again.');
     });
   }, [preview, read]);
+  const syncTrack = useCallback((media, { filename, offsetSec }) => {
+    sync(media, offsetSec, () => failTrack(filename));
+  }, [sync, failTrack]);
   useEffect(() => {
     sync(voice.current, 0);
     if (shot) sync(video.current, shot.startSec);
-  }, [position, shot, sync]);
-  return { read, preview, shot, position, voice, video, sync, error, setError };
+    for (const track of soundtrack) syncTrack(trackMedia.current.get(track.role), track);
+  }, [position, shot, sync, soundtrack, syncTrack]);
+  return { read, preview, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, syncTrack };
 }

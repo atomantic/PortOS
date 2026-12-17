@@ -68,6 +68,14 @@ export const setWritersRoomActiveDraft = (id, draftId, options = {}) => request(
   ...options,
 });
 
+// Film soundtrack bindings of one draft version → `{ revision, tracks }`.
+export const saveWritersRoomSoundtrack = (id, draftId, { tracks, baseRevision }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack`, {
+    method: 'PUT',
+    body: JSON.stringify({ tracks, baseRevision }),
+    ...options,
+  });
+
 // Analysis (AI passes — evaluate / format / script)
 export const listWritersRoomAnalyses = (workId, options = {}) =>
   request(`/writers-room/works/${enc(workId)}/analysis`, options);
