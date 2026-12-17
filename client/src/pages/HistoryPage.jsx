@@ -18,11 +18,12 @@ import Banner from '../components/ui/Banner';
 import ListLoadError from '../components/ui/ListLoadError';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import useListResource from '../hooks/useListResource.js';
-import useLatestRequest from '../hooks/useLatestRequest.js';
+import { usePagedCollection } from '../hooks/usePagedCollection.js';
 import OperatorLedger from './OperatorLedger.jsx';
 
 export const HISTORY_TABS = Object.freeze(getPageNavTabs('devtools-history'));
 const VALID_TAB_IDS = new Set(HISTORY_TABS.map((entry) => entry.id));
+const PAGE_SIZE = 100;
 
 export function HistoryPage() {
   const { tab: routeTab } = useParams();
@@ -77,14 +78,10 @@ export function HistoryPage() {
 }
 
 function ProcessHistory() {
-  const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [historyFailed, setHistoryFailed] = useState(false);
   const [filter, setFilter] = useState({ action: '', success: '' });
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
-  const beginLoad = useLatestRequest();
 
   const fetchActions = useCallback(async () => {
     const list = await getHistoryActions({ silent: true });
@@ -93,40 +90,51 @@ function ProcessHistory() {
   const actionsResource = useListResource(fetchActions);
   const { items: actions, state: actionsState, error: actionsError, retry: retryActions } = actionsResource;
 
-  const loadData = useCallback(async () => {
-    const isCurrent = beginLoad();
-    setLoading(true);
-    const [historyData, statsData] = await Promise.all([
-      getHistory({
-        limit: 100,
-        action: filter.action || undefined,
-        success: filter.success !== '' ? filter.success === 'true' : undefined,
-        silent: true
-      }).catch(() => null),
-      getHistoryStats({ silent: true }).catch(() => null),
-    ]);
-    if (!isCurrent()) return;
-    setHistoryFailed(historyData === null);
-    if (historyData) setHistory(historyData.entries || []);
-    setStats(statsData);
-    setLoading(false);
-  }, [filter, beginLoad]);
+  // A filter change rebuilds fetchPage, which makes usePagedCollection restart at the first page.
+  const fetchPage = useCallback(async ({ cursor, signal }) => {
+    const offset = cursor?.offset ?? 0;
+    const response = await getHistory({
+      limit: PAGE_SIZE,
+      offset,
+      action: filter.action || undefined,
+      success: filter.success !== '' ? filter.success === 'true' : undefined,
+      signal,
+      silent: true,
+    });
+    if (!Array.isArray(response?.entries) || !Number.isInteger(response.total)) {
+      throw new Error('Invalid history response.');
+    }
+    const loadedCount = offset + response.entries.length;
+    return {
+      items: response.entries,
+      total: response.total,
+      nextCursor: response.entries.length > 0 && loadedCount < response.total ? { offset: loadedCount } : null,
+    };
+  }, [filter]);
+  const paged = usePagedCollection(fetchPage);
+
+  const loadStats = useCallback(() => {
+    getHistoryStats({ silent: true }).then(setStats).catch(() => setStats(null));
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadStats();
+  }, [loadStats]);
 
   const handleClear = async () => {
     const result = await clearHistory().catch(() => null);
     if (result === null) return;
     setConfirmingClear(false);
-    loadData();
+    paged.setItems([], { updateTotal: () => 0 });
+    loadStats();
   };
 
   const handleDelete = async (id) => {
     const result = await deleteHistoryEntry(id).catch(() => null);
     if (result === null) return;
-    setHistory(prev => prev.filter(entry => entry.id !== id));
+    paged.setItems(items => items.filter(entry => entry.id !== id), {
+      updateTotal: (total, items) => (items.some(entry => entry.id === id) ? total - 1 : total),
+    });
     if (expandedId === id) setExpandedId(null);
   };
 
@@ -146,7 +154,7 @@ function ProcessHistory() {
     setExpandedId(prev => prev === id ? null : id);
   };
 
-  if (loading) {
+  if (!paged.loaded && !paged.error) {
     return (
       <PageSkeleton
         header="none"
@@ -244,14 +252,17 @@ function ProcessHistory() {
       </div>
 
       {/* History List */}
+      {paged.loaded && paged.items.length > 0 && (
+        <p className="text-sm text-gray-400">{`Showing ${paged.items.length} of ${paged.total}`}</p>
+      )}
       <div className="bg-port-card border border-port-border rounded-xl overflow-hidden">
-        {historyFailed ? (
-          <LoadFailedState title="Could not load history." hint="Retry." onRetry={loadData} />
-        ) : history.length === 0 ? (
+        {!paged.loaded ? (
+          <LoadFailedState title="Could not load history." hint="Retry." onRetry={paged.loadMore} />
+        ) : paged.items.length === 0 ? (
           <div className="text-center py-12 text-gray-500">No history entries</div>
         ) : (
           <div className="divide-y divide-port-border">
-            {history.map(entry => (
+            {paged.items.map(entry => (
               <div key={entry.id}>
                 <div className="relative isolate p-3 sm:p-4 hover:bg-port-border/20 group">
                   <button
@@ -395,6 +406,19 @@ function ProcessHistory() {
           </div>
         )}
       </div>
+      {paged.loaded && paged.error && (
+        <ListLoadError what="more history entries" error={paged.error} onRetry={paged.loadMore} />
+      )}
+      {paged.loaded && paged.hasMore && !paged.error && (
+        <button
+          type="button"
+          onClick={paged.loadMore}
+          disabled={paged.loading}
+          className="px-4 py-2 bg-port-card border border-port-border hover:bg-port-border/30 rounded-lg transition-colors disabled:opacity-50"
+        >
+          {paged.loading ? 'Loading more…' : 'Load more'}
+        </button>
+      )}
     </div>
   );
 }
