@@ -221,6 +221,18 @@ describe('CoS daemon start/stop lifecycle (#11860)', () => {
     expect(statuses.at(-1)).toEqual({ running: false });
   });
 
+  it('arms the post-startup improvement queue through the scheduler and cancels it on stop (#23750)', async () => {
+    const starting = start();
+    await waitFor(() => typeof releaseRecovery === 'function');
+    releaseRecovery();
+    await expect(starting).resolves.toEqual({ success: true });
+    expect(scheduled.has('cos-post-startup-queue')).toBe(true);
+
+    await stop();
+    expect(scheduled.has('cos-post-startup-queue')).toBe(false);
+    expect(cosEventIds()).toEqual([]);
+  });
+
   it('a second start() succeeds without booting again', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

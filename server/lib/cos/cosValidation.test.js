@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createCosTaskSchema, updateCosTaskSchema, createCosJobSchema, updateCosJobSchema, taskTemplateSettingsSchema } from './cosValidation.js';
+import { createCosTaskSchema, updateCosTaskSchema, createCosJobSchema, updateCosJobSchema, taskTemplateSettingsSchema, codeReviewSettingsSchema } from './cosValidation.js';
 import { sanitizeTaskMetadata } from './cosTaskMetadata.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { JOB_INTERVAL_VALUES, ON_DEMAND_INTERVAL } from '../autonomousJobIntervals.js';
@@ -384,5 +384,34 @@ describe('sanitizeTaskMetadata table-driven gates', () => {
 
   it('skips non-string reviewers and dedupes aliases', () => {
     expect(sanitizeTaskMetadata({ reviewers: [{}, 7, null, 'claude', 'claude'] })).toEqual({ reviewers: ['claude'] });
+  });
+});
+
+describe('codeReviewSettingsSchema goalFidelity normalization (#23750)', () => {
+  const parse = goalFidelity => codeReviewSettingsSchema.parse({ goalFidelity }).goalFidelity;
+
+  it('keeps a valid backend-keyed model and effort', () => {
+    expect(parse({ backend: 'ollama', model: ' qwen2.5:7b ', effort: 'HIGH' }))
+      .toMatchObject({ backend: 'ollama', model: 'qwen2.5:7b', effort: 'high' });
+  });
+
+  it('clears an empty model and an effort outside the backend ladder', () => {
+    const result = parse({ backend: 'ollama', model: '', effort: 'bogus' });
+    expect(result.model).toBeUndefined();
+    expect(result.effort).toBeUndefined();
+    expect(result.backend).toBe('ollama');
+  });
+
+  it('clears a model that carries forbidden characters', () => {
+    expect(parse({ backend: 'lmstudio', model: 'a,b' }).model).toBeUndefined();
+  });
+
+  it('checks effort against the generic ladder when no backend is pinned', () => {
+    expect(parse({ effort: 'medium' }).effort).toBe('medium');
+    expect(parse({ effort: 'nonsense' }).effort).toBeUndefined();
+  });
+
+  it('still rejects unknown goalFidelity keys', () => {
+    expect(codeReviewSettingsSchema.safeParse({ goalFidelity: { bogus: 1 } }).success).toBe(false);
   });
 });
