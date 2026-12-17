@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import BrokerCaseDrawer from './BrokerCaseDrawer.jsx';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 // Pins the blocked-case contract: an explainer with a manual-check link built
 // from the revealed identity evidence's search_url (#8333), an "I'm listed" (→ found) action, and NO
@@ -12,7 +13,9 @@ const broker = { id: 'rad', name: 'Radaris', tier: 2, optout: { url: 'https://ra
 const renderDrawer = (caseData, props = {}) => {
   const onTransition = vi.fn();
   render(
-    <BrokerCaseDrawer open caseData={caseData} broker={broker} onClose={() => {}} onTransition={onTransition} {...props} />,
+    <MemoryRouter>
+      <BrokerCaseDrawer open caseData={caseData} broker={broker} onClose={() => {}} onTransition={onTransition} {...props} />
+    </MemoryRouter>,
   );
   return { onTransition };
 };
@@ -137,5 +140,27 @@ describe('BrokerCaseDrawer — server allowedTransitions gating (issue #2417)', 
     });
     expect(screen.getByRole('button', { name: /i'm listed/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /dismiss/i })).toBeTruthy();
+  });
+});
+
+describe('BrokerCaseDrawer — next human step', () => {
+  it('links an email case with a waiting draft to Comms and labels codes plainly', () => {
+    renderDrawer({ id: 'e1', brokerId: 'rad', state: 'optout_in_progress', channel: 'email', reason: 'some_new_code', evidence: { draftId: 'd1' } });
+    expect(screen.getByRole('link', { name: /open drafts in comms/i }).getAttribute('href')).toBe('/messages/drafts');
+    expect(screen.getByText('Email')).toBeTruthy();
+    expect(screen.getByText('Some new code')).toBeTruthy();
+    expect(screen.queryByText('some_new_code')).toBeNull();
+  });
+
+  it('offers the confirmation link only for an http(s) URL on a verifying case', () => {
+    const kase = { id: 'v1', brokerId: 'rad', state: 'verification_pending', evidence: {}, identityEvidence: { sealed: true, listingCount: 0 } };
+    const { unmount } = render(
+      <MemoryRouter><BrokerCaseDrawer open caseData={kase} broker={broker} onClose={() => {}} identity={{ verification_url: 'https://rad/confirm?t=1' }} /></MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: /open the broker's confirmation link/i }).getAttribute('href')).toBe('https://rad/confirm?t=1');
+    unmount();
+    renderDrawer(kase, { identity: { verification_url: 'javascript:alert(1)' } });
+    expect(screen.queryByRole('link', { name: /confirmation link/i })).toBeNull();
+    expect(screen.getByText(/waiting on the broker's confirmation email/i)).toBeTruthy();
   });
 });

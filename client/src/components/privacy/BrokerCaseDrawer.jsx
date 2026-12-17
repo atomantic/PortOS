@@ -3,7 +3,8 @@ import { RotateCw, ExternalLink, CheckCircle2, XCircle, ListChecks, Eraser } fro
 import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { timeAgo, formatDateShort } from '../../lib/formatters';
-import { CASE_STATE_TONE, ACTION_TONES, manualCaseActions, labelFor, CASE_STATES } from './constants';
+import { CASE_STATE_TONE, ACTION_TONES, manualCaseActions, labelFor, CASE_STATES, caseCodeLabel } from './constants';
+import { Link } from '../../lib/router/index.js';
 import { isHttpUrl } from '../../lib/urlNormalize';
 
 // Action icon by descriptor `icon` token (positive resolution vs dismiss).
@@ -43,6 +44,7 @@ export default function BrokerCaseDrawer({
   const playbook = Array.isArray(broker?.optout?.playbook) ? broker.optout.playbook : [];
   const optoutUrl = broker?.optout?.url || evidence.optout_url || null;
   const searchUrl = identity?.search_url || null;
+  const verificationUrl = identity?.verification_url || null;
   const matched = [identity?.matched_name, identity?.matched_location].filter(Boolean).join(' · ');
   const hasSealedEvidence = Boolean(caseData?.identityEvidence?.sealed);
 
@@ -86,10 +88,31 @@ export default function BrokerCaseDrawer({
             <Row label="First seen">{caseData.createdAt ? formatDateShort(caseData.createdAt) : '—'}</Row>
             <Row label="Last updated">{caseData.updatedAt ? timeAgo(caseData.updatedAt) : '—'}</Row>
             <Row label="Next re-check">{caseData.nextRecheckAt ? formatDateShort(caseData.nextRecheckAt) : '—'}</Row>
-            <Row label="Channel">{caseData.channel || '—'}</Row>
+            <Row label="Channel">{caseData.channel ? caseCodeLabel(caseData.channel) : '—'}</Row>
           </div>
 
-          {caseData.reason && <Row label="Reason">{caseData.reason}</Row>}
+          {caseData.reason && <Row label="Reason">{caseCodeLabel(caseData.reason)}</Row>}
+
+          {evidence.draftId && caseData.channel === 'email' && state === 'optout_in_progress' && (
+            <div className="text-xs text-gray-300 bg-port-accent/5 border border-port-accent/30 rounded p-2.5">
+              <p>Draft waiting in Comms. Review it and send it yourself; nothing is sent automatically.</p>
+              <Link to="/messages/drafts" className="inline-flex items-center gap-1 text-port-accent hover:underline mt-1">
+                <ExternalLink size={12} /> Open drafts in Comms
+              </Link>
+            </div>
+          )}
+
+          {state === 'verification_pending' && (
+            <div className="text-xs text-gray-300 bg-port-accent/5 border border-port-accent/30 rounded p-2.5">
+              {verificationUrl && isHttpUrl(verificationUrl) ? (
+                <a href={verificationUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">
+                  <ExternalLink size={12} /> Open the broker&apos;s confirmation link
+                </a>
+              ) : (
+                <p>Waiting on the broker&apos;s confirmation email.</p>
+              )}
+            </div>
+          )}
 
           {isBlocked && (
             <div className="text-xs text-gray-300 bg-port-warning/5 border border-port-warning/30 rounded p-2.5 space-y-1.5">

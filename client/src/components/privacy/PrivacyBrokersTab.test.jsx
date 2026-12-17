@@ -21,11 +21,13 @@ const api = vi.hoisted(() => ({
   ],
   brokers: [{ id: 'spokeo', name: 'Spokeo', tier: 1, source: 'curated', confidence: 'documented', enabled: true, clusterParent: null, optout: {} }],
   digest: {
-    total: 2,
+    total: 3,
     humanTasks: 1,
     blocked: 1,
+    verifying: 1,
     items: [
-      { caseId: 'h1', brokerId: 'bv', brokerName: 'BeenVerified', state: 'human_task_queued', allowedTransitions: ['submitted', 'not_found', 'human_task_queued'], reason: 'human_only_channel' },
+      { caseId: 'h1', brokerId: 'bv', brokerName: 'BeenVerified', state: 'human_task_queued', allowedTransitions: ['submitted', 'not_found', 'human_task_queued'], reason: 'manual_submit_required', channel: 'web_form', playbook: ['Paste the listing URL'], disclosedFields: ['full_name'] },
+      { caseId: 'v1', brokerId: 'ip', brokerName: 'Intelius', state: 'verification_pending', allowedTransitions: [], verificationUrl: 'https://intelius.example/confirm?t=1' },
       { caseId: 'b1', brokerId: 'rad', brokerName: 'Radaris', state: 'blocked', allowedTransitions: ['found', 'not_found', 'human_task_queued'], reason: 'antibot_wall', searchUrl: 'https://rad/p/Jane/Doe/' },
     ],
   },
@@ -92,7 +94,7 @@ describe('PrivacyBrokersTab', () => {
 
     expect(await screen.findByText(/Could not load broker scan status/)).toBeInTheDocument();
     expect(screen.getByText('WhitePages')).toBeInTheDocument();
-    expect(screen.getByText('Human tasks (2)')).toBeInTheDocument();
+    expect(screen.getByText('Human tasks (3)')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Removed \(1\)/i })).toBeInTheDocument();
     expect(screen.queryByText(/brokers enabled/)).toBeNull();
   });
@@ -175,6 +177,27 @@ describe('PrivacyBrokersTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /^erase$/i }));
     await waitFor(() => expect(erasePrivacyCaseEvidence).toHaveBeenCalledWith('c1'));
     await waitFor(() => expect(screen.queryByRole('link', { name: /spokeo\.example\/p\/example/ })).toBeNull());
+  });
+
+  it('shows the next step on digest rows with plain labels, and opens the case', async () => {
+    renderTab();
+    await screen.findByText('BeenVerified');
+    expect(screen.getByText('Submit the broker’s opt-out form yourself · Web form')).toBeTruthy();
+    expect(screen.queryByText(/manual_submit_required/)).toBeNull();
+    expect(screen.getByText('Paste the listing URL')).toBeTruthy();
+    expect(screen.getByText('full_name')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /open the broker's confirmation link/i }).getAttribute('href')).toBe('https://intelius.example/confirm?t=1');
+    fireEvent.click(screen.getByRole('button', { name: 'Open case for BeenVerified' }));
+    // The case drawer opens through the `?case=` deep link (unknown ids show the stale-link fallback).
+    await screen.findByText(/This case no longer exists/);
+  });
+
+  it('counts email drafts waiting in Comms in the opt-out toast', async () => {
+    runPrivacyOptOut.mockResolvedValueOnce({ submitted: [{ lane: 'email', draftId: 'd1' }, { lane: 'email', draftId: 'd2' }, { lane: 'web_form' }], skipped: 0 });
+    renderTab();
+    await screen.findByText('BeenVerified');
+    fireEvent.click(screen.getByRole('button', { name: /Run opt-out pass/i }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Opt-out pass: 3 actioned, 0 skipped. 2 email drafts waiting in Comms to send'));
   });
 
   it('actions a human-task digest item (done → submitted)', async () => {

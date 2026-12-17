@@ -239,6 +239,32 @@ export function manualCaseActions(state, allowedTransitions) {
   return actions.filter((a) => allowedTransitions.includes(a.target));
 }
 
+// Plain-language labels for the engine's reason and channel codes, so no raw
+// code reaches the screen. One table serves the digest and the case drawer;
+// `caseCodeLabel` gives unknown codes a readable fallback.
+export const CASE_REASONS = {
+  manual_submit_required: 'Submit the broker’s opt-out form yourself',
+  no_optout_url: 'No opt-out page on file, so check the broker’s site',
+  human_only_channel: 'This broker only accepts phone, fax or ID-based requests',
+  auto_submit_disabled: 'Automatic submission is off',
+  no_broker_email: 'No opt-out email address on file',
+  antibot_wall: 'The broker blocks automated checks',
+  optout_unfulfilled: 'Still listed after repeated re-checks',
+  web_form: 'Web form',
+  email: 'Email',
+  phone: 'Phone',
+  fax: 'Fax',
+  mail: 'Postal mail',
+  unknown: 'Unknown channel',
+};
+
+export const caseCodeLabel = (code) => {
+  if (!code) return '';
+  if (CASE_REASONS[code]) return CASE_REASONS[code];
+  const words = String(code).replace(/[_-]+/g, ' ').trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 export const BROKER_SOURCES = [
   { id: 'curated', label: 'Curated' },
   { id: 'badbool', label: 'BADBOOL' },
