@@ -120,14 +120,16 @@ export default function Drawer({
         onClick={(e) => { e.stopPropagation(); if (closeOnBackdrop) onClose(); }}
         aria-hidden="true"
       />
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: click is only contained, not an action; the dialog stays keyboard-operable through its own controls */}
       <aside
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        // Escape and Tab stay reachable for the stack-aware document listeners.
-        onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); }}
+        // Keydown is deliberately NOT stopped: a React stopPropagation in a body
+        // portal also halts native window listeners, which would kill page-level
+        // shortcuts (e.g. the shot editor's j/k) while a drawer is open.
         className={`port-opaque-surface absolute ${placementClasses} bg-port-card border-port-border shadow-2xl flex flex-col`}
       >
         {showHeader && (
