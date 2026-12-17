@@ -5,14 +5,9 @@
 import { getBuildId } from '../lib/buildId.js';
 import { errorRecoverSchema, validateSocketData } from '../lib/socketValidation.js';
 import { registerAgentProcessHandlers } from '../sockets/agentProcesses.js';
-import { registerAppHandlers } from '../sockets/apps.js';
 import { registerEidoverseTravelHandlers } from '../sockets/eidoverseTravel.js';
 import { registerFableLoomHostedNamespace } from '../sockets/fableLoomHosted.js';
-import { detachItermSocket, registerItermHandlers } from '../sockets/iterm.js';
-import { cleanupSocketStreams, registerLogHandlers } from '../sockets/logs.js';
 import { registerProcessHandlers } from '../sockets/processes.js';
-import { detachShellSocket, registerShellHandlers } from '../sockets/shell.js';
-import { registerVoiceHandlers } from '../sockets/voice.js';
 import { registerBrowserStatusSocket } from './browserStatus.js';
 import { registerGeneratedPreviewHandlers } from './generatedPreview/sessions.js';
 import { getImporterProgressFrames } from './importerEvents.js';
@@ -30,6 +25,7 @@ import { setupDomainBridges } from './socket/domainBridges.js';
 import { setupInstanceBridge } from './socket/instanceBridge.js';
 import { setupMediaGenBridge } from './socket/mediaGenBridge.js';
 import { setupSimpleBridges } from './socket/simpleBridges.js';
+import { lazyAppSockets, lazyItermSockets, lazyLogSockets, lazyShellSockets, lazyVoiceSockets } from './socket/lazySocketRegistrars.js';
 import { createSubscriberRegistry, registerDefaultSubscribers } from './socket/subscribers.js';
 import {
   broadcastToCommandSubscribers,
@@ -93,13 +89,14 @@ function registerErrorHandlers(socket, io) {
 function registerLifecycleHandlers(socket, _io) {
   socket.on('disconnect', () => {
     console.log(`🔌 Client disconnected: ${socket.id}`);
-    cleanupSocketStreams(socket.id);
+    // Teardown runs only for modules a socket has loaded; a never-loaded module holds nothing for it.
+    lazyLogSockets.loadedModule()?.cleanupSocketStreams(socket.id);
     subscribers.remove(socket);
-    const detached = detachShellSocket(socket);
+    const detached = lazyShellSockets.loadedModule()?.detachShellSocket(socket) ?? 0;
     if (detached > 0) {
       console.log(`🐚 Detached ${detached} shell session(s) (still running)`);
     }
-    detachItermSocket(socket);
+    lazyItermSockets.loadedModule()?.detachItermSocket(socket);
     socket.removeAllListeners();
   });
 }
@@ -127,18 +124,18 @@ const SOCKET_HANDLER_REGISTRARS = [
   registerModelObservationSocket,
   registerBrowserStatusSocket,
   registerFleetHostSocket,
-  registerVoiceHandlers,
+  lazyVoiceSockets.register,
   registerBuildHandlers,
   registerImporterHandlers,
-  registerAppHandlers,
+  lazyAppSockets.register,
   registerProcessHandlers,
   registerAgentProcessHandlers,
-  registerLogHandlers,
+  lazyLogSockets.register,
   registerSubscriptionHandlers,
   registerEidoverseTravelHandlers,
   registerErrorHandlers,
-  registerShellHandlers,
-  registerItermHandlers,
+  lazyShellSockets.register,
+  lazyItermSockets.register,
   registerGeneratedPreviewHandlers,
   registerLifecycleHandlers,
 ];

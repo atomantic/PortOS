@@ -27,7 +27,7 @@ import { probeOpenAiModelsCached, resetOpenAiModelsProbeCache } from '../../lib/
 import { aliasServedContextWindows } from '../../lib/provider/providerContextWindows.js';
 import { managedOllamaContextLength } from '../../lib/ollamaContext.js';
 import { findCommandOnPath } from '../../lib/processEnv.js';
-import { actionCovers, describeConfiguredRuntimeSetup, readRuntimeWeights, runtimeSetupBlockedReason, weightsBlockStart } from '../localRuntimeSetup.js';
+import { actionCovers, weightsBlockStart } from '../../lib/provider/localRuntimeActions.js';
 import { detectRuntimeInstallation } from '../localRuntimeInstallation.js';
 
 /**
@@ -60,15 +60,18 @@ const weightsCache = new Map();
  *
  * @returns {Promise<'unknown'|'empty'|'partial'|'ready'>}
  */
+// Loaded on first use: the installers behind it are not needed to answer a readiness read for a running runtime.
+const loadRuntimeSetup = () => import('../localRuntimeSetup.js');
+
 function readWeightsStateCached(kind) {
   // The selected Splash model can change while the daemon is stopped. Its disk metadata is cheap to read.
-  if (kind === 'splash') return readRuntimeWeights(kind);
+  if (kind === 'splash') return loadRuntimeSetup().then(({ readRuntimeWeights }) => readRuntimeWeights(kind));
   const now = Date.now();
   const cached = weightsCache.get(kind);
   if (cached && now - cached.at < WEIGHTS_TTL_MS) return cached.promise;
   // Cached BEFORE the await so concurrent providers on one runtime share the subprocess; dropped on an unexpected
     // throw so a transient failure cannot poison the entry for its TTL.
-  const promise = readRuntimeWeights(kind).catch((err) => {
+  const promise = loadRuntimeSetup().then(({ readRuntimeWeights }) => readRuntimeWeights(kind)).catch((err) => {
     weightsCache.delete(kind);
     throw err;
   });
@@ -346,6 +349,7 @@ export async function getProviderReadiness(provider, deps = {}) {
 
   // Resolved BEFORE the checks so each unmet one can point at the button that
   // fixes it rather than at a setup doc.
+  const { describeConfiguredRuntimeSetup, runtimeSetupBlockedReason } = await loadRuntimeSetup();
   const blockedReason = isolated ? ISOLATED_SIDECARS_REASON : result.reachable ? null : await runtimeSetupBlockedReason(runtime);
   const setup = await describeConfiguredRuntimeSetup(runtime.kind, { installed, running: result.reachable, weights, blockedReason });
   const standby = runtime.standbyWhenStopped === true
