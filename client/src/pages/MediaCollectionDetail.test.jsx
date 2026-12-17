@@ -73,11 +73,13 @@ vi.mock('../hooks/useMediaAnnotations', () => ({
 }));
 
 vi.mock('../hooks/useMediaPreviewActions', () => ({
-  default: () => ({
+  default: ({ onCleanComplete }) => ({
     handleRemix: vi.fn(),
     handleSendToVideo: vi.fn(),
+    handleSendTo3d: vi.fn(),
     handleContinue: vi.fn(),
     handleClean: vi.fn(),
+    handleFilmLookComplete: variant => onCleanComplete(variant),
   }),
 }));
 
@@ -86,9 +88,10 @@ vi.mock('../hooks/usePreviewRoute', () => ({
 }));
 
 vi.mock('../components/media/MediaCard', () => ({
-  default: ({ item, onClick, onDelete, onCancelPendingDelete, pendingPeerName }) => (
+  default: ({ item, onClick, onDelete, onCancelPendingDelete, pendingPeerName, ...props }) => (
     <>
-      <button type="button" data-testid="media-card" onClick={() => onClick?.(item)}>{item.filename || item.key}</button>
+      <button type="button" data-testid="media-card" data-actions={Object.keys(props).filter(name => /^on[A-Z]/.test(name) && props[name]).sort().join(' ')}
+        onClick={() => onClick?.(item)}>{item.filename || item.key}</button>
       {onDelete && !item.pendingDelete && <button type="button" onClick={() => onDelete(item)}>Delete {item.filename || item.key}</button>}
       {item.pendingDelete && (
         <>
@@ -101,8 +104,13 @@ vi.mock('../components/media/MediaCard', () => ({
 }));
 
 vi.mock('../components/media/MediaPreview', () => ({
-  default: () => null,
+  default: ({ onFilmLookComplete }) => (
+    <button type="button" onClick={() => onFilmLookComplete({ filename: 'a_look.png', filmLookFrom: 'a.png' })}>Bake film look</button>
+  ),
 }));
+vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
+// The page logic under test, not the row window (MediaLibraryGrid.test covers it).
+vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, children }) => <div>{items.map(children)}</div> }));
 
 // Stands in for the popover's collection rows: one clickable destination so a
 // test can drive bulkMoveOrCopy end to end.
@@ -861,4 +869,25 @@ it('preserves peer-only image locations when assigning an uploaded file', async 
   expect(screen.getByText('remote.png')).toBeInTheDocument();
   expect(screen.getByTitle('Hosted by Example Peer — streamed on demand, not stored on this machine')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Copy 1 to this machine/ })).toBeInTheDocument();
+});
+
+it('offers the History card actions on collection cards', async () => {
+  renderReal();
+  const card = await screen.findByText('a.png');
+  expect(card.dataset.actions.split(' ')).toEqual(expect.arrayContaining(['onMakeVertical', 'onSendTo3d', 'onToggleHidden', 'onUpscale']));
+});
+
+it('shows a film-look copy the server filed into this collection without a reload', async () => {
+  const look = { filename: 'a_look.png', filmLookFrom: 'a.png', createdAt: '2024-01-04' };
+  renderReal();
+  await screen.findByText('a.png');
+  const filed = { ...REAL_COLLECTION, items: [...REAL_COLLECTION.items, { kind: 'image', ref: look.filename }] };
+  // The bake already filed the copy, so the explicit add is a duplicate.
+  mockAddMediaCollectionItem.mockRejectedValueOnce(Object.assign(new Error('Already in collection'), { code: 'ERR_DUPLICATE' }));
+  mockGetMediaCollection.mockResolvedValue(filed);
+  mockListImageGallery.mockResolvedValue([look, IMAGE_A, IMAGE_B]);
+  fireEvent.click(screen.getByRole('button', { name: 'Bake film look' }));
+  expect(await screen.findByText('a_look.png')).toBeInTheDocument();
+  expect(mockAddMediaCollectionItem).toHaveBeenCalledWith('col-real', { kind: 'image', ref: 'a_look.png' }, { silent: true });
+  expect(screen.queryByText('b.png')).toBeNull();
 });

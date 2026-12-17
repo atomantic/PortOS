@@ -10,8 +10,8 @@
  * Real-ESRGAN plans load when selected, and Topaz requires an explicit estimate.
  * Upscale, install and download actions each require their own button press.
  *
- * Shared by VideoGen.jsx and MediaHistory.jsx — both pages own the item that
- * opens the drawer and get the finished entry back via `onUpscaled` for their
+ * Shared by VideoGen.jsx and the media library pages (useMediaLibraryActions) — each owns the item that
+ * opens the drawer and gets the finished entry back via `onUpscaled` for its
  * existing reactive local-state update (no refetch).
  */
 import { useState, useEffect, useCallback } from 'react';

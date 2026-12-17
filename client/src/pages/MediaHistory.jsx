@@ -10,15 +10,12 @@
  */
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Link, useNavigate } from '../lib/router/index.js';
+import { Link } from '../lib/router/index.js';
 import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive, LayoutGrid } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
-import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
-import MediaCard from '../components/media/MediaCard';
-import MediaGalleryTile from '../components/media/MediaGalleryTile';
-import MediaHistoryGrid from '../components/media/MediaHistoryGrid';
+import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
 import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
 import MediaJobsQueue from '../components/media/MediaJobsQueue';
@@ -30,23 +27,17 @@ import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import useBatchImageVerification from '../hooks/useBatchImageVerification';
 import { DEFAULT_VERIFICATION_PROFILE } from '../lib/imageVerificationProfiles';
-import { normalizeImage, normalizeMediaRow, normalizeVideo } from '../components/media/normalize';
+import { normalizeMediaRow } from '../components/media/normalize';
 import { useMediaCompletionRefresh } from '../hooks/useMediaCompletionRefresh';
 import { useMediaAnnotations } from '../hooks/useMediaAnnotations';
-import { useMediaDelete } from '../hooks/useMediaDelete';
-import { useMediaHideToggle } from '../hooks/useMediaHideToggle';
-import useMediaPreviewActions from '../hooks/useMediaPreviewActions';
+import useMediaLibraryActions from '../hooks/useMediaLibraryActions';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
 import { getMediaJob } from '../services/apiMediaJobs';
-import {
-  stitchVideos,
-  makeVideoVertical,
-  listMediaCollectionSummaries,
-} from '../services/apiImageVideo.js';
+import { stitchVideos, listMediaCollectionSummaries } from '../services/apiImageVideo.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 const HISTORY_GALLERY_KEY = 'portos:mediaHistoryGalleryView';
@@ -79,7 +70,6 @@ const FILTERS = [
 
 
 export default function MediaHistory({ galleryRoute = false }) {
-  const navigate = useNavigate();
   const isGalleryRoute = galleryRoute;
   const pageLabel = isGalleryRoute ? 'media gallery' : 'media history';
   const [filter, setFilter] = useState('all');
@@ -140,11 +130,9 @@ export default function MediaHistory({ galleryRoute = false }) {
   }, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
   const { loading, counts, refresh } = page;
   const items = useMemo(() => page.items.map(normalizeMediaRow), [page.items]);
-  const setItems = useCallback(updater => page.setItems(previous => {
-    const normalized = previous.map(normalizeMediaRow);
-    const next = typeof updater === 'function' ? updater(normalized) : updater;
-    return next.map(item => ({ kind: item.kind, data: { ...item.raw, prompt: item.prompt } }));
-  }), [page.setItems]);
+  // This page lists visible items only, so a hidden one leaves the list; a new
+  // image copy cannot match a video-size filter.
+  const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes });
   const [preview, setPreview] = useHydratedPreviewRoute(items);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
 
@@ -156,16 +144,11 @@ export default function MediaHistory({ galleryRoute = false }) {
   const toggleSelect = useCallback((videoId) => {
     setSelected((s) => s.includes(videoId) ? s.filter((x) => x !== videoId) : [...s, videoId]);
   }, []);
-  const handleSelectCard = useCallback((item) => toggleSelect(item.id), [toggleSelect]);
 
   const [verifyMode, setVerifyMode] = useState(false);
   const [verifyProfile, setVerifyProfile] = useState(DEFAULT_VERIFICATION_PROFILE);
   const verification = useBatchImageVerification({
-    onVerified: (filename, result) => {
-      setItems((all) => all.map((it) => it.filename === filename
-        ? { ...it, verification: result, raw: { ...it.raw, verification: result } }
-        : it));
-    },
+    onVerified: (filename, result) => actions.updateRow({ key: `image:${filename}` }, data => ({ ...data, verification: result })),
     onSettled: refresh,
   });
   const { selected: selectedVerify, setSelected: setSelectedVerify, toggle: toggleSelectVerify } = verification;
@@ -252,71 +235,6 @@ export default function MediaHistory({ galleryRoute = false }) {
       toast.error(err.message || 'Stitch failed');
     }
   };
-
-  const removeFromPage = useCallback((item) => {
-    setItems((all) => all.filter((entry) => entry.key !== item.key));
-    page.setTotal(total => total === null ? null : Math.max(0, total - 1));
-    refresh();
-  }, [setItems, page.setTotal, refresh]);
-
-  const { deleteItem: handleDelete, cancelPendingDelete, pendingPeerNames } = useMediaDelete({
-    rows: items,
-    onPending: useCallback((item, pendingDelete) => setItems((all) => all.map((entry) => {
-      if (entry.key !== item.key) return entry;
-      const { pendingDelete: _previous, ...raw } = entry.raw;
-      return { ...entry, pendingDelete, raw: pendingDelete ? { ...raw, pendingDelete } : raw };
-    })), [setItems]),
-    onRemoved: removeFromPage,
-  });
-
-  // This page lists visible items only, so a hidden one leaves the list.
-  const handleToggleHidden = useMediaHideToggle(useCallback((item, hidden) => {
-    if (hidden) removeFromPage(item);
-  }, [removeFromPage]));
-
-  const handlePromptSaved = useCallback((item, prompt) => {
-    setItems((all) => all.map((current) => current.key === item.key ? { ...current, prompt } : current));
-    refresh();
-  }, [setItems, refresh]);
-
-  // Remix / SendToVideo / Continue / Clean all share a single implementation
-  // with MediaCollectionDetail, ImageGen, and the Universe Builder lightbox
-  // via `useMediaPreviewActions`. Only the post-clean side effect (splicing
-  // the cleaned image to the top of the local list) is page-specific —
-  // wired through `onCleanComplete` so the cleaned record lands in `items`
-  // without a full gallery refetch.
-  const handleCleanComplete = useCallback((cleaned) => {
-    const normalized = normalizeImage(cleaned);
-    if (!videoSizeOverBytes) setItems((prev) => [normalized, ...prev.filter((x) => x.key !== normalized.key)]);
-    refresh();
-  }, [setItems, refresh, videoSizeOverBytes]);
-  const { handleRemix, handleSendToImage, handleSendToVideo, handleSendTo3d, handleContinue, handleClean, handleRemoveWatermark, handleFilmLookComplete } = useMediaPreviewActions({
-    onCleanComplete: handleCleanComplete,
-  });
-
-  // The card button opens a method-picker drawer (#6510) instead of upscaling
-  // directly — the drawer owns the plan fetch, disclosure, and submit.
-  const [upscaleItem, setUpscaleItem] = useState(null);
-  const handleUpscale = useCallback((item) => {
-    setUpscaleItem(item);
-  }, []);
-  const handleUpscaled = useCallback((video) => {
-    setItems((all) => [normalizeVideo(video), ...all]);
-    refresh();
-  }, [setItems, refresh]);
-  // The export is a media job; the new row appears in history when it finishes.
-  const handleMakeVertical = useCallback(async (item, ratio) => {
-    try {
-      const { job } = await makeVideoVertical(item.id, ratio, { silent: true });
-      toast(job.deduplicated ? 'That vertical copy is already queued' : `Vertical ${ratio} copy queued — it lands in history when it finishes`);
-    } catch (err) {
-      toast.error(err.message || 'Vertical export failed');
-    }
-  }, []);
-  const handleAnnotate = useCallback((item) => {
-    navigate(`/media/annotate/${encodeURIComponent(item.key)}`);
-  }, [navigate]);
-
 
   return (
     <div className="space-y-4">
@@ -573,77 +491,29 @@ export default function MediaHistory({ galleryRoute = false }) {
         </div>
       ) : (
         <>
-          <MediaHistoryGrid
+          <MediaLibraryGrid
             items={items}
-            gridClassName={galleryView ? density.gridClassName : undefined}
-            gap={galleryView ? density.gap : undefined}
-            estimateExtra={galleryView ? 0 : undefined}
-          >
-            {(it) => {
+            page={page}
+            actions={actions}
+            galleryView={galleryView}
+            density={density}
+            selecting={stitchMode || verifyMode}
+            autoLoad={!stitchMode}
+            onPreview={setPreview}
+            getCardProps={getCardProps}
+            onToggleStar={toggleStar}
+            itemProps={(it) => {
               const inStitch = stitchMode && it.kind === 'video';
-              const stitchIdx = inStitch ? selected.indexOf(it.id) : -1;
               const inVerify = verifyMode && it.kind === 'image';
-              const verifyIdx = inVerify ? selectedVerify.indexOf(it.filename) : -1;
-              const isSelected = inStitch ? (stitchIdx !== -1) : inVerify ? (verifyIdx !== -1) : false;
-              const selectionLabel = inStitch
-                ? (stitchIdx !== -1 ? stitchIdx + 1 : null)
-                : inVerify
-                  ? (verifyIdx !== -1 ? verifyIdx + 1 : null)
-                  : null;
-              const cardClick = inStitch
-                ? handleSelectCard
-                : inVerify
-                  ? () => toggleSelectVerify(it.filename)
-                  : undefined;
-              const selectionActive = stitchMode || verifyMode;
-              if (galleryView) {
-                return (
-                  <MediaGalleryTile
-                    key={it.key}
-                    item={it}
-                    onPreview={selectionActive ? undefined : setPreview}
-                    onClick={cardClick}
-                    selectionLabel={selectionLabel}
-                    selected={isSelected}
-                    disabled={(stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image')}
-                    starred={getCardProps(it.key).starred}
-                    onToggleStar={!selectionActive ? toggleStar : undefined}
-                    onCancelPendingDelete={!selectionActive ? cancelPendingDelete : undefined}
-                    pendingPeerName={it.pendingDelete?.peerId ? pendingPeerNames[it.pendingDelete.peerId] : null}
-                  />
-                );
-              }
-              return (
-                <MediaCard
-                  key={it.key}
-                  item={it}
-                  onPreview={selectionActive ? undefined : setPreview}
-                  onClick={cardClick}
-                  onRemix={!selectionActive ? handleRemix : undefined}
-                  onSendToImage={!selectionActive ? handleSendToImage : undefined}
-                  onSendToVideo={!selectionActive ? handleSendToVideo : undefined}
-                  onSendTo3d={!selectionActive ? handleSendTo3d : undefined}
-                  onContinue={!selectionActive ? handleContinue : undefined}
-                  onUpscale={!selectionActive && it.kind === 'video' ? handleUpscale : undefined}
-                  onMakeVertical={!selectionActive && it.kind === 'video' ? handleMakeVertical : undefined}
-                  onDelete={!selectionActive ? handleDelete : undefined}
-                  onCancelPendingDelete={!selectionActive ? cancelPendingDelete : undefined}
-                  onToggleHidden={!selectionActive ? handleToggleHidden : undefined}
-                  pendingPeerName={it.pendingDelete?.peerId ? pendingPeerNames[it.pendingDelete.peerId] : null}
-                  selectionLabel={selectionLabel}
-                  selected={isSelected}
-                  disabled={(stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image')}
-                  hideActions={selectionActive}
-                  {...getCardProps(it.key)}
-                  onToggleStar={!selectionActive ? toggleStar : undefined}
-                  onAnnotate={!selectionActive && it.kind === 'image' ? handleAnnotate : undefined}
-                />
-              );
+              const order = inStitch ? selected.indexOf(it.id) : inVerify ? selectedVerify.indexOf(it.filename) : -1;
+              return {
+                onClick: inStitch ? () => toggleSelect(it.id) : inVerify ? () => toggleSelectVerify(it.filename) : undefined,
+                selected: order !== -1,
+                selectionLabel: order !== -1 ? order + 1 : null,
+                disabled: (stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image'),
+              };
             }}
-          </MediaHistoryGrid>
-          <InfiniteScrollFooter hasMore={page.hasMore} loading={loading} error={page.error}
-            onLoadMore={page.error ? page.retry : page.loadMore} autoLoad={!stitchMode}
-            label={`Show more (${page.total - items.length} remaining)`} />
+          />
         </>
       )}
 
@@ -653,26 +523,9 @@ export default function MediaHistory({ galleryRoute = false }) {
         items={items}
         annotations={annotations}
         updateAnnotation={updateAnnotation}
-        onPromptSaved={handlePromptSaved}
-        onPosterSaved={(item, result) => setItems(all => all.map(current => current.key === item.key
-          ? { ...current, raw: { ...current.raw, thumbnail: result.thumbnail, posterSec: result.posterSec } } : current))}
-        onRemix={handleRemix}
-        onSendToImage={handleSendToImage}
-        onSendToVideo={handleSendToVideo}
-        onSendTo3d={handleSendTo3d}
-        onContinue={handleContinue}
-        onClean={(item) => handleClean(item?.raw)}
-        onRemoveWatermark={(item) => handleRemoveWatermark(item?.raw)}
-        onFilmLookComplete={handleFilmLookComplete}
-        onDelete={handleDelete}
-        onToggleHidden={handleToggleHidden}
+        {...actions.previewActions}
       />
-
-      <VideoUpscaleDrawer
-        item={upscaleItem}
-        onClose={() => setUpscaleItem(null)}
-        onUpscaled={handleUpscaled}
-      />
+      <VideoUpscaleDrawer {...actions.upscaleDrawer} />
       {showTools && <MediaJobsQueue kind="video-upscale" />}
       {showTools && <MediaJobsQueue kind="video-erase" allowClearFailed />}
     </div>

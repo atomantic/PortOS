@@ -1,20 +1,19 @@
 import CollectionPrimaryControl from '../components/media/CollectionPrimaryControl';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, Link, useNavigate } from '../lib/router/index.js';
+import { useParams, Link } from '../lib/router/index.js';
 import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDriveDownload, Inbox, LayoutGrid, Lock, Pencil, Star } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
-import MediaCard from '../components/media/MediaCard';
-import MediaGalleryTile from '../components/media/MediaGalleryTile';
+import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
+import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
 import CollectionSelectToolbar from '../components/media/CollectionSelectToolbar';
 import { normalizeMediaRow } from '../components/media/normalize';
 import { useMediaAnnotations } from '../hooks/useMediaAnnotations';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import useGalleryPreviewResolver from '../hooks/useGalleryPreviewResolver';
 import { UNSORTED_ID, buildUnsortedCollection } from '../lib/unsorted';
-import { useMediaDelete } from '../hooks/useMediaDelete';
 import useCollectionBulkActions from '../components/media/useCollectionBulkActions';
 import {
   getMediaCollection,
@@ -25,20 +24,25 @@ import {
 } from '../services/apiImageVideo.js';
 import { pullMissingMetadata } from '../services/apiPeerSync.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
-import useMediaPreviewActions from '../hooks/useMediaPreviewActions';
-import usePreviewRoute from '../hooks/usePreviewRoute';
-import { useGalleryPage } from '../hooks/useGalleryPage';
+import useMediaLibraryActions from '../hooks/useMediaLibraryActions';
+import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
+import { galleryRowKey, useGalleryPage } from '../hooks/useGalleryPage';
 import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import useMounted from '../hooks/useMounted';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 const COLLECTION_GALLERY_KEY = 'portos:mediaCollectionGalleryView';
+const GALLERY_DENSITY = { gridClassName: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8', gap: 6 };
 
 const loadCollections = () => listMediaCollectionSummaries({}, { silent: true });
 
-const matchesGalleryRow = (row, item) => row.kind === item.kind
-  && (row.kind === 'image' ? row.data.filename === item.filename : row.data.id === item.id);
+// Mutation responses omit GET-only peer locations. Keep those for existing
+// members so remote-only thumbnails do not disappear.
+const keepLocations = (previous, updated) => ({ ...updated, items: updated.items.map(member => ({
+  ...previous?.items.find(existing => existing.kind === member.kind && existing.ref === member.ref),
+  ...member,
+})) });
 
 // Local-vs-remote state of one collection item. Local files (the normal case)
 // carry no badge; the header summarizes the peer-hosted count.
@@ -88,7 +92,6 @@ export default function MediaCollectionDetail() {
 
 function MediaCollectionDetailContent() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const isUnsorted = id === UNSORTED_ID;
   const [collection, setCollection] = useState(null);
   // Full collections list — fetched once for the bulk move/copy picker so it
@@ -119,7 +122,8 @@ function MediaCollectionDetailContent() {
   const returningBulkFocus = useRef(false);
   const { annotations, toggleStar, updateAnnotation, getCardProps } = useMediaAnnotations();
 
-  const page = useGalleryPage({ collectionId: id, kind: 'all' }, { media: true, preserveLoadedOnRefresh: true });
+  // Compact rows (#8292): the full record is read when a card is opened or handed to a generator.
+  const page = useGalleryPage({ collectionId: id, kind: 'all', compact: true }, { media: true, preserveLoadedOnRefresh: true });
   const refresh = useCallback(async () => {
     setLoading(true);
     page.refresh();
@@ -146,8 +150,8 @@ function MediaCollectionDetailContent() {
       .map(item => ({ kind: 'image', data: { filename: item.ref, prompt: '', createdAt: item.addedAt, pendingDelete: item.pendingDelete } }));
     return remoteStubs.length ? [...page.items, ...remoteStubs] : page.items;
   }, [page.items, collection, isUnsorted]);
-  const items = useMemo(() => galleryRows.filter(row => isUnsorted || collection?.items?.some(ref => ref.kind === row.kind && ref.ref === (row.kind === 'image' ? row.data.filename : row.data.id)))
-    .map(normalizeMediaRow), [galleryRows, collection, isUnsorted]);
+  const items = useMemo(() => galleryRows.filter(row => isUnsorted || locationByKey.has(galleryRowKey(row)))
+    .map(normalizeMediaRow), [galleryRows, locationByKey, isUnsorted]);
   const remoteKeys = useMemo(() => (collection?.items || []).filter(item => item.location === 'remote').map(item => `${item.kind}:${item.ref}`), [collection]);
   const [runLocalize, localizing] = useAsyncAction(async () => {
     const result = await localizeMediaCollection(id, remoteKeys, { silent: true });
@@ -177,7 +181,7 @@ function MediaCollectionDetailContent() {
     return () => unsubscribe.forEach(stop => stop());
   }, [id, isUnsorted, rereadCollection]);
   const resolvePreview = useGalleryPreviewResolver({ collectionId: id });
-  const [preview, setPreview] = usePreviewRoute(items, { resolveItem: resolvePreview });
+  const [preview, setPreview] = useHydratedPreviewRoute(items, { resolveItem: resolvePreview });
 
   // Unsorted-only action: pull gen-params sidecars for bare images from peers.
   const unsortedImageFilenames = useMemo(() => isUnsorted ? items.filter(item => item.kind === 'image').map(item => item.filename) : [], [items, isUnsorted]);
@@ -222,49 +226,38 @@ function MediaCollectionDetailContent() {
   // Per-card trash deletes the underlying file (matches MediaHistory). To
   // unfile an item from a single collection without deleting it, the user
   // either un-checks the current collection via the folder+ menu, or selects
-  // it in select-mode and uses the bulk "Remove" action. Dropping the file
-  // from the loaded page removes it immediately; refreshing then restores
-  // a contiguous page after the server changes its ordering.
-  const { deleteItem: handleDelete, cancelPendingDelete, pendingPeerNames } = useMediaDelete({
-    rows: items,
+  // it in select-mode and uses the bulk "Remove" action.
+  const isRemoteImage = useCallback(item => item.kind === 'image' && locationByKey.get(item.key)?.location === 'remote', [locationByKey]);
+  const actions = useMediaLibraryActions({
+    page,
+    items,
     notifyOnDelete: true,
+    // The collection member supplies the pending marker for a peer-only image stub.
     onPending: useCallback((item, pendingDelete) => {
-      // The collection member supplies the pending marker for a peer-only image stub.
-      if (item.kind === 'image' && locationByKey.get(item.key)?.location === 'remote') {
-        setCollection(current => current && ({
-          ...current,
-          items: current.items.map(member => member.kind === 'image' && member.ref === item.filename
-            ? { ...member, pendingDelete: pendingDelete ?? undefined }
-            : member),
-        }));
-      }
-      page.setItems(rows => rows.map((row) => {
-        if (!matchesGalleryRow(row, item)) return row;
-        const { pendingDelete: _previous, ...data } = row.data;
-        return { ...row, data: pendingDelete ? { ...data, pendingDelete } : data };
+      if (isRemoteImage(item)) setCollection(current => current && ({
+        ...current,
+        items: current.items.map(member => member.kind === 'image' && member.ref === item.filename ? { ...member, pendingDelete: pendingDelete ?? undefined } : member),
       }));
-    }, [locationByKey, page.setItems]),
+    }, [isRemoteImage]),
+    // Removing only the indexed row would immediately recreate the hosted stub.
     onRemoved: useCallback((item) => {
-      page.setItems(rows => rows.filter(row => !matchesGalleryRow(row, item)));
-      if (page.items.some(row => matchesGalleryRow(row, item))) {
-        page.setTotal(total => total === null ? null : Math.max(0, total - 1));
-      }
-      if (item.kind === 'image' && locationByKey.get(item.key)?.location === 'remote') {
-        // Removing only the indexed row would immediately recreate the hosted stub.
-        setCollection(current => current && ({
-          ...current,
-          items: current.items.filter(member => member.kind !== 'image' || member.ref !== item.filename),
-        }));
-      }
-      page.refresh();
-    }, [locationByKey, page.items, page.setItems, page.setTotal, page.refresh]),
+      if (isRemoteImage(item)) setCollection(current => current && ({
+        ...current,
+        items: current.items.filter(member => member.kind !== 'image' || member.ref !== item.filename),
+      }));
+    }, [isRemoteImage]),
+    // The server files a clean, watermark-free or film-look copy into its
+    // source's collections, so this add usually answers ERR_DUPLICATE; either
+    // way the copy is a member now and shows without waiting for the reread.
+    onDerived: useCallback(async ({ kind, data }) => {
+      if (isUnsorted || !collection) return;
+      const ref = kind === 'image' ? data.filename : data.id;
+      const updated = await addMediaCollectionItem(collection.id, { kind, ref }, { silent: true }).catch(() => null);
+      setCollection(current => updated ? keepLocations(current, updated) : current && !current.items.some(member => member.kind === kind && member.ref === ref)
+        ? { ...current, items: [...current.items, { kind, ref, addedAt: new Date().toISOString() }] } : current);
+      if (!updated) rereadCollection();
+    }, [isUnsorted, collection, rereadCollection]),
   });
-
-  const handlePromptSaved = useCallback((item, prompt) => {
-    page.setItems(rows => rows.map(row => matchesGalleryRow(row, item)
-      ? { ...row, data: { ...row.data, prompt: prompt === '(no prompt)' ? '' : prompt } } : row));
-    page.refresh();
-  }, [page.setItems, page.refresh]);
 
   // Keep selected records across page resets so partial moves remain retryable.
   const toggleSelect = useCallback((item) => setSelected((prev) => {
@@ -272,10 +265,6 @@ function MediaCollectionDetailContent() {
     if (next.has(item.key)) next.delete(item.key); else next.set(item.key, item);
     return next;
   }), []);
-  const handleSelectCard = useCallback((item) => toggleSelect(item), [toggleSelect]);
-  const handleAnnotate = useCallback((item) => {
-    navigate(`/media/annotate/${encodeURIComponent(item.key)}`);
-  }, [navigate]);
   const exitSelectMode = () => { setSelectMode(false); setSelected(new Map()); setPickerMode(null); };
   const selectedItems = useMemo(
     () => [...selected.values()].map(item => items.find(current => current.key === item.key) || item),
@@ -296,31 +285,6 @@ function MediaCollectionDetailContent() {
     }
     if (!bulkBusy) returningBulkFocus.current = false;
   }, [bulkBusy, loading]);
-
-  // Remix / SendToVideo / Continue / Clean share a single implementation
-  // with MediaHistory, ImageGen, and the Universe Builder lightbox via
-  // `useMediaPreviewActions`. The collection-specific post-clean step (add
-  // the cleaned image to THIS collection and refresh its page) is wired through
-  // `onCleanComplete`.
-  const { handleRemix, handleSendToImage, handleSendToVideo, handleContinue, handleClean, handleRemoveWatermark } = useMediaPreviewActions({
-    onCleanComplete: async (cleaned) => {
-      // The server's clean route auto-files the cleaned filename into every
-      // collection that contained the source — including this one — so this
-      // client-side add usually returns ERR_DUPLICATE. Catch both shapes:
-      // when the add wins (cleaning from outside any collection containing
-      // the source) we get an updated collection; when it loses to the
-      // server's pre-fill we get null and need to refresh from the server
-      // so collection.items picks up the new entry.
-      const updated = await addMediaCollectionItem(collection.id, {
-        kind: 'image',
-        ref: cleaned.filename,
-      }).catch(() => null);
-      if (updated) setCollection(updated);
-      else await refresh();
-      page.setItems(rows => [{ kind: 'image', data: cleaned }, ...rows.filter(row => row.kind !== 'image' || row.data.filename !== cleaned.filename)]);
-      page.refresh();
-    },
-  });
 
   if (loading || (page.loading && page.total === null && page.items.length === 0)) {
     return (
@@ -470,13 +434,10 @@ function MediaCollectionDetailContent() {
       <CollectionPrimaryControl collectionId={id} oneShot={isUnsorted} />
 
       <MediaBatchImport key={id} collectionId={isUnsorted ? undefined : id} onImported={(item, updated) => {
-        // Mutation responses omit GET-only peer locations. Keep those for
-        // existing members so remote-only thumbnails do not disappear.
-        if (updated) setCollection(previous => ({ ...updated, items: updated.items.map(member => ({
-          ...previous?.items.find(existing => existing.kind === member.kind && existing.ref === member.ref),
-          ...member,
-          ...(member.kind === item.kind && member.ref === item.ref ? { location: 'local' } : {}),
-        })) }));
+        if (updated) setCollection(previous => {
+          const next = keepLocations(previous, updated);
+          return { ...next, items: next.items.map(member => member.kind === item.kind && member.ref === item.ref ? { ...member, location: 'local' } : member) };
+        });
         page.setItems(previous => [item, ...previous.filter(row => !(row.kind === item.kind && row.data.filename === item.data.filename))]);
         page.refresh();
       }} />
@@ -508,75 +469,53 @@ function MediaCollectionDetailContent() {
             : 'This collection is empty. Use the folder icon on any image/video card to add items here.'}
         </div>
       ) : (
-        <div className={galleryView ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-1.5' : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3'}>
-          {items.map((item) => {
-            const key = item.key;
-            const location = locationByKey.get(key);
+        <MediaLibraryGrid
+          items={items}
+          page={page}
+          actions={actions}
+          galleryView={galleryView}
+          density={GALLERY_DENSITY}
+          selecting={selectMode}
+          onPreview={setPreview}
+          getCardProps={getCardProps}
+          onToggleStar={toggleStar}
+          itemProps={(item) => {
             const pendingPeerId = item.pendingDelete?.peerId;
+            const location = locationByKey.get(item.key);
             const hostName = pendingPeerId && location?.hostPeerId === pendingPeerId ? location.hostPeerName : null;
-            const pendingPeerName = pendingPeerId ? hostName || pendingPeerNames[pendingPeerId] : null;
-            const isCover = collection.coverKey === key;
-            const isSelected = selected.has(key);
-            return (
-              <div key={key} className="relative">
-                {galleryView ? (
-                  <MediaGalleryTile
-                    item={item}
-                    onPreview={selectMode ? undefined : setPreview}
-                    onClick={selectMode ? handleSelectCard : undefined}
-                    selected={isSelected}
-                    starred={getCardProps(key).starred}
-                    onToggleStar={!selectMode ? toggleStar : undefined}
-                    onCancelPendingDelete={!selectMode ? cancelPendingDelete : undefined}
-                    pendingPeerName={pendingPeerName}
-                  />
-                ) : (
-                  <MediaCard
-                    item={item}
-                    onPreview={selectMode ? undefined : setPreview}
-                    onClick={selectMode ? handleSelectCard : undefined}
-                    onRemix={!selectMode ? handleRemix : undefined}
-                    onSendToImage={!selectMode && item.kind === 'image' ? handleSendToImage : undefined}
-                    onSendToVideo={!selectMode && item.kind === 'image' ? handleSendToVideo : undefined}
-                    onContinue={!selectMode && item.kind === 'video' ? handleContinue : undefined}
-                    onDelete={!selectMode ? handleDelete : undefined}
-                    onCancelPendingDelete={!selectMode ? cancelPendingDelete : undefined}
-                    pendingPeerName={pendingPeerName}
-                    hideActions={selectMode}
-                    selected={isSelected}
-                    {...getCardProps(key)}
-                    onToggleStar={!selectMode ? toggleStar : undefined}
-                    onAnnotate={!selectMode && item.kind === 'image' ? handleAnnotate : undefined}
-                  />
-                )}
-                <LocationBadge entry={location} />
-                {!selectMode && !isUnsorted && (
-                  <button
-                    type="button"
-                    onClick={() => handleSetCover(item)}
-                    className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center border transition-colors ${
-                      isCover
-                        ? 'bg-port-accent text-white border-port-accent'
-                        : 'port-media-overlay port-media-overlay-item text-port-text-muted border-port-border hover:text-port-text'
-                    }`}
-                    title={isCover ? 'Cover (click to reset to newest)' : 'Set as cover'} aria-label={isCover ? 'Cover (click to reset to newest)' : 'Set as cover'}
-                  >
-                    <Star className="w-3.5 h-3.5" fill={isCover ? 'currentColor' : 'none'} />
-                  </button>
-                )}
-                {selectMode && isSelected && (
-                  <div className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-port-accent text-white border border-port-accent flex items-center justify-center pointer-events-none">
-                    <CheckSquare className="w-4 h-4" />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+            return {
+              onClick: selectMode ? toggleSelect : undefined,
+              selected: selected.has(item.key),
+              ...(hostName ? { pendingPeerName: hostName } : {}),
+            };
+          }}
+          renderOverlay={(item) => {
+            const isCover = collection.coverKey === item.key;
+            return <>
+              <LocationBadge entry={locationByKey.get(item.key)} />
+              {!selectMode && !isUnsorted && (
+                <button
+                  type="button"
+                  onClick={() => handleSetCover(item)}
+                  className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center border transition-colors ${
+                    isCover
+                      ? 'bg-port-accent text-white border-port-accent'
+                      : 'port-media-overlay port-media-overlay-item text-port-text-muted border-port-border hover:text-port-text'
+                  }`}
+                  title={isCover ? 'Cover (click to reset to newest)' : 'Set as cover'} aria-label={isCover ? 'Cover (click to reset to newest)' : 'Set as cover'}
+                >
+                  <Star className="w-3.5 h-3.5" fill={isCover ? 'currentColor' : 'none'} />
+                </button>
+              )}
+              {selectMode && selected.has(item.key) && (
+                <div className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-port-accent text-white border border-port-accent flex items-center justify-center pointer-events-none">
+                  <CheckSquare className="w-4 h-4" />
+                </div>
+              )}
+            </>;
+          }}
+        />
       )}
-
-      {page.error && <p role="alert" className="text-port-error">{page.error} <button type="button" onClick={page.retry}>Retry</button></p>}
-      {page.hasMore && <button type="button" disabled={page.loading} onClick={page.loadMore} className="w-full min-h-[44px] text-port-accent">{page.loading ? 'Loading…' : `Show more (${page.total - items.length} remaining)`}</button>}
 
       <MediaPreview
         preview={preview}
@@ -584,15 +523,9 @@ function MediaCollectionDetailContent() {
         items={items}
         annotations={annotations}
         updateAnnotation={updateAnnotation}
-        onPromptSaved={handlePromptSaved}
-        onRemix={handleRemix}
-        onSendToImage={handleSendToImage}
-        onSendToVideo={handleSendToVideo}
-        onContinue={(i) => handleContinue(i.raw || i)}
-        onClean={(i) => handleClean(i?.raw || i)}
-        onRemoveWatermark={(i) => handleRemoveWatermark(i?.raw || i)}
-        onDelete={handleDelete}
+        {...actions.previewActions}
       />
+      <VideoUpscaleDrawer {...actions.upscaleDrawer} />
     </div>
   );
 }
