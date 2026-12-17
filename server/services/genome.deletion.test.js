@@ -116,6 +116,19 @@ describe('genome deletion erases derived identity', () => {
     expect((await getChronotype()).behavioralData).toEqual(behavioralData);
   });
 
+  it.each([
+    ['genome', { sex: 'male', sexSource: 'genome' }, { sex: undefined, sexSource: undefined }],
+    ['manual', { sex: 'female', sexSource: 'manual' }, { sex: 'female', sexSource: 'manual' }],
+  ])('handles %s-sourced MeatSpace sex on deletion', async (_label, stored, expected) => {
+    const configFile = join(PATHS.meatspace, 'config.json');
+    await atomicWrite(configFile, { birthDate: '2000-01-01', ...stored });
+    await deleteGenome();
+    const config = await readJSON(configFile);
+    expect(config.sex).toBe(expected.sex);
+    expect(config.sexSource).toBe(expected.sexSource);
+    expect(config.birthDate).toBe('2000-01-01');
+  });
+
   it('refuses success when the raw genome cannot be removed', async () => {
     const rawFile = join(PATHS.meatspace, 'genome-raw.txt');
     await rm(rawFile);
@@ -193,8 +206,9 @@ describe('genome deletion erases derived identity', () => {
     const recentBefore = await getSnapshot(recent.id);
     expect(recentBefore.data['genome.json'].savedMarkers).toBeUndefined();
     expect(recentBefore.data['genome.json'].filename).toBeUndefined();
-    expect(Object.keys(recentBefore.data['chronotype.json'].geneticMarkers)).not.toHaveLength(0);
-    expect(Object.keys(recentBefore.data['longevity.json'].longevityMarkers)).not.toHaveLength(0);
+    // New snapshots never carry raw SNP marker maps (#23786).
+    expect(recentBefore.data['chronotype.json'].geneticMarkers).toBeUndefined();
+    expect(recentBefore.data['longevity.json'].longevityMarkers).toBeUndefined();
 
     // Seed a legacy snapshot retaining full genome.json with savedMarkers and upload filename.
     const legacyId = '11111111-2222-3333-4444-555555555555';

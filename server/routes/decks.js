@@ -12,7 +12,7 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';
-import { emptyQuerySchema, isPaginationRequested, paginateArray, paginationQuerySchema } from '../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, parsePagination, paginationQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   deckAddSampleSchema,
@@ -52,9 +52,9 @@ const cardIds = (req) => validateRequest(cardParams, req.params);
 
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(paginationQuerySchema, req.query);
-  const { listDecks } = await decks();
-  const records = await listDecks();
-  res.json(isPaginationRequested(query) ? paginateArray(records, query, { maxLimit: 500 }) : records);
+  const { listDecks, listDeckPage } = await decks();
+  if (!isPaginationRequested(query)) return res.json(await listDecks());
+  res.json(await listDeckPage(parsePagination(query, { maxLimit: 500 })));
 }));
 
 router.post('/', asyncHandler(async (req, res) => {

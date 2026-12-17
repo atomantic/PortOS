@@ -34,6 +34,8 @@ describe('AgentSkillsEditor', () => {
     api.editSkill.mockReset().mockResolvedValue({ ok: true });
     api.applySkillAction.mockReset();
     api.runCurator.mockReset();
+    api.getSkillsConfig.mockReset().mockResolvedValue({ externalDirs: ['/opt/skills'], curator: { staleAfterDays: 14, archiveAfterDays: 30, ledgerMaxBytes: 5242880 } });
+    api.updateSkillsConfig.mockReset();
     api.getSkillLedger.mockReset().mockResolvedValue({ entries: [] });
     api.rollbackSkillLedgerEntry.mockReset();
     toast.success.mockReset();
@@ -176,6 +178,41 @@ describe('AgentSkillsEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run pass' }));
     await waitFor(() => expect(currentSearch()).toContain('agentSkill=archive%3Adeploy'));
     expect(await screen.findByText(/Archived skills are hidden from agents/)).toBeTruthy();
+  });
+
+  it('edits curator thresholds and external dirs, surfacing validation errors', async () => {
+    api.updateSkillsConfig.mockResolvedValueOnce({ externalDirs: ['/opt/skills', '/srv/more'], curator: { staleAfterDays: 7, archiveAfterDays: 30, ledgerMaxBytes: 5242880 } });
+    await renderPage('/prompts/agent-skills');
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    const stale = await screen.findByLabelText('Stale after (idle days)');
+    expect(stale.value).toBe('14');
+    const dirs = screen.getByLabelText('External skill directories');
+    expect(dirs.value).toBe('/opt/skills');
+
+    fireEvent.change(stale, { target: { value: '40' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('greater than the stale');
+    expect(api.updateSkillsConfig).not.toHaveBeenCalled();
+
+    fireEvent.change(stale, { target: { value: '7' } });
+    fireEvent.change(dirs, { target: { value: '/opt/skills\n/srv/more' } });
+    const statusCalls = api.getCuratorStatus.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(api.updateSkillsConfig).toHaveBeenCalledWith({
+      curator: { staleAfterDays: 7, archiveAfterDays: 30 }, externalDirs: ['/opt/skills', '/srv/more'],
+    }, { silent: true }));
+    await waitFor(() => expect(api.getCuratorStatus.mock.calls.length).toBeGreaterThan(statusCalls));
+    expect(toast.success).toHaveBeenCalledWith('Curator settings saved');
+  });
+
+  it('shows a server rejection of the settings save', async () => {
+    api.updateSkillsConfig.mockRejectedValueOnce(new Error('external skill directories must be absolute paths'));
+    await renderPage('/prompts/agent-skills');
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    await screen.findByLabelText('Stale after (idle days)');
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('absolute paths');
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('previews a curator pass without applying it', async () => {

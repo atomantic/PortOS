@@ -5,7 +5,7 @@
  * submits that bypass SSE stay with the page; `MediaJobsQueue` is their live view.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import toast from '../components/ui/Toast';
 import { cancelVideoGen, generateVideo, getActiveVideoJob } from '../services/apiImageVideo.js';
 import { useMediaJobSse } from './useMediaJobSse';
@@ -17,6 +17,11 @@ import { useMediaJobSse } from './useMediaJobSse';
  */
 export function useVideoGenRun({ onCompleted, onResumed }) {
   const [generating, setGenerating] = useState(false);
+  // Kickoff single-flight: the ref is checked and set synchronously so a second
+  // click in the same tick is refused before any state commit; `submitting`
+  // only drives the disabled Generate button.
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState(null);
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState(null);
@@ -139,6 +144,15 @@ export function useVideoGenRun({ onCompleted, onResumed }) {
   // pressed between the POST and its acknowledgement cancels the eventual job
   // by id without opening a stream, and an unmount detaches without one.
   const runGeneration = (payload) => {
+    if (submittingRef.current) return Promise.resolve();
+    submittingRef.current = true;
+    setSubmitting(true);
+    // Cleared when the kickoff POST settles, not when the render finishes:
+    // `generating` covers the render, and a finished kickoff must not leave Generate stuck.
+    const settleKickoff = () => {
+      submittingRef.current = false;
+      setSubmitting(false);
+    };
     setGenerating(true);
     setProgress({ progress: 0 });
     setStatusMsg('Starting...');
@@ -148,7 +162,7 @@ export function useVideoGenRun({ onCompleted, onResumed }) {
     // lands, so it measures the render rather than the queue wait.
     setPhase(null);
     setRenderStartedAt(null);
-    return startRun(() => generateVideo(payload), videoRunHandlers(true), {
+    return startRun(() => generateVideo(payload).finally(settleKickoff), videoRunHandlers(true), {
       onKickoffError: (err) => {
         setError(err.message || 'Video generation failed');
         setGenerating(false);
@@ -174,7 +188,7 @@ export function useVideoGenRun({ onCompleted, onResumed }) {
 
   const progressPct = progress?.progress != null ? Math.round(progress.progress * 100) : null;
 
-  return { generating, progressPct, statusMsg, error, phase, renderStartedAt, runGeneration, handleCancel };
+  return { generating, submitting, progressPct, statusMsg, error, phase, renderStartedAt, runGeneration, handleCancel };
 }
 
 export default useVideoGenRun;

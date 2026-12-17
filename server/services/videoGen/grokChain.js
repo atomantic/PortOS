@@ -64,6 +64,20 @@ export function cancelGrokChain(jobId, cancelClip) {
   return true;
 }
 
+/**
+ * Cancel every chained Grok job, including ones between clips (frame
+ * extraction, stitching) that have no child process for a global cancel to find.
+ * @param {(clipId: string) => unknown} cancelClip
+ * @returns {boolean} true when at least one chain was canceled
+ */
+export function cancelAllGrokChains(cancelClip) {
+  for (const chain of activeChains.values()) {
+    chain.canceled = true;
+    if (chain.clipId) cancelClip(chain.clipId);
+  }
+  return activeChains.size > 0;
+}
+
 const CHAIN_INPUT_KEYS = ['chainDurations', 'jobId', 'uploadedTempPath', 'uploadedTempPaths'];
 // Inputs that build clip 1's first frame. Later clips animate the previous
 // clip's last frame, so a storyboard panel or start-frame layout must not

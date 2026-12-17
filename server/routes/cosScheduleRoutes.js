@@ -6,9 +6,11 @@ import { Router } from '../lib/http/index.js';
 import {
   cosScheduleTriggerBodySchema,
   cosScheduleUnparkBodySchema,
+  branchReconcileRefreshBodySchema,
   heldCheckoutRetireBodySchema,
   scheduleTaskSettingsSchema,
   maintenanceRunStartSchema,
+  maintenanceStepUpdateSchema,
   maintenanceRunArchiveSchema,
 } from '../lib/cos/cosValidation.js';
 import * as taskSchedule from '../services/taskSchedule.js';
@@ -107,7 +109,7 @@ router.post('/schedule/trigger', asyncHandler(async (req, res) => {
 
 // Scan without changing Git state or scheduling provider work.
 router.post('/schedule/branch-reconcile/refresh', asyncHandler(async (req, res) => {
-  const { appId } = validateRequest(heldCheckoutRetireBodySchema.pick({ appId: true }).strict(), req.body);
+  const { appId } = validateRequest(branchReconcileRefreshBodySchema, req.body);
   const { refreshBranchReconcileInventory } = await import('../services/branchReconcileRefresh.js');
   res.json(await refreshBranchReconcileInventory(appId));
 }));
@@ -154,7 +156,7 @@ router.post('/schedule/maintenance-runs', asyncHandler(async (req, res) => {
 }));
 
 router.patch('/schedule/maintenance-runs/:id/steps/:stepId', asyncHandler(async (req, res) => {
-  const body = validateRequest(maintenanceRunStartSchema.pick({ providerId: true, model: true, effort: true, executionOptions: true }), req.body || {});
+  const body = validateRequest(maintenanceStepUpdateSchema, req.body || {});
   const run = await updateMaintenanceStep(req.params.id, req.params.stepId, body);
   if (!run) throw new ServerError('Maintenance run or stage not found', { status: 404 });
   res.json({ run });

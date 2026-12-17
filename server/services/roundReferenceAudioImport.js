@@ -9,7 +9,9 @@
  * shape as the YouTube track import (#1945). The two differences from that path:
  *   1. URL scope — ANY public http(s) URL (SSRF-guarded), not YouTube-only. yt-dlp
  *      decides what it can actually extract; a scrape failure degrades to a clear
- *      error (upload/mic capture remain the primary attach paths).
+ *      error (upload/mic capture remain the primary attach paths). Because yt-dlp
+ *      and ffmpeg follow redirects and playlists themselves, the run is confined
+ *      to a per-job egress proxy that re-vets every fetch (#23782).
  *   2. Output — lands in PATHS.uploads and returns a `filename` for the
  *      reference's `audioFilename`, rather than the music library + a Track.
  */
@@ -19,6 +21,8 @@ import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { shortId } from '../lib/fileUtils.js';
 import { importFileToUploads } from '../lib/uploads.js';
 import { assertPublicHttpUrl } from '../lib/safeUrlFetch.js';
+import { startPublicEgressProxy } from '../lib/egress/publicEgressProxy.js';
+import { logSafeUrl, scrubUrlsForLog } from '../lib/egress/logSafeUrl.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../lib/sseUtils.js';
 import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { resolveYtDlpBinaries, downloadAudioToTempMp3, cleanupYtDlpTemp } from './ytdlpAudioImport.js';
@@ -77,8 +81,9 @@ export function cancelReferenceAudioImport(jobId) {
  */
 export async function startReferenceAudioImport(url, { roundId = null, referenceId = null } = {}) {
   // SSRF guard: http(s) only, reject loopback/link-local/metadata AND private
-  // LAN hosts (blockPrivate) — yt-dlp fetches the URL itself, so it never
-  // reaches our SSRF-guarded fetcher; validate before handing it the URL.
+  // LAN hosts (blockPrivate). This vets only the first hop, so a bad URL is a
+  // clean 400; the egress proxy below enforces the same posture on every
+  // redirect, playlist and segment yt-dlp/ffmpeg fetch afterwards.
   await assertPublicHttpUrl(url, { blockPrivate: true });
   const { ytDlp, ffmpeg } = await resolveYtDlpBinaries();
 
@@ -86,7 +91,8 @@ export async function startReferenceAudioImport(url, { roundId = null, reference
   const tempPrefix = `portos-refaudio-${jobId}`;
   const job = { id: jobId, status: 'running', clients: [], process: null, canceled: false };
   importJobs.set(jobId, job);
-  console.log(`🎧 Reference-audio import ${shortId(jobId)} — ${url}`);
+  // Signed media links carry tokens in the query; logs get origin + path only.
+  console.log(`🎧 Reference-audio import ${shortId(jobId)} — ${logSafeUrl(url)}`);
 
   (async () => {
     // Cancel can land in three windows: before the spawn, while yt-dlp runs
@@ -103,15 +109,19 @@ export async function startReferenceAudioImport(url, { roundId = null, reference
       return true;
     };
 
+    let egressProxy = null;
     try {
       if (await abortIfCanceled()) return;
+      egressProxy = await startPublicEgressProxy();
       const result = await downloadAudioToTempMp3({
-        url, ytDlp, ffmpeg, tempPrefix,
+        url, ytDlp, ffmpeg, tempPrefix, egressProxyUrl: egressProxy.url,
         maxBytes: REFERENCE_AUDIO_MAX_BYTES,
         maxDurationSec: REFERENCE_AUDIO_MAX_DURATION_SEC,
         onProgress: (p) => broadcastSse(job, { type: 'progress', ...p }),
         registerProcess: (proc) => { job.process = proc; },
       });
+      await egressProxy.close();
+      egressProxy = null;
 
       // The core reports `canceled` only for a kill we issued, so the two
       // signals normally agree — check both so an externally-killed child
@@ -142,13 +152,15 @@ export async function startReferenceAudioImport(url, { roundId = null, reference
       console.log(`🎧 Reference-audio import ${shortId(jobId)} complete — ${filename}${attached ? ' (attached)' : ''}`);
       broadcastSse(job, { type: 'complete', filename, title: title || null, attached });
     } catch (err) {
-      console.error(`❌ Reference-audio import ${shortId(jobId)} failed: ${err?.message || err}`);
+      // yt-dlp's failure output often echoes the source URL.
+      console.error(`❌ Reference-audio import ${shortId(jobId)} failed: ${scrubUrlsForLog(err?.message || err)}`);
       broadcastSse(job, { type: 'error', error: err?.message || String(err) });
       // The core cleans temp on canceled/failed; this catch covers a throw from
       // the post-complete landing (importFileToUploads), whose produced outPath
       // the core handed off and no longer owns.
       await cleanupYtDlpTemp(tempPrefix);
     } finally {
+      await egressProxy?.close();
       job.status = 'done';
       closeJobAfterDelay(importJobs, jobId);
     }

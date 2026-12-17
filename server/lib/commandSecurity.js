@@ -185,6 +185,7 @@ const GIT_TAG_MUTATING_FLAGS = new Set(['-d', '--delete', '-a', '--annotate', '-
 // admitted only alongside one of these.
 const GIT_LIST_MODE_FLAGS = new Set(['-l', '--list', '--contains', '--no-contains', '--points-at', '--merged', '--no-merged']);
 const GIT_REMOTE_READ_VERBS = new Set(['show', 'get-url']);
+const GIT_REMOTE_VERBOSE_FLAGS = new Set(['-v', '--verbose']);
 
 // `--output[=<file>]` on log/show/diff (and any verb sharing diff-options)
 // writes the command's output to an arbitrary path — the same file-write
@@ -234,13 +235,25 @@ const ghApiClusterWrites = (arg, next) => {
 
 const deny = (error) => ({ valid: false, error });
 
+// Canonical form of each flag token so the mutating/list-mode sets match what
+// git actually parses: `--flag=value` is `--flag`, and a single-dash cluster
+// (`-fD`, `-am`) is its individual short flags. Positionals pass through.
+function normalizeGitFlags(args) {
+  return args.flatMap((a) => {
+    if (a.startsWith('--')) return [a.split('=')[0]];
+    if (/^-[^-]{2,}$/.test(a)) return [...a.slice(1)].map(c => `-${c}`);
+    return [a];
+  });
+}
+
 // True when `git branch` / `git tag` args only list refs: no mutating flag, and
 // no bare positional unless an explicit list-mode flag makes it a filter.
 function isGitRefListing(sub, rest) {
   const mutating = sub === 'branch' ? GIT_BRANCH_MUTATING_FLAGS : GIT_TAG_MUTATING_FLAGS;
-  if (rest.some(a => mutating.has(a))) return false;
+  const flags = normalizeGitFlags(rest);
+  if (flags.some(a => mutating.has(a))) return false;
   const hasPositional = rest.some(a => !a.startsWith('-'));
-  return !hasPositional || rest.some(a => GIT_LIST_MODE_FLAGS.has(a));
+  return !hasPositional || flags.some(a => GIT_LIST_MODE_FLAGS.has(a));
 }
 
 function validateUnattendedGit(args) {
@@ -266,8 +279,14 @@ function validateUnattendedGit(args) {
   if ((sub === 'branch' || sub === 'tag') && !isGitRefListing(sub, rest)) {
     return deny(`'git ${sub}' is only allowed in its listing form on the unattended lane — naming a ref (or a delete/move flag) writes to the repo.`);
   }
-  if (sub === 'remote' && rest.length && !GIT_REMOTE_READ_VERBS.has(rest[0]) && !rest[0].startsWith('-')) {
-    return deny("'git remote' is only allowed in its listing form on the unattended lane (e.g. 'git remote -v', 'git remote show <name>').");
+  if (sub === 'remote') {
+    // `git remote [-v | --verbose] [<verb> ...]`: only the verbose toggle may
+    // precede the verb, and the verb must be a read-only one. Any other leading
+    // flag or a write verb (`add`, `set-url`, `remove`, `update`) is refused.
+    const firstVerb = rest.find(a => !GIT_REMOTE_VERBOSE_FLAGS.has(a));
+    if (firstVerb !== undefined && !GIT_REMOTE_READ_VERBS.has(firstVerb)) {
+      return deny("'git remote' is only allowed in its listing form on the unattended lane (e.g. 'git remote -v', 'git remote show <name>').");
+    }
   }
   return { valid: true };
 }

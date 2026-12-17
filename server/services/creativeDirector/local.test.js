@@ -39,7 +39,7 @@ vi.mock('./firstPassGen.js', () => ({
 vi.mock('../catalogDB/ingredients.js', () => ({ getIngredient: vi.fn() }));
 import { getIngredient } from '../catalogDB/ingredients.js';
 
-const { setTreatment, setPlan, recordRun, updateRun, getProjectsByIds } = await import('./local.js');
+const { setTreatment, setPlan, recordRun, updateRun, getProjectsByIds, listProjectPage } = await import('./local.js');
 const { trimRuns } = await import('./projectsLogic.js');
 import * as firstPassGen from './firstPassGen.js';
 
@@ -331,5 +331,30 @@ describe('project invalidation after persistence', () => {
       recordEvents.off('invalidated', listener);
       recordEvents.off('updated', federated);
     }
+  });
+});
+
+describe('listProjectPage', () => {
+  const stored = [
+    { id: 'cd-1', name: 'One', treatment: { scenes: [{ status: 'accepted' }, {}] }, runs: [{ runId: 'r' }] },
+    { id: 'cd-2', name: 'Gone', deleted: true },
+    { id: 'cd-3', name: 'Three' },
+    { id: 'cd-4', name: 'Four' },
+  ];
+
+  it('pages live projects in list order with the live total', async () => {
+    mockReadJSONFile.mockResolvedValue(stored);
+    const page = await listProjectPage({ limit: 2, offset: 1 });
+    expect(page.items.map((p) => p.id)).toEqual(['cd-3', 'cd-4']);
+    expect(page).toMatchObject({ total: 3, limit: 2, offset: 1 });
+    expect((await listProjectPage({ limit: 2, offset: 9 })).items).toEqual([]);
+  });
+
+  it('summarizes the page rows when asked', async () => {
+    mockReadJSONFile.mockResolvedValue(stored);
+    const { items } = await listProjectPage({ limit: 1, summary: true });
+    expect(items[0]).toMatchObject({ id: 'cd-1', hasTreatment: true, sceneCount: 2, acceptedSceneCount: 1 });
+    expect(items[0]).not.toHaveProperty('treatment');
+    expect(items[0]).not.toHaveProperty('runs');
   });
 });

@@ -180,7 +180,10 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
       const exit = await exited;
       if (job.canceled) return finish({ canceled: true });
       const failure = cliExitFailure(exit, { bin, provider });
-      if (failure) return finish({ error: failure });
+      if (failure) {
+        const hint = invocation.describeFailure?.(exit.stdoutTail);
+        return finish({ error: hint ? `${hint}${/max turns reached/i.test(failure) ? ' Max turns reached.' : ''}` : failure });
+      }
       const { stdoutTail, stderrTail } = exit;
 
       const retry = await withBackupAssetPublication(async () => {

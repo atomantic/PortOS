@@ -11,6 +11,7 @@ vi.mock('../../services/apiMusic.js', () => ({
 }));
 
 import SongSourcePicker from './SongSourcePicker.jsx';
+import { listMusicEngines } from '../../services/apiMusic.js';
 
 afterEach(cleanup);
 
@@ -92,5 +93,16 @@ describe('SongSourcePicker', () => {
 
     expect(screen.getByText('Local fallback options')).toBeInTheDocument();
     expect(screen.getByLabelText('Type')).toBeInTheDocument();
+  });
+
+  it('reports a failed engine list with Retry instead of an empty dropdown', async () => {
+    listMusicEngines.mockRejectedValueOnce(new Error('engines unreadable'));
+    render(
+      <SongSourcePicker idPrefix="test" songSource="local" localFallback={false} localMusic={null} onChange={vi.fn()} />
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(/engines unreadable/);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('option', { name: /ACE-Step/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

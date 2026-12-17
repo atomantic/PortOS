@@ -35,10 +35,12 @@ function EvidenceList({ evidence }) {
   return (
     <div className="mt-3 border-t border-port-border/50 pt-2">
       <button
+        type="button"
+        aria-expanded={Boolean(expanded)}
         onClick={() => setExpanded(prev => !prev)}
         className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-300 transition-colors"
       >
-        {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        {expanded ? <ChevronDown aria-hidden="true" size={12} /> : <ChevronRight aria-hidden="true" size={12} />}
         <span>{evidence.length} evidence {evidence.length === 1 ? 'item' : 'items'}</span>
       </button>
 

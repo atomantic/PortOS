@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ getGsdProjects: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -32,5 +32,20 @@ describe('GsdTab load failure (#10279)', () => {
 
     expect(await screen.findByText('Could not load Get Stuff Done projects.')).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalledWith('GSD data refreshed');
+  });
+
+  it('keeps the loaded projects and offers Retry when a refresh fails', async () => {
+    api.getGsdProjects.mockResolvedValueOnce({ projects: [{ appId: 'app-1' }] })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ projects: [{ appId: 'app-1' }] });
+    render(<GsdTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+
+    expect(await screen.findByText(/Could not refresh Get Stuff Done projects/)).toBeInTheDocument();
+    expect(screen.getByText('app-1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Could not refresh Get Stuff Done projects/)).not.toBeInTheDocument());
+    expect(toast.success).toHaveBeenCalledWith('GSD data refreshed');
   });
 });

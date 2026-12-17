@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   removeReleases: vi.fn(),
   listReleases: vi.fn(),
   daemon: {
+    recentLogs: vi.fn(async () => ['boom']),
     operation: () => null,
     withOperation: (_operation, run) => run(),
     requireStatus: vi.fn(async () => ({ app: null, active: false, owned: false })),
@@ -43,6 +44,35 @@ describe('oMLX managed readiness', () => {
     mocks.release.mockResolvedValue({ file: 'fixture.dmg' });
 
     await expect(getOmlxRuntimeStatus()).resolves.toMatchObject({ installed: false, version: null, state: 'unknown' });
+  });
+
+  it('gates recentLogs on includeLogs', async () => {
+    mocks.installed.mockResolvedValue('0.8.5');
+    mocks.release.mockResolvedValue({ file: 'fixture.dmg' });
+    mocks.daemon.read.mockResolvedValue({ app: { status: 'not_found' }, owned: false, active: false });
+    mocks.daemon.recentLogs.mockResolvedValue(['boom']);
+
+    await expect(getOmlxRuntimeStatus()).resolves.toMatchObject({ recentLogs: [] });
+    await expect(getOmlxRuntimeStatus({ includeLogs: true })).resolves.toMatchObject({ recentLogs: ['boom'] });
+  });
+
+  it.each(['errored', 'stopped'])('surfaces an owned %s PM2 process as an error with logs', async (pm2Status) => {
+    mocks.installed.mockResolvedValue('0.8.5');
+    mocks.release.mockResolvedValue({ file: 'fixture.dmg' });
+    mocks.daemon.read.mockResolvedValue({ app: { status: pm2Status }, owned: true, active: false });
+    mocks.daemon.hasListener.mockResolvedValue(false);
+    mocks.daemon.recentLogs.mockResolvedValue(['Traceback']);
+
+    await expect(getOmlxRuntimeStatus({ includeLogs: true })).resolves.toMatchObject({
+      state: 'error', reason: expect.stringContaining('exited'), recentLogs: ['Traceback'],
+    });
+  });
+
+  it('keeps a not-owned stopped entry as stopped', async () => {
+    mocks.installed.mockResolvedValue('0.8.5');
+    mocks.release.mockResolvedValue({ file: 'fixture.dmg' });
+    mocks.daemon.read.mockResolvedValue({ app: { status: 'stopped' }, owned: false, active: false });
+    await expect(getOmlxRuntimeStatus()).resolves.toMatchObject({ state: 'stopped' });
   });
 
   it('reinstalls an oMLX marker whose CLI is missing', async () => {

@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { bufferedSpawn, prepareCliSpawn } from '../bufferedSpawn.js';
 import { ServerError } from '../errorHandler.js';
-import { GROK_BUILTIN_TOOLS } from '../grok.js';
+import { GROK_BUILTIN_TOOLS, _withGrokStreamingJsonOutput } from '../grok.js';
 import { withSpawnCwdEnv } from '../spawnCwd.js';
 
 const MEDIA_TOOLS = new Set(['GenerateImage', 'GenerateVideo', 'image_gen', 'image_edit', 'image_to_video', 'reference_to_video']);
@@ -20,6 +20,13 @@ const DIR_KEYS = ['hooks', 'plugins', 'mcpServers', 'lspServers'];
 const READABLE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9]+)?$/;
 // Characters a Grok permission rule would read as glob or rule syntax.
 const RULE_SYNTAX = /[*?[\]{}()!,\\]|\s/;
+
+/**
+ * Only an operator-submitted render may use the coding toolset. Automated
+ * Mind research runs stay restricted even when the operator flag is set.
+ */
+export const isGrokOperatorRender = ({ grokOperatorRender, mindResearch } = {}) =>
+  grokOperatorRender === true && !mindResearch;
 
 const scopeError = (why) => new ServerError(
   `Could not start the restricted Grok media runner: ${why}. No unrestricted fallback was used.`,
@@ -163,8 +170,11 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
     '--no-subagents', '--disable-web-search', '--no-memory', '--no-plan',
     '--max-turns', String(coding ? 10 : allowed.length + 2), '--prompt-file', promptPath,
   ];
+  // Restricted unified runs can exhaust their turns while the actionable file
+  // error appears only in a native tool event, never in the CLI's stderr.
+  const structured = !coding && !legacy;
   return {
-    env, args: scopedArgs, cwd,
+    env, args: structured ? _withGrokStreamingJsonOutput(scopedArgs) : scopedArgs, cwd, structured,
     // The native image/video tools sometimes save under the session rather
     // than CWD. Never interpret arbitrary assistant prose, paths or URLs.
     sessionRoot,
@@ -189,4 +199,45 @@ export async function findGrokMediaOutput({ stagingPath, sessionRoot, kind }) {
   const names = (await readdir(dir).catch(() => [])).filter(name => pattern.test(name));
   if (names.length !== 1) return null;
   return await regularFile(join(dir, names[0]));
+}
+
+const RESTRICTED_TOOL_ERRORS = {
+  video: {
+    unread: /^Could not read .*\. No video was generated\./i,
+    unreadMessage: 'Restricted Grok render could not read the source frame: this Grok CLI refused the job\'s scoped read of its staged input. Update the Grok CLI; PortOS did not widen file access.',
+    unsaved: /^Failed to save generated video: permission denied/i,
+    unsavedMessage: 'Restricted Grok render could not save the clip. Check the gallery and usage before retrying. Update Grok or choose another renderer.',
+  },
+  image: {
+    unread: /^Could not read .*\. No image was generated\./i,
+    unreadMessage: 'Restricted Grok render could not read a staged input image: this Grok CLI refused the job\'s scoped read of its staged input. Update the Grok CLI; PortOS did not widen file access.',
+    unsaved: /^Failed to save generated image: permission denied/i,
+    unsavedMessage: 'Restricted Grok render could not save the image. Check the gallery and usage before retrying. Update Grok or choose another renderer.',
+  },
+};
+
+/**
+ * Explain a restricted streaming-json run from its last tool result. Only the
+ * last result counts (a retry can succeed), and raw events contain private
+ * input paths, prompts and workspace information, so only fixed text is returned.
+ * @param {string} tail stdout tail of a `mediaRun.structured` run
+ * @param {'image'|'video'} kind
+ * @returns {string|null}
+ */
+export function restrictedGrokMediaError(tail, kind) {
+  const known = RESTRICTED_TOOL_ERRORS[kind];
+  if (!known) return null;
+  for (const line of String(tail ?? '').split('\n').reverse()) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event?.type === 'tool_call') return null;
+    if (event?.type !== 'tool_call_update' || !event.status) continue;
+    if (event.status !== 'failed') return null;
+    const reason = event.content?.[0]?.content?.text;
+    if (typeof reason !== 'string') return null;
+    if (known.unread.test(reason)) return known.unreadMessage;
+    if (known.unsaved.test(reason)) return known.unsavedMessage;
+    return null;
+  }
+  return null;
 }

@@ -14,7 +14,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
 vi.mock('./generateVideoHelpers.js', () => ({ CLOUD_RENDER_PHASE: { SUBMIT: 'submit', RENDER: 'render', FETCH: 'fetch' } }));
 
 const { videoGenEvents } = await import('./events.js');
-const { cancelGrokChain, runGrokDurationChain } = await import('./grokChain.js');
+const { cancelAllGrokChains, cancelGrokChain, runGrokDurationChain } = await import('./grokChain.js');
 
 const collect = (name, generationId) => {
   const events = [];
@@ -149,6 +149,30 @@ describe('Grok duration chain', () => {
     expect(cancelClip).toHaveBeenCalledWith(clips[0].jobId);
     expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Render canceled' }]);
     expect(cancelGrokChain('parent-job', cancelClip)).toBeNull();
+    expect(stitchVideos).not.toHaveBeenCalled();
+  });
+
+  it('cancelAllGrokChains stops a chain that is between clips', async () => {
+    const failed = collect('failed', 'parent-job');
+    const cancelClip = vi.fn();
+    expect(cancelAllGrokChains(cancelClip)).toBe(false);
+    const renderClip = vi.fn(async (clip) => {
+      setTimeout(() => videoGenEvents.emit('completed', { generationId: clip.jobId }), 0);
+    });
+    extractLastFrame.mockImplementation(async () => {
+      // Between clips: no clip is rendering, so only the chain flag can stop the next one.
+      expect(cancelAllGrokChains(cancelClip)).toBe(true);
+      return { filename: 'frame.png' };
+    });
+    const result = await runGrokDurationChain({
+      jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15],
+    }, renderClip);
+    failed.stop();
+
+    expect(result).toBeNull();
+    expect(renderClip).toHaveBeenCalledTimes(1);
+    expect(cancelClip).not.toHaveBeenCalled();
+    expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Render canceled' }]);
     expect(stitchVideos).not.toHaveBeenCalled();
   });
 });

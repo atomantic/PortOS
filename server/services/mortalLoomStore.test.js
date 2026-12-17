@@ -704,6 +704,21 @@ describe('initMortalLoomStore — brctl pinning', () => {
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });
 
+  it('does not re-spawn brctl on unrelated settings:updated while a non-zero exit is backing off', async () => {
+    restorePlatform = pinPlatform('darwin');
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+    settings = { mortalloom: { enabled: true, path: ubiq('MortalLoom.json') } };
+    await store.initMortalLoomStore();
+    child._emit('exit', 1, null);
+    settingsEvents.emit('settings:updated', { mortalloom: { enabled: true, path: ubiq('MortalLoom.json') } });
+    settingsEvents.emit('settings:updated', { mortalloom: { enabled: true, path: ubiq('MortalLoom.json') } });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    // A different path is not backed off.
+    settingsEvents.emit('settings:updated', { mortalloom: { enabled: true, path: ubiq('other.json') } });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
   it('warns once when brctl is missing, then dedupes on subsequent settings changes', async () => {
     // Regression: the brctl pin comment promised "we just log and rely on the
     // retry path" but the error handler silently swallowed ENOENT entirely.

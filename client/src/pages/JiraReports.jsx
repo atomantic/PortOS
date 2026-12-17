@@ -79,7 +79,7 @@ function ReportDetail({ report }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-lg font-bold text-white">{report.appName || report.appId}</h3>
+          <h2 className="text-lg font-bold text-white">{report.appName || report.appId}</h2>
           <p className="text-sm text-gray-400">
             {report.projectKey} &middot; {report.date}
           </p>

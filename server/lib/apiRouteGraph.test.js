@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { buildApiRouteCatalog } from './apiRouteGraph.js';
+import { buildApiRouteCatalog, scanRouteGraph } from './apiRouteGraph.js';
 
 const tempRoots = [];
 const makeRoot = () => {
@@ -22,6 +22,45 @@ const write = (root, path, source) => {
 };
 
 describe('API route graph scanner', () => {
+  it('records the imported schema each handler validates its whole body or query with', () => {
+    const root = makeRoot();
+    write(root, 'server/index.js', `
+      import widgetsRoutes from './routes/widgets.js';
+      app.use('/api/widgets', widgetsRoutes);
+    `);
+    write(root, 'server/lib/widgetValidation.js', 'export const widgetSchema = {};');
+    write(root, 'server/routes/widgets.js', `
+      import { Router } from './http/index.js';
+      import { widgetSchema, listQuerySchema as widgetListQuery } from '../lib/widgetValidation.js';
+      const router = Router();
+      router.get('/', (req, res) => res.json(validateRequest(widgetListQuery, req.query)));
+      router.post('/', (req, res) => { const parsed = widgetSchema.safeParse(req.body); });
+      router.patch('/:id', (req, res) => { const { password: _p, ...body } = req.body || {}; validateRequest(widgetSchema.partial(), body); });
+      router.put('/:id/notes', async (req, res) => {
+        const { noteSchema } = await import('../lib/widgetValidation.js');
+        validateRequest(noteSchema, req.body ?? {});
+      });
+      router.post('/:id/form', (req, res) => validateRequest(widgetSchema, coerce(req.body)));
+      router.post('/:id/kind', (req, res) => validateRequest(schemaFor(req.params.id), req.body));
+      router.delete('/:id', (req, res) => { use(req.body.reason); });
+      export default router;
+    `);
+
+    const inputs = Object.fromEntries(scanRouteGraph({ repoRoot: root }).routes
+      .map((route) => [`${route.method} ${route.path}`, route.declarations[0].inputs]));
+    const module = 'server/lib/widgetValidation.js';
+    expect(inputs).toEqual({
+      'GET /api/widgets': [{ in: 'query', module, export: 'listQuerySchema', modifiers: [] }],
+      'POST /api/widgets': [{ in: 'body', module, export: 'widgetSchema', modifiers: [] }],
+      'PATCH /api/widgets/:id': [{ in: 'body', module, export: 'widgetSchema', modifiers: ['partial'] }],
+      'PUT /api/widgets/:id/notes': [{ in: 'body', module, export: 'noteSchema', modifiers: [] }],
+      // A reshaped input or a computed schema is validated but cannot be published as-is.
+      'POST /api/widgets/:id/form': [{ in: 'body', expression: 'widgetSchema' }],
+      'POST /api/widgets/:id/kind': [{ in: 'body', expression: 'schemaFor(req.params.id)' }],
+      'DELETE /api/widgets/:id': [],
+    });
+  });
+
   it.each(['', ', { helper }'])('resolves mounts and aliases with default imports followed by %s', (named) => {
     const root = makeRoot();
     write(root, 'server/index.js', `

@@ -179,7 +179,7 @@ describe('RigPanel retarget lane', () => {
     // plus a follow-up write action.
     expect(screen.queryByRole('link', { name: /download animated/i })).not.toBeInTheDocument();
     expect(screen.getByText(/proposed.*cleanup 40 of 240 vertex cap/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /apply cleanup/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Apply "Wave" cleanup' })).toBeEnabled();
   });
 
   it('refuses the write action with a reason instead of offering it when the proposal is over cap', async () => {
@@ -199,7 +199,7 @@ describe('RigPanel retarget lane', () => {
     render(<RigPanel record={overCap} onRecordChange={() => {}} />);
 
     expect(await screen.findByText(/over cap and cannot be applied/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /apply cleanup/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apply "Wave" cleanup' })).not.toBeInTheDocument();
   });
 
   it('applies the write run from a diagnostic result and shows the published animation', async () => {
@@ -228,7 +228,7 @@ describe('RigPanel retarget lane', () => {
     const onRecordChange = vi.fn();
     const { rerender } = render(<RigPanel record={diagnosed} onRecordChange={onRecordChange} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /apply cleanup/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply "Wave" cleanup' }));
 
     await waitFor(() => expect(onRecordChange).toHaveBeenCalledWith(written));
     expect(mock.retargetImageTo3dModel)

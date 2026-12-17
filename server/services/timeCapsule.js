@@ -116,6 +116,22 @@ function summarizeGenomeForSnapshot(genome) {
   };
 }
 
+// Raw SNP marker maps (rsid/genotype/status) are dropped from new snapshots, the
+// same way legacyExport.js drops them. The derived scores, recommendations and
+// horizons in these files stay intact.
+const GENETIC_MARKER_KEYS = {
+  'chronotype.json': ['geneticMarkers', 'caffeineMarkers'],
+  'longevity.json': ['longevityMarkers', 'cardiovascularMarkers'],
+};
+
+function omitGeneticMarkerMaps(key, parsed) {
+  const keys = GENETIC_MARKER_KEYS[key];
+  if (!keys || !isPlainObject(parsed)) return parsed;
+  const out = { ...parsed };
+  for (const k of keys) delete out[k];
+  return out;
+}
+
 /**
  * Collect all digital twin data files into a single snapshot payload
  */
@@ -141,7 +157,7 @@ async function collectTwinData() {
       if (summary) files[key] = summary;
       return;
     }
-    files[key] = parsed;
+    files[key] = omitGeneticMarkerMaps(key, parsed);
   }));
 
   // Collect markdown documents in parallel. tryReadFile collapses the TOCTOU

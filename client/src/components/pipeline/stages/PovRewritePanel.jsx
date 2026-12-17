@@ -61,11 +61,12 @@ function RewriteCard({ issue, rewrite, onDelete }) {
     <div className="border border-port-border rounded-lg bg-port-bg">
       <div className="flex flex-wrap items-center justify-between gap-2 p-3">
         <button
+          aria-expanded={Boolean(open)}
           type="button"
           onClick={() => setOpen((v) => !v)}
           className="flex items-center gap-2 text-left min-w-0 flex-1"
         >
-          {open ? <ChevronDown size={14} className="shrink-0 text-gray-400" /> : <ChevronRight size={14} className="shrink-0 text-gray-400" />}
+          {open ? <ChevronDown aria-hidden="true" size={14} className="shrink-0 text-gray-400" /> : <ChevronRight aria-hidden="true" size={14} className="shrink-0 text-gray-400" />}
           <span className="text-sm font-medium text-white truncate">
             {rewrite.povCharacterName}
             {rewrite.povCharacterRole ? <span className="text-gray-500 font-normal"> ({rewrite.povCharacterRole})</span> : null}

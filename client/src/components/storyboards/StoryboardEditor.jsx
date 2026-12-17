@@ -51,6 +51,7 @@ import { createBlankSketch } from '../../services/apiImageVideo.js';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
 import { formatTimecode } from '../../lib/formatters';
 import useListResource from '../../hooks/useListResource';
+import useCoalescedRead from '../../hooks/useCoalescedRead';
 import { storyboardPanelSpans } from '../../../../server/lib/storyboardShotSync.js';
 import { STORYBOARD_ART_STYLE_LABELS, STORYBOARD_ART_STYLES, STORYBOARD_ASPECT_RATIOS, STORYBOARD_LIMITS } from '../../../../server/lib/storyboardVocabulary.js';
 import BeatSection from './BeatSection';
@@ -144,23 +145,30 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
       .catch(() => {});
     return () => { active = false; };
   }, [id, refreshKey]);
-  useEffect(() => {
-    let active = true;
-    const refresh = (evt) => {
-      if (evt?.storyboardId && evt.storyboardId !== id) return;
-      getStoryboard(id, { silent: true })
-        .then((next) => { if (active && next) setBoard((prev) => (prev && prev.updatedAt > next.updatedAt ? prev : next)); })
-        .catch(() => {});
-    };
-    const onReconnect = () => refresh();
-    const stopStoryboardMake = subscribeSocketEvent('storyboard:make', refresh);
-    const stopReconcile = subscribeSocketReconcile(onReconnect);
-    return () => {
-      active = false;
-      stopStoryboardMake();
-      stopReconcile();
-    };
+  // A background re-read keeps the newest board (never an older response over a
+  // newer local write) and clears it when the board was deleted elsewhere.
+  const activeId = useRef(id);
+  activeId.current = id;
+  const readBoard = useCallback(async () => {
+    const readId = id;
+    await getStoryboard(readId, { silent: true })
+      .then((next) => {
+        if (activeId.current !== readId) return;
+        if (next) setBoard((prev) => (prev && prev.updatedAt > next.updatedAt ? prev : next));
+      })
+      .catch((err) => { if (activeId.current === readId && err?.status === 404) setBoard(null); });
   }, [id]);
+  const refreshBoard = useCoalescedRead(readBoard);
+  useEffect(() => {
+    // `storyboard:make` names `storyboardId`; `storyboard:changed` names `id`.
+    const forThisBoard = (evt) => !(evt?.storyboardId && evt.storyboardId !== id);
+    const stops = [
+      subscribeSocketEvent('storyboard:make', (evt) => { if (forThisBoard(evt)) refreshBoard(); }),
+      subscribeSocketEvent('storyboard:changed', (evt) => { if (evt?.id === id) refreshBoard(); }),
+      subscribeSocketReconcile(refreshBoard),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, [id, refreshBoard]);
 
   // The host hears of every board this editor shows (a write, a socket refresh).
   const onBoardRef = useRef(onBoard);

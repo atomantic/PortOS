@@ -64,12 +64,10 @@ vi.mock('./llamaServerManager.js', () => ({
 // and probe their real :8000 — the same reason llama-server is mocked above.
 const getMtplxServerEndpoint = vi.fn(async () => 'http://127.0.0.1:8000/v1');
 const relaunchMtplxServerWithTuning = vi.fn(async () => ({ applied: true, reason: null, config: null }));
-// Consulted only when the live probe fails, to list what is on disk for a
-// runtime that is not running.
-const getMtplxServerStatus = vi.fn(async () => ({ cachedModels: [] }));
+// The offline fallback reads the disk cache directly; keep it off the developer's real install.
+vi.mock('../lib/mtplxRuntime.js', () => ({ resolveMtplxBinary: () => null, describeMtplxRuntime: async () => ({ ready: false }) }));
 vi.mock('./mtplxServerManager.js', () => ({
   getMtplxServerEndpoint: (...args) => getMtplxServerEndpoint(...args),
-  getMtplxServerStatus: (...args) => getMtplxServerStatus(...args),
   relaunchMtplxServerWithTuning: (...args) => relaunchMtplxServerWithTuning(...args),
 }));
 

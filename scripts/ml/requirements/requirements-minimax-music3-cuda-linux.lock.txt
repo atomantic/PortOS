@@ -1,7 +1,7 @@
 # Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Bounded #16047 regeneration: cutoff 2026-11-07T00:00:00Z; Transformers 5.22.2 only; retained companion versions and artifact hashes.
 # MiniMax Music 3 CUDA: CPython 3.11, x86_64 linux, CUDA 12.6.
-# uv 0.13.7; exclude-newer 2026-11-05T00:00:00Z; regenerate: docs/RUNTIME_LOCKS.md#regenerating-locks.
+# uv 0.13.7; exclude-newer 2026-11-05T00:00:00Z; regenerate: docs/internal/RUNTIME_LOCKS.md#regenerating-locks.
 --extra-index-url https://download.pytorch.org/whl/cu126
 --index-url https://pypi.org/simple
 

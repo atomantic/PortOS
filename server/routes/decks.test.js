@@ -9,6 +9,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // stored-pin fallback and the single-card render shape are pinned.
 vi.mock('../services/decks.js', () => ({
   listDecks: vi.fn(async () => []),
+  listDeckPage: vi.fn(async () => ({ items: [], total: 0, limit: 50, offset: 0 })),
   getDeck: vi.fn(),
   createDeck: vi.fn(),
   updateDeck: vi.fn(),
@@ -79,13 +80,16 @@ describe('deck routes', () => {
 
   it('returns the legacy list or a page when requested', async () => {
     const records = [{ id: 'first' }, { id: 'second' }, { id: 'third' }];
-    svc.listDecks.mockResolvedValueOnce(records).mockResolvedValueOnce(records);
+    svc.listDecks.mockResolvedValueOnce(records);
+    svc.listDeckPage.mockResolvedValueOnce({ items: [records[1]], total: 3, limit: 1, offset: 1 });
     const list = await request(makeApp()).get('/api/decks');
     expect(list.status).toBe(200);
     expect(list.body).toEqual(records);
     const page = await request(makeApp()).get('/api/decks?limit=1&offset=1');
     expect(page.status).toBe(200);
     expect(page.body).toEqual({ items: [records[1]], total: 3, limit: 1, offset: 1 });
+    expect(svc.listDeckPage).toHaveBeenCalledWith({ limit: 1, offset: 1 });
+    expect(svc.listDecks).toHaveBeenCalledTimes(1);
     expect((await request(makeApp()).get('/api/decks?limit=1&limit=2')).status).toBe(400);
   });
 

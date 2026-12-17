@@ -145,7 +145,7 @@ describes the `PORTS` object and how the Apps page classifies process ports.
 
 PostgreSQL in native mode listens on the system default `:5432`, outside these ranges. Several local
 and dedicated-host runtimes also sit outside them: MTPLX on `:8000` (its upstream default) with
-managed Splash (`:8001`) and mkserve (`:8002`) beside it; the vLLM Qwen3.8-27B container on
+managed Splash (`:8001`), mkserve (`:8002`) and oMLX (`:8003`) beside it; the vLLM Qwen3.8-27B container on
 `:18020` (`syv-ai/qwen38-27b-rtx3090`'s own compose file); the SGLang Qwen3.8-27B container on
 `:18021` (PortOS's own choice rather than SGLang's `:30000` default); and the authenticated
 Fleet LLM host on `:18022`.

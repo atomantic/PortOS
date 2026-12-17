@@ -180,10 +180,12 @@ export default function DigestTab({ onRefresh }) {
         {digestHistory.length > 0 && (
           <div className="mt-3">
             <button
+              type="button"
+              aria-expanded={Boolean(showDigestHistory)}
               onClick={() => setShowDigestHistory(!showDigestHistory)}
               className="flex items-center gap-2 text-sm text-gray-400 hover:text-white"
             >
-              {showDigestHistory ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {showDigestHistory ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronRight aria-hidden="true" size={14} />}
               Previous digests ({digestHistory.length})
             </button>
 
@@ -292,10 +294,12 @@ export default function DigestTab({ onRefresh }) {
         {reviewHistory.length > 0 && (
           <div className="mt-3">
             <button
+              type="button"
+              aria-expanded={Boolean(showReviewHistory)}
               onClick={() => setShowReviewHistory(!showReviewHistory)}
               className="flex items-center gap-2 text-sm text-gray-400 hover:text-white"
             >
-              {showReviewHistory ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {showReviewHistory ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronRight aria-hidden="true" size={14} />}
               Previous reviews ({reviewHistory.length})
             </button>
 

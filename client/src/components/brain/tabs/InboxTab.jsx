@@ -234,6 +234,8 @@ export default function InboxTab({ onRefresh, settings }) {
     let active = true;
     const handleClassified = async (data) => {
       const entryId = data.entryId;
+      // The socket frame carries no capture title; a loaded row's read supplies it.
+      let title = '';
       if (entryId && !deletedIdsRef.current.has(entryId) && loadedEntriesRef.current.some(entry => entry.id === entryId)) {
         const request = {};
         entryReadsRef.current.set(entryId, request);
@@ -242,6 +244,7 @@ export default function InboxTab({ onRefresh, settings }) {
           if (!active || entryReadsRef.current.get(entryId) !== request) return;
           if (entry.id !== entryId) throw new Error('Inbox entry did not match the classification');
           applyEntry(entry);
+          title = entry.classification?.title || '';
         } catch (err) {
           if (!active || entryReadsRef.current.get(entryId) !== request) return;
           entryReadsRef.current.delete(entryId);
@@ -253,7 +256,7 @@ export default function InboxTab({ onRefresh, settings }) {
       }
       if (!active) return;
       if (data.status === 'filed') {
-        toast.success(`Classified as ${data.destination}: ${data.title}`);
+        toast.success(title ? `Classified as ${data.destination}: ${title}` : `Classified as ${data.destination}`);
       } else if (data.error) {
         toast.error(`Classification failed: ${data.error}`);
       } else {

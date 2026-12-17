@@ -31,6 +31,20 @@ describe('provider card vision diagnostics', () => {
     expect(screen.getByText('A sample interface with a button.')).toBeInTheDocument();
   });
 
+  it('gives every dialog button a button type and a 44px touch target', async () => {
+    request.mockResolvedValueOnce({ available: true });
+    renderCard();
+    const trigger = screen.getByRole('button', { name: 'Test vision' });
+    fireEvent.click(trigger);
+    await screen.findByText(/Endpoint reachable/);
+    const buttons = ['Test vision', 'Close', 'Run image test', 'Run vision suite', 'Check endpoint'].map((name) => screen.getByRole('button', { name, hidden: true }));
+    for (const button of buttons) {
+      expect(button).toHaveAttribute('type', 'button');
+      expect(button.className).toContain('min-h-[44px]');
+      expect(button.className).toContain('pointer-fine:sm:min-h-0');
+    }
+  });
+
   it('blocks duplicate calls while the suite runs and displays returned failures and transport errors', async () => {
     let finish;
     request.mockResolvedValueOnce({ available: true }).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockRejectedValueOnce(new Error('Connection lost'));

@@ -12,7 +12,7 @@ import { removeLegacyLoopOutput } from '../lib/loops/legacyOutput.js';
 
 import { loopEvents } from './socket/loopEvents.js';
 import { join } from 'path';
-import { PATHS, atomicWrite, tryReadFile } from '../lib/fileUtils.js';
+import { PATHS, atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { randomUUID } from 'crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { MAX_INTERVAL_MS, MIN_INTERVAL_MS, isValidLoopInterval, parseInterval } from '../lib/loopInterval.js';
@@ -47,16 +47,13 @@ function formatInterval(ms) {
 // go through this tail so writes are always ordered.
 const withLoopsTail = createFileWriteQueue();
 
-async function loadLoops() {
-  const raw = await tryReadFile(LOOPS_FILE);
-  if (raw === null) return [];
-  try {
-    return JSON.parse(raw);
-  } catch {
-    console.error(`❌ [loops] Failed to parse loops file — resetting to empty state`);
-    return [];
-  }
-}
+// Every durable write holds the backup publication lease inside the file tail, so a
+// backup cut never observes a half-published store.
+const withLoopsWrite = (work) => withLoopsTail(() => withBackupAssetPublication(work));
+
+// A missing file is a genuine empty store; an unreadable or corrupt one throws so no
+// mutator can save over the user's loops.
+const loadLoops = () => readJSONFile(LOOPS_FILE, [], { strict: true });
 
 async function saveLoops(loops) {
   await atomicWrite(LOOPS_FILE, loops);
@@ -78,7 +75,7 @@ async function executeIteration(loopId) {
     // it was armed with, so edits persisted to disk but never reached the run.
     const loops = await loadLoops();
     const loop = loops.find(l => l.id === id);
-    if (!loop) {
+    if (!loop || activeLoops.get(id) !== active) {
       active.running = false;
       return;
     }
@@ -92,6 +89,11 @@ async function executeIteration(loopId) {
     // other resolution failure keeps the generic event message (its detail is not for the loop UI).
     let { provider, error } = await resolveProviderAndModel({ providerId: loop.providerId })
       .catch((err) => ({ provider: null, error: err }));
+    // Stop/delete/restore during setup must never dispatch a billable run.
+    if (activeLoops.get(id) !== active) {
+      active.running = false;
+      return;
+    }
     if (!provider) {
       const msg = ['PROVIDER_DISABLED', 'PROVIDER_NOT_FOUND'].includes(error?.code) ? error.message : 'No AI provider available';
       active.running = false;
@@ -166,7 +168,9 @@ async function executeIteration(loopId) {
     // + duration) from the promise resolution; pass through `model` so
     // iterResult records what actually ran (not just the saved default).
     const startedAt = Date.now();
-    runPromptThroughProvider({
+    // Returned so the scheduler tracks the iteration's true lifetime (overlap, drain on shutdown);
+    // the chain below settles every outcome itself and never rejects.
+    return runPromptThroughProvider({
       provider,
       // The hub owns run creation and proactive-fallback model/effort selection.
       prompt: loop.prompt, source: 'loop', sourceId: id,
@@ -241,14 +245,14 @@ function runIteration(loopId) {
 }
 
 async function updatePersistedLoop(id, updates) {
-  await withLoopsTail(() => withBackupAssetPublication(async () => {
+  await withLoopsWrite(async () => {
     const loops = await loadLoops();
     const idx = loops.findIndex(l => l.id === id);
     if (idx >= 0) {
       Object.assign(loops[idx], updates);
       await saveLoops(loops);
     }
-  }));
+  });
 }
 
 export async function createLoop({ prompt, interval, name, cwd, providerId, timeout, runImmediately = true }) {
@@ -277,7 +281,7 @@ export async function createLoop({ prompt, interval, name, cwd, providerId, time
     lastExitCode: null
   };
 
-  await withLoopsTail(async () => {
+  await withLoopsWrite(async () => {
     const loops = await loadLoops();
     loops.push(loop);
     await saveLoops(loops);
@@ -335,11 +339,9 @@ export async function stopLoop(id) {
   const active = activeLoops.get(id);
   if (!active) throw new ServerError(`Loop ${id} is not running`, { status: 409, code: 'INVALID_STATE' });
 
-  cancel(eventIdFor(id));
-  cancelActiveIteration(active);
-  activeLoops.delete(id);
-
-  await withLoopsTail(async () => {
+  // Persist first: a failed save leaves the loop active and stoppable instead of
+  // wedged as 'running' on disk with no in-memory owner.
+  await withLoopsWrite(async () => {
     const loops = await loadLoops();
     const idx = loops.findIndex(l => l.id === id);
     if (idx >= 0) {
@@ -349,6 +351,10 @@ export async function stopLoop(id) {
     }
   });
 
+  cancel(eventIdFor(id));
+  cancelActiveIteration(active);
+  if (activeLoops.get(id) === active) activeLoops.delete(id);
+
   loopEvents.emit('stopped', { id });
   console.log(`⏹️ Loop ${id} stopped`);
 }
@@ -356,7 +362,7 @@ export async function stopLoop(id) {
 export async function resumeLoop(id) {
   if (activeLoops.has(id)) throw new ServerError(`Loop ${id} is already running`, { status: 409, code: 'INVALID_STATE' });
 
-  const loopRecord = await withLoopsTail(async () => {
+  const loopRecord = await withLoopsWrite(async () => {
     if (activeLoops.has(id)) throw new ServerError(`Loop ${id} is already running`, { status: 409, code: 'INVALID_STATE' });
     const loops = await loadLoops();
     const loop = loops.find(l => l.id === id);
@@ -375,7 +381,7 @@ export async function resumeLoop(id) {
 }
 
 export async function deleteLoop(id) {
-  await withLoopsTail(async () => {
+  await withLoopsWrite(async () => {
     const loops = await loadLoops();
     const filtered = loops.filter(l => l.id !== id);
     await removeLegacyLoopOutput(PATHS.data, { loopId: id });
@@ -428,7 +434,7 @@ export async function triggerLoop(id) {
 }
 
 export async function updateLoop(id, updates) {
-  const updatedRecord = await withLoopsTail(async () => {
+  const updatedRecord = await withLoopsWrite(async () => {
     const loops = await loadLoops();
     const loop = loops.find(l => l.id === id);
     if (!loop) throw new ServerError(`Loop ${id} not found`, { status: 404, code: 'NOT_FOUND' });
@@ -500,4 +506,32 @@ export async function restoreLoops() {
   if (restored > 0) {
     console.log(`🔄 Restored ${restored} active loop(s)`);
   }
+}
+
+/**
+ * Live-restore fence for data/loops.json: holds the file tail, disarms every timer
+ * and in-flight iteration before the transfer, and re-arms from the restored file
+ * once it settles. The reload callback lets the restore re-arm inside its fence;
+ * a restore that never reaches it (refused or failed early) still re-arms here.
+ */
+export function withLiveRestore(restore) {
+  return withLoopsTail(async () => {
+    for (const [id, active] of activeLoops) {
+      cancel(eventIdFor(id));
+      cancelActiveIteration(active);
+    }
+    activeLoops.clear();
+    let rearmed = false;
+    const reload = async () => {
+      rearmed = true;
+      await restoreLoops();
+    };
+    try {
+      return await restore(reload);
+    } finally {
+      if (!rearmed) {
+        await restoreLoops().catch(err => console.error(`❌ [loops] re-arm after restore failed: ${err.message}`));
+      }
+    }
+  });
 }

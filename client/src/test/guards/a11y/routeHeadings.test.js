@@ -128,10 +128,6 @@ describe('a11y conventions: routeHeadings', () => {
     'src/pages/SyncView.jsx',       // deep link that mounts SyncDetailDrawer over the prior page
   ]);
 
-  const ROUTE_HEADING_GAP_ALLOWLIST = new Set([
-    'src/pages/MoodBoardDetail.jsx',
-  ]);
-
   it('gives every routed page a top-level heading (#7245)', () => {
     // Probe first — the tree is green, so nothing in it pins what the walk
     // rejects, and a silent change of shape would turn the rule vacuous.
@@ -212,7 +208,7 @@ describe('a11y conventions: routeHeadings', () => {
 
     const offenders = elements
       .filter((e) => !e.shelled)
-      .filter((e) => !HEADINGLESS_ROUTE_ELEMENTS.has(e.file) && !ROUTE_HEADING_GAP_ALLOWLIST.has(e.file))
+      .filter((e) => !HEADINGLESS_ROUTE_ELEMENTS.has(e.file))
       .filter((e) => !suppliesPageHeading(e.file, e.exportedName))
       .map((e) => `${e.file} (route element <${e.elementName}>)`);
     expect(offenders, `Routed page renders no <h1> and no <PageHeader> — heading navigation opens below level 1 (WCAG 1.3.1/3.2.4). Give the page the shared PageHeader (or a direct <h1> where the surface is deliberately chromeless); a nested tab page under a heading shell gets a free pass only while the shell owns the h1:\n${offenders.join('\n')}`).toEqual([]);
@@ -223,7 +219,7 @@ describe('a11y conventions: routeHeadings', () => {
     // or whose file now supplies a heading — is dead weight that quietly
     // re-exempts the next heading omission routed to that file.
     const routed = new Map(routedAppElements().map((e) => [e.file, e]));
-    const stale = [...HEADINGLESS_ROUTE_ELEMENTS, ...ROUTE_HEADING_GAP_ALLOWLIST]
+    const stale = [...HEADINGLESS_ROUTE_ELEMENTS]
       .filter((file) => {
         const entry = routed.get(file);
         return entry === undefined || suppliesPageHeading(entry.file, entry.exportedName);
@@ -291,20 +287,10 @@ describe('a11y conventions: routeHeadings', () => {
     return own;
   };
 
-  // Documented exceptions: pages whose heading outline still jumps by more
-  // than one level, pending the heading-order fix. An entry must name a page
-  // that really jumps — the staleness check below fails on a stale entry, so
-  // the list only shrinks.
-  const HEADING_ORDER_ALLOWLIST = new Set([
-    'src/pages/Browser.jsx',       // h1 → h3 section headings (#17323-class)
-    'src/pages/CapabilityMap.jsx', // h1 → h3 section headings (#17323-class)
-    'src/pages/JiraReports.jsx',   // h1 → h3 card titles (#17323-class)
-  ]);
-
   const headingOrderOffenders = (elements) => {
     const offenders = [];
     for (const element of elements) {
-      if (HEADINGLESS_ROUTE_ELEMENTS.has(element.file) || ROUTE_HEADING_GAP_ALLOWLIST.has(element.file)) continue;
+      if (HEADINGLESS_ROUTE_ELEMENTS.has(element.file)) continue;
       const outline = outlineOfPage(element);
       if (outline === null) continue;
       for (let i = 1; i < outline.length; i++) {
@@ -326,8 +312,7 @@ describe('a11y conventions: routeHeadings', () => {
     expect(elements.length, 'found no routed page elements in src/App.jsx — has the route table or its lazy-import idiom changed?').toBeGreaterThanOrEqual(90);
 
     const offenders = routedAppHeadingOrderOffenders();
-    const unlisted = offenders.filter((o) => !HEADING_ORDER_ALLOWLIST.has(o.file));
-    expect(unlisted, `Routed page headings increase by more than one level in document order — heading navigation expects the outline to climb one level at a time (WCAG 1.3.1/3.2.4):\n${unlisted.map((o) => `${o.file} — heading jump ${o.jump} at line ${o.line}`).join('\n')}`).toEqual([]);
+    expect(offenders, `Routed page headings increase by more than one level in document order — heading navigation expects the outline to climb one level at a time (WCAG 1.3.1/3.2.4):\n${offenders.map((o) => `${o.file} — heading jump ${o.jump} at line ${o.line}`).join('\n')}`).toEqual([]);
   });
 
   it('flags an h1 → h3 jump on a routed page and passes a clean page (#17334)', () => {
@@ -354,14 +339,5 @@ describe('a11y conventions: routeHeadings', () => {
       const offenders = headingOrderOffenders(routedPageElements('src/ProbeApp.jsx'));
       expect(offenders).toEqual([{ file: 'src/pages/ProbeBad.jsx', jump: 'h1 → h3', line: 2 }]);
     });
-  });
-
-  it('keeps no stale entries in the heading-order exemption list (#17334)', () => {
-    // The allowlist only shrinks. An entry whose page no longer jumps is dead
-    // weight that quietly re-exempts the next heading omission routed to that
-    // file — the same rule the heading-presence lists follow.
-    const jumping = new Set(routedAppHeadingOrderOffenders().map((o) => o.file));
-    const stale = [...HEADING_ORDER_ALLOWLIST].filter((file) => !jumping.has(file));
-    expect(stale, `heading-order exemption entries that no longer match a jumping routed element — delete them:\n${stale.join('\n')}`).toEqual([]);
   });
 });

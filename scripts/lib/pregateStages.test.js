@@ -4,7 +4,7 @@ import { buildCiTestPlan } from '../ci-test-plan.js';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import {
-  planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand, suiteSelected,
+  hygieneAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand, suiteSelected,
   uncoveredSuites, workflowLintSelected, UNCOVERED_SUITES,
 } from './pregateStages.js';
 import { downgradeFullPlan } from './pregateFocusedPlan.js';
@@ -14,6 +14,34 @@ import { BROWSER_SUITES } from './browserSuites.js';
 import { BROWSER_FIDELITY_FILES } from './browserTestProfiles.js';
 
 import { planWith, DEFAULT_OPTIONS } from './pregateTestFixtures.js';
+
+describe('repository hygiene stage', () => {
+  it('is omitted when the focused plan says the diff cannot affect it', () => {
+    expect(resolvePlanStages(planWith(), { hygiene: false }).map((stage) => stage.suite)).toEqual(['scan', 'server']);
+  });
+
+  it('shares the slot only when the plan asks for it', () => {
+    const slotOf = (options) => resolvePlanStages(planWith(), options).find((stage) => stage.suite === 'hygiene').sharedTestSlot;
+    expect(slotOf({ shareGuardSlot: true })).toBe(true);
+    expect(slotOf({})).toBe(false);
+  });
+
+  it.each([
+    [['docs/a.md', '.github/workflows/ci.yml', 'package.json'], []],
+    [['server/lib/a.test.js', 'client/src/x/b.spec.jsx', 'server/test/guards/c.js'], ['server/lib/a.test.js', 'client/src/x/b.spec.jsx', 'server/test/guards/c.js']],
+  ])('ignores docs, workflows and surviving tests: %j', (changed, present) => {
+    expect(hygieneAffected(changed, present)).toBe(false);
+  });
+
+  it.each([
+    ['a changed module', ['server/lib/a.js'], ['server/lib/a.js']],
+    ['a loader that is not a module', ['server/services/x/index.html'], ['server/services/x/index.html']],
+    ['a deleted test', ['server/lib/a.test.js'], []],
+    ['a test-support fixture', ['server/lib/a.test.fixture.js'], ['server/lib/a.test.fixture.js']],
+  ])('runs for %s', (_label, changed, present) => {
+    expect(hygieneAffected(changed, present)).toBe(true);
+  });
+});
 
 describe('resolvePlanStages', () => {
   it('runs only the scopes the plan selected', () => {

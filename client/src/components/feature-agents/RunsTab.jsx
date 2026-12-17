@@ -58,10 +58,12 @@ function AgentRuns({ agentId }) {
         return (
         <div key={rowKey} className="bg-port-card border border-port-border rounded-lg">
           <button
+            type="button"
+            aria-expanded={Boolean(expanded[rowKey])}
             onClick={() => setExpanded(prev => ({ ...prev, [rowKey]: !prev[rowKey] }))}
             className="w-full flex items-center gap-3 p-3 text-left hover:bg-port-border/30 rounded-lg transition-colors"
           >
-            {expanded[rowKey] ? <ChevronDown size={14} className="text-gray-500 shrink-0" /> : <ChevronRight size={14} className="text-gray-500 shrink-0" />}
+            {expanded[rowKey] ? <ChevronDown aria-hidden="true" size={14} className="text-gray-500 shrink-0" /> : <ChevronRight aria-hidden="true" size={14} className="text-gray-500 shrink-0" />}
             <span className={`text-xs px-2 py-0.5 rounded shrink-0 ${
               run.status === 'completed' ? 'bg-port-success/10 text-port-success' :
               run.status === 'error' ? 'bg-port-error/10 text-port-error' :

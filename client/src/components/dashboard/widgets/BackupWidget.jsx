@@ -330,11 +330,13 @@ const BackupWidget = memo(function BackupWidget() {
 
         {/* Toggle snapshots */}
         <button
+          type="button"
+          aria-expanded={Boolean(snapshotsOpen)}
           onClick={() => setSnapshotsOpen(prev => !prev)}
           disabled={restoring}
           className="flex items-center gap-1.5 px-3 py-2 bg-port-border/50 hover:bg-port-border text-gray-300 rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[40px]"
         >
-          <ChevronDown
+          <ChevronDown aria-hidden="true"
             size={14}
             className={`transition-transform ${snapshotsOpen ? 'rotate-180' : ''}`}
           />

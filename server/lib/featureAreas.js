@@ -95,7 +95,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'jira', label: 'JIRA', instanceFeatureId: 'jira',
     codeGlobs: [
-      'server/{routes,services}/jira*',
+      'server/{lib,routes,services}/jira*',
       'client/src/pages/Jira*',
       'client/src/components/apps/JiraConfigPanel.jsx',
       'client/src/components/apps/tabs/JiraTab.jsx',
@@ -173,7 +173,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'rigging', label: 'Rigging', instanceFeatureId: 'rigging',
     codeGlobs: [
       'server/{lib,routes}/rigging*',
-      'server/services/rigging/**',
+      'server/{lib,services}/rigging/**',
       'client/src/components/settings/RiggingRuntimeCard.jsx',
       'client/src/lib/rigging*',
       'client/src/services/apiRigging.js',

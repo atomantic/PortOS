@@ -326,6 +326,7 @@ function StoryboardPanel({
   return (
     <div className="flex flex-col h-full">
       <TabPills
+        ariaLabel="Storyboard sections"
         size="xs"
         stretch
         activeTab={tab}

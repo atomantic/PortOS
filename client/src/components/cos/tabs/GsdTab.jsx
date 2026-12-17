@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, Compass } from '../../icons';
 import toast from '../../ui/Toast';
 import { getGsdProjects } from '../../../services/apiGSD.js';
+import Banner from '../../ui/Banner';
 import LoadFailedState from '../../ui/LoadFailedState';
 import GsdProjectCard from './GsdProjectCard';
 
@@ -58,6 +59,19 @@ export default function GsdTab() {
         This tab monitors apps with <code className="text-port-accent">.planning/</code> directories created by the GSD workflow.
         Use <code className="text-port-accent">/gsd:*</code> commands in Claude Code to plan and track work, then view status and create tasks from concerns here.
       </p>
+
+      {failed && projects.length > 0 && (
+        <Banner
+          tone="warning"
+          actions={(
+            <button type="button" onClick={handleRefresh} disabled={refreshing} className="min-h-[44px] px-3 text-xs border border-port-border rounded hover:border-port-accent/50 disabled:opacity-50 pointer-fine:sm:min-h-0 pointer-fine:sm:py-1">
+              Retry
+            </button>
+          )}
+        >
+          Could not refresh Get Stuff Done projects. Showing the last loaded data.
+        </Banner>
+      )}
 
       {/* Project Cards */}
       {failed && projects.length === 0 ? (

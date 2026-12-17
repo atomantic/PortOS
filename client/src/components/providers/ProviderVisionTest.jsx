@@ -5,7 +5,7 @@ import { getProviderVisionHealth, testProviderVision, runProviderVisionSuite } f
 
 const PROMPT_LIMIT = 8000;
 
-const buttonClass = 'px-3 py-1.5 text-sm bg-port-border hover:bg-port-border/80 text-port-text rounded disabled:opacity-50';
+const buttonClass = 'min-h-[44px] pointer-fine:sm:min-h-0 px-3 py-1.5 text-sm bg-port-border hover:bg-port-border/80 text-port-text rounded disabled:opacity-50';
 
 export default function ProviderVisionTest({ provider }) {
   const id = useId();
@@ -40,11 +40,11 @@ export default function ProviderVisionTest({ provider }) {
     request.then(setResult).catch(err => setError(err.message)).finally(() => setTesting(false));
   };
   return <>
-    <button className={buttonClass} disabled={!provider.enabled} onClick={checkHealth}>Test vision</button>
+    <button type="button" className={buttonClass} disabled={!provider.enabled} onClick={checkHealth}>Test vision</button>
     {open && <Modal open usePortal onClose={() => setOpen(false)} ariaLabel={`Test vision — ${provider.name}`} panelClassName="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-port-text">Test vision — {provider.name}</h2>
-        <button className={buttonClass} onClick={() => setOpen(false)}>Close</button>
+        <button type="button" className={buttonClass} onClick={() => setOpen(false)}>Close</button>
       </div>
       <p className="text-sm text-port-text-muted">Tests send screenshots stored on this server to this provider and may incur provider charges. The suite sends one stored screenshot twice.</p>
       <div role="status" className="text-sm text-port-text-muted">
@@ -59,9 +59,9 @@ export default function ProviderVisionTest({ provider }) {
         <LimitedTextarea id={`${id}-prompt`} className="w-full bg-port-bg border border-port-border rounded p-2 text-port-text" value={prompt} limit={PROMPT_LIMIT} onChange={e => setPrompt(e.target.value)} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <button className={buttonClass} disabled={busy || isTextOverLimit(prompt, PROMPT_LIMIT) || !health?.available || !imagePath.trim()} onClick={() => run(false)}>Run image test</button>
-        <button className={buttonClass} disabled={busy || isTextOverLimit(prompt, PROMPT_LIMIT) || !health?.available} onClick={() => run(true)}>Run vision suite</button>
-        <button className={buttonClass} disabled={busy} onClick={checkHealth}>Check endpoint</button>
+        <button type="button" className={buttonClass} disabled={busy || isTextOverLimit(prompt, PROMPT_LIMIT) || !health?.available || !imagePath.trim()} onClick={() => run(false)}>Run image test</button>
+        <button type="button" className={buttonClass} disabled={busy || isTextOverLimit(prompt, PROMPT_LIMIT) || !health?.available} onClick={() => run(true)}>Run vision suite</button>
+        <button type="button" className={buttonClass} disabled={busy} onClick={checkHealth}>Check endpoint</button>
       </div>
       {error && <p role="alert" className="text-port-error text-sm">{error}</p>}
       {result && <div role="status" className="space-y-2 text-sm break-words">

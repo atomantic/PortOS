@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/apiStoryboards.js', () => ({
@@ -7,6 +7,19 @@ vi.mock('../services/apiStoryboards.js', () => ({
   createStoryboard: vi.fn(),
   deleteStoryboard: vi.fn(),
 }));
+
+const socket = vi.hoisted(() => {
+  const handlers = new Map();
+  return {
+    emit: (event, payload) => { for (const handler of handlers.get(event) || []) handler(payload); },
+    on: vi.fn((event, handler) => {
+      if (!handlers.has(event)) handlers.set(event, new Set());
+      handlers.get(event).add(handler);
+    }),
+    off: vi.fn((event, handler) => handlers.get(event)?.delete(handler)),
+  };
+});
+vi.mock('../services/socket', () => ({ default: socket }));
 
 import Storyboards from './Storyboards';
 import { listStoryboards } from '../services/apiStoryboards.js';
@@ -38,5 +51,34 @@ describe('Storyboards create actions', () => {
     expect(screen.getByRole('link', { name: 'Open Example Board' })).toHaveAttribute('href', '/storyboards/sb-1');
     expect(screen.getByRole('button', { name: /^New$/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New storyboard' })).toBeNull();
+  });
+});
+
+describe('Storyboards realtime', () => {
+  it('re-reads the list on storyboard:changed and storyboard:make without a loading flash', async () => {
+    listStoryboards.mockReset();
+    listStoryboards.mockResolvedValueOnce([{ id: 'sb-1', name: 'Example Board' }]);
+    renderPage();
+    expect(await screen.findByText('Example Board')).toBeInTheDocument();
+
+    listStoryboards.mockResolvedValueOnce([{ id: 'sb-1', name: 'Example Board' }, { id: 'sb-2', name: 'Made Elsewhere' }]);
+    await act(async () => { socket.emit('storyboard:changed', { id: 'sb-2' }); });
+    expect(await screen.findByText('Made Elsewhere')).toBeInTheDocument();
+
+    listStoryboards.mockResolvedValueOnce([{ id: 'sb-2', name: 'Made Elsewhere' }]);
+    await act(async () => { socket.emit('storyboard:make', { storyboardId: 'sb-1' }); });
+    await vi.waitFor(() => expect(screen.queryByText('Example Board')).toBeNull());
+    expect(screen.getByText('Made Elsewhere')).toBeInTheDocument();
+  });
+
+  it('keeps the shown list when a background re-read fails', async () => {
+    listStoryboards.mockReset();
+    listStoryboards.mockResolvedValueOnce([{ id: 'sb-1', name: 'Example Board' }]);
+    renderPage();
+    expect(await screen.findByText('Example Board')).toBeInTheDocument();
+    listStoryboards.mockRejectedValueOnce(new Error('503'));
+    await act(async () => { socket.emit('storyboard:changed', { id: 'sb-1' }); });
+    expect(screen.getByText('Example Board')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

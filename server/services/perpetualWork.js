@@ -31,7 +31,7 @@ import { emitLog } from './cos/cosEvents.js';
 import { parsePlanItems, extractAllIds, findInProgressIds, pickFirstAvailable } from '../lib/planIds.js';
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';
 import { withGlabJson } from '../lib/glabArgs.js';
-import { githubApiHost, hostFromOriginUrl } from '../lib/workTracker.js';
+import { githubApiHost, githubRepoSpec, hostFromOriginUrl } from '../lib/workTracker.js';
 import { listedTrustedIssueLogins } from '../lib/prReviewerAuthors.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
@@ -417,7 +417,18 @@ const MAX_COLLABORATOR_AUTHOR_QUERIES = 25;
  * cannot outrank the pin.
  */
 async function resolveGithubDetectorEnv(repoPath, env) {
-  if (env) return env;
+  const base = env || await resolveGithubTokenBase(repoPath);
+  // Pin repository-relative `gh` resolution (issue list, `repo view`, `{owner}/{repo}`
+  // placeholders) to the managed origin. On a fork+upstream checkout with no saved
+  // default, gh would otherwise pick upstream. A per-call env only: never process.env
+  // or the checkout's gh config. A caller env without an origin stays untouched.
+  const origin = await getOriginInfo(repoPath).catch(() => null);
+  const spec = githubRepoSpec(origin);
+  if (!spec) return base;
+  return { ...(base || process.env), GH_REPO: spec };
+}
+
+async function resolveGithubTokenBase(repoPath) {
   const { resolveForgeTokenEnv } = await import('./forgeAuth.js');
   const overlay = await resolveForgeTokenEnv(repoPath);
   if (!overlay?.GH_TOKEN && !overlay?.GH_ENTERPRISE_TOKEN) return undefined;

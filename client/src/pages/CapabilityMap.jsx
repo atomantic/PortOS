@@ -175,14 +175,14 @@ function CapabilityMapContent() {
       )}
 
       <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4 sm:p-5">
-        <h3 className="font-semibold text-white">AI provider</h3>
+        <h2 className="font-semibold text-white">AI provider</h2>
         {providerCapability && <CapabilityRow cap={providerCapability} />}
         {compact ? disclosure(providerOptions) : providerOptions}
       </section>
 
       <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="font-semibold text-white">Optional networking</h3>
+          <h2 className="font-semibold text-white">Optional networking</h2>
           {compact && <span className="text-sm text-gray-400">{NETWORK_PREFERENCE_LABEL[preference] || 'No preference set'}</span>}
         </div>
         {compact ? disclosure(networkOptions) : networkOptions}
@@ -191,7 +191,7 @@ function CapabilityMapContent() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-semibold text-white">Optional capabilities</h3>
+            <h2 className="font-semibold text-white">Optional capabilities</h2>
             <p className="mt-1 text-xs text-gray-500">Configure these when they are useful; they do not block initial setup.</p>
           </div>
           {firstAffected ? (

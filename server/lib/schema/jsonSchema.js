@@ -156,7 +156,7 @@ function unionSchema(options, exclusive = false) {
 
 const wrappers = new Set(['optional', 'nonoptional', 'default', 'prefault', 'catch', 'pipe', 'lazy']);
 
-function render(def, emit, input) {
+function render(def, emit, input, representAny) {
   switch (def.type) {
     case 'string': return stringSchema(def);
     case 'number': return numberSchema(def);
@@ -177,11 +177,18 @@ function render(def, emit, input) {
     case 'catch': return { default: jsonValue(def.catchValue), ...emit(def.innerType) };
     case 'pipe': return emit(input && def.in.def.type !== 'transform' ? def.in : def.out);
     case 'lazy': return emit(def.getter());
-    default: throw new Error('Schema type cannot be represented in JSON Schema: ' + def.type);
+    default:
+      // Zod's `unrepresentable: 'any'`: a custom or transform-only schema publishes as "any value".
+      if (representAny) return {};
+      throw new Error('Schema type cannot be represented in JSON Schema: ' + def.type);
   }
 }
 
-const jsonValue = value => JSON.parse(JSON.stringify(typeof value === 'function' ? sync(value()) : value));
+// An `undefined` default (`.catch(undefined)`) has no JSON form; Zod leaves the keyword undefined.
+const jsonValue = (value) => {
+  const resolved = typeof value === 'function' ? sync(value()) : value;
+  return resolved === undefined ? undefined : JSON.parse(JSON.stringify(resolved));
+};
 
 // Keep conversion provenance outside the published JSON Schema. Parity fixtures can then
 // find generated schemas even when they are embedded inside handwritten contracts.
@@ -190,6 +197,7 @@ export const isGeneratedJSONSchema = value => generatedSchemas.has(value);
 
 export function toJSONSchema(root, options = {}) {
   const input = options.io === 'input';
+  const representAny = options.unrepresentable === 'any';
   const defs = {};
   const active = new Map();
   const refs = new Map();
@@ -202,7 +210,7 @@ export function toJSONSchema(root, options = {}) {
       return { $ref: ref };
     }
     active.set(schema, true);
-    const rendered = render(schema.def, emit, input);
+    const rendered = render(schema.def, emit, input, representAny);
     let output = rendered;
     if (schema.description !== undefined) {
       output = wrappers.has(schema.def.type) ? { description: schema.description, ...rendered } : { ...rendered };

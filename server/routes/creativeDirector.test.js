@@ -19,6 +19,7 @@ vi.mock('../services/creativeDirector/projectsFile.js', () => ({
 vi.mock('../services/creativeDirector/local.js', async importOriginal => ({
   listProjectSummaries: (await importOriginal()).listProjectSummaries,
   listProjects: vi.fn(async () => [{ id: 'cd-1', name: 'A' }]),
+  listProjectPage: vi.fn(),
   getProjectsByIds: vi.fn(async () => []),
   getProject: vi.fn(),
   createProject: vi.fn(),
@@ -295,17 +296,17 @@ describe('creativeDirector routes', () => {
       expect((await request(app).get('/api/creative-director?view=invalid')).status).toBe(400);
     });
 
-    it('returns a bounded envelope when pagination is requested', async () => {
-      cdService.listProjects.mockResolvedValueOnce(
-        Array.from({ length: 5 }, (_, i) => ({ id: `cd-${i}`, name: `P${i}` }))
-      );
+    it('slices the page in storage when pagination is requested without ids', async () => {
+      cdService.listProjectPage.mockResolvedValueOnce({ items: [{ id: 'cd-1' }, { id: 'cd-2' }], total: 5, limit: 2, offset: 1 });
       const r = await request(app).get('/api/creative-director?limit=2&offset=1');
       expect(r.status).toBe(200);
-      expect(r.body.items).toHaveLength(2);
-      expect(r.body.items[0].id).toBe('cd-1');
-      expect(r.body.total).toBe(5);
-      expect(r.body.limit).toBe(2);
-      expect(r.body.offset).toBe(1);
+      expect(r.body).toEqual({ items: [{ id: 'cd-1' }, { id: 'cd-2' }], total: 5, limit: 2, offset: 1 });
+      expect(cdService.listProjectPage).toHaveBeenCalledWith({ limit: 2, offset: 1, summary: false });
+      expect(cdService.listProjects).not.toHaveBeenCalled();
+
+      cdService.listProjectPage.mockResolvedValueOnce({ items: [], total: 0, limit: 50, offset: 0 });
+      await request(app).get('/api/creative-director?view=summary&offset=0');
+      expect(cdService.listProjectPage).toHaveBeenLastCalledWith({ limit: 50, offset: 0, summary: true });
     });
 
     // #4148 — batch-by-id so a caller referencing a handful of projects doesn't

@@ -22,7 +22,7 @@ function WikiMaintenanceStatus() {
 
   useEffect(() => {
     let cancelled = false;
-    getCosJobs({ silent: true })
+    getCosJobs({ silent: true, view: 'summary' })
       .then(data => {
         if (cancelled) return;
         const job = (data?.jobs || []).find(j => j.id === WIKI_JOB_ID) || null;

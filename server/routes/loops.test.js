@@ -9,6 +9,7 @@ vi.mock('../lib/fileUtils.js', async (orig) => {
   return {
     ...actual,
     tryReadFile: async () => store.raw,
+    readJSONFile: async () => JSON.parse(store.raw),
     ensureDir: async () => {},
     atomicWrite: async (_path, data) => {
       store.writes++;

@@ -14,6 +14,21 @@ const SHARED_SLOT_GUARD_RUNNERS = Object.freeze([
   'server/test/guards/runtime.guard.test.js',
 ]);
 
+// Repository hygiene reads these workspaces' sources and the loaders that name
+// them; a diff elsewhere cannot change its verdict.
+const HYGIENE_ROOT = /^(?:server|client\/src|scripts|autofixer|browser|lib)\//;
+const HYGIENE_TEST_PATH = /(?:^|\/)(?:__tests__|__mocks__|test|tests)(?:\/|$)|\.(?:test|spec)\.[^.]+$/;
+
+/**
+ * Whether a focused diff can change the hygiene verdict: any changed file under
+ * a scanned workspace other than a test that still exists. A deleted test can
+ * leave its module unreferenced, so it counts.
+ */
+export function hygieneAffected(changedFiles, presentFiles) {
+  const present = new Set(presentFiles);
+  return changedFiles.some((path) => HYGIENE_ROOT.test(path) && (!HYGIENE_TEST_PATH.test(path) || !present.has(path)));
+}
+
 /**
  * Suites CI runs that a local run may have to leave to CI, each valued by what
  * the operator can do about it. Reported rather than silently dropped: a
@@ -139,13 +154,13 @@ export function describeStageCommand(stage) {
  *
  * Pure, so the plan -> stage mapping is testable without spawning anything.
  * The hidden-content scan always runs first, even if lint/tests select no
- * work. Repository hygiene follows it. In full mode, structural guards precede CI's dependency order:
+ * work. Repository hygiene follows it unless `hygiene` is false (a focused diff it cannot affect). In full mode, structural guards precede CI's dependency order:
  * lint, unit tests, the client build and its bundle pin, the boot smoke, the browser suites, and the DB suite
  * last and alone. `skip` holds the suites that stay with CI
  * (see `uncoveredSuites`); `databaseEnv` is the pinned `portos_test`
  * environment from scripts/lib/pregateResources.js.
  */
-export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null, shareGuardSlot = false } = {}) {
+export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null, shareGuardSlot = false, hygiene = true } = {}) {
   const base = baseSha ? { CI_BASE_SHA: baseSha } : {};
   const stages = [{
     name: 'hidden-content scan',
@@ -153,13 +168,18 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
     script: 'scan-diff-hidden-content.js',
     args: ['--base', baseSha, '--worktree'],
     env: {},
-  }, {
-    name: 'repository hygiene',
-    suite: 'hygiene',
-    script: 'repo-health-audit.js',
-    args: ['--section', 'hygiene', '--fail-on', 'unreferenced'],
-    env: {},
   }];
+  // Slotted on macOS so concurrent worktree pregates queue their 6-thread scans.
+  if (hygiene) {
+    stages.push({
+      name: 'repository hygiene',
+      suite: 'hygiene',
+      sharedTestSlot: shareGuardSlot,
+      script: 'repo-health-audit.js',
+      args: ['--section', 'hygiene', '--fail-on', 'unreferenced'],
+      env: {},
+    });
+  }
 
   const guardedFiles = { server: new Set(), client: new Set() };
   // Single owner of each unit scope's env: guards, scoped runs and every full
@@ -354,7 +374,7 @@ function stageOutcomeVerdict(name, outcome, duration) {
 }
 
 /** Stages for the suites that stay here, with actions for covered prerequisites. */
-export function planPregateStages(plan, { options, downgraded, baseSha, guardPlan }, prerequisites = {}, databaseEnv = {}) {
+export function planPregateStages(plan, { options, downgraded, baseSha, guardPlan, hygiene = true }, prerequisites = {}, databaseEnv = {}) {
   // actionlint is a local tool probe, not a resource suite: it needs no Chrome or DB.
   const { actionlint = !options.skipLint && !options.guardsOnly && workflowLintSelected(plan) ? probeActionlint() : null } = prerequisites;
   const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: { ...prerequisites, actionlint } });
@@ -367,7 +387,7 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
     ? { server: { files: [...SHARED_SLOT_GUARD_RUNNERS] }, client: { files: [] } }
     : null;
   const stages = resolvePlanStages(plan, { skipLint: options.skipLint, baseSha, skip, databaseEnv,
-    guardPlan: options.full ? guardPlan : localGuardPlan, shareGuardSlot });
+    guardPlan: options.full ? guardPlan : localGuardPlan, shareGuardSlot, hygiene });
   if (actionlint?.ok) {
     const stage = stages.find(({ suite }) => suite === 'actionlint');
     if (stage) stage.env.PORTOS_PREGATE_ACTIONLINT_BIN = actionlint.bin;

@@ -110,11 +110,12 @@ export default function ObjectAttachmentsEditor({ entry, characters = [], onPatc
   return (
     <div className="mt-2">
       <button
+        aria-expanded={Boolean(open)}
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="inline-flex items-center gap-1 text-[10px] pointer-coarse:min-h-11 uppercase tracking-wider text-gray-500 hover:text-white"
       >
-        {open ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+        {open ? <ChevronDown aria-hidden="true" size={10} /> : <ChevronRight aria-hidden="true" size={10} />}
         <Heart size={10} />
         Attachments ({attachments.length})
       </button>

@@ -36,4 +36,18 @@ describe('FilmLookVersions', () => {
     expect(deleteMusicVideoFilmLook).toHaveBeenCalledWith('mv-1', vhs.id, { silent: true });
     expect(screen.getAllByTestId('film-look-version')).toHaveLength(1);
   });
+
+  it('reports a failed read with Retry instead of silently hiding the section', async () => {
+    getMusicVideoFilmLooks.mockRejectedValueOnce(new Error('looks unreadable'));
+    getMusicVideoFilmLooks.mockResolvedValueOnce({ available: true, total: 116, looks: [super8] });
+    vi.useFakeTimers();
+    render(<FilmLookVersions project={project} onUse={vi.fn()} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(screen.getByRole('alert')).toHaveTextContent(/looks unreadable/);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    vi.useRealTimers();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByTestId('film-look-version')).toHaveLength(1);
+  });
 });

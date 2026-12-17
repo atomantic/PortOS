@@ -1,6 +1,10 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
-import { useEffect, useState } from 'react';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
+import useListResource from '../../hooks/useListResource.js';
+import ListLoadError from '../ui/ListLoadError.jsx';
+
+// Module-level so the hook's fetcher identity is stable across renders.
+const fetchBoards = () => listMoodBoardNames({ silent: true });
 
 /**
  * Pick an existing mood board for an autonomous run to reuse, or leave it on
@@ -8,15 +12,9 @@ import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
  * listed so the saved choice is never silently dropped.
  */
 export default function MoodBoardPicker({ id, value, onChange }) {
-  const [boards, setBoards] = useState([]);
-  useEffect(() => {
-    let live = true;
-    listMoodBoardNames({ silent: true })
-      .then((rows) => { if (live) setBoards(Array.isArray(rows) ? rows : []); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, []);
-  const missing = value && !boards.some((b) => b.id === value);
+  const { items: boards, state, error, retry } = useListResource(fetchBoards);
+  // Only a settled read can say a board is gone; loading or failed says nothing.
+  const missing = state === 'ready' && value && !boards.some((b) => b.id === value);
 
   return (
     <div>
@@ -28,9 +26,11 @@ export default function MoodBoardPicker({ id, value, onChange }) {
         className="w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm"
       >
         <option value="">Generate one from the prompt</option>
+        {value && state !== 'ready' && <option value={value}>{value}</option>}
         {missing && <option value={value}>{value} (not found)</option>}
         {sortByLabel(boards).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
       </select>
+      {state === 'error' && <ListLoadError what="the mood boards" error={error} onRetry={retry} className="mt-1" />}
       <p className="text-[11px] text-port-text-muted mt-1">Pick an existing board to reuse its style instead of generating a new one.</p>
     </div>
   );

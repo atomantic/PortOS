@@ -204,8 +204,8 @@ export default function PrivacyChangesTab({ subjectId }) {
             const isOpen = expanded === ev.id;
             return (
               <div key={ev.id} className="bg-port-card border border-port-border rounded-lg">
-                <button onClick={() => toggle(ev.id)} className="w-full flex flex-wrap items-center gap-3 p-3 text-left">
-                  {isOpen ? <ChevronDown size={16} className="text-gray-500 shrink-0" /> : <ChevronRight size={16} className="text-gray-500 shrink-0" />}
+                <button type="button" aria-expanded={Boolean(isOpen)} onClick={() => toggle(ev.id)} className="w-full flex flex-wrap items-center gap-3 p-3 text-left">
+                  {isOpen ? <ChevronDown aria-hidden="true" size={16} className="text-gray-500 shrink-0" /> : <ChevronRight aria-hidden="true" size={16} className="text-gray-500 shrink-0" />}
                   <Repeat size={15} className="text-gray-500 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap text-sm">
