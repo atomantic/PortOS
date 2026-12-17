@@ -1,3 +1,5 @@
+// Shared, push-updated list of active Music Video photo research runs, read once per open project.
+
 import { createContext, useContext, useEffect, useState } from 'react';
 import { subscribeSocketEvent } from './useSocketEvent';
 import { getMusicVideoResearchRuns } from '../services/apiMusicVideoStories.js';
