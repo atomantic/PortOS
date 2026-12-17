@@ -594,6 +594,16 @@ async function wakeMindIfRunning() {
   return true;
 }
 
+/** A CoS task by id: null when it is gone, undefined when the lookup failed (unknown is not gone). */
+const lookupTask = async (getTaskById, taskId) => {
+  try { return await getTaskById(taskId); } catch { return undefined; }
+};
+
+const TRIAGE_UNDECIDED_NOTE = 'The triage agent finished without a decision.';
+const TRIAGE_OPEN_STATUSES = ['pending', 'in_progress', 'blocked'];
+// Only a task that is gone or finished releases its posts; an unreadable lookup (undefined) keeps them held.
+const isTriageTaskFinished = (task) => task !== undefined && !(task && TRIAGE_OPEN_STATUSES.includes(task.status));
+
 /** Return posts a finished or vanished triage task left undecided to `new`, keeping the task id so they are not re-queued. */
 async function releaseFinishedTriage(accountId) {
   const { rows } = await query(
@@ -603,15 +613,28 @@ async function releaseFinishedTriage(accountId) {
   if (!rows.length) return;
   const { getTaskById } = await import('./cos/cosTaskStore.js');
   for (const { triage_task_id: taskId } of rows) {
-    const task = await getTaskById(taskId).catch(() => undefined);
-    if (task === undefined) continue;
-    if (task && ['pending', 'in_progress', 'blocked'].includes(task.status)) continue;
+    if (!isTriageTaskFinished(await lookupTask(getTaskById, taskId))) continue;
     await query(
-      `UPDATE x_saved_posts SET state = 'new', note = CASE WHEN note = '' THEN 'The triage agent finished without a decision.' ELSE note END, updated_at = NOW()
+      `UPDATE x_saved_posts SET state = 'new', note = CASE WHEN note = '' THEN $3 ELSE note END, updated_at = NOW()
        WHERE account_id = $1 AND state = 'triaging' AND triage_task_id = $2`,
-      [accountId, taskId],
+      [accountId, taskId, TRIAGE_UNDECIDED_NOTE],
     );
   }
+}
+
+/** Per-row form of `releaseFinishedTriage` for reads and retries; call under the post lock. Returns the current row. */
+async function reconcileFinishedTriageRow(row) {
+  if (!row || row.state !== 'triaging' || !row.triage_task_id) return row;
+  const { getTaskById } = await import('./cos/cosTaskStore.js');
+  if (!isTriageTaskFinished(await lookupTask(getTaskById, row.triage_task_id))) return row;
+  const { rows } = await query(
+    `UPDATE x_saved_posts SET state = 'new', note = CASE WHEN note = '' THEN $4 ELSE note END, updated_at = NOW()
+     WHERE account_id = $1 AND remote_id = $2 AND state = 'triaging' AND triage_task_id = $3 RETURNING *`,
+    [row.account_id, row.remote_id, row.triage_task_id, TRIAGE_UNDECIDED_NOTE],
+  );
+  if (!rows[0]) return (await getPostRow(row.account_id, row.remote_id)) || row;
+  notify(row.account_id);
+  return rows[0];
 }
 
 async function queuePostTask(accountId, remoteId, action, description, app, metadata = {}) {
@@ -694,11 +717,17 @@ async function reconcilePendingDownloads(row) {
   });
 }
 
+const needsRowReconcile = (row) => (row.actions || []).some((entry) => isPendingDownload(entry) || isOpenXSavedTaskAction(entry))
+  || (row.state === 'triaging' && Boolean(row.triage_task_id));
+
+/** Settle everything a read can find stale on a row (downloads, investigations, a finished triage); call under the post lock. */
+const reconcileRow = async (row) => reconcileFinishedTriageRow(await reconcilePendingTaskActions(await reconcilePendingDownloads(row)));
+
 const reconcileListedRows = (rows) => Promise.all(rows.map(async (row) => {
-  if (!(row.actions || []).some(isPendingDownload)) return row;
+  if (!needsRowReconcile(row)) return row;
   const current = await withLock(postLocks, postKey(row.account_id, row.remote_id),
-    async () => reconcilePendingDownloads(await getPostRow(row.account_id, row.remote_id)));
-  return current ? { ...row, actions: current.actions, updated_at: current.updated_at } : row;
+    async () => reconcileRow(await getPostRow(row.account_id, row.remote_id)));
+  return current ? { ...row, actions: current.actions, state: current.state, note: current.note, updated_at: current.updated_at } : row;
 }));
 
 function automaticInvestigationSkip(row, action, actor, note) {
@@ -808,7 +837,7 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
     throw new ServerError('Choose a mood board or name a new one', { status: 400, code: 'VALIDATION_ERROR' });
   }
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
-    const row = await reconcilePendingDownloads(await requirePostRow(accountId, remoteId));
+    const row = await reconcileRow(await requirePostRow(accountId, remoteId));
     if (actor !== 'operator' || investigationActions.has(input.action)) await requireScreenedSavedPost(postView(row));
     const entry = { action: input.action, actor, at: new Date().toISOString(), note: (input.note || '').slice(0, 500) };
     const skip = automaticInvestigationSkip(row, input.action, actor, entry.note);
@@ -890,29 +919,52 @@ export async function reportStyleStudyResult(accountId, remoteId, studyId, { pro
 async function settleTaskActions({ accountId, remoteId, action, taskId, studyId }, task) {
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await getPostRow(accountId, remoteId);
-    if (!row) return;
-    let changed = false;
-    const actions = [];
-    for (const entry of row.actions || []) {
-      if (!isOpenXSavedTaskAction(entry) || entry.action !== action || entry.ref?.taskId !== taskId
-          || (action === 'study-video-style' && entry.ref?.studyId !== studyId)) {
-        actions.push(entry);
-        continue;
-      }
-      let renderExists = false;
-      if (action === 'study-video-style' && task?.status === 'completed' && entry.study) {
-        const { getHistoryItem } = await import('./videoGen/history.js');
-        const item = await getHistoryItem(entry.study.videoHistoryId).catch(() => undefined);
-        // An unreadable history leaves the study open for the next check rather than failing it.
-        if (item === undefined) { actions.push(entry); continue; }
-        renderExists = Boolean(item);
-      }
-      const next = settleXSavedTaskEntry(entry, task, { renderExists });
-      if (next !== entry) changed = true;
-      actions.push(next);
-    }
-    if (changed) await writeActions(accountId, remoteId, actions);
+    if (row) await settleRowTaskActions(row, { action, taskId, studyId }, task);
   });
+}
+
+/** Settle one row's matching open actions from `task`; call under the post lock. Returns the current row. */
+async function settleRowTaskActions(row, { action, taskId, studyId }, task) {
+  let changed = false;
+  const actions = [];
+  for (const entry of row.actions || []) {
+    if (!isOpenXSavedTaskAction(entry) || entry.action !== action || entry.ref?.taskId !== taskId
+        || (action === 'study-video-style' && entry.ref?.studyId !== studyId)) {
+      actions.push(entry);
+      continue;
+    }
+    let renderExists = false;
+    if (action === 'study-video-style' && task?.status === 'completed' && entry.study) {
+      const { getHistoryItem } = await import('./videoGen/history.js');
+      const item = await getHistoryItem(entry.study.videoHistoryId).catch(() => undefined);
+      // An unreadable history leaves the study open for the next check rather than failing it.
+      if (item === undefined) { actions.push(entry); continue; }
+      renderExists = Boolean(item);
+    }
+    const next = settleXSavedTaskEntry(entry, task, { renderExists });
+    if (next !== entry) changed = true;
+    actions.push(next);
+  }
+  return changed ? writeActions(row.account_id, row.remote_id, actions) : row;
+}
+
+/**
+ * Settle a row's open investigations from their CoS tasks' current records;
+ * call under the post lock. A failed lookup leaves the entry open (only null
+ * means the task vanished). Returns the current row.
+ */
+async function reconcilePendingTaskActions(row) {
+  if (!row || !(row.actions || []).some(isOpenXSavedTaskAction)) return row;
+  const { getTaskById } = await import('./cos/cosTaskStore.js');
+  let current = row;
+  for (const entry of (row.actions || []).filter(isOpenXSavedTaskAction)) {
+    const { action, ref: { taskId, studyId } = {} } = entry;
+    if (typeof taskId !== 'string' || (action === 'study-video-style' && typeof studyId !== 'string')) continue;
+    const task = await lookupTask(getTaskById, taskId);
+    if (task === undefined) continue;
+    current = await settleRowTaskActions(current, { action, taskId, studyId }, task);
+  }
+  return current;
 }
 
 /** Settle investigation actions from the `tasks:changed` listener. */
@@ -930,23 +982,14 @@ export function settleXSavedTaskChange(change) {
 /** Reconcile open investigations whose task changed or vanished while nothing was listening. */
 async function settleOpenTaskActions(accountId) {
   const { rows } = await query(
-    `SELECT remote_id, actions FROM x_saved_posts WHERE account_id = $1
+    `SELECT remote_id FROM x_saved_posts WHERE account_id = $1
        AND (actions @> '[{"action":"study-video-style","status":"pending"}]'::jsonb
          OR actions @> '[{"action":"study-video-style","status":"blocked"}]'::jsonb
          OR actions @> '[{"action":"research-software","status":"pending"}]'::jsonb)`,
     [accountId],
   );
-  if (!rows.length) return;
-  const { getTaskById } = await import('./cos/cosTaskStore.js');
-  for (const row of rows) {
-    for (const entry of (row.actions || []).filter(isOpenXSavedTaskAction)) {
-      const { action, ref: { taskId, studyId } = {} } = entry;
-      if (typeof taskId !== 'string' || (action === 'study-video-style' && typeof studyId !== 'string')) continue;
-      // Leave lookup failures open for the next check; only null means the task vanished.
-      const task = await getTaskById(taskId).catch(() => undefined);
-      if (task === undefined) continue;
-      await settleTaskActions({ accountId, remoteId: row.remote_id, action, taskId, studyId }, task);
-    }
+  for (const { remote_id: remoteId } of rows) {
+    await withLock(postLocks, postKey(accountId, remoteId), async () => reconcilePendingTaskActions(await getPostRow(accountId, remoteId)));
   }
 }
 
