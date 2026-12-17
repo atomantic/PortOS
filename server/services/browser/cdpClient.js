@@ -73,7 +73,7 @@ let cachedConfig = null;
 let cachedConfigMtimeMs = null;
 let browserMutationInFlight = false;
 
-async function withBrowserMutation(action) {
+export async function withBrowserMutation(action) {
   if (browserMutationInFlight) throw new ServerError('A browser operation is already running.', { status: 409, code: 'BROWSER_OPERATION_BUSY' });
   browserMutationInFlight = true;
   try { return await action(); }
