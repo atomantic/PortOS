@@ -104,7 +104,13 @@ const config = defineConfig({
       ...(process.env.VITEST_FAST ? [
         'services/worktreeReap.test.js',
         'services/sprites/atlas.test.js',
-        'services/sprites/walk.test.js',
+        'services/sprites/walk.generation.test.js',
+        'services/sprites/walk.generationLocal.test.js',
+        'services/sprites/walk.directions.test.js',
+        'services/sprites/walk.invalidation.test.js',
+        'services/sprites/walk.importedSets.test.js',
+        'services/sprites/walk.sourceFrames.test.js',
+        'services/sprites/walk.state.test.js',
         'lib/gitTestRepo.test.js',
         // Real-Chrome-and-ffmpeg gated renders (#9033): minutes of capture/encode each.
         'services/htmlComposition/index.test.js',

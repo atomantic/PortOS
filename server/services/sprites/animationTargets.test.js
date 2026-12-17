@@ -2,7 +2,7 @@
  * Per-track animation targets (#2985) — the pure precedence chain, the
  * sibling-preserving merge, and drift detection. The service-level wiring
  * (queue-time enforcement, PUT /walk/target, lazy write-back) is covered by
- * walk.test.js; this file pins the rules those depend on.
+ * walk.*.test.js; this file pins the rules those depend on.
  */
 
 import { describe, it, expect, vi } from 'vitest';

@@ -68,7 +68,7 @@ export function enqueueReciprocalSync(peerId) {
 // wants per-direction-independent semantics, 'Make mutual' must grow a separate
 // explicit-disable path so reciprocation never clobbers an independent enable —
 // don't quietly switch this to enable-only, which would regress the two paths
-// above. The full-mirror behavior is pinned by tests in instances.test.js.
+// above. The full-mirror behavior is pinned by tests in instances.*.test.js.
 
 // Keep only the keys DEFAULT_SYNC_CATEGORIES defines, coerced to booleans, so a
 // peer can never inject unknown/garbage category flags onto our peer record.
