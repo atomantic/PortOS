@@ -32,7 +32,7 @@ vi.mock('../../lib/workTracker.js', async original => ({
 }));
 
 describe('resolveIssueReconcileBlock', () => {
-  const app = { id: 'example', name: 'Example', repoPath: '/repos/example' };
+  const app = { id: 'example', name: 'Example', repoPath: '/repos/example', forgeAccount: 'pinned-user' };
 
   it('releases abandoned claims using the checkout before parking a scan with no zombies', async () => {
     const abandoned = [{ number: 42 }];
@@ -45,6 +45,7 @@ describe('resolveIssueReconcileBlock', () => {
     expect(await resolveIssueReconcileBlock(app, 'issue-reconcile', {}, { parkPerpetual })).toEqual({ skip: true });
     expect(releaseAbandonedClaims).toHaveBeenCalledWith(abandoned, {
       forge: 'gitlab', repoSpec: 'gitlab.example.com/example/repo', fullName: 'example/repo', repoPath: app.repoPath,
+      forgeAccount: 'pinned-user',
     });
     expect(parkPerpetual).toHaveBeenCalledWith('issue-reconcile', app.id, {
       reason: 'no-zombie-issues', actionableCount: 0, signature: null,

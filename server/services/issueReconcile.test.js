@@ -29,6 +29,8 @@ vi.mock('./gitlab.js', () => ({
   execGlabJson: vi.fn(async () => ({ rows: [], reason: 'ok' })),
 }));
 vi.mock('./jira.js', () => ({ fetchMyCurrentSprintTickets: vi.fn(async () => []) }));
+const resolveForgeForRepoMock = vi.hoisted(() => vi.fn(async () => ({ env: process.env })));
+vi.mock('./forgeAuth.js', () => ({ resolveForgeForRepo: (...args) => resolveForgeForRepoMock(...args) }));
 vi.mock('../lib/gitRemote.js', () => ({
   getOriginInfo: vi.fn(async () => ({ isGithub: true, host: 'github.com', fullName: 'atomantic/PortOS' })),
   readOriginRemoteUrl: vi.fn(async () => 'git@github.com:atomantic/PortOS.git'),
@@ -424,7 +426,7 @@ describe('reconcile', () => {
     // open issues, merged PRs, open PRs, and the closed in-progress issue read.
     expect(periodicReads).toHaveLength(4);
     for (const [, , options] of periodicReads) {
-      expect(options).toEqual({ backoffKey: 'github.com/atomantic/PortOS' });
+      expect(options).toMatchObject({ backoffKey: 'github.com/atomantic/PortOS' });
     }
   });
 
@@ -1642,5 +1644,46 @@ describe('formatZombiesForPrompt', () => {
     );
     expect(md).toContain('autoClose is OFF');
     expect(md).toContain('never transition a ticket to Done');
+  });
+});
+
+describe('pinned forge account', () => {
+  const app = { id: 'example', repoPath: '/repo', forgeAccount: 'pinned-user' };
+  const env = { GH_TOKEN: 'fake-pinned-token' };
+  const ctx = { forge: 'github', repoSpec: 'github.com/atomantic/PortOS', fullName: 'atomantic/PortOS', repoPath: '/repo', forgeAccount: 'pinned-user' };
+  const issue = { number: 7, assignees: [], state: 'RESERVED', staleDays: 30 };
+
+  it('runs every gh read, trust lookup and mutation as the pinned account', async () => {
+    resolveForgeForRepoMock.mockResolvedValue({ env });
+    execGh.mockImplementation(async (argv) => {
+      if (argv.at(-1) === 'user') return JSON.stringify({ login: 'pinned-user' });
+      if (argv[0] === 'issue' && argv.includes('open')) {
+        return JSON.stringify([{ number: 7, labels: [], assignees: [{ login: 'pinned-user' }], author: { login: 'atomantic' } }]);
+      }
+      if (argv[1] === 'graphql') {
+        return JSON.stringify({ data: { repository: { pullRequests: { nodes: [], pageInfo: { hasNextPage: false } } } } });
+      }
+      return '[]';
+    });
+
+    const result = await reconcile('/repo', { app });
+    expect(result.ownerLogin).toBe('pinned-user');
+    await releaseAbandonedClaims([issue], ctx);
+    await releaseClosedClaims([issue], ctx);
+
+    expect(resolveForgeForRepoMock).toHaveBeenCalledWith('/repo', { forgeAccount: 'pinned-user' });
+    expect(ensureForgeReachableMock.mock.calls[0][1].env).toBe(env);
+    expect(execGh.mock.calls.some(([argv]) => argv[1] === 'comment')).toBe(true);
+    for (const call of execGh.mock.calls) expect(call[2]?.env).toBe(env);
+  });
+
+  it('fails closed when the pinned account is unavailable', async () => {
+    resolveForgeForRepoMock.mockRejectedValue(new Error('account unavailable'));
+    expect(await reconcile('/repo', { app })).toBeNull();
+    expect(await releaseAbandonedClaims([issue], ctx)).toBe(0);
+    expect(await releaseClosedClaims([issue], ctx)).toBe(0);
+    expect(execGh).not.toHaveBeenCalled();
+    expect(ensureForgeReachableMock).not.toHaveBeenCalled();
+    resolveForgeForRepoMock.mockResolvedValue({ env: process.env });
   });
 });
