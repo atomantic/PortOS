@@ -4,6 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { installPinnedOmlx, omlxExecutable, omlxRelease, readInstalledOmlxVersion, removeOmlxReleases, OMLX_VERSION } from './omlxManagedRuntime.js';
 
+const stream = vi.hoisted(() => ({ impl: null }));
+vi.mock('../lib/downloadPreflight.js', async (original) => ({
+  ...await original(),
+  streamResumableDownload: (options) => (stream.impl ?? (async () => {}))(options),
+}));
+
 const roots = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -120,5 +126,25 @@ describe('pinned oMLX bundle', () => {
     await expect(readInstalledOmlxVersion(f.root)).resolves.toBe('0.8.4');
     await expect(readFile(omlxExecutable(OMLX_VERSION, f.root), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     expect(f.exec).toHaveBeenLastCalledWith('/usr/bin/hdiutil', expect.arrayContaining(['detach']), expect.anything());
+  });
+});
+
+describe('oMLX release download watchdog', () => {
+  it('aborts a stalled download with a 504 and leaves the old install active', async () => {
+    const { root, release, exec, checkHealth, fit } = await fixture();
+    stream.impl = async ({ signal, idleStallTimeoutMs, onIdleStall }) => {
+      expect(idleStallTimeoutMs).toBe(60_000);
+      onIdleStall();
+      // Mimic the stream pipeline surfacing a generic AbortError instead of the reason.
+      throw Object.assign(new Error('aborted'), { name: 'AbortError', code: 'ABORT_ERR', aborted: signal.aborted });
+    };
+    try {
+      await expect(installPinnedOmlx({ root, release, exec, fit, checkHealth })).rejects.toMatchObject({
+        status: 504, code: 'OMLX_DOWNLOAD_STALLED',
+      });
+      await expect(readInstalledOmlxVersion(root)).resolves.toBe('0.8.4');
+    } finally {
+      stream.impl = null;
+    }
   });
 });
