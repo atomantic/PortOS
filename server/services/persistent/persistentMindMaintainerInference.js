@@ -16,6 +16,7 @@ import { knownContextWindow } from '../../lib/aiToolkit/providerStatus.js';
 import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
 import { probeOpenAiModels } from '../../lib/openAiModelsProbe.js';
 import { localPromptCharLimit } from '../../lib/persistent/persistentMindPromptBudget.js';
+import { LOCAL_CATALOG_UNAVAILABLE } from '../../lib/persistent/persistentMindLocalRuntimeWait.js';
 
 const FILE = join(PATHS.cos, 'maintainer-inference.json');
 const writeQueue = createFileWriteQueue();
@@ -35,6 +36,21 @@ const validateLedger = stored => {
   return stored;
 };
 const readLedger = () => readJSONFile(FILE, null, { strict: true, logError: false });
+
+/**
+ * Read the pinned local runtime's model catalog (`GET /v1/models`; never generates). `status` is `not-local` for a
+ * route with no runtime on this machine, `unavailable` when the catalog did not answer (a stopped runtime),
+ * `missing-model` when it answered without the configured model, otherwise `ready`.
+ */
+export async function probeLocalMaintainerCatalog({ provider, model, probe = probeOpenAiModels } = {}) {
+  const runtime = localRuntimeForProvider(provider);
+  if (!runtime) return { status: 'not-local', runtime: null, catalog: null };
+  const described = { kind: runtime.kind, label: runtime.label || runtime.kind, manageUrl: runtime.manageUrl || null };
+  const catalog = await probe(runtime.endpoint, { apiKey: provider.apiKey || '', timeoutMs: 3000 });
+  if (!catalog?.reachable || !Array.isArray(catalog.models)) return { status: 'unavailable', runtime: described, catalog: null };
+  if (!catalog.models.includes(model)) return { status: 'missing-model', runtime: described, catalog };
+  return { status: 'ready', runtime: described, catalog };
+}
 
 export async function inspectMaintainerInferenceRoute({ role: rawRole, provider, model, thinkingPresetId = null,
   thinkingSelection = null, selfThinkingRequest = null, promptChars, promptBytes,
@@ -66,9 +82,13 @@ export async function inspectMaintainerInferenceRoute({ role: rawRole, provider,
   }
   let contextTokens = knownContextWindow(provider, model);
   if (runtime) {
-    const catalog = await probe(runtime.endpoint, { apiKey: provider.apiKey || '', timeoutMs: 3000 });
-    if (!catalog.reachable || !Array.isArray(catalog.models)) return { ok: false, reason: 'Local maintainer model catalog is unavailable; check the configured runtime.' };
-    if (!catalog.models.includes(model)) return { ok: false, reason: 'Configured maintainer model is absent from the local runtime; select an installed model.' };
+    const { status, runtime: described, catalog } = await probeLocalMaintainerCatalog({ provider, model, probe });
+    // Typed so the supervisor can hold the wake until this exact runtime answers again instead of stranding it.
+    if (status === 'unavailable') {
+      return { ok: false, code: LOCAL_CATALOG_UNAVAILABLE, runtime: described,
+        reason: `Local maintainer model catalog is unavailable; start ${described.label} or check the configured runtime.` };
+    }
+    if (status === 'missing-model') return { ok: false, reason: 'Configured maintainer model is absent from the local runtime; select an installed model.' };
     const served = catalog.contextWindows?.[model];
     if (Number.isFinite(served) && served > 0) contextTokens = contextTokens ? Math.min(contextTokens, served) : served;
     if (!contextTokens) return { ok: false, reason: 'Local maintainer context capacity is unknown; configure or verify the runtime context window.' };

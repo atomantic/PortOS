@@ -141,7 +141,10 @@ export async function evaluatePersistentMindCallAdmission({
     const { inspectMaintainerInferenceRoute } = await import('./persistentMindMaintainerInference.js');
     const checked = await inspectMaintainerInferenceRoute({ role: maintainer, provider: resolved.provider,
       model: resolved.model, thinkingPresetId, thinkingSelection, selfThinkingRequest, promptChars, promptBytes });
-    if (!checked.ok) return denial(checked.reason, DENIAL_STATUS.authorization);
+    if (!checked.ok) {
+      return denial(checked.reason, DENIAL_STATUS.authorization,
+        checked.code ? { unavailableReason: checked.code, localRuntime: checked.runtime || null } : {});
+    }
     return { ok: true, maintainer: checked };
   }
   return { ok: true };

@@ -29,10 +29,14 @@ import { persistentMindWakeIntervalMs } from '../../lib/persistent/persistentMin
 import { isUsageLimitPauseReason } from '../../lib/persistent/persistentMindUsageLimit.js';
 import { admitPersistentMindMessage } from './persistentMindMessageIntake.js';
 import { createUsageLimitRecovery, turnHasLiveCall } from './persistentMindRecoveryProbes.js';
+import { createLocalRuntimeRecovery } from './persistentMindLocalRuntimeRecovery.js';
+import { activeLocalRuntimeWait } from '../../lib/persistent/persistentMindLocalRuntimeWait.js';
+import { localRuntimeReadyEvents } from '../localLlm/localRuntimeReadyEvents.js';
 import { createPersistentMindTurnRunner, quietSelfWake, releaseClaimedWake, turnElapsedMs } from './persistentMindTurnRunner.js';
 
 export { createPersistentMindAttachment, deletePersistentMindAttachment } from './persistentMindAttachments.js';
 export { PERSISTENT_MIND_USAGE_LIMIT_PROBE_EVENT_ID, persistentMindUsageLimitRetryAt } from './persistentMindRecoveryProbes.js';
+export { PERSISTENT_MIND_LOCAL_RUNTIME_PROBE_EVENT_ID } from './persistentMindLocalRuntimeRecovery.js';
 export const PERSISTENT_MIND_WAKE_EVENT_ID = 'cos-persistent-mind-wake';
 export const PERSISTENT_MIND_WATCHDOG_EVENT_ID = 'cos-persistent-mind-watchdog';
 export const PERSISTENT_MIND_WATCHDOG_INTERVAL_MS = 30_000;
@@ -57,14 +61,27 @@ const { resetUsageLimitProbe, scheduleUsageLimitProbe, checkPersistentMindUsageL
 });
 export { checkPersistentMindUsageLimitRecovery };
 
+const {
+  resetLocalRuntimeProbe, scheduleLocalRuntimeProbe, checkPersistentMindLocalRuntimeRecovery, handleLocalRuntimeReady,
+} = createLocalRuntimeRecovery({
+  isStopping: () => runtime.stopping, mutateMindState, armWatchdog, scheduleNextWake, emitMindStatus,
+});
+export { checkPersistentMindLocalRuntimeRecovery };
+
+/** Every explicit lifecycle change supersedes both automatic recoveries. */
+function resetRecoveryProbes() {
+  resetUsageLimitProbe();
+  resetLocalRuntimeProbe();
+}
+
 const { interruptActiveTurn, runOnePersistentMindTurn } = createPersistentMindTurnRunner({
-  runtime, getPersistentMindState, mutateMindState, emitMindStatus, scheduleUsageLimitProbe,
+  runtime, getPersistentMindState, mutateMindState, emitMindStatus, scheduleUsageLimitProbe, scheduleLocalRuntimeProbe,
   cancelWake: () => cancel(PERSISTENT_MIND_WAKE_EVENT_ID),
 });
 
 export function enqueuePersistentMindMessage(message) {
   return admitPersistentMindMessage(message, {
-    mutateMindState, armWatchdog, scheduleNextWake, emitMindStatus, resetUsageLimitProbe,
+    mutateMindState, armWatchdog, scheduleNextWake, emitMindStatus, resetUsageLimitProbe: resetRecoveryProbes,
   });
 }
 
@@ -255,7 +272,7 @@ export async function wakePersistentMind() {
       value: { success: true, alreadyRunning: false },
     };
   });
-  resetUsageLimitProbe();
+  resetRecoveryProbes();
   armWatchdog();
   await scheduleNextWake();
   emitMindStatus(result.state);
@@ -273,8 +290,8 @@ export async function pausePersistentMind(reason = 'Paused by user') {
     });
   }
   cancel(PERSISTENT_MIND_WAKE_EVENT_ID);
-  // Explicit / non-usage pauses must never auto-resume via the usage-limit probe.
-  resetUsageLimitProbe();
+  // Explicit pauses must never auto-resume via a recovery probe.
+  resetRecoveryProbes();
   return { success: true, state };
 }
 
@@ -296,7 +313,7 @@ export async function resumePersistentMind() {
     };
   });
   if (result.value.success) {
-    resetUsageLimitProbe();
+    resetRecoveryProbes();
     armWatchdog();
     await scheduleNextWake();
   }
@@ -309,7 +326,7 @@ export async function stopPersistentMind({ waitForTurn = false } = {}) {
   runtime.controller?.abort('Persistent mind stopped');
   cancel(PERSISTENT_MIND_WAKE_EVENT_ID);
   cancel(PERSISTENT_MIND_WATCHDOG_EVENT_ID);
-  resetUsageLimitProbe();
+  resetRecoveryProbes();
   const endedAt = new Date().toISOString();
   const result = await mutateMindState((mind) => {
     const wasStarted = mind.started;
@@ -455,7 +472,12 @@ export async function initializePersistentMindSupervisor() {
     if (recovered.state.status === 'paused' && isUsageLimitPauseReason(recovered.state.pauseReason)) {
       scheduleUsageLimitProbe(0);
     }
+    // A wake held on a stopped local runtime survives the restart: re-check on
+    // the backoff timer (catalog listing only, never inference at boot).
+    if (activeLocalRuntimeWait(recovered.state)) scheduleLocalRuntimeProbe(0);
   }
+  localRuntimeReadyEvents.off('ready', handleLocalRuntimeReady);
+  localRuntimeReadyEvents.on('ready', handleLocalRuntimeReady);
   emitMindStatus(recovered.state);
   return recovered.state;
 }
@@ -471,6 +493,13 @@ export async function handlePersistentMindGlobalPause(reason = 'Chief of Staff p
 
 export async function handlePersistentMindGlobalResume() {
   await scheduleNextWake();
+  // A hold re-checked during the global pause backed off; re-check now without
+  // making the resume wait on a catalog read.
+  if (activeLocalRuntimeWait(await getPersistentMindState())) {
+    void checkPersistentMindLocalRuntimeRecovery().catch((error) => {
+      console.error(`❌ Persistent mind local runtime re-check failed: ${error.message}`);
+    });
+  }
 }
 
 export async function shutdownPersistentMindSupervisor() {
@@ -479,7 +508,8 @@ export async function shutdownPersistentMindSupervisor() {
   runtime.controller?.abort('Chief of Staff daemon stopped');
   cancel(PERSISTENT_MIND_WAKE_EVENT_ID);
   cancel(PERSISTENT_MIND_WATCHDOG_EVENT_ID);
-  resetUsageLimitProbe();
+  resetRecoveryProbes();
+  localRuntimeReadyEvents.off('ready', handleLocalRuntimeReady);
   const state = await getPersistentMindState();
   if (!state.activeTurn) return state;
   return (await interruptActiveTurn('Chief of Staff daemon stopped', 'interrupted', { retry: true })).state;
@@ -495,7 +525,8 @@ export function __resetPersistentMindSupervisorForTests() {
   watchdogResumedAt = null;
   cancel(PERSISTENT_MIND_WAKE_EVENT_ID);
   cancel(PERSISTENT_MIND_WATCHDOG_EVENT_ID);
-  resetUsageLimitProbe();
+  resetRecoveryProbes();
+  localRuntimeReadyEvents.off('ready', handleLocalRuntimeReady);
 }
 
 export const recheckPersistentMindSchedule = () => scheduleNextWake();

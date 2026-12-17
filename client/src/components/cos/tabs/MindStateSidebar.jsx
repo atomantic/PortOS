@@ -63,6 +63,16 @@ export default function MindStateSidebar({
             </Link>
           </div>
         )}
+        {state?.localRuntimeWait?.manageUrl && (
+          <div data-testid="mind-local-runtime-wait-actions" className="mt-2 flex flex-wrap gap-2 text-xs">
+            <Link
+              to={state.localRuntimeWait.manageUrl}
+              className="inline-flex items-center min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border border-port-border px-2.5 py-1 font-medium text-port-text hover:border-port-accent hover:text-port-accent"
+            >
+              Start {state.localRuntimeWait.runtime}
+            </Link>
+          </div>
+        )}
         {turnProgress.detail && (
           <p data-testid="mind-turn-progress-detail" className={`mt-1 text-xs ${turnProgress.phase === 'stalled' || turnProgress.phase === 'blocked' ? 'text-port-warning' : 'text-port-text-muted'}`}>
             {turnProgress.detail}
