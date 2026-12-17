@@ -574,6 +574,60 @@ it('keeps unsaved commitment edits when Esc is pressed', async () => {
   expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
 });
 
+describe('unsaved commitment edits guard the drawer exits', () => {
+  const item = { id: 'todo:example', source: 'todo', sourceRef: 'example', title: 'Example commitment', drillTo: '/brain/todos' };
+
+  async function openDirtyDrawer() {
+    routerState.actionId = item.id;
+    getReviewQueue.mockResolvedValueOnce({ items: [item], sources: {}, partial: false });
+    render(<Review />);
+    const dialog = await screen.findByRole('dialog', { name: item.title });
+    const drawer = within(dialog);
+    const notes = drawer.getByLabelText('Notes');
+    fireEvent.change(notes, { target: { value: 'Unsaved draft' } });
+    return { drawer, notes, backdrop: dialog.previousElementSibling };
+  }
+
+  it('ignores the backdrop and Close while a save is in flight or edits are unsaved', async () => {
+    const write = Promise.withResolvers();
+    updateReviewItem.mockReturnValueOnce(write.promise);
+    const { drawer, notes, backdrop } = await openDirtyDrawer();
+
+    fireEvent.click(backdrop);
+    expect(notes).toHaveValue('Unsaved draft');
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(backdrop);
+    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Open source' }));
+    expect(drawer.queryByText('Discard unsaved commitment edits?')).not.toBeInTheDocument();
+    expect(routerState.navigate).not.toHaveBeenCalled();
+    await act(async () => write.resolve({ title: item.title, description: 'Unsaved draft' }));
+  });
+
+  it('keeps edits on Keep editing and closes on Discard', async () => {
+    const { drawer, notes } = await openDirtyDrawer();
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Keep editing' }));
+    expect(notes).toHaveValue('Unsaved draft');
+    expect(routerState.navigate).not.toHaveBeenCalled();
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Discard' }));
+    expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
+  });
+
+  it('opens the source only after Discard', async () => {
+    const { drawer } = await openDirtyDrawer();
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Open source' }));
+    expect(routerState.navigate).not.toHaveBeenCalled();
+    fireEvent.click(drawer.getByRole('button', { name: 'Discard' }));
+    expect(routerState.navigate).toHaveBeenLastCalledWith(item.drillTo);
+  });
+});
+
 describe.each([
   ['resolve', resolveReviewQueueItem, 'Mark resolved', 'complete'],
   ['triage', triageReviewQueueItem, 'Dismiss this recommendation', 'dismiss'],
