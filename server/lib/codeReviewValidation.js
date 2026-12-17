@@ -53,5 +53,6 @@ export const localReviewRequestSchema = z.object({
 // blocking unless its `@token` is in the optional set.
 export const reviewerIdentityQuerySchema = z.object({
   forge: z.enum(['github', 'gitlab']).default('github'),
-  host: z.string().regex(/^[A-Za-z0-9.-]{1,253}$/).optional(),
+  // Hostname labels only: a leading `-` would reach `gh api --hostname` as an option (#23947).
+  host: z.string().max(253).regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/).optional(),
 }).strict()

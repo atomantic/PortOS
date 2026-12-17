@@ -36,8 +36,18 @@ const COMMENT_BOT_REVIEWERS = new Map([
   ['codeiq-aix', Object.freeze({ author: 'aix-codeiq[bot]', trigger: '@codeiq' })],
 ]);
 
+// Keys are host-scoped and host is caller-supplied, so the map is bounded: the
+// oldest entry is evicted first (Map iteration order is insertion order).
+export const REVIEWER_IDENTITY_CACHE_MAX = 256;
 const cache = new Map();
 export function __resetReviewerIdentityCache() { cache.clear(); }
+export function __reviewerIdentityCacheSize() { return cache.size; }
+
+function rememberIdentity(key, entry) {
+  cache.delete(key);
+  if (cache.size >= REVIEWER_IDENTITY_CACHE_MAX) cache.delete(cache.keys().next().value);
+  cache.set(key, entry);
+}
 
 const isNotFound = (err) => err?.ghNoAccess === true || isForgeNoAccessMessage(err?.ghStderr || err?.message);
 
@@ -112,7 +122,7 @@ export async function verifyReviewerIdentities(tokens, { forge = 'github', host 
       const hit = cache.get(key);
       if (hit && hit.expiresAt > now) { results[i] = { ...identity, ...hit.value }; continue; }
       const value = await resolveToken(ghApi, host, login);
-      cache.set(key, { value, expiresAt: now + TTL_MS[value.status] });
+      rememberIdentity(key, { value, expiresAt: now + TTL_MS[value.status] });
       results[i] = { ...identity, ...value };
     }
   };
