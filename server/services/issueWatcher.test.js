@@ -2036,6 +2036,60 @@ describe('issue intake progress and duplicate suppression', () => {
   });
 });
 
+describe('oversized external items cannot wedge the repository', () => {
+  const pendingItem = (index, extra = {}) => ({
+    issueNumber: index, commentId: index,
+    issueTitle: 'Example issue', issueBody: '', commentAuthor: 'visitor',
+    commentBody: 'Useful question', claimRequest: false, claimAssignable: false,
+    ...extra,
+  });
+  const install = (pending, state = {}) => {
+    apps.set(APP.id, { ...APP, issueWatcherState: { cursor: '2026-08-29T00:00:00.000Z', pendingIssueComments: pending, ...state } });
+    installDefaultGhMock({ pr: null, issueDetails: Object.fromEntries(pending.map((item) => [item.issueNumber, { state: 'open' }])) });
+  };
+
+  it.each(['untrusted-content-too-large', 'security-guard-input-too-large'])('withholds only the item the guard refuses with %s', async (code) => {
+    install([pendingItem(1, { commentBody: 'oversized' }), pendingItem(2)]);
+    runModelAbuseScanMock.mockImplementation(async ({ content }) => (content.includes('oversized')
+      ? { ok: false, code }
+      : { ok: true, safe: true, code: 'security-guard-passed', findings: [] }));
+    const input = await buildTaskInput({ app: apps.get(APP.id) });
+    expect(JSON.parse(input.analysisContent).issueComments).toEqual([expect.objectContaining({ commentId: 2 })]);
+    const state = apps.get(APP.id).issueWatcherState;
+    expect(state.pendingIssueComments).toEqual([expect.objectContaining({ commentId: 2 })]);
+    expect(state.modelAbuse.blocked).toEqual([expect.objectContaining({ commentId: 1, code, safe: false })]);
+    expect(state.lastError).toBeNull();
+  });
+
+  it('withholds an item larger than the analysis budget without sending it to a model', async () => {
+    install([pendingItem(1, { commentBody: 'x'.repeat(41_000) }), pendingItem(2)]);
+    runModelAbuseScanMock.mockResolvedValue({ ok: true, safe: true, code: 'security-guard-passed', findings: [] });
+    expect(await buildTaskInput({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'model-abuse-content-withheld' } });
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled();
+    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([expect.objectContaining({ commentId: 2 })]);
+    const input = await buildTaskInput({ app: apps.get(APP.id) });
+    expect(JSON.parse(input.analysisContent).issueComments).toEqual([expect.objectContaining({ commentId: 2 })]);
+    expect(apps.get(APP.id).issueWatcherState.modelAbuse.blocked).toEqual([expect.objectContaining({ commentId: 1, code: 'issue-context-too-large' })]);
+  });
+
+  it('snapshots a withheld oversized issue body so an unedited issue is not re-enqueued', async () => {
+    install([pendingItem(7, { commentId: 0, issueBody: 'oversized', commentBody: '' })]);
+    runModelAbuseScanMock.mockResolvedValue({ ok: false, code: 'untrusted-content-too-large' });
+    expect(await buildTaskInput({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'model-abuse-content-withheld' } });
+    const state = apps.get(APP.id).issueWatcherState;
+    expect(state.pendingIssueComments).toEqual([]);
+    expect(state.issueSnapshots[7]).toEqual(expect.any(String));
+  });
+
+  it('still fails the whole batch closed on a genuine guard outage', async () => {
+    install([pendingItem(1), pendingItem(2)]);
+    runModelAbuseScanMock.mockResolvedValue({ ok: false, code: 'security-guard-unavailable' });
+    expect(await buildTaskInput({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'model-abuse-guard-unavailable' } });
+    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toHaveLength(2);
+    expect(apps.get(APP.id).issueWatcherState.lastError).toBe('security-guard-unavailable');
+  });
+});
+
 describe('external issue triage, rejection, and trusted contributors', () => {
   const proposal = {
     number: 77,
