@@ -4,6 +4,10 @@ import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import {
+  notificationChangeResponse, notificationCountResponse, notificationListResponse, notificationsClearedResponse,
+  notificationsReadAllResponse,
+} from '../lib/apiContracts/responseSchemas.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // Real notifications service (JSON file) over a temp data root.
@@ -194,5 +198,25 @@ describe('notifications routes', () => {
       expect(ids(await get())).toEqual([]);
       expect((await get('/count')).body).toEqual({ count: 0 });
     });
+  });
+});
+
+// The OpenAPI document publishes these schemas as the success bodies of the notification operations.
+describe('notification responses match their published contracts', () => {
+  const conforms = (schema, body) => expect(schema.safeParse(body), JSON.stringify(body)).toMatchObject({ success: true });
+
+  it('covers list, snapshot, count, read, read-all, remove and clear', async () => {
+    await seed([
+      note('n1', MEMORY_APPROVAL, '2025-01-01T00:00:00.000Z'),
+      note('n2', BRIEFING_READY, '2025-01-02T00:00:00.000Z'),
+      note('n3', BRIEFING_READY, '2025-01-03T00:00:00.000Z'),
+    ]);
+    conforms(notificationListResponse, (await get()).body);
+    conforms(notificationListResponse, (await get('?includeCount=true&limit=2')).body);
+    conforms(notificationCountResponse, (await get('/count')).body);
+    conforms(notificationChangeResponse, (await request(app).post('/api/notifications/n1/read').send({})).body);
+    conforms(notificationChangeResponse, (await request(app).delete('/api/notifications/n2')).body);
+    conforms(notificationsReadAllResponse, (await request(app).post('/api/notifications/read-all').send({})).body);
+    conforms(notificationsClearedResponse, (await request(app).delete('/api/notifications')).body);
   });
 });

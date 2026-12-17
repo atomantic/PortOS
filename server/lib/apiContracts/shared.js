@@ -13,6 +13,12 @@ export const queryParameters = (schema, options) => Object.entries(schema.shape)
   name, in: 'query', required: false, schema: zodToOpenApiSchema(field, options),
 }));
 
+/** A response whose JSON body is the published form of `schema`; responses publish what the handler sends, so the output side. */
+export const jsonResponse = (description, schema) => ({
+  description,
+  content: { 'application/json': { schema: zodToOpenApiSchema(schema, { io: 'output', unrepresentable: 'any' }) } },
+});
+
 export const validationFailure = (description = 'Invalid request') => ({
   400: { description, 'x-portos-error-codes': ['VALIDATION_ERROR'] },
 });
@@ -21,12 +27,13 @@ export const notFound = (description) => ({ 404: { description, 'x-portos-error-
 
 /**
  * A primary operation's summary and its success response. The request body and
- * query schemas come from the route's own validation (`routeInputs.js`).
+ * query schemas come from the route's own validation (`routeInputs.js`); `schema`
+ * models the JSON success body.
  */
-export const summarized = (summary, success, { status = 200, description, errors } = {}) => ({
+export const summarized = (summary, success, { status = 200, description, errors, schema } = {}) => ({
   summary,
   ...(description ? { description } : {}),
-  responses: { [status]: { description: success }, ...errors },
+  responses: { [status]: schema ? jsonResponse(success, schema) : { description: success }, ...errors },
 });
 
 export const operationStatus = (summary, description) => ({

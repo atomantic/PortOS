@@ -6,6 +6,10 @@ import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { bindSettingsFile } from '../lib/settingsTestUtil.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
+import {
+  agentKeyStatusResponse, authSessionsResponse, authStatusResponse, loginResponse, okFlag, passwordRiskResponse,
+  passwordStateResponse, revokedSessionsResponse, whoamiResponse,
+} from '../lib/apiContracts/responseSchemas.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-auth-routes-' });
 const agentKeyFile = join(tempRoot, 'agent-key.json');
@@ -307,6 +311,31 @@ describe('auth routes', () => {
     expect(good.status).toBe(200);
     expect(good.body).toEqual({ enabled: false });
     expect(emit).toHaveBeenCalledExactlyOnceWith('auth:password-risk:changed', { enabled: false });
+  });
+});
+
+// The OpenAPI document publishes these schemas as the success bodies of the auth operations.
+describe('auth responses match their published contracts', () => {
+  const conforms = (schema, body) => expect(schema.safeParse(body), JSON.stringify(body)).toMatchObject({ success: true });
+
+  it('covers every signed-out and signed-in success body', async () => {
+    let app = await buildApp();
+    conforms(authStatusResponse, (await request(app).get('/api/auth/status')).body);
+    conforms(whoamiResponse, (await request(app).get('/api/auth/whoami')).body);
+    conforms(passwordRiskResponse, (await request(app).get('/api/auth/password-risk')).body);
+    conforms(agentKeyStatusResponse, (await request(app).get(agentKeyPath)).body);
+
+    const setup = await request(app).post('/api/auth/password').send({ newPassword: 'correct-horse' });
+    conforms(passwordStateResponse, setup.body);
+    const cookie = setup.headers['set-cookie'];
+
+    app = await buildApp();
+    conforms(whoamiResponse, (await request(app).get('/api/auth/whoami').set('Cookie', cookie)).body);
+    conforms(authSessionsResponse, (await request(app).get('/api/auth/sessions').set('Cookie', cookie)).body);
+    conforms(revokedSessionsResponse, (await request(app).delete('/api/auth/sessions?label=agent').set('Cookie', cookie)).body);
+    conforms(loginResponse, (await request(app).post('/api/auth/login').send({ password: 'correct-horse' })).body);
+    conforms(okFlag, (await request(app).post('/api/auth/logout').set('Cookie', cookie)).body);
+    conforms(passwordStateResponse, (await request(app).delete('/api/auth/password').send({ currentPassword: 'correct-horse' })).body);
   });
 });
 

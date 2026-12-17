@@ -6,6 +6,7 @@ import { getApiRouteInputs } from './apiRouteGraph.js';
 import { loadRouteInputContracts } from './apiContracts/routeInputs.js';
 import { cosJobListQuerySchema, createCosJobSchema } from './cos/cosValidation.js';
 import { localLlmLlamaServerStartSchema } from './mediaValidation.js';
+import { galleryLookupSchema } from './imageGalleryReadValidation.js';
 import { musicVideoProjectCreateRequestSchema } from './musicVideo/routeValidation/project.js';
 import { toOpenApi30Schema } from './openapiDowngrade.js';
 import { API_OPERATION_CONTRACTS } from './apiOperationContracts.js';
@@ -14,6 +15,7 @@ import { synthesizeBodySchema as routeSchema } from '../routes/voicePublic.js';
 import { VALID_ENGINES } from './voiceEngines.js';
 import { voiceSynthesizeBodySchema } from './apiContractSchemas.js';
 import { pm2ProcessNameSchema } from './sharedSchemas.js';
+import { appListResponse, authSessionsResponse, cosStatusResponse, whoamiResponse } from './apiContracts/responseSchemas.js';
 
 const exposed = (apiAccess) => ({ apiAccess });
 
@@ -179,6 +181,51 @@ describe('buildInternalOpenApiSpec', () => {
   });
 });
 
+// The core control plane (auth and shell bootstrap, system health, apps, providers, settings,
+// notifications and Chief of Staff) publishes its success bodies; losing them returns agents to guessing.
+const MODELED_RESPONSE_FLOOR = 50;
+
+describe('modeled 2xx response schemas', () => {
+  const successSchema = (operation) => Object.entries(operation.responses)
+    .filter(([status]) => /^2\d\d$/.test(status))
+    .map(([, response]) => response.content?.['application/json']?.schema)
+    .find(Boolean);
+
+  it(`publishes at least ${MODELED_RESPONSE_FLOOR} JSON success schemas for core operations`, async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    const modeled = Object.entries(spec.paths).flatMap(([path, item]) => Object.entries(item)
+      .filter(([, operation]) => successSchema(operation))
+      .map(([method]) => `${method.toUpperCase()} ${path}`));
+    expect(modeled.length).toBeGreaterThanOrEqual(MODELED_RESPONSE_FLOOR);
+    expect(modeled).toEqual(expect.arrayContaining([
+      'GET /api/auth/whoami', 'GET /api/system/health', 'GET /api/apps', 'GET /api/providers',
+      'GET /api/settings', 'GET /api/notifications', 'GET /api/cos', 'GET /api/cos/tasks',
+    ]));
+  });
+
+  it('publishes the schema objects the route tests parse real responses with', async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    const published = (schema) => toOpenApi30Schema(toJsonSchema(schema, { io: 'output', unrepresentable: 'any' }));
+    expect(successSchema(spec.paths['/api/auth/whoami'].get)).toEqual(published(whoamiResponse));
+    expect(successSchema(spec.paths['/api/auth/sessions'].get)).toEqual(published(authSessionsResponse));
+    expect(successSchema(spec.paths['/api/apps'].get)).toEqual(published(appListResponse));
+    expect(successSchema(spec.paths['/api/cos'].get)).toEqual(published(cosStatusResponse));
+  });
+
+  it('marks fields a handler can omit as optional and keeps responses open to additions', async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    const sessions = successSchema(spec.paths['/api/auth/sessions'].get).properties.sessions.items;
+    expect(sessions.required).toEqual(['id', 'expiresAt']);
+    expect(sessions.additionalProperties).toEqual({});
+    expect(successSchema(spec.paths['/api/shell/bootstrap'].get).required).toBeUndefined();
+  });
+
+  it('keeps an operation with no body documented without a schema', async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    expect(spec.paths['/api/apps/{id}'].delete.responses[204]).toEqual({ description: expect.any(String) });
+  });
+});
+
 // The domains #23769 brought into the internal document.
 const CORE_DOMAIN = /^\/api\/(cos|music-video|image-gen|video-gen|local-llm)(\/|$)/;
 // Core inputs validated through a value the builder cannot load as-is.
@@ -235,6 +282,12 @@ describe('route-derived request contracts', () => {
     expect(operation(spec, 'GET /api/cos/jobs').parameters).toEqual([
       { name: 'view', in: 'query', required: false, schema: published(cosJobListQuerySchema).properties.view },
     ]);
+  });
+
+  it('publishes the gallery lookup body its factory handler validates', async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    expect(operation(spec, 'POST /api/image-gen/gallery/lookup').requestBody.content['application/json'].schema)
+      .toEqual(published(galleryLookupSchema));
   });
 
   it('labels derived operations honestly and keeps hand-written summaries over them', async () => {

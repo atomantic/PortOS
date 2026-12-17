@@ -1,11 +1,18 @@
-/** Git HTTP operation contracts. */
+/** Managed app, provider and Git HTTP operation contracts. */
 
 import {
   gitBranchBodySchema, gitBranchComparisonBodySchema, gitCleanupMergedBodySchema, gitCommitBodySchema,
   gitDeleteBranchBodySchema, gitDiffBodySchema, gitOptionalBranchBodySchema, gitPathBodySchema,
   gitRemoteBranchesBodySchema, gitStageBodySchema,
 } from '../gitValidation.js';
-import { jsonBody } from './shared.js';
+import {
+  appDetailResponse, appListResponse, appRecord, providerListResponse, providerRecord, providerSamplesResponse,
+} from './responseSchemas.js';
+import { jsonBody, notFound, summarized, validationFailure } from './shared.js';
+
+const appNotFound = notFound('App not found');
+const protectedApp = { 403: { description: 'The PortOS baseline app cannot be changed this way', 'x-portos-error-codes': ['PROTECTED'] } };
+const providerNotFound = { 404: { description: 'Provider not found' } };
 
 const gitWriteOperation = (summary, schema) => ({
   post: {
@@ -19,6 +26,50 @@ const gitWriteOperation = (summary, schema) => ({
 });
 
 export const SOFTWARE_API_CONTRACTS = {
+  '/api/apps': {
+    get: summarized('List managed apps', 'Apps with PM2 status; view=nav and view=probe return smaller projections and a caller without host control gets no paths or commands', {
+      schema: appListResponse,
+      errors: validationFailure('Invalid query'),
+    }),
+    post: summarized('Register a managed app', 'The created app', { status: 201, schema: appRecord, errors: validationFailure('Invalid app') }),
+  },
+  '/api/apps/:id': {
+    get: summarized('Read a managed app', 'The app with derived ports, process status, version and script flags', { schema: appDetailResponse, errors: appNotFound }),
+    put: summarized('Update a managed app', 'The updated app', {
+      schema: appRecord,
+      errors: {
+        ...validationFailure('Invalid update'), ...appNotFound,
+        422: { description: 'A port change collides, cannot be persisted, or the lifecycle is unsupported', 'x-portos-error-codes': ['PORT_COLLISION', 'PORT_NOT_PERSISTABLE', 'APP_LIFECYCLE_UNSUPPORTED'] },
+      },
+    }),
+    delete: summarized('Remove an app registration', 'No content; the repository is never deleted', {
+      status: 204,
+      errors: {
+        ...appNotFound, ...protectedApp,
+        409: { description: 'Worktrees remain; acknowledge them to remove anyway', 'x-portos-error-codes': ['APP_REMOVAL_WORKTREES_PENDING'] },
+      },
+    }),
+  },
+  '/api/apps/:id/archive': {
+    post: summarized('Archive an app', 'The archived app, excluded from CoS tasks', { schema: appRecord, errors: { ...appNotFound, ...protectedApp } }),
+  },
+  '/api/apps/:id/unarchive': {
+    post: summarized('Unarchive an app', 'The restored app', { schema: appRecord, errors: appNotFound }),
+  },
+  '/api/providers': {
+    get: summarized('List AI providers', 'Providers with derived readiness, scoped models and redacted secrets, plus the active provider id', { schema: providerListResponse }),
+  },
+  '/api/providers/active': {
+    get: summarized('Read the active provider', 'The active provider with redacted secrets; the body is empty when none is configured', { schema: providerRecord }),
+    put: summarized('Set the active provider', 'The newly active provider', { schema: providerRecord, errors: { ...validationFailure('Invalid body'), ...providerNotFound } }),
+  },
+  '/api/providers/samples': {
+    get: summarized('List sample providers', 'Shipped provider templates with redacted secrets', { schema: providerSamplesResponse }),
+  },
+  '/api/providers/:id': {
+    get: summarized('Read a provider', 'The provider with redacted secrets', { schema: providerRecord, errors: providerNotFound }),
+    put: summarized('Update a provider', 'The updated provider with redacted secrets', { schema: providerRecord, errors: { ...validationFailure('Invalid provider'), ...providerNotFound } }),
+  },
   '/api/git/status': gitWriteOperation('Read git status for a path', gitPathBodySchema),
   '/api/git/diff': gitWriteOperation('Read the working-tree or staged diff', gitDiffBodySchema),
   '/api/git/stage': gitWriteOperation('Stage files', gitStageBodySchema),

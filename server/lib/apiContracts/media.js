@@ -2,7 +2,7 @@
 
 import { zodToOpenApiSchema } from '../apiContractSchemas.js';
 import { footageSearchSchema } from '../footageArchive/validation.js';
-import { galleryQuerySchema } from '../imageGalleryReadValidation.js';
+import { galleryLookupSchema, galleryQuerySchema } from '../imageGalleryReadValidation.js';
 import { generateSchema as imageGenerateSchema, imageUpscaleBodySchema } from '../imageGenValidation.js';
 import { videoDownloadAnalysisBodySchema, videoDownloadIdParamSchema } from '../mediaGenerationValidation.js';
 import { videoCanvasSchema } from '../mediaModels/videoCanvas.js';
@@ -106,6 +106,13 @@ export const MEDIA_API_CONTRACTS = {
         errors: validationFailure('Invalid generation request'),
       }),
       requestBody: { required: true, content: { 'application/json': imageGenerateBody, 'multipart/form-data': imageGenerateBody } },
+    },
+  },
+  // The factory handler hides its schema from the route graph, so the body is declared from the same object it validates.
+  '/api/image-gen/gallery/lookup': {
+    post: {
+      ...summarized('Look up gallery images by filename', 'The gallery items for the requested filenames that exist', { errors: validationFailure('Invalid or oversized filename list') }),
+      requestBody: jsonBody(galleryLookupSchema, { io: 'input' }),
     },
   },
   '/api/image-gen/gallery': {
