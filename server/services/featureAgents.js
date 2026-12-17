@@ -353,7 +353,7 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
   return withLock(async () => {
     const data = await readData();
     const agent = data.agents.find(candidate => candidate.id === task.metadata.featureAgentId);
-    if (!agent || (agent.status !== 'active' && !(force && agent.status === 'error'))) return null;
+    if (!agent || agent.status !== 'active') return null;
     if (agent.currentAgentId) {
       return { reason: 'Feature agent already has a run in progress', agent, taskId: agent.currentAgentId };
     }
@@ -676,9 +676,11 @@ export async function getFeatureAgentRuns(id, limit = 20) {
  */
 export async function getFeatureAgentOutput(id) {
   const agent = await getFeatureAgent(id);
-  if (!agent?.currentAgentId) return null;
+  if (!agent) return null;
 
-  const agentId = agent.currentAgentId;
+  // Idle: keep the newest run's transcript visible. Runs recorded before agentId was stored have none.
+  const agentId = agent.currentAgentId || (await getFeatureAgentRuns(id, 1))[0]?.agentId;
+  if (!agentId) return null;
   const { getAgentDir, loadAgentIndex } = await import('./cos/cosAgentIndex.js');
   const { readAgentTranscriptTail } = await import('./cos/cosAgentLifecycle.js');
   const options = { limit: 500 };
@@ -882,9 +884,14 @@ cosEvents.on('agent:completed', async (agentData) => {
     return;
   }
   const success = agentData.result?.success === true;
+  const outcome = agentData.result?.taskOutcome;
   await recordRunCompletion(featureAgentId, {
     status: success ? 'completed' : 'error',
-    summary: success ? 'Feature agent run completed' : agentData.result?.error || 'Feature agent run failed'
+    agentId: agentData.id,
+    ...(agentData.taskId ? { taskId: agentData.taskId } : {}),
+    ...(outcome?.status ? { outcome: outcome.status } : {}),
+    summary: outcome?.reason || agentData.result?.error
+      || (success ? 'Feature agent run completed' : 'Feature agent run failed')
   }, agentData).catch(err => {
     console.log(`⚠️ Failed to record feature agent completion: ${err.message}`);
   });

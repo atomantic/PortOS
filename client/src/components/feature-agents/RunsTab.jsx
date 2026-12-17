@@ -4,6 +4,8 @@ import { getFeatureAgentRuns } from '../../services/apiAgents.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
+import { Link } from '../../lib/router/index.js';
+import { agentPath } from '../cos/crossLinks.js';
 import { timeAgo } from './constants';
 
 // A finished run lands in this agent's history; other agents' completions are not ours to re-read.
@@ -74,21 +76,9 @@ function AgentRuns({ agentId }) {
           {expanded[rowKey] && (
             <div className="px-4 pb-3 space-y-2 border-t border-port-border mt-1 pt-2">
               {run.branchName && <p className="text-xs font-mono text-gray-400 break-all">{run.branchName}</p>}
-              {run.filesChanged?.length > 0 && (
-                <div>
-                  <span className="text-xs text-gray-500">Files changed:</span>
-                  <div className="mt-1 space-y-0.5">
-                    {run.filesChanged.map((f, j) => (
-                      <div key={j} className="text-xs font-mono text-gray-400">{f}</div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {run.learnings && (
-                <div>
-                  <span className="text-xs text-gray-500">Learnings:</span>
-                  <p className="text-xs text-gray-400 mt-1">{run.learnings}</p>
-                </div>
+              {run.outcome && <p className="text-xs text-gray-500">Outcome: {run.outcome}</p>}
+              {run.agentId && (
+                <Link to={agentPath(run.agentId)} className="text-xs text-port-accent underline">View agent transcript</Link>
               )}
             </div>
           )}

@@ -22,22 +22,16 @@ export const PRIORITY_OPTIONS = [
   { value: 'CRITICAL', label: 'Critical' },
 ];
 
-// `completed` / `error` are kept: no version ever wrote them as an agent status, but
-// the server's forced trigger still accepts a stored `error` agent (featureAgents.js).
 export const STATUS_COLORS = {
   draft: 'text-gray-400',
   active: 'text-port-success',
-  paused: 'text-port-warning',
-  completed: 'text-port-accent',
-  error: 'text-port-error'
+  paused: 'text-port-warning'
 };
 
 export const STATUS_BG = {
   draft: 'bg-gray-400/10',
   active: 'bg-port-success/10',
-  paused: 'bg-port-warning/10',
-  completed: 'bg-port-accent/10',
-  error: 'bg-port-error/10'
+  paused: 'bg-port-warning/10'
 };
 
 export const PRIORITY_COLORS = {
