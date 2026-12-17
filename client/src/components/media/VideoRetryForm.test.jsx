@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import VideoRetryForm from './VideoRetryForm';
 import { VIDEO_GEN_MODE, CLOUD_VIDEO_GEN_MODES } from '../../../../server/lib/generationModes.js';
 
@@ -72,8 +72,11 @@ describe('VideoRetryForm', () => {
     await screen.findByRole('combobox', { name: 'Model' });
     // The reconcile effect runs after the async catalog resolves and resets the
     // stranded mode; a null override clears the persisted value on the retry.
-    submit();
-    expect(onSubmit.mock.calls[0][0]).toEqual({ i2vReferenceMode: null });
+    await waitFor(() => {
+      onSubmit.mockClear();
+      submit();
+      expect(onSubmit.mock.calls[0][0]).toEqual({ i2vReferenceMode: null });
+    });
   });
 
   it('keeps a recorded Inspire reference mode on a model that supports it', async () => {
