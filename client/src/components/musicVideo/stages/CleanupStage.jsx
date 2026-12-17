@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import CollapsibleListItem from '../../ui/CollapsibleListItem.jsx';
 import { RefreshCw, Trash2 } from '../../icons';
+import useMounted from '../../../hooks/useMounted.js';
 import { cleanupMusicVideoRenders, getMusicVideoRenderCleanup } from '../../../services/apiMusicVideo.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import { formatBytes, formatCount, formatDateTime } from '../../../lib/formatters.js';
@@ -17,9 +18,14 @@ export default function CleanupStage({ board }) {
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   const identityGeneration = useRef(0);
-  const cleaning = useRef(false);
+  // Holds the project identity that owns the in-flight cleanup, so another project is never blocked by it.
+  const cleaning = useRef(null);
+  const refreshQueued = useRef(false);
+  const mounted = useMounted();
   const refresh = useRef(null);
   refresh.current = () => {
+    // A newer read would supersede the cleanup reply, so defer it until cleanup settles.
+    if (cleaning.current === identityGeneration.current) { refreshQueued.current = true; return; }
     const ticket = ++generation.current;
     getMusicVideoRenderCleanup(project.id, { silent: true }).then(next => {
       if (ticket === generation.current) { setInventory(next); setLoadError(null); }
@@ -27,10 +33,9 @@ export default function CleanupStage({ board }) {
   };
   useEffect(() => {
     identityGeneration.current += 1;
+    refreshQueued.current = false;
+    setBusy(false);
     setMutationError(null);
-    return () => { identityGeneration.current += 1; };
-  }, [project.id]);
-  useEffect(() => {
     setInventory(null);
     setLoadError(null);
     refresh.current();
@@ -41,24 +46,38 @@ export default function CleanupStage({ board }) {
     const stopShotRender = subscribeSocketEvent('music-video:shot-render', onShotSettled);
     const stopReconcile = subscribeSocketReconcile(onConnect);
     return () => {
+      identityGeneration.current += 1;
       generation.current += 1;
       stopRenderCleanup();
       stopShotRender();
       stopReconcile();
     };
-  }, [project.id, project.renderHistoryId, project.updatedAt]);
+  }, [project.id]);
+  // Record edits refresh in place; identity changes are handled by the reset above.
+  const version = JSON.stringify([project.renderHistoryId, project.updatedAt]);
+  const seen = useRef({ id: project.id, version });
+  useEffect(() => {
+    const previous = seen.current;
+    seen.current = { id: project.id, version };
+    if (previous.id === project.id && previous.version !== version) refresh.current();
+  }, [project.id, version]);
 
   const clean = unusedLooks => {
-    if (cleaning.current) return;
-    cleaning.current = true;
+    const identity = identityGeneration.current;
+    if (cleaning.current === identity) return;
+    cleaning.current = identity;
     setBusy(true);
     setMutationError(null);
-    const identity = identityGeneration.current;
     const ticket = ++generation.current;
     cleanupMusicVideoRenders(project.id, { unusedLooks }, { silent: true }).then(next => {
       if (ticket === generation.current) { setInventory(next); setLoadError(null); }
     }).catch(err => { if (identity === identityGeneration.current) setMutationError(err.message); })
-      .finally(() => { cleaning.current = false; setBusy(false); });
+      .finally(() => {
+        if (!mounted.current || identity !== identityGeneration.current) return;
+        cleaning.current = null;
+        setBusy(false);
+        if (refreshQueued.current) { refreshQueued.current = false; refresh.current(); }
+      });
   };
   const finals = inventory?.finals || [];
   const eligible = finals.filter(file => !file.reason);
