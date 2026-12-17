@@ -12,7 +12,7 @@ import { stat } from 'fs/promises';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { invalidateMeatspace, invalidateMortalLoomChanges } from '../meatspace/meatspaceEvents.js';
 import { safeJSONParse, sleep } from '../../lib/fileUtils.js';
-import { ICLOUD_NOT_MATERIALIZED, materializeAndWait, readIfMaterialized, requestMaterialization } from '../../lib/icloudFile.js';
+import { ICLOUD_NOT_MATERIALIZED, isMaterializationBackedOff, materializeAndWait, readIfMaterialized, requestMaterialization } from '../../lib/icloudFile.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { getSettings, settingsEvents } from '../settings.js';
 import { isVitestRunner } from '../../lib/runtimeEnv.js';
@@ -79,6 +79,8 @@ let pinGeneration = 0;
 function pinAgainstEviction(path) {
   if (process.platform !== 'darwin') return;
   if (!path || lastPinnedPath === path) return;
+  // A recent non-zero brctl exit is backing off: unrelated settings events must not re-spawn it.
+  if (isMaterializationBackedOff(path)) return;
   lastPinnedPath = path;
   const myGeneration = ++pinGeneration;
   const stillCurrent = () => pinGeneration === myGeneration;
