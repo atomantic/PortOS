@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { trackedJsxFiles, maskedSourceOf, rawSourceOf, openingTagAt, forEachOpeningTag, lineOf, isUnnamedIconOnlyButton } from '../../a11yScanCore.js';
-import { maskComments, attributeValue, isResponsiveHiddenOnlyLabelControl, } from '../../a11yScanNames.js';
+import { maskComments, attributeValue, isResponsiveHiddenOnlyLabelControl, hasUsableAccessibleNameAttribute } from '../../a11yScanNames.js';
 import { hasCallerSuppliedName } from '../../a11yScanWrappers.js';
 import { unreachableClickTargets, unnamedControlAnchors, CONTROL_NAME_RULES, isNamed, namesId } from '../../a11yScanRules.js';
 
@@ -529,6 +529,27 @@ describe('a11y conventions: controlNames', () => {
     // makes this discriminate: a label written after `</label>` would be found
     // under either policy, so it would prove nothing.
     expect(isNamed('<label htmlFor="other" title=\'<label>\'>Other <label htmlFor="x">Rounds</label></label>\n<input id="x" type="text" />')).toBe(true);
+  });
+
+  it('gives every <video controls>/<audio controls> an accessible name (#23992)', () => {
+    // A native player exposes its transport controls but no label for the media itself, so
+    // several players on one page are indistinguishable to a screen reader (WCAG 4.1.2).
+    const unnamed = (src) => [...forEachOpeningTag(src, 'video'), ...forEachOpeningTag(src, 'audio')].filter(({ tag }) => {
+      if (!/(^|\s)controls(?=[\s/>]|$)/.test(tag)) return false;
+      return !hasUsableAccessibleNameAttribute(tag, 'aria-label') && !hasUsableAccessibleNameAttribute(tag, 'aria-labelledby');
+    });
+    expect(unnamed('<video controls src={u} />')).toHaveLength(1);
+    expect(unnamed('<audio src={u} controls preload="none" />')).toHaveLength(1);
+    expect(unnamed('<video controls aria-label="Clip" />')).toEqual([]);
+    expect(unnamed('<audio controls aria-labelledby="t" />')).toEqual([]);
+    expect(unnamed('<video muted autoPlay controls={false} />')).toEqual([]);
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      const src = rawSourceOf(file);
+      if (!src.includes('<video') && !src.includes('<audio')) continue;
+      for (const node of unnamed(src)) offenders.push(`${file}:${lineOf(src, node.index)}`);
+    }
+    expect(offenders, `<video controls>/<audio controls> with no aria-label/aria-labelledby:\n${offenders.join('\n')}`).toEqual([]);
   });
 
   it('credits a name written inside an attribute expression (#4341)', () => {

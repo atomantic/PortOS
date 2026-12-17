@@ -482,7 +482,7 @@ export default function ReferenceAnalysis({
             onSeek={seekTo}
           />
         )}
-        <audio
+        <audio aria-label="Reference audio"
           ref={audioRef}
           controls
           preload="metadata"

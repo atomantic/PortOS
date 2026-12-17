@@ -108,7 +108,7 @@ export default function ShotFinalPreviewPlayer({ project, scene, disabled = fals
   return (
     <div className="min-w-0 space-y-1.5" data-testid="shot-final-preview">
       {hasVideo ? (
-        <video
+        <video aria-label="Final shot preview video"
           key={data.url}
           src={data.url}
           className="block w-full aspect-video object-contain rounded border border-port-border bg-black"

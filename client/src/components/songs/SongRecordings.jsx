@@ -295,7 +295,7 @@ export default function SongRecordings({ recordings = [], layers = [], onChange,
       ) : (
         <ul className="space-y-2">
           {recordings.map((r) => (
-            <li key={r.id} className={`bg-port-card border rounded-lg flex items-center gap-2 px-3 py-2 ${r.muted ? 'border-port-border opacity-60' : 'border-port-border'}`}>
+            <li key={r.id} className={`bg-port-card border rounded-lg flex flex-wrap items-center gap-2 px-3 py-2 ${r.muted ? 'border-port-border opacity-60' : 'border-port-border'}`}>
               <button
                 type="button"
                 onClick={() => toggleMute(r.id)}
@@ -345,7 +345,7 @@ export default function SongRecordings({ recordings = [], layers = [], onChange,
                 </button>
               )}
               {/* Solo listen to one take */}
-              <audio controls preload="none" src={getUploadUrl(r.filename)} className="h-8 max-w-[160px] hidden sm:block" />
+              <audio aria-label="Recorded take audio" controls preload="none" src={getUploadUrl(r.filename)} className="h-8 max-w-[160px]" />
               <button type="button" onClick={() => removeRecording(r.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-500 hover:text-port-error shrink-0" aria-label="Remove take">
                 <Trash2 size={15} />
               </button>

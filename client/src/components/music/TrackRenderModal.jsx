@@ -56,7 +56,7 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
       </div>
 
       <div className="flex-1 overflow-auto px-5 py-4 space-y-4">
-        <audio controls preload="metadata" src={trackAudioUrl(audioFilename)} className="w-full">
+        <audio aria-label="Rendered track audio" controls preload="metadata" src={trackAudioUrl(audioFilename)} className="w-full">
           <track kind="captions" />
         </audio>
 

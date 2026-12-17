@@ -68,7 +68,7 @@ export default function MoodBoardItemCard({
         {item.type === 'video' && videoSrc ? (
           playing ? (
             // reference clips have no caption track
-            <video
+            <video aria-label="Mood board video"
               src={videoSrc}
               poster={src || undefined}
               controls
