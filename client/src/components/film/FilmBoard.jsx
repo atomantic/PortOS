@@ -198,8 +198,10 @@ function FilmShotsPanel({ plan, shot, position, select, lines, recording, setRec
           className="port-studio-btn"
           accept="audio/*"
           onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
             preview(0);
-            setRecording(event.target.files[0]);
+            setRecording(file);
           }}
         >
           Try narration
