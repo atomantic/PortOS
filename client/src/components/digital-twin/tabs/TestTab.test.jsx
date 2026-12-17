@@ -299,3 +299,31 @@ describe('TestTab selection state is exposed to assistive tech (#22888)', () => 
     expect(screen.getByRole('status')).toHaveTextContent('Feedback saved: Not quite');
   });
 });
+
+describe('TestTab run selection guards (#23986)', () => {
+  it('disables Run Selected Tests when no tests are selected and never dispatches an unscoped run', async () => {
+    const user = userEvent.setup();
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: 'None' }));
+    const runButton = screen.getByRole('button', { name: /Run Selected Tests/ });
+    expect(runButton).toBeDisabled();
+    await user.click(runButton);
+    expect(runSoulTests).not.toHaveBeenCalled();
+    expect(runSoulMultiTests).not.toHaveBeenCalled();
+  });
+
+  it('keeps every executed test row visible when checkboxes change after a run', async () => {
+    const user = userEvent.setup();
+    runSoulTests.mockResolvedValue({ score: 1, passed: 1, total: 1, results: [{ testId: 1, result: 'passed', response: 'hello' }] });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('rowheader', { name: /Honesty/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: /Honesty/ }));
+    expect(screen.getByRole('button', { name: /Run Selected Tests/ })).toBeDisabled();
+    expect(within(screen.getByRole('table')).getByRole('rowheader', { name: /Honesty/ })).toBeInTheDocument();
+  });
+});
