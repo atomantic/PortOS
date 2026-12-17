@@ -16,7 +16,7 @@
 
 import { query } from '../lib/db.js';
 import { getDataOverview } from './dataManager.js';
-import { registerDbRestoreCacheReset } from './dbRestoreCacheResets.js';
+import { registerDbRestoreCacheReset } from './backup/dbRestoreCacheResets.js';
 
 export const INTROSPECTION_TTL_MS = 45_000;
 

@@ -23,7 +23,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { threadRefUrl } from '../lib/threadRefKinds.js';
 import { canonicalIngredientMapping } from './catalogDB/identitySql.js';
-import { registerDbRestoreCacheReset } from './dbRestoreCacheResets.js';
+import { registerDbRestoreCacheReset } from './backup/dbRestoreCacheResets.js';
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|heic)$/i;
 // Fields that hold candidates, snapshots or logs rather than what a record uses

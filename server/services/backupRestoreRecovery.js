@@ -15,7 +15,7 @@ import { restoreReceiptsDdl } from '../lib/db/schema/core.js';
 import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { bumpChangeToken, CHANGE_TOKEN_DOMAINS } from './changeToken.js';
-import { resetDbBackedCaches } from './dbRestoreCacheResets.js';
+import { resetDbBackedCaches } from './backup/dbRestoreCacheResets.js';
 
 // Ties the replay's psql session to its operation, so recovery can prove no
 // session of that replay is still able to commit before reading "no receipt"

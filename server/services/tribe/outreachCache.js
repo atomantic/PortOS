@@ -16,7 +16,7 @@
  * accounts and provider modules (#23059).
  */
 
-import { registerDbRestoreCacheReset } from '../dbRestoreCacheResets.js';
+import { registerDbRestoreCacheReset } from '../backup/dbRestoreCacheResets.js';
 
 export const DETECTION_CACHE_TTL_MS = 120000;
 let detectionCache = null; // { key, expiresAt, promise }

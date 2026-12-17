@@ -109,7 +109,7 @@ describe('repairCommittedRestore DB-backed cache invalidation', () => {
   it('runs every registered DB-backed cache reset before reopening admission', async () => {
     const { repairCommittedRestore } = await load();
     const { databaseRestoreRecovery } = await import('../lib/db.js');
-    const { registerDbRestoreCacheReset } = await import('./dbRestoreCacheResets.js');
+    const { registerDbRestoreCacheReset } = await import('./backup/dbRestoreCacheResets.js');
     const resets = [vi.fn(), vi.fn(), vi.fn()];
     resets.forEach(registerDbRestoreCacheReset);
     resets.forEach((fn) => fn.mockClear());
