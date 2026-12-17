@@ -102,12 +102,13 @@ describe.skipIf(!chrome)('Blender film panel layout in Chromium', () => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     // The fixture has no server behind it: media and API reads fail fast instead of hanging.
-    // The film's source is the one read a tab makes itself, so it is answered here.
+    // The film's source and its model list are reads a tab makes itself (a failed list now shows a Retry row), so they are answered here.
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.pathname === '/api/music-video/mv-test/blender/files') {
         return route.fulfill({ json: { files: ['film.py', 'kit/stage.py', 'shots/s0010.py', 'plates/sky.png'].map(path => ({ path, bytes: 2048, mtime: '2026-10-01T09:00:00.000Z', text: path.endsWith('.py') })) } });
       }
+      if (url.pathname === '/api/music-video/mv-test/blender/models') return route.fulfill({ json: { models: [] } });
       if (url.pathname === '/api/music-video/mv-test/blender/file') return route.fulfill({ json: { path: url.searchParams.get('path'), content: 'def describe(ctx):\n    return {"shots": []}\n' } });
       return url.origin === new URL(fixture.origin).origin && !/^\/(api|data|socket\.io)(\/|$)/.test(url.pathname) ? route.continue() : route.abort();
     });

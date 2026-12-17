@@ -10,7 +10,7 @@ const emitModel = async (event, payload) => act(async () => {
 });
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
 import Media3DDetail from './Media3DDetail';
@@ -58,7 +58,15 @@ vi.mock('../components/media/ArExportPanel', () => ({
 vi.mock('../components/MediaImage', () => ({ default: ({ alt, src }) => <img alt={alt} src={src} /> }));
 // The rig panel owns its own readiness fetch + feature gate (covered by
 // RigPanel.test.jsx); stubbing it keeps this suite about the page.
-vi.mock('../components/media/RigPanel', () => ({ default: () => <div data-testid="rig-panel" /> }));
+// Each mount takes a fresh instance number, so a test can tell a remounted panel
+// (state reset) from one carried across a route change.
+const rigMounts = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../components/media/RigPanel', () => ({
+  default: () => {
+    const [instance] = useState(() => ++rigMounts.count);
+    return <div data-testid="rig-panel" data-instance={instance} />;
+  },
+}));
 vi.mock('../components/ui/Toast');
 
 const record = (over = {}) => ({
@@ -241,6 +249,20 @@ describe('Media3DDetail', () => {
 
     expect(screen.getByText('Second Beacon')).toBeInTheDocument();
     expect(screen.queryByText('Stale AR update')).toBeNull();
+  });
+
+  it('remounts the rig panel on navigation so its busy locks and selections cannot leak', async () => {
+    getImageTo3dModel.mockImplementation((id) => Promise.resolve(record({
+      id,
+      name: id === 'image3d-1' ? 'First Beacon' : 'Second Beacon',
+    })));
+    renderWithSwitcher();
+
+    expect(await screen.findByText('First Beacon')).toBeInTheDocument();
+    const before = screen.getByTestId('rig-panel').dataset.instance;
+    fireEvent.click(screen.getByRole('button', { name: /switch model/i }));
+    expect(await screen.findByText('Second Beacon')).toBeInTheDocument();
+    expect(screen.getByTestId('rig-panel').dataset.instance).not.toBe(before);
   });
 
   it('clears and reseeds render options for the active routed model', async () => {

@@ -1,6 +1,7 @@
 import { shotButtonClass as BUTTON } from './controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Trash2 } from '../icons';
+import ListLoadError from '../ui/ListLoadError.jsx';
 import { deleteMusicVideoFilmLook, getMusicVideoFilmLooks } from '../../services/apiMusicVideo.js';
 import { FILM_LOOK_PRESETS, describeFilmLook } from '../../lib/filmLook.js';
 import { formatBytes } from '../../lib/formatters.js';
@@ -19,18 +20,20 @@ export default function FilmLookVersions({ project, onUse }) {
   const [state, setState] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const ticket = useRef(0);
 
   useEffect(() => {
-    if (!projectId || !composed) { setState(null); return undefined; }
+    if (!projectId || !composed) { setState(null); setLoadError(null); return undefined; }
     const mine = ++ticket.current;
     const timer = setTimeout(() => {
       getMusicVideoFilmLooks(projectId, { silent: true })
-        .then((next) => { if (mine === ticket.current) setState(next); })
-        .catch(() => {});
+        .then((next) => { if (mine === ticket.current) { setState(next); setLoadError(null); } })
+        .catch((err) => { if (mine === ticket.current) setLoadError(err instanceof Error ? err : new Error('Request failed')); });
     }, 400);
     return () => clearTimeout(timer);
-  }, [projectId, composed, lookKey, project?.renderHistoryId]);
+  }, [projectId, composed, lookKey, project?.renderHistoryId, attempt]);
 
   const remove = (id) => {
     setBusyId(id);
@@ -43,6 +46,7 @@ export default function FilmLookVersions({ project, onUse }) {
   };
 
   const looks = state?.looks || [];
+  if (loadError) return <ListLoadError what="the rendered film looks" error={loadError} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!state?.available || !looks.length) return null;
   return (
     <section aria-label="Film looks rendered" className="min-w-0 space-y-2 rounded border border-port-border p-2">

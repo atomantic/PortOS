@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Box, RefreshCw } from '../../icons';
 import toast from '../../ui/Toast';
+import ListLoadError from '../../ui/ListLoadError.jsx';
+import useListResource from '../../../hooks/useListResource.js';
 import { listImageTo3dModels } from '../../../services/apiImageTo3d.js';
 import { listThreejsModels } from '../../../services/apiThreejsModels.js';
 import { useFilmApi } from './FilmApiContext.jsx';
@@ -15,17 +17,16 @@ const asList = (answer) => (Array.isArray(answer) ? answer : Array.isArray(answe
  */
 export default function BlenderModelsPanel({ projectId, onChanged }) {
   const api = useFilmApi();
-  const [models, setModels] = useState([]);
   const [picking, setPicking] = useState(false);
   const [library, setLibrary] = useState({ state: 'idle', items: [] });
   const [busy, setBusy] = useState(null);
   const [snippet, setSnippet] = useState(null);
 
-  const refresh = useCallback(
-    () => api.listMusicVideoBlenderModels(projectId, { silent: true }).then((answer) => setModels(answer?.models || [])).catch(() => {}),
+  const fetchModels = useCallback(
+    () => api.listMusicVideoBlenderModels(projectId, { silent: true }).then((answer) => answer?.models || []),
     [api, projectId],
   );
-  useEffect(() => { refresh(); }, [refresh]);
+  const { items: models, state: modelsState, error: modelsError, retry: refresh } = useListResource(fetchModels, { retainOnRetry: true });
 
   useEffect(() => {
     if (!picking) return undefined;
@@ -49,7 +50,7 @@ export default function BlenderModelsPanel({ projectId, onChanged }) {
     try {
       const answer = await call();
       setSnippet(answer.snippet);
-      await refresh();
+      refresh();
       onChanged?.();
       return true;
     } catch (error) {
@@ -71,6 +72,7 @@ export default function BlenderModelsPanel({ projectId, onChanged }) {
           <Box size={14} aria-hidden="true" /> Add 3D model
         </button>
       </div>
+      {modelsState === 'error' && <ListLoadError what="the film's 3D models" error={modelsError} onRetry={refresh} />}
       {picking && (
         <div className="min-w-0 rounded border border-port-border p-1.5">
           {library.state === 'loading' && <p role="status" className="text-xs text-port-text-muted">Loading the 3D library…</p>}

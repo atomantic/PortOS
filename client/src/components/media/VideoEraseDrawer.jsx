@@ -9,13 +9,18 @@ import { formatUsd } from '../../lib/formatters';
 import { Link } from '../../lib/router/index.js';
 import { eraseVideo, getVideoErasePlan } from '../../services/apiImageVideo';
 import { Loader2 } from '../icons';
+import useMounted from '../../hooks/useMounted';
 import Drawer from '../Drawer';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import VideoMaskPainter from './VideoMaskPainter';
+
+const PLAN_DEBOUNCE_MS = 250;
 
 export default function VideoEraseDrawer({
   item, onClose, onQueued, musicVideo = null,
 }) {
+  const mountedRef = useMounted();
   const open = Boolean(item);
   const itemId = item?.id ?? null;
   const videoSrc = item?.filename ? `/data/videos/${encodeURIComponent(item.filename)}` : null;
@@ -37,6 +42,7 @@ export default function VideoEraseDrawer({
   const [planLoading, setPlanLoading] = useState(false);
   const [planError, setPlanError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmingClose, setConfirmingClose] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -53,6 +59,7 @@ export default function VideoEraseDrawer({
     setSelectOnComplete(false);
     setPlan(null);
     setPlanError(null);
+    setConfirmingClose(false);
   }, [open, itemId]);
 
   const hasKeypoints = keypoints.length > 0;
@@ -60,26 +67,37 @@ export default function VideoEraseDrawer({
   useEffect(() => {
     if (!open || !itemId) return undefined;
     let active = true;
+    const controller = new AbortController();
+    // Hold submit while the (debounced) estimate is stale.
     setPlanLoading(true);
     setPlanError(null);
-    getVideoErasePlan(itemId, {
-      method,
-      startSec: startSec === '' ? undefined : startSec,
-      endSec: endSec === '' ? undefined : endSec,
-      hasMask,
-      hasKeypoints,
-      enablePass2Refinement,
-    }).then((res) => {
-      if (!active) return;
-      setPlan(res?.plan ?? null);
-    }).catch((err) => {
-      if (!active) return;
-      setPlan(null);
-      setPlanError(err?.message || 'Could not check video erase plan');
-    }).finally(() => {
-      if (active) setPlanLoading(false);
-    });
-    return () => { active = false; };
+    // Each plan read spawns ffprobe on the server: wait out typing in the range
+    // fields, and abort a superseded read so probes never pile up.
+    const timer = setTimeout(() => {
+      getVideoErasePlan(itemId, {
+        method,
+        startSec: startSec === '' ? undefined : startSec,
+        endSec: endSec === '' ? undefined : endSec,
+        hasMask,
+        hasKeypoints,
+        enablePass2Refinement,
+        signal: controller.signal,
+      }).then((res) => {
+        if (!active) return;
+        setPlan(res?.plan ?? null);
+      }).catch((err) => {
+        if (!active) return;
+        setPlan(null);
+        setPlanError(err?.message || 'Could not check video erase plan');
+      }).finally(() => {
+        if (active) setPlanLoading(false);
+      });
+    }, PLAN_DEBOUNCE_MS);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [open, itemId, method, startSec, endSec, hasMask, hasKeypoints, enablePass2Refinement]);
 
   const hasTarget = method === 'fal-bria'
@@ -116,7 +134,7 @@ export default function VideoEraseDrawer({
       toast.error(err?.message || 'Could not queue video erase', { id: toastId });
       return null;
     });
-    setSubmitting(false);
+    if (mountedRef.current) setSubmitting(false);
     if (result?.job) {
       onQueued?.(result.job);
       toast.success('Erase job queued — watch progress in the queue', { id: toastId });
@@ -127,12 +145,29 @@ export default function VideoEraseDrawer({
   }, [
     itemId, submitting, blocked, hasTarget, hasMask, method, keypoints, prompt, maskPrompt,
     startSec, endSec, compositeMaskOnly, featherPx, enablePass2Refinement, musicVideo, selectOnComplete,
-    onQueued, onClose,
+    onQueued, onClose, mountedRef,
   ]);
 
+  // Escape, the backdrop and Cancel all land here: painted work is not
+  // discarded without asking.
+  const requestClose = useCallback(() => {
+    if (hasMask || hasKeypoints) setConfirmingClose(true);
+    else onClose();
+  }, [hasMask, hasKeypoints, onClose]);
+
   return (
-    <Drawer open={open} onClose={onClose} title="Erase object from video" size="lg">
+    <Drawer open={open} onClose={requestClose} title="Erase object from video" size="lg">
       <div className="space-y-4">
+        {confirmingClose && (
+          <InlineConfirmRow
+            question="Discard the painted mask and keypoints?"
+            confirmText="Discard"
+            cancelText="Keep editing"
+            autoFocus
+            onConfirm={onClose}
+            onCancel={() => setConfirmingClose(false)}
+          />
+        )}
         <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <legend className="text-xs font-medium text-gray-400 mb-1">Eraser model</legend>
           <label
@@ -351,7 +386,7 @@ export default function VideoEraseDrawer({
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="px-3 py-1.5 text-xs rounded border border-port-border text-gray-300 hover:text-white"
           >
             Cancel
