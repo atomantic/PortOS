@@ -791,7 +791,8 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     onMic: toggleCapture,
     onMode: toggleHandsFree,
     onInterrupt: handleInterrupt,
-    onEnd: endCall,
+    // Through the event, so a surface hosting the console hears that the call ended.
+    onEnd: () => window.dispatchEvent(new Event(END_CALL_EVENT)),
     avatarIdlePaused,
     onClear: handleClear,
     agentName: globalPersonality?.name || '',
