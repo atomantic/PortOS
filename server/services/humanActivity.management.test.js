@@ -4,7 +4,7 @@ vi.mock('../lib/db.js', () => ({ ensureSchema: vi.fn(), query: vi.fn(), withTran
 vi.mock('./socketIo.js', () => ({ emitToOperators: vi.fn() }));
 import { afterTransactionCommitOnce, query } from '../lib/db.js';
 import { emitToOperators } from './socketIo.js';
-import { deleteEvents, eraseEvents, recordEvents, listEvents, listConversations, sourceStats } from './humanActivity.js';
+import { deleteEvents, eraseEvents, stripParticipantsForAccount, recordEvents, listEvents, listConversations, sourceStats } from './humanActivity.js';
 beforeEach(() => { emitToOperators.mockClear(); query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 }); });
 it('groups and counts Signal conversations by the stored conversation identifier', async () => {
   query.mockResolvedValueOnce({ rows: [{ chat_guid: 'first', event_count: 2 }, { chat_guid: 'second', event_count: 1 }] });
@@ -176,5 +176,25 @@ it('defers the deleteEvents emit to COMMIT when a caller owns the transaction', 
   expect(emitToOperators).not.toHaveBeenCalled();
   commit();
   expect(emitToOperators).toHaveBeenCalledTimes(1);
+  expect(emitToOperators).toHaveBeenCalledWith('timeline:changed', {});
+});
+
+it('emits timeline:changed when stripParticipantsForAccount repaired rows only, deferred to COMMIT in a caller transaction', async () => {
+  query.mockResolvedValueOnce({ rowCount: 0 });
+  await stripParticipantsForAccount('acct-1', 'gmail', ['alias@example.com']);
+  expect(emitToOperators).not.toHaveBeenCalled();
+
+  query.mockResolvedValueOnce({ rowCount: 2 });
+  expect(await stripParticipantsForAccount('acct-1', 'gmail', ['alias@example.com'])).toBe(2);
+  expect(emitToOperators).toHaveBeenCalledTimes(1);
+  expect(emitToOperators).toHaveBeenCalledWith('timeline:changed', {});
+
+  emitToOperators.mockClear();
+  const client = { query: vi.fn().mockResolvedValue({ rowCount: 3 }) };
+  let commit;
+  afterTransactionCommitOnce.mockImplementationOnce((_client, _key, notify) => { commit = notify; });
+  await stripParticipantsForAccount('acct-1', 'gmail', ['alias@example.com'], { client });
+  expect(emitToOperators).not.toHaveBeenCalled();
+  commit();
   expect(emitToOperators).toHaveBeenCalledWith('timeline:changed', {});
 });

@@ -695,6 +695,7 @@ export async function stripParticipantsForAccount(accountId, source, aliasEmails
   const repaired = result.rowCount || 0;
   if (repaired > 0) {
     console.log(`🗓️  Repaired ${repaired} activity event(s) for account ${accountId} (${emails.length} owner alias(es) stripped)`);
+    notifyTimelineChanged(client);
   }
   return repaired;
 }
