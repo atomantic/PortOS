@@ -10,7 +10,7 @@ afterAll(cleanupTempDataRoots);
 
 // Camera and microphone authority (#11272). Start and stop are plain writes under
 // the default-deny gate (#16018), whose principal matrix lives in
-// services/authGate.test.js. This suite keeps the HOST_CONTROL_GET_ROUTES live
+// services/authGate.test.js. This suite keeps the host-control live
 // feeds: a remote caller is refused before it subscribes to a running feed, and an
 // authorized caller still receives the stream.
 const auth = vi.hoisted(() => ({ enabled: false }));

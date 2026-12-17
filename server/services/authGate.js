@@ -315,8 +315,9 @@ export const assertHostControl = (req) => {
 
 // Applies requireHostControl to every request lib/hostControlRoutes.js names:
 // every /api write outside the explicit public, peer and broker surfaces, plus
-// the listed sensitive GETs. Mounted once, right after authGate, so a new
-// route is gated by default rather than by remembering to list it (#16018).
+// every read under an 'operator' mount and the listed sensitive GETs. Mounted
+// once, right after authGate, so a new route is gated by default rather than by
+// remembering to list it (#16018).
 export const hostControlRouteGate = (req, res, next) => (
   isHostControlRoute(req.method, req.path) && !isLoopbackStatusRequest(req, req.path.toLowerCase())
     ? requireHostControl(req, res, next)

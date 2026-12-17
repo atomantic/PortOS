@@ -103,7 +103,9 @@ Mount the route in `server/index.js`. Use reusable `server/lib/schema/` schemas 
 `validateRequest` and send errors through the centralized handler. Register
 operation metadata and errors in `server/lib/apiOperationContracts.js`, adding
 `x-portos-tool` if the operation is agent-callable. Declare emitted events in
-`server/lib/socketContracts/`. See the
+`server/lib/socketContracts/`. Declare a new mount's read access as `'operator'`
+or `'open'` in `READ_ACCESS_BY_MOUNT` (`server/lib/hostControlRoutes.js`), and
+list a private read under an `'open'` mount in `HOST_CONTROL_GET_ROUTES`. See the
 [API tool contract](API_TOOL_CONTRACT.md).
 
 The route and the documentation register the same request schema object.

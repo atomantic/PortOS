@@ -7,7 +7,7 @@
  * mounted route graph pinned by server/test/guards/modules/hostControlCoverage.test.js. A router suite
  * keeps only what those cannot see: that the router still works behind the real
  * gates for a local operator and a delegated `PORTOS_API_TOKEN` agent session,
- * and the refusal of any HOST_CONTROL_GET_ROUTES read it serves.
+ * and the refusal of any host-control read it serves.
  *
  * The calling suite owns its mocks; it must double `services/auth.js` so that
  * `isAuthEnabled()` reads the `auth.enabled` flag it passes here, and redirect
