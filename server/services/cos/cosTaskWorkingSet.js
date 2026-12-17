@@ -91,7 +91,13 @@ export async function writeTaskList(source, tasks, original = tasks, dependencie
   return version;
 }
 
-/** Test hook: forget every cached working set. */
-export function __resetTaskCache() {
+/**
+ * Forget every cached working set. A restored database can carry an equal or
+ * lower queue version than the cache, which version checks alone would trust.
+ */
+export function clearTaskWorkingSetCache() {
   snapshotCache.clear();
 }
+
+/** Test hook: forget every cached working set. */
+export const __resetTaskCache = clearTaskWorkingSetCache;

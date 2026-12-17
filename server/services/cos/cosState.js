@@ -490,6 +490,20 @@ function dropRuntimeCaches() {
   lastStatePayload = null;
 }
 
+/**
+ * A live PostgreSQL restore replaces cos_agents and its version counter
+ * underneath this process, so the cached state and agent diff baseline would
+ * be written back over restored rows. Serialized with every state mutation;
+ * the generation bump makes an in-flight read retry instead of caching a
+ * pre-restore load.
+ */
+export function invalidateCosStateAfterDbRestore() {
+  return withStateLock(() => {
+    restoreGeneration += 1;
+    dropRuntimeCaches();
+  }, 'invalidateCosStateAfterDbRestore');
+}
+
 async function loadAgentStore() {
   const { version, rows } = await loadAgentRows();
   const persisted = new Map(rows.map((row) => [row.id, row.body]));
