@@ -32,6 +32,8 @@ import SceneRenderInputs from './SceneRenderInputs.jsx';
 import SceneRenderTarget from './SceneRenderTarget.jsx';
 import SceneSequenceCoverage from './SceneSequenceCoverage.jsx';
 import SceneStoryboardClip from './SceneStoryboardClip.jsx';
+// Eager on purpose: lazy-loading it broke the shared song-clock audition in SceneCard.browser.test.js.
+import SceneTakeCompareModal from './SceneTakeCompareModal.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 import SceneTimingPlan from './SceneTimingPlan.jsx';
 import SharedTakeOffers from '../SharedTakeOffers.jsx';
@@ -41,7 +43,6 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
 
 const VideoEraseDrawer = lazyWithReload(() => import('../../media/VideoEraseDrawer.jsx'));
 const VideoUpscaleDrawer = lazyWithReload(() => import('../../media/VideoUpscaleDrawer.jsx'));
-const SceneTakeCompareModal = lazyWithReload(() => import('./SceneTakeCompareModal.jsx'));
 const SceneClipRefinement = lazyWithReload(() => import('./SceneClipRefinement.jsx'));
 
 function SceneClipMediaPreview({
@@ -448,10 +449,10 @@ export default function SceneVideoTakesSection({
       )}
       {canCompare && <button type="button" className={SECONDARY_BUTTON} onClick={() => setComparing(true)}>Compare takes</button>}
       {canCompare && comparing && (
-        <Suspense fallback={null}><SceneTakeCompareModal key={JSON.stringify([project?.id, scene.sceneId, songUrl, project?.audioRevision])}
+        <SceneTakeCompareModal key={JSON.stringify([project?.id, scene.sceneId, songUrl, project?.audioRevision])}
           scene={scene} videoTakes={videoTakes} songUrl={songUrl} preMusic={preMusic} aspect={composition.aspect} onClose={() => setComparing(false)}
           onSelect={!locked && actions.onSelectTake ? (take) => actions.onSelectTake(scene, take) : null}
-          busy={takes.busy || takes.pending?.size > 0 || shotSaves > 0 || shotMoves > 0} /></Suspense>
+          busy={takes.busy || takes.pending?.size > 0 || shotSaves > 0 || shotMoves > 0} />
       )}
       {stillPicture ? (
         <ScenePicturePreview scene={previewScene} projectId={project?.id} beats={project?.audioAnalysis?.beats} fps={photoFps} cameras={project?.cameras} />
