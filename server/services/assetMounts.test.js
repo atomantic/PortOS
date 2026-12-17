@@ -38,6 +38,13 @@ afterAll(() => {
 
 // Dynamic, not a static import: the `vi.mock` factory above closes over
 // `tempRoot`, and a static import would be hoisted above that binding.
+// The REAL peer predicates run against this registry (as in peerPullAuthorization.test.js).
+const peers = [];
+vi.mock('./instances.js', async () => ({
+  ...(await vi.importActual('./instances.js')),
+  getPeers: async () => peers,
+}));
+
 const { ASSET_DIR_ROUTES, ASSET_MOUNTS, isClientPage, mountAssetRoutes, mountClientDist } = await import('./assetMounts.js');
 
 // Stand-in for the SPA fallback `server/index.js` installs after the asset
@@ -311,11 +318,17 @@ describe('the voice-profile asset gate', () => {
     })));
   });
 
-  it('keeps benchmark and checkpoint audition WAVs playable', async () => {
+  it('requires host authority for benchmark and checkpoint audition WAVs', async () => {
     for (const file of [benchmark, audition]) {
-      const res = await remote.get(base + '/' + file);
-      expect(res.status, file).toBe(200);
-      expect(res.text, file).toBe('FIXTURE');
+      const denied = await remote.get(base + '/' + file);
+      expect(denied.status, file).toBe(403);
+      expect(denied.body.code, file).toBe('HOST_CONTROL_FORBIDDEN');
+      for (const operator of [local, delegated]) {
+        const res = await operator.get(base + '/' + file);
+        expect(res.status, file).toBe(200);
+        expect(res.text, file).toBe('FIXTURE');
+        expect(res.headers['cache-control'], file).toBe('private, no-store');
+      }
     }
   });
 
@@ -470,6 +483,62 @@ describe('the writers-room draft-body gate', () => {
       '/data/writers-room/works/wr-work-1/drafts/..%2fanalysis.md',
       '/data/writers-room/works/wr-work-1/drafts/../analysis/evaluate.json',
     ]) expect((await request(app).get(path)).status, path).toBe(404);
+  });
+});
+
+describe('the paired-peer pull gate on /data/* mounts', () => {
+  const PEER_MOUNTS = ['images', 'image-thumbnails', 'image-refs', 'videos', 'video-thumbnails',
+    'video-poster-thumbnails', 'music', 'audio', 'models', 'writers-room/works'];
+  const asPeer = (peerId) => request(remoteRequestHandler((req, res) => {
+    req.portosAuthContext = { enabled: true, authenticated: true, method: 'peer', peerId };
+    app(req, res);
+  }));
+  const asSession = request(remoteRequestHandler((req, res) => {
+    req.portosAuthContext = { enabled: true, authenticated: true, method: 'session' };
+    app(req, res);
+  }));
+  const paths = {
+    images: 'probe.png', 'image-thumbnails': 'missing.webp', 'image-refs': 'r.png', videos: 'v.mp4',
+    'video-thumbnails': 'poster.jpg', 'video-poster-thumbnails': 'p.webp', music: 'm.mp3', audio: 'a.mp3',
+    models: 'm.glb', 'writers-room/works': 'wr-work-1/drafts/d1.md',
+  };
+
+  beforeAll(() => {
+    for (const [dir, file] of Object.entries(paths)) {
+      if (dir === 'writers-room/works' || dir === 'images' || dir === 'video-thumbnails') continue;
+      mkdirSync(join(tempRoot, dir), { recursive: true });
+      writeFileSync(join(tempRoot, dir, file), 'BYTES');
+    }
+    peers.push(
+      { id: 'p-ok', instanceId: 'inst-ok', enabled: true, syncEnabled: true, directions: ['outbound'], syncCategories: { writersRoomWorks: true } },
+      { id: 'p-nowr', instanceId: 'inst-nowr', enabled: true, syncEnabled: true, directions: ['outbound'], syncCategories: {} },
+      { id: 'p-off', instanceId: 'inst-off', enabled: true, syncEnabled: false, directions: ['outbound'], syncCategories: { writersRoomWorks: true } },
+    );
+  });
+
+  it.each(PEER_MOUNTS)('refuses an outbound-disabled peer on /data/%s', async (dir) => {
+    const res = await asPeer('p-off').get(`/data/${dir}/${paths[dir]}`);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('PEER_PULL_FORBIDDEN');
+  });
+
+  it('refuses a peer whose id is not in the registry', async () => {
+    expect((await asPeer('gone').get('/data/images/probe.png')).status).toBe(403);
+  });
+
+  it('refuses drafts to a peer without the writersRoomWorks category', async () => {
+    const res = await asPeer('p-nowr').get('/data/writers-room/works/wr-work-1/drafts/d1.md');
+    expect(res.status).toBe(403);
+  });
+
+  it('serves permitted peers, operators and the unauthenticated local path', async () => {
+    const ok = asPeer('p-ok');
+    expect((await ok.get('/data/images/probe.png')).text).toBe('PNGBYTES');
+    expect((await ok.get('/data/writers-room/works/wr-work-1/drafts/d1.md')).text).toBe('# body');
+    // Outbound-allowed peer without a category still pulls media assets.
+    expect((await asPeer('p-nowr').get('/data/images/probe.png')).status).toBe(200);
+    expect((await asSession.get('/data/writers-room/works/wr-work-1/drafts/d1.md')).status).toBe(200);
+    expect((await request(app).get('/data/images/probe.png')).status).toBe(200);
   });
 });
 
