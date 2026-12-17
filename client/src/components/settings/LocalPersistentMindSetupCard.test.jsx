@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiLocalLlm.js', () => ({
@@ -10,8 +10,16 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   controlOllamaService: vi.fn(),
 }));
 vi.mock('../ui/Toast');
+const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../../services/socket', () => ({
+  default: {
+    on: (event, handler) => socketHandlers.set(event, handler),
+    off: (event) => socketHandlers.delete(event),
+    emit: vi.fn(),
+  },
+}));
 
-import { getLocalPersistentMindSetup, applyLocalPersistentMindSetup, installLocalLlmModel } from '../../services/apiLocalLlm.js';
+import { getLocalPersistentMindSetup, applyLocalPersistentMindSetup, installLocalLlmModel, controlOllamaService } from '../../services/apiLocalLlm.js';
 import toast from '../ui/Toast';
 import LocalPersistentMindSetupCard from './LocalPersistentMindSetupCard.jsx';
 
@@ -123,5 +131,49 @@ describe('LocalPersistentMindSetupCard', () => {
       { silent: true },
     ));
     await waitFor(() => expect(onApplied).toHaveBeenCalled());
+  });
+
+  it('offers Retry after a failed first load instead of vanishing', async () => {
+    getLocalPersistentMindSetup.mockRejectedValueOnce(new Error('boom'));
+    render(<MemoryRouter><LocalPersistentMindSetupCard /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom');
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByTestId('local-persistent-mind-setup')).toBeInTheDocument();
+  });
+
+  it('keeps the card and focus when a Refresh fails', async () => {
+    render(<MemoryRouter><LocalPersistentMindSetupCard /></MemoryRouter>);
+    const refresh = await screen.findByRole('button', { name: /refresh local persistent mind setup/i });
+    getLocalPersistentMindSetup.mockRejectedValueOnce(new Error('offline'));
+    refresh.focus();
+    fireEvent.click(refresh);
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+    expect(screen.getByTestId('local-persistent-mind-setup')).toBeInTheDocument();
+    expect(refresh).toHaveFocus();
+  });
+
+  it('starts Ollama once, silences the API toast and reports one failure', async () => {
+    getLocalPersistentMindSetup.mockResolvedValue({
+      ...applicableSetup,
+      steps: [{ id: 'ollama-running', status: 'todo', detail: 'Not running', action: { kind: 'start-ollama' } }],
+    });
+    controlOllamaService.mockRejectedValue(new Error('no daemon'));
+    render(<MemoryRouter><LocalPersistentMindSetupCard /></MemoryRouter>);
+    const start = await screen.findByRole('button', { name: /start ollama/i });
+    act(() => { start.click(); start.click(); });
+    await waitFor(() => expect(start).toBeEnabled());
+    expect(controlOllamaService).toHaveBeenCalledTimes(1);
+    expect(controlOllamaService).toHaveBeenCalledWith('start', { silent: true });
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads the checklist when a runtime changes elsewhere, not on progress ticks', async () => {
+    render(<MemoryRouter><LocalPersistentMindSetupCard /></MemoryRouter>);
+    await screen.findByTestId('local-persistent-mind-setup');
+    await act(async () => { socketHandlers.get('localLlm:progress')({ event: 'progress' }); });
+    expect(getLocalPersistentMindSetup).toHaveBeenCalledTimes(1);
+    await act(async () => { socketHandlers.get('localLlm:progress')({ event: 'complete' }); });
+    await act(async () => { socketHandlers.get('software:changed')({ reason: 'ollama' }); });
+    expect(getLocalPersistentMindSetup).toHaveBeenCalledTimes(3);
   });
 });

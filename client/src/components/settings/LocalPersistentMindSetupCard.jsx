@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import {
   AlertTriangle,
@@ -23,6 +23,9 @@ import {
   installLocalLlmBackend,
   installLocalLlmModel,
 } from '../../services/apiLocalLlm.js';
+import useMounted from '../../hooks/useMounted';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { useSocketResource } from '../../hooks/useSocketResource';
 
 const STEP_ICON = {
   ready: CheckCircle2,
@@ -39,61 +42,75 @@ const CATALOG_PAGE = {
   label: getNavPageForPath(LOCAL_RUNTIME_MANAGE_URLS.ollama)?.breadcrumb || 'Model catalog',
 };
 
+// Installs and service starts run elsewhere too (Runtimes card, Software page),
+// so re-read the checklist when one of them finishes.
+const SETUP_EVENTS = ['localLlm:progress', 'software:changed'];
+const TERMINAL_PROGRESS = new Set(['complete', 'error', 'canceled', 'cancelled']);
+const readSetup = () => getLocalPersistentMindSetup({ silent: true });
+const isSetupChange = (frame, event) => event !== 'localLlm:progress' || TERMINAL_PROGRESS.has(frame?.event);
+
 export default function LocalPersistentMindSetupCard({
   className = '',
   compact = false,
   onApplied,
 }) {
-  const [setup, setSetup] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { data: setup, loading, error: loadError, refetch } = useSocketResource(readSetup, {
+    events: SETUP_EVENTS,
+    matchesEvent: isSetupChange,
+  });
   const [busy, setBusy] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const mounted = useMounted();
 
-  const refresh = useCallback(async () => {
-    try {
-      const next = await getLocalPersistentMindSetup({ silent: true });
-      setSetup(next);
-    } catch {
-      setSetup(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // Refresh keeps the card and its buttons mounted so keyboard focus survives.
+  const refresh = useSingleFlight(async () => {
+    setRefreshing(true);
+    await refetch();
+    if (mounted.current) setRefreshing(false);
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const next = await getLocalPersistentMindSetup({ silent: true });
-        if (!cancelled) setSetup(next);
-      } catch {
-        if (!cancelled) setSetup(null);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  const run = async (key, fn, successMessage) => {
+  const run = useSingleFlight(async (key, fn, successMessage) => {
     setBusy(key);
+    let result;
+    let failed = false;
     try {
-      const result = await fn();
+      result = await fn();
       if (result?.canceled) toast.info('Model download canceled');
       else if (successMessage) toast.success(successMessage);
-      await refresh();
-      if (!result?.canceled) onApplied?.(result);
     } catch (error) {
+      failed = true;
       toast.error(error?.message || 'Setup step failed');
-      await refresh();
-    } finally {
-      setBusy(null);
     }
-  };
+    if (!mounted.current) return;
+    await refetch();
+    if (!mounted.current) return;
+    if (!failed && !result?.canceled) onApplied?.(result);
+    setBusy(null);
+  });
 
   if (loading) {
     return (
       <div className={`bg-port-card border border-port-border rounded-xl p-4 text-xs text-gray-500 ${className}`}>
         Checking whether this host should use a free local Persistent Mind…
+      </div>
+    );
+  }
+
+  if (!setup && loadError) {
+    return (
+      <div className={`bg-port-card border border-port-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs ${className}`}>
+        <p role="alert" className="text-port-warning min-w-0 break-words">
+          Could not check local Persistent Mind setup: {loadError.message}
+        </p>
+        <button
+          type="button"
+          onClick={refresh}
+          aria-busy={refreshing}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-port-border text-gray-400 hover:text-white text-xs"
+        >
+          <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
+          Retry
+        </button>
       </div>
     );
   }
@@ -192,7 +209,7 @@ export default function LocalPersistentMindSetupCard({
           <button
             type="button"
             disabled={Boolean(busy)}
-            onClick={() => run('install', () => installLocalLlmBackend('ollama'), 'Ollama install started')}
+            onClick={() => run('install', () => installLocalLlmBackend('ollama', { silent: true }), 'Ollama install started')}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs font-medium disabled:opacity-50"
           >
             {busy === 'install' ? <BrailleSpinner /> : <Download size={12} />}
@@ -203,7 +220,7 @@ export default function LocalPersistentMindSetupCard({
           <button
             type="button"
             disabled={Boolean(busy)}
-            onClick={() => run('start', () => controlOllamaService('start'), 'Ollama start requested')}
+            onClick={() => run('start', () => controlOllamaService('start', { silent: true }), 'Ollama start requested')}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs font-medium disabled:opacity-50"
           >
             {busy === 'start' ? <BrailleSpinner /> : <Play size={12} />}
@@ -254,14 +271,21 @@ export default function LocalPersistentMindSetupCard({
         <button
           type="button"
           disabled={Boolean(busy)}
-          onClick={() => { setLoading(true); refresh(); }}
+          onClick={refresh}
+          aria-busy={refreshing}
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-port-border text-gray-400 hover:text-white text-xs disabled:opacity-50"
           aria-label="Refresh local Persistent Mind setup"
         >
-          <RefreshCw size={12} className={busy ? 'animate-spin' : ''} />
+          <RefreshCw size={12} className={busy || refreshing ? 'animate-spin' : ''} />
           Refresh
         </button>
       </div>
+
+      {loadError && (
+        <p role="alert" className="text-xs text-port-warning break-words">
+          Could not refresh: {loadError.message}. Showing the last result; use Refresh to retry.
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         {ready
