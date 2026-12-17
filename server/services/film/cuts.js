@@ -1,10 +1,13 @@
 /** Shared cut queue and retention. Owners can wrap the join with finishing and draft publication. */
+import { randomBytes } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite } from '../../lib/fileCore.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { blenderRefusal, blenderRendersDir, blenderScratchDir, readBlenderJson } from './workspace.js';
 import { blenderNotSynced, planBlenderCut, readBlenderFilm } from './film.js';
+import { filmOwnerKey } from './owner.js';
 import { blenderLeadSec } from './manifest.js';
 import { assembleBlenderVideo } from './assemble.js';
 import { requireFfmpeg } from './encode.js';
@@ -17,7 +20,17 @@ const KEPT_PER_QUALITY = 8;
 
 const cutsDir = (owner) => join(blenderRendersDir(owner), 'cuts');
 
-async function recordCut(owner, cut) {
+// owner → serialized cut bookkeeping. Holds the 409 check-and-register and the
+// cuts.json read-modify-write. Callbacks never await each other or the ffmpeg run,
+// so nothing nests inside this queue.
+const cutQueue = createKeyCachedQueue();
+const onCutQueue = (owner, work) => cutQueue(filmOwnerKey(owner), work);
+
+const newCutId = (quality) => `${quality}-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`;
+
+const recordCut = (owner, cut) => onCutQueue(owner, () => writeCut(owner, cut));
+
+async function writeCut(owner, cut) {
   const listed = await readBlenderJson(blenderCutsFile(owner), []);
   const all = [cut, ...(Array.isArray(listed) ? listed : []).filter((entry) => entry?.id !== cut.id)];
   const kept = [];
@@ -39,7 +52,7 @@ async function runCut(entry, { owner, quality, audioPath, finish, afterCut }) {
     const film = await readBlenderFilm(owner);
     if (!film.shots.length) throw new Error('Sync shots from scripts first');
     const plan = planBlenderCut(film, quality);
-    const id = `${quality}-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    const id = newCutId(quality);
     const output = join(cutsDir(owner), `${id}.mp4`);
     await mkdir(cutsDir(owner), { recursive: true });
     log.write(`PortOS: ${quality} cut of ${film.shots.length} shots (${plan.missing.length} black, ${plan.stale.length} out of date)`);
@@ -69,10 +82,12 @@ async function runCut(entry, { owner, quality, audioPath, finish, afterCut }) {
 export async function startBlenderCut(owner, { quality, audioPath = null, finish = null, afterCut = null }) {
   await requireFfmpeg();
   if (!(await readBlenderFilm(owner)).shots.length) throw blenderNotSynced();
-  if (activeBlenderJobs(owner).some(({ job }) => job.kind === 'cut')) {
-    throw blenderRefusal('A cut is already being assembled for this project', 'MUSIC_VIDEO_BLENDER_CUT_IN_PROGRESS', 409);
-  }
-  const entry = createBlenderJob(owner, { kind: 'cut', quality });
+  const entry = await onCutQueue(owner, () => {
+    if (activeBlenderJobs(owner).some(({ job }) => job.kind === 'cut')) {
+      throw blenderRefusal('A cut is already being assembled for this project', 'MUSIC_VIDEO_BLENDER_CUT_IN_PROGRESS', 409);
+    }
+    return createBlenderJob(owner, { kind: 'cut', quality });
+  });
   Promise.resolve()
     .then(() => maintenance.run('composition', 'Blender film cut', () => runCut(entry, { owner, quality, audioPath, finish, afterCut }), { continuation: true }))
     .then(() => updateBlenderJob(entry, { status: 'done', index: 100, total: 100 }), (error) => {
