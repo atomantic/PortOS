@@ -41,8 +41,9 @@ output, response bodies, headers, credentials, or private paths. Names/types
 are limited to 80 characters and the message to 512; omit unrelated diagnostics.
 
 Create a temporary file with `REVIEWER_OUTCOME="$(mktemp)"` and write that JSON
-using a structured serializer. Set `REVIEWER_OUTCOME_URL` to the endpoint in
-the enclosing task prompt, then send it:
+using a structured serializer. Set the shell placeholder `REVIEWER_OUTCOME_URL` (a local variable, not an
+exported PortOS env var) to the endpoint in the enclosing task prompt, then
+send it:
 
 ```bash
 curl --fail-with-body -sS -X POST "$REVIEWER_OUTCOME_URL" \
