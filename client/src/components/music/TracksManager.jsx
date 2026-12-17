@@ -191,9 +191,12 @@ export default function TracksManager() {
   // A track or album changed elsewhere: refresh both lists in place. The editor form hydrates once
   // per selection, so unsaved edits stay.
   const rereadLists = useCallback(async () => {
-    const [trackList, albumList] = await Promise.all([listTracks({ silent: true }), listAlbums({ silent: true })]).catch(() => []);
-    if (Array.isArray(trackList)) setTracks(trackList);
-    if (Array.isArray(albumList)) setAlbums(albumList);
+    const lists = await Promise.all([listTracks({ silent: true }), listAlbums({ silent: true })]).catch(() => null);
+    // A failed background read keeps the lists already shown.
+    if (!lists) return;
+    const [first, second] = lists;
+    if (Array.isArray(first)) setTracks(first);
+    if (Array.isArray(second)) setAlbums(second);
   }, []);
   const refreshLists = useCoalescedRead(rereadLists);
   useSocketEvent('track:changed', refreshLists, { reconcile: refreshLists });
