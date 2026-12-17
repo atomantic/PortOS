@@ -342,6 +342,10 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/update/software/auto',
   // Enumerates host processes and exposes full command lines and agent prompts (#19170).
   'GET /api/agents',
+  // Command history holds shell command lines, host workspace paths and command output (#23650).
+  'GET /api/history',
+  'GET /api/history/stats',
+  'GET /api/history/actions',
   // Host runtime probes and repository inspection (#19025).
   'GET /api/git/submodules/status',
   'GET /api/rigging/readiness',
