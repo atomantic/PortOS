@@ -19,6 +19,7 @@ import {
   CAST_STEP,
   park,
   logParkedRun,
+  parkReconcileFailure,
 } from './autonomousRunStore.js';
 import {
   rendersFromCode,
@@ -374,18 +375,18 @@ export async function onRenderEvent({ projectId, jobId, status, error, abandoned
 export function registerReconciliation(advanceInBackground) {
   musicVideoEvents.on('cast-and-sets', ({ projectId }) => {
     if (!projectId) return;
-    reconcileCastAndSets(projectId, advanceInBackground).catch((err) => console.error(`❌ Autonomous music video could not settle on Cast & Sets: ${err.message}`));
+    reconcileCastAndSets(projectId, advanceInBackground).catch((err) => parkReconcileFailure(projectId, err, 'could not settle on Cast & Sets'));
   });
 
   musicVideoEvents.on('render', (event) => {
-    onRenderEvent(event).catch((err) => console.error(`❌ Autonomous music video could not settle on its final render: ${err.message}`));
+    onRenderEvent(event).catch((err) => parkReconcileFailure(event.projectId, err, 'could not settle on its final render'));
   });
 
   musicVideoEvents.on('auto-review', (event) => {
-    onAutoReviewEvent(event).catch((err) => console.error(`❌ Autonomous music video could not settle on its final revision: ${err.message}`));
+    onAutoReviewEvent(event).catch((err) => parkReconcileFailure(event.projectId, err, 'could not settle on its final revision'));
   });
 
   musicVideoEvents.on('production', (event) => {
-    onProductionEvent(event).catch((err) => console.error(`❌ Autonomous music video could not settle on production: ${err.message}`));
+    onProductionEvent(event).catch((err) => parkReconcileFailure(event.projectId, err, 'could not settle on production'));
   });
 }

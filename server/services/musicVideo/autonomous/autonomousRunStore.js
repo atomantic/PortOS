@@ -176,6 +176,26 @@ export async function park(projectId, status, patch) {
 }
 
 /**
+ * Settle a failed background step (an advance-loop write, a reconcile callback) by
+ * parking the run this process still owns as `failed`, so Resume is not refused with
+ * 409 ALREADY_RUNNING. Best-effort and never throws: a run that was stopped,
+ * canceled or already parked keeps its status.
+ */
+export async function parkReconcileFailure(projectId, err, label) {
+  const message = err?.message || String(err);
+  console.error(`❌ Autonomous music video ${label} for ${short(projectId)}: ${message}`);
+  let owned = false;
+  const out = await patchRun(projectId, (r) => {
+    owned = r.status === 'running' && r.processId === PROCESS_ID;
+    return owned ? { status: 'failed', error: message.slice(0, 500), errorCode: err?.code || 'ADVANCE_FAILED' } : {};
+  }).catch((parkErr) => {
+    console.error(`❌ Autonomous music video could not park ${short(projectId)} after a failure: ${parkErr.message}`);
+    return null;
+  });
+  if (out && owned) logParkedRun(out.run, 'failed', out.run.error);
+}
+
+/**
  * Stop one delegated child after the run is already marked stopped/canceled. A 404/409 means
  * the child is gone or already terminal (benign); anything else is logged and recorded in
  * `failures` so the response can say work may still be running. Never throws.
