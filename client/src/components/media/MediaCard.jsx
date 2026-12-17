@@ -119,7 +119,7 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pr
       className="block w-full h-full disabled:cursor-not-allowed disabled:opacity-40"
     >
       {previewUrl || videoPreviewUrl ? (
-        <MediaImage src={thumbnailUrl || previewUrl} fallbackSrc={kind === 'image' ? previewUrl : undefined}
+        <MediaImage thumbnail src={thumbnailUrl || previewUrl} fallbackSrc={kind === 'image' ? previewUrl : undefined}
           fallbackVideoSrc={videoPreviewUrl} assetSrc={isVideo ? videoPreviewUrl : previewUrl}
           alt={prompt} className="w-full h-full object-cover" loading="lazy" />
       ) : (

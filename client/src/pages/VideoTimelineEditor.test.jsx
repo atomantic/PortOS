@@ -850,7 +850,7 @@ describe('paged Clips library', () => {
     expect(api.getVideoHistoryByIds).toHaveBeenCalledExactlyOnceWith([CLIP_A], { silent: true });
     expect(screen.queryByText('(missing)')).not.toBeInTheDocument();
     const clipBlock = screen.getByRole('button', { name: /^A dramatic sunrise/ });
-    expect(clipBlock.querySelector('img')).toHaveAttribute('src', '/data/video-thumbnails/a.jpg');
+    expect(clipBlock.querySelector('img')).toHaveAttribute('src', '/data/video-poster-thumbnails/a.webp');
     expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveAttribute('max', '4');
     expect(within(document.getElementById('timeline-library')).queryByText('A dramatic sunrise')).not.toBeInTheDocument();
   });

@@ -102,6 +102,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/backup-snapshot-index.json', reason: 'Regenerable backup snapshot summaries', overridable: false },
   { path: '/backup-snapshot-index.json.*.tmp', reason: 'Unpublished backup snapshot summaries', overridable: false },
   { path: '/image-thumbnails/', reason: 'Regenerable image grid previews', overridable: false },
+  { path: '/video-poster-thumbnails/', reason: 'Regenerable video poster tile previews', overridable: false },
   { path: '/python/', reason: 'Managed Python virtualenvs, the Laya-MLX runtime/weights and the abuse guard candidate runtime/weights — rebuilt by the next Python-backed run; a restored venv has absolute interpreter paths and is broken on another machine', overridable: false },
   { path: '/venvs/', reason: 'Reactor environment, its private Python and downloaded uv — rebuilt by npm run setup:reactor; absolute paths make a restored copy unusable', overridable: false },
   { path: '/browser-profile/', reason: 'Browser CDP profile — cache/cookies, can be several GB', overridable: false },

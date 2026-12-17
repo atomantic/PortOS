@@ -106,7 +106,7 @@ describe('TimelineBlock — heterogeneous segments', () => {
 
     expect(screen.getByText('still · 3.00s')).toBeInTheDocument();
     expect(screen.getByText('plate.png')).toBeInTheDocument();
-    expect(document.querySelector('img')).toHaveAttribute('src', '/data/images/plate.png');
+    expect(document.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/plate.webp');
     expect(screen.getByRole('button', { name: 'Remove plate.png from timeline' })).toBeInTheDocument();
   });
 

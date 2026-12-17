@@ -20,6 +20,7 @@ export const ASSET_ROUTE_PREFIXES = [
   '/data/lora-datasets',
   '/data/videos',
   '/data/video-thumbnails',
+  '/data/video-poster-thumbnails',
   '/data/sprites',
   '/data/image-to-3d',
   '/data/audio',

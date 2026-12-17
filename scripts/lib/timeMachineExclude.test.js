@@ -13,7 +13,7 @@ const dataPaths = [
   'music-video-song-renders', 'supercollider', 'federated-media-inbox',
   'cos/slashdo-resolved', 'cos/reference-repos', 'cos/worktrees',
   'cos/initialized-checkout-fixtures', 'autofixer/worktrees', 'backup-admission',
-  'model-tests/sandboxes', 'image-thumbnails', 'video-thumbnails', 'python',
+  'model-tests/sandboxes', 'image-thumbnails', 'video-thumbnails', 'video-poster-thumbnails', 'python',
   'repos', 'training-runs', 'venvs', 'jev/corpora', 'jev/embeddings',
 ];
 const rootPaths = [

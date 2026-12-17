@@ -70,6 +70,8 @@ export const PATHS = {
   // Music Video cover lettering (#10345): director-uploaded typefaces (.ttf/.otf/.woff2) plus their index. Machine-local; in normal backups.
   coverFonts: join(INSTALL_ROOT, 'data/cover-fonts'),
   imageThumbnails: join(INSTALL_ROOT, 'data/image-thumbnails'),
+  // Regenerable 512px WebP versions of video-thumbnails posters, built on first request.
+  videoPosterThumbnails: join(INSTALL_ROOT, 'data/video-poster-thumbnails'),
   // Sprite Manager (#2895): per-record asset trees (sprites/<id>/{reference,walk,runs,runtime,atlas}/...); records live in Postgres (sprite_records).
   sprites: join(INSTALL_ROOT, 'data/sprites'),
   // Image-to-3D (#2952): per-record GLB meshes (image-to-3d/<id>/model.glb); records live in Postgres (image_to_3d_models).

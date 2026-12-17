@@ -28,6 +28,7 @@ export const TIME_MACHINE_EXCLUDED_DIRS = [
   'data/model-tests/sandboxes',
   'data/image-thumbnails',
   'data/video-thumbnails',
+  'data/video-poster-thumbnails',
   'data/python',
   'data/repos',
   // Deployed adapters live in data/loras, which deliberately stays backed up.

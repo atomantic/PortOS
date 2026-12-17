@@ -134,6 +134,9 @@ describe('MediaCard', () => {
     const item = normalizeVideo({ id: 'clip', filename: 'clip.mp4', thumbnail: 'custom-poster.jpg', prompt: 'remote clip' });
     const { container } = render(<MediaCard item={item} showCollectionMenu={false} />);
 
+    // The small poster fails first, then the original poster, before the video preview.
+    fireEvent.error(screen.getByAltText('remote clip'));
+    expect(screen.getByAltText('remote clip')).toHaveAttribute('src', '/data/video-thumbnails/custom-poster.jpg');
     fireEvent.error(screen.getByAltText('remote clip'));
     const video = container.querySelector('video');
     expect(video).toHaveAttribute('src', '/data/videos/clip.mp4#t=0.001');
@@ -143,7 +146,8 @@ describe('MediaCard', () => {
     fireEvent.error(video);
     expect(screen.getByText(/Syncing/i)).toBeInTheDocument();
     act(() => emitAssetArrived({ filename: 'clip.mp4', kind: 'video' }));
-    expect(screen.getByAltText('remote clip')).toHaveAttribute('src', '/data/video-thumbnails/custom-poster.jpg?_t=1');
+    expect(screen.getByAltText('remote clip')).toHaveAttribute('src', '/data/video-poster-thumbnails/custom-poster.webp?_t=1');
+    fireEvent.error(screen.getByAltText('remote clip'));
     fireEvent.error(screen.getByAltText('remote clip'));
     expect(container.querySelector('video')).toHaveAttribute('src', '/data/videos/clip.mp4?_t=1#t=0.001');
   });

@@ -17,6 +17,7 @@ function cacheCandidates({ installRoot, home, env }) {
     [installRoot, 'data/cache', 'PortOS cache'],
     [installRoot, 'data/image-thumbnails', 'Image thumbnails'],
     [installRoot, 'data/video-thumbnails', 'Video thumbnails'],
+    [installRoot, 'data/video-poster-thumbnails', 'Video poster thumbnails'],
     [installRoot, 'node_modules', 'PortOS dependencies'],
     [installRoot, 'client/node_modules', 'Client dependencies'],
     [installRoot, 'server/node_modules', 'Server dependencies'],

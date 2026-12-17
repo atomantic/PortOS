@@ -23,7 +23,7 @@ import { ServerError, sendErrorResponse } from '../lib/errorHandler.js';
 import { ASSET_ROUTE_PREFIXES, SERVER_OWNED_PREFIXES } from '../lib/assetRoutePrefixes.js';
 import { wrWorksDir, WORK_ID_RE } from './writersRoom/_shared.js';
 import { escapeRegExp } from '../lib/textUtils.js';
-import { ensureImageThumbnail } from '../lib/imageThumbnail.js';
+import { ensureImageThumbnail, ensureVideoPosterThumbnail } from '../lib/imageThumbnail.js';
 import { hostedAssetFallback } from './peer/peerHostedMedia.js';
 import { requireHostControl } from './authGate.js';
 
@@ -122,6 +122,7 @@ const ASSET_DIRS = {
   '/data/lora-datasets': () => PATHS.loraDatasets,
   '/data/videos': () => PATHS.videos,
   '/data/video-thumbnails': () => PATHS.videoThumbnails,
+  '/data/video-poster-thumbnails': () => PATHS.videoPosterThumbnails,
   '/data/sprites': () => PATHS.sprites,
   '/data/image-to-3d': () => PATHS.imageTo3d,
   '/data/audio': () => PATHS.audio,
@@ -133,17 +134,23 @@ const ASSET_DIRS = {
   '/data/writers-room/works': wrWorksDir,
 };
 
-const imageThumbnailGate = async (req, res, next) => {
-  // Only flat WebP names are valid. The helper also checks the PNG source
-  // before an existing derivative can be served.
+// Only flat WebP names are valid. The helper also checks the source before an
+// existing derivative can be served.
+// `cacheControl` is omitted for video posters: a re-picked frame rewrites the same name, so
+// those tiles must revalidate (ETag) instead of holding a day-old derivative.
+const thumbnailGate = (ensure, { hostedRoute, cacheControl }) => async (req, res, next) => {
   if (!/^\/[A-Za-z0-9][A-Za-z0-9._-]*\.webp$/i.test(req.path)) return res.status(404).end();
-  const filename = req.path.slice(1);
-  const ready = await ensureImageThumbnail(filename);
-  // No local source PNG: a peer hosting the collection image serves its own thumbnail.
-  if (!ready) return hostedAssetFallback('/data/image-thumbnails')(req, res, () => res.status(404).end());
-  res.setHeader('Cache-Control', 'public, max-age=86400');
+  const ready = await ensure(req.path.slice(1));
+  // No local source: for gallery images a peer hosting the collection image serves its own thumbnail.
+  if (!ready) {
+    if (!hostedRoute) return res.status(404).end();
+    return hostedAssetFallback(hostedRoute)(req, res, () => res.status(404).end());
+  }
+  if (cacheControl) res.setHeader('Cache-Control', cacheControl);
   next();
 };
+const imageThumbnailGate = thumbnailGate(ensureImageThumbnail, { hostedRoute: '/data/image-thumbnails', cacheControl: 'public, max-age=86400' });
+const videoPosterThumbnailGate = thumbnailGate(ensureVideoPosterThumbnail, {});
 
 // A gallery sidecar carries this machine's own fields (hide state, a pending
 // delete, the supplying peer), which never go to a peer or anyone else reading
@@ -178,6 +185,7 @@ const HOSTED_FALLBACK_ROUTES = new Set(['/data/images', '/data/videos', '/data/v
 const ASSET_GATES = {
   '/data/images': imageSidecarGate,
   '/data/image-thumbnails': imageThumbnailGate,
+  '/data/video-poster-thumbnails': videoPosterThumbnailGate,
   '/data/voice-profiles': voiceProfilesGate,
   '/data/brain-imports': brainImportsGate,
   '/data/writers-room/works': writersRoomAssetsOnly,

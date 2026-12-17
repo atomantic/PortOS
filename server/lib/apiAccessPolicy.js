@@ -81,6 +81,7 @@ export const PEER_API_SURFACE = Object.freeze([
   { prefix: '/data/image-refs/', methods: READ },
   { prefix: '/data/videos/', methods: READ },
   { prefix: '/data/video-thumbnails/', methods: READ },
+  { prefix: '/data/video-poster-thumbnails/', methods: READ },
   { prefix: '/data/music/', methods: READ },
   { prefix: '/data/audio/', methods: READ },
   { prefix: '/data/models/', methods: READ },

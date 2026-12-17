@@ -1,5 +1,6 @@
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { useState } from 'react';
+import MediaImage from '../components/MediaImage';
 import PageHeader from '../components/PageHeader';
 import { Download, Film, Loader2, Trash2, ExternalLink, Video, Copy } from '../components/icons';
 import BrailleSpinner from '../components/BrailleSpinner';
@@ -175,9 +176,11 @@ export default function VideoDownloaderPage() {
                   className="shrink-0 block w-28 aspect-video rounded overflow-hidden bg-port-bg border border-port-border"
                 >
                   {d.thumbnail && !failedThumbs.has(d.thumbnail) ? (
-                    <img
+                    <MediaImage
+                      thumbnail
                       src={`/data/video-thumbnails/${d.thumbnail}`}
                       alt=""
+                      loading="lazy"
                       className="w-full h-full object-cover"
                       onError={() => setFailedThumbs((prev) => new Set(prev).add(d.thumbnail))}
                     />

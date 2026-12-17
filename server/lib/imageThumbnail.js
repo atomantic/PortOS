@@ -1,5 +1,5 @@
 /**
- * Lazy, single-flight WebP previews for flat gallery PNG files, refreshed when the source changes.
+ * Lazy, single-flight WebP previews for flat gallery PNG files and video poster JPEGs, refreshed when the source changes.
  */
 
 import { lstat } from 'node:fs/promises';
@@ -13,16 +13,29 @@ const optionalStat = async (path) => lstat(path).catch((error) => {
   throw error;
 });
 
-/** Lazily build a small WebP for a gallery PNG. Returns false if its source is absent. */
-export async function ensureImageThumbnail(filename) {
-  if (typeof filename !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.webp$/i.test(filename)) return false;
-  if (pending.has(filename)) return pending.get(filename);
+const WEBP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.webp$/i;
+
+/**
+ * Single-flight build of `<name>.webp` in `targetDir` from the first existing file in
+ * `sourceDir` named `<stem><ext>` for `exts`. Rebuilds when the source is newer than the
+ * derivative. Returns false when no source exists or the name is not a flat WebP name.
+ */
+async function ensureWebpThumbnail(filename, { sourceDir, exts, targetDir }) {
+  if (typeof filename !== 'string' || !WEBP_NAME_RE.test(filename)) return false;
+  const key = `${targetDir}/${filename}`;
+  if (pending.has(key)) return pending.get(key);
 
   const work = (async () => {
-    const source = join(PATHS.images, filename.replace(/\.webp$/i, '.png'));
-    const target = join(PATHS.imageThumbnails, filename);
-    const sourceStat = await optionalStat(source);
-    if (!sourceStat?.isFile()) return false;
+    const stem = filename.replace(/\.webp$/i, '');
+    let source = null;
+    let sourceStat = null;
+    for (const ext of exts) {
+      const candidate = join(sourceDir, `${stem}${ext}`);
+      const found = await optionalStat(candidate);
+      if (found?.isFile()) { source = candidate; sourceStat = found; break; }
+    }
+    if (!source) return false;
+    const target = join(targetDir, filename);
     const targetStat = await optionalStat(target);
     if (!targetStat?.isFile() || targetStat.mtimeMs < sourceStat.mtimeMs) {
       const { default: sharp } = await import('sharp');
@@ -33,10 +46,18 @@ export async function ensureImageThumbnail(filename) {
     }
     return true;
   })();
-  pending.set(filename, work);
+  pending.set(key, work);
   try {
     return await work;
   } finally {
-    pending.delete(filename);
+    pending.delete(key);
   }
 }
+
+/** Lazily build a small WebP for a gallery PNG. Returns false if its source is absent. */
+export const ensureImageThumbnail = (filename) =>
+  ensureWebpThumbnail(filename, { sourceDir: PATHS.images, exts: ['.png'], targetDir: PATHS.imageThumbnails });
+
+/** Lazily build a small WebP for a video poster (`video-thumbnails/<stem>.jpg`). Returns false if absent. */
+export const ensureVideoPosterThumbnail = (filename) =>
+  ensureWebpThumbnail(filename, { sourceDir: PATHS.videoThumbnails, exts: ['.jpg'], targetDir: PATHS.videoPosterThumbnails });

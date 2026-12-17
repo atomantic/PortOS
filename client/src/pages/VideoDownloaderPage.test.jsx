@@ -104,7 +104,12 @@ describe('VideoDownloaderPage', () => {
     const thumbnailLink = rowA.getByRole('link', { name: 'Clip A' });
     const imgA = thumbnailLink.querySelector('img');
     expect(rows[0].querySelector('svg.lucide-video')).toBeNull();
+    expect(imgA.getAttribute('src')).toBe('/data/video-poster-thumbnails/a.webp');
+    expect(imgA.getAttribute('loading')).toBe('lazy');
+    // The small version fails first; the original poster is tried before the placeholder.
     fireEvent.error(imgA);
+    expect(rows[0].querySelector('img').getAttribute('src')).toBe('/data/video-thumbnails/a.jpg');
+    fireEvent.error(rows[0].querySelector('img'));
     expect(thumbnailLink).toHaveAccessibleName('Clip A');
     expect(rows[0].querySelector('img')).toBeNull();
     expect(rows[0].querySelector('svg.lucide-video')).not.toBeNull();

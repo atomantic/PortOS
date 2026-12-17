@@ -87,7 +87,7 @@ the list does not admit.
 | GET | `/api/providers/fleet-host` | Fleet LLM host discovery |
 | POST | `/api/providers/fleet-host/key` | Fleet LLM host key |
 | any | `/api/eidoverse/travel/federation/*` | Eidoverse guest travel |
-| GET | `/data/{images,image-thumbnails,image-refs,videos,video-thumbnails,music,audio,models,writers-room/works}/*` | Asset pulls and hosted previews |
+| GET | `/data/{images,image-thumbnails,image-refs,videos,video-thumbnails,video-poster-thumbnails,music,audio,models,writers-room/works}/*` | Asset pulls and hosted previews |
 
 GET includes HEAD. Paths with `.`/`..`/empty segments or encoded separators
 are refused. Brain, memory, catalog and `/api/sync/*` reads also check this

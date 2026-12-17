@@ -1,3 +1,4 @@
+import MediaImage from '../components/MediaImage';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useCallback, useMemo, useState } from 'react';
@@ -118,7 +119,7 @@ export default function VideoTimeline() {
                   className="block w-full aspect-video bg-port-bg relative"
                 >
                   {firstThumb ? (
-                    <img src={firstThumb} alt="" className="w-full h-full object-cover" />
+                    <MediaImage thumbnail src={firstThumb} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-gray-600">
                       <Film className="w-10 h-10" />

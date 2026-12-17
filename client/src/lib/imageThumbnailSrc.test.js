@@ -1,0 +1,19 @@
+import { describe, expect, it } from 'vitest';
+import { imageThumbnailSrc } from './imageThumbnailSrc.js';
+
+describe('imageThumbnailSrc', () => {
+  it('maps gallery PNGs to image thumbnails', () => {
+    expect(imageThumbnailSrc('/data/images/a.png')).toBe('/data/image-thumbnails/a.webp');
+  });
+
+  it('maps video poster JPEGs to video poster thumbnails, keeping the encoded stem', () => {
+    expect(imageThumbnailSrc('/data/video-thumbnails/job-1.jpg')).toBe('/data/video-poster-thumbnails/job-1.webp');
+    expect(imageThumbnailSrc('/data/video-thumbnails/a%20b.jpg')).toBe('/data/video-poster-thumbnails/a%20b.webp');
+  });
+
+  it('leaves other sources, nested paths and queries unmapped', () => {
+    for (const src of ['/data/video-thumbnails/a.png', '/data/video-thumbnails/a.jpg?x=1', '/data/video-thumbnails/n/a.jpg', '/data/videos/a.mp4', null, undefined]) {
+      expect(imageThumbnailSrc(src)).toBeNull();
+    }
+  });
+});
