@@ -255,6 +255,9 @@ export function parseOllamaStreamFrame(rawLine) {
       : (typeof message.reasoning === 'string' ? message.reasoning : ''),
     usage: parsed && typeof parsed === 'object' ? parsed : null,
     done: parsed?.done === true,
+    // Ollama reports OOM and runner crashes as a 200 stream carrying an
+    // `error` frame; surface it so the caller rejects instead of resolving "".
+    error: typeof parsed?.error === 'string' && parsed.error ? parsed.error : null,
   };
 }
 
@@ -645,7 +648,7 @@ export async function streamOllamaChat({
       messages: toOllamaMessages(messages),
       stream: true,
       ...(Object.keys(options).length ? { options } : {}),
-      ...(typeof think === 'boolean' ? { think } : {}),
+      ...(typeof think === 'boolean' || (typeof think === 'string' && think) ? { think } : {}),
     }),
   }), {
     signal,
@@ -669,6 +672,7 @@ export async function streamOllamaChat({
   const consumeLine = async (rawLine) => {
     const frame = parseOllamaStreamFrame(rawLine);
     if (!frame) return;
+    if (frame.error) throw new Error(`Ollama stream error: ${frame.error}`);
     if (frame.usage) usage = frame.usage;
     if (Number.isFinite(frame.usage?.prompt_eval_duration)) {
       promptMs = frame.usage.prompt_eval_duration / 1e6;
