@@ -70,6 +70,8 @@ function CategorySection({ category, bloodTestsStatus }) {
   return (
     <div className="border border-port-border rounded-lg overflow-hidden">
       <button
+        type="button"
+        aria-expanded={Boolean(expanded)}
         onClick={() => setExpanded(prev => !prev)}
         className="w-full flex items-center justify-between px-4 py-3 bg-port-card hover:bg-port-border/20 transition-colors"
       >
@@ -85,7 +87,7 @@ function CategorySection({ category, bloodTestsStatus }) {
             </span>
           )}
         </div>
-        {expanded ? <ChevronDown size={16} className="shrink-0 text-gray-500" /> : <ChevronRight size={16} className="shrink-0 text-gray-500" />}
+        {expanded ? <ChevronDown aria-hidden="true" size={16} className="shrink-0 text-gray-500" /> : <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-gray-500" />}
       </button>
 
       {expanded && (

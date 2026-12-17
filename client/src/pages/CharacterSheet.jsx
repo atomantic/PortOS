@@ -662,6 +662,8 @@ export default function CharacterSheet() {
 
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
+              aria-expanded={activeAction === 'damage'}
               onClick={() => toggleAction('damage')}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                 activeAction === 'damage'
@@ -670,7 +672,7 @@ export default function CharacterSheet() {
               }`}
             >
               <Sword className="w-4 h-4" /> Take Damage
-              <ChevronDown className={`w-3 h-3 transition-transform ${activeAction === 'damage' ? 'rotate-180' : ''}`} />
+              <ChevronDown aria-hidden="true" className={`w-3 h-3 transition-transform ${activeAction === 'damage' ? 'rotate-180' : ''}`} />
             </button>
 
             <button
@@ -688,6 +690,8 @@ export default function CharacterSheet() {
             </button>
 
             <button
+              type="button"
+              aria-expanded={activeAction === 'xp'}
               onClick={() => toggleAction('xp')}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                 activeAction === 'xp'
@@ -696,10 +700,12 @@ export default function CharacterSheet() {
               }`}
             >
               <Star className="w-4 h-4" /> Add XP
-              <ChevronDown className={`w-3 h-3 transition-transform ${activeAction === 'xp' ? 'rotate-180' : ''}`} />
+              <ChevronDown aria-hidden="true" className={`w-3 h-3 transition-transform ${activeAction === 'xp' ? 'rotate-180' : ''}`} />
             </button>
 
             <button
+              type="button"
+              aria-expanded={activeAction === 'event'}
               onClick={() => toggleAction('event')}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                 activeAction === 'event'
@@ -708,7 +714,7 @@ export default function CharacterSheet() {
               }`}
             >
               <ScrollText className="w-4 h-4" /> Log Event
-              <ChevronDown className={`w-3 h-3 transition-transform ${activeAction === 'event' ? 'rotate-180' : ''}`} />
+              <ChevronDown aria-hidden="true" className={`w-3 h-3 transition-transform ${activeAction === 'event' ? 'rotate-180' : ''}`} />
             </button>
 
             <button

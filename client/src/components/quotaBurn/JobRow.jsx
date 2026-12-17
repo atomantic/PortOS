@@ -100,13 +100,14 @@ export default function JobRow({
     <div className="rounded border border-port-border/70 bg-port-bg p-3 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <button
+          aria-expanded={Boolean(isExpanded)}
           type="button"
           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-white"
           onClick={toggleExpand}
           aria-label={isExpanded ? `Collapse step ${index + 1}` : `Expand step ${index + 1}`}
           title={isExpanded ? 'Collapse step' : 'Expand step'}
         >
-          {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          {isExpanded ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronRight aria-hidden="true" size={14} />}
         </button>
         <input
           id={`${idPrefix}-enabled`}

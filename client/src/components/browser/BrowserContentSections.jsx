@@ -10,6 +10,8 @@ export function BrowserPagesSection({ status, isConnected, showPages, setShowPag
   return (
     <div className="bg-port-card border border-port-border rounded-xl overflow-hidden">
       <button
+        type="button"
+        aria-expanded={Boolean(showPages)}
         onClick={() => setShowPages(s => !s)}
         className="w-full flex items-center justify-between p-4 text-left hover:bg-port-border/30 transition-colors"
       >
@@ -22,7 +24,7 @@ export function BrowserPagesSection({ status, isConnected, showPages, setShowPag
             </span>
           )}
         </h3>
-        {showPages ? <ChevronDown size={18} className="text-gray-400" /> : <ChevronRight size={18} className="text-gray-400" />}
+        {showPages ? <ChevronDown aria-hidden="true" size={18} className="text-gray-400" /> : <ChevronRight aria-hidden="true" size={18} className="text-gray-400" />}
       </button>
       {showPages && (
         <div className="border-t border-port-border">
@@ -63,6 +65,8 @@ export function BrowserDownloadsSection({ status, showDownloads, setShowDownload
   return (
     <div className="bg-port-card border border-port-border rounded-xl overflow-hidden">
       <button
+        type="button"
+        aria-expanded={Boolean(showDownloads)}
         onClick={() => setShowDownloads(s => !s)}
         className="w-full flex items-center justify-between p-4 text-left hover:bg-port-border/30 transition-colors"
       >
@@ -75,7 +79,7 @@ export function BrowserDownloadsSection({ status, showDownloads, setShowDownload
             </span>
           )}
         </h3>
-        {showDownloads ? <ChevronDown size={18} className="text-gray-400" /> : <ChevronRight size={18} className="text-gray-400" />}
+        {showDownloads ? <ChevronDown aria-hidden="true" size={18} className="text-gray-400" /> : <ChevronRight aria-hidden="true" size={18} className="text-gray-400" />}
       </button>
       {showDownloads && (
         <div className="border-t border-port-border">

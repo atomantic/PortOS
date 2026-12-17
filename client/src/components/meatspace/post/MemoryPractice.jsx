@@ -981,11 +981,13 @@ function ChunkMasteryOverview({ item }) {
   return (
     <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">
       <button
+        type="button"
+        aria-expanded={Boolean(expanded)}
         onClick={() => setExpanded(!expanded)}
         className="w-full flex items-center justify-between p-3 text-left hover:bg-port-bg/50 transition-colors"
       >
         <span className="text-gray-400 text-xs font-medium">Chunk Mastery</span>
-        <ChevronDown size={14} className={`text-gray-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+        <ChevronDown aria-hidden="true" size={14} className={`text-gray-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
       {expanded && (
         <div className="px-3 pb-3 space-y-1.5">

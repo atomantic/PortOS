@@ -43,11 +43,12 @@ function ResolvedGroup({ label, icon: Icon, items, located, openCommentId, onRev
   return (
     <div className="pt-1">
       <button
+        aria-expanded={Boolean(open)}
         type="button"
         onClick={() => setOpen((o) => !o)}
         className="w-full flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-gray-500 hover:text-gray-300"
       >
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        {open ? <ChevronDown aria-hidden="true" size={12} /> : <ChevronRight aria-hidden="true" size={12} />}
         <Icon size={12} /> {label} ({items.length})
       </button>
       {open ? (

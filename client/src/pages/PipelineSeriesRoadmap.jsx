@@ -102,8 +102,8 @@ function IssueRow({ entry, quality, onAnalyze, analyzing }) {
   return (
     <li className="border border-port-border rounded-lg bg-port-card">
       <div className="flex items-center gap-2 p-2.5">
-        <button type="button" onClick={toggle} className="flex items-center gap-2 flex-1 min-w-0 text-left" disabled={!entry.analyzed}>
-          {entry.analyzed ? (open ? <ChevronDown size={14} className="text-gray-500 shrink-0" /> : <ChevronRight size={14} className="text-gray-500 shrink-0" />) : <span className="w-3.5 shrink-0" />}
+        <button type="button" aria-expanded={Boolean(open)} onClick={toggle} className="flex items-center gap-2 flex-1 min-w-0 text-left" disabled={!entry.analyzed}>
+          {entry.analyzed ? (open ? <ChevronDown aria-hidden="true" size={14} className="text-gray-500 shrink-0" /> : <ChevronRight aria-hidden="true" size={14} className="text-gray-500 shrink-0" />) : <span className="w-3.5 shrink-0" />}
           <span className="text-[10px] font-mono text-gray-500 shrink-0">{entry.label}</span>
           <span className="text-sm text-gray-200 truncate">{entry.title || 'Untitled'}</span>
           {entry.stale ? <AlertTriangle size={12} className="text-port-warning shrink-0" title="Content changed since this was analyzed — re-run" /> : null}

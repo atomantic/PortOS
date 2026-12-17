@@ -145,6 +145,8 @@ export default function PostSessionSummary({ drillResults = [], sessionScore = 0
             return (
               <div key={i} className={isExpanded ? 'lg:col-span-2' : ''}>
                 <button
+                  type="button"
+                  aria-expanded={Boolean(isExpanded)}
                   onClick={() => setExpandedDrill(isExpanded ? null : i)}
                   className="w-full flex items-center justify-between hover:bg-port-bg/50 rounded px-1 py-1 transition-colors"
                 >
@@ -156,7 +158,7 @@ export default function PostSessionSummary({ drillResults = [], sessionScore = 0
                     <span className={`font-mono font-medium ${drillScoreColor}`}>
                       {result.score || 0}
                     </span>
-                    {isExpanded ? <ChevronUp size={14} className="text-gray-500" /> : <ChevronDown size={14} className="text-gray-500" />}
+                    {isExpanded ? <ChevronUp aria-hidden="true" size={14} className="text-gray-500" /> : <ChevronDown aria-hidden="true" size={14} className="text-gray-500" />}
                   </div>
                 </button>
 
