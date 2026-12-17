@@ -3,9 +3,10 @@
  *
  * Leaf seam that keeps `server/services/pipeline/*` and `creativeDirector/*` out of
  * a static import cycle (a boot-time TDZ hazard; see `server/test/guards/modules/serviceImportCycles.test.js`).
- * The pipeline calls this leaf; the CD side REGISTERS its starter here at module
- * evaluation (`completionHook.js`, imported by `server/index.js`). A lazy
- * `await import()` would only hide the cycle from the guard, so it is not the fix.
+ * The pipeline calls this leaf; the composition root (`services/serviceLoaders.js`,
+ * imported by `server/index.js`) REGISTERS a starter here that loads `completionHook.js`
+ * on the first start request, so boot does not pull the whole CD closure. A lazy
+ * `await import()` inside the pipeline would only hide the cycle from the guard.
  *
  * Registration is a hard requirement: an unregistered request THROWS, because a CD
  * project that silently never advances is invisible.

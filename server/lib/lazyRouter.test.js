@@ -45,6 +45,16 @@ describe('lazy route mounts', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it('builds a factory router from the loaded module once and reuses it', async () => {
+    const load = vi.fn(async () => ({ createRoutes: (label) => (_req, res) => res.json({ label }) }));
+    const build = vi.fn((module) => module.createRoutes('built'));
+    const app = express();
+    app.use('/feature', createLazyRouter(load, { build }));
+    expect((await request(app).get('/feature')).body).toEqual({ label: 'built' });
+    expect((await request(app).get('/feature')).body).toEqual({ label: 'built' });
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
   it('forwards a failed import to the error middleware and allows another request to load it', async () => {
     const load = vi.fn().mockRejectedValueOnce(new Error('load failed'))
       .mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
