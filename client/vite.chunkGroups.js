@@ -102,7 +102,10 @@ export const navItemIconIds = (
   }));
 };
 
-const NAV_ICON_IDS = navItemIconIds();
+// Read on the first virtual icon id, not at config load: a config loaded with a
+// scratch root (the workspace-cache fixture) has no src/ tree to read.
+let navIconIds = null;
+const isNavItemIcon = (id) => id.startsWith(VIRTUAL_ICON_PREFIX) && (navIconIds ??= navItemIconIds()).has(id);
 
 const APP_CHUNK_GROUPS = [
   {
@@ -119,7 +122,7 @@ const APP_CHUNK_GROUPS = [
   // downloads (#23924). `app-initial` still wins any the shell renders at boot.
   {
     name: 'icons-nav',
-    test: (id) => NAV_ICON_IDS.has(id),
+    test: isNavItemIcon,
     priority: NAV_ICONS_PRIORITY,
     minSize: 0,
     includeDependenciesRecursively: false,
