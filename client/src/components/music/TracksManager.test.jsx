@@ -82,8 +82,8 @@ const renderAt = (id, { observeSelection = false } = {}) => render(
     <Routes>
       <Route path="/music/tracks" element={<LocationDisplay />} />
       <Route path="/music/tracks/:id" element={<>{observeSelection && <LocationDisplay />}<TracksManager /></>} />
-      <Route path="/music/code/:language?" element={<LocationDisplay />} />
-      <Route path="/music/code/:language/:trackId/:renderId" element={<LocationDisplay />} />
+      <Route path="/music/daw/code/:language?" element={<LocationDisplay />} />
+      <Route path="/music/daw/code/:language/:trackId/:renderId" element={<LocationDisplay />} />
       <Route path="/music/generate/:step" element={<LocationDisplay />} />
       <Route path="/media/video" element={<LocationDisplay />} />
     </Routes>
@@ -385,9 +385,9 @@ describe('<TracksManager> generative workflow hand-off', () => {
   });
 
   it.each([
-    ['tonejs', '/music/code/tonejs'],
-    ['synth', '/music/code/synth'],
-    [undefined, '/music/code/synth'],
+    ['tonejs', '/music/daw/code/tonejs'],
+    ['synth', '/music/daw/code/synth'],
+    [undefined, '/music/daw/code/synth'],
   ])('opens a %s code take in the Code studio', async (language, path) => {
     listTracks.mockResolvedValue([{
       ...TRACK,

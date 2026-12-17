@@ -7,7 +7,7 @@ import {
   bounceDawSession, createDawSession, getDawSession, importDawTrack, listDawSessions, patchDawSession,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
-import { createTrack, getTrack, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
+import { createTrack, getTrack, listMusicLibrary, listTracks, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { renderSuperCollider } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
@@ -115,6 +115,42 @@ describe('<DawStudio>', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New session' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-99999999'));
     expect(createDawSession).toHaveBeenCalledWith({ title: 'Sketch', bpm: 120 }, { silent: true });
+  });
+
+  it('finds older exact code takes and legacy audio directly from the DAW', async () => {
+    listDawSessions.mockResolvedValue([]);
+    listTracks.mockResolvedValueOnce([
+      { id: 'song', title: 'Tape score', audioFilename: 'new.wav', renders: [
+        { id: 'old', audioFilename: 'old.wav', codeProvenance: { language: 'walzer', source: 'score' } },
+        ...Array.from({ length: 7 }, (_, i) => ({ id: `new-${i}`, audioFilename: 'new.wav' })),
+      ] },
+      { id: 'field', title: 'Field recording', audioFilename: 'field.wav', renders: [] },
+    ]);
+    renderAt('/music/daw');
+    expect(screen.getByRole('link', { name: 'Code editor' })).toHaveAttribute('href', '/music/daw/code');
+    expect(listTracks).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open track' }));
+    const codeLink = await screen.findByRole('link', { name: 'Edit code for Tape score take old' });
+    expect(codeLink).toHaveAttribute('href', '/music/daw/code/synth/song/old');
+    expect(screen.getByRole('link', { name: 'Arrange audio for Field recording' })).toHaveAttribute('href', '/music/daw/new?trackId=field');
+    expect(screen.getByRole('link', { name: 'Arrange audio for Tape score take old' })).toHaveAttribute('href', '/music/daw/new?trackId=song&renderId=old');
+    expect(createDawSession).not.toHaveBeenCalled();
+  });
+
+  it('opens an unattached library file and creates its arrangement in one request', async () => {
+    listDawSessions.mockResolvedValue([]);
+    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'room tone.wav', label: 'Room tone' }] });
+    createDawSession.mockResolvedValue(session());
+    getDawSession.mockResolvedValue(session());
+    renderAt('/music/daw');
+    fireEvent.click(screen.getByRole('button', { name: 'Open track' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse audio files' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Arrange audio file room tone.wav' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create with this take' }));
+    await waitFor(() => expect(createDawSession).toHaveBeenCalledWith({
+      title: 'room tone.wav', bpm: 120, source: { libraryFilename: 'room tone.wav' },
+    }, { silent: true }));
+    expect(importDawTrack).not.toHaveBeenCalled();
   });
 
   it('loads the session onto the engine, autosaves an edit, and undoes it', async () => {

@@ -89,6 +89,16 @@ it.skipIf(!ffmpeg || !ffprobe)('seeds from the active take and appends aligned s
   expect(lanes.map(({ clips }) => clips[0])).toEqual(expect.arrayContaining(['vocals', 'drums'].map((stemRole) =>
     expect.objectContaining({ audioFilename, sourceTrackId: track.id, startSec: 0, durationSec: 1, stemRole }))));
   expect((await api('post', `${base}/import-track`, { trackId: track.id, stems: [{ audioFilename: '../fixture.wav', stemRole: 'lead' }] })).status).toBe(400);
+  const direct = await create({ title: 'Direct audio', source: { libraryFilename: audioFilename } });
+  expect(direct.lanes[0].clips[0]).toMatchObject({ audioFilename, durationSec: 1 });
+  expect(direct.lanes[0].clips[0]).not.toHaveProperty('sourceTrackId');
+  const appended = await api('post', `${base}/import-track`, { libraryFilename: audioFilename });
+  expect(appended.status).toBe(200);
+  expect(appended.body.lanes).toHaveLength(4);
+  const before = (await api('get', '/sessions')).body.map((item) => item.id);
+  expect((await api('post', '/sessions', { title: 'Missing', source: { libraryFilename: 'missing.wav' } })).status).toBe(404);
+  expect((await api('post', `${base}/import-track`, { libraryFilename: '../fixture.wav' })).status).toBe(400);
+  expect((await api('get', '/sessions')).body.map((item) => item.id)).toEqual(before);
 });
 
 it.skipIf(!ffmpeg || !ffprobe)('places a generated take as the only clip of its own lane', async () => {

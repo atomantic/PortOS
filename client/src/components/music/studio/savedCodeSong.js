@@ -5,7 +5,7 @@ export const currentCodeLanguage = (language) => language === 'walzer' ? 'synth'
 
 export function savedCodeSongPath(language, trackId, renderId) {
   const segments = [currentCodeLanguage(language) || 'synth', trackId, renderId];
-  return `/music/code/${segments.map(encodeURIComponent).join('/')}`;
+  return `/music/daw/code/${segments.map(encodeURIComponent).join('/')}`;
 }
 
 export async function loadSavedCodeSong(trackId, renderId, options) {

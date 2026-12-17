@@ -537,7 +537,8 @@ const routeContent = (
           <Route path="music" element={<Music />} />
           <Route path="music/:tab" element={<Music />} />
           <Route path="music/:tab/:id" element={<Music />} />
-          <Route path="music/code/:id/:trackId/:renderId" element={<Music code />} />
+          <Route path="music/daw/code/:language" element={<Music daw />} />
+          <Route path="music/daw/code/:language/:trackId/:renderId" element={<Music daw />} />
           <Route path="pipeline" element={<Pipeline />} />
           <Route path="pipeline/continuity-bible" element={<Pipeline key="continuity-bible" tool="continuity-bible" />} />
           <Route path="pipeline/voice-fingerprint" element={<Pipeline key="voice-fingerprint" tool="voice-fingerprint" />} />

@@ -421,9 +421,9 @@ describe('resolveNavCommand — fuzzy matching', () => {
     expect(resolveNavCommand('chief of staff tasks')?.path).toBe('/cos/tasks');
     // A declared alias spelled the same way keeps precedence.
     expect(resolveNavCommand('create music video')?.path).toBe('/music-video?new=project');
-    expect(resolveNavCommand('synth demo')?.path).toBe('/music/code/synth?demo=1');
-    expect(resolveNavCommand('music code')?.path).toBe('/music/code');
-    expect(resolveNavCommand('strudel')?.path).toBe('/music/code/strudel');
+    expect(resolveNavCommand('synth demo')?.path).toBe('/music/daw/code/synth?demo=1');
+    expect(resolveNavCommand('music code')?.path).toBe('/music/daw/code');
+    expect(resolveNavCommand('strudel')?.path).toBe('/music/daw/code/strudel');
   });
 
   it('resolves section-alias + page phrases (e.g. "digital twin goals") to that page', () => {

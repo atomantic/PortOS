@@ -10,7 +10,6 @@ vi.mock('../components/music/ArtistsManager', () => ({ default: () => <div data-
 vi.mock('../components/music/AlbumsManager', () => ({ default: () => <div data-testid="albums-manager" /> }));
 vi.mock('../components/music/TracksManager', () => ({ default: () => <div data-testid="tracks-manager" /> }));
 vi.mock('../components/music/MusicDesigner', () => ({ default: () => <div data-testid="music-designer" /> }));
-vi.mock('../components/music/MusicCodeStudio', () => ({ default: () => <div data-testid="music-code-studio" /> }));
 vi.mock('../components/music/daw/DawStudio', () => ({ default: () => <div data-testid="daw-studio" /> }));
 
 import Music, { TABS } from './Music.jsx';
@@ -29,6 +28,7 @@ const renderAt = (path) => render(
     <Routes>
       <Route path="/music" element={<><LocationDisplay /><Music /></>} />
       <Route path="/music/:tab" element={<><LocationDisplay /><Music /></>} />
+      <Route path="/music/daw/code/:language" element={<><LocationDisplay /><Music daw /></>} />
       <Route path="/music/:tab/:id" element={<><LocationDisplay /><Music /></>} />
     </Routes>
   </MemoryRouter>,
@@ -43,21 +43,6 @@ describe('<Music>', () => {
   // Every Music tab ends with exactly one level-one heading. The studios hide
   // the visible title bar, so their heading is the visually hidden one.
   const levelOneHeadings = () => screen.queryAllByRole('heading', { level: 1 });
-
-  it('gives the code studio one sr-only level-one heading, on a language sub-route too', async () => {
-    renderAt('/music/code');
-    expect(await screen.findByTestId('music-code-studio')).toBeInTheDocument();
-    expect(levelOneHeadings()).toHaveLength(1);
-    expect(levelOneHeadings()[0]).toHaveTextContent('Music code');
-    expect(levelOneHeadings()[0]).toHaveClass('sr-only');
-  });
-
-  it('gives a code language sub-route the same single heading', async () => {
-    renderAt('/music/code/synth');
-    expect(await screen.findByTestId('music-code-studio')).toBeInTheDocument();
-    expect(levelOneHeadings()).toHaveLength(1);
-    expect(levelOneHeadings()[0]).toHaveTextContent('Music code');
-  });
 
   it('gives the DAW studio one sr-only level-one heading', async () => {
     renderAt('/music/daw/daw-00000000-0000-4000-8000-000000000000');
@@ -83,13 +68,13 @@ describe('<Music>', () => {
     expect(screen.queryByTestId('tracks-manager')).toBeNull();
   });
 
-  it('opens code music as its own tab, with the language in the URL', async () => {
-    renderAt('/music/code/synth');
-    expect(await screen.findByTestId('music-code-studio')).toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('/music/code/synth');
-    // The code studio fills the page: tabs stay, the title bar goes.
-    expect(screen.queryByRole('heading', { name: 'Music' })).toBeNull();
-    expect(screen.getByRole('tab', { name: /Code/ })).toBeTruthy();
+  it('keeps code editing under the active DAW section', async () => {
+    renderAt('/music/daw/code/synth');
+    expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/code/synth');
+    expect(screen.getByRole('heading', { name: 'Music DAW' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'DAW' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: 'Code' })).not.toBeInTheDocument();
   });
 
   it('opens a DAW session full-screen, with the session in the URL', async () => {
@@ -133,7 +118,7 @@ describe('<Music>', () => {
 describe('Music TABS ↔ nav manifest', () => {
   it('renders the music tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'generate:Generate', 'code:Code', 'daw:DAW', 'artists:Artists', 'albums:Albums', 'tracks:Tracks',
+      'generate:Generate', 'daw:DAW', 'artists:Artists', 'albums:Albums', 'tracks:Tracks',
     ]);
   });
 });

@@ -201,7 +201,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
       {error && (
         <p role="alert" className="text-xs text-port-error">
           {error.message}
-          {error.unavailable && <> <Link className="text-port-accent underline" to="/music/code/supercollider">Set up SuperCollider in the Code tab</Link></>}
+          {error.unavailable && <> <Link className="text-port-accent underline" to="/music/daw/code/supercollider">Set up SuperCollider in the DAW code editor</Link></>}
         </p>
       )}
       <TakeHistory trackId={trackId} currentRenderId={lane.clips[0]?.sourceRenderId} refreshKey={refreshKey} onUse={onPlaceTake} />

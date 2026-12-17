@@ -100,17 +100,21 @@ export function hasValidDawRouting({ lanes, groups }) {
 }
 
 export const dawSessionSchema = createFields.refine(hasValidDawRouting, 'Invalid mix group or circular or missing sidechain source');
-export const dawCreateSchema = createFields;
+const librarySource = z.strictObject({ libraryFilename: filename });
+const takeSource = z.strictObject({ trackId, renderId: id.optional() });
+export const dawCreateSchema = createFields.extend({ source: z.union([takeSource, librarySource]).optional() })
+  .refine(({ trackId: outputTrackId, source }) => !outputTrackId || !source, 'Choose one initial audio source');
 export const dawPatchSchema = sessionFields.partial().refine((patch) => Object.keys(patch).length > 0, 'Provide a session field to update');
 
 // `laneId` places one take as the only clip of an existing lane (a generated lane's
 // new take) instead of adding a lane, keeping that lane's kind, source and strip.
-export const dawImportSchema = z.strictObject({
+const trackImport = z.strictObject({
   trackId, renderId: id.optional(),
   stems: z.array(z.strictObject({ audioFilename: filename, stemRole: id, sourceRenderId: id.optional() })).min(1).max(32).optional(),
   laneId: id.optional(),
 }).refine((value) => !value.renderId || !value.stems, 'Choose a take or a set of stems')
   .refine((value) => !value.laneId || !value.stems, 'Place one take, not stems, on an existing lane');
+export const dawImportSchema = z.union([trackImport, librarySource]);
 
 export const dawBounceSchema = z.strictObject({
   range: range.optional(),

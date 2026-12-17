@@ -21,8 +21,9 @@ router.get('/sessions', asyncHandler(async (req, res) => {
 
 router.post('/sessions', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  const input = validateRequest(dawCreateSchema, req.body);
-  if (input.trackId) input.lanes = [...input.lanes, ...await buildTrackLanes({ trackId: input.trackId })];
+  const { source, ...input } = validateRequest(dawCreateSchema, req.body);
+  const initialAudio = source ?? (input.trackId ? { trackId: input.trackId } : null);
+  if (initialAudio) input.lanes = [...input.lanes, ...await buildTrackLanes(initialAudio)];
   res.status(201).json(await createDawSession(input));
 }));
 

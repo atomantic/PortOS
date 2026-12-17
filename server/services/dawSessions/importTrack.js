@@ -28,7 +28,11 @@ export async function resolveDawAudio(filename) {
   return path;
 }
 
-export async function buildTrackLanes({ trackId, renderId, stems }) {
+export async function buildTrackLanes({ trackId, renderId, stems, libraryFilename }) {
+  if (libraryFilename) {
+    const label = libraryFilename.slice(0, 200);
+    return [await buildAudioLane({ audioFilename: libraryFilename, label })];
+  }
   const track = await requireTrack(trackId);
   const take = renderId ? track.renders.find((render) => render.id === renderId)
     : track.renders.findLast((render) => render.audioFilename === track.audioFilename);
@@ -39,21 +43,25 @@ export async function buildTrackLanes({ trackId, renderId, stems }) {
     if (sourceRenderId && !track.renders.some((render) => render.id === sourceRenderId)) {
       throw new ServerError('Track take not found', { status: 404, code: 'NOT_FOUND' });
     }
-    const path = await resolveDawAudio(audioFilename);
-    const inputOptions = dawAudioInputOptions(audioFilename);
-    const stream = await probeFirstAudioStream(path, { inputOptions });
-    const durationSec = stream.present && (stream.endSec ?? await probeVideoDuration(path, { inputOptions }));
-    if (!(durationSec > 0 && durationSec <= DAW_MAX_SECONDS)) {
-      throw new ServerError('Cannot read a supported duration from the DAW source', { status: 422, code: 'AUDIO_DURATION' });
-    }
     const label = stemRole ? `${track.title} — ${stemRole}`.slice(0, 200) : track.title;
-    lanes.push({
-      id: `lane-${randomUUID()}`, name: label, kind: 'audio',
-      clips: [{ id: `clip-${randomUUID()}`, label, audioFilename, sourceTrackId: trackId,
-        sourceRenderId, stemRole, startSec: 0, durationSec, outSec: durationSec }],
-    });
+    lanes.push(await buildAudioLane({ audioFilename, label, sourceTrackId: trackId, sourceRenderId, stemRole }));
   }
   return lanes;
+}
+
+async function buildAudioLane({ audioFilename, label, sourceTrackId, sourceRenderId, stemRole }) {
+  const path = await resolveDawAudio(audioFilename);
+  const inputOptions = dawAudioInputOptions(audioFilename);
+  const stream = await probeFirstAudioStream(path, { inputOptions });
+  const durationSec = stream.present && (stream.endSec ?? await probeVideoDuration(path, { inputOptions }));
+  if (!(durationSec > 0 && durationSec <= DAW_MAX_SECONDS)) {
+    throw new ServerError('Cannot read a supported duration from the DAW source', { status: 422, code: 'AUDIO_DURATION' });
+  }
+  return {
+    id: `lane-${randomUUID()}`, name: label, kind: 'audio',
+    clips: [{ id: `clip-${randomUUID()}`, label, audioFilename, sourceTrackId,
+      sourceRenderId, stemRole, startSec: 0, durationSec, outSec: durationSec }],
+  };
 }
 
 export async function importDawTrack(id, { laneId, ...input }) {
