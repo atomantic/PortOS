@@ -71,7 +71,7 @@ export default function TabletopComponentsGallery({
               onClick={() => onPreview(component, filename)}
               aria-label={`Preview ${component.name}`}
               title={component.name}
-              className="block h-full w-full cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent"
+              className="block h-full min-h-[44px] w-full min-w-[44px] cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent"
             >
               <MediaImage
                 src={src}
