@@ -13,7 +13,15 @@ import { z } from './schema/index.js';
 // id is `[A-Za-z0-9._-]+`, and a value carrying a path segment or a `..` can no
 // longer parse, so `safeUnder()` in historyOps is defense in depth rather than
 // the only thing standing between a hostile id and an unlink loop.
-export const historyRecordIdSchema = z.string().trim().min(1).max(200)
-  .regex(/^[A-Za-z0-9._-]+$/, 'invalid history id');
+// Ids are also embedded in derived filenames (`anchor-${id}.png`), so the
+// shape is filename-safe and traversal-free: no leading dot, no `..`, no
+// trailing dot (Windows strips it).
+export const VIDEO_HISTORY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+
+export const isValidVideoHistoryId = (id) =>
+  typeof id === 'string' && VIDEO_HISTORY_ID_RE.test(id) && !id.includes('..') && !id.endsWith('.');
+
+export const historyRecordIdSchema = z.string().trim()
+  .refine(isValidVideoHistoryId, 'invalid history id');
 
 export const historyReadQuerySchema = z.object({ geometry: z.enum(['true', 'false']).optional() });

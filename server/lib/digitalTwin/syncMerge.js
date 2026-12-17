@@ -10,13 +10,23 @@ import { canonicalStringify, isPlainObject } from '../objects.js';
 import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, tombstonesEqual } from '../tombstones.js';
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
 
+// Ascending by instant (not by string, which misorders offsets and fractional
+// seconds). Unparseable stamps sort first so the 500-entry cap evicts them before
+// any valid entry.
+function compareTsAscUnparseableFirst(a, b) {
+  const aMs = parseTsMs(a);
+  const bMs = parseTsMs(b);
+  if (aMs === bMs) return 0;
+  if (aMs === null) return -1;
+  if (bMs === null) return 1;
+  return aMs - bMs;
+}
+
 /** LWW for single objects — remote wins when its timestamp is strictly newer. */
 export function mergeObjectLWW(local, remote, timestampField = 'updatedAt') {
   if (!isPlainObject(remote)) return { merged: local, changed: false };
   if (!isPlainObject(local)) return { merged: remote, changed: true };
-  const localTs = local[timestampField] || '';
-  const remoteTs = remote[timestampField] || '';
-  if (remoteTs > localTs) return { merged: remote, changed: true };
+  if (compareNewerWins(remote[timestampField], local[timestampField])) return { merged: remote, changed: true };
   return { merged: local, changed: false };
 }
 
@@ -53,9 +63,7 @@ export function unionByKey(localArr, remoteArr, keyField, timestampField = null)
     const existing = map.get(key);
     if (!existing) { map.set(key, item); changed = true; continue; }
     if (timestampField) {
-      const lt = existing[timestampField] || '';
-      const rt = item[timestampField] || '';
-      if (rt > lt) { map.set(key, item); changed = true; }
+      if (compareNewerWins(item[timestampField], existing[timestampField])) { map.set(key, item); changed = true; }
     }
   }
   return { merged: Array.from(map.values()), changed };
@@ -227,7 +235,7 @@ export function mergeFeedback(local, remote) {
   for (const e of remote.entries) {
     if (!isPlainObject(e) || !e.id) continue;
     const cur = byId.get(e.id);
-    if (!cur || (e.createdAt || '') > (cur.createdAt || '')) {
+    if (!cur || compareNewerWins(e.createdAt, cur.createdAt)) {
       byId.set(e.id, e);
       changed = true;
     }
@@ -235,11 +243,11 @@ export function mergeFeedback(local, remote) {
   if (!changed) return { merged: local, changed: false };
 
   const entries = [...byId.values()]
-    .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''))
+    .sort((a, b) => compareTsAscUnparseableFirst(a.createdAt, b.createdAt))
     .slice(-500);
   const count = (v) => entries.filter((e) => e.validation === v).length;
   const stat = (k, n) => Math.max(local.stats?.[k] || 0, remote.stats?.[k] || 0, n);
-  const remoteRecalcNewer = (remote.lastCalculatedAt || '') > (local.lastCalculatedAt || '');
+  const remoteRecalcNewer = compareNewerWins(remote.lastCalculatedAt, local.lastCalculatedAt);
   const weightSource = remoteRecalcNewer ? remote : local;
   const merged = {
     ...local,
@@ -251,7 +259,7 @@ export function mergeFeedback(local, remote) {
     },
     documentWeightAdjustments: weightSource.documentWeightAdjustments ?? {},
     lastCalculatedAt: weightSource.lastCalculatedAt ?? null,
-    updatedAt: [local.updatedAt, remote.updatedAt].filter(Boolean).sort().pop() ?? null,
+    updatedAt: newerStamp(remote.updatedAt, local.updatedAt) || null,
   };
   return { merged, changed: true };
 }
@@ -285,9 +293,9 @@ export function mergeTaste(local, remote) {
       if (!isPlainObject(rr)) continue;
       const lr = byId.get(rr.questionId);
       if (!lr) { byId.set(rr.questionId, rr); secChanged = true; continue; }
-      const lt = lr.updatedAt || lr.answeredAt || '';
-      const rt = rr.updatedAt || rr.answeredAt || '';
-      if (rt > lt) { byId.set(rr.questionId, rr); secChanged = true; }
+      if (compareNewerWins(rr.updatedAt || rr.answeredAt, lr.updatedAt || lr.answeredAt)) {
+        byId.set(rr.questionId, rr); secChanged = true;
+      }
     }
     // Sort by questionId for a stable on-disk order — this file feeds the
     // snapshot checksum, and union-by-Map order would otherwise diverge between
@@ -315,13 +323,11 @@ export function mergeTaste(local, remote) {
   }
 
   const merged = { ...local, sections };
-  const localTs = local.updatedAt || '';
-  const remoteTs = remote.updatedAt || '';
-  if (remoteTs > localTs) {
+  if (compareNewerWins(remote.updatedAt, local.updatedAt)) {
     if (remote.profileSummary != null && remote.profileSummary !== local.profileSummary) {
       merged.profileSummary = remote.profileSummary; changed = true;
     }
-    if ((remote.lastSessionAt || '') > (local.lastSessionAt || '')) {
+    if (compareNewerWins(remote.lastSessionAt, local.lastSessionAt)) {
       merged.lastSessionAt = remote.lastSessionAt; changed = true;
     }
     merged.updatedAt = remote.updatedAt;
@@ -338,7 +344,7 @@ function mergeEnrichment(local, remote) {
   ])].sort();
   const localSession = l.lastSession || '';
   const remoteSession = r.lastSession || '';
-  const remoteNewer = remoteSession > localSession;
+  const remoteNewer = compareNewerWins(r.lastSession, l.lastSession);
   const lastSession = remoteNewer ? r.lastSession : (l.lastSession ?? null);
   const questionsAnswered = new Map(Object.entries(isPlainObject(l.questionsAnswered) ? l.questionsAnswered : {}));
   for (const [k, v] of Object.entries(isPlainObject(r.questionsAnswered) ? r.questionsAnswered : {})) {
@@ -356,8 +362,8 @@ function mergeEnrichment(local, remote) {
   if (isPlainObject(r.scaleQuestionsAnswered)) {
     const answers = new Map(Object.entries(isPlainObject(l.scaleQuestionsAnswered) ? l.scaleQuestionsAnswered : {}));
     for (const [id, value] of Object.entries(r.scaleQuestionsAnswered)) {
-      // Equal session stamps cannot establish which answer was given last.
-      if (remoteNewer || !answers.has(id) || (remoteSession === localSession && value > answers.get(id))) {
+      // Equal session stamps (same instant, any offset) cannot establish which answer was given last.
+      if (remoteNewer || !answers.has(id) || (!compareNewerWins(localSession, remoteSession) && value > answers.get(id))) {
         answers.set(id, value);
       }
     }
@@ -409,7 +415,7 @@ export function mergeConfidence(local, remote) {
 
   const localStamp = local.lastCalculated || '';
   const remoteStamp = remote.lastCalculated || '';
-  const remoteNewer = remoteStamp > localStamp;
+  const remoteNewer = compareNewerWins(remote.lastCalculated, local.lastCalculated);
   const gaps = remoteNewer && Array.isArray(remote.gaps) ? remote.gaps
     : Array.isArray(local.gaps) ? local.gaps : [];
   const lastCalculated = remoteNewer ? remoteStamp : localStamp;
@@ -437,10 +443,16 @@ export const TEST_HISTORY_KEYS = ['testHistory', 'valuesTestHistory', 'adversari
 // breaks ties so both peers land on the SAME order for the same set of runs
 // (each merges its own side first, so insertion order alone would diverge).
 function sortRunsNewestFirst(runs) {
-  const at = (r) => (typeof r?.timestamp === 'string' ? r.timestamp : '');
+  const at = (r) => parseTsMs(r?.timestamp);
   const id = (r) => (typeof r?.runId === 'string' ? r.runId : '');
   return [...runs].sort((a, b) => {
-    if (at(a) !== at(b)) return at(a) > at(b) ? -1 : 1;
+    const aMs = at(a);
+    const bMs = at(b);
+    if (aMs !== bMs) {
+      if (aMs === null) return 1;
+      if (bMs === null) return -1;
+      return bMs - aMs;
+    }
     if (id(a) === id(b)) return 0;
     return id(a) < id(b) ? -1 : 1;
   });
