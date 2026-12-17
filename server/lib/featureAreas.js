@@ -619,6 +619,8 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/browser*',
       'client/src/components/browser/**',
       'server/services/browser*',
+      'server/services/browser/**',
+      'server/lib/browser/**',
       'client/src/pages/Browser*',
     ],
   }),
