@@ -3,7 +3,7 @@
  * user chooses Finish or Continue. A failed request is retried by that action;
  * a successful request is never repeated.
  */
-export function startRetryableSave(action) {
+export function startRetryableSave(action, onFailure) {
   let resultPromise;
 
   function start() {
@@ -11,7 +11,10 @@ export function startRetryableSave(action) {
       .then(action)
       .then(
         value => ({ ok: true, value }),
-        error => ({ ok: false, error }),
+        error => {
+          onFailure?.(error);
+          return { ok: false, error };
+        },
       );
   }
 
@@ -28,7 +31,7 @@ export function startRetryableSave(action) {
   };
 }
 
-export function startRetryableSaves(actions) {
-  const ensureSaved = actions.filter(Boolean).map(startRetryableSave);
+export function startRetryableSaves(actions, onFailure) {
+  const ensureSaved = actions.filter(Boolean).map(action => startRetryableSave(action, onFailure));
   return () => Promise.all(ensureSaved.map(save => save()));
 }

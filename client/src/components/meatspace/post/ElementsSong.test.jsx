@@ -100,6 +100,28 @@ describe('ElementsSong — Flash Cards study mode', () => {
     expect(payload.results).toEqual([]);
   });
 
+  it('records a finished deck on its own and never records it twice', async () => {
+    render(<RoutedElementsSong item={item} onBack={() => {}} />);
+    await settle();
+
+    fireEvent.click(screen.getByText('Flash Cards'));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal' }));
+    fireEvent.click(screen.getByText('Got It'));
+    await settle();
+    // One card left: leaving here must record nothing.
+    expect(submitMemoryPractice).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal' }));
+    fireEvent.click(screen.getByText('Got It'));
+    await settle();
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText('Save Progress'));
+    await settle();
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+  });
+
   it('saves the deck before continuing the daily routine', async () => {
     const onContinue = vi.fn();
     render(<RoutedElementsSong item={item} onBack={() => {}} onContinue={onContinue} />);
