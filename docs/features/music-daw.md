@@ -68,11 +68,11 @@ marked cached and are reused, never measured again.
   clip's start, trim, speed and fades, and mutes the full mix. Stems already
   separated can be added again with **Add as lanes**. **Route to Synth Sampler**
   or **Route to Vocoder** adds a PortOS Synth lane that plays the selected clip
-  as a library sample (or modulates a sawtooth carrier). A Synth lane renders at
-  most 90 seconds from bar 1, so the lane covers the clip's first 90 seconds.
+  as a library sample (or modulates a sawtooth carrier). The sampler holds up to
+  five minutes of a clip, so a longer clip is covered for its first five minutes.
 - **Transcribe to MIDI** runs MuScriptor (installed on first use). **Add as
   Editable Synth Lanes** makes one Synth lane per MIDI track, placed through the
-  clip; notes beyond the 90-second lane limit are reported and left out.
+  clip; notes beyond the converter's bar limit are reported and left out.
   **Download .mid** saves the transcription.
 - **Align Lyrics** times the track's lyric sheet against the take, using a
   separated vocal stem when there is one.
@@ -104,10 +104,18 @@ through play, pause, seek and loop. A committed edit swaps in at the same place
 in the bar without stopping the transport. A failed edit leaves the last version
 playing and shows the compile error in the lane inspector.
 
-The server's bounce renderer (`POST /api/daw/synth-render`) also renders the lane
-so the bounce matches it. That render plays as a clip until the browser compile
-is ready, and in a browser without AudioWorklet. One Synth render runs at a time.
-Render errors appear in the lane inspector with the line the compiler stopped at.
+The lane's waveform on the timeline is drawn from the same compiled song. A lane
+holds as much code as the Code tab and may last as long as a session (six hours).
+A browser without AudioWorklet cannot play Synth lanes, but it still compiles
+them for a bounce.
+
+A bounce sends each Synth lane's compiled song with the request, so the server
+renders exactly what plays in the browser and never runs song code itself. The
+server checks each song as the browser does, then renders it in a worker that
+streams the lane to disk, so a long lane does not grow its memory. A bounce
+waits until every Synth lane it includes has compiled its current code, and
+names a lane that does not compile. Server-side Synth renders run one at a
+time; a bounce that starts during another render waits for it.
 
 ### Mixer
 

@@ -7,8 +7,9 @@
  * (`synthFrame.js`); only the plain JSON score comes back. The page validates
  * it with the Synth player's validator and resolves any local samples, the same
  * path `ScoreStage` takes. The host renders `<iframe {...frameProps} />` and
- * calls `compile(source)`, which resolves to the validated score or rejects
- * with the compile error.
+ * calls `compile(source)`, which resolves to the validated score plus `raw`,
+ * the frame's plain score a bounce sends to the server, or rejects with the
+ * compile error.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -69,7 +70,7 @@ export default function useDawSynthCompiler() {
     if (validated.engineScore.tracks.some((track) => track.layers?.some((layer) => layer.sample))) {
       await resolveSamples(validated.engineScore);
     }
-    return validated;
+    return { ...validated, raw: result.score };
   }, []);
 
   const frameProps = {

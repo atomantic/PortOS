@@ -194,16 +194,13 @@ describe('createDawEngine', () => {
     expect(engine.position()).toBeCloseTo(1.47);
   });
 
-  it('plays a rendered synth lane from bar 1 and stops at the end of the arrangement', async () => {
-    const { engine, context, timers, states } = setup([lane('synth', { kind: 'synth' })]);
+  it('keeps a Synth lane silent until its compiled score plays live', async () => {
+    const { engine, context } = setup([lane('synth', { kind: 'synth' })]);
+    // Audio under the lane's timeline key is never played as the lane.
     await decodeInto(engine, synthBufferKey('synth'), 6);
-    expect(engine.seconds()).toBe(6);
+    expect(engine.seconds()).toBe(4);
     await engine.start();
-    expect(context().sources[0].started).toEqual({ when: 0.03, offset: 0 });
-    context().currentTime = 6.1;
-    timers.at(-1).fn();
-    expect(states.at(-1)).toEqual({ playing: false, paused: false });
-    expect(engine.position()).toBe(0);
+    expect(context().sources).toHaveLength(0);
   });
 
   it('pauses at the playhead, re-schedules on arrangement edits only, and closes its context on dispose', async () => {
@@ -275,10 +272,9 @@ describe('createDawEngine', () => {
     expect(next.started.when).toBeCloseTo(4.03);
   });
 
-  it('swaps an edited score in place, re-cues only for a new length, and falls back to the render', async () => {
+  it('swaps an edited score in place, re-cues only for a new length, and silences a lane whose score is removed', async () => {
     const synths = fakeSynths();
     const { engine, context } = setup([lane('synth', { kind: 'synth' })], {}, { createSynth: synths.createSynth });
-    await decodeInto(engine, synthBufferKey('synth'), 6);
     await engine.setLiveSynth('synth', scored(4));
     expect(engine.seconds()).toBe(4);
     await engine.start();
@@ -289,7 +285,6 @@ describe('createDawEngine', () => {
 
     context().currentTime = 1;
     await engine.setLiveSynth('synth', scored(4));
-    await engine.setBuffer(synthBufferKey('synth'), await engine.decode({ seconds: 4 }));
     await settle();
     expect(synth.prepare).toHaveBeenCalledTimes(2);
     expect(synth.clears).toBe(startClears);
@@ -303,7 +298,7 @@ describe('createDawEngine', () => {
     await settle();
     expect(synth.stopped).toBe(true);
     expect(engine.liveSynth('synth')).toBeNull();
-    expect(context().sources[0].started).toEqual({ when: 1.03, offset: expect.closeTo(0.97, 5) });
+    expect(context().sources).toHaveLength(0);
 
     await engine.setLiveSynth('synth', scored(4));
     engine.setSession(session([]));

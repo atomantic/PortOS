@@ -4,10 +4,8 @@ import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../schemaVersions/music.js';
 import { extname } from 'node:path';
 import { isSafeMusicFilename } from '../musicFilename.js';
 import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
-import { LOCAL_SYNTH_MAX_SOURCE_BYTES } from '../songSynth/songSynthRestrictedSource.js';
+import { DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX } from './dawLimits.js';
 
-export const DAW_SAMPLE_RATE = 48000;
-export const DAW_MAX_SECONDS = 6 * 3600;
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 const id = z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/);
 const trackId = z.string().max(100).regex(TRACK_ID_RE);
@@ -48,8 +46,7 @@ const unique = (items) => new Set(items).size === items.length;
 const records = (schema, max) => z.array(schema).max(max).refine((items) => unique(items.map((item) => item.id)), 'IDs must be unique');
 const laneIds = z.array(id).max(32).refine(unique, 'Lane IDs must be unique');
 const group = z.strictObject({ ...strip, gainDb: level });
-const synthSource = z.string().max(LOCAL_SYNTH_MAX_SOURCE_BYTES)
-  .refine((source) => Buffer.byteLength(source) <= LOCAL_SYNTH_MAX_SOURCE_BYTES, 'Synth source is too large');
+const synthSource = z.string().max(DAW_SYNTH_SOURCE_MAX);
 const lane = z.strictObject({
   ...strip, kind: z.enum(['audio', 'synth', 'supercollider', 'ai', 'midi', 'lyrics']), color: color.optional(),
   groupId: id.nullish(), gainDb: z.number().min(-60).max(12).default(0),
@@ -121,15 +118,14 @@ export const dawBounceSchema = z.strictObject({
   format: z.enum(['wav', 'flac', 'mp3']).default('wav'),
   scope: z.enum(['mix', 'stems']).default('mix'),
   saveToTrackId: trackId.optional(), createTrackTitle: title.optional(),
+  // The score the browser compiled for each Synth lane, by lane ID. Each is
+  // checked against its lane's source (`checkDawSynthScore`) before it renders.
+  synthScores: z.record(id, z.custom((score) => !!score && typeof score === 'object' && !Array.isArray(score), 'Expected a compiled Synth score'))
+    .refine((scores) => Object.keys(scores).length <= 32, 'At most one Synth score per lane').optional(),
 }).refine((value) => !value.saveToTrackId || !value.createTrackTitle, 'Choose an existing or a new output track');
 
 export const dawBounceJobSchema = z.strictObject({
   arrangementVersion: z.literal(LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions),
   arrangement: dawSessionSchema,
   bounceOptions: dawBounceSchema,
-});
-
-/** Preview one Synth lane through the bounce's own restricted renderer. */
-export const dawSynthRenderSchema = z.strictObject({
-  source: synthSource.refine((source) => source.trim().length > 0, 'Provide PortOS Synth source'),
 });

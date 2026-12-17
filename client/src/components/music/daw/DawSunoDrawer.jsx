@@ -30,6 +30,7 @@ import {
 import { isSunoSongUrl, normalizeSunoSongId, sunoSongIdFromUrl, sunoSongUrl } from '../../../../../server/lib/sunoSong.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { mapClip, setClipRate } from './dawArrangement.js';
+import { bounceSynthScores } from './dawBounceScores.js';
 import useJobTerminalFrame from './useJobTerminalFrame';
 
 const SUNO_CREATE_URL = 'https://suno.com/create';
@@ -61,7 +62,7 @@ const upsertIngredient = (session, ingredient) => ({
 
 const failure = (frame, fallback) => new Error(String(frame?.error || frame?.message || fallback));
 
-export default function DawSunoDrawer({ open, onClose, session, flush, onEdit, onImportTake }) {
+export default function DawSunoDrawer({ open, onClose, session, live, flush, onEdit, onImportTake }) {
   const lanes = session.lanes.filter((lane) => lane.kind !== 'lyrics');
   const loop = session.loopRange;
   const loopSeconds = loop ? loop.endSec - loop.startSec : 0;
@@ -119,7 +120,9 @@ export default function DawSunoDrawer({ open, onClose, session, flush, onEdit, o
 
   const bounce = () => act('bounce', async () => {
     await flush();
-    const { jobId } = await bounceDawSession(session.id, { range: loop, laneIds, format }, { silent: true });
+    const { synthScores, problem } = bounceSynthScores(session, live, laneIds);
+    if (problem) throw new Error(problem);
+    const { jobId } = await bounceDawSession(session.id, { range: loop, laneIds, format, ...(Object.keys(synthScores).length ? { synthScores } : {}) }, { silent: true });
     const frame = await waitFor(dawBounceEventsUrl(jobId));
     if (frame.type !== 'complete') throw failure(frame, 'The bounce did not finish');
     const next = await prepareDawIngredient(session.id, { audioFilename: frame.result.audioFilename, range: loop, laneIds }, { silent: true });

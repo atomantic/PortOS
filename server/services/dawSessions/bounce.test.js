@@ -17,6 +17,7 @@ vi.mock('../sharing/peerSync.js', async (original) => mockNoPeerSync(await origi
 const { dawSessionSchema } = await import('../../lib/daw/dawValidation.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { bounceDaw, cancel } = await import('./bounce.js');
+const { compileSongSynth } = await import('../../lib/songSynth/songSynthLanguage.js');
 const { getTrack, createTrack } = await import('../tracks/index.js');
 const bin = await findFfmpegWithLimiterLatency();
 const clip = { label: 'Tone', id: 'c', audioFilename: 'tone.wav', startSec: 0, durationSec: 3, outSec: 3 };
@@ -67,14 +68,17 @@ describe.skipIf(!bin)('native FFmpeg DAW bounce', () => {
     expect(await getTrack(track.id)).toMatchObject({ audioFilename: mp3.audioFilename, renders: [{ id: mp3.renderId, engine: 'daw-bounce' }] });
   });
 
-  it('renders lanes from local Synth source and reads long filter graphs from disk', async () => {
-    const synth = {
-      id: 'synth', name: 'Synth', kind: 'synth',
-      synthSource: 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4 e4 d4 g4") });',
-    };
+  it('renders a Synth lane from its browser-compiled score and reads long filter graphs from disk', async () => {
+    const synthSource = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4 e4 d4 g4") });';
+    const synth = { id: 'synth', name: 'Synth', kind: 'synth', synthSource };
     const clips = Array.from({ length: 128 }, (_value, index) => ({ ...clip, id: `c${index}`, gainDb: -55, durationSec: 0.1, outSec: 0.1 }));
-    const result = await bounce({ format: 'wav' }, session({ lanes: [synth, { ...lane, clips }] }));
+    const result = await bounce({ format: 'wav', synthScores: { synth: compileSongSynth(synthSource) } }, session({ lanes: [synth, { ...lane, clips }] }));
     expect(await duration(result.audioFilename)).toBeCloseTo(2, 4);
+  });
+
+  it('fails a queued Synth lane that carries no compiled score', async () => {
+    const synth = { id: 'synth', name: 'Lead', kind: 'synth', synthSource: 'export default 1;' };
+    await expect(bounce({ format: 'wav' }, session({ lanes: [synth] }))).rejects.toMatchObject({ code: 'DAW_SYNTH_SCORE_MISSING' });
   });
 
   it('cancels an active FFmpeg process and leaves no published or scratch files', async () => {

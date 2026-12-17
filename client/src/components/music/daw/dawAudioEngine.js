@@ -8,8 +8,8 @@
  * A PortOS Synth lane whose score compiled in the browser plays live: a Synth
  * session's AudioWorklet on this context feeds the lane strip, and each pass is
  * cued with the same `when`/offset as a clip would be, so an edit swaps in
- * without stopping the transport. Until then it plays its offline render as a
- * clip. Either way, audio and synth lanes can never drift apart. The strip
+ * without stopping the transport and audio and synth lanes can never drift
+ * apart. The strip
  * mirrors the server bounce (`server/lib/daw/dawMixGraph.js`): the same EQ
  * bands, pan law, solo rules and one-pass synth placement. Sidechain ducking
  * exists only in the bounce.
@@ -28,20 +28,14 @@ const START_LEAD_SEC = 0.03;
 const LOOP_LOOKAHEAD_SEC = 0.25;
 const EQ_BANDS = [['lowshelf', 120], ['peaking', 1000], ['highshelf', 6000]];
 
+/** The `sources` key of a Synth lane's timeline picture (its length and waveform peaks). */
 export const synthBufferKey = (laneId) => `synth:${laneId}`;
 
-/** A synth lane's rendered pass as a clip, placed from bar 1 as the bounce places it. */
+/** A synth lane's pass as a clip for the timeline, placed from bar 1 as playback and the bounce place it. */
 export const synthClip = (lane, seconds) => ({
-  id: `${lane.id}-synth`, label: 'Synth render', audioFilename: synthBufferKey(lane.id), startSec: 0, durationSec: seconds,
+  id: `${lane.id}-synth`, label: 'Synth', audioFilename: synthBufferKey(lane.id), startSec: 0, durationSec: seconds,
   inSec: 0, outSec: seconds, fadeInSec: 0, fadeOutSec: 0, gainDb: 0, playbackRate: 1, loop: false,
 });
-
-/** The clips a lane plays: its own, or one pass of its rendered synth. */
-export function laneClips(lane, buffers) {
-  if (lane.clips.length) return lane.clips;
-  const buffer = buffers.get(synthBufferKey(lane.id));
-  return lane.kind === 'synth' && buffer ? [synthClip(lane, buffer.duration)] : [];
-}
 
 const bufferFor = (clip, buffers) => buffers.get(clip.audioFilename) ?? null;
 
@@ -111,7 +105,7 @@ const scheduleKey = (session) => JSON.stringify([session.loopRange, session.bars
 
 export function createDawEngine({
   AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext,
-  // `({ context, destination }) => session` from `createSynthSession`; without it Synth lanes play their renders.
+  // `({ context, destination }) => session` from `createSynthSession`; without it Synth lanes are silent.
   createSynth = null,
   onStateChange = () => {},
   setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
@@ -235,10 +229,9 @@ export function createDawEngine({
     timer = null;
   };
 
-  const synthSeconds = (lane) => liveFor(lane)?.seconds ?? buffers.get(synthBufferKey(lane.id))?.duration;
   const totalSeconds = () => arrangementSeconds(session, Object.fromEntries(session.lanes
-    .filter((lane) => !lane.clips.length && synthSeconds(lane))
-    .map((lane) => [lane.id, synthSeconds(lane)])));
+    .filter((lane) => liveFor(lane))
+    .map((lane) => [lane.id, liveFor(lane).seconds])));
 
   /** Start every clip that sounds between timeline seconds `from` and `until`, with `from` landing at `at`. */
   const schedule = (from, at, until) => {
@@ -247,12 +240,12 @@ export function createDawEngine({
       if (!strip) continue;
       const synth = liveFor(lane);
       if (synth) {
-        // One pass from bar 1, as the render clip and the bounce place it.
+        // One pass from bar 1, as the timeline draws it and the bounce places it.
         const end = Math.min(synth.seconds, until);
         if (from < end) synth.session.cue(from, at, at + (end - from));
         continue;
       }
-      for (const clip of laneClips(lane, buffers)) {
+      for (const clip of lane.clips) {
         const buffer = bufferFor(clip, buffers);
         if (!buffer) continue;
         const clipEnd = Math.min(clip.startSec + clipPlaySeconds(clip), until);
@@ -370,13 +363,11 @@ export function createDawEngine({
     setBuffer(bufferKey, buffer) {
       if (buffer) buffers.set(bufferKey, buffer);
       else buffers.delete(bufferKey);
-      // A render arriving for a lane that already plays live changes nothing that sounds.
-      const lane = session?.lanes.find((candidate) => synthBufferKey(candidate.id) === bufferKey);
-      if (state === 'playing' && !(lane && liveFor(lane))) void playFrom(position());
+      if (state === 'playing') void playFrom(position());
     },
     /**
      * Play a Synth lane live from its validated score (`validateSynthScore`), or
-     * pass null to fall back to its render. A new score for a playing lane swaps
+     * pass null to silence it. A new score for a playing lane swaps
      * in at its place in the bar; only a change of length re-cues the transport.
      * Resolves true once the score is loaded.
      */

@@ -1,6 +1,8 @@
 /** Small DAW form controls that commit once per edit, so each edit is one undo step. */
 
 import { useEffect, useState } from 'react';
+import { formatCount } from '../../../lib/formatters';
+import { isTextOverLimit } from '../../ui/LimitedTextarea';
 
 const FIELD = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white';
 
@@ -88,11 +90,11 @@ export function CommitSlider({ label, value, min, max, step, onPreview, onCommit
 }
 
 /** A code box that commits on blur (or ⌘/Ctrl+Enter), so a whole edit is one undo step and one render. */
-export function CommitTextarea({ id, label, value, maxBytes, onCommit, rows = 10, className = '' }) {
+export function CommitTextarea({ id, label, value, maxLength, onCommit, rows = 10, className = '' }) {
   const [draft, setDraft] = useState(value ?? '');
   useEffect(() => setDraft(value ?? ''), [value]);
-  const bytes = new TextEncoder().encode(draft).length;
-  const over = maxBytes && bytes > maxBytes;
+  // Characters, as the server's source limits count them.
+  const over = isTextOverLimit(draft, maxLength);
   const commit = () => {
     if (!over && draft !== (value ?? '')) onCommit(draft);
   };
@@ -106,7 +108,7 @@ export function CommitTextarea({ id, label, value, maxBytes, onCommit, rows = 10
         onBlur={commit}
         onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) commit(); }}
       />
-      {over && <p role="alert" className="mt-1 text-xs text-port-error">Over the {Math.round(maxBytes / 1024)} KiB limit; shorten it to save.</p>}
+      {over && <p role="alert" className="mt-1 text-xs text-port-error">Over the {formatCount(maxLength)}-character limit; shorten it to save.</p>}
     </div>
   );
 }

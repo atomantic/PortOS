@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { findFfmpeg, findFfprobe } from '../lib/ffmpeg/discovery.js';
 import { runFfmpegProcess } from '../lib/ffmpeg/process.js';
@@ -34,7 +35,8 @@ const { PATHS } = await import('../lib/fileUtils.js');
 const { createTrack } = await import('../services/tracks/index.js');
 const { default: routes } = await import('./daw.js');
 const app = express();
-app.use(express.json());
+// The production body limit: a compiled song can be several hundred KiB.
+app.use(express.json({ limit: JSON_BODY_LIMIT }));
 app.use('/api/daw', routes);
 app.use(errorMiddleware);
 afterAll(cleanup);
@@ -139,16 +141,73 @@ it('queues a frozen arrangement, opens its event stream and cancels only DAW job
   expect(cancelJob.mock.calls).toEqual([[jobId]]);
 });
 
-it('previews a Synth lane through the bounce renderer and reports source errors as requests', async () => {
-  const source = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4 e4 d4 g4") });';
-  const rendered = await api('post', '/synth-render', { source });
-  expect(rendered.status).toBe(200);
-  expect(rendered.headers['content-type']).toMatch(/audio\/wav/);
-  expect(rendered.text.slice(0, 4)).toBe('RIFF');
-  expect(Number(rendered.headers['x-duration-seconds'])).toBeCloseTo(2, 1);
+const { bounceDaw } = await import('../services/dawSessions/bounce.js');
+const { renderLocalSongSynth } = await import('../lib/songSynth/songSynthLocalRenderer.js');
+const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
+const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
+const { SONG_SYNTH_DEMOS } = await import('../lib/songSynth/songSynthDemo.js');
+const { compileSongSynth } = await import('../lib/songSynth/songSynthLanguage.js');
+const { validateStudioScore } = await import('../lib/songSynth/songSynthStudio.js');
 
-  const broken = await api('post', '/synth-render', { source: 'export default 1;' });
-  expect(broken.status).toBe(422);
-  expect(broken.body.code).toBe('DAW_SYNTH_RENDER_FAILED');
-  expect((await api('post', '/synth-render', { source: ' ' })).status).toBe(400);
+// The score the page sends: the sandbox frame's compile result after a JSON round trip.
+const browserScore = (source) => JSON.parse(JSON.stringify(compileSongSynth(source)));
+const synthLane = (id, synthSource) => ({ id, name: `Synth ${id}`, kind: 'synth', clips: [], synthSource });
+// Run a queued bounce as the media queue would, with the real Synth worker and FFmpeg.
+const runQueued = (jobId) => bounceDaw({ jobId, ...jobs.get(jobId).params });
+const limiterFfmpeg = await findFfmpegWithLimiterLatency();
+
+describe.skipIf(!limiterFfmpeg)('bouncing Synth lanes from the score the browser compiled', () => {
+  it.each(SONG_SYNTH_DEMOS)('bounces the "$title" demo to a mix of its full length', async ({ song }) => {
+    const { id } = await create({ title: 'Synth demo', lanes: [synthLane('demo', song)] });
+    const queued = await api('post', `/sessions/${id}/bounce`, { format: 'wav', synthScores: { demo: browserScore(song) } });
+    expect(queued.status).toBe(202);
+    const result = await runQueued(queued.body.jobId);
+    const { seconds } = validateStudioScore(browserScore(song), song).score;
+    expect(result.durationSec).toBeCloseTo(seconds, 3);
+    expect(await probeVideoDuration(join(PATHS.music, result.audioFilename))).toBeCloseTo(seconds, 2);
+  }, 120_000);
+
+  it('completes a bounce started while another Synth render runs', async () => {
+    const song = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 4 }, { lead: note("c4 e4 d4 g4") });';
+    const { id } = await create({ title: 'Overlap', lanes: [synthLane('lead', song)] });
+    const sketch = renderLocalSongSynth(song);
+    const queued = await api('post', `/sessions/${id}/bounce`, { range: { startSec: 0, endSec: 4 }, synthScores: { lead: browserScore(song) } });
+    expect(queued.status).toBe(202);
+    const [rendered, bounced] = await Promise.all([sketch, runQueued(queued.body.jobId)]);
+    expect(rendered.durationSeconds).toBe(8);
+    expect(await probeVideoDuration(join(PATHS.music, bounced.audioFilename))).toBeCloseTo(4, 3);
+  }, 60_000);
+});
+
+it('refuses a missing, malformed, oversized or misplaced Synth score before queueing', async () => {
+  const song = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4") });';
+  const { id } = await create({
+    title: 'Refusals', lanes: [synthLane('lead', song), { id: 'vox', name: 'Vox', kind: 'audio', clips: [] }, { ...synthLane('quiet', song), muted: true }],
+  });
+  const bounce = (body) => api('post', `/sessions/${id}/bounce`, body);
+  const before = jobs.size;
+
+  const missing = await bounce({});
+  expect(missing.status).toBe(422);
+  expect(missing.body).toMatchObject({ code: 'DAW_SYNTH_SCORE_MISSING' });
+  expect(missing.body.error).toContain('Synth lead');
+
+  const malformed = await bounce({ synthScores: { lead: { format: 'portos-song-synth', version: 1, bpm: 0 } } });
+  expect(malformed.status).toBe(422);
+  expect(malformed.body).toMatchObject({ code: 'DAW_SYNTH_SCORE_INVALID' });
+  expect(malformed.body.error).toContain('no usable tempo');
+
+  const tooLong = await bounce({ synthScores: { lead: { ...browserScore(song), bpm: 30, beats: 16, bars: 1400 } } });
+  expect(tooLong.status).toBe(422);
+  expect(tooLong.body.error).toContain('session limit of 6 hours');
+
+  expect((await bounce({ synthScores: { lead: 'not a score' } })).status).toBe(400);
+  expect((await bounce({ synthScores: { vox: browserScore(song), lead: browserScore(song) } })).status).toBe(400);
+  // A muted lane renders nothing, so it needs no score.
+  expect((await bounce({ synthScores: { lead: browserScore(song) } })).status).toBe(202);
+  expect(jobs.size).toBe(before + 1);
+});
+
+it('no longer serves the retired Synth preview render', async () => {
+  expect((await api('post', '/synth-render', { source: 'export default 1;' })).status).toBe(404);
 });

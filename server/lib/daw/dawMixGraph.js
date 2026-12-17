@@ -1,5 +1,5 @@
 /** Plan sample-aligned FFmpeg clip, sidechain, group and master audio filters. */
-import { DAW_SAMPLE_RATE as RATE } from './dawValidation.js';
+import { DAW_SAMPLE_RATE as RATE } from './dawLimits.js';
 import { atempoChain, AUDIO_NORM, fmtSec } from '../ffmpeg/audioFilters.js';
 
 const samples = (seconds) => Math.round(seconds * RATE);

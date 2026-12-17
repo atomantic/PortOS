@@ -1,6 +1,6 @@
 /** Render and publish queued DAW mixes, group stems and library takes. */
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -12,11 +12,12 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { dawBounceJobSchema } from '../../lib/daw/dawValidation.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { planDawLaneGraph, planDawMixGraph, selectDawLanes } from '../../lib/daw/dawMixGraph.js';
-import { renderLocalSongSynth } from '../../lib/songSynth/songSynthLocalRenderer.js';
+import { renderDawSynthScore } from '../../lib/songSynth/songSynthLocalRenderer.js';
 import { audioGenEvents } from '../audioGen/events.js';
 import { dawAudioInputOptions, resolveDawAudio } from './importTrack.js';
 import { buildRenderAppend, createTrack, mutateTrackRenders } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
+import { dawBounceSynthLanes } from './synthScores.js';
 
 const active = new Map();
 const floatWav = ['-c:a', 'pcm_f32le', '-rf64', 'auto'];
@@ -84,6 +85,7 @@ async function renderBounce({ jobId, job, session, options }) {
   const signal = job.controller.signal;
   const lanes = selectDawLanes(session, options.laneIds);
   if (!lanes.length) throw new ServerError('No audible DAW lanes selected', { status: 422, code: 'DAW_NO_AUDIO' });
+  const synthScores = new Map(dawBounceSynthLanes(session, options).map(({ lane, score }) => [lane.id, score]));
   if (options.saveToTrackId) await requireTrack(options.saveToTrackId);
   const bin = await (session.master.limiterTruePeak ? findFfmpegWithLimiterLatency() : findFfmpeg());
   if (!bin) throw new Error('Install FFmpeg with audio limiter latency support to bounce a DAW session');
@@ -112,8 +114,16 @@ async function renderBounce({ jobId, job, session, options }) {
       let clips = lane.clips;
       const synthPath = clips.length ? null : `synth${index}.wav`;
       if (synthPath) {
-        const { wav, durationSeconds } = await renderLocalSongSynth(lane.synthSource, { signal });
-        await writeFile(join(scratch, synthPath), wav);
+        // The browser's compiled score, never source the server would run. A
+        // range ends the render a second past its end, so the render's closing
+        // fade stays outside the export.
+        const { durationSeconds } = await renderDawSynthScore({
+          score: synthScores.get(lane.id), source: lane.synthSource,
+          maxSeconds: options.range ? options.range.endSec + 1 : undefined, outputPath: join(scratch, synthPath),
+        }, { signal, onProgress: () => audioGenEvents.emit('activity', { generationId: jobId }) }).catch((error) => {
+          if (signal.aborted) throw error;
+          throw new Error(`Synth lane "${lane.name}": ${error.message}`);
+        });
         clips = [{ audioFilename: synthPath, startSec: 0, inSec: 0, outSec: durationSeconds, durationSec: durationSeconds, gainDb: 0, playbackRate: 1 }];
       }
       const plan = planDawLaneGraph({ ...lane, clips });
