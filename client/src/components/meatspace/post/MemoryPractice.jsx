@@ -8,6 +8,7 @@ import {
 } from '../../../services/apiMeatspace.js';
 import ProgressBar from '../../ui/ProgressBar';
 import PostCompletionActions from './PostCompletionActions';
+import useCompletionSave from './useCompletionSave';
 import { startRetryableSave } from './completionSave';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
@@ -113,6 +114,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const [attestConfirming, setAttestConfirming] = useState(false);
   const [attesting, setAttesting] = useState(false);
   const [attestError, setAttestError] = useState('');
+  const [chunkSaveError, setChunkSaveError] = useState('');
 
   // The route renders its seed immediately, then replaces it with the
   // authoritative item from the server. Keep the runner's local display in
@@ -218,6 +220,15 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       finishSequence();
     }
   }, [mode, chunkMastery, chunkMasteryState, spacedChunkIdx, spacedLineIdx, currentIdx, done]);
+
+  // Spaced repetition persists each completed chunk as the user advances (see
+  // advanceSpaced), so the done-screen save only covers the other modes and the
+  // single aggregate result of a due spot check.
+  const { ensureSaved, saveError } = useCompletionSave(done, () => {
+    if (mode === 'spaced' && !spotCheckDue) return [];
+    return [() => (mode === 'spaced' ? saveSpotCheck() : savePractice(mode, results))];
+  });
+  const shownSaveError = saveError || chunkSaveError;
 
   // Back goes up exactly one level: from a running mode (or the results screen)
   // to the mode picker via `onExitMode`, and from the picker out to the item
@@ -342,6 +353,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         )}
 
         <div className="space-y-3">
+          {shownSaveError && <p role="alert" className="text-sm text-port-error">{shownSaveError}</p>}
           <PostCompletionActions
             onSave={() => saveAndExit(false)}
             onContinue={() => saveAndExit(true)}
@@ -856,7 +868,10 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           })),
           totalMs: Date.now() - startTime,
         };
-        spacedSavesRef.current.push(startRetryableSave(() => submitMemoryPractice(item.id, payload)));
+        spacedSavesRef.current.push(startRetryableSave(
+          () => submitMemoryPractice(item.id, payload),
+          error => setChunkSaveError(error?.message || 'Could not save this chunk'),
+        ));
       }
 
       if (spacedChunkIdx + 1 < chunkMastery.length) {
@@ -895,25 +910,28 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     });
   }
 
+  // One aggregate result for the whole spaced run: no individual chunk may
+  // decide a due retention audit.
+  function saveSpotCheck() {
+    return submitMemoryPractice(item.id, {
+      mode: 'sequence',
+      chunkId: null,
+      results: results.map(result => ({
+        correct: result.correct,
+        expected: result.expected,
+        answered: result.answered,
+        chunkId: result.chunkId,
+      })),
+      totalMs: Date.now() - startTime,
+    });
+  }
+
   async function saveAndExit(continueDaily) {
-    // Spaced repetition persists each completed chunk as the user advances;
-    // the completion action waits for those writes and retries failures. A due
-    // spot check instead submits one aggregate result at this explicit finish
-    // boundary so no individual chunk can decide the whole audit.
-    if (mode === 'spaced' && spotCheckDue) {
-      await submitMemoryPractice(item.id, {
-        mode: 'sequence',
-        chunkId: null,
-        results: results.map(result => ({
-          correct: result.correct,
-          expected: result.expected,
-          answered: result.answered,
-          chunkId: result.chunkId,
-        })),
-        totalMs: Date.now() - startTime,
-      });
-    } else if (mode === 'spaced') await Promise.all(spacedSavesRef.current.map(save => save()));
-    else await savePractice(mode, results);
+    // The save started when the done screen appeared; this waits for it (and
+    // any per-chunk spaced writes) and retries failures.
+    setChunkSaveError('');
+    await ensureSaved();
+    if (mode === 'spaced' && !spotCheckDue) await Promise.all(spacedSavesRef.current.map(save => save()));
     if (continueDaily) onContinue();
     else onBack();
   }

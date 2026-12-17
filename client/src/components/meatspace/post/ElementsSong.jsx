@@ -12,6 +12,7 @@ import { RapidReaderModal } from '../../RapidReader';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard';
 import ListLoadError from '../../ui/ListLoadError';
 import PostCompletionActions from './PostCompletionActions';
+import useCompletionSave from './useCompletionSave';
 import { ELEMENTS_PRACTICE_MODES as PRACTICE_MODES } from './trainerModes';
 
 // Standard periodic table layout: [row][col] = symbol or null
@@ -655,12 +656,16 @@ function LearnMode({ item, onBack, onComplete }) {
   const chunk = chunks[currentChunk];
   const lines = chunk ? item.content.lines.slice(chunk.lineRange[0], chunk.lineRange[1] + 1) : [];
 
-  function save(continueDaily) {
-    return submitMemoryPractice(item.id, {
+  const { ensureSaved, saveError } = useCompletionSave(complete, () => [
+    () => submitMemoryPractice(item.id, {
       mode: 'learn', chunkId: null,
       results: [],
       totalMs: 0,
-    }).then(r => onComplete(r?.mastery, continueDaily));
+    }),
+  ]);
+
+  function save(continueDaily) {
+    return ensureSaved().then(([r]) => onComplete(r?.mastery, continueDaily));
   }
 
   if (complete) {
@@ -670,6 +675,7 @@ function LearnMode({ item, onBack, onComplete }) {
         <div className="bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-300">
           You finished every verse in The Elements Song.
         </div>
+        {saveError && <p role="alert" className="text-sm text-port-error">{saveError}</p>}
         <PostCompletionActions onSave={() => save(false)} onContinue={() => save(true)} />
       </div>
     );
@@ -779,14 +785,18 @@ function ElementStudyMode({ item, mastery, onBack, onComplete }) {
   const [results, setResults] = useState([]);
   const [startTime] = useState(Date.now());
 
-  function save(continueDaily) {
-    return submitMemoryPractice(item.id, {
+  const { ensureSaved, saveError } = useCompletionSave(cards.length > 0 && idx >= cards.length, () => [
+    () => submitMemoryPractice(item.id, {
       mode: 'element-study', chunkId: null,
       // Flash-card exposure is not scored retrieval. Keep the local self-rating
       // for this screen, but never submit it as mastery evidence.
       results: [],
       totalMs: Date.now() - startTime,
-    }).then(r => onComplete(r?.mastery, continueDaily));
+    }),
+  ]);
+
+  function save(continueDaily) {
+    return ensureSaved().then(([r]) => onComplete(r?.mastery, continueDaily));
   }
 
   if (!cards.length) {
@@ -836,6 +846,7 @@ function ElementStudyMode({ item, mastery, onBack, onComplete }) {
             </div>
           </div>
         )}
+        {saveError && <p role="alert" className="text-sm text-port-error">{saveError}</p>}
         <PostCompletionActions onSave={() => save(false)} onContinue={() => save(true)} />
       </div>
     );
@@ -950,12 +961,16 @@ function ElementFlashMode({ item, mastery, onBack, onComplete }) {
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
 
-  function save(continueDaily) {
-    return submitMemoryPractice(item.id, {
+  const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && idx >= questions.length, () => [
+    () => submitMemoryPractice(item.id, {
       mode: 'element-flash', chunkId: null,
       results: results.map(r => ({ correct: r.correct, element: r.element, expected: r.expected, answered: r.answered })),
       totalMs: Date.now() - startTime,
-    }).then(r => onComplete(r?.mastery, continueDaily));
+    }),
+  ]);
+
+  function save(continueDaily) {
+    return ensureSaved().then(([r]) => onComplete(r?.mastery, continueDaily));
   }
 
   useEffect(() => { inputRef.current?.focus(); }, [idx]);
@@ -1019,6 +1034,7 @@ function ElementFlashMode({ item, mastery, onBack, onComplete }) {
             </div>
           </div>
         )}
+        {saveError && <p role="alert" className="text-sm text-port-error">{saveError}</p>}
         <PostCompletionActions onSave={() => save(false)} onContinue={() => save(true)} />
       </div>
     );
@@ -1137,12 +1153,16 @@ function FillBlankMode({ item, onBack, onComplete }) {
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
 
-  function save(continueDaily) {
-    return submitMemoryPractice(item.id, {
+  const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && idx >= lines.length, () => [
+    () => submitMemoryPractice(item.id, {
       mode: 'fill-blank', chunkId: null,
       results: results.map(r => ({ correct: r.correct, expected: r.expected, answered: r.answered })),
       totalMs: Date.now() - startTime,
-    }).then(r => onComplete(r?.mastery, continueDaily));
+    }),
+  ]);
+
+  function save(continueDaily) {
+    return ensureSaved().then(([r]) => onComplete(r?.mastery, continueDaily));
   }
 
   useEffect(() => { inputRef.current?.focus(); }, [idx]);
@@ -1178,6 +1198,7 @@ function FillBlankMode({ item, onBack, onComplete }) {
           <div className={`text-5xl font-bold font-mono ${scoreColor} mb-2`}>{pct}%</div>
           <div className="text-gray-400 text-sm">{correct} of {results.length} lines correct</div>
         </div>
+        {saveError && <p role="alert" className="text-sm text-port-error">{saveError}</p>}
         <PostCompletionActions onSave={() => save(false)} onContinue={() => save(true)} />
       </div>
     );

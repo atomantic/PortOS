@@ -1,3 +1,4 @@
+import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
@@ -276,8 +277,35 @@ describe('MemoryPractice daily routine actions', () => {
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
   });
 
+  it('records a finished lesson when the done screen appears, once, even after Save', async () => {
+    const onBack = vi.fn();
+    const item = {
+      id: 'example-memory',
+      title: 'Example Memory',
+      content: {
+        lines: [{ text: 'An example line.' }],
+        chunks: [{ id: 'example-chunk', label: 'Example Chunk', lineRange: [0, 0] }],
+      },
+    };
+
+    render(
+      <React.StrictMode>
+        <MemoryPractice itemId={item.id} item={item} mode="learn" onSelectMode={() => {}} onExitMode={() => {}} onBack={onBack} onContinue={() => {}} />
+      </React.StrictMode>
+    );
+    expect(submitMemoryPractice).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('Complete'));
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByText('Save Progress'));
+    await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+  });
+
   it('stays on the result screen when saving fails and allows a retry', async () => {
     submitMemoryPractice.mockRejectedValueOnce(new Error('offline'));
+    submitMemoryPractice.mockRejectedValueOnce(new Error('still offline'));
     const onContinue = vi.fn();
     const item = {
       id: 'example-memory',
@@ -301,9 +329,13 @@ describe('MemoryPractice daily routine actions', () => {
     );
 
     fireEvent.click(screen.getByText('Complete'));
-    fireEvent.click(screen.getByText("Continue Today's Routine"));
 
-    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    // The save starts on its own when the done screen appears and surfaces its failure there.
+    expect((await screen.findByRole('alert')).textContent).toBe('offline');
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText("Continue Today's Routine"));
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(2));
     expect(onContinue).not.toHaveBeenCalled();
     await awaitEnabled(() => screen.getByText("Continue Today's Routine"));
 
