@@ -22,6 +22,7 @@ const { queryMock, withTransactionMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../lib/db.js', () => ({ query: queryMock, withTransaction: withTransactionMock }));
+vi.mock('../cos/cosState.js', async actual => ({ ...await actual(), loadState: async () => ({ agents: {} }), saveState: async () => {} }));
 vi.mock('./privacyBrokers.js', () => ({ listOptOutDraftCases: async () => [] }));
 
 // The real draft store is a machine-local file; the erasure wiring is asserted via these doubles.
