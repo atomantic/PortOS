@@ -1,0 +1,629 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readJSONFile } from '../../lib/fileUtils.js';
+import { submitPostSession, getMultiplicationProgress, getPostSessions, deriveTaskAccuracy, deriveTaskCompletion } from './meatspacePost.js';
+import { getPostStats } from './meatspacePostStats.js';
+import { resolveDrillConfig, getAdaptivePreview } from './meatspacePostAdaptive.js';
+
+// Mock file I/O so submitPostSession tests stay pure. Shared by meatspacePost.js
+// AND meatspacePostMemory.js (imported transitively for advanceScheduleFromSession) —
+// route responses by path substring so both modules' reads/writes are covered
+// without depending on call order.
+vi.mock('../../lib/fileUtils.js', () => ({
+  sleep: vi.fn().mockResolvedValue(undefined),
+  atomicWrite: vi.fn().mockResolvedValue(undefined),
+  // `data` is needed too — postValidation.js transitively imports
+  // meatspacePostDrillCache.js, which builds a path off PATHS.data at module load.
+  PATHS: { data: '/tmp/test-data', meatspace: '/tmp/test-meatspace' },
+  ensureDir: vi.fn().mockResolvedValue(undefined),
+  readJSONFile: vi.fn((path, defaultValue) => Promise.resolve(defaultValue)),
+}));
+
+// getUserTimezone (via ../lib/timezone.js) reads getSettings() to derive the
+// user's local day (issue #2681). Mock settings so the day-boundary is
+// controllable. Default `{ timezone: 'UTC' }` pins the boundary to the UTC day
+// regardless of the runner's own system timezone — so every existing UTC-today
+// assertion holds deterministically (an unpinned `{}` would fall back to the
+// runner's system tz and break these suites off a non-UTC CI runner). tz-specific
+// tests set settingsState.current to a real IANA zone.
+const settingsState = vi.hoisted(() => ({ current: { timezone: 'UTC' }, onRead: null }));
+
+vi.mock('../settings.js', () => ({
+  getSettings: () => {
+    const onRead = settingsState.onRead;
+    settingsState.onRead = null;
+    onRead?.();
+    return Promise.resolve(settingsState.current);
+  },
+}));
+
+// =============================================================================
+// PROGRESSIVE MULTIPLICATION — resolveDrillConfig / getMultiplicationProgress
+// =============================================================================
+
+describe('resolveDrillConfig — progressive multiplication', () => {
+  const today = new Date().toISOString().split('T')[0];
+
+  // Build a session with `n` answered multiplication questions at `level`, all
+  // correct and fast (so the level clears the mastery bar).
+  function masteredSession(level, n = 14, responseMs = 2500, date = today) {
+    return {
+      date,
+      tasks: [{
+        module: 'mental-math',
+        type: 'multiplication',
+        config: { level },
+        questions: Array.from({ length: n }, () => ({ answered: 1, correct: true, responseMs })),
+      }],
+    };
+  }
+
+  // A date well outside the mastery window (60 days ago).
+  const oldDate = new Date(Date.now() - 60 * 86400000).toISOString().split('T')[0];
+
+  function mockSessions(sessions, configOverride) {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions });
+      if (p.includes('post-config')) return Promise.resolve(configOverride ?? defaultValue);
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    settingsState.current = { timezone: 'UTC' };
+  });
+
+  it('starts a fresh user at level 0 (single×single) and strips maxDigits', async () => {
+    mockSessions([]);
+    const { config, progression } = await resolveDrillConfig('multiplication', { count: 10, maxDigits: 2 });
+    expect(progression).toBeTruthy();
+    expect(progression.level).toBe(0);
+    expect(config.level).toBe(0);
+    expect(config.factors).toEqual([1, 1]);
+    expect(config.maxDigits).toBeUndefined();
+    expect(config.count).toBe(10);
+  });
+
+  it('advances to the next rung once the current one is speed-mastered', async () => {
+    mockSessions([masteredSession(0)]);
+    const { progression, config } = await resolveDrillConfig('multiplication', { count: 10 });
+    expect(progression.level).toBe(1);
+    expect(config.factors).toEqual([1, 2]);
+  });
+
+  it('does not advance when the level is accurate but too slow', async () => {
+    mockSessions([masteredSession(0, 14, 60000)]);
+    const { progression } = await resolveDrillConfig('multiplication', { count: 10 });
+    expect(progression.level).toBe(0);
+  });
+
+  it('passes config through unchanged when progressive is turned off', async () => {
+    mockSessions([], { mentalMath: { drillTypes: { multiplication: { progressive: false } } } });
+    const { config, progression } = await resolveDrillConfig('multiplication', { count: 10, maxDigits: 2 });
+    expect(progression == null).toBe(true);
+    expect(config.maxDigits).toBe(2);
+    expect(config.factors).toBeUndefined();
+  });
+
+  it('does not demote to level 0 when the earned rung aged out of the window', async () => {
+    // The user mastered level 2 sixty days ago and hasn't practiced since, so the
+    // windowed mastery buckets are empty — but the all-time floor keeps them at 2
+    // instead of snapping back to single-digit × single-digit.
+    mockSessions([masteredSession(2, 14, 2500, oldDate)]);
+    const { progression, config } = await resolveDrillConfig('multiplication', { count: 10 });
+    expect(progression.level).toBe(2);
+    expect(progression.floorLevel).toBe(2);
+    expect(config.factors).toEqual([1, 1, 1]);
+  });
+
+  it('includes legacy ISO sessions whose user-local day is at the window edge', async () => {
+    settingsState.current = { timezone: 'Asia/Tokyo' };
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-18T00:30:00.000Z'));
+    mockSessions([masteredSession(0, 14, 2500, '2026-06-17T15:30:00.000Z')]);
+
+    const progression = await getMultiplicationProgress();
+    expect(progression.level).toBe(1);
+  });
+
+  it('getMultiplicationProgress exposes the full ladder + thresholds', async () => {
+    mockSessions([masteredSession(0)]);
+    const progress = await getMultiplicationProgress();
+    expect(progress.level).toBe(1);
+    expect(Array.isArray(progress.levels)).toBe(true);
+    expect(progress.levels[0].mastered).toBe(true);
+    expect(progress.thresholds.minSamples).toBeGreaterThan(0);
+    expect(progress.windowDays).toBeGreaterThan(0);
+  });
+});
+
+describe('resolveDrillConfig — progressive Powers mastery attribution', () => {
+  const today = new Date().toISOString().split('T')[0];
+
+  function mockPowersQuestions(prompt) {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({
+        sessions: [{
+          date: today,
+          tasks: [{
+            module: 'mental-math',
+            type: 'powers',
+            config: { level: 1 },
+            questions: Array.from({ length: 14 }, () => ({
+              prompt, answered: 1, correct: true, responseMs: 1000,
+            })),
+          }],
+        }],
+      });
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('does not let lower-rung review questions master the current technique', async () => {
+    mockPowersQuestions('2^8');
+    const { progression } = await resolveDrillConfig('powers', { count: 8 });
+    expect(progression.level).toBe(1);
+    expect(progression.levels[0].samples).toBe(14);
+    expect(progression.levels[1].samples).toBe(0);
+  });
+
+  it('advances when questions covered by the current technique clear mastery', async () => {
+    mockPowersQuestions('3^4');
+    const { progression } = await resolveDrillConfig('powers', { count: 8 });
+    expect(progression.level).toBe(2);
+    expect(progression.levels[1].samples).toBe(14);
+  });
+});
+
+// =============================================================================
+// ADAPTIVE PREVIEW / resolveDrillConfig PARITY — multiplication (issue #2099, fix #2)
+//
+// getAdaptivePreview used to always build multiplication's preview off the
+// generic maxDigits Adaptive knob, even though resolveDrillConfig hands
+// multiplication's difficulty entirely to the progressive ladder whenever
+// `progressive !== false` (the default) — so the previewed maxDigits
+// adjustment could never actually apply. This locks the two functions'
+// multiplication branch in parity for both progressive modes.
+// =============================================================================
+
+describe('getAdaptivePreview — multiplication parity with resolveDrillConfig', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions: [] });
+      return Promise.resolve(defaultValue);
+    });
+  });
+
+  it('previews the progressive ladder rung (not a maxDigits knob) when progressive is on (the default)', async () => {
+    const preview = await getAdaptivePreview();
+    const resolved = await resolveDrillConfig('multiplication', { count: 10, maxDigits: 2 });
+
+    expect(preview.drills.multiplication.ladder).toBe(true);
+    // Same rung resolveDrillConfig would actually generate a drill at.
+    expect(preview.drills.multiplication.level).toBe(resolved.progression.level);
+    expect(preview.drills.multiplication.factors).toEqual(resolved.progression.factors);
+    // The generic Adaptive maxDigits field must NOT be present — showing it
+    // would advertise an adjustment resolveDrillConfig will never apply.
+    expect(preview.drills.multiplication.field).toBeUndefined();
+    expect(preview.drills.multiplication.to).toBeUndefined();
+  });
+
+  it('previews the maxDigits Adaptive knob when progressive is turned off', async () => {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions: [] });
+      if (p.includes('post-config')) {
+        return Promise.resolve({ mentalMath: { drillTypes: { multiplication: { progressive: false } } } });
+      }
+      return Promise.resolve(defaultValue);
+    });
+
+    const preview = await getAdaptivePreview();
+    const resolved = await resolveDrillConfig('multiplication', { count: 10, maxDigits: 2 });
+
+    // No live adaptation without scored history, but the field/shape must
+    // match the maxDigits knob resolveDrillConfig's Adaptive branch would use
+    // — not the ladder shape.
+    expect(preview.drills.multiplication.ladder).toBeUndefined();
+    expect(preview.drills.multiplication.field).toBe('maxDigits');
+    expect(resolved.progression == null).toBe(true);
+    expect(resolved.config.maxDigits).toBe(2);
+  });
+
+  it('other math drill types are unaffected (still the generic Adaptive preview)', async () => {
+    const preview = await getAdaptivePreview();
+    expect(preview.drills['doubling-chain'].field).toBe('steps');
+    expect(preview.drills['doubling-chain'].ladder).toBeUndefined();
+  });
+});
+
+// =============================================================================
+// SCORING MODEL: accuracy vs speed separation, adaptive signal, legacy fallback
+// (issue #2094)
+// =============================================================================
+
+describe('deriveTaskAccuracy / deriveTaskCompletion — legacy-session fallback', () => {
+  it('prefers the persisted fields when present', () => {
+    const task = { accuracy: 0.75, completion: 0.5, questions: [{ answered: 1, correct: true }] };
+    expect(deriveTaskAccuracy(task)).toBe(0.75);
+    expect(deriveTaskCompletion(task)).toBe(0.5);
+  });
+
+  it('derives answered-only accuracy from questions[] for legacy tasks', () => {
+    // 1 correct of 2 ANSWERED (a 3rd is unanswered) → 0.5 accuracy, 2/3 completion.
+    const task = {
+      questions: [
+        { answered: 5, correct: true },
+        { answered: 9, correct: false },
+        { answered: null, correct: false },
+      ],
+    };
+    expect(deriveTaskAccuracy(task)).toBe(0.5);
+    expect(deriveTaskCompletion(task)).toBeCloseTo(2 / 3, 5);
+  });
+
+  it('derives multi-blank accuracy and completion from indexed blank attempts', () => {
+    const task = {
+      type: 'memory-fill-blank',
+      questions: [{
+        answered: [
+          { index: 1, value: 'quick', expected: 'quick', correct: true },
+          { index: 2, value: null, expected: 'fox', correct: false },
+        ],
+        correct: false,
+      }],
+    };
+    expect(deriveTaskAccuracy(task)).toBe(0.5);
+    expect(deriveTaskCompletion(task)).toBe(0.5);
+  });
+
+  it('returns null (never NaN) when there is nothing to derive from', () => {
+    expect(deriveTaskAccuracy({ questions: [] })).toBe(null);
+    expect(deriveTaskAccuracy({ questions: [{ answered: null }] })).toBe(null);
+    expect(deriveTaskCompletion({ questions: [] })).toBe(null);
+    expect(deriveTaskCompletion({})).toBe(null);
+  });
+
+  it('legacy n-back: balanced SDT derivation, not raw correct-flag averaging', () => {
+    // 10-trial legacy n-back run: 2 presses (1 hit, 1 false alarm) and 8 withheld
+    // trials whose stored correct:true flags mark them correct rejections. Raw
+    // correct-flag averaging would report 0.9; balanced SDT tallies hit 1
+    // (pressed+correct), false alarm 1 (pressed+incorrect), correct rejections 8
+    // (withheld+correct) → hitRate 1, crRate 8/9 → (1 + 8/9)/2 ≈ 0.944.
+    const task = {
+      type: 'n-back',
+      questions: [
+        { answered: 'match', correct: true },   // hit (target)
+        { answered: 'match', correct: false },  // false alarm (non-target)
+        ...Array.from({ length: 8 }, () => ({ answered: null, correct: true })), // correct rejections
+      ],
+    };
+    expect(deriveTaskAccuracy(task)).toBeCloseTo((1 + 8 / 9) / 2, 5);
+    expect(deriveTaskCompletion(task)).toBe(1);
+    expect(deriveTaskCompletion({ type: 'n-back', questions: [] })).toBe(null);
+  });
+
+  it('legacy n-back never-press run derives ~50 (not the stored raw ~70)', () => {
+    // Old scorer marked withheld non-targets correct:true and missed targets
+    // correct:false. 7 non-targets + 3 missed targets, no presses → raw average
+    // would read 70%; balanced SDT reads (hitRate 0 + crRate 1)/2 = 0.5.
+    const task = {
+      type: 'n-back',
+      questions: [
+        ...Array.from({ length: 7 }, () => ({ answered: null, correct: true })),  // correct rejections
+        ...Array.from({ length: 3 }, () => ({ answered: null, correct: false })), // misses
+      ],
+    };
+    expect(deriveTaskAccuracy(task)).toBe(0.5);
+  });
+});
+
+describe('getPostStats — accuracy/completion aggregation', () => {
+  const today = new Date().toISOString().split('T')[0];
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  function mockSessions(sessions) {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-sessions')) return Promise.resolve({ sessions });
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  it('aggregates answered-only accuracy and completion per drill, mixing new + legacy tasks', async () => {
+    mockSessions([
+      {
+        date: today,
+        score: 50,
+        tasks: [
+          // New-shape task: explicit metrics.
+          { module: 'mental-math', type: 'doubling-chain', score: 60, accuracy: 1, completion: 0.5, questions: [] },
+          // Legacy task (no metrics): derived from questions → accuracy 0.5, completion 1.
+          { module: 'mental-math', type: 'doubling-chain', score: 40, questions: [
+            { answered: 1, correct: true }, { answered: 2, correct: false },
+          ] },
+        ],
+      },
+    ]);
+    const stats = await getPostStats(30);
+    const key = 'mental-math:doubling-chain';
+    // accuracy mean of 1.0 and 0.5 = 0.75; completion mean of 0.5 and 1.0 = 0.75.
+    expect(stats.byDrillAccuracy[key]).toBeCloseTo(0.75, 5);
+    expect(stats.byDrillCompletion[key]).toBeCloseTo(0.75, 5);
+    // Blended byDrill is unchanged (mean of the two scores).
+    expect(stats.byDrill[key]).toBe(50);
+    expect(stats.byDrillCount[key]).toBe(2);
+  });
+});
+
+describe('adaptive signal is accuracy-driven — fast-sloppy vs slow-accurate diverge (issue #2094)', () => {
+  const today = new Date().toISOString().split('T')[0];
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  function mockSessions(sessions) {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions });
+      if (p.includes('post-config')) return Promise.resolve({
+        adaptive: { enabled: true },
+        mentalMath: { drillTypes: { powers: { progressive: false } } },
+      });
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  // Three doubling-chain tasks (meets minSamples=3), fully completed, at a given
+  // answered-only accuracy — the blended score is deliberately identical across
+  // the two scenarios to prove the OLD blended-score signal could not tell them apart.
+  function accSessions(accuracy) {
+    return [{
+      date: today,
+      score: 55,
+      tasks: Array.from({ length: 3 }, () => ({
+        module: 'mental-math', type: 'doubling-chain', score: 55,
+        accuracy, completion: 1, questions: [],
+      })),
+    }];
+  }
+
+  it('slow-but-accurate (accuracy 1.0) adapts HARDER', async () => {
+    mockSessions(accSessions(1));
+    const { adaptive } = await resolveDrillConfig('doubling-chain', { steps: 8 });
+    expect(adaptive.reason).toBe('harder');
+    expect(adaptive.direction).toBe(1);
+  });
+
+  it('fast-but-sloppy (accuracy 0.0) adapts EASIER — same blended score, opposite direction', async () => {
+    mockSessions(accSessions(0));
+    const { adaptive } = await resolveDrillConfig('doubling-chain', { steps: 8 });
+    expect(adaptive.reason).toBe('easier');
+    expect(adaptive.direction).toBe(-1);
+  });
+
+  it('low completion holds difficulty even at high accuracy', async () => {
+    const sessions = [{
+      date: today, score: 55,
+      tasks: Array.from({ length: 3 }, () => ({
+        module: 'mental-math', type: 'doubling-chain', score: 55,
+        accuracy: 1, completion: 0.2, questions: [],
+      })),
+    }];
+    mockSessions(sessions);
+    const { adaptive } = await resolveDrillConfig('doubling-chain', { steps: 8 });
+    expect(adaptive.reason).toBe('insufficient-completion');
+    expect(adaptive.applied).toBe(false);
+  });
+});
+
+// =============================================================================
+// getPostStats — byModule averaging, days-window cutoff, empty-window shape,
+// streak passthrough (issue #2102 gap 1)
+// =============================================================================
+
+describe('getPostStats — byModule averaging, days window cutoff, empty-window shape', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  afterEach(() => { settingsState.current = { timezone: 'UTC' }; });
+
+  function mockSessions(sessions) {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-sessions')) return Promise.resolve({ sessions });
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  it('averages and rounds byModule scores across multiple tasks in a session', async () => {
+    const today = new Date().toISOString().split('T')[0];
+    // The session-level `score` is deliberately a different number from the
+    // task-mean so this can't pass by mistakenly reading the session score
+    // instead of averaging byModule's own per-task scores.
+    mockSessions([
+      {
+        date: today, score: 40,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 60 },
+          { module: 'mental-math', type: 'multiplication', score: 75 },
+        ],
+      },
+    ]);
+    const stats = await getPostStats(30);
+    // (60 + 75) / 2 = 67.5 — JS Math.round rounds .5 up to 68.
+    expect(stats.byModule['mental-math']).toBe(68);
+  });
+
+  it('includes a session dated exactly at the cutoff boundary (s.date >= cutoff), excludes the day before', async () => {
+    const days = 5;
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - days);
+    const cutoffStr = cutoff.toISOString().split('T')[0];
+    const [y, m, d] = cutoffStr.split('-').map(Number);
+    const dayBeforeStr = new Date(Date.UTC(y, m - 1, d) - 86400000).toISOString().split('T')[0];
+
+    mockSessions([
+      { date: cutoffStr, score: 100, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 100 }] },
+      { date: dayBeforeStr, score: 0, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 0 }] },
+    ]);
+    const stats = await getPostStats(days);
+    expect(stats.sessionCount).toBe(1);
+    expect(stats.overall).toBe(100);
+  });
+
+  it('filters legacy ISO session history by the configured local day', async () => {
+    settingsState.current = { timezone: 'America/Los_Angeles' };
+    mockSessions([
+      { date: '2026-07-18T00:30:00.000Z', score: 100, tasks: [] },
+    ]);
+
+    const sessions = await getPostSessions('2026-07-17', '2026-07-17');
+    expect(sessions).toHaveLength(1);
+  });
+
+  it('returns the zeroed empty-window shape when nothing falls inside the window, but streaks still pass through from all-time history', async () => {
+    const oldDate = new Date(Date.now() - 90 * 86400000).toISOString().split('T')[0];
+    mockSessions([
+      { date: oldDate, score: 50, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 50 }] },
+    ]);
+    const stats = await getPostStats(5);
+    expect(stats.sessionCount).toBe(0);
+    expect(stats.overall).toBeNull();
+    expect(stats.byModule).toEqual({});
+    expect(stats.byDrill).toEqual({});
+    expect(stats.byDrillCount).toEqual({});
+    expect(stats.byDrillAccuracy).toEqual({});
+    expect(stats.byDrillCompletion).toEqual({});
+    // Streaks are computed over ALL history, independent of the stats window —
+    // the empty-window branch must still spread them onto the result.
+    expect(stats.lastDate).toBe(oldDate);
+    expect(stats.completedToday).toBe(false);
+  });
+
+  it('passes streak fields through unchanged alongside a non-empty window', async () => {
+    const today = new Date().toISOString().split('T')[0];
+    mockSessions([
+      { date: today, score: 80, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 80 }] },
+    ]);
+    const stats = await getPostStats(30);
+    expect(stats.completedToday).toBe(true);
+    expect(stats.currentStreak).toBe(1);
+    expect(stats.todayScore).toBe(80);
+  });
+});
+
+// =============================================================================
+// getPostStats / submitPostSession — timezone-correct day boundary (issue #2681)
+//
+// The server process runs TZ=UTC, so a bare `new Date().toISOString()` day
+// derivation misfiles POSTs around the local/UTC midnight boundary. These tests
+// pin `now` to an instant where the UTC day and the user's LOCAL day DIFFER, and
+// prove `completedToday`/`todayScore`/the session `date` stamp all key off the
+// user's configured timezone — not the server's UTC day. Each case would fail
+// under the old UTC-day logic (asserted by contrasting the UTC-day session).
+// =============================================================================
+
+describe('getPostStats / submitPostSession — timezone-correct day boundary (issue #2681)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    settingsState.current = { timezone: 'UTC' };
+    settingsState.onRead = null;
+  });
+
+  function mockSessions(sessions) {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-sessions')) return Promise.resolve({ sessions });
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  // Freeze the clock at a UTC instant and set the user's timezone.
+  function freezeAt(utcIso, timezone) {
+    settingsState.current = { timezone };
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(utcIso));
+  }
+
+  it('completedToday reads TRUE for a session on the local day even when UTC has already rolled to the next day (America/Los_Angeles)', async () => {
+    // 2026-07-16T05:00Z = 2026-07-15 22:00 PDT — UTC day July 16, LA day July 15.
+    freezeAt('2026-07-16T05:00:00Z', 'America/Los_Angeles');
+    mockSessions([
+      { date: '2026-07-15', score: 88, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 88 }] },
+    ]);
+    const stats = await getPostStats(30);
+    // Old UTC logic derived today='2026-07-16' → would have read completedToday=false.
+    expect(stats.completedToday).toBe(true);
+    expect(stats.todayScore).toBe(88);
+    expect(stats.currentStreak).toBe(1);
+  });
+
+  it('completedToday reads FALSE for a session stamped on the UTC day but belonging to the PREVIOUS local evening (America/Los_Angeles)', async () => {
+    // Same instant: UTC day July 16, LA day July 15. A session dated '2026-07-16'
+    // (the UTC day) is NOT the user's local today, so it must not read as done.
+    freezeAt('2026-07-16T05:00:00Z', 'America/Los_Angeles');
+    mockSessions([
+      { date: '2026-07-16', score: 88, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 88 }] },
+    ]);
+    const stats = await getPostStats(30);
+    // Old UTC logic derived today='2026-07-16' → would have wrongly read TRUE.
+    expect(stats.completedToday).toBe(false);
+    expect(stats.todayScore).toBeNull();
+  });
+
+  it('completedToday reads TRUE for a session on the local day when the local day is AHEAD of UTC (Asia/Tokyo)', async () => {
+    // 2026-07-15T20:00Z = 2026-07-16 05:00 JST — UTC day July 15, Tokyo day July 16.
+    freezeAt('2026-07-15T20:00:00Z', 'Asia/Tokyo');
+    mockSessions([
+      { date: '2026-07-16', score: 72, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 72 }] },
+    ]);
+    const stats = await getPostStats(30);
+    // Old UTC logic derived today='2026-07-15' → would have read completedToday=false.
+    expect(stats.completedToday).toBe(true);
+    expect(stats.todayScore).toBe(72);
+  });
+
+  it('uses the user-local day for legacy ISO sessions in the stats window (Asia/Tokyo)', async () => {
+    // The instant is July 17 in Tokyo but its UTC prefix is July 16. A one-day
+    // local window ending July 18 must still include it.
+    freezeAt('2026-07-18T00:30:00Z', 'Asia/Tokyo');
+    mockSessions([
+      { date: '2026-07-16T15:30:00.000Z', score: 84, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 84 }] },
+    ]);
+    const stats = await getPostStats(1);
+    expect(stats.sessionCount).toBe(1);
+    expect(stats.overall).toBe(84);
+  });
+
+  it('anchors the read-side day to the request-start instant when settings resolve after midnight', async () => {
+    // The settings read crosses LA midnight. The loaded session still belongs to
+    // the request-start local day; todayInTimezone must use that captured instant
+    // rather than the clock after the awaited settings read.
+    freezeAt('2026-07-18T06:59:59.000Z', 'America/Los_Angeles');
+    settingsState.onRead = () => vi.setSystemTime(new Date('2026-07-18T07:00:01.000Z'));
+    mockSessions([
+      { date: '2026-07-17', score: 91, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 91 }] },
+    ]);
+
+    const stats = await getPostStats(30);
+    expect(stats.completedToday).toBe(true);
+    expect(stats.todayScore).toBe(91);
+  });
+
+  it('submitPostSession stamps a new session date in the user local timezone, not the server UTC day', async () => {
+    // UTC day July 16 / LA day July 15 — a freshly submitted session must be
+    // dated by the user's local day so completedToday later agrees with it.
+    freezeAt('2026-07-16T05:00:00Z', 'America/Los_Angeles');
+    mockSessions([]);
+    const session = await submitPostSession({
+      modules: ['mental-math'],
+      tasks: [{ module: 'mental-math', type: 'doubling-chain', questions: [] }],
+    });
+    expect(session.date).toBe('2026-07-15');
+  });
+});

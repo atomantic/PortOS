@@ -6,7 +6,7 @@ import { request } from '../lib/testHelper.js';
 // that now lives centrally inside meatspacePost.js's updatePostConfig(), via
 // its postConfigEvents emitter, so any current or future caller of
 // updatePostConfig gets the reschedule for free. See:
-//   - server/services/meatspace/meatspacePost.test.js for updatePostConfig emitting
+//   - server/services/meatspace/meatspacePost.*.test.js for updatePostConfig emitting
 //     postConfigEvents on every save.
 //   - server/services/meatspace/meatspacePostReminder.test.js for the subscription
 //     that reschedules when the `reminder` slice is part of the patch.

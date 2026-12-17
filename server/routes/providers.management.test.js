@@ -142,7 +142,7 @@ describe('the provider graph builder contacts no AI provider and launches no run
 // pair them. `modes` on the create body mints the pair from one submit; what
 // the ROUTE owns is dispatching on it, the response envelope, and sanitizing
 // every record in it. The ids, names and per-mode fields the split produces are
-// pinned where they are decided, in `lib/aiToolkit/providers.test.js`.
+// pinned where they are decided, in `lib/aiToolkit/providers.*.test.js`.
 describe('POST /api/providers — creating both execution modes at once', () => {
   const PAIR = [
     { id: 'example-agent', name: 'Example Agent', type: 'cli', command: 'example', apiKey: 'sk-secret' },

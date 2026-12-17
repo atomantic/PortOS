@@ -71,7 +71,7 @@ vi.mock('./walkPostprocess.js', async (importOriginal) => ({
 // ── Local render lane (#4876) ───────────────────────────────────────────────
 // Only the ENVIRONMENT is stubbed (model catalog, runtime/weight probes, job
 // queue) so the real lane logic runs through the workflow — see the same note in
-// walk.test.js. The point of running the table over BOTH tracks is that the
+// walk.*.test.js. The point of running the table over BOTH tracks is that the
 // provider is registry-agnostic: a directional and a non-directional row must
 // dispatch identically, with no `if (track === …)` anywhere in the lane.
 const H3_MODEL = {

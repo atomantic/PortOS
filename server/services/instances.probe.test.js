@@ -1,0 +1,688 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import dns from 'dns/promises';
+import { registerInstanceExecutionAuthorityGuard } from './instanceIdentity.js';
+import { readJSONFile } from '../lib/fileUtils.js';
+import { getTailscaleStatus } from '../lib/tailscale.js';
+import { instanceEvents } from './instanceEvents.js';
+import { connectToPeer, disconnectFromPeer } from './peer/peerSocketRelay.js';
+import { addPeer, updatePeer, probePeer, probeAllPeers, applyReciprocalSync, enqueueReciprocalSync, DEFAULT_SYNC_CATEGORIES, stopPolling, __resetPeersSeenOnlineForTests, __resetPeerWakesForTests } from './instances.js';
+
+// This suite tests the real instances.js implementation — cancel the global
+// vitest.setup.js mock so the real getPeers (and all other exports) are used.
+// The global mock stubs getPeers → [] to prevent live peer fan-out in tests
+// that create records; here we instead mock instances.js's own dependencies
+// (fileUtils, asyncMutex, etc.) to make the real code deterministic.
+vi.unmock('./instances.js');
+
+const { ensureDirMock, atomicWriteMock } = vi.hoisted(() => ({
+  ensureDirMock: vi.fn().mockResolvedValue(undefined),
+  atomicWriteMock: vi.fn().mockResolvedValue(undefined),
+}));
+
+// Mock dependencies before importing the module
+vi.mock('fs/promises', () => ({
+  writeFile: vi.fn().mockResolvedValue(undefined),
+  rename: vi.fn().mockResolvedValue(undefined),
+  chmod: vi.fn().mockResolvedValue(undefined)
+}));
+
+vi.mock('../lib/fileCore.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  ensureDir: ensureDirMock,
+  atomicWrite: atomicWriteMock,
+}));
+
+vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  tryReadFile: vi.fn().mockResolvedValue(null),
+  dataPath: (name) => `/mock/data/${name}`,
+  readJSONFile: vi.fn(),
+  ensureDir: ensureDirMock,
+  atomicWrite: atomicWriteMock,
+  PATHS: { data: '/mock/data' }
+}));
+
+vi.mock('../lib/asyncMutex.js', () => ({
+  createMutex: () => (fn) => fn()
+}));
+
+vi.mock('dns/promises', () => ({ default: { lookup: vi.fn() } }));
+
+// HTTPS must use the same per-test transport as HTTP, after real host admission.
+vi.mock('../lib/httpClient.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  insecureFetch: () => (...args) => fetch(...args)
+}));
+
+vi.mock('./instanceEvents.js', () => ({
+  instanceEvents: {
+    emit: vi.fn()
+  }
+}));
+
+vi.mock('./peer/peerSocketRelay.js', () => ({
+  connectToPeer: vi.fn(),
+  disconnectFromPeer: vi.fn()
+}));
+
+vi.mock('./tailcatPeer.js', () => ({
+  stopForwardForPeer: vi.fn().mockResolvedValue(undefined),
+  listTailcatForwards: vi.fn().mockResolvedValue([]),
+  attachTailcatForwardsToPeers: async (peers) => peers,
+  attachTailcatForwardToPeer: async (peer) => peer,
+}));
+
+vi.mock('../lib/ports.js', () => ({
+  DEFAULT_PEER_PORT: 5555
+}));
+
+vi.mock('../lib/tailscale.js', () => ({
+  getTailscaleStatus: vi.fn()
+}));
+
+describe('instances.js', () => {
+beforeEach(() => {
+    vi.clearAllMocks();
+    registerInstanceExecutionAuthorityGuard(null);
+    __resetPeersSeenOnlineForTests();
+    __resetPeerWakesForTests();
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn());
+    dns.lookup.mockResolvedValue([]);
+    readJSONFile.mockResolvedValue({ self: null, peers: [] });
+    getTailscaleStatus.mockResolvedValue({ available: true, running: true, state: 'Running', reason: 'running' });
+  });
+
+afterEach(() => {
+    stopPolling();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+describe('fullSync (full-mirror) peer mode', () => {
+    it('addPeer defaults fullSync off when no self default is set', async () => {
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers: [] });
+      fetch.mockRejectedValue(new Error('not reachable'));
+      const peer = await addPeer({ address: '10.0.0.9', name: 'p' });
+      expect(peer.fullSync).toBe(false);
+    });
+
+    it('addPeer inherits the self-side defaultPeerFullSync for new peers', async () => {
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me', defaultPeerFullSync: true }, peers: [] });
+      fetch.mockRejectedValue(new Error('not reachable'));
+      const peer = await addPeer({ address: '10.0.0.10', name: 'p' });
+      expect(peer.fullSync).toBe(true);
+      expect(peer.syncEnabled).toBe(true);
+    });
+
+    it('updatePeer enabling fullSync implies syncEnabled on', async () => {
+      const peers = [{ id: 'p1', name: 'A', enabled: true, fullSync: false, syncEnabled: false, syncCategories: {} }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const result = await updatePeer('p1', { fullSync: true });
+      expect(result.fullSync).toBe(true);
+      expect(result.syncEnabled).toBe(true);
+    });
+
+    it('updatePeer disabling fullSync recomputes syncEnabled from the preserved category map', async () => {
+      // brain was on underneath → still sync-enabled after turning mirror off.
+      const onPeer = [{ id: 'p1', name: 'A', enabled: true, fullSync: true, syncEnabled: true, syncCategories: { brain: true } }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers: onPeer });
+      const stillOn = await updatePeer('p1', { fullSync: false });
+      expect(stillOn.fullSync).toBe(false);
+      expect(stillOn.syncEnabled).toBe(true);
+
+      // empty map → nothing left to sync.
+      const emptyPeer = [{ id: 'p2', name: 'B', enabled: true, fullSync: true, syncEnabled: true, syncCategories: {} }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers: emptyPeer });
+      const off = await updatePeer('p2', { fullSync: false });
+      expect(off.syncEnabled).toBe(false);
+    });
+
+    it('applyReciprocalSync adopts fullSync even when the category map is empty', async () => {
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', fullSync: false, syncCategories: {} }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', {}, { fullSync: true });
+      expect(changed).toBe(true);
+      expect(peer.fullSync).toBe(true);
+      expect(peer.syncEnabled).toBe(true);
+    });
+
+    it('adopting full mirror via reciprocation preserves the underlying per-category selection', async () => {
+      // The sender includes an all-on compat map alongside fullSync:true. A
+      // fullSync-aware receiver must NOT overwrite its own selection with it —
+      // otherwise a later disable would leave every category on instead of
+      // restoring the user's choice (only brain here).
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', fullSync: false, syncCategories: { brain: true } }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const allOn = Object.fromEntries(Object.keys(DEFAULT_SYNC_CATEGORIES).map(k => [k, true]));
+      const { changed, peer } = await applyReciprocalSync('inst-A', allOn, { fullSync: true });
+      expect(changed).toBe(true);
+      expect(peer.fullSync).toBe(true);
+      expect(peer.syncCategories.brain).toBe(true);
+      expect(peer.syncCategories.universe).toBeFalsy(); // not clobbered to true
+    });
+
+    it('applyReciprocalSync drops our mirror when the peer reports fullSync:false (disable reciprocation)', async () => {
+      // The peer stopped mirroring us — symmetric with the enable path. The
+      // preserved per-category map (brain on) becomes authoritative again.
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', fullSync: true, syncEnabled: true, syncCategories: { brain: true } }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', { brain: true }, { fullSync: false });
+      expect(changed).toBe(true);
+      expect(peer.fullSync).toBe(false);
+      expect(peer.syncEnabled).toBe(true); // brain still on underneath
+    });
+
+    it('applyReciprocalSync ignores an absent fullSync field (older peer) — mirror untouched', async () => {
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', fullSync: true, syncEnabled: true, syncCategories: { brain: true } }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      // No fullSync key in opts → undefined → must not clear the mirror.
+      const { peer } = await applyReciprocalSync('inst-A', { brain: true });
+      expect(peer.fullSync).toBe(true);
+    });
+
+    // --- Outbound consent on reciprocation (#1636) ---
+    // An `/announce`-created peer record is inbound-only until the user here adds
+    // it back. peerAllowsOutbound refuses to push to an inbound-only peer, so a
+    // reciprocally-enabled per-record category / fullSync would silently never
+    // back-subscribe — leaving the "mirror" one-directional. An explicit
+    // reciprocal-sync request IS the peer's consent to receive our pushes, so we
+    // adopt `outbound` when (and only when) we turn a per-record kind on.
+
+    it('adopts `outbound` on an inbound-only peer when a per-record category is reciprocally enabled (#1636)', async () => {
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound'], syncCategories: { universe: false } }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', { universe: true });
+      expect(changed).toBe(true);
+      expect(peer.syncCategories.universe).toBe(true);
+      expect(peer.directions).toContain('outbound'); // backfill/push now unblocked
+      expect(peer.directions).toContain('inbound');  // existing direction preserved
+    });
+
+    it('adopts `outbound` on an inbound-only peer when fullSync is reciprocally adopted (#1636)', async () => {
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound'], fullSync: false, syncCategories: {} }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', {}, { fullSync: true });
+      expect(changed).toBe(true);
+      expect(peer.fullSync).toBe(true);
+      expect(peer.directions).toContain('outbound');
+    });
+
+    it('does NOT add `outbound` when the peer reports fullSync:false — a disable is not consent to push (#1636)', async () => {
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound'], fullSync: true, syncEnabled: true, syncCategories: {} }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', {}, { fullSync: false });
+      expect(changed).toBe(true);
+      expect(peer.fullSync).toBe(false);
+      expect(peer.directions).not.toContain('outbound'); // mirror dropped, not widened
+    });
+
+    it('leaves directions untouched when only a snapshot category (no per-record kind) is reciprocated (#1636)', async () => {
+      // brain/goals sync via the snapshot path, which does not gate on directions —
+      // so there is no backfill to unblock and no reason to widen consent.
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound'], syncCategories: { brain: false } }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', { brain: true });
+      expect(changed).toBe(true);
+      expect(peer.syncCategories.brain).toBe(true);
+      expect(peer.directions).toEqual(['inbound']); // not widened to outbound
+    });
+
+    it('does not duplicate `outbound` when the peer record already pushes — idempotent (#1636)', async () => {
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound', 'outbound'], syncCategories: { universe: false } }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { peer } = await applyReciprocalSync('inst-A', { universe: true });
+      expect(peer.directions.filter(d => d === 'outbound')).toHaveLength(1);
+    });
+
+    it('heals a pre-existing inbound-only record that already adopted fullSync — a re-sent request with no flip still adopts outbound (#1636)', async () => {
+      // The population this issue exists to fix: a record that adopted fullSync (or
+      // categories) BEFORE the fix landed but stayed inbound-only, so it never
+      // back-filled. Nothing flips on a re-sent reciprocal request, so outbound
+      // adoption must drive change detection itself or the echo guard returns first.
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound'], fullSync: true, syncEnabled: true, syncCategories: {} }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', {}, { fullSync: true });
+      expect(changed).toBe(true);           // NOT echo-guarded — the missing direction is a real change
+      expect(peer.fullSync).toBe(true);     // unchanged
+      expect(peer.directions).toContain('outbound');
+    });
+
+    it('heals a pre-existing inbound-only record with an already-enabled per-record category (#1636)', async () => {
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound'], syncCategories: { universe: true }, syncEnabled: true }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', { universe: true });
+      expect(changed).toBe(true);
+      expect(peer.directions).toContain('outbound');
+    });
+
+    it('stays a no-op when a fullSync re-send arrives on a record that already pushes (echo guard intact) (#1636)', async () => {
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound', 'outbound'], fullSync: true, syncEnabled: true, syncCategories: {} }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed } = await applyReciprocalSync('inst-A', {}, { fullSync: true });
+      expect(changed).toBe(false); // already outbound + already fullSync → nothing to do
+    });
+
+    it('does not adopt outbound (or report changed) for a snapshot-only category that already matches on an inbound-only peer (#1636)', async () => {
+      // brain is a snapshot category, not a per-record push kind — it doesn't gate
+      // on directions, so there's no backfill to unblock and no consent to widen.
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound'], syncCategories: { brain: true }, syncEnabled: true }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', { brain: true });
+      expect(changed).toBe(false);
+      expect(peer.directions).toEqual(['inbound']);
+    });
+
+    it('a snapshot-only reciprocal request does NOT widen outbound just because a per-record category is already enabled locally (#1636)', async () => {
+      // Consent is scoped to THIS request: reciprocating `goals` (a snapshot
+      // category) must not opportunistically start pushing the locally-enabled
+      // `universe` records back — the peer never asked us to mirror universe here.
+      const peers = [{ id: 'p1', instanceId: 'inst-A', name: 'A', directions: ['inbound'], syncCategories: { universe: true }, syncEnabled: true }];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'me' }, peers });
+      const { changed, peer } = await applyReciprocalSync('inst-A', { goals: true });
+      expect(changed).toBe(true);                 // goals (snapshot) was enabled
+      expect(peer.syncCategories.goals).toBe(true);
+      expect(peer.syncCategories.universe).toBe(true); // preserved
+      expect(peer.directions).toEqual(['inbound']);    // NOT widened to outbound
+    });
+
+    it('disabling fullSync reciprocates fullSync:false even with an empty category map', async () => {
+      // The empty-map case is the one the no-categories send guard used to drop:
+      // a just-disabled mirror peer whose underlying syncCategories is empty must
+      // STILL POST fullSync:false so the remote learns to drop its mirror.
+      readJSONFile.mockResolvedValue({
+        self: { instanceId: 'me-id' },
+        peers: [{ id: 'p1', instanceId: 'inst-A', name: 'A', enabled: true, fullSync: false, syncCategories: {} }],
+      });
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ applied: true }) });
+      vi.stubGlobal('fetch', fetchMock);
+      const result = await enqueueReciprocalSync('p1');
+      expect(result.ok).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(fetchMock.mock.calls.at(-1)[1].body);
+      expect(body.fullSync).toBe(false);
+      expect(body.syncCategories).toEqual({}); // valid object so the receiver schema parses
+    });
+    // updateSelf itself (including the defaultPeerFullSync field this block's
+    // addPeer tests rely on) is covered by instanceIdentity.test.js (#6836).
+  });
+
+// --- Probing ---
+
+  describe('probePeer', () => {
+    const makePeer = (overrides = {}) => ({
+      id: 'peer-1',
+      address: '10.0.0.1',
+      port: 5555,
+      name: 'remote',
+      status: 'unknown',
+      lastSeen: null,
+      lastHealth: null,
+      lastApps: null,
+      remoteSyncSeqs: null,
+      enabled: true,
+      ...overrides
+    });
+
+    it('refuses to probe a DNS host that resolves to loopback or link-local, but probes a tailnet answer', async () => {
+      const peer = makePeer({ host: 'rebind.example.com' });
+      readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+      for (const address of ['127.0.0.1', '169.254.169.254']) {
+        dns.lookup.mockResolvedValueOnce([{ address, family: 4 }]);
+        const result = await probePeer(peer);
+        expect(result.status).toBe('offline');
+        expect(JSON.stringify(result.lastProbe)).toContain('loopback or link-local');
+      }
+
+      dns.lookup.mockResolvedValueOnce([{ address: '100.64.0.50', family: 4 }]);
+      fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ instanceId: 'remote-id' }) });
+      const allowed = await probePeer(peer);
+      expect(JSON.stringify(allowed.lastProbe)).not.toContain('loopback or link-local');
+    });
+
+    it('keeps peer name, host, address and instanceId out of probe-failure logs', async () => {
+      const peer = makePeer({
+        id: 'peer-secret-id', instanceId: 'inst-secret-id', name: 'Secret Machine', host: 'secret-host.example-tailnet.ts.net', address: '192.0.2.77',
+      });
+      readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+      dns.lookup.mockRejectedValue(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }));
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await probePeer(peer);
+        expect(result.status).toBe('offline');
+        const logged = [log, warn, error].flatMap((spy) => spy.mock.calls).flat().join('\n');
+        expect(logged).toContain('Probe failed for peer');
+        const rebind = makePeer({ name: 'Secret Machine', host: 'rebind-secret.example.com' });
+        dns.lookup.mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }]);
+        await probePeer(rebind);
+        expect([log, warn, error].flatMap((spy) => spy.mock.calls).flat().join('\n')).not.toMatch(/rebind-secret/);
+        expect(logged).not.toMatch(/Secret Machine|secret-host|192\.0\.2\.77|peer-secret-id|inst-secret-id/);
+      } finally {
+        log.mockRestore();
+        warn.mockRestore();
+        error.mockRestore();
+      }
+    });
+
+    it('should mark peer online on successful probe', async () => {
+      const peer = makePeer();
+      const peers = [peer];
+      readJSONFile.mockResolvedValue({ self: null, peers });
+
+      const healthData = { instanceId: 'remote-id', version: '1.0.0', hostname: 'remote-host' };
+      const appsData = [{
+        id: 'app1', name: 'MyApp', icon: 'package', overallStatus: 'online',
+        uiPort: 3000, apiPort: 3001, type: 'express',
+      }];
+
+      fetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(healthData) }) // health
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(appsData) }) // apps
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ seq: 1 }) }); // sync
+
+      const result = await probePeer(peer);
+
+      expect(result.status).toBe('online');
+      expect(result.instanceId).toBe('remote-id');
+      expect(result.version).toBe('1.0.0');
+      expect(result.lastSeen).toBeDefined();
+      expect(result.lastApps).toEqual(appsData);
+      expect(connectToPeer).toHaveBeenCalledWith(peer);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(fetch.mock.calls[1][0]).toBe('http://10.0.0.1:5555/api/apps?view=probe');
+    });
+
+    it('discovers and persists capacity only for an opted-in media provider peer', async () => {
+      const target = makePeer({
+        mediaProvider: {
+          enabled: true,
+          audioModels: [{ engine: 'minimax-music3', modelId: 'minimax-music3' }],
+        },
+      });
+      readJSONFile.mockResolvedValue({ self: null, peers: [target] });
+      const providerStatus = {
+        wireVersion: 1,
+        generatedAt: new Date().toISOString(),
+        staleAfterMs: 60_000,
+        status: 'ready',
+        kinds: ['audio'],
+        queue: { totalActive: 0, providerActive: 0, queued: 0, running: 0, maxQueuedJobs: 2, accepting: true },
+        capabilities: [{
+          kind: 'audio', engine: 'minimax-music3', engineName: 'MiniMax Music 3',
+          modelId: 'minimax-music3', modelName: 'MiniMax Music 3', ready: true,
+          unavailableReason: null, runtimeReady: true, platformSupported: true,
+          cudaRequired: true, cudaState: 'available', minDurationSec: 10,
+          maxDurationSec: 300, defaultDurationSec: 60, lyrics: true, autoDuration: false,
+        }],
+      };
+      fetch.mockImplementation(async (url) => {
+        if (String(url).endsWith('/api/system/health/details')) {
+          return { ok: true, json: async () => ({ instanceId: 'remote-id', version: '1.0.0' }) };
+        }
+        if (String(url).includes('/api/apps?view=probe')) return { ok: true, json: async () => [] };
+        if (String(url).includes('/api/instances/sync-status')) return { ok: true, json: async () => ({}) };
+        if (String(url).includes('/api/federation/media/v1/status')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify(providerStatus) };
+        }
+        return { ok: false, status: 404, text: async () => '' };
+      });
+
+      const result = await probePeer(target);
+
+      expect(result.mediaProviderStatus).toMatchObject({ state: 'ready', reason: null });
+      // Every known kind is requested, not just already-allowlisted ones — a
+      // fresh consumer has no visual allowlist, and scoping the question to it
+      // is what previously made image/video capabilities undiscoverable (#4348).
+      expect(fetch).toHaveBeenCalledWith(
+        'http://10.0.0.1:5555/api/federation/media/v1/status?kinds=audio,image,video',
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    it('should mark peer offline on fetch failure', async () => {
+      const peer = makePeer({ lastSeen: '2024-01-01T00:00:00Z', lastHealth: { uptime: 100 } });
+      const peers = [peer];
+      readJSONFile.mockResolvedValue({ self: null, peers });
+
+      fetch.mockRejectedValue(new Error('Connection refused'));
+
+      const result = await probePeer(peer);
+
+      expect(result.status).toBe('offline');
+      expect(result.lastSeen).toBe('2024-01-01T00:00:00Z');
+      expect(result.lastHealth).toEqual({ uptime: 100 });
+      expect(result.lastProbe).toMatchObject({ ok: false, class: expect.any(String) });
+      expect(result.lastProbe.message).toBeTruthy();
+      expect(disconnectFromPeer).toHaveBeenCalledWith('peer-1');
+    });
+
+    it('classifies a tailcat loopback refuse as local_refused on lastProbe', async () => {
+      const peer = makePeer({
+        transport: 'tailcat',
+        address: '127.0.0.1',
+        port: 15555,
+      });
+      readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+      const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:15555'), { code: 'ECONNREFUSED' });
+      fetch.mockRejectedValue(refused);
+
+      const result = await probePeer(peer);
+
+      expect(result.status).toBe('offline');
+      expect(result.lastProbe).toMatchObject({
+        ok: false,
+        class: 'local_refused',
+      });
+      expect(result.lastProbe.message).toMatch(/forward is not listening/i);
+    });
+
+    it('persists lastProbe ok + latency on a successful probe', async () => {
+      const peer = makePeer();
+      readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+      fetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ instanceId: 'r-id' }) })
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce({ ok: false });
+
+      const result = await probePeer(peer);
+
+      expect(result.status).toBe('online');
+      expect(result.lastProbe).toMatchObject({ ok: true, class: 'ok', httpStatus: 200 });
+      expect(typeof result.lastProbe.latencyMs).toBe('number');
+    });
+
+    it('should mark peer offline on non-ok health response', async () => {
+      const peer = makePeer();
+      const peers = [peer];
+      readJSONFile.mockResolvedValue({ self: null, peers });
+
+      fetch
+        .mockResolvedValueOnce({ ok: false, status: 500 }) // health
+        .mockResolvedValueOnce(null) // apps (caught)
+        .mockResolvedValueOnce(null); // sync (caught)
+
+      const result = await probePeer(peer);
+
+      expect(result.status).toBe('offline');
+      expect(result.authRequired).toBe(false);
+    });
+
+    it('should set authRequired when the peer responds 401', async () => {
+      const peer = makePeer();
+      const peers = [peer];
+      readJSONFile.mockResolvedValue({ self: null, peers });
+
+      fetch
+        .mockResolvedValueOnce({ ok: false, status: 401 }) // health — auth-gated proxy
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+
+      const result = await probePeer(peer);
+
+      expect(result.status).toBe('offline');
+      expect(result.authRequired).toBe(true);
+    });
+
+    it('should clear authRequired on a successful probe', async () => {
+      const peer = makePeer({ authRequired: true });
+      const peers = [peer];
+      readJSONFile.mockResolvedValue({ self: null, peers });
+
+      fetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ instanceId: 'r-id' }) })
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce({ ok: false });
+
+      const result = await probePeer(peer);
+
+      expect(result.status).toBe('online');
+      expect(result.authRequired).toBe(false);
+    });
+
+    it('latches the receiver confirmation of the pair token, and drops it on an auth failure (#8356)', async () => {
+      const peer = makePeer({ syncSecret: 'example-pair-secret-0123456789-abcdef' });
+      readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+      const health = (body) => ({ ok: true, json: () => Promise.resolve({ instanceId: 'r-id', ...body }) });
+
+      // An older receiver never answers: the sender keeps presenting Basic.
+      fetch.mockResolvedValueOnce(health({})).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      expect((await probePeer(peer)).peerAuthAccepted).toBe(false);
+
+      fetch.mockResolvedValueOnce(health({ peerAuth: { version: 1, accepted: true } }))
+        .mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      expect((await probePeer(peer)).peerAuthAccepted).toBe(true);
+
+      // A timeout keeps the confirmation; a 401 (lost pairing, downgrade) clears it.
+      fetch.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      expect((await probePeer(peer)).peerAuthAccepted).toBe(true);
+      fetch.mockResolvedValueOnce({ ok: false, status: 401 }).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      expect((await probePeer(peer)).peerAuthAccepted).toBe(false);
+    });
+
+    it('should auto-update name from hostname when name is an IP', async () => {
+      const peer = makePeer({ name: '10.0.0.1' });
+      const peers = [peer];
+      readJSONFile.mockResolvedValue({ self: null, peers });
+
+      const healthData = { instanceId: 'r-id', hostname: 'proper-hostname' };
+      fetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(healthData) })
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce({ ok: false });
+
+      const result = await probePeer(peer);
+
+      expect(result.name).toBe('proper-hostname');
+    });
+
+    it('keeps an IP-address name when the probed hostname is the literal "null" (#23731)', async () => {
+      const peer = makePeer({ name: '10.0.0.1' });
+      readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+
+      fetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ instanceId: 'r-id', hostname: 'null' }) })
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce({ ok: false });
+
+      const result = await probePeer(peer);
+
+      expect(result.name).toBe('10.0.0.1');
+    });
+
+    it('should emit peer:online when transitioning to online', async () => {
+      const peer = makePeer({ status: 'offline' });
+      const peers = [peer];
+      readJSONFile.mockResolvedValue({ self: null, peers });
+
+      const healthData = { instanceId: 'r-id' };
+      fetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(healthData) })
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce({ ok: false })
+        // announceSelf calls
+        .mockRejectedValue(new Error('announce failed'));
+
+      const result = await probePeer(peer);
+
+      expect(result.status).toBe('online');
+      expect(instanceEvents.emit).toHaveBeenCalledWith('peer:online', expect.any(Object));
+    });
+
+    it('emits peer:online on the first probe after boot for a peer persisted as online, then only on transitions (#11750)', async () => {
+      // The persisted status survives a restart, so without the per-process
+      // first-sighting rule an edit stranded by the restart is never retried.
+      const peer = makePeer({ status: 'online' });
+      readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+      const healthData = { instanceId: 'r-id' };
+      fetch.mockImplementation(async () => ({ ok: true, json: () => Promise.resolve(healthData) }));
+      const onlineEmits = () => instanceEvents.emit.mock.calls.filter(([name]) => name === 'peer:online').length;
+
+      await probePeer(peer);
+      expect(onlineEmits()).toBe(1);
+
+      await probePeer(peer);
+      expect(onlineEmits()).toBe(1);
+    });
+
+    it('should return null if peer is removed during probe', async () => {
+      const peer = makePeer({ id: 'removed-peer' });
+      // The peer list does NOT contain this peer
+      readJSONFile.mockResolvedValue({ self: null, peers: [] });
+
+      const healthData = { instanceId: 'r-id' };
+      fetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(healthData) })
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce({ ok: false });
+
+      const result = await probePeer(peer);
+
+      expect(result).toBeNull();
+    });
+  });
+
+describe('probeAllPeers', () => {
+    it('should skip probing when no enabled peers', async () => {
+      readJSONFile.mockResolvedValue({ self: null, peers: [] });
+
+      await probeAllPeers();
+
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('should only probe enabled peers', async () => {
+      const peers = [
+        { id: 'p1', address: '10.0.0.1', port: 5555, name: 'h1', enabled: true, status: 'unknown' },
+        { id: 'p2', address: '10.0.0.2', port: 5555, name: 'h2', enabled: false, status: 'unknown' }
+      ];
+      readJSONFile.mockResolvedValue({ self: null, peers });
+
+      // Probe will call fetch for enabled peer only
+      fetch.mockRejectedValue(new Error('offline'));
+
+      await probeAllPeers();
+
+      // Only 3 fetch calls for p1 (health, apps, sync), not 6
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+  });
+
+// --- Announce (Bidirectional Registration) ---
+
+  it('keeps tailcat routing managed while applying ordinary peer settings', async () => {
+    const peer = {
+      id: 'tailcat-peer', transport: 'tailcat', address: '127.0.0.1', port: 15555, host: null, protocol: 'https'
+    };
+    readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+
+    const updated = await updatePeer(peer.id, {
+      address: '192.0.2.10', port: 5555, host: 'peer.example.com', protocol: 'http', name: 'Example peer', enabled: false
+    });
+
+    expect(updated).toMatchObject({
+      address: '127.0.0.1', port: 15555, host: null, protocol: 'https', name: 'Example peer', enabled: false
+    });
+  });
+});

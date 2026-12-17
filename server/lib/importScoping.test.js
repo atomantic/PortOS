@@ -577,14 +577,15 @@ describe('server suite import growth (#7993)', () => {
   // #6836: before the identity leaf split, 181 of these files' closures reached
   // services/instances.js. Most of them only needed an id read. This counts
   // the whole suite so a new widely reached edge back onto instances.js is
-  // visible.
-  it('keeps fewer than 60 server test files statically reaching services/instances.js', () => {
+  // visible. #23772 split instances.test.js into five sibling files that each
+  // import the instances.js API under test, so the ceiling moved from 60 to 65.
+  it('keeps fewer than 65 server test files statically reaching services/instances.js', () => {
     const target = 'server/services/instances.js';
     const reachingCount = [...headMeasurement.tests.values()].filter((closure) => closure.has(target)).length;
     expect(
       reachingCount,
       `${reachingCount} server test files still statically reach services/instances.js (was 181 before #6836's instanceIdentity.js leaf split). If this crept back up, check for a caller that only needs identity (getInstanceId/ensureInstanceId/getSelf/ensureSelf/updateSelf/UNKNOWN_INSTANCE_ID) re-widening its import back onto instances.js instead of instanceIdentity.js.`,
-    ).toBeLessThan(60);
+    ).toBeLessThan(65);
   }, 60_000);
 });
 

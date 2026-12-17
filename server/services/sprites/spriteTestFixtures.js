@@ -1,6 +1,6 @@
 /**
  * Shared fixture helpers for the sprite test suites (reference.test.js,
- * walk.test.js, atlas.test.js, atlasGrid.test.js, atlasLayout.test.js,
+ * walk.*.test.js, atlas.test.js, atlasGrid.test.js, atlasLayout.test.js,
  * publish.test.js). The candidate-writing helpers are parameterized on the
  * calling suite's TEST_ROOT rather than closing over a module-level constant,
  * so every suite keeps its own tmpdir and isolation.
@@ -138,7 +138,7 @@ export async function placeCandidate(testRoot, recordId, target, name, opts = {}
 }
 
 // Locks the turnaround sheet, then 'main', then every other direction in
-// `directions` — the shape shared by walk.test.js's characterWithLockedAnchors
+// `directions` — the shape shared by walk.*.test.js's characterWithLockedAnchors
 // and atlas.test.js's lockAllAnchors (which only differ in which directions
 // they pass and how they name/create the character beforehand). The turnaround
 // comes first because anchors are gated on it (#2979).
@@ -164,7 +164,7 @@ export async function lockAllAnchorsReal(testRoot, recordId, { lockReference, di
   }
 }
 
-// #6180 — every `lockAllAnchors` caller in walk.test.js/atlas.test.js locks a
+// #6180 — every `lockAllAnchors` caller in walk.*.test.js/atlas.test.js locks a
 // character from BYTE-IDENTICAL cached candidate PNGs (the same fixture
 // buffers every other candidate reuses), so 136 call sites were re-deriving
 // the same normalize + chroma-key-selection tree over and over. One real lock
@@ -302,7 +302,7 @@ export async function lockAllAnchors(testRoot, recordId, { lockReference, direct
  * Deep-clone `manifest`, strip every `lockedAt` timestamp (real and
  * materialized locks never share a clock tick), and replace every occurrence
  * of `id` inside a string value with `<id>` — the normalization the #6180
- * equivalence tests in walk.test.js/atlas.test.js both need to compare a
+ * equivalence tests in walk.*.test.js/atlas.test.js both need to compare a
  * real-locked manifest against a materialized one.
  */
 export function normalizeManifestForComparison(manifest, id) {

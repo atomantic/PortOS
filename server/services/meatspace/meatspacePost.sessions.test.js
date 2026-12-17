@@ -1,0 +1,327 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
+import { submitPostSession, updatePostConfig, generateDrill, getSessionSkillContext, getPostReviewReps } from './meatspacePost.js';
+import { resolveDrillConfig } from './meatspacePostAdaptive.js';
+import { generateCognitiveDrill } from './meatspacePostCognitive.js';
+
+// Mock file I/O so submitPostSession tests stay pure. Shared by meatspacePost.js
+// AND meatspacePostMemory.js (imported transitively for advanceScheduleFromSession) —
+// route responses by path substring so both modules' reads/writes are covered
+// without depending on call order.
+vi.mock('../../lib/fileUtils.js', () => ({
+  sleep: vi.fn().mockResolvedValue(undefined),
+  atomicWrite: vi.fn().mockResolvedValue(undefined),
+  // `data` is needed too — postValidation.js transitively imports
+  // meatspacePostDrillCache.js, which builds a path off PATHS.data at module load.
+  PATHS: { data: '/tmp/test-data', meatspace: '/tmp/test-meatspace' },
+  ensureDir: vi.fn().mockResolvedValue(undefined),
+  readJSONFile: vi.fn((path, defaultValue) => Promise.resolve(defaultValue)),
+}));
+
+// getUserTimezone (via ../lib/timezone.js) reads getSettings() to derive the
+// user's local day (issue #2681). Mock settings so the day-boundary is
+// controllable. Default `{ timezone: 'UTC' }` pins the boundary to the UTC day
+// regardless of the runner's own system timezone — so every existing UTC-today
+// assertion holds deterministically (an unpinned `{}` would fall back to the
+// runner's system tz and break these suites off a non-UTC CI runner). tz-specific
+// tests set settingsState.current to a real IANA zone.
+const settingsState = vi.hoisted(() => ({ current: { timezone: 'UTC' }, onRead: null }));
+
+vi.mock('../settings.js', () => ({
+  getSettings: () => {
+    const onRead = settingsState.onRead;
+    settingsState.onRead = null;
+    onRead?.();
+    return Promise.resolve(settingsState.current);
+  },
+}));
+
+describe('submitPostSession — idempotent upsert by client id (issue #2098)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // A shared in-memory sessions store so a re-submit sees the first write.
+    let sessionsStore = { sessions: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve(sessionsStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      if (String(path).includes('post-sessions')) sessionsStore = data;
+      return Promise.resolve(undefined);
+    });
+  });
+
+  const ID = '11111111-1111-4111-8111-111111111111';
+  const buildBody = () => ({
+    id: ID,
+    cadence: 'daily',
+    modules: ['mental-math'],
+    tasks: [{
+      module: 'mental-math',
+      type: 'doubling-chain',
+      config: { startValue: 2, steps: 1 },
+      questions: [{ prompt: '2 x 2', expected: 4, answered: 4, responseMs: 500 }],
+      totalMs: 500,
+    }],
+    tags: {},
+  });
+
+  it('re-submitting the same id upserts (no duplicate record)', async () => {
+    const first = await submitPostSession(buildBody());
+    const second = await submitPostSession(buildBody());
+    expect(first.id).toBe(ID);
+    expect(second.id).toBe(ID);
+    const lastWrite = atomicWrite.mock.calls.filter(([p]) => String(p).includes('post-sessions')).pop();
+    const stored = lastWrite[1].sessions.filter(s => s.id === ID);
+    expect(stored.length).toBe(1);
+  });
+
+  it('preserves the original date/startedAt on an idempotent re-submit (no midnight drift)', async () => {
+    const first = await submitPostSession(buildBody());
+    const second = await submitPostSession(buildBody());
+    // A retry keeps the original day + start timestamp so history ordering and
+    // streaks can't be corrupted by a re-submit that arrives later (or next day).
+    expect(second.date).toBe(first.date);
+    expect(second.startedAt).toBe(first.startedAt);
+  });
+
+  it('assigns a server uuid when the client omits an id', async () => {
+    const { id, ...noId } = buildBody();
+    const session = await submitPostSession(noId);
+    expect(session.id).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+});
+
+describe('submitPostSession — memory post-processing never 500s a saved session (issue #2098)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-memory-items')) {
+        // Malformed item (no mastery / schedule) so the mastery merge throws
+        // when it dereferences item.mastery.chunks — exercising the isolation.
+        return Promise.resolve({ items: [{ id: 'song-1', title: 'Broken' }] });
+      }
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions: [] });
+      return Promise.resolve(defaultValue);
+    });
+  });
+
+  it('returns the saved session (does not throw) when memory post-processing fails', async () => {
+    const session = await submitPostSession({
+      cadence: 'daily',
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-sequence',
+        memoryItemId: 'song-1',
+        questions: [{ prompt: 'x', expected: 'y', answered: 'y', correct: true, responseMs: 500, chunkId: 'verse-1' }],
+        score: 100,
+        totalMs: 500,
+      }],
+      tags: {},
+    });
+    // The session itself persisted (200-equivalent) despite the memory throw.
+    expect(session).toBeTruthy();
+    const sessionWrite = atomicWrite.mock.calls.find(([p]) => String(p).includes('post-sessions'));
+    expect(sessionWrite).toBeTruthy();
+    expect(sessionWrite[1].sessions.length).toBe(1);
+  });
+});
+
+// =============================================================================
+// SKILL RE-VERIFICATION HOOKS (issue #2096)
+// =============================================================================
+
+describe('getSessionSkillContext', () => {
+  it('extracts a passed review rep from a task carrying reviewSkillId (accuracy >= 0.8)', () => {
+    const session = { tasks: [{
+      type: 'multiplication',
+      config: { level: 1, factors: [1, 2], review: true, reviewSkillId: 'multiplication:L1' },
+      questions: [
+        { answered: 10, correct: true }, { answered: 20, correct: true },
+        { answered: 30, correct: true }, { answered: 40, correct: true },
+        { answered: 50, correct: false },
+      ],
+    }] };
+    const { reviewResults, practicedSkillIds } = getSessionSkillContext(session);
+    expect(reviewResults).toEqual([{ skillId: 'multiplication:L1', passed: true }]); // 4/5 = 0.8
+    expect(practicedSkillIds).toEqual([]); // a review rep is NOT counted as practice
+  });
+
+  it('marks a review rep failed when answered accuracy < 0.8', () => {
+    const session = { tasks: [{
+      type: 'multiplication',
+      config: { level: 1, review: true, reviewSkillId: 'multiplication:L1' },
+      questions: [
+        { answered: 10, correct: true }, { answered: 20, correct: false }, { answered: 30, correct: false },
+      ],
+    }] };
+    expect(getSessionSkillContext(session).reviewResults).toEqual([{ skillId: 'multiplication:L1', passed: false }]);
+  });
+
+  it('marks a review rep FAILED when accuracy is high but completion is too low (bailed review)', () => {
+    // One correct answer, four skipped: answered-only accuracy is 1.0, but the
+    // review was barely completed — it must not bank a pass and advance the
+    // interval without re-verifying the skill.
+    const session = { tasks: [{
+      type: 'multiplication',
+      config: { level: 1, review: true, reviewSkillId: 'multiplication:L1' },
+      questions: [
+        { answered: 10, correct: true },
+        { answered: null, correct: false }, { answered: null, correct: false },
+        { answered: null, correct: false }, { answered: null, correct: false },
+      ],
+    }] };
+    expect(getSessionSkillContext(session).reviewResults).toEqual([{ skillId: 'multiplication:L1', passed: false }]);
+  });
+
+  it('collects practiced skill ids from normal (non-review) progressive and memory tasks', () => {
+    const session = { tasks: [
+      { type: 'multiplication', config: { level: 2 }, questions: [{ answered: 1, correct: true }] },
+      { type: 'powers', config: { level: 1 }, questions: [{ answered: 81, correct: true }] },
+      { type: 'n-back', config: { level: 1 }, accuracy: 0.9, questions: [] },
+      { type: 'task-switching', config: { level: 2 }, accuracy: 0.9, questions: [] },
+      { type: 'go-no-go', config: { level: 1 }, accuracy: 0.9, questions: [] },
+      { type: 'flanker', config: { level: 3 }, accuracy: 0.9, questions: [] },
+      { type: 'memory-sequence', memoryItemId: 'song-1', questions: [{ chunkId: 'verse-1', correct: true }, { chunkId: 'verse-2', correct: true }] },
+    ] };
+    const { practicedSkillIds, reviewResults } = getSessionSkillContext(session);
+    expect(reviewResults).toEqual([]);
+    expect(practicedSkillIds.sort()).toEqual([
+      'cognitive:flanker:L3', 'cognitive:go-no-go:L1', 'cognitive:n-back:L1', 'cognitive:task-switching:L2',
+      'memory:song-1:verse-1', 'memory:song-1:verse-2', 'multiplication:L2', 'powers:L1',
+    ]);
+  });
+
+  it('regenerates a due executive-control review at its mastered ladder rung', async () => {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-review-schedule')) return Promise.resolve({
+        skills: {
+          'cognitive:flanker:L2': {
+            skillId: 'cognitive:flanker:L2',
+            kind: 'cognitive',
+            label: 'Flanker Balanced field',
+            drillType: 'flanker',
+            level: 2,
+            config: { level: 2, congruentPct: 50, flankerDistance: 'near', flankerStrength: 'strong' },
+            nextReviewAt: '2020-01-01T00:00:00.000Z',
+            status: 'fresh',
+          },
+        },
+      });
+      if (p.includes('post-config')) return Promise.resolve({
+        cognitive: { drillTypes: { flanker: { enabled: true, progressive: true } } },
+      });
+      return Promise.resolve(defaultValue);
+    });
+
+    const [rep] = await getPostReviewReps(new Date('2026-07-31T00:00:00.000Z'));
+    expect(rep).toMatchObject({
+      type: 'flanker',
+      config: {
+        level: 2,
+        congruentPct: 50,
+        flankerDistance: 'near',
+        flankerStrength: 'strong',
+        review: true,
+        reviewSkillId: 'cognitive:flanker:L2',
+      },
+    });
+    expect(generateDrill(rep.type, rep.config).trials.length).toBeGreaterThan(0);
+  });
+
+  it('regenerates a due Powers review from only its mastered technique rung', async () => {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-review-schedule')) return Promise.resolve({
+        skills: {
+          'powers:L1': {
+            skillId: 'powers:L1',
+            kind: 'powers',
+            label: 'Powers Small squares & cubes',
+            drillType: 'powers',
+            level: 1,
+            config: { technique: 'recall-small' },
+            nextReviewAt: '2020-01-01T00:00:00.000Z',
+            status: 'fresh',
+          },
+        },
+      });
+      return Promise.resolve(defaultValue);
+    });
+
+    const [rep] = await getPostReviewReps(new Date('2026-07-31T00:00:00.000Z'));
+    expect(rep).toMatchObject({
+      type: 'powers',
+      config: { level: 1, technique: 'recall-small', review: true, reviewSkillId: 'powers:L1' },
+    });
+    const drill = generateDrill(rep.type, rep.config);
+    expect(drill.questions).toHaveLength(5);
+    expect(drill.questions.every(question => question.techniqueLevel === 1)).toBe(true);
+  });
+
+  it('does not return a due Powers review after Powers is disabled', async () => {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-review-schedule')) return Promise.resolve({
+        skills: {
+          'powers:L1': {
+            skillId: 'powers:L1', kind: 'powers', label: 'Powers review',
+            drillType: 'powers', level: 1,
+            nextReviewAt: '2020-01-01T00:00:00.000Z', status: 'fresh',
+          },
+        },
+      });
+      if (p.includes('post-config')) return Promise.resolve({
+        mentalMath: { drillTypes: { powers: { enabled: false } } },
+      });
+      return Promise.resolve(defaultValue);
+    });
+
+    expect(await getPostReviewReps(new Date('2026-07-31T00:00:00.000Z'))).toEqual([]);
+  });
+});
+
+describe('resolveDrillConfig — maintenance-review bypass (issue #2096)', () => {
+  it('a review request passes its explicit level/factors through untouched (no ladder override)', async () => {
+    const requested = { count: 5, level: 0, factors: [1, 1], review: true, reviewSkillId: 'multiplication:L0' };
+    const { config, progression } = await resolveDrillConfig('multiplication', requested);
+    // Level 0 survives — the progression ladder did NOT re-resolve it to the
+    // user's current (higher) rung, which is the whole point of a review rep.
+    expect(config).toEqual(requested);
+    expect(progression).toBeNull();
+  });
+});
+
+describe('updatePostConfig — cognitive pair constraints (#9460)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    atomicWrite.mockResolvedValue(undefined);
+  });
+
+  it('rejects a one-field patch that inverts a pair with the stored partner, without writing', async () => {
+    readJSONFile.mockResolvedValue({ cognitive: { drillTypes: { 'reaction-time': { minDelayMs: 4000, maxDelayMs: 5000 } } } });
+    await expect(updatePostConfig({ cognitive: { drillTypes: { 'reaction-time': { maxDelayMs: 300 } } } }))
+      .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+    expect(atomicWrite).not.toHaveBeenCalled();
+  });
+
+  it('does not block unrelated patches because another drill holds a legacy inverted pair', async () => {
+    readJSONFile.mockResolvedValue({ cognitive: { drillTypes: { 'reaction-time': { minDelayMs: 4000, maxDelayMs: 300 } } } });
+    await expect(updatePostConfig({ adaptive: { enabled: true } })).resolves.toBeTruthy();
+    expect(atomicWrite).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('cognitive generators honor the shared pair contract (#9460)', () => {
+  it('a valid manual pair runs exactly as saved', () => {
+    expect(generateCognitiveDrill('go-no-go', { stimulusMs: 700, responseDeadlineMs: 900 }).config)
+      .toMatchObject({ stimulusMs: 700, responseDeadlineMs: 900 });
+    expect(generateCognitiveDrill('digit-span', { startLength: 4, maxLength: 6 }).config)
+      .toMatchObject({ startLength: 4, maxLength: 6 });
+    expect(generateCognitiveDrill('reaction-time', { minDelayMs: 500, maxDelayMs: 900 }).config)
+      .toMatchObject({ minDelayMs: 500, maxDelayMs: 900 });
+  });
+});
