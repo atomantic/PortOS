@@ -35,7 +35,7 @@ vi.mock('./store.js', () => ({
   saveJobs: vi.fn(async () => {}),
 }))
 vi.mock('../cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() } }))
-vi.mock('./crud.js', () => ({ recordJobExecution: vi.fn(async () => {}) }))
+vi.mock('./crud.js', () => ({ recordJobExecution: vi.fn(async () => {}), clearTransientJobStatus: vi.fn() }))
 
 const { executeShellJob } = await import('./execution.js')
 
