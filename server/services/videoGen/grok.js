@@ -26,11 +26,11 @@ import { mkdir, stat } from 'fs/promises';
 import { basename, join } from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
-import { atomicWrite, ensureDir, PATHS, copyFileGuarded, unlinkGuarded, rmGuarded } from '../../lib/fileUtils.js';
+import { atomicWrite, ensureDir, PATHS, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
-import { findGrokMediaOutput, prepareGrokMediaRun } from '../../lib/grok/mediaRun.js';
-import { _withGrokStreamingJsonOutput, extractGrokFinalMessage } from '../../lib/grok.js';
+import { findGrokMediaOutput, isGrokOperatorRender, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
+import { extractGrokFinalMessage } from '../../lib/grok.js';
 import { videoGenEvents } from './events.js';
 import { createVideoOutputStage } from './videoOutputStage.js';
 import { finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
@@ -39,7 +39,7 @@ import { cliPromptImageName, stageCliPromptImages } from '../imageGen/inputImage
 import { noImageReason, deriveAspectRatio, configuredAspectRatio } from '../imageGen/grok.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { grokVideoBillableUnits, grokVideoResolution, resolveGrokDuration } from '../../lib/grokVideoClip.js';
-import { cancelGrokChain, runGrokDurationChain } from './grokChain.js';
+import { cancelAllGrokChains, cancelGrokChain, runGrokDurationChain } from './grokChain.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -76,7 +76,13 @@ const runner = createCliMediaJobRunner({
 });
 const { jobs, activeJobs, preparations, finalizeJobFailure } = runner;
 
-export const { getActiveJob, attachSseClient, cancelAll } = runner;
+export const { getActiveJob, attachSseClient } = runner;
+
+/** Cancel every render, including chained jobs that are between clips. */
+export const cancelAll = () => {
+  const chained = cancelAllGrokChains(runner.cancel);
+  return runner.cancelAll() || chained;
+};
 
 /** Cancel one render: a chained job stops its current clip and starts no more. */
 export const cancel = (jobId) => cancelGrokChain(jobId, runner.cancel) ?? runner.cancel(jobId);
@@ -275,18 +281,14 @@ async function generateVideoPrepared({
     await stageCliPromptImages({ paths, scratchDir });
     const videoTool = sourceImagePath && castReferences.length && !guidanceImagePath ? 'reference_to_video' : 'image_to_video';
     const imageTool = guidanceImagePath ? catalog.editTool : sourceImagePath ? null : catalog.generateTool;
-    const operator = grokOperatorRender === true && !mindResearch;
+    const operator = isGrokOperatorRender({ grokOperatorRender, mindResearch });
     // The restricted runner may read only these staged names and the first frame it saves.
     mediaRun = await prepareGrokMediaRun({
       bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, catalog, operator,
       inputs: paths.map(cliPromptImageName), intermediates: guidanceImagePath ? [FIRST_FRAME_NAME] : [],
     });
-    // Restricted runs can exhaust their turns while the actionable file error
-    // appears only in a native tool event, never in the CLI's stderr.
-    mediaRun.structured = !operator && catalog.kind === 'unified';
-    if (mediaRun.structured) mediaRun.args = _withGrokStreamingJsonOutput(mediaRun.args);
   } catch (error) {
-    await rmGuarded(scratchDir, { recursive: true, force: true });
+    await runner.removeScratchDirectory(scratchDir);
     throw error;
   }
 
@@ -348,14 +350,17 @@ async function runGrokVideo(job, jobId, bin, {
   // contract as videoGen/local.js; the queue only cleans up when the
   // provider throws before spawning, or on boot-restore of a dead job).
   let cleanupPromise;
-  const cleanup = () => cleanupPromise ||= Promise.allSettled([
-    Promise.resolve().then(() => rmGuarded(scratchDir, { recursive: true, force: true })),
-    ...[uploadedTempPath, ...uploadedTempPaths].filter(Boolean).map((path) => Promise.resolve().then(() => unlinkGuarded(path))),
-  ]).then(results => {
+  // The scratch directory settles through the runner (inside continueSettlement);
+  // the staged uploads ride along as its extra cleanup. ENOENT means already gone.
+  const unlinkUploads = async () => {
+    const results = await Promise.allSettled(
+      [uploadedTempPath, ...uploadedTempPaths].filter(Boolean).map((path) => Promise.resolve().then(() => unlinkGuarded(path))),
+    );
     for (const result of results) {
       if (result.status === 'rejected' && result.reason?.code !== 'ENOENT') retainOwnership(result.reason);
     }
-  });
+  };
+  const cleanup = () => cleanupPromise ||= runner.removeScratchDirectory(scratchDir, unlinkUploads);
 
   if (preparations.take(jobId)) {
     await cleanup();
@@ -389,7 +394,7 @@ async function runGrokVideo(job, jobId, bin, {
       await cleanup();
       // Rechecked after cleanup: a failed spawn still accepts a cancel meanwhile.
       if (job.canceled) return finalizeJobFailure.canceled(job, jobId, proc);
-      const hint = mediaRun.structured && restrictedVideoError(exit.stdoutTail);
+      const hint = mediaRun.structured && restrictedGrokMediaError(exit.stdoutTail, 'video');
       const limit = /max turns reached/i.test(failure) ? ' Max turns reached.' : '';
       return finalizeJobFailure(job, jobId, proc, hint ? hint + limit : failure);
     }
@@ -398,7 +403,7 @@ async function runGrokVideo(job, jobId, bin, {
     if (!harvested.found) {
       await cleanup();
       const prefix = harvested.invalid ? 'Grok wrote a non-MP4 file at the directed path. ' : '';
-      const hint = !harvested.invalid && mediaRun.structured && restrictedVideoError(exit.stdoutTail);
+      const hint = !harvested.invalid && mediaRun.structured && restrictedGrokMediaError(exit.stdoutTail, 'video');
       const narration = mediaRun.structured ? extractGrokFinalMessage(exit.stdoutTail) : exit.stdoutTail;
       return finalizeJobFailure(job, jobId, proc, hint || `${prefix}${noVideoReason(narration)}`);
     }
@@ -490,28 +495,6 @@ async function keepFirstFrame(scratchDir, sessionRoot, jobId, meta) {
   } catch (err) {
     console.warn(`⚠️ Could not keep the storyboard clip's first frame [${jobId.slice(0, 8)}]: ${err.message}`);
   }
-}
-
-// Only describe the last tool result. A retry can succeed, and raw events
-// contain private input paths, prompts and workspace information.
-function restrictedVideoError(tail) {
-  for (const line of tail.split('\n').reverse()) {
-    let event;
-    try { event = JSON.parse(line); } catch { continue; }
-    if (event?.type === 'tool_call') return null;
-    if (event?.type !== 'tool_call_update' || !event.status) continue;
-    if (event.status !== 'failed') return null;
-    const reason = event.content?.[0]?.content?.text;
-    if (typeof reason !== 'string') return null;
-    if (/^Could not read .*\. No video was generated\./i.test(reason)) {
-      return 'Restricted Grok render could not read the source frame: this Grok CLI refused the job\'s scoped read of its staged input. Update the Grok CLI; PortOS did not widen file access.';
-    }
-    if (/^Failed to save generated video: permission denied/i.test(reason)) {
-      return 'Restricted Grok render could not save the clip. Check the gallery and usage before retrying. Update Grok or choose another renderer.';
-    }
-    return null;
-  }
-  return null;
 }
 
 // Reuse the image provider's narration-tail formatting but with video wording.

@@ -20,7 +20,8 @@ import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildNoImageReason } from './noImageReason.js';
 import { noFabricationClause } from './fabricationGuard.js';
-import { findGrokMediaOutput, prepareGrokMediaRun } from '../../lib/grok/mediaRun.js';
+import { findGrokMediaOutput, isGrokOperatorRender, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
+import { extractGrokFinalMessage } from '../../lib/grok.js';
 import {
   IMAGE_GEN_MODE, describeFidelity, nearestAspectRatio, visualReferenceRole,
 } from './modes.js';
@@ -221,7 +222,7 @@ async function generateImagePrepared({
     await stageCliPromptImages({ paths: inputImages.paths, scratchDir, reviewedReferenceBytes });
     mediaRun = await prepareGrokMediaRun({
       bin: grokPath || DEFAULT_BIN, scratchDir, tools: [toolName], prompt: fullPrompt, catalog,
-      operator: grokOperatorRender === true && !mindResearch, inputs: inputImages.paths.map(cliPromptImageName),
+      operator: isGrokOperatorRender({ grokOperatorRender, mindResearch }), inputs: inputImages.paths.map(cliPromptImageName),
     });
   } catch (error) {
     await runner.removeScratchDirectory(scratchDir);
@@ -246,9 +247,15 @@ async function generateImagePrepared({
     prepareAttempt: () => {
       return {
         args: mediaRun.args, env: mediaRun.env,
-        discover: async ({ stdoutTail }) => {
+        // Restricted unified runs stream native tool events; decode the failure reason.
+        describeFailure: (stdoutTail) => mediaRun.structured ? restrictedGrokMediaError(stdoutTail, 'image') : null,
+        discover: async ({ stdoutTail: rawTail }) => {
+          const stdoutTail = mediaRun.structured ? extractGrokFinalMessage(rawTail) : rawTail;
           const ownedPath = await findGrokMediaOutput({ stagingPath, sessionRoot: mediaRun.sessionRoot, kind: 'image' });
-          if (!ownedPath) return { error: noImageReason(stdoutTail) };
+          if (!ownedPath) {
+            const hint = mediaRun.structured && restrictedGrokMediaError(rawTail, 'image');
+            return { error: hint || noImageReason(stdoutTail) };
+          }
           return runner.discoverStagedImage({ stagingPath: ownedPath, harvestTimeoutMs, scratchDir, toolName, noImageReason, stdoutTail });
         },
       };

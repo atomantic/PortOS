@@ -676,11 +676,14 @@ describe('videoGen/grok — cancel', () => {
 
       closing = closeChild();
       await vi.waitFor(() => expect(unlinkGuarded).toHaveBeenCalledWith(upload));
-      scratchCleanup.resolve();
-      await vi.waitFor(() => expect(existsSync(scratchDirFor(jobId))).toBe(false));
+      // Scratch settlement runs the upload cleanup first, then removes the directory.
+      expect(rmGuarded).not.toHaveBeenCalled();
+      uploadCleanup.resolve();
+      await vi.waitFor(() => expect(rmGuarded).toHaveBeenCalled());
       expect(failed).not.toHaveBeenCalled();
       expect(fixture.admission.status().state).toBe('draining');
-      uploadCleanup.resolve();
+      scratchCleanup.resolve();
+      await vi.waitFor(() => expect(existsSync(scratchDirFor(jobId))).toBe(false));
       await closing;
       await settlement;
       expect(existsSync(upload)).toBe(false);
@@ -736,7 +739,7 @@ describe('videoGen/grok — cancel', () => {
     await closeChild();
     await permit.finish();
     expect(fixture.admission.status()).toMatchObject({
-      state: 'draining', blockers: [expect.objectContaining({ resource: jobId, unsettled: true })],
+      state: 'draining', blockers: expect.arrayContaining([expect.objectContaining({ resource: jobId, unsettled: true })]),
     });
     await realFiles.rmGuarded(scratchDirFor(jobId), { recursive: true, force: true });
   });
