@@ -15,7 +15,18 @@ vi.mock('../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
   PATHS: { data: '/fake/data', root: '/fake/root' },
-  readJSONFile: vi.fn()
+  // Mirrors the strict real reader over the tryReadFile fixture: null is a genuine
+  // empty store, unparseable bytes throw instead of collapsing to the default.
+  readJSONFile: vi.fn(async (path, defaultValue, { strict } = {}) => {
+    const raw = await tryReadFile(path);
+    if (raw === null) return defaultValue;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      if (strict) throw Object.assign(new Error('Unreadable JSON file'), { code: 'UNREADABLE_STORE' });
+      return defaultValue;
+    }
+  })
 }));
 
 vi.mock('./runner.js', () => ({
@@ -43,7 +54,7 @@ import { tryReadFile, atomicWrite } from '../lib/fileUtils.js';
 import { createRun, stopRun } from './runner.js';
 import { runPromptThroughProvider, resolveProviderAndModel } from './promptRunner.js';
 import { getActiveProvider, listSelectableProviders } from './provider/providers.js';
-import { BOOT_GRACE_MS, getEvent } from './eventScheduler.js';
+import { BOOT_GRACE_MS, getEvent, drain } from './eventScheduler.js';
 import {
   createLoop,
   getLoop,
@@ -53,6 +64,7 @@ import {
   deleteLoop,
   triggerLoop,
   updateLoop,
+  withLiveRestore,
   getAvailableProviders,
   loopEvents
 } from './loops.js';
@@ -822,6 +834,8 @@ describe('loops.js', () => {
       releaseWrite();
       await expect(first).resolves.toMatchObject({ id: 'resume-race' });
       await expect(second).rejects.toMatchObject({ status: 409, code: 'INVALID_STATE' });
+      // The scheduler re-arms once the immediate iteration (now tracked to completion) settles.
+      await vi.advanceTimersByTimeAsync(0);
       expect(vi.getTimerCount()).toBe(1); // the scheduler's pending run
 
       await deleteLoop('resume-race');
@@ -982,6 +996,132 @@ describe('loops.js', () => {
       loopEvents.removeAllListeners('iteration:start');
     });
 
+  });
+
+  // ===========================================================================
+  // Durable-store safety, stop/delete races, live-restore fencing (#23787)
+  // ===========================================================================
+  describe('store integrity and lifecycle fencing', () => {
+    let disk;
+    const record = (id, extra = {}) => ({ id, name: id, prompt: 'p', intervalMs: 60_000, status: 'running', iterationCount: 0, ...extra });
+    const useDisk = (initial) => {
+      disk = initial;
+      tryReadFile.mockImplementation(async path => (String(path).endsWith('loops.json') && disk !== null ? disk : null));
+      atomicWrite.mockImplementation(async (_path, data) => { disk = JSON.stringify(data); });
+    };
+
+    it('refuses every mutator on a corrupt store without overwriting it', async () => {
+      useDisk('{ not json');
+      await expect(createLoop({ prompt: 'x', interval: '1m', runImmediately: false })).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+      await expect(deleteLoop('a')).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+      await expect(resumeLoop('a')).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+      await expect(updateLoop('a', { name: 'n' })).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+      expect(atomicWrite).not.toHaveBeenCalled();
+      expect(disk).toBe('{ not json');
+    });
+
+    it('treats a missing store as empty so the first loop can be created', async () => {
+      useDisk(null);
+      const loop = await createLoop({ prompt: 'first', interval: '1m', runImmediately: false });
+      createdLoopIds.push(loop.id);
+      expect(JSON.parse(disk)).toHaveLength(1);
+    });
+
+    it('never dispatches a run when the loop is stopped during provider setup', async () => {
+      useDisk(JSON.stringify([record('setup-stop')]));
+      await restoreLoops();
+      const { promise: gate, resolve: release } = Promise.withResolvers();
+      mockResolveProvider.mockImplementation(async () => { await gate; return { provider: MOCK_PROVIDER, selectedModel: null }; });
+
+      await triggerLoop('setup-stop');
+      await flushAsync();
+      expect(mockResolveProvider).toHaveBeenCalled();
+      await stopLoop('setup-stop');
+      release();
+      await flushAsync();
+
+      expect(mockRunPrompt).not.toHaveBeenCalled();
+    });
+
+    it('does not start an iteration for a loop deleted while its record loads', async () => {
+      useDisk(JSON.stringify([record('load-delete')]));
+      await restoreLoops();
+      const { promise: gate, resolve: release } = Promise.withResolvers();
+      const starts = [];
+      loopEvents.on('iteration:start', d => starts.push(d));
+      const baseRead = tryReadFile.getMockImplementation();
+      // triggerLoop's own existence check reads first; the iteration's record read is the second.
+      let reads = 0;
+      tryReadFile.mockImplementation(async (path) => { if (++reads === 2) await gate; return baseRead(path); });
+      await triggerLoop('load-delete');
+      await deleteLoop('load-delete').catch(() => {});
+      release();
+      await flushAsync();
+
+      expect(starts).toHaveLength(0);
+      expect(mockRunPrompt).not.toHaveBeenCalled();
+      loopEvents.removeAllListeners('iteration:start');
+    });
+
+    it('lets the scheduler track an in-flight iteration until the run settles', async () => {
+      useDisk(JSON.stringify([record('tracked')]));
+      await restoreLoops();
+      const { promise: run, resolve: finish } = Promise.withResolvers();
+      mockRunPrompt.mockImplementation(async () => { await run; return { text: '', runId: 'r', model: 'm' }; });
+
+      await vi.advanceTimersByTimeAsync(60_000 + BOOT_GRACE_MS);
+      expect(mockRunPrompt).toHaveBeenCalledTimes(1);
+      let drained = false;
+      const draining = drain().then(() => { drained = true; });
+      await flushAsync();
+      expect(drained).toBe(false);
+
+      finish();
+      await draining;
+      expect(drained).toBe(true);
+      await stopLoop('tracked');
+    });
+
+    it('keeps the loop active and stoppable when persisting the stop fails', async () => {
+      useDisk(JSON.stringify([record('stop-fails')]));
+      await restoreLoops();
+      atomicWrite.mockRejectedValueOnce(new Error('disk full'));
+
+      await expect(stopLoop('stop-fails')).rejects.toThrow('disk full');
+      expect(JSON.parse(disk)[0].status).toBe('running');
+      expect((await getLoop('stop-fails')).isRunning).toBe(true);
+
+      await stopLoop('stop-fails');
+      expect(JSON.parse(disk)[0].status).toBe('stopped');
+    });
+
+    it('withLiveRestore disarms loops during the restore and re-arms from the restored file', async () => {
+      useDisk(JSON.stringify([record('old-loop')]));
+      await restoreLoops();
+      expect(getEvent('loop:old-loop')).toBeTruthy();
+
+      await withLiveRestore(async (reload) => {
+        expect(getEvent('loop:old-loop')).toBeFalsy();
+        expect((await getLoop('old-loop')).isRunning).toBe(false);
+        disk = JSON.stringify([record('new-loop')]);
+        await reload();
+      });
+
+      expect(getEvent('loop:old-loop')).toBeFalsy();
+      expect(getEvent('loop:new-loop')).toBeTruthy();
+      expect((await getLoop('new-loop')).isRunning).toBe(true);
+      await stopLoop('new-loop');
+    });
+
+    it('withLiveRestore re-arms the prior loops when the restore fails before reloading', async () => {
+      useDisk(JSON.stringify([record('kept')]));
+      await restoreLoops();
+
+      await expect(withLiveRestore(async () => { throw new Error('transfer refused'); })).rejects.toThrow('transfer refused');
+
+      expect(getEvent('loop:kept')).toBeTruthy();
+      await stopLoop('kept');
+    });
   });
 
 });
