@@ -197,6 +197,19 @@ describe('writersRoom routes', () => {
   });
 
   describe('drafts', () => {
+    it('passes the same revision to save and snapshot and rejects a partial precondition', async () => {
+      const path = '/api/writers-room/works/wr-work-1';
+      const baseDraft = { id: 'wr-draft-1', contentHash: 'a'.repeat(64) };
+      const partial = await request(app).put(path + '/draft').send({ body: 'Next', baseDraft: { id: baseDraft.id } });
+      expect(partial.status).toBe(400);
+      const saved = await request(app).put(path + '/draft').send({ body: 'Next', baseDraft, referencedIngredientIds: [] });
+      expect(saved.status).toBe(200);
+      expect(svc.saveDraftBody).toHaveBeenCalledWith('wr-work-1', 'Next', { baseDraft, referencedIngredientIds: [] });
+      const snapshot = await request(app).post(path + '/versions').send({ baseDraft });
+      expect(snapshot.status).toBe(201);
+      expect(svc.snapshotDraft).toHaveBeenCalledWith('wr-work-1', { baseDraft });
+    });
+
     it('PUT /works/:id/draft rejects body over 5MB', async () => {
       const big = 'x'.repeat(5_000_001);
       const r = await request(app).put('/api/writers-room/works/wr-work-1/draft').send({ body: big });

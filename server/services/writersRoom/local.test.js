@@ -251,6 +251,21 @@ describe('work CRUD', () => {
 });
 
 describe('draft body and versioning', () => {
+  it('checks both the active version and its text before saving or creating a new version', async () => {
+    const work = await createWork({ title: 'Cross-editor revisions' });
+    const baseDraft = { id: work.activeDraftVersionId, contentHash: contentHash('') };
+    const conflict = { status: 409, code: ERR_DRAFT_CONFLICT };
+    await saveDraftBody(work.id, 'First pass', { baseDraft });
+    await expect(snapshotDraft(work.id, { baseDraft })).rejects.toMatchObject(conflict);
+    await expect(saveDraftBody(work.id, 'Stale', { baseDraft })).rejects.toMatchObject(conflict);
+    const fresh = { ...baseDraft, contentHash: contentHash('First pass') };
+    const second = await snapshotDraft(work.id, { baseDraft: fresh });
+    await expect(saveDraftBody(work.id, 'Wrong owner', { baseDraft: fresh })).rejects.toMatchObject(conflict);
+    expect(await getWorkWithBody(work.id)).toMatchObject({
+      manifest: { activeDraftVersionId: second.activeDraftVersionId }, body: 'First pass',
+    });
+  });
+
   it('saveDraftBody persists text and updates word count + segment index', async () => {
     const work = await createWork({ title: 'Story' });
     const text = '# Chapter 1\nOnce upon a time, a cat learned to fly.';

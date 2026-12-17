@@ -690,9 +690,22 @@ export function saveDraftBody(workId, body, options) {
   return queueWorkWrite(workId, () => saveDraftBodyNow(workId, body, options));
 }
 
-function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash } = {}) {
+// A snapshot can have identical text and a different owner. Check both
+// under the same work queue as the write, including when taking a snapshot.
+function checkActiveDraft(manifest, baseDraft) {
+  if (!baseDraft) return;
+  const active = manifest.drafts.find(item => item.id === manifest.activeDraftVersionId);
+  if (active?.id !== baseDraft.id || active.contentHash !== baseDraft.contentHash) {
+    throw new ServerError('This draft changed elsewhere. Keep a copy of your edits and reload the latest version.', {
+      status: 409, code: ERR_DRAFT_CONFLICT,
+    });
+  }
+}
+
+function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft } = {}) {
   return withBackupAssetPublication(async () => {
     const manifest = await getWork(workId);
+    checkActiveDraft(manifest, baseDraft);
     const targetId = draftId ?? manifest.activeDraftVersionId;
     if (!targetId) throw badRequest('Work has no active draft');
     const draftIdx = manifest.drafts.findIndex((d) => d.id === targetId);
@@ -771,10 +784,11 @@ export function applyPulledDraftBody({ workId, draftId, sha256 }, bytes, source)
 
 // The new version's body file and the manifest row that adds it are one
 // backup-admitted workflow (#9982).
-export function snapshotDraft(workId, { label } = {}) {
+export function snapshotDraft(workId, { label, baseDraft } = {}) {
   return queueWorkWrite(workId, () => {
     return withBackupAssetPublication(async () => {
       const { manifest, body } = await getWorkWithBody(workId);
+      checkActiveDraft(manifest, baseDraft);
       const newDraftId = `wr-draft-${randomUUID()}`;
       const fromId = manifest.activeDraftVersionId;
       const fromDraft = manifest.drafts.find((d) => d.id === fromId);

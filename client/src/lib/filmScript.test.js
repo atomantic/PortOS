@@ -21,3 +21,12 @@ it('accepts only gallery filenames under explicit shots and keeps take notes out
   expect(plan.scenes[0].action).toBe('Rain.');
   expect(plan.scenes[0].takes).toEqual([{ src: '/data/images/film-01.png', name: 'film-01.png', video: false }]);
 });
+
+it('maps an excerpt to the original CRLF text and keeps speech and action in script order', () => {
+  const passage = 'One.\r\n\r\nLEE\r\nTwo.\r\n\r\nThree.';
+  const body = 'EXT. BAY\r\n\r\n[[SHOT a 2s]]\r\n[[TAKE sea.png]]\r\n' + passage + '\r\n\r\n[[SHOT b 5s]]\r\nFour.';
+  const [one, two] = filmScript(body).scenes;
+  expect(body.slice(one.sourceStart, one.sourceEnd)).toBe(passage);
+  expect(one.blocks.map(block => block.text)).toEqual(['One.', 'Two.', 'Three.']);
+  expect(body.slice(two.sourceStart, two.sourceEnd)).toBe('Four.');
+});

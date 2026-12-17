@@ -432,6 +432,7 @@ const routeContent = (
               convention. */}
           <Route path="film" element={<Film />} />
           <Route path="film/:workId" element={<Film />} />
+          <Route path="film/:workId/script/:shotId?" element={<Film script />} />
           <Route path="film/:workId/shot/:shotId" element={<Film />} />
           <Route path="music-video" element={<MusicVideo />} />
           <Route path="music-video/:projectId" element={<MusicVideo />} />

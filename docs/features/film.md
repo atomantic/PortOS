@@ -1,6 +1,16 @@
 # Film
 
-Open **Create → Film** or **Open in Film** on a saved Writers Room draft. Write or revise the screenplay in Writers Room. The Film view reads its active version, including its shared Cast links. No song, analysis, provider or model call is required.
+Open **Create → Film** or **Open in Film** on a Writers Room draft. Both editors share the active draft, its versions and its Cast links. No song, analysis, provider or model call is required.
+
+## Write and rehearse
+
+Choose **Write screenplay** for a new project. For an existing film, **Read & edit script** opens the formatted screenplay at the shot currently on screen. Bookmark a shot at `/film/:workId/script/:shotId`.
+
+- Use **Edit** beside a shot for action, dialogue, narration and sound notes. The camera direction, timing and leading take notes stay outside the passage.
+- Choose **Edit full text** for headings, shot order, camera notes, timing and takes. On a saved draft, **Import .fountain** loads a local screenplay for review. Use **Export .fountain** to keep a text copy with gallery filenames. Media files travel separately.
+- **Done editing** returns to the formatted read. **Rehearse** previews the changes immediately. Fix invalid notes before rehearsal. Local audition files remain available while switching between script and rehearsal.
+- **Save script** or ⌘S / Ctrl+S updates the active Writers Room version. **New version** copies the saved text and makes that copy active. Use it before beginning a rewrite if you want to preserve an earlier cut. Save changes before preparing new media.
+- If another editor changed the version or text, save and snapshot requests with the original draft ID and content hash return a conflict. Export the unsaved text before reloading to reconcile changes.
 
 ## Time a scene
 
