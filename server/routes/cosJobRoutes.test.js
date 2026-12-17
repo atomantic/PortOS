@@ -620,6 +620,7 @@ describe('CoS Job Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.type).toBe('shell');
       expect(response.body.status).toBe('completed');
+      expect(autonomousJobs.executeShellJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'j1' }), { manual: true });
     });
 
     it('preserves the standard server error for unexpected shell job faults', async () => {
