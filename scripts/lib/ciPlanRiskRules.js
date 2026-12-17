@@ -48,10 +48,6 @@ export const FULL_TRIGGER_RULES = [
   // Own the cost honestly: a full plan, sharded in CI. It also owns cross-platform
   // worktree lifecycle, so Windows escalates (matches WINDOWS_RISK_RULES).
   { re: /^server\/services\/worktree(Manager\.js$|\/)/, reason: 'worktree manager source changed (broad import fanout)', windowsRelevant: true },
-  // Measured log socket hotspot (#10030): changing this source fans out through
-  // nearly the full server suite, so make the cost explicit in CI. The socket
-  // starts and supervises a real child process; retain the native Windows job.
-  { re: /^server\/sockets\/logs\.js$/, reason: 'log socket source changed (broad import fanout)', windowsRelevant: true },
   // The scripts that decide what CI runs, run it, and gate the release on it.
   // A bug in any of them can make a scoped plan silently test nothing, so they
   // prove themselves against the complete suite rather than their own scope.
@@ -78,6 +74,9 @@ export const WINDOWS_RISK_RULES = [
   /^server\/lib\/agentGuard\//,
   /^server\/lib\/gitRepositoryIdentity(?:\.test)?\.js$/,
   /^server\/cos-runner\//,
+  // The log socket starts and supervises a real child process (#10030). #23763
+  // moved it behind a dynamic import, so its scoped server plan is small (#23982).
+  /^server\/sockets\/logs(?:\.test)?\.js$/,
   /^server\/services\/shell\b/,
   /^server\/services\/agentTuiSpawning(?:\/|(?:\.test)?\.js$)/,
   /^server\/services\/tuiPromptRunner(?:\.test)?\.js$/,
