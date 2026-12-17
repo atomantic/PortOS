@@ -1,6 +1,6 @@
 /**
  * Domain-specific Socket.IO bridges for errors, apps, notifications, digital
- * twin, brain, review queue (with shared privateSecurity redaction),
+ * twin, brain, review queue,
  * code animations, loops, record invalidations, and FableLoom runs.
  */
 import { errorEvents, sanitizeContext, socketErrorFields } from '../../lib/errorHandler.js';
@@ -18,14 +18,6 @@ import { recordEvents } from '../sharing/recordEvents.js';
 import { emitToOperators } from '../socketIo.js';
 
 const isClientRefusal = (error) => error.status >= 400 && error.status < 500 && error.severity !== 'critical';
-
-/**
- * Strip payload fields from private-security review items so only the opaque
- * identifier and flag traverse the shared review socket channel.
- */
-export function redactPrivateSecurityReviewItem(data) {
-  return data?.metadata?.privateSecurity ? { id: data.id, metadata: { privateSecurity: true } } : data;
-}
 
 const DIGITAL_TWIN_INVALIDATION_EVENTS = [
   'meta:changed',
@@ -127,9 +119,10 @@ function setupBrainBridge() {
     emitToOperators('brain:watches:changed', { sourceType, sourceId });
     if (alertsChanged) reviewEvents.emit('queue:changed');
   });
-  brainEvents.on('classified', (data) => emitToOperators('brain:classified', data));
-  brainEvents.on('threads:upserted', (data) => emitToOperators('brain:threads:changed', data));
-  brainEvents.on('threads:deleted', (data) => emitToOperators('brain:threads:changed', data));
+  // Classification outcome only; the capture's title stays behind the inbox read.
+  brainEvents.on('classified', ({ title: _title, ...outcome }) => emitToOperators('brain:classified', outcome));
+  brainEvents.on('threads:upserted', ({ id }) => emitToOperators('brain:threads:changed', { id }));
+  brainEvents.on('threads:deleted', ({ id }) => emitToOperators('brain:threads:changed', { id }));
 }
 
 function setupReviewBridge() {
@@ -139,8 +132,9 @@ function setupReviewBridge() {
     cosEvents.on(event, () => emitToOperators('review:queue:changed'));
   }
   reviewEvents.on('queue:changed', () => emitToOperators('review:queue:changed'));
+  // Item bodies stay behind the Review Hub read; the id is the invalidation.
   for (const event of ['item:created', 'item:updated', 'item:deleted']) {
-    reviewEvents.on(event, (data) => emitToOperators(`review:${event}`, redactPrivateSecurityReviewItem(data)));
+    reviewEvents.on(event, (data) => emitToOperators(`review:${event}`, { id: data?.id }));
   }
   // Bulk status changes ("Mark all read" / "Complete all") carry only ids, a
   // status and a timestamp — nothing to redact.

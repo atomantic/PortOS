@@ -724,3 +724,45 @@ describe('briefProductionPool', () => {
     expect(kinds({ mediaMode: 'code-only', automation: { tools: brief.tools } })).toEqual([]);
   });
 });
+
+describe('a failed background settlement does not wedge the run as running (409 ALREADY_RUNNING)', () => {
+  it('parks the owned run as failed when a production event settles with a thrown error, so Resume is accepted', async () => {
+    await service.startAutonomousVideo({ prompt: 'p' });
+    await vi.waitFor(() => expect(runOf()?.output.productionRunId).toBe('mvpr-1'));
+    doubles.activeRenderJobId.mockRejectedValueOnce(Object.assign(new Error('render queue unreachable'), { code: 'QUEUE_DOWN' }));
+    musicVideoEvents.emit('production', { projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'completed' } });
+    await vi.waitFor(() => expect(runOf().status).toBe('failed'));
+    expect(runOf()).toMatchObject({ error: 'render queue unreachable', errorCode: 'QUEUE_DOWN' });
+    await expect(service.resumeAutonomousVideo('mv-auto')).resolves.not.toThrow();
+  });
+
+  it('parks the owned run as failed when an outer await of the advance loop throws', async () => {
+    await service.startAutonomousVideo({ prompt: 'p' });
+    await vi.waitFor(() => expect(runOf()?.output.productionRunId).toBe('mvpr-1'));
+    await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'completed' } });
+    expect(runOf()).toMatchObject({ status: 'running', output: { renderJobId: 'render-1' } });
+    // The first read of the loop (outside the stage executor) throws.
+    vi.spyOn(store, 'get').mockImplementationOnce(() => { throw new Error('project store unreachable'); });
+    await service.__testing.advance('mv-auto');
+    expect(runOf()).toMatchObject({ status: 'failed', error: 'project store unreachable', errorCode: 'ADVANCE_FAILED' });
+    await expect(service.resumeAutonomousVideo('mv-auto')).resolves.not.toThrow();
+  });
+
+  it('leaves a run stopped by the director alone when its settlement then throws', async () => {
+    await service.startAutonomousVideo({ prompt: 'p' });
+    await vi.waitFor(() => expect(runOf()?.output.productionRunId).toBe('mvpr-1'));
+    await service.stopAutonomousVideo('mv-auto');
+    await service.__testing.parkReconcileFailure('mv-auto', new Error('late failure'), 'test');
+    expect(runOf().status).toBe('stopped');
+  });
+
+  it('cancels the active final render when the run is stopped', async () => {
+    await service.startAutonomousVideo({ prompt: 'p' });
+    await vi.waitFor(() => expect(runOf()?.output.productionRunId).toBe('mvpr-1'));
+    await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'completed' } });
+    expect(runOf().output.renderJobId).toBe('render-1');
+    const out = await service.stopAutonomousVideo('mv-auto');
+    expect(doubles.cancelRender).toHaveBeenCalledWith('render-1');
+    expect(out.childStopFailures).toEqual([]);
+  });
+});

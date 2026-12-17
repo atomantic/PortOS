@@ -91,9 +91,13 @@ export function rowToMeta(row) {
   };
 }
 
-export function excludePersistentMindWhere(params, prefix = '') {
-  const sourceParam = params.push(PERSISTENT_MIND_ID);
-  const tagsParam = params.push(PERSISTENT_MIND_PRIVATE_TAGS);
+// `startParamIdx` is the $N number of params[0], so callers whose array already
+// holds earlier binds (e.g. a search vector) get placeholders that line up.
+export function excludePersistentMindWhere(params, prefix = '', startParamIdx = 1) {
+  const sourceParam = startParamIdx + params.length;
+  params.push(PERSISTENT_MIND_ID);
+  const tagsParam = startParamIdx + params.length;
+  params.push(PERSISTENT_MIND_PRIVATE_TAGS);
   return `${prefix}source_agent_id IS DISTINCT FROM $${sourceParam} AND NOT COALESCE(${prefix}tags && $${tagsParam}, false)`;
 }
 
@@ -140,59 +144,44 @@ export async function insertSymmetricRelatedLinks(client, id, relatedIds) {
 }
 
 /**
- * Build shared filters for memory list/count queries.
+ * Build shared memory filters as SQL conditions plus bound params.
+ * `startParamIdx` is the $N number of the first filter param, so search queries
+ * that bind earlier values (e.g. a query vector) keep their placeholders aligned.
+ * `nextParamIdx` is the number the next bind would take. `where` is the
+ * `WHERE ...` clause ('' when unfiltered); `conditions` lets callers join
+ * the filters into a larger WHERE.
  */
-export function buildMemoryFilterWhere(options = {}) {
+export function buildMemoryFilterWhere(options = {}, { startParamIdx = 1, defaultStatus = 'active' } = {}) {
   const conditions = [];
   const params = [];
-  let paramIdx = 1;
+  const nextIdx = () => startParamIdx + params.length;
+  const bind = value => {
+    const placeholder = `$${nextIdx()}`;
+    params.push(value);
+    return placeholder;
+  };
 
-  // Filter by status
-  const status = options.status || 'active';
-  conditions.push(`status = $${paramIdx++}`);
-  params.push(status);
+  conditions.push(`status = ${bind(options.status || defaultStatus)}`);
 
-  // Filter by types
-  if (options.types?.length > 0) {
-    conditions.push(`type = ANY($${paramIdx++})`);
-    params.push(options.types);
-  }
+  if (options.types?.length > 0) conditions.push(`type = ANY(${bind(options.types)})`);
+  if (options.categories?.length > 0) conditions.push(`category = ANY(${bind(options.categories)})`);
+  if (options.tags?.length > 0) conditions.push(`tags && ${bind(options.tags)}`);
 
-  // Filter by categories
-  if (options.categories?.length > 0) {
-    conditions.push(`category = ANY($${paramIdx++})`);
-    params.push(options.categories);
-  }
-
-  // Filter by tags (any match)
-  if (options.tags?.length > 0) {
-    conditions.push(`tags && $${paramIdx++}`);
-    params.push(options.tags);
-  }
-
-  // Filter by app
   if (options.appId === '__not_brain') {
     conditions.push(`(source_app_id IS NULL OR source_app_id != 'brain')`);
   } else if (options.appId) {
-    conditions.push(`source_app_id = $${paramIdx++}`);
-    params.push(options.appId);
+    conditions.push(`source_app_id = ${bind(options.appId)}`);
   }
 
-  if (options.sourceAgentId) {
-    conditions.push(`source_agent_id = $${paramIdx++}`);
-    params.push(options.sourceAgentId);
-  }
+  if (options.sourceAgentId) conditions.push(`source_agent_id = ${bind(options.sourceAgentId)}`);
 
   if (options.sourceTaskId !== undefined) {
     if (options.sourceTaskId === null) conditions.push('source_task_id IS NULL');
-    else {
-      conditions.push(`source_task_id = $${paramIdx++}`);
-      params.push(options.sourceTaskId);
-    }
+    else conditions.push(`source_task_id = ${bind(options.sourceTaskId)}`);
   }
 
-  if (options.excludePersistentMind) conditions.push(excludePersistentMindWhere(params));
+  if (options.excludePersistentMind) conditions.push(excludePersistentMindWhere(params, '', startParamIdx));
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  return { where, params };
+  return { conditions, where, params, nextParamIdx: nextIdx() };
 }

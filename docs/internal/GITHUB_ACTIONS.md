@@ -34,8 +34,10 @@ verdict inside the selected set.
 Server and client `node_modules` trees are cached separately through
 `.github/actions/`. Server cache reuse requires a matching trusted-rebuild stamp.
 The setup actions restore the npm download cache only when the workspace needs
-`npm ci`. Pull requests can restore these download caches. Other runs can also
-save them. Jobs still verify their inputs on a `node_modules` cache hit.
+`npm ci`. Every event can restore them. Only the job that passes
+`save-cache: 'true'` saves them, on non-PR runs, so parallel jobs never race the
+same key. Cache saves are `continue-on-error`. Jobs still verify their inputs on
+a `node_modules` cache hit.
 
 If a selected suite needs the bundled slashdo renderer, the plan enables
 shallow initialization of `lib/slashdo`. With `CI_EXPECT_SLASHDO_SUBMODULE`,
@@ -68,8 +70,8 @@ remain visible when one fails.
 The browser job owns the server suites in `scripts/lib/browserSuites.js`.
 Register a suite that calls `resolveTestChrome()` and use `browserSuiteCanRun()`
 so missing required prerequisites fail the browser job. Primary unit runs set
-`PORTOS_CI_BROWSER_OWNER=unit` to exclude those suites. The two Chrome shards
-own disjoint files. PR smoke excludes cases tagged `[fidelity]`; full hosted CI
+`PORTOS_CI_BROWSER_OWNER=unit` to exclude those suites. The seven Chrome shards
+(`FULL_BROWSER_SHARD_COUNT` in `scripts/lib/browserSuites.js`) own disjoint files. PR smoke excludes cases tagged `[fidelity]`; full hosted CI
 runs those cases and still leaves the explicitly tagged `[local-performance]`
 case to local fidelity runs. Render settings, tolerances and cleanup assertions
 apply in both profiles.
@@ -126,7 +128,8 @@ A new repository-wide scan belongs in the corresponding guard runner:
 `client/src/test/guards/{a11y,ui}.guard.test.js`. Put the check in the
 runner's same-named subdirectory. The runner shares one source corpus and
 selecting a changed check selects its runner. Standalone guards use
-`*.guard.test.js` and document their reason in `STANDALONE_GUARDS`.
+`*.guard.test.js` and document their reason in the `SCANNERS_WITHOUT_SUFFIX`-style
+allowlists (`getGuardTests()` in `scripts/lib/ciPlanRules.js` lists the guard set).
 Server guards and explicitly registered cross-install checks and doc-parity
 tests run even on ordinary documentation-only PRs. Client guards ride
 client JS/JSX changes. The repo-scan guard detects common unregistered

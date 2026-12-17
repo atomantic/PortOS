@@ -173,7 +173,7 @@ describe('Brain inbox capture', () => {
       counts: { filed: 1 },
     });
     const classified = socket.on.mock.calls.find(([event]) => event === 'brain:classified')[1];
-    await act(async () => { await classified({ status: 'filed', destination: 'ideas', title: 'Example idea' }); });
+    await act(async () => { await classified({ status: 'filed', destination: 'ideas' }); });
     await screen.findByTitle('View in Ideas');
     if (acknowledgementLast) {
       await act(async () => { acknowledge({ inboxLog: accepted }); });
@@ -398,9 +398,14 @@ describe('Brain inbox loaded history updates', () => {
 
     const arrival = { ...newer[0], id: 'arrival', capturedText: 'New arrival' };
     getBrainInbox.mockResolvedValue({ items: [arrival, ...newer], total: 52, counts: { filed: 52 }, nextCursor: 'older-page' });
-    getBrainInboxEntry.mockResolvedValue({ ...older, capturedText: 'Classified older thought', status: 'filed' });
-    await act(async () => classified({ entryId: older.id, status: 'filed', destination: 'ideas', title: 'Classified' }));
+    getBrainInboxEntry.mockResolvedValue({
+      ...older, capturedText: 'Classified older thought', status: 'filed',
+      classification: { destination: 'ideas', title: 'Example filed title' },
+    });
+    await act(async () => classified({ entryId: older.id, status: 'filed', destination: 'ideas' }));
     await screen.findByText('Classified older thought');
+    // The frame carries no title; the toast names the capture from the authenticated read.
+    expect(toast.success).toHaveBeenCalledWith('Classified as ideas: Example filed title');
     await screen.findByText('New arrival');
     expect(screen.getByText('Newer thought 49')).toBeInTheDocument();
     expect(screen.getByText('52')).toBeInTheDocument();
@@ -416,7 +421,7 @@ describe('Brain inbox loaded history updates', () => {
     await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', confidence: 0.72, destination: 'projects', secondOpinion: 'ideas' }));
     expect(lastToast()).toBe('Second opinion differs (Projects vs Ideas) — needs review');
 
-    await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', destination: 'people', title: 'Example', dryRun: true }));
+    await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', destination: 'people', dryRun: true }));
     expect(lastToast()).toBe('Suggested People — confirm to file');
 
     await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', confidence: 0.41 }));

@@ -364,8 +364,9 @@ describe('workflow contract', () => {
     expect(scanSteps.filter((step) => step.includes('continue-on-error:')).map((step) => step.split('\n')[0])).toEqual([
       'name: Save pinned syft and grype',
       'name: Save Grype vulnerability DB',
+      'name: Save SuperCollider build layers',
     ]);
-    expect(jobs.scan.match(/^ {8}continue-on-error: true$/gm)).toHaveLength(2);
+    expect(jobs.scan.match(/^ {8}continue-on-error: true$/gm)).toHaveLength(3);
     expect(jobs.scan).not.toContain('|| true');
     expect(jobs.scan).toContain('[ "$GITHUB_EVENT_NAME" != pull_request ] && args+=(--strict)');
     expect(jobs.scan).toContain('--latest-digests');

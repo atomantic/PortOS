@@ -872,6 +872,51 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(cos.addTask).not.toHaveBeenCalled();
   });
 
+  it('reconciles a stale pending study and an orphaned triaging post on read and retry without a check', async () => {
+    const studyOf = ([listed]) => listed.actions.find((entry) => entry.action === 'study-video-style');
+    const remoteId = '510';
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    cos.addTask.mockResolvedValueOnce({ id: 'task-study-orphan' });
+    await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' });
+    await expect(xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' })).rejects.toMatchObject({ status: 409 });
+
+    // A lookup failure keeps the study open and the retry refused.
+    cos.getTaskById.mockRejectedValue(new Error('Lookup unavailable'));
+    await expect(xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' })).rejects.toMatchObject({ status: 409 });
+    expect(studyOf(await xSaved.listSavedPosts(accountId, { remoteId }))).toMatchObject({ status: 'pending' });
+
+    // The task vanished while nothing listened: a plain read settles it, and the retry is accepted.
+    cos.getTaskById.mockResolvedValue(null);
+    expect(studyOf(await xSaved.listSavedPosts(accountId, { remoteId })))
+      .toMatchObject({ status: 'failed', error: 'The study task no longer exists.' });
+    cos.addTask.mockResolvedValueOnce({ id: 'task-study-orphan-2' });
+    cos.getTaskById.mockResolvedValue({ id: 'task-study-orphan-2', status: 'pending' });
+    const { result } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' });
+    expect(result).toMatchObject({ status: 'pending', ref: { taskId: 'task-study-orphan-2' } });
+
+    // A retry alone also settles a stale research slot before the automatic skip check.
+    const research = '511';
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${research}`);
+    cos.addTask.mockResolvedValueOnce({ id: 'task-research-orphan' });
+    await xSaved.runSavedPostAction(accountId, research, { action: 'research-software', note: 'Identify the tool named in the end titles.' });
+    const { result: held } = await xSaved.runSavedPostAction(accountId, research, { action: 'research-software', note: 'Identify the tool named in the end titles.' }, { actor: 'agent' });
+    expect(held).toMatchObject({ status: 'skipped', reason: 'investigation-already-queued' });
+    cos.getTaskById.mockResolvedValue(null);
+    cos.addTask.mockResolvedValueOnce({ id: 'task-research-orphan-2' });
+    const { result: retried } = await xSaved.runSavedPostAction(accountId, research, { action: 'research-software', note: 'Identify the tool named in the end titles.' }, { actor: 'agent' });
+    expect(retried).toMatchObject({ status: 'pending', ref: { taskId: 'task-research-orphan-2' } });
+
+    // An orphaned triaging post returns to `new` on a plain read, only once its task is gone or finished.
+    const triaged = '512';
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${triaged}`);
+    await query(`UPDATE x_saved_posts SET state = 'triaging', triage_task_id = 'task-triage-orphan' WHERE account_id = $1 AND remote_id = $2`, [accountId, triaged]);
+    cos.getTaskById.mockResolvedValue({ id: 'task-triage-orphan', status: 'in_progress' });
+    expect((await xSaved.listSavedPosts(accountId, { remoteId: triaged }))[0].state).toBe('triaging');
+    cos.getTaskById.mockResolvedValue(null);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId: triaged }))[0])
+      .toMatchObject({ state: 'new', triageTaskId: 'task-triage-orphan' });
+  });
+
   it('adds a post by URL and puts a baseline post back in the queue', async () => {
     const added = await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/101?s=46');
     expect(added).toMatchObject({ remoteId: '101', state: 'new', triageTaskId: null });
@@ -1215,6 +1260,9 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(cos.addTask.mock.calls[1][0].description).toContain(JSON.stringify(retryNote));
     expect(cos.addTask.mock.calls[1][0].description).not.toContain(JSON.stringify(note));
     await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-2', 'blocked', second.ref.studyId, { blockedReason: 'No default video model is configured' }) });
+    // A read re-checks open entries against the task's current record, which is still blocked.
+    cos.getTaskById.mockImplementation(async (id) => (id === 'task-study-2'
+      ? task(id, 'blocked', second.ref.studyId, { blockedReason: 'No default video model is configured' }) : { id, status: 'pending' }));
     expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions[2]).toMatchObject({ status: 'blocked', error: 'No default video model is configured' });
     await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-2', 'completed', second.ref.studyId) });
     const [afterSecond] = await xSaved.listSavedPosts(accountId, { remoteId });

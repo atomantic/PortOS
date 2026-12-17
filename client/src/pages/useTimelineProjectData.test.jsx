@@ -26,6 +26,14 @@ const project = {
   segments: [clip], overlays: [overlay], audio: { clipVolume: 1, tracks: [bed] },
 };
 const conflict = Object.assign(new Error('Revision changed'), { code: 'CONFLICT' });
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+};
+const still = { type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3, fadeInSec: 0, fadeOutSec: 0 };
+const bare = { ...project, overlays: [], audio: { clipVolume: 1, tracks: [] } };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -90,6 +98,63 @@ describe('useTimelineProjectData', () => {
     expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
       expectedUpdatedAt: 'remote-revision',
     }), { silent: true });
+  });
+
+  // The editor's Render button is single-flight, so overlapping conflict
+  // reloads are driven through the hook: two flushes queue two saves that
+  // each 409 and start a same-project refresh.
+  it('drops a superseded refresh that was already waiting for its image catalogue', async () => {
+    const oldGallery = deferred();
+    const secondSave = deferred();
+    getTimelineProject.mockResolvedValueOnce(bare)
+      .mockResolvedValueOnce({ ...bare, name: 'Obsolete project', updatedAt: 'old', segments: [still] })
+      .mockResolvedValueOnce({ ...bare, name: 'Current project', updatedAt: 'current', segments: [{ ...still, assetFile: 'logo.png' }] });
+    getGalleryImages.mockResolvedValueOnce([])
+      .mockImplementationOnce(() => oldGallery.promise)
+      .mockResolvedValueOnce([{ filename: 'logo.png' }]);
+    updateTimelineProject.mockRejectedValueOnce(conflict).mockImplementationOnce(() => secondSave.promise);
+    const { result } = await mountProject();
+
+    act(() => {
+      result.current.save.flushForRender();
+      result.current.save.flushForRender();
+    });
+    await waitFor(() => expect(getGalleryImages).toHaveBeenCalledTimes(2));
+    await act(async () => { secondSave.reject(conflict); });
+    await waitFor(() => expect(result.current.project?.name).toBe('Current project'));
+    await act(async () => { oldGallery.resolve([]); });
+
+    expect(result.current.project.name).toBe('Current project');
+    expect(result.current.lanes.segments).toEqual([expect.objectContaining({ assetFile: 'logo.png' })]);
+    expect(result.current.isSegmentMissing(result.current.lanes.segments[0])).toBe(false);
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).toHaveBeenCalledTimes(3);
+    expect(updateTimelineProject.mock.calls[2][1].expectedUpdatedAt).toBe('current');
+  });
+
+  it('ignores an obsolete same-project reload error after a newer conflict reload succeeds', async () => {
+    const oldReload = deferred();
+    const currentReload = deferred();
+    getTimelineProject.mockResolvedValueOnce(bare)
+      .mockImplementationOnce(() => oldReload.promise)
+      .mockImplementationOnce(() => currentReload.promise);
+    updateTimelineProject.mockRejectedValueOnce(conflict).mockRejectedValueOnce(conflict);
+    const { result } = await mountProject();
+
+    act(() => {
+      result.current.save.flushForRender();
+      result.current.save.flushForRender();
+    });
+    await waitFor(() => expect(getTimelineProject).toHaveBeenCalledTimes(3));
+    await act(async () => { currentReload.resolve({ ...bare, name: 'Current project', updatedAt: 'current' }); });
+    await act(async () => { oldReload.reject(new Error('Obsolete failure')); });
+
+    expect(result.current.project.name).toBe('Current project');
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).toHaveBeenCalledTimes(3);
+    expect(updateTimelineProject.mock.calls[2][1].expectedUpdatedAt).toBe('current');
   });
 
   it('retains conflicting local edits and lets Undo restore removal order and identity', async () => {

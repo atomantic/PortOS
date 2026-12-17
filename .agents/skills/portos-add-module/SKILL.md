@@ -5,8 +5,6 @@ description: Where new PortOS code lives and how to add a public module — the 
 
 # Adding PortOS code and public modules
 
-Moved from the root `AGENTS.md` Module Organization section (#16087). Root keeps the "search the catalog first" rule.
-
 ## Where new code lives
 
 - Pure helpers → `server/lib/` or `client/src/lib/`

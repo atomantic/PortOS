@@ -218,7 +218,7 @@ const { __resetBridgeManager, __setBridgeIo, startMessageBridges, stopMessageBri
 // Operator broadcasts and error events both land here; the suite asserts state through HTTP, not events.
 const permissiveIo = () => {
   const emit = vi.fn();
-  return { emit, except: () => ({ emit }), to: () => ({ emit }) };
+  return { emit, to: () => ({ emit }) };
 };
 
 const createApp = (io = permissiveIo(), { remote = false } = {}) => {

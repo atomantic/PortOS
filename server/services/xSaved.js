@@ -18,13 +18,13 @@
  * settlement).
  */
 export {
-  getSavedWatch, listSavedPosts, onXSavedChanged, updateSavedWatch,
+  getSavedWatch, onXSavedChanged, updateSavedWatch,
 } from './xSaved/store.js';
 export {
   addSavedPost, checkDueSavedWatches, checkSavedPosts, refreshSavedPost,
 } from './xSaved/polling.js';
 export {
-  listMindSavedPosts, listSavedPostPage, requireScreenedSavedPost,
+  listMindSavedPosts, listSavedPosts, listSavedPostPage, requireScreenedSavedPost,
 } from './xSaved/triage.js';
 export {
   queueSavedPostRender, reportStyleStudyResult, runSavedPostAction, settleXSavedTaskChange, updateSavedPost,

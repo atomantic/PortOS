@@ -501,12 +501,83 @@ describe('host-control socket events need operator authority (#8708)', () => {
     client.emit('cos:subscribe');
     expect(await cosRefused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
 
+    // Host probes (browser CDP/PM2, Eidoverse peer fan-out) and private
+    // activity streams (#23736).
+    for (const topic of ['browser', 'eidoverse-travel', 'loops', 'notifications', 'instances', 'errors']) {
+      const refused = waitFor(client, `${topic}:subscribe:error`);
+      client.emit(`${topic}:subscribe`);
+      expect(await refused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+    }
+
     // Other read-only subscriptions stay open after the host-control refusals.
-    const subscribed = waitFor(client, 'notifications:subscribed');
-    client.emit('notifications:subscribe');
+    const subscribed = waitFor(client, 'code-animation:subscribed');
+    client.emit('code-animation:subscribe');
     await subscribed;
     expect(client.connected).toBe(true);
     expect(reached).toEqual([]);
+  });
+
+  it('auth off: a local caller keeps the activity subscriptions', async () => {
+    await startServer();
+    const client = connectClient({});
+    await waitFor(client, 'connect');
+    for (const topic of ['loops', 'notifications', 'instances', 'errors']) {
+      const subscribed = waitFor(client, `${topic}:subscribed`);
+      client.emit(`${topic}:subscribe`);
+      await subscribed;
+    }
+    expect(client.connected).toBe(true);
+  });
+
+  it('operator broadcasts reach local and authenticated operators, never remote password-free sockets or peers (#23736)', async () => {
+    instanceRegistry.data.peers = [{ id: 'peer-record', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peerHttpClient.js');
+    const { emitToOperatorsOn } = await import('../socketIo.js');
+    await startServer();
+
+    const connectRecording = async (headers) => {
+      const client = connectClient(headers);
+      const received = [];
+      client.on('example:operator', (payload) => received.push(payload));
+      await waitFor(client, 'connect');
+      return { client, received };
+    };
+    // Delivery is ordered per socket, so a marker sent after the broadcast
+    // proves every earlier frame has arrived.
+    const broadcast = async (recipients, payload) => {
+      emitToOperatorsOn(ioServer, 'example:operator', payload);
+      await Promise.all(recipients.map(({ client }) => {
+        const marker = waitFor(client, 'example:marker');
+        ioServer.sockets.sockets.get(client.id).emit('example:marker');
+        return marker;
+      }));
+    };
+
+    const local = await connectRecording({});
+    const remote = await connectRecording(REMOTE_VIA_DEV_PROXY);
+    const peer = await connectRecording({
+      ...REMOTE_VIA_DEV_PROXY,
+      [PEER_INSTANCE_HEADER]: PEER_ID,
+      [PEER_AUTH_HEADER]: derivePeerAuthToken(PAIR_SECRET, PEER_ID),
+    });
+    await broadcast([local, remote, peer], { mode: 'password-free' });
+    expect(local.received).toEqual([{ mode: 'password-free' }]);
+    expect(remote.received).toEqual([]);
+    expect(peer.received).toEqual([]);
+
+    // With a password set, a remote browser session and a delegated
+    // PORTOS_API_TOKEN session are operators; a Basic relay is not.
+    const auth = await import('../auth.js');
+    const { token } = await auth.setPassword({ newPassword: 'instance-secret' });
+    const { resolveAgentApiEnv } = await import('../agent/agentApiAuth.js');
+    const { PORTOS_API_TOKEN } = await resolveAgentApiEnv();
+    const session = await connectRecording({ cookie: `portos_auth=${token}`, ...REMOTE_VIA_DEV_PROXY });
+    const agent = await connectRecording({ Authorization: `Bearer ${PORTOS_API_TOKEN}`, ...REMOTE_VIA_DEV_PROXY });
+    const basic = await connectRecording({ Authorization: `Basic ${Buffer.from(':instance-secret').toString('base64')}` });
+    await broadcast([session, agent, basic], { mode: 'password' });
+    expect(session.received).toEqual([{ mode: 'password' }]);
+    expect(agent.received).toEqual([{ mode: 'password' }]);
+    expect(basic.received).toEqual([]);
   });
 
   it('auth off: a paired relay keeps its scoped CoS subscription', async () => {

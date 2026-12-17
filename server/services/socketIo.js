@@ -10,9 +10,9 @@
  * depends only on the import-free audience filter.
  */
 
-import { emitToOperatorsOn, PEER_SOCKET_ROOM } from '../lib/socketAudience.js';
+import { emitToOperatorsOn, OPERATOR_SOCKET_ROOM, PEER_SOCKET_ROOM } from '../lib/socketAudience.js';
 
-export { emitToOperatorsOn, PEER_SOCKET_ROOM };
+export { emitToOperatorsOn, OPERATOR_SOCKET_ROOM, PEER_SOCKET_ROOM };
 
 let ioInstance = null;
 

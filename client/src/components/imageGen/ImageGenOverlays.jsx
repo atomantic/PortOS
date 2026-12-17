@@ -1,5 +1,4 @@
-import Drawer from '../Drawer';
-import { ImageGenTab } from '../settings/ImageGenTab';
+import MediaSettingsDrawer from '../settings/MediaSettingsDrawer';
 import MediaPreview from '../media/MediaPreview';
 import GalleryImagePicker from './GalleryImagePicker';
 import RuntimeRemedyModals from './RuntimeRemedyModals';
@@ -28,9 +27,7 @@ export default function ImageGenOverlays({ preview, galleryPicker, settings, run
         regenBounds={preview.regenBounds}
       />
       <GalleryImagePicker open={!!galleryPicker.value} onClose={galleryPicker.onClose} onSelect={galleryPicker.onSelect} />
-      <Drawer open={settings.open} onClose={settings.onClose} title="Media Generation Settings" size="lg">
-        <ImageGenTab />
-      </Drawer>
+      <MediaSettingsDrawer open={settings.open} onClose={settings.onClose} />
       <RuntimeRemedyModals kind={runtimeInstall.kind} modelId={runtimeInstall.modelId} onClose={runtimeInstall.onClose} onComplete={runtimeInstall.onComplete} />
     </>
   );

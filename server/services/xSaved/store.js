@@ -148,13 +148,6 @@ export async function readSavedPostRows(accountId, { state, remoteId, before, li
 }
 
 
-export async function listSavedPosts(accountId, { limit = SAVED_POST_PAGE_SIZE, ...filters } = {}) {
-  await requireAccountRow(accountId);
-  const rows = await readSavedPostRows(accountId, { ...filters, limit });
-  return (await reconcileListedRows(rows)).map(postView);
-}
-
-
 export async function countSavedPostTabs(accountId) {
   const { rows } = await query(
     `SELECT p.state, COUNT(*)::int AS count ${ACCOUNT_SAVED_POSTS}
@@ -222,55 +215,3 @@ export const writeActions = async (accountId, remoteId, actions) => {
   notify(accountId);
   return rows[0];
 };
-
-// A download is accepted long before its video exists: its entry stays
-// `pending` until the downloader reports the terminal outcome (or a later read
-// finds the job gone), and only `done` means the library holds the video.
-const DOWNLOAD_CANCELED = 'The download was canceled before its video reached the library. Run Download video again to retry.';
-const DOWNLOAD_LOST = 'The download stopped before its video reached the library (PortOS restarted or lost the job). Run Download video again to retry.';
-export const STILL_RUNNING = Object.freeze({ outcome: 'running' });
-
-export const isPendingDownload = (entry) => entry?.action === 'download-video' && entry.status === 'pending' && typeof entry.ref?.videoId === 'string';
-
-/** The settled form of a pending download entry for a downloader outcome, or the same entry while the job runs. */
-function settleDownloadEntry(entry, { outcome, error } = STILL_RUNNING) {
-  if (outcome === 'running') return entry;
-  const settledAt = new Date().toISOString();
-  if (outcome === 'complete') return { ...entry, status: 'done', settledAt };
-  const reason = outcome === 'failed' ? error || 'The download failed.' : outcome === 'canceled' ? DOWNLOAD_CANCELED : DOWNLOAD_LOST;
-  return { ...entry, status: 'failed', settledAt, error: reason.slice(0, 300) };
-}
-
-/** Settle a post's pending downloads by `outcomeFor(videoId)`; call under the post lock. Returns the current row. */
-export async function settlePendingDownloads(row, outcomeFor) {
-  let changed = false;
-  const actions = [];
-  for (const entry of row.actions || []) {
-    const next = isPendingDownload(entry) ? settleDownloadEntry(entry, await outcomeFor(entry.ref.videoId)) : entry;
-    if (next !== entry) changed = true;
-    actions.push(next);
-  }
-  if (!changed) return row;
-  return (await writeActions(row.account_id, row.remote_id, actions)) || row;
-}
-
-/**
- * Settle pending downloads whose job already finished or no longer exists,
- * from the active jobs and the library inventory; call under the post lock.
- * An unreadable library leaves them pending: unknown is not failed.
- */
-export async function reconcilePendingDownloads(row) {
-  if (!row || !(row.actions || []).some(isPendingDownload)) return row;
-  const { getVideoDownloadOutcome } = await import('../videoDownload.js');
-  return settlePendingDownloads(row, getVideoDownloadOutcome).catch((error) => {
-    console.warn(`⚠️ Saved X post ${row.remote_id}: could not check its pending download: ${error?.message || error}`);
-    return row;
-  });
-}
-
-export const reconcileListedRows = (rows) => Promise.all(rows.map(async (row) => {
-  if (!(row.actions || []).some(isPendingDownload)) return row;
-  const current = await withLock(postLocks, postKey(row.account_id, row.remote_id),
-    async () => reconcilePendingDownloads(await getPostRow(row.account_id, row.remote_id)));
-  return current ? { ...row, actions: current.actions, updated_at: current.updated_at } : row;
-}));

@@ -10,8 +10,9 @@ import { DEFAULT_X_SAVED_WATCH } from '../../lib/xSavedPosts.js';
 import { buildXSavedTriagePrompt } from '../xSavedPrompts.js';
 import {
   ACCOUNT_SAVED_POSTS, AUTOMATION_ORDER, AUTOMATION_READY, SAVED_POST_PAGE_SIZE,
-  countSavedPostTabs, notify, postView, readSavedPostRows, reconcileListedRows,
+  countSavedPostTabs, notify, postView, readSavedPostRows, requireAccountRow,
 } from './store.js';
+import { TRIAGE_UNDECIDED_NOTE, isTriageTaskFinished, lookupTask, reconcileListedRows } from './reconcile.js';
 
 const MAX_TRIAGE_BATCH = 30;
 
@@ -58,6 +59,12 @@ export async function screenedPosts(posts) {
     if (screened) accepted.push(screened);
   }
   return accepted;
+}
+
+export async function listSavedPosts(accountId, { limit = SAVED_POST_PAGE_SIZE, ...filters } = {}) {
+  await requireAccountRow(accountId);
+  const rows = await readSavedPostRows(accountId, { ...filters, limit });
+  return (await reconcileListedRows(rows)).map(postView);
 }
 
 export async function listSavedPostPage(accountId, filters, { agent = false } = {}) {
@@ -146,13 +153,11 @@ export async function releaseFinishedTriage(accountId) {
   if (!rows.length) return;
   const { getTaskById } = await import('../cos/cosTaskStore.js');
   for (const { triage_task_id: taskId } of rows) {
-    const task = await getTaskById(taskId).catch(() => undefined);
-    if (task === undefined) continue;
-    if (task && ['pending', 'in_progress', 'blocked'].includes(task.status)) continue;
+    if (!isTriageTaskFinished(await lookupTask(getTaskById, taskId))) continue;
     await query(
-      `UPDATE x_saved_posts SET state = 'new', note = CASE WHEN note = '' THEN 'The triage agent finished without a decision.' ELSE note END, updated_at = NOW()
+      `UPDATE x_saved_posts SET state = 'new', note = CASE WHEN note = '' THEN $3 ELSE note END, updated_at = NOW()
        WHERE account_id = $1 AND state = 'triaging' AND triage_task_id = $2`,
-      [accountId, taskId],
+      [accountId, taskId, TRIAGE_UNDECIDED_NOTE],
     );
   }
 }

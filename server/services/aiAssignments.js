@@ -123,7 +123,6 @@ const patchSettingsPath = async (path, value) => {
 
 const automationSettingsHandlers = [
   { key: 'autofixer', label: 'Autofixer', link: '/settings/autofixer' },
-  { key: 'calendarSync', label: 'Calendar Sync', link: '/calendar/config' },
 ].map(({ key, label, link }) => ({
   id: `settings.${key}`,
   collect: ({ settings, providers }, id) => ({
@@ -134,17 +133,13 @@ const automationSettingsHandlers = [
     providerId: settings[key]?.providerId,
     model: settings[key]?.model,
     ...agentEntry,
-    ...(key === 'autofixer' ? {
-      providerTypes: ['cli'],
-      providerOptions: providers.filter(isAutofixerProvider).map(({ id, name }) => ({ id, name })),
-      notes: 'Requires an enabled Claude Code or Codex CLI provider that supports restricted repairs.',
-    } : {
-      notes: 'Requires a CLI/TUI provider because it runs agentic tool work.',
-    }),
+    providerTypes: ['cli'],
+    providerOptions: providers.filter(isAutofixerProvider).map(({ id, name }) => ({ id, name })),
+    notes: 'Requires an enabled Claude Code or Codex CLI provider that supports restricted repairs.',
     link,
   }),
   update: async ({ providerId, model }) => {
-    if (key === 'autofixer') await assertAutofixerProvider(providerId);
+    await assertAutofixerProvider(providerId);
     return updateSettingsWith(current => ({
       ...current,
       [key]: { ...current[key], providerId, model },

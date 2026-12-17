@@ -97,6 +97,7 @@ import {
   publish,
   logParkedRun,
   park,
+  parkReconcileFailure,
   settleChildStop,
   presentAutonomousRun,
   presentProjectAutonomousRun,
@@ -251,7 +252,7 @@ async function advance(projectId) {
         // It runs once this loop releases the project, so the re-entry it triggers is not dropped as "already running".
         else if (result.step === CAST_STEP) {
           settlement.promise.then(() => reconcileCastAndSets(projectId, advanceInBackground))
-            .catch((err) => console.error(`❌ Autonomous music video could not settle on Cast & Sets: ${err.message}`));
+            .catch((err) => parkReconcileFailure(projectId, err, 'could not settle on Cast & Sets'));
         }
         return;
       }
@@ -271,7 +272,8 @@ async function advance(projectId) {
       if (checkpoint || !next) return;
     }
   } catch (err) {
-    console.error(`❌ Autonomous music video advance failed for ${short(projectId)}: ${err.message}`);
+    // An outer await threw (not the stage executor): park the still-owned run so Resume works.
+    await parkReconcileFailure(projectId, err, 'advance failed');
   } finally {
     inflight.delete(projectId);
     settlement.resolve();
@@ -709,7 +711,7 @@ async function resumeDelegatedProduction(projectId, run, { swapModels = false, l
     await finishFromProduction(projectId, adopt.id);
   } else if (adopt.status === 'awaiting-video' && !stillsApproved) {
     // Only approving the stills goes on to the clips; any other resume reviews them (again).
-    settleStills(projectId, run, adopt.id).catch((err) => console.error(`❌ Autonomous music video ${short(run.id)} stills review: ${err.message}`));
+    settleStills(projectId, run, adopt.id).catch((err) => parkReconcileFailure(projectId, err, `stills review of ${short(run.id)} failed`));
   } else {
     // A footage run started before shots were composed by default renders its drafts from them.
     if (!rendersFromCode(project, run)) await ensureFootageComposition(projectId);
@@ -744,8 +746,9 @@ export async function stopAutonomousVideo(projectId) {
   const { run } = await requireRun(projectId);
   if (!['running', 'awaiting-approval', 'needs-human'].includes(run.status)) throw runError(409, 'NOT_RUNNING', `A ${run.status} run cannot be stopped`);
   const out = await patchRun(projectId, () => ({ status: 'stopped' }));
-  const { productionRunId, finalAutoReviewId } = out.run.output;
+  const { productionRunId, finalAutoReviewId, renderJobId } = out.run.output;
   const childStopFailures = [];
+  if (renderJobId) await settleChildStop(childStopFailures, projectId, run, 'cancel render', renderJobId, () => deps.cancelRender(renderJobId));
   if (productionRunId) {
     await settleChildStop(childStopFailures, projectId, run, 'stop production', productionRunId, () => deps.stopProduction(projectId, productionRunId));
   }
@@ -796,4 +799,4 @@ async function settleBackground(timeoutMs = 10_000) {
   }
 }
 
-export const __testing = { onProductionEvent, onRenderEvent, onAutoReviewEvent, advance, settleBackground };
+export const __testing = { parkReconcileFailure, onProductionEvent, onRenderEvent, onAutoReviewEvent, advance, settleBackground };

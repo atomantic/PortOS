@@ -12,7 +12,7 @@ uv-managed CPython 3.11. It replaces incompatible venvs and removes packages
 outside the lock. Weights are downloaded separately. Refresh both OS targets
 together when changing the CUDA index or shared inputs.
 
-| Runtime slug | Install flag | `CUDA_SCOPED` | `LINUX_CUDA_SCOPED` |
+| Runtime slug | Install flag | Windows CUDA scope | Linux CUDA scope |
 | --- | --- | --- | --- |
 | `acestep-cuda` | `INSTALL_ACESTEP` | torch | |
 | `acestep15-cuda` | `INSTALL_ACESTEP15` | torch | |

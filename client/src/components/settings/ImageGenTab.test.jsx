@@ -441,6 +441,68 @@ describe('ImageGenTab grouped tabs', () => {
     expect(screen.getByText(/grok — grok-cli 0\.0\.30/)).toBeTruthy();
   });
 
+  it('reports dirty state to a hosting drawer and clears it on unmount', async () => {
+    const onDirtyStateChange = vi.fn();
+    const view = render(
+      <MemoryRouter initialEntries={['/media/image?mediaTab=runway']}>
+        <ImageGenTab onDirtyStateChange={onDirtyStateChange} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByRole('tablist')).toBeTruthy());
+    expect(onDirtyStateChange).toHaveBeenLastCalledWith({ isDirty: false, saving: false });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable Runway Imagegen' }));
+    expect(onDirtyStateChange).toHaveBeenLastCalledWith({ isDirty: true, saving: false });
+    view.unmount();
+    expect(onDirtyStateChange).toHaveBeenLastCalledWith({ isDirty: false, saving: false });
+  });
+
+  it('does not wedge Test Connection on the new tab while another tab\'s probe is in flight', async () => {
+    getImageGenStatus.mockReturnValue(new Promise(() => {}));
+    await renderTab();
+    fireEvent.click(screen.getByRole('tab', { name: /Grok CLI/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
+    expect(screen.getByRole('button', { name: /Test Connection/i }).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Agy CLI/i }));
+    expect(screen.getByRole('button', { name: /Test Connection/i }).disabled).toBe(false);
+  });
+
+  it('lets an older probe finish without clearing the newer probe\'s in-flight state', async () => {
+    // Keyed by probe mode: the Local runtime card also probes on mount.
+    const resolvers = {};
+    getImageGenStatus.mockImplementation((mode) => new Promise((resolve) => { resolvers[mode] = resolve; }));
+    await renderTab();
+    fireEvent.click(screen.getByRole('tab', { name: /Grok CLI/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Agy CLI/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
+
+    await act(async () => { resolvers.grok({ connected: true, mode: 'grok', model: 'grok-cli 0.0.30' }); });
+    expect(screen.getByRole('button', { name: /Test Connection/i }).disabled).toBe(true);
+
+    await act(async () => { resolvers.agy({ connected: true, mode: 'agy', model: 'agy 1.2.3' }); });
+    expect(screen.getByRole('button', { name: /Test Connection/i }).disabled).toBe(false);
+  });
+
+  it('announces the probe result as a status when ready and an alert when not', async () => {
+    getImageGenStatus.mockResolvedValue({ connected: true, mode: 'grok', model: 'grok-cli 0.0.30' });
+    await renderTab();
+    fireEvent.click(screen.getByRole('tab', { name: /Grok CLI/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
+    const readyText = await screen.findByText(/Ready — grok/);
+    expect(readyText.getAttribute('role')).toBe('status');
+
+    getImageGenStatus.mockResolvedValue({ connected: false, mode: 'grok', reason: 'CLI missing' });
+    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
+    const unavailableText = await screen.findByText(/Unavailable — CLI missing/);
+    expect(unavailableText.getAttribute('role')).toBe('alert');
+  });
+
+  it('wraps the Save / Test Connection action bar so narrow drawers do not overflow', async () => {
+    await renderTab();
+    expect(screen.getByRole('button', { name: /Test Connection/i }).parentElement.className).toContain('flex-wrap');
+  });
+
   it('saves only the changed fields as slice patches, so a sibling panel\'s later write survives (#12030)', async () => {
     // The drawer loaded pythonPath '/usr/bin/python3'. While it is open,
     // VideoGen's LocalSetupPanel patches imageGen.local.pythonPath to a new

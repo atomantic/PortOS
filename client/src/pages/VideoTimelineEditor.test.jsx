@@ -241,60 +241,6 @@ describe('route and refresh ownership', () => {
     await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
     expect(api.updateTimelineProject.mock.calls[0][1].expectedUpdatedAt).toBe('current');
   });
-
-  it('drops a superseded refresh that was already waiting for its image catalogue', async () => {
-    const oldGallery = deferred();
-    const secondSave = deferred();
-    api.getTimelineProject.mockResolvedValueOnce(project({ segments: [clipSegment] }))
-      .mockResolvedValueOnce(project({ name: 'Obsolete project', updatedAt: 'old', segments: [stillSegment] }))
-      .mockResolvedValueOnce(project({ name: 'Current project', updatedAt: 'current', segments: [{ ...stillSegment, assetFile: 'logo.png' }] }));
-    api.getGalleryImages.mockResolvedValueOnce([])
-      .mockImplementationOnce(() => oldGallery.promise)
-      .mockResolvedValueOnce([{ filename: 'logo.png' }]);
-    const conflict = Object.assign(new Error('conflict'), { code: 'CONFLICT' });
-    api.updateTimelineProject.mockRejectedValueOnce(conflict).mockImplementationOnce(() => secondSave.promise);
-    const view = renderEditorRoute();
-    await awaitPageLoaded('Loading timeline project');
-    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
-    await waitFor(() => expect(api.getGalleryImages).toHaveBeenCalledTimes(2));
-    await act(async () => { secondSave.reject(conflict); });
-    expect(await screen.findByRole('textbox', { name: 'Project name' })).toHaveValue('Current project');
-    await act(async () => { oldGallery.resolve([]); });
-
-    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Current project');
-    expect(screen.getByRole('button', { name: 'Remove logo.png from timeline' })).toBeInTheDocument();
-    expect(screen.queryByText('(missing)')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
-    view.unmount();
-    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(3));
-    expect(api.updateTimelineProject.mock.calls[2][1].expectedUpdatedAt).toBe('current');
-  });
-
-  it('ignores an obsolete same-project reload error after a newer conflict reload succeeds', async () => {
-    const oldReload = deferred();
-    const currentReload = deferred();
-    api.getTimelineProject.mockResolvedValueOnce(project({ segments: [clipSegment] }))
-      .mockImplementationOnce(() => oldReload.promise)
-      .mockImplementationOnce(() => currentReload.promise);
-    const conflict = Object.assign(new Error('conflict'), { code: 'CONFLICT' });
-    api.updateTimelineProject.mockRejectedValueOnce(conflict).mockRejectedValueOnce(conflict);
-    const view = renderEditorRoute();
-    await awaitPageLoaded('Loading timeline project');
-    // Both render attempts flush a save and start a conflict refresh.
-    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
-    await waitFor(() => expect(api.getTimelineProject).toHaveBeenCalledTimes(3));
-    await act(async () => { currentReload.resolve(project({ name: 'Current project', updatedAt: 'current' })); });
-    await act(async () => { oldReload.reject(new Error('Obsolete failure')); });
-
-    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Current project');
-    expect(screen.queryByText('Obsolete failure')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
-    view.unmount();
-    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(3));
-    expect(api.updateTimelineProject.mock.calls[2][1].expectedUpdatedAt).toBe('current');
-  });
 });
 
 describe('timeline render jobs', () => {

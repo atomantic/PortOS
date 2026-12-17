@@ -239,34 +239,61 @@ export async function executeProviderRunOnce({
     effort: effectiveEffort,
   }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
 
-  if (executionAttribution) await patchRunMetadata(runId, { executionOptions: executionAttribution });
-
-  // Lifecycle hooks let a parent orchestrator expose and stop the concrete
-  // provider run that is active inside a larger workflow. They fire for the
-  // caller-supplied primary run AND for every fresh correction/fallback run.
-  // Hook failures are observational only and must not break provider work.
-  if (typeof onRunCreated === 'function') {
-    try {
-      onRunCreated(runId, {
-        runId,
-        providerId: effectiveProvider.id,
-        providerName: effectiveProvider.name || effectiveProvider.id,
-        model: effectiveModel,
-        providerType: effectiveProvider.type,
-      });
-    } catch (err) {
-      console.error(`❌ run lifecycle start hook failed: ${err.message}`);
+  // The durable `running` record exists from here on: any throw before dispatch hands off must
+  // finalize it and still fire onRunSettled, or /runs shows a run that never ends.
+  const settleRun = () => {
+    if (typeof onRunSettled !== 'function') return;
+    try { onRunSettled(runId); } catch (err) {
+      console.error(`❌ run lifecycle settle hook failed: ${err.message}`);
     }
-  }
+  };
+  const attemptStartedAt = Date.now();
+  const failBeforeDispatch = async (err) => {
+    await finalizeRunRecord({
+      runId,
+      output: '',
+      exitCode: 1,
+      success: false,
+      error: err?.message || String(err),
+      startTime: attemptStartedAt,
+      reportFailure,
+    }).catch(() => { /* best-effort; the original error is what the caller needs */ });
+  };
 
-  // Compute timeout AFTER the possible fallback switch so it reflects
-  // the provider that actually runs — providers can have wildly different
-  // `timeout` settings (a 5-min CLI vs a 30-s API), and using the
-  // original provider's timeout against a fallback would either time out
-  // a still-working run early or let a stuck one hang past its
-  // intended cap.
-  const resolvedTimeoutOverride = typeof timeoutOverride === 'function' ? timeoutOverride(effectiveProvider) : timeoutOverride;
-  const effectiveTimeout = resolvedTimeoutOverride ?? effectiveProvider?.timeout ?? DEFAULT_TIMEOUT_MS;
+  let effectiveTimeout;
+  try {
+    if (executionAttribution) await patchRunMetadata(runId, { executionOptions: executionAttribution }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
+    // Lifecycle hooks let a parent orchestrator expose and stop the concrete
+    // provider run that is active inside a larger workflow. They fire for the
+    // caller-supplied primary run AND for every fresh correction/fallback run.
+    // Hook failures are observational only and must not break provider work.
+    if (typeof onRunCreated === 'function') {
+      try {
+        onRunCreated(runId, {
+          runId,
+          providerId: effectiveProvider.id,
+          providerName: effectiveProvider.name || effectiveProvider.id,
+          model: effectiveModel,
+          providerType: effectiveProvider.type,
+        });
+      } catch (err) {
+        console.error(`❌ run lifecycle start hook failed: ${err.message}`);
+      }
+    }
+
+    // Compute timeout AFTER the possible fallback switch so it reflects
+    // the provider that actually runs — providers can have wildly different
+    // `timeout` settings (a 5-min CLI vs a 30-s API), and using the
+    // original provider's timeout against a fallback would either time out
+    // a still-working run early or let a stuck one hang past its
+    // intended cap.
+    const resolvedTimeoutOverride = typeof timeoutOverride === 'function' ? timeoutOverride(effectiveProvider) : timeoutOverride;
+    effectiveTimeout = resolvedTimeoutOverride ?? effectiveProvider?.timeout ?? DEFAULT_TIMEOUT_MS;
+  } catch (err) {
+    await failBeforeDispatch(err);
+    settleRun();
+    throw err;
+  }
 
   // Gate concurrent in-flight calls to a LOCAL endpoint on the EFFECTIVE
   // provider — the one that ACTUALLY runs after createRun's proactive swap
@@ -275,7 +302,6 @@ export async function executeProviderRunOnce({
   // site missed a remote/CLI primary that swaps/fails over to a local
   // backend, defeating the VRAM/OOM serialization. Non-local CLI/TUI providers
   // remain unconstrained.
-  const attemptStartedAt = Date.now();
   return withLocalConcurrencyGate(effectiveProvider, async () => {
     // API providers run through the shared toolkit readiness hook. TUI
     // providers spawn OpenCode directly, so they need the same hook here or
@@ -310,9 +336,17 @@ export async function executeProviderRunOnce({
     // between acquisition and the `.finally` release. CLI runs are excluded: `executeCliRun`
     // prepares the daemon's window first and then registers its own child (#17341), and holding a
     // registration here would make that preparation wait out the drain timeout on this very run.
-    const ollamaRun = isOllamaBackedProvider(effectiveProvider) && effectiveProvider.type !== PROVIDER_TYPES.CLI
-      ? await import('../ollamaRunWindow.js').then(({ beginOllamaRun }) => beginOllamaRun(effectiveProvider, effectiveModel))
-      : null;
+    let ollamaRun = null;
+    if (isOllamaBackedProvider(effectiveProvider) && effectiveProvider.type !== PROVIDER_TYPES.CLI) {
+      try {
+        ollamaRun = await import('../ollamaRunWindow.js').then(({ beginOllamaRun }) => beginOllamaRun(effectiveProvider, effectiveModel));
+      } catch (err) {
+        await failBeforeDispatch(err);
+        err.effectiveProvider = effectiveProvider;
+        err.effectiveModel = effectiveModel;
+        throw err;
+      }
+    }
     let dispatchMaxTokens = proactivelySwapped ? maxTokens : localBudget.maxTokens;
     if (ollamaRun && ollamaRun.provider !== effectiveProvider) {
       effectiveProvider = ollamaRun.provider;
@@ -329,12 +363,7 @@ export async function executeProviderRunOnce({
       maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs, onRunReady, source, reportFailure,
       apiResponseFormat: proactivelySwapped ? undefined : apiResponseFormat,
     }).finally(() => ollamaRun?.release());
-  }).finally(() => {
-    if (typeof onRunSettled !== 'function') return;
-    try { onRunSettled(runId); } catch (err) {
-      console.error(`❌ run lifecycle settle hook failed: ${err.message}`);
-    }
-  });
+  }).finally(settleRun);
 }
 
 function dispatchProviderRun({

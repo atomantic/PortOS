@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { eidoverseControllerRecordSchema, summarizeControllerInstall } from '../../lib/eidoverse/eidoverseControllers.js';
-import { PEER_SOCKET_ROOM, setIo } from '../socketIo.js';
+import { OPERATOR_SOCKET_ROOM, setIo } from '../socketIo.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-eidoverse-controllers-'),
@@ -320,14 +320,14 @@ describe('a controller that goes wrong', () => {
   it('coalesces persisted changes into operator invalidations, including a supervisor disarm', async () => {
     vi.useFakeTimers();
     const emit = vi.fn(() => getEidoverseControllerInstall('plaza-beacon'));
-    const except = vi.fn(() => ({ emit }));
-    setIo({ except });
+    const to = vi.fn(() => ({ emit }));
+    setIo({ to });
     await install({ controllerId: 'broken-probe', armed: false, tickIntervalMs: MINUTE }, { resolveDefinition: resolveBroken });
     await setEidoverseControllerArmed('plaza-beacon', true, { now: at(0) });
     await vi.advanceTimersByTimeAsync(999);
     expect(emit).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(except).toHaveBeenCalledWith(PEER_SOCKET_ROOM);
+    expect(to).toHaveBeenCalledWith(OPERATOR_SOCKET_ROOM);
     expect(emit.mock.calls).toEqual([['eidoverse:controllers', {}]]);
     expect(await emit.mock.results[0].value).toMatchObject({ armed: true, tick: 0 });
 
