@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useMediaQuery from '../../../hooks/useMediaQuery';
+import useFocusTrap from '../../../hooks/useFocusTrap';
+import { useEscLayer } from '../../../hooks/useEscLayer';
 import useUrlParams from '../../../hooks/useUrlParams';
 import {BookOpen, ChevronLeft, ChevronRight, Mic, MicOff, Save, Volume2, Settings,
   Plus, Trash2, CloudUpload, Menu, X, Sparkles, RefreshCw} from '../../icons';
@@ -147,14 +149,21 @@ export default function DailyLogTab() {
   const historyHidden = !desktopHistory && !historyOpen;
   const showHistoryRef = useRef(null);
   const closeHistoryRef = useRef(null);
-  useEffect(() => {
-    if (historyOpen && !desktopHistory) closeHistoryRef.current?.focus({ preventScroll: true });
-  }, [historyOpen, desktopHistory]);
+  const historyDrawerRef = useRef(null);
+  // Below md the drawer is a modal sheet: trap focus, join the Esc stack and
+  // inert the editor column behind it.
+  const mobileHistoryOpen = historyOpen && !desktopHistory;
+  useFocusTrap(mobileHistoryOpen, historyDrawerRef, { initialFocusRef: closeHistoryRef });
 
-  const closeHistory = () => {
-    setHistoryOpen(false);
-    if (!desktopHistory) showHistoryRef.current?.focus({ preventScroll: true });
-  };
+  const closeHistory = () => setHistoryOpen(false);
+  useEscLayer(mobileHistoryOpen, closeHistory);
+  // The opener sits in the editor column, which stays inert until the drawer
+  // closes, so hand focus back after that commit rather than inside the handler.
+  const wasMobileHistoryOpen = useRef(false);
+  useEffect(() => {
+    if (wasMobileHistoryOpen.current && !mobileHistoryOpen) showHistoryRef.current?.focus({ preventScroll: true });
+    wasMobileHistoryOpen.current = mobileHistoryOpen;
+  }, [mobileHistoryOpen]);
   const editorRef = useRef(null);
   const mountedRef = useMounted();
   // Single-flight gate. `saving` state lags re-renders, so the debounce timer
@@ -711,6 +720,10 @@ export default function DailyLogTab() {
         />
       )}
       <div
+        ref={historyDrawerRef}
+        role={mobileHistoryOpen ? 'dialog' : undefined}
+        aria-modal={mobileHistoryOpen || undefined}
+        aria-label={mobileHistoryOpen ? 'Daily log history' : undefined}
         inert={historyHidden}
         aria-hidden={historyHidden || undefined}
         className={`${historyOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transform transition-transform duration-200 absolute md:static inset-y-0 left-0 z-20 w-[80vw] max-w-xs md:w-64 bg-port-bg md:bg-transparent border-r border-port-border flex flex-col min-h-0 shrink-0`}
@@ -719,6 +732,8 @@ export default function DailyLogTab() {
           <BookOpen size={14} className="text-port-accent" />
           <span className="text-sm font-medium text-white">Daily Log</span>
           <button
+            type="button"
+            aria-expanded={showSettings}
             onClick={() => setShowSettings((s) => !s)}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-auto min-h-[40px] min-w-[40px] flex items-center justify-center rounded text-gray-400 hover:text-white hover:bg-port-card"
             title="Daily log settings" aria-label="Daily log settings"
@@ -907,7 +922,7 @@ export default function DailyLogTab() {
       </div>
 
       {/* Right: editor */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div inert={mobileHistoryOpen} className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Two stacked clusters under `sm` (date nav, then label + actions), one
             wrapping row from `sm` up. The old flat `flex-wrap` toolbar spilled
             its 11 controls into 4+ rows on a 375px viewport and pushed the

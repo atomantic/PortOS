@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef } from 'react';
 import { Wand2, X, Check, Star, Crown } from '../icons';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
+import { useEscLayer } from '../../hooks/useEscLayer.js';
 import { GOAL_TYPE_CONFIG } from './goalConstants';
 
 export default function OrganizePanel({ suggestion, goals, onApply, onClose, applying }) {
@@ -9,17 +10,12 @@ export default function OrganizePanel({ suggestion, goals, onApply, onClose, app
   const panelRef = useRef(null);
   const headingRef = useRef(null);
   useFocusTrap(Boolean(suggestion), panelRef, { initialFocusRef: headingRef });
+  useEscLayer(Boolean(suggestion), onClose);
 
   if (!suggestion) return null;
 
-  const handleKeyDown = (event) => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
-    event.preventDefault();
-    onClose();
-  };
-
   return (
-    <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={headingId} onKeyDown={handleKeyDown} className="absolute top-12 right-3 z-20 bg-port-card border border-port-border rounded-lg p-4 w-96 max-w-[calc(100vw-1rem)] max-h-dvh-cap [--dvh-cap:80dvh] overflow-y-auto shadow-xl">
+    <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={headingId} className="absolute top-12 right-3 z-20 bg-port-card border border-port-border rounded-lg p-4 w-96 max-w-[calc(100vw-1rem)] max-h-dvh-cap [--dvh-cap:80dvh] overflow-y-auto shadow-xl">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Wand2 className="w-4 h-4 text-port-accent" aria-hidden="true" />
