@@ -17,7 +17,7 @@ import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import Drawer from '../components/Drawer';
 import RecordStatusLine from '../components/ui/RecordStatusLine';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import {
   getPipelineConfig,
   getPipelineIssue,
@@ -527,6 +527,7 @@ export default function PipelineIssue() {
         activeTab={stageId}
         onChange={(id) => navigate(`/pipeline/issues/${issueId}/${id}`)}
         ariaLabel="Pipeline stages"
+        controlsIdPrefix="pipeline-stage-panel"
       />
 
       {lockHint ? (
@@ -536,7 +537,7 @@ export default function PipelineIssue() {
       ) : null}
 
       {/* Active stage panel */}
-      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-4">
+      <TabPanel prefix="pipeline-stage-panel" tabId={stageId} className="flex-1 overflow-auto p-4 md:p-6 space-y-4">
         <CatalogCastPanel
           refKind="issue"
           refId={issue.id}
@@ -567,7 +568,7 @@ export default function PipelineIssue() {
             <pre className="mt-2 p-3 bg-port-bg border border-port-border rounded overflow-auto max-h-64">{frames.map((f) => JSON.stringify(f)).join('\n')}</pre>
           </details>
         ) : null}
-      </div>
+      </TabPanel>
 
       {/* Per-stage generation settings — only available on visual stages. */}
       {isVisualStage && (

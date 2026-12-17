@@ -14,7 +14,7 @@ import {
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { reviewLoomEpisode, reviewLoomEpisodeContinuity, validateLoomEpisode } from '../../services/apiFableLoom.js';
 import ListLoadError from '../ui/ListLoadError';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import LoomContinuityPanel from './LoomContinuityPanel';
 import LoomProductionPanel from './LoomProductionPanel';
 import LoomWorkflowPanel from './LoomWorkflowPanel';
@@ -182,8 +182,10 @@ export default function LoomValidationPanel({
         stretch
         mobileCompact
         ariaLabel="Episode production sections"
+        controlsIdPrefix="loom-production-panel"
       />
 
+      <TabPanel prefix="loom-production-panel" tabId={activeTab} className="contents">
       {activeTab === 'workflow' ? (
         <LoomWorkflowPanel
           loom={loom}
@@ -295,6 +297,7 @@ export default function LoomValidationPanel({
           </div>
         </>
       )}
+      </TabPanel>
     </div>
   );
 }

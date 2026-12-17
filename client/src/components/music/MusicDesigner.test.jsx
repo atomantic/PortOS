@@ -190,7 +190,7 @@ describe('<MusicDesigner>', () => {
     it.each([
       {
         step: 'concept',
-        readyField: /what do you want to hear/i,
+        readyField: [/what do you want to hear/i],
         runLabel: /describe it/i,
         request: describeMusic,
         response: { description: 'Superseded description', sentPrompt: 'Old prompt' },
@@ -199,7 +199,7 @@ describe('<MusicDesigner>', () => {
       },
       {
         step: 'lyrics',
-        readyField: 'Lyrics',
+        readyField: ['Lyrics', { selector: 'textarea' }],
         runLabel: /generate lyrics/i,
         request: generateLyrics,
         response: { lyrics: 'Superseded lyrics', sentPrompt: 'Old prompt' },
@@ -217,14 +217,14 @@ describe('<MusicDesigner>', () => {
       });
       renderAt(`/music/generate/${step}?trackId=track-a`, `/music/generate/${step}?trackId=track-b`);
 
-      await findEnabledByLabelText(readyField);
+      await findEnabledByLabelText(...readyField);
       fireEvent.click(screen.getByRole('button', { name: runLabel }));
       expect(request).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole('link', { name: 'Switch track' }));
-      expect(await findEnabledByLabelText(readyField)).toHaveValue(expectedValue);
+      expect(await findEnabledByLabelText(...readyField)).toHaveValue(expectedValue);
 
       await act(async () => generation.resolve(response));
-      expect(screen.getByLabelText(readyField)).toHaveValue(expectedValue);
+      expect(screen.getByLabelText(...readyField)).toHaveValue(expectedValue);
       expect(screen.getByTestId('location')).toHaveTextContent(`/music/generate/${step}?trackId=track-b`);
       expect(updateTrack).toHaveBeenCalledExactlyOnceWith('track-a', initialSave, { silent: true });
       expect(patchSettingsSlice).not.toHaveBeenCalled();
@@ -240,7 +240,7 @@ describe('<MusicDesigner>', () => {
 
     it('renders the step named in the URL', async () => {
       renderAt('/music/generate/lyrics');
-      expect(await screen.findByLabelText('Lyrics')).toBeInTheDocument();
+      expect(await screen.findByLabelText('Lyrics', { selector: 'textarea' })).toBeInTheDocument();
       expect(screen.queryByLabelText(/what do you want to hear/i)).toBeNull();
     });
 
@@ -323,7 +323,7 @@ describe('<MusicDesigner>', () => {
       });
       renderAt('/music/generate/lyrics?trackId=track-saved');
 
-      expect(await findEnabledByLabelText('Lyrics')).toHaveValue('[verse]\nKeep moving');
+      expect(await findEnabledByLabelText('Lyrics', { selector: 'textarea' })).toHaveValue('[verse]\nKeep moving');
       expect(getTrack).toHaveBeenCalledWith('track-saved', { silent: true });
       expect(createTrack).not.toHaveBeenCalled();
     });
@@ -345,7 +345,7 @@ describe('<MusicDesigner>', () => {
       const lyrics = '  [verse]\nKeep these spaces \n';
       getTrack.mockResolvedValue({ id: 'track-saved', title: 'Named Track', concept: '', prompt: 'folk', lyrics: '' });
       renderAt('/music/generate/lyrics?trackId=track-saved');
-      const editor = await findEnabledByLabelText('Lyrics');
+      const editor = await findEnabledByLabelText('Lyrics', { selector: 'textarea' });
       fireEvent.change(editor, { target: { value: lyrics } });
       fireEvent.blur(editor);
       await waitFor(() => expect(updateTrack).toHaveBeenCalledWith('track-saved', { lyrics }, { silent: true }));
@@ -484,7 +484,7 @@ describe('<MusicDesigner>', () => {
     fireEvent.click(screen.getByRole('button', { name: /next: lyrics/i }));
     fireEvent.change(screen.getByLabelText(/lyric guidance/i), { target: { value: '  Keep the hook  ' } });
     fireEvent.click(screen.getByRole('button', { name: /generate lyrics/i }));
-    await waitFor(() => expect(screen.getByLabelText('Lyrics')).toHaveValue(lyrics));
+    await waitFor(() => expect(screen.getByLabelText('Lyrics', { selector: 'textarea' })).toHaveValue(lyrics));
     expect(generateLyrics).toHaveBeenCalledWith(expect.objectContaining({ description: edited, guidance: '  Keep the hook  ' }), { silent: true });
     fireEvent.click(screen.getByRole('button', { name: /next: render/i }));
     expect(await screen.findByTestId('gen-panel')).toHaveAttribute('data-prompt', edited);
@@ -599,8 +599,8 @@ describe('<MusicDesigner>', () => {
       fireEvent.change(screen.getByLabelText(/lyric guidance/i), { target: { value: 'about leaving at dawn' } });
       fireEvent.click(screen.getByRole('button', { name: /generate lyrics/i }));
 
-      await waitFor(() => expect(screen.getByLabelText('Lyrics')).toHaveValue('[verse]\nrain on the window'));
-      const lyricsField = screen.getByLabelText('Lyrics');
+      await waitFor(() => expect(screen.getByLabelText('Lyrics', { selector: 'textarea' })).toHaveValue('[verse]\nrain on the window'));
+      const lyricsField = screen.getByLabelText('Lyrics', { selector: 'textarea' });
       const guide = screen.getByText(/manual composition structure/i);
       expect(guide).toBeInTheDocument();
       expect(guide.closest('details')).not.toHaveAttribute('open');

@@ -64,9 +64,9 @@ describe('Pipeline series detail — responsive layout', () => {
     await act(async () => { renderPage(); });
     expect(screen.getByRole('link', { name: /open first issue/i })).toHaveAttribute('href', '/pipeline/issues/issue-1');
     expect(screen.getByRole('link', { name: /universe bible/i })).toHaveAttribute('href', '/universes/universe-1');
-    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'series-editor-issues');
+    expect(screen.getByRole('tabpanel', { name: /issues/i })).toHaveAttribute('id', 'series-editor-issues');
     fireEvent.click(screen.getByRole('tab', { name: 'Autopilot' }));
-    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'series-editor-autopilot');
+    expect(screen.getByRole('tabpanel', { name: /autopilot/i })).toHaveAttribute('id', 'series-editor-autopilot');
     expect(screen.getByText('arc canvas')).toBeInTheDocument();
     expect(screen.getByText('arc canvas').closest('[role="tabpanel"]')).toHaveAttribute('hidden');
   });
@@ -83,7 +83,7 @@ describe('Pipeline series detail — responsive layout', () => {
     renderPage();
 
     const title = await screen.findByRole('heading', { name: 'Example Series', level: 1 });
-    const canvasPane = screen.getByRole('tabpanel').closest('section');
+    const canvasPane = screen.getByRole('tabpanel', { name: /issues/i }).closest('section');
     expect(canvasPane).toHaveClass('lg:overflow-y-auto');
     expect(canvasPane).not.toContainElement(title);
     expect(canvasPane).not.toContainElement(screen.getByRole('button', { name: 'Save series' }));

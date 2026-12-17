@@ -8,7 +8,7 @@ import {
 import PageHeader from '../PageHeader';
 import PageSkeleton from '../ui/PageSkeleton';
 import Banner from '../ui/Banner';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import ProviderModelPicker from './ProviderModelPicker';
 import StepPanel from './StoryStepPanels';
 import useStorySessionDetail, { RUN_OP_LABEL } from './useStorySessionDetail';
@@ -138,6 +138,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
               activeTab={activeStepId}
               onChange={goToStep}
               ariaLabel="Story stages"
+              controlsIdPrefix="story-stage-panel"
               mobileCompact
               variant="pills"
               className="story-stage-tabs"
@@ -145,7 +146,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
           </nav>
 
           {/* Active step: the header stays put while generated work scrolls. */}
-          <section className="min-w-0 min-h-0 flex flex-col bg-port-card border border-port-border rounded-lg" aria-label="Current story stage">
+          <TabPanel prefix="story-stage-panel" tabId={activeStepId} className="min-w-0 min-h-0 flex flex-col bg-port-card border border-port-border rounded-lg">
             <header className="shrink-0 min-w-0 story-stage-actions border-b border-port-border p-2 space-y-2" aria-label="Stage actions">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="min-w-0 break-words text-lg font-semibold">{activeStep?.label}</h2>
@@ -272,7 +273,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                 onUniverseUpdate={setUniverse}
               />
             </div>
-          </section>
+          </TabPanel>
         </div>
         </div>
       </div>

@@ -23,7 +23,7 @@ import { ArcRoadmapChart } from '../components/pipeline/ArcCanvas';
 import ReaderPanelView from '../components/pipeline/ReaderPanelView';
 import ComparativeRankView from '../components/pipeline/ComparativeRankView';
 import { scoreTone } from '../components/pipeline/scoreTone';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import {
@@ -318,6 +318,7 @@ export default function PipelineSeriesRoadmap() {
         onChange={setActiveTab}
         size="sm"
         ariaLabel="Reader Map view"
+        controlsIdPrefix="reader-map-panel"
         mobileCompact
       />
 
@@ -325,6 +326,7 @@ export default function PipelineSeriesRoadmap() {
         <ListLoadError what="the reader map" error={loadError} onRetry={reload} />
       ) : null}
 
+      <TabPanel prefix="reader-map-panel" tabId={activeTab} className="contents">
       {activeTab === 'panel' ? (
         <ReaderPanelView seriesId={seriesId} hasContent={!noDraftedContent} />
       ) : activeTab === 'rank' ? (
@@ -391,6 +393,7 @@ export default function PipelineSeriesRoadmap() {
       </section>
       </>
       )}
+      </TabPanel>
     </div>
   );
 }

@@ -12,7 +12,7 @@ import {
   effectiveRecipe, imageNodePrompt, nodeInputValue, panelNodeState, RECIPE_LIMITS, RECIPE_NODE_PORTS, RECIPE_PORT_LABELS, RECIPE_TYPE_TITLES,
   recipeRunOrder, settledImageFrameCount, textNodeValue, upstreamNode,
 } from '../../../../server/lib/storyboardRecipe.js';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import useUrlParams from '../../hooks/useUrlParams';
 import CommitField from './CommitField';
 import RecipeCanvas from './RecipeCanvas';
@@ -372,9 +372,10 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
       <RecipeLibrary recipe={recipe} onLoad={saveRecipe} />
       <p className="text-[11px] text-gray-500">The recipe is shared by every panel on this board.</p>
       <div className="hidden lg:block">
-        <TabPills tabs={VIEW_TABS} activeTab={canvas ? 'canvas' : 'chain'} variant="pills" size="sm" ariaLabel="Recipe view"
+        <TabPills tabs={VIEW_TABS} activeTab={canvas ? 'canvas' : 'chain'} variant="pills" size="sm" ariaLabel="Recipe view" controlsIdPrefix="panel-make-view"
           onChange={(next) => updateParams({ makeView: next === 'canvas' ? 'canvas' : null }, { replace: true })} />
       </div>
+      <TabPanel prefix="panel-make-view" tabId={canvas ? 'canvas' : 'chain'} className="contents">
       {canvas ? (
         <>
           <div className="h-[420px]">
@@ -390,6 +391,7 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
           {selectedNode ? nodeCard(selectedNode) : <p className="text-xs text-gray-500">Tap a node to open it here. Drag from a node's blue dot to an input to wire it.</p>}
         </>
       ) : order.map(nodeCard)}
+      </TabPanel>
       {adding ? (
         <div className="rounded-xl border border-dashed border-port-border p-2">
           <p className="text-[11px] text-gray-500 mb-1">Add a node</p>

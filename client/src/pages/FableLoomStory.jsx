@@ -28,7 +28,7 @@ import Modal from '../components/ui/Modal';
 import OverflowMenu from '../components/ui/OverflowMenu';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useFableLoomAiRun from '../hooks/useFableLoomAiRun';
@@ -684,6 +684,7 @@ export default function FableLoomStory({ view = 'graph' }) {
             ariaLabel="Series and episodes"
             mobileCompact
             mobileSelectId="fableloom-series-episode"
+            controlsIdPrefix="loom-episode-panel"
             mobileSelectClassName="sm:hidden min-w-0 flex-1"
             tabs={[
               { id: 'plan', label: 'Series plan' },
@@ -706,6 +707,7 @@ export default function FableLoomStory({ view = 'graph' }) {
               variant="pills"
               size="xs"
               ariaLabel="Episode view"
+              controlsIdPrefix="loom-view-panel"
               tabs={[
                 { id: 'graph', label: 'Graph', icon: Waypoints },
                 { id: 'outline', label: 'Outline', icon: ListTree },
@@ -718,6 +720,7 @@ export default function FableLoomStory({ view = 'graph' }) {
         </div>
       </header>
 
+      <TabPanel prefix="loom-episode-panel" tabId={seriesPlanOpen ? 'plan' : episodeId} className="contents">
       {seriesPlanOpen ? (
         <Suspense fallback={<PageSkeleton label="Loading series plan" sidebar={false} />}><LoomSeriesPlan loom={loom} universe={linkedUniverse} onLoomUpdate={applyLoomUpdate} /></Suspense>
       ) : !episode ? (
@@ -736,7 +739,9 @@ export default function FableLoomStory({ view = 'graph' }) {
             </button>
           </div>
         </div>
-      ) : boardOpen ? (
+      ) : (
+      <TabPanel prefix="loom-view-panel" tabId={outlineOpen ? 'outline' : boardOpen ? 'board' : 'graph'} className="contents">
+      {boardOpen ? (
         <LoomBoard
           loomId={loomId}
           episode={episode}
@@ -872,6 +877,9 @@ export default function FableLoomStory({ view = 'graph' }) {
           </aside>
         </div>
       )}
+      </TabPanel>
+      )}
+      </TabPanel>
 
       {episode && (
         <EpisodeSetupDrawer

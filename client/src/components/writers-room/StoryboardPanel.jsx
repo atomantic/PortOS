@@ -16,7 +16,7 @@ import { deriveAvailableBackends } from '../../lib/imageGenBackends';
 import useListResource from '../../hooks/useListResource';
 import useMounted from '../../hooks/useMounted';
 import Drawer from '../Drawer';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import { ImageGenTab } from '../settings/ImageGenTab';
 import StoryboardBibleTab from './StoryboardBibleTab';
 import StoryboardScenesTab from './StoryboardScenesTab';
@@ -327,6 +327,7 @@ function StoryboardPanel({
     <div className="flex flex-col h-full">
       <TabPills
         ariaLabel="Storyboard sections"
+        controlsIdPrefix="writers-room-storyboard-panel"
         size="xs"
         stretch
         activeTab={tab}
@@ -349,7 +350,7 @@ function StoryboardPanel({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto">
+      <TabPanel prefix="writers-room-storyboard-panel" tabId={tab} className="flex-1 overflow-y-auto">
         {tab === TAB.CHARACTERS && (
           <StoryboardBibleTab
             kind="characters"
@@ -454,7 +455,7 @@ function StoryboardPanel({
             onOpenImageGenSettings={openImageGenSettings}
           />
         )}
-      </div>
+      </TabPanel>
 
       <Drawer open={settingsOpen} onClose={closeImageGenSettings} title="Image Gen Settings" size="lg">
         <ImageGenTab />

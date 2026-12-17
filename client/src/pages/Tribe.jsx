@@ -16,7 +16,7 @@ import PageHeader from '../components/PageHeader';
 import { localDateStr } from '../components/meatspace/constants';
 import toast from '../components/ui/Toast';
 import ListLoadError from '../components/ui/ListLoadError';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import CareQueue from '../components/tribe/CareQueue';
 import CirclePanel from '../components/tribe/CirclePanel';
 import ContactForm from '../components/tribe/ContactForm';
@@ -280,8 +280,8 @@ export default function Tribe() {
           Add
         </button>
       } />
-      <TabPills tabs={TABS} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Tribe sections" />
-      <section className="flex-1 overflow-auto p-4">
+      <TabPills tabs={TABS} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Tribe sections" controlsIdPrefix="tribe-panel" />
+      <TabPanel prefix="tribe-panel" tabId={activeTab} className="flex-1 overflow-auto p-4">
         <div className="mx-auto grid max-w-7xl gap-4">
           {loading ? (
             <div className="flex min-h-[220px] items-center justify-center"><BrailleSpinner text="Loading Tribe" /></div>
@@ -342,7 +342,7 @@ export default function Tribe() {
             </>
           )}
         </div>
-      </section>
+      </TabPanel>
     </div>
   );
 }

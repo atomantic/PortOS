@@ -9,7 +9,7 @@ import { saveRuntimeStartupList } from '../services/apiLocalLlm.js';
 import { useAsyncAction } from '../hooks/useAsyncAction.js';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import AgentsPage from './AgentsPage';
@@ -30,11 +30,12 @@ export function ProcessesPage() {
         activeTab={agents ? 'agents' : 'pm2'}
         onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
         ariaLabel="Process views"
+        controlsIdPrefix="processes-panel"
         mobileCompact
       />
-      <div className="flex-1 min-h-0 overflow-auto p-4 md:p-6">
+      <TabPanel prefix="processes-panel" tabId={agents ? 'agents' : 'pm2'} className="flex-1 min-h-0 overflow-auto p-4 md:p-6">
         {agents ? <AgentsPage /> : <Pm2Processes />}
-      </div>
+      </TabPanel>
     </div>
   );
 }

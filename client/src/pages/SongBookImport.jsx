@@ -21,7 +21,7 @@ import { useNavigate, Link } from '../lib/router/index.js';
 import { ListMusic, ArrowLeft, ClipboardPaste, Eraser, Wand2, Globe, FileText, Save, AlertTriangle, RotateCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import ChordPreview from '../components/songbook/ChordPreview';
 import DrumPreview from '../components/songbook/DrumPreview';
 import {
@@ -256,9 +256,9 @@ export default function SongBookImport() {
         )}
       />
 
-      <TabPills tabs={TABS} activeTab={tab} onChange={setTab} size="sm" ariaLabel="Import source" />
+      <TabPills tabs={TABS} activeTab={tab} onChange={setTab} size="sm" ariaLabel="Import source" controlsIdPrefix="songbook-import-panel" />
 
-      <div className="flex-1 overflow-auto p-3 sm:p-4">
+      <TabPanel prefix="songbook-import-panel" tabId={tab} className="flex-1 overflow-auto p-3 sm:p-4">
 
       {tab === 'paste' ? (
         <div className="mb-4">
@@ -421,7 +421,7 @@ export default function SongBookImport() {
           {saveHint && <span className="text-xs text-gray-400">{saveHint}</span>}
         </div>
       </form>
-      </div>
+      </TabPanel>
     </div>
   );
 }

@@ -15,7 +15,7 @@ import { Suspense } from 'react';
 import { useParams, useNavigate, Navigate } from '../lib/router/index.js';
 import { Mic, Disc3, AudioLines, AudioWaveform, Braces, Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
@@ -70,9 +70,10 @@ export default function Music({ code = false }) {
         onChange={(id) => navigate(`/music/${id}`)}
         mobileCompact
         ariaLabel="Music sections"
+        controlsIdPrefix="music-panel"
       />
 
-      <div className={`flex-1 overflow-auto ${studio ? '' : 'p-4'}`}>
+      <TabPanel prefix="music-panel" tabId={active} className={`flex-1 overflow-auto ${studio ? '' : 'p-4'}`}>
         <Suspense fallback={<PageSkeleton header="none" label="Loading music section" cards={3} sidebar={false} />}>
           {active === 'generate' && <MusicDesigner />}
           {active === 'code' && <MusicCodeStudio />}
@@ -81,7 +82,7 @@ export default function Music({ code = false }) {
           {active === 'albums' && <AlbumsManager />}
           {active === 'tracks' && <TracksManager />}
         </Suspense>
-      </div>
+      </TabPanel>
     </div>
   );
 }

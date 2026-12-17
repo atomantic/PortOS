@@ -5,7 +5,7 @@ import { useValidTab } from '../hooks/useValidTab';
 import useUrlParams from '../hooks/useUrlParams';
 import { getPrivacySubjects } from '../services/apiPrivacy.js';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import PrivacyOverviewTab from '../components/privacy/PrivacyOverviewTab';
 import SubjectSwitcher from '../components/privacy/SubjectSwitcher';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -139,8 +139,9 @@ export default function Privacy() {
         onChange={goToTab}
         mobileCompact
         ariaLabel="Privacy Center sections"
+        controlsIdPrefix="privacy-panel"
       />
-      <div className="flex-1 min-h-0 overflow-auto p-4 md:p-6 space-y-4">
+      <TabPanel prefix="privacy-panel" tabId={activeTab} className="flex-1 min-h-0 overflow-auto p-4 md:p-6 space-y-4">
         {subjectsState === 'error' && (
           <ListLoadError what="household subjects" error={subjectsError} onRetry={retrySubjects} />
         )}
@@ -166,7 +167,7 @@ export default function Privacy() {
           </Suspense>
         </div>
 
-      </div>
+      </TabPanel>
       {drawerOpen && (
         <Suspense fallback={<BrailleSpinner text="Loading subjects" />}>
           <SubjectsDrawer

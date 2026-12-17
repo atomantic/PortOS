@@ -4,7 +4,7 @@ import {Target, TreePine, List} from '../components/icons';
 import { getGoalsTree } from '../services/apiGoals.js';
 import MortalLoomBanner from '../components/MortalLoomBanner';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
@@ -70,6 +70,7 @@ export default function Goals() {
               variant="pills"
               size="sm"
               ariaLabel="Goals views"
+              controlsIdPrefix="goals-panel"
             />
           </>
         )}
@@ -80,7 +81,7 @@ export default function Goals() {
       )}
 
       {/* Content */}
-      <div className="flex-1 min-h-0 overflow-hidden">
+      <TabPanel prefix="goals-panel" tabId={tab} className="flex-1 min-h-0 overflow-hidden">
         {loading ? (
           <PageSkeleton header="none" label="Loading goals" fullHeight cards={4} sidebar={false} />
         ) : !data && error ? (
@@ -97,7 +98,7 @@ export default function Goals() {
             <GoalsTreeView data={data} onRefresh={refetch} selectedGoalId={goalId} />
           </Suspense>
         )}
-      </div>
+      </TabPanel>
     </div>
   );
 }

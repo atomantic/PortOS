@@ -5,7 +5,7 @@ import { Loader2, Globe, NotebookPen, PanelLeftClose, Sparkles } from '../../ico
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import CatalogCastPanel from '../../CatalogCastPanel';
-import TabPills from '../../ui/TabPills';
+import TabPills, { TabPanel } from '../../ui/TabPills';
 import Field from '../../ui/FormField';
 import {
   updatePipelineSeries,
@@ -253,8 +253,10 @@ export default function BibleSidebar({ series, universes, universesError, univer
               patchSeries({ stylePromptOverrideMode: id });
             }}
             ariaLabel="Universe style override mode"
+            controlsIdPrefix="bible-style-override"
           />
         </div>
+        <TabPanel prefix="bible-style-override" tabId={series.stylePromptOverrideMode || STYLE_OVERRIDE_MODE_DEFAULT} className="contents">
         <LimitedTextarea
           aria-label="Universe style override"
           value={series.stylePromptOverride || ''}
@@ -267,6 +269,7 @@ export default function BibleSidebar({ series, universes, universesError, univer
         <p className="text-[11px] text-gray-500 mt-1">
           <strong>Prepend</strong> (default) puts the override ahead of the universe's <em>stylePrompt</em>; <strong>Append</strong> trails it; <strong>Replace</strong> drops the universe style entirely. Leave the box blank to use the universe style verbatim.
         </p>
+        </TabPanel>
       </Field>
 
       <Field compact label="Render backend (this series only)">
