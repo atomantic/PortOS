@@ -6,6 +6,8 @@ import { CanvasLensReportProvider } from './CanvasLensReports.jsx';
 import useMusicVideoProductionReview from './hooks/useMusicVideoProductionReview.js';
 import usePrevizJobs from '../../hooks/usePrevizJobs.js';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm.jsx';
 import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute.js';
 import MusicVideoLayout from './MusicVideoLayout.jsx';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
@@ -117,6 +119,17 @@ export default function ProjectWorkspace({
   const blenderMode = selected.composition?.mode === 'blender';
   const blender = useMusicVideoBlender(selectedId, { enabled: blenderMode });
   const blenderState = blenderMode ? blender.state : null;
+  // Film settings, shot notes and scripts are held here across steps; leaving the project (another project, ⌘K, reload) would drop them.
+  const unsavedNotes = Object.keys(blender.noteDrafts);
+  const unsavedFiles = Object.keys(blender.fileDrafts);
+  const hasUnsavedBlender = blenderMode && (blender.settingsDirty || unsavedNotes.length > 0 || unsavedFiles.length > 0);
+  const routeGuard = useUnsavedChangesGuard(hasUnsavedBlender, { scopePath: `/music-video/${encodeURIComponent(selectedId)}` });
+  const discardBlenderAndLeave = () => {
+    blender.discardSettings();
+    for (const shotId of unsavedNotes) blender.discardNote(shotId);
+    for (const path of unsavedFiles) blender.discardFile(path);
+    routeGuard.proceed();
+  };
   // What the stage helpers read. The server puts `blenderShots` (how many shots have a current final
   // render) on the record it answers; the film state on this page is newer than that read, so the
   // same reading is recomputed from it as renders land.
@@ -344,6 +357,8 @@ export default function ProjectWorkspace({
       <WorkspaceDrawers selected={selected} navigation={navigation} board={board} castSetsStage={castSetsStage}
         produce={produce} plan={plan} pickerTarget={pickerTarget} setPickerTarget={setPickerTarget}
         openPreview={openPreview} cloning={cloning} onClone={onClone} deletion={deletion} />
+      <UnsavedChangesConfirm guard={routeGuard} question="Discard your unsaved Blender film edits?"
+        label="Discard unsaved Blender film edits" onDiscard={discardBlenderAndLeave} />
       <CanvasLensReportProvider key={selectedId}>
         <MusicVideoLayout
           project={selected}

@@ -19,6 +19,8 @@ import useBlenderModel, { BLENDER_MODEL_FILM_API } from '../components/blenderMo
 import { buttonCls, primaryCls } from '../components/musicVideo/blender/blenderStyles.js';
 import { useValidTab } from '../hooks/useValidTab';
 import useMounted from '../hooks/useMounted';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useUrlParams from '../hooks/useUrlParams';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getBlenderModelBuildReport } from '../services/apiBlenderModels.js';
@@ -57,6 +59,13 @@ function BlenderModelPage({ id }) {
   const [makingFilm, setMakingFilm] = useState(false);
   const model = useBlenderModel(id);
   const { state, pending, buildBlocker } = model;
+  // Source drafts live in this page's state so they survive tab switches; leaving the model (or the browser tab) would drop them.
+  const unsavedPaths = Object.keys(model.fileDrafts);
+  const routeGuard = useUnsavedChangesGuard(unsavedPaths.length > 0, { scopePath: `/3d/blender/${encodeURIComponent(id)}` });
+  const discardAndLeave = () => {
+    for (const path of unsavedPaths) model.discardFile(path);
+    routeGuard.proceed();
+  };
   const requestedBuild = params.get('build');
   const build = shownBlenderModelBuild(state, requestedBuild);
   // A build's report never changes, so it is read once per build.
@@ -129,6 +138,8 @@ function BlenderModelPage({ id }) {
         bodyClassName="overflow-auto space-y-3 p-4 md:p-6"
       >
         <Link to="/3d" className={buttonCls}><ArrowLeft size={14} aria-hidden="true" /> Back to 3D</Link>
+        <UnsavedChangesConfirm guard={routeGuard} when={!Object.keys(pending).some((key) => key.startsWith('file:'))}
+          question="Discard your unsaved source edits to this model?" label="Discard unsaved model source edits" onDiscard={discardAndLeave} />
         {model.error && (
           <ListLoadError what="the latest state. What is shown may be out of date" error={model.error} onRetry={model.refetch} />
         )}
