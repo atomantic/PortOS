@@ -334,7 +334,7 @@ const SNAPSHOT_TTL = 5 * 60 * 1000;
 const MAX_SNAPSHOTS = 32;
 
 export async function listWorksPage(query = {}) {
-  const { limit, offset, cursor } = writersRoomWorksQuerySchema.parse(query);
+  const { limit, offset, cursor, ...filters } = writersRoomWorksQuerySchema.parse(query);
   const now = Date.now();
   for (const [id, entry] of workSnapshots) if (entry.expires <= now) workSnapshots.delete(id);
   let snapshot;
@@ -350,7 +350,7 @@ export async function listWorksPage(query = {}) {
       throw new ServerError('Invalid library cursor', { status: 400, code: 'INVALID_CURSOR' });
     }
   } else {
-    snapshot = { id: randomUUID(), ids: await store().listOrderedWorkIds(), expires: now + SNAPSHOT_TTL };
+    snapshot = { id: randomUUID(), ids: await store().listOrderedWorkIds(filters), expires: now + SNAPSHOT_TTL };
     while (workSnapshots.size >= MAX_SNAPSHOTS) workSnapshots.delete(workSnapshots.keys().next().value);
     workSnapshots.set(snapshot.id, snapshot);
   }

@@ -1,3 +1,4 @@
+import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
 // Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Effects, Film Look, Script, Cast, and Guide panes.
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -231,7 +232,12 @@ function FilmStagePanel({
   );
 }
 
-function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots }) {
+function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, takes, onEdit }) {
+  const [filter, setFilter] = useState('all');
+  const current = useRef(null);
+  useEffect(() => { current.current?.scrollIntoView?.({ block: 'nearest' }); }, [shot.sceneId, filter]);
+  const withTakes = item => item.takes.length || takes[item.sceneId]?.some(take => take.file);
+  const matches = scenes.filter(item => filter === 'picture' ? withTakes(item) : filter === 'missing' ? !withTakes(item) : filter === 'voice' ? item.narration.length || item.dialogue.length : true);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
@@ -254,8 +260,14 @@ function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording
         </p>
       )}
 
+      <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
+      <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
+        <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">All shots</option><option value="picture">With takes</option><option value="missing">No takes</option><option value="voice">Voice</option>
+        </select>
+      </label>
       <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
-        {scenes.map((item) => {
+        {matches.map((item) => {
           const active = item.sceneId === shot.sceneId;
           const hasTakes = item.takes?.length > 0;
           const fxCount = shotEffects(item, FILM_EFFECT_OPTIONS).length;
@@ -264,12 +276,16 @@ function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording
             <li key={item.sceneId}>
               <button
                 type="button"
+                ref={active ? current : null}
                 onClick={() => select(item)}
                 aria-current={active ? 'true' : undefined}
-                className={`grid min-h-8 w-full grid-cols-[auto_1fr_auto] items-center gap-2 px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11 ${
+                className={`grid min-h-8 w-full grid-cols-[auto_auto_1fr_auto] items-center gap-2 px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11 ${
                   active ? 'bg-port-accent/15 text-port-text' : 'hover:bg-port-border/30 text-port-text'
                 }`}
               >
+                <span className="grid h-7 w-10 place-items-center overflow-hidden rounded bg-port-bg">
+                  {posters.has(item.sceneId) ? <img src={posters.get(item.sceneId)} loading="lazy" alt="" className="h-full w-full object-cover" /> : <Clapperboard size={14} aria-hidden="true" />}
+                </span>
                 <span className="font-mono text-[11px] tabular-nums text-port-accent">{time(item.startSec)}</span>
                 <span className="min-w-0 truncate" title={`${item.sceneId} · ${item.direction || item.heading}`}>
                   <strong className="font-semibold">{item.sceneId}</strong> · {item.direction || item.heading}
@@ -294,6 +310,7 @@ function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording
             </li>
           );
         })}
+        {!matches.length && <li className="p-2 text-xs text-port-text-muted">No shots match this filter.</li>}
       </ol>
 
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-port-border/60 p-1.5">
@@ -401,6 +418,8 @@ export default function FilmWorkspace({
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
 }) {
+  const [editRequest, setEditRequest] = useState(null);
+  useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
   const [takes, setTakes] = useState({});
   const [recording, setRecording] = useState(null);
   const [effectsEl, setEffectsEl] = useState(null);
@@ -417,6 +436,10 @@ export default function FilmWorkspace({
 
   const open = (id) => onView(id, false);
   const script = (id) => onView(id, true);
+  function editShot(id) {
+    setEditRequest(previous => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
+    script(id);
+  }
 
   // Merge persisted film look + per-shot looks & start/mid/end shot effects onto the screenplay scenes.
   const filmProject = useMemo(() => ({
@@ -464,7 +487,13 @@ export default function FilmWorkspace({
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [track.role, !!playback.trackErrors[track.filename]]));
   const rawShot = ready && !staleShot ? playback.shot : null;
   const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
+  const currentShotId = shot?.sceneId;
   if (shot) playingShot.current = shot.sceneId;
+  useEffect(() => {
+    if (workId && activeDraftId && currentShotId && !reading && !dirty && !disabled) {
+      safeWriteJsonStorage('film.lastShot', { work: workId, draft: activeDraftId, shot: currentShotId });
+    }
+  }, [workId, activeDraftId, currentShotId, reading, dirty, disabled]);
 
   const audition = shot && Object.hasOwn(takes, shot.sceneId) ? takes[shot.sceneId] : [];
   const choices = shot ? [
@@ -573,6 +602,9 @@ export default function FilmWorkspace({
           preview={playback.preview}
           read={playback.read}
           blockedShots={blockedShots}
+          posters={posters}
+          takes={takes}
+          onEdit={editShot}
         />
       ) : (
         <div className="p-3 text-xs text-port-text-muted">
@@ -650,7 +682,8 @@ export default function FilmWorkspace({
       icon: FileText,
       content: scriptVisible ? (
         <FilmScriptEditor
-          key={scriptEditReset}
+          key={`${scriptEditReset}:${editRequest?.sequence ?? 0}`}
+          editShotId={reading ? editRequest?.id : null}
           body={body}
           onChange={onChange}
           onSave={onSave}

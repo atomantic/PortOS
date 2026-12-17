@@ -41,12 +41,21 @@ function excerpt(body, shot) {
   const after = body.slice(shot.sourceEnd);
   const newline = before.endsWith('\r\n') ? '\r\n' : '\n';
   return {
-    shot,
+    shot, seconds: shot.seconds, direction: shot.direction,
     before: before && !before.endsWith('\n') ? before + newline : before,
     after: after && !after.startsWith('\n') && !after.startsWith('\r') ? newline + after : after,
     newline,
     initial: body.slice(shot.sourceStart, shot.sourceEnd),
   };
+}
+
+function replaceExcerpt(editing) {
+  const { shot, seconds, direction, before, after, initial, text, newline } = editing;
+  const passage = (text ?? initial).replace(/\r?\n/g, newline);
+  if (seconds === shot.seconds && direction === shot.direction) return before + passage + after;
+  const marker = `[[SHOT ${shot.sceneId} ${seconds}s${direction ? ' | ' + direction : ''}]]`;
+  const notes = shot.estimated ? newline : before.slice(shot.markerStart + shot.markerText.length);
+  return before.slice(0, shot.markerStart) + marker + notes + passage + after;
 }
 
 // Only mounted for a clean draft. If typing begins while the file is being
@@ -79,8 +88,12 @@ function ScriptImport({ onChange }) {
   );
 }
 
-export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave, onSelect, onRehearse, disabled, dirty, saving }) {
-  const [editing, setEditing] = useState(() => (!plan.scenes.length || plan.issues.length ? {} : null));
+export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave, onSelect, onRehearse, disabled, dirty, saving, editShotId }) {
+  const [editing, setEditing] = useState(() => {
+    if (!plan.scenes.length || plan.issues.length) return {};
+    const requested = plan.scenes.find(item => item.sceneId === editShotId);
+    return requested ? excerpt(body, requested) : null;
+  });
   const current = useRef(null);
   const selected = plan.scenes.find((shot) => shot.sceneId === shotId) || plan.scenes[0];
   const ready = plan.scenes.length > 0 && !plan.issues.length;
@@ -89,6 +102,11 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
   }, [editing, selected?.sceneId]);
 
   const shot = editing?.shot;
+  function revise(patch) {
+    const next = { ...editing, ...patch };
+    setEditing(next);
+    onChange(replaceExcerpt(next));
+  }
   const label = shot ? `Shot ${shot.sceneId} text` : 'Full screenplay';
   async function finishEditing() {
     if (!dirty || await onSave()) setEditing(null);
@@ -156,6 +174,15 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
               </span>
             )}
           </div>
+          {shot && <div className="flex flex-wrap gap-2">
+            <label className="flex flex-col gap-1 text-xs">Duration in seconds
+              <input type="number" min="0.1" max="3600" step="0.001" value={editing.seconds} readOnly={disabled}
+                className="w-28 rounded border border-port-border bg-port-bg p-2" onChange={event => revise({ seconds: event.target.value })} />
+            </label>
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">Camera direction
+              <input value={editing.direction} readOnly={disabled} className="w-full rounded border border-port-border bg-port-bg p-2" onChange={event => revise({ direction: event.target.value.replace(/[\r\n]+/g, ' ') })} />
+            </label>
+          </div>}
           <textarea
             id="film-text"
             className="min-h-48 w-full flex-1 resize-none rounded border border-port-border bg-port-bg p-3 font-mono text-xs leading-relaxed focus:border-port-accent"
@@ -166,8 +193,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
             onChange={(event) => {
               const text = event.target.value;
               if (!shot) return onChange(text);
-              setEditing({ ...editing, text });
-              onChange(editing.before + text.replaceAll('\n', editing.newline) + editing.after);
+              revise({ text });
             }}
           />
         </div>

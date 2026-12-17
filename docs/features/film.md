@@ -2,16 +2,22 @@
 
 Open **Create → Film** or **Open in Film** on a Writers Room draft. Both editors share the active draft, its versions and its Cast links. No song, analysis, provider or model call is required.
 
+## Find a project
+
+The library opens on screenplays. Search titles across the library, sort by title or last update, or choose **All writing** to start from a story. The featured screenplay shows running time, scene and shot counts, and which shots have takes. Select a thumbnail to preview a still without changing the draft. Film remembers the last shot rehearsed in this browser and offers **Resume** when that screenplay and version are featured again.
+
 ## Write and rehearse
 
 Choose **Write screenplay** for a new project. For an existing film, **Read & edit script** opens the formatted screenplay at the shot currently on screen. Bookmark a shot at `/film/:workId/script/:shotId`.
 
-- Use **Edit** beside a shot for action, dialogue, narration and sound notes. The camera direction, timing and leading take notes stay outside the passage.
+- Use **Edit** beside a shot for action, dialogue, narration and sound notes. Edit duration and camera direction alongside the passage. Leading take notes stay attached. Setting a duration or direction on a provisional shot adds a shot note.
 - Choose **Edit full text** for headings, shot order, camera notes, timing and takes. On a saved draft, **Import .fountain** loads a local screenplay for review. Use **Export .fountain** to keep a text copy with gallery filenames. Media files travel separately.
 - **Done editing** saves changes to the active Writers Room version and returns to the formatted script. This works for both a single shot and the full text. If the save fails or you keep typing during the save, the editor stays open with your latest text.
 - **Save script** or ⌘S / Ctrl+S saves without leaving the editor. **Rehearse** previews changes even before you save. Fix invalid notes before rehearsal. Local audition files remain available while switching between script and rehearsal.
 - **New version** copies the saved text and makes that copy active. Use it before beginning a rewrite if you want to preserve an earlier cut. Save changes before preparing new media.
 - If another editor changed the version or text, save and snapshot requests with the original draft ID and content hash return a conflict. Export the unsaved text before reloading to reconcile changes.
+
+Film also offers the project title, status and active version controls in the header. Save unsaved edits before changing versions; switching versions clears temporary auditions.
 
 ## Group a film into chapters
 
@@ -42,6 +48,8 @@ The second hand sticks.
 The notes are a small screenplay convention. The reader supports plain text, scene headings, action, speaker blocks and these notes. Keep the same shot IDs across revisions for bookmarks. Reusing an ID or giving an invalid duration produces a warning. Cues occupy their shot's span. They are editorial suggestions until timed against recorded sound.
 
 ## Review and generate
+
+Use **Filter shots** to find shots with or without takes, or shots with spoken lines.
 
 - Use Play or Space, the ruler, shot stepper and zoom controls to rehearse the cut. The timeline shows narration, dialogue and sound direction separately. **Voice cues** downloads the spoken lines with their shot windows. **Try narration** places a local recording at time zero.
 - Choose **Prepare a frame or clip**. Review the editable prompt drawn from the scene heading, camera direction and action. Dialogue and narration stay separate. Open Video Gen directly, or open Image Gen and send the selected frame to Video Gen. Select the provider and model in the generator. Opening a form spends no credits.

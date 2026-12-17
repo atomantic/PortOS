@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
@@ -11,7 +11,7 @@ import { filmLookPreset } from '../lib/filmLook.js';
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(),
-  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(),
+  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
 }));
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
@@ -93,6 +93,64 @@ function open(path) {
 }
 
 describe('Film', () => {
+  it('features one screenplay and searches the paged library', async () => {
+    const row = { ...draft, kind: 'screenplay', status: 'revision', draftCount: 1, wordCount: 20 };
+    listWritersRoomWorks.mockResolvedValue({ items: [row], nextCursor: null, total: 1 });
+    getWritersRoomWork.mockResolvedValue(row);
+    open('/film');
+    expect(await screen.findByText('1 shot with takes')).toBeInTheDocument();
+    expect(listWritersRoomWorks).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'screenplay', sort: 'recent' }), expect.anything());
+    fireEvent.change(screen.getByLabelText('Project type'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Sort projects'), { target: { value: 'title' } });
+    listWritersRoomWorks.mockResolvedValueOnce({ items: [], total: 0, nextCursor: null });
+    fireEvent.change(screen.getByLabelText('Search projects'), { target: { value: 'Dawn' } });
+    await screen.findByText('No matching projects');
+    expect(listWritersRoomWorks).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Dawn', sort: 'title' }), expect.anything());
+  });
+
+  it('retimes a shot without rewriting take notes, line endings or neighbouring shots', async () => {
+    const original = draft.activeDraftBody.replaceAll('\n', '\r\n');
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody: original });
+    open('/film/example/script/pier');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit shot pier' }));
+    fireEvent.change(screen.getByLabelText('Duration in seconds'), { target: { value: '8.5' } });
+    fireEvent.change(screen.getByLabelText('Camera direction'), { target: { value: 'Handheld' } });
+    const text = screen.getByLabelText('Shot pier text');
+    fireEvent.change(text, { target: { value: text.value.replace('drifts', 'docks') } });
+    fireEvent.click(screen.getByText('Edit full text'));
+    expect(screen.getByLabelText('Full screenplay').value).toBe(original.replace('4s | Long lens.', '8.5s | Handheld').replace('drifts', 'docks'));
+  });
+
+  it('filters takes and resumes the last reviewed shot from a saved version', async () => {
+    const work = { ...draft, kind: 'screenplay', activeDraftVersionId: 'resume-v1', drafts: [{ id: 'resume-v1', label: 'First' }] };
+    listWritersRoomWorks.mockResolvedValueOnce({ items: [work], nextCursor: null, total: 1 });
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example/shot/cabin');
+    fireEvent.change(await screen.findByLabelText('Filter shots'), { target: { value: 'missing' } });
+    expect(within(screen.getByRole('list', { name: 'Shot list' })).getByRole('button', { name: /cabin/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Shot list' })).queryByRole('button', { name: /pier/ })).toBeNull();
+    fireEvent.click(screen.getByText('All drafts'));
+    expect(await screen.findByRole('link', { name: 'Resume shot cabin' })).toHaveAttribute('href', '/film/example/shot/cabin');
+  });
+
+  it('changes project metadata without losing the screenplay and switches to another saved version', async () => {
+    const work = { ...draft, status: 'drafting', activeDraftVersionId: 'v2', drafts: [{ id: 'v1', label: 'First' }, { id: 'v2', label: 'Second' }] };
+    getWritersRoomWork.mockResolvedValue(work);
+    updateWritersRoomWork.mockResolvedValueOnce({ id: work.id, title: 'New title' }).mockResolvedValueOnce({ id: work.id, status: 'revision' });
+    setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, title: 'New title', status: 'revision', activeDraftVersionId: 'v1', activeDraftBody: 'EXT. SEA\nThe first draft.' });
+    open('/film/example/script');
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename A Journey' }));
+    fireEvent.change(screen.getByLabelText('Film title'), { target: { value: 'New title' } });
+    fireEvent.click(screen.getByText('Rename'));
+    await screen.findByRole('button', { name: 'Rename New title' });
+    fireEvent.change(screen.getByLabelText('Project status'), { target: { value: 'revision' } });
+    await waitFor(() => expect(updateWritersRoomWork).toHaveBeenLastCalledWith('example', { status: 'revision' }, { silent: true }));
+    expect(within(screen.getByRole('region', { name: 'Screenplay' })).getByText('A boat drifts.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Active version'), { target: { value: 'v1' } });
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Screenplay' })).getByText('The first draft.')).toBeInTheDocument());
+    expect(screen.getByLabelText('Active version')).toHaveValue('v1');
+  });
+
   it('imports a Film bundle and offers an export with a reference mismatch notice', async () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
     importFilmBundle.mockResolvedValueOnce({ work: { id: 'example' } });
@@ -143,7 +201,7 @@ describe('Film', () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [{ id: 'example', title: 'A Journey', kind: 'screenplay' }], nextCursor: null, total: 1 });
     getWritersRoomWork.mockResolvedValue(draft);
     open('/film');
-    fireEvent.click(await screen.findByRole('link', { name: /A Journey/ }));
+    fireEvent.click(await screen.findByRole('link', { name: /^A Journey/ }));
     expect(await screen.findByText('A boat drifts.')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Frame' })).toHaveAttribute('src', '/data/images/pier.png');
     fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
@@ -237,7 +295,7 @@ describe('Film', () => {
     expect(screen.getByText('Prepare a frame or clip')).toBeInTheDocument();
     snapshotWritersRoomDraft.mockResolvedValueOnce({ ...draft, activeDraftVersionId: 'two', drafts: [{ id: 'two', label: 'Draft 2' }] });
     fireEvent.click(button('New version'));
-    await screen.findByText(/Draft 2/);
+    await waitFor(() => expect(screen.getByLabelText('Active version')).toHaveValue('two'));
     expect(snapshotWritersRoomDraft).toHaveBeenCalledWith('example', undefined, { silent: true, baseDraft: next });
     expect(screen.getByText('We came back.', { selector: 'blockquote' })).toBeInTheDocument();
   });
