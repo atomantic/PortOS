@@ -1,0 +1,291 @@
+/**
+ * CDP pinned navigation orchestration: opens a blank / disposable tab, drives
+ * Page.navigate while capturing Network events, and gates the read on the pure
+ * SSRF verification in lib/browserPinnedNavigation.js. Re-exported from
+ * browserService.js.
+ */
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { readResponseJson } from '../../lib/readResponseJson.js';
+import { scrubEphemeralSecretsDeep } from '../../lib/secretText.js';
+import { pickMainFrameHops, ssrfPinRefusalReason } from '../../lib/browserPinnedNavigation.js';
+import {
+  browserEvents, cdpRequest, openCdpSession, listCdpPages, getCdpVersion,
+  HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
+} from '../browserService.js';
+
+// Session-scoped CDP commands the pinned tab issues after `Network.enable` and
+// BEFORE `Page.navigate`, so that the main document arrives with a peer address
+// the SSRF pin can actually verify. Both remove a delivery path that hands
+// Chrome a response it cannot annotate with a `remoteIPAddress`:
+//   - `setBypassServiceWorker`: a SW-mediated document carries no peer address
+//     even when the worker passed the fetch straight through to the network,
+//     which made every PWA unreadable behind the fail-closed empty-IP gate.
+//   - `setCacheDisabled`: a document served from the HTTP/prefetch cache made no
+//     connection at all, so nothing about the *current* resolution of its host
+//     was verified — a body cached earlier from a since-blocked address would be
+//     ingested unpinned. Forcing a real fetch is what the pin is for.
+// Both are scoped to this fresh, disposable tab, so the user's normal browsing
+// is unaffected; cookies are untouched, so a signed-in session still applies.
+// Ids are offset well past the navigate (2) / read (3) request ids.
+const PIN_SETUP_COMMANDS = [
+  { method: 'Network.setBypassServiceWorker', params: { bypass: true } },
+  { method: 'Network.setCacheDisabled', params: { cacheDisabled: true } },
+];
+const PIN_SETUP_ID_BASE = 10;
+
+// Close a CDP tab by target id (best-effort). Used by `navigateToUrlPinned` to
+// fail closed after an SSRF-pin refusal (a tab that connected to a disallowed
+// address is torn down rather than left open for the DOM reader) AND to tear
+// down a tab it read from itself (`closeAfterRead`). Read callers should NOT
+// call this for a tab whose read `navigateToUrlPinned` performed — that tab is
+// already closed. It stays exported for callers that own a tab outright: a
+// handoff, or `POST /api/browser/navigate`, whose tab IS the deliverable.
+export async function closeCdpPage(id) {
+  if (!id) return;
+  await cdpRequest(`/json/close/${id}`, { timeout: HEALTH_TIMEOUT_MS }).catch(() => {});
+  browserEvents.emit('pages:changed');
+}
+async function withDisposableBrowserTarget(read, commandTimeoutMs) {
+  const version = await getCdpVersion();
+  const browser = await openCdpSession(version?.webSocketDebuggerUrl, { commandTimeoutMs });
+  let browserContextId;
+  try {
+    ({ browserContextId } = await browser.send('Target.createBrowserContext', { disposeOnDetach: true }));
+    if (!browserContextId) throw new Error('CDP did not return a disposable browser context');
+    const { targetId } = await browser.send('Target.createTarget', {
+      url: 'about:blank', browserContextId, hidden: true, background: true,
+    });
+    if (!targetId) throw new Error('CDP did not create a disposable page target');
+    const target = (await listCdpPages({ strict: true })).find(page => page.id === targetId);
+    if (!target?.webSocketDebuggerUrl) throw new Error('CDP did not return a disposable page target');
+    return await read(target);
+  } finally {
+    try {
+      if (browserContextId) await browser.send('Target.disposeBrowserContext', { browserContextId });
+    } catch {
+      // Chrome also disposes this context when its owning session detaches.
+      console.warn('⚠️ CDP could not explicitly dispose the temporary browser context');
+    } finally {
+      browser.close();
+    }
+  }
+}
+
+/**
+ * Navigate to a URL in a fresh tab and verify — against Chrome's OWN reported
+ * connection IP — that EVERY main-frame hop connected to an allowed address:
+ * the initial `Page.navigate`, every HTTP redirect, AND any client-side
+ * top-level navigation (meta-refresh / `location.replace`) that fires during the
+ * post-load `settleMs` window. This closes the DNS-rebinding TOCTOU a
+ * pre-navigation `dns.lookup` cannot — Chrome resolves DNS itself, so we open a
+ * BLANK tab, subscribe to CDP Network events, THEN drive `Page.navigate`, keep
+ * the subscription open across the settle window, and check the
+ * `remoteIPAddress` Chrome actually dialed for each hop. The tab also bypasses
+ * the site's service worker and disables its cache (`PIN_SETUP_COMMANDS`), so
+ * the main document is fetched by Chrome itself and therefore carries a
+ * pinnable peer IP instead of arriving from a store we can't verify.
+ *
+ * `verifyRemoteIp(ip)` returns false to refuse. On ANY refusal (unverifiable /
+ * empty IP, a navigation that never yields a document response, or a top-level
+ * nav still in flight) we fail closed: close the tab and throw, so a
+ * rebind-to-private answer never reaches the caller.
+ *
+ * When `evaluateExpression` is given, the DOM read runs on the SAME CDP session
+ * (a `Runtime.evaluate` after settle), and the pin is RE-checked over events
+ * captured up to and during that read — so there is no gap between "stop
+ * monitoring" and "read the DOM" for a late client-side navigation to slip
+ * through. The evaluated value is returned as `evalResult` (or null). Without
+ * `evaluateExpression` the caller gets a page handle to read separately.
+ *
+ * TAB OWNERSHIP follows the read, and is NOT the caller's to remember:
+ * `closeAfterRead` defaults to true exactly when `evaluateExpression` was
+ * supplied, because a tab we already read from is scratch — leaving it open
+ * litters the user's browser one tab per navigation (which is precisely how the
+ * catalog URL ingest and the Stacker News identity check each leaked). So the
+ * teardown happens HERE, on both the refusal path and the success path. Only a
+ * caller that omits `evaluateExpression` — one for whom the TAB is the
+ * deliverable (a browser handoff, `POST /api/browser/navigate`) — gets a tab
+ * back to close on its own schedule. Pass `closeAfterRead: false` to read AND
+ * keep the tab; passing it explicitly decides teardown either way.
+ * `disposableContext` uses an off-the-record context without profile history or
+ * existing sign-ins. It always disposes the entire context before returning.
+ *
+ * Because of that, `id` / `webSocketDebuggerUrl` in the return value name a
+ * CLOSED tab whenever this function performed the read. They are still returned
+ * (for logging and for the `closeAfterRead: false` case) but must NOT be used to
+ * re-derive a handoff URL, re-evaluate on the session, or close the tab again.
+ *
+ * The caller does NOT sleep — the settle wait happens HERE, so the DOM has had
+ * `settleMs` to render (and every navigation in that window is pinned) by the
+ * time this resolves. A DOM read also returns the final document's `responseStatus`.
+ */
+export async function navigateToUrlPinned(url, {
+  verifyRemoteIp,
+  dispatchRequest,
+  settleMs = 0,
+  navigateTimeoutMs = NAVIGATE_TIMEOUT_MS,
+  evaluateExpression = null,
+  evaluateTimeoutMs = CDP_EVALUATE_TIMEOUT_MS,
+  closeAfterRead = Boolean(evaluateExpression),
+  disposableContext = false,
+} = {}) {
+  if (typeof verifyRemoteIp !== 'function') {
+    throw new Error('navigateToUrlPinned requires a verifyRemoteIp(ip) predicate');
+  }
+
+  const read = target => readPinnedTarget(target, url, {
+    verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs,
+  });
+  if (disposableContext) return withDisposableBrowserTarget(read, navigateTimeoutMs);
+
+  // Open a BLANK tab first so Network listeners attach BEFORE the target URL is
+  // fetched — `/json/new?<url>` would navigate immediately and we'd miss the
+  // document request (and its remoteIPAddress).
+  const response = await cdpRequest('/json/new?about:blank', { method: 'PUT', timeout: navigateTimeoutMs });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`CDP open-blank failed (${response.status})`);
+  }
+  browserEvents.emit('pages:changed');
+  const target = await readResponseJson(response, { fallback: null, emptyValue: null });
+  if (!target?.id || !target?.webSocketDebuggerUrl) {
+    throw new Error('CDP open-blank returned a malformed response');
+  }
+
+  let keepTab = false;
+  try {
+    const page = await read(target);
+    keepTab = !closeAfterRead;
+    return page;
+  } finally {
+    if (keepTab) browserEvents.emit('pages:changed');
+    else await closeCdpPage(target.id);
+  }
+}
+
+async function readPinnedTarget(target, url, {
+  verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs,
+}) {
+  const READ_ID = 3;
+  const { default: WebSocket } = await import('ws');
+  const messages = [];
+  const result = await new Promise((resolve) => {
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    let settled = false;
+    let phase = 'nav';
+    // The top frame's id, reported by the `Page.navigate` response (id 2). Threaded
+    // into the pin so ONLY the top document gates the pending/empty-IP checks —
+    // slow/cached iframes (which also carry `requestId === loaderId`) don't.
+    let topFrameId = null;
+    let overallTimer;
+    let settleTimer = null;
+    let evalTimer = null;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(overallTimer);
+      clearTimeout(settleTimer);
+      clearTimeout(evalTimer);
+      try { ws.close(); } catch {}
+      resolve(value);
+    };
+    // Overall cap: fail closed if the FIRST document response never arrives.
+    overallTimer = setTimeout(
+      () => finish({ ok: false, reason: 'navigation timed out before the document response' }),
+      navigateTimeoutMs,
+    );
+
+    // Settle expired: verify everything captured so far, then either read the DOM
+    // on THIS same session (so no monitoring gap) or resolve for a separate read.
+    const onSettleEnd = () => {
+      const bad = ssrfPinRefusalReason(messages, verifyRemoteIp, url, topFrameId);
+      if (bad) return finish({ ok: false, reason: bad });
+      if (!evaluateExpression) {
+        const { finalUrl } = pickMainFrameHops(messages, topFrameId);
+        return finish({ ok: true, finalUrl, evalResult: null });
+      }
+      phase = 'read';
+      evalTimer = setTimeout(() => finish({ ok: false, reason: 'DOM read timed out' }), evaluateTimeoutMs);
+      try {
+        ws.send(JSON.stringify({
+          id: READ_ID,
+          method: 'Runtime.evaluate',
+          params: { expression: evaluateExpression, returnByValue: true, awaitPromise: true },
+        }), (err) => {
+          if (err) finish({ ok: false, reason: 'CDP websocket error during DOM read' });
+        });
+      } catch {
+        finish({ ok: false, reason: 'CDP websocket error during DOM read' });
+      }
+    };
+
+    ws.on('open', async () => {
+      try {
+        ws.send(JSON.stringify({ id: 1, method: 'Network.enable' }));
+        PIN_SETUP_COMMANDS.forEach((cmd, i) => ws.send(JSON.stringify({ id: PIN_SETUP_ID_BASE + i, ...cmd })));
+        const navigate = () => {
+          if (!settled) ws.send(JSON.stringify({ id: 2, method: 'Page.navigate', params: { url } }));
+        };
+        // The URL stays local until the caller authorizes the handoff after blank-tab setup.
+        if (dispatchRequest) await dispatchRequest(navigate);
+        else navigate();
+      } catch (error) {
+        finish({ ok: false, error });
+      }
+    });
+    ws.on('message', (data) => {
+      const msg = safeJSONParse(data.toString(), null, { context: 'cdp-pin' });
+      if (!msg) return;
+      // A Page.navigate Chrome rejects outright (bad scheme, etc.) errors on id 2;
+      // otherwise its result carries the top frame's `frameId` we pin against.
+      if (msg.id === 2) {
+        if (msg.error) return finish({ ok: false, reason: 'CDP rejected navigation' });
+        if (msg.result?.frameId) topFrameId = msg.result.frameId;
+        return;
+      }
+      const setupIndex = msg.id - PIN_SETUP_ID_BASE;
+      if (setupIndex >= 0 && setupIndex < PIN_SETUP_COMMANDS.length) {
+        // Non-fatal: a Chrome that rejects one of these just keeps its service
+        // worker / cache in front of the document, and the empty-IP gate still
+        // fails closed on the unpinnable response — never under-verifies.
+        if (msg.error) console.warn(`⚠️ CDP ${PIN_SETUP_COMMANDS[setupIndex].method} rejected`);
+        return;
+      }
+      if (msg.id === READ_ID) {
+        // DOM read returned. RE-verify over ALL events captured up to now: any
+        // top-level navigation that committed during the read is in `messages`,
+        // so a late rebind that changed the page under us fails closed here.
+        const bad = ssrfPinRefusalReason(messages, verifyRemoteIp, url, topFrameId);
+        if (bad) return finish({ ok: false, reason: bad });
+        const evalResult = (msg.error || msg.result?.exceptionDetails) ? null : scrubEphemeralSecretsDeep(msg.result?.result?.value ?? null);
+        const { finalUrl, responseStatus } = pickMainFrameHops(messages, topFrameId);
+        return finish({ ok: true, finalUrl, responseStatus, evalResult });
+      }
+      if (!msg.method) return;
+      messages.push(msg);
+      // First main-frame document RESPONSE (type 'Document', emitted before any
+      // sub-frame doc) starts the settle window; keep capturing across it so a
+      // client-side navigation during settle is pinned too.
+      if (phase === 'nav' && msg.method === 'Network.responseReceived' && msg.params?.type === 'Document' && !settleTimer) {
+        clearTimeout(overallTimer);
+        settleTimer = setTimeout(onSettleEnd, settleMs);
+      }
+    });
+    ws.on('error', () => finish({ ok: false, reason: 'CDP websocket error during navigation' }));
+    ws.on('close', () => finish({ ok: false, reason: 'CDP websocket closed during navigation' }));
+  });
+
+  if (!result.ok) {
+    if (result.error) throw result.error;
+    throw new Error(`refusing to ingest: ${result.reason}`);
+  }
+
+  return {
+    id: target.id,
+    url: result.finalUrl || url,
+    title: '',
+    webSocketDebuggerUrl: target.webSocketDebuggerUrl,
+    evalResult: result.evalResult,
+    ...(evaluateExpression ? { responseStatus: result.responseStatus } : {}),
+  };
+}
