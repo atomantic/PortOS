@@ -20,8 +20,8 @@ import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { getDownloads } from './browser/downloads.js';
 import {
   browserEvents, effectiveBrowserEndpoints, browserCdpAddress, canUseBrowserCdp, assertBrowserAllowed,
-  withBrowserMutation, loadConfig, saveConfig, getConfig, updateConfig, cdpRequest, listCdpPages,
-  openCdpSession, getCdpVersion, DEFAULT_DOWNLOAD_DIR, HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
+  withBrowserMutation, loadConfig, getConfig, cdpRequest, listCdpPages,
+  getCdpVersion, DEFAULT_DOWNLOAD_DIR, HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
 } from './browser/cdpClient.js';
 
 // The CDP base layer lives in the browser/ submodule (cdpClient); re-exported so importers keep one address.
