@@ -176,4 +176,13 @@ describe('LocalPersistentMindSetupCard', () => {
     await act(async () => { socketHandlers.get('software:changed')({ reason: 'ollama' }); });
     expect(getLocalPersistentMindSetup).toHaveBeenCalledTimes(3);
   });
+
+  it('follows the host signal instead of subscribing to progress itself', async () => {
+    const ui = (signal) => <MemoryRouter><LocalPersistentMindSetupCard progressSignal={signal} /></MemoryRouter>;
+    const { rerender } = render(ui(0));
+    await screen.findByTestId('local-persistent-mind-setup');
+    expect(socketHandlers.has('localLlm:progress')).toBe(false);
+    rerender(ui(1));
+    await waitFor(() => expect(getLocalPersistentMindSetup).toHaveBeenCalledTimes(2));
+  });
 });

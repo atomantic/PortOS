@@ -7,6 +7,7 @@ import LocalLlmRuntimesView from './LocalLlmRuntimesView.jsx';
 
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getLocalLlmStatus: vi.fn(),
+  getLocalPersistentMindSetup: vi.fn().mockResolvedValue({ applicable: false }),
   getLocalLlmCatalog: vi.fn(),
   getLocalLlmHuggingFaceSearch: vi.fn(),
   installLocalLlmModel: vi.fn(),

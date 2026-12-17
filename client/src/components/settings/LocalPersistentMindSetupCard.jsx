@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import {
   AlertTriangle,
@@ -23,6 +23,7 @@ import {
   installLocalLlmBackend,
   installLocalLlmModel,
 } from '../../services/apiLocalLlm.js';
+import { isTerminalLocalLlmProgress } from '../../lib/localLlmBackends.js';
 import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -45,22 +46,29 @@ const CATALOG_PAGE = {
 // Installs and service starts run elsewhere too (Runtimes card, Software page),
 // so re-read the checklist when one of them finishes.
 const SETUP_EVENTS = ['localLlm:progress', 'software:changed'];
-const TERMINAL_PROGRESS = new Set(['complete', 'error', 'canceled', 'cancelled']);
+const SOFTWARE_EVENTS = ['software:changed'];
 const readSetup = () => getLocalPersistentMindSetup({ silent: true });
-const isSetupChange = (frame, event) => event !== 'localLlm:progress' || TERMINAL_PROGRESS.has(frame?.event);
+const isSetupChange = (frame, event) => event !== 'localLlm:progress' || isTerminalLocalLlmProgress(frame);
 
 export default function LocalPersistentMindSetupCard({
   className = '',
   compact = false,
   onApplied,
+  // A host that already owns the `localLlm:progress` subscription passes a
+  // counter it bumps on finished operations, so the card adds no second one.
+  progressSignal,
 }) {
   const { data: setup, loading, error: loadError, refetch } = useSocketResource(readSetup, {
-    events: SETUP_EVENTS,
+    events: progressSignal === undefined ? SETUP_EVENTS : SOFTWARE_EVENTS,
     matchesEvent: isSetupChange,
   });
   const [busy, setBusy] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const mounted = useMounted();
+
+  useEffect(() => {
+    if (progressSignal) refetch();
+  }, [progressSignal, refetch]);
 
   // Refresh keeps the card and its buttons mounted so keyboard focus survives.
   const refresh = useSingleFlight(async () => {

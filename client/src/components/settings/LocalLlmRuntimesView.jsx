@@ -41,7 +41,7 @@ import LocalPersistentMindSetupCard from './LocalPersistentMindSetupCard.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
 import LocalLlmBackendCard from './LocalLlmBackendCard.jsx';
 import DownloadPreflightConfirm from '../models/DownloadPreflightConfirm.jsx';
-import { LOCAL_LLM_BACKENDS as BACKENDS, localLlmBackendLabel as labelFor } from '../../lib/localLlmBackends.js';
+import { LOCAL_LLM_BACKENDS as BACKENDS, localLlmBackendLabel as labelFor, isTerminalLocalLlmProgress } from '../../lib/localLlmBackends.js';
 
 // Summarize a migrate result for the success toast (per-model statuses → counts).
 function summarizeMigrate(r) {
@@ -166,10 +166,15 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     const stopReconcile = subscribeSocketReconcile(recover);
     return () => stopReconcile();
   }, [loadRuntime]);
+  const [setupSignal, setSetupSignal] = useState(0);
+  const handleProgress = useCallback((frame) => {
+    applyBundleProgress(frame);
+    if (isTerminalLocalLlmProgress(frame)) setSetupSignal((signal) => signal + 1);
+  }, [applyBundleProgress]);
   const {
     status, loading, loadStatus, runAction, installBackend: installRuntimeBackend,
     actionInProgress, busy, progressMsg, confirmAction, setConfirmAction,
-  } = useLocalLlmStatus({ onRefresh: refreshRuntimes, onProgress: applyBundleProgress });
+  } = useLocalLlmStatus({ onRefresh: refreshRuntimes, onProgress: handleProgress });
   const confirmOpenerRef = useRef(null);
   const openConfirmation = (action, opener) => {
     confirmOpenerRef.current = opener;
@@ -607,7 +612,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       <details className="bg-port-card border border-port-border rounded-xl p-4">
         <summary className="cursor-pointer text-sm font-medium text-gray-300">Setup guidance and recommendations</summary>
         <div className="mt-4 space-y-4">
-          <LocalPersistentMindSetupCard />
+          <LocalPersistentMindSetupCard progressSignal={setupSignal} />
           <HardwareLlmRecommendation />
         </div>
       </details>
