@@ -26,6 +26,6 @@ export const awaitEnabled = (elementOrGetter) => waitFor(() => {
   return el;
 });
 
-export const findEnabledByLabelText = (label) => awaitEnabled(() => screen.getByLabelText(label));
+export const findEnabledByLabelText = (label, options) => awaitEnabled(() => screen.getByLabelText(label, options));
 
 export const findEnabledByRole = (role, options) => awaitEnabled(() => screen.getByRole(role, options));

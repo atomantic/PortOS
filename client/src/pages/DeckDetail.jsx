@@ -21,7 +21,7 @@ import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import { ArrowLeft, Globe, Trash2 } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ProgressBar from '../components/ui/ProgressBar';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import Pill from '../components/ui/Pill';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -485,8 +485,9 @@ function DeckEditor({ id }) {
         rendering={rendering}
       />
 
-      <TabPills tabs={TABS} activeTab={tab} onChange={(next) => updateParams({ tab: next === 'cards' ? null : next })} ariaLabel="Deck sections" />
+      <TabPills tabs={TABS} activeTab={tab} onChange={(next) => updateParams({ tab: next === 'cards' ? null : next })} ariaLabel="Deck sections" controlsIdPrefix="deck-panel" />
 
+      <TabPanel prefix="deck-panel" tabId={tab} className="contents">
       {tab === 'style' ? (
         <DeckStylePanel
           deck={deck}
@@ -509,6 +510,7 @@ function DeckEditor({ id }) {
           onRenderTerminal={onRenderTerminal}
         />
       )}
+      </TabPanel>
 
       <DeckCardDrawer
         deck={deck}

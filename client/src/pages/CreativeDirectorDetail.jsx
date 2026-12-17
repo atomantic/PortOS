@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams, Link } from '../lib/router/ind
 import { ArrowLeft, Clapperboard, ClipboardList, Eye, Film, FileText, LayoutList, Package, Pause, ScrollText, SlidersHorizontal, Square, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader.jsx';
 import RecordStatusLine from '../components/ui/RecordStatusLine.jsx';
-import TabPills from '../components/ui/TabPills.jsx';
+import TabPills, { TabPanel } from '../components/ui/TabPills.jsx';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import toast from '../components/ui/Toast';
@@ -301,10 +301,10 @@ function CreativeDirectorProject({ id, basePath }) {
           onNextAction={runNext}
           leading={<Link to={basePath} aria-label="Back to projects" className="text-port-text-muted hover:text-port-text"><ArrowLeft className="w-4 h-4" /></Link>}
         />
-        <TabPills tabs={tabs} activeTab={activeTab} onChange={goTo} mobileCompact ariaLabel="Video project sections" />
+        <TabPills tabs={tabs} activeTab={activeTab} onChange={goTo} mobileCompact ariaLabel="Video project sections" controlsIdPrefix="cd-panel" />
       </div>
 
-      <div className="flex-1 overflow-auto p-6">
+      <TabPanel prefix="cd-panel" tabId={activeTab} className="flex-1 overflow-auto p-6">
         {showCutAbove && <div className="mb-4"><VideoCutPanel project={project} /></div>}
         {project.workspace === 'video' && activeTab === 'review' && <VideoReviewPanel key={project.id} project={project} onChange={fetchProject} />}
 
@@ -339,7 +339,7 @@ function CreativeDirectorProject({ id, basePath }) {
         {project.workspace === 'video' && activeTab === 'artifacts' && <VideoArtifactsTab project={project} basePath={basePath} />}
         {activeTab === 'segments' && <SegmentsTab project={project} activeAgents={activeAgents} basePath={basePath} onChange={fetchProject} />}
         {activeTab === 'runs' && <RunsTab project={project} />}
-      </div>
+      </TabPanel>
 
       {/* Page-level, not inside the Overview: the status line's "Edit draft" opens it from any tab. */}
       {project.workspace === 'video' && <VideoDraftDrawer open={editingDraft} onClose={() => setEditingDraft(false)} project={project} onSaved={saved => setProject(prev => ({ ...prev, ...saved }))} />}

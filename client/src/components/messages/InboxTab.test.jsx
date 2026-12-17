@@ -498,7 +498,7 @@ describe('InboxTab message selection URL', () => {
     const { container } = renderInbox([neverSyncedAccount]);
 
     expect(await screen.findByText('Example Sender')).toBeInTheDocument();
-    expect(screen.getByRole('tablist', { name: 'Triage filters' })).toHaveClass('overflow-x-auto');
+    expect(screen.getByRole('group', { name: 'Triage filters' })).toHaveClass('flex-wrap');
     const row = screen.getByText('Example Sender').closest('.group');
     expect(row.className).toMatch(/flex-col/);
     expect(row.className).toMatch(/sm:flex-row/);
@@ -508,7 +508,7 @@ describe('InboxTab message selection URL', () => {
   });
 });
 
-describe('InboxTab triage tab bar (#7244)', () => {
+describe('InboxTab triage filter strip (#23811)', () => {
   const message = {
     id: 'message-1',
     accountId: neverSyncedAccount.id,
@@ -520,37 +520,23 @@ describe('InboxTab triage tab bar (#7244)', () => {
     evaluation: { action: 'reply', priority: 'medium' },
   };
 
-  it('keeps one tab stop on the bar and moves it with arrow keys, updating the URL', async () => {
+  it('is a group of pressed-state toggle buttons whose choice lands in the URL', async () => {
     api.getMessageInbox.mockResolvedValue({ messages: [message], total: 1 });
     renderInboxWithLocation([syncedAccount]);
 
-    const tablist = await screen.findByRole('tablist', { name: 'Triage filters' });
-    const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs).toHaveLength(6);
-    // One tab stop for the whole bar — the active "All" filter — and the
-    // per-filter count still rides the tab label.
-    expect(tabs.filter((t) => t.getAttribute('tabindex') === '0')).toHaveLength(1);
-    const allTab = screen.getByRole('tab', { name: /^All/ });
-    expect(allTab).toHaveAttribute('tabindex', '0');
-    expect(within(allTab).getByText('1')).toBeInTheDocument();
+    const group = await screen.findByRole('group', { name: 'Triage filters' });
+    expect(within(group).queryByRole('tab')).toBeNull();
+    const filters = within(group).getAllByRole('button');
+    expect(filters).toHaveLength(6);
+    const allFilter = within(group).getByRole('button', { name: /^All/ });
+    expect(allFilter).toHaveAttribute('aria-pressed', 'true');
+    expect(within(allFilter).getByText('1')).toBeInTheDocument();
 
-    // ArrowRight moves the tab stop and the active filter together; the filter
-    // change lands in the URL like a click does.
-    const replyTab = screen.getByRole('tab', { name: /^Reply/ });
-    allTab.focus();
-    fireEvent.keyDown(allTab, { key: 'ArrowRight' });
-    expect(replyTab).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(replyTab);
+    const replyFilter = within(group).getByRole('button', { name: /^Reply/ });
+    fireEvent.click(replyFilter);
+    expect(replyFilter).toHaveAttribute('aria-pressed', 'true');
+    expect(allFilter).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('location')).toHaveTextContent('triage=reply');
-
-    // Home/End jump to the ends of the bar.
-    const untriagedTab = screen.getByRole('tab', { name: /^Untriaged/ });
-    fireEvent.keyDown(replyTab, { key: 'End' });
-    expect(document.activeElement).toBe(untriagedTab);
-    expect(untriagedTab).toHaveAttribute('aria-selected', 'true');
-    fireEvent.keyDown(untriagedTab, { key: 'Home' });
-    expect(document.activeElement).toBe(allTab);
-    expect(allTab).toHaveAttribute('aria-selected', 'true');
   });
 });
 
@@ -560,11 +546,13 @@ it('retains the requested inbox row and displays the actionable identity conflic
   api.executeMessageAction.mockRejectedValueOnce(Object.assign(new Error('Sync the account and retry.'), { status: 409, code: 'MESSAGE_IDENTITY_CONFLICT' }));
   renderInbox([neverSyncedAccount]);
   expect(await screen.findByText(row.subject)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Delete', exact: true }));
+  // The triage filter chips also read "Delete", so scope to the row's own actions.
+  const rowActions = () => within(screen.getByText(row.subject).closest('.group'));
+  fireEvent.click(rowActions().getByRole('button', { name: 'Delete', exact: true }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Sync the account and retry.'));
   expect(api.executeMessageAction).toHaveBeenCalledWith(row.accountId, row.id, 'delete', { silent: true });
   expect(screen.getByText(row.subject)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Delete', exact: true })).not.toBeDisabled();
+  expect(rowActions().getByRole('button', { name: 'Delete', exact: true })).not.toBeDisabled();
 });
 
 describe('InboxTab deep-linked message read failures', () => {
@@ -650,7 +638,9 @@ it.each([
   api.getMessageInbox.mockResolvedValueOnce({ messages: [row] });
   renderInbox([account]);
   expect(await screen.findByText(row.subject)).toBeInTheDocument();
-  expect(Boolean(screen.queryByRole('button', { name: 'Archive' }))).toBe(archive);
-  expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Review' })).toBeInTheDocument();
+  // The triage filter chips share the Archive/Delete labels; assert on the row's own actions.
+  const rowActions = within(screen.getByText(row.subject).closest('.group'));
+  expect(Boolean(rowActions.queryByRole('button', { name: 'Archive' }))).toBe(archive);
+  expect(rowActions.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+  expect(rowActions.getByRole('button', { name: 'Review' })).toBeInTheDocument();
 });

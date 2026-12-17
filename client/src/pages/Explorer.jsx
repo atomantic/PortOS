@@ -13,7 +13,7 @@ import { useParams, useSearchParams } from '../lib/router/index.js';
 import { Drama, Mountain, Package, SlidersHorizontal, Telescope } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { DEFAULT_EXPLORE_KIND, DEFAULT_VARIATION, EXPLORE_KINDS, EXPLORE_KIND_IDS, validVariation } from '../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../lib/safeStorage';
 import ExplorerStart from '../components/explorer/ExplorerStart';
@@ -60,7 +60,7 @@ export default function Explorer() {
       )}
       navigation={(!filename || settingsOpen) && (
         <div className="space-y-1 border-b border-port-border px-4 py-2 md:px-6">
-          {!filename && <TabPills variant="pills" size="sm" ariaLabel="What to explore" activeTab={kind} onChange={setKind} tabs={KIND_TABS} />}
+          {!filename && <TabPills variant="pills" size="sm" ariaLabel="What to explore" controlsIdPrefix="explorer-panel" activeTab={kind} onChange={setKind} tabs={KIND_TABS} />}
           {settingsOpen && <ExplorerSettings options={options} onChange={saveOptions} />}
         </div>
       )}
@@ -68,7 +68,7 @@ export default function Explorer() {
     >
       {filename
         ? <ExplorerFocus key={filename} filename={filename} kind={kind} options={options} onOptionsChange={saveOptions} />
-        : <ExplorerStart kind={kind} options={options} onOptionsChange={saveOptions} />}
+        : <TabPanel prefix="explorer-panel" tabId={kind} className="contents"><ExplorerStart kind={kind} options={options} onOptionsChange={saveOptions} /></TabPanel>}
     </PageLayout>
   );
 }

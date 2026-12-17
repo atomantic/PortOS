@@ -70,8 +70,8 @@ describe('XSavedPanel', () => {
       .mockResolvedValueOnce({ watch, posts: [{ ...baseline, remoteId: '1050', body: 'Older baseline post' }], counts, nextBefore: null });
 
     renderPanel();
-    const previous = await screen.findByRole('tab', { name: 'Saved before watching (250)' });
-    expect(screen.getByRole('tab', { name: 'Needs a decision (30)' })).toBeInTheDocument();
+    const previous = await screen.findByRole('button', { name: 'Saved before watching (250)' });
+    expect(screen.getByRole('button', { name: 'Needs a decision (30)' })).toBeInTheDocument();
     await user.click(previous);
     await user.click(await screen.findByRole('button', { name: 'Load older' }));
     expect(await screen.findByText('Older baseline post')).toBeInTheDocument();
@@ -94,8 +94,8 @@ describe('XSavedPanel', () => {
       .mockResolvedValueOnce({ watch, posts: [{ ...videoPost, state: 'done', body: 'Reviewed post' }], counts });
 
     renderPanel();
-    await user.click(await screen.findByRole('tab', { name: 'Saved before watching (1)' }));
-    await user.click(screen.getByRole('tab', { name: 'Done (1)' }));
+    await user.click(await screen.findByRole('button', { name: 'Saved before watching (1)' }));
+    await user.click(screen.getByRole('button', { name: 'Done (1)' }));
     expect(await screen.findByText('Reviewed post')).toBeInTheDocument();
     await act(async () => delayed.resolve({ watch, posts: [{ ...videoPost, state: 'baseline', body: 'Stale baseline' }], counts }));
     expect(screen.getByText('Reviewed post')).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe('XSavedPanel', () => {
       .mockReturnValueOnce(refresh.promise);
 
     renderPanel();
-    await user.click(await screen.findByRole('tab', { name: 'Done' }));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
     await user.click(await screen.findByRole('button', { name: 'Refresh preview' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('try again');
     expect(screen.getByText('a short film')).toBeInTheDocument();

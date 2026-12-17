@@ -6,7 +6,7 @@ import {
 } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import useListResource from '../../hooks/useListResource';
@@ -293,9 +293,11 @@ export default function StoryBuilderIndex() {
           onChange={setMode}
           mobileCompact
           ariaLabel="How to start"
+          controlsIdPrefix="story-intake-panel"
           className="px-2 pt-2"
         />
 
+        <TabPanel prefix="story-intake-panel" tabId={mode} className="contents">
         {mode === 'seed' ? (
           <div className="p-4 space-y-3">
             {remixIngredients.length > 0 && (
@@ -343,6 +345,7 @@ export default function StoryBuilderIndex() {
         ) : (
           <ImportPanel intake={intake} />
         )}
+        </TabPanel>
       </section>
 
       {/* Rendered while loading and on failure too — an empty sidebar during a

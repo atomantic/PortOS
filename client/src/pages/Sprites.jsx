@@ -32,7 +32,7 @@ import SpriteDetailHeader from '../components/sprites/SpriteDetailHeader.jsx';
 import ImportPanel from '../components/sprites/ImportPanel.jsx';
 import NewSpritePanel from '../components/sprites/NewSpritePanel.jsx';
 import SpriteSearch from '../components/sprites/SpriteSearch.jsx';
-import TabPills from '../components/ui/TabPills.jsx';
+import TabPills, { TabPanel } from '../components/ui/TabPills.jsx';
 import useDrawerTab from '../hooks/useDrawerTab.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
 import { useSpritePendingRenders } from '../hooks/useSpritePendingRenders.js';
@@ -544,6 +544,7 @@ export default function Sprites() {
                   size="sm"
                   mobileCompact
                   ariaLabel="Sprite workspace"
+                  controlsIdPrefix="sprite-panel"
                   tabs={[
                     { id: 'library', label: 'Assets', icon: Images },
                     { id: 'trimmer', label: 'Loop Trimmer', icon: Scissors },
@@ -552,6 +553,7 @@ export default function Sprites() {
                   onChange={setSpriteTab}
                 />
               )}
+              <TabPanel prefix="sprite-panel" tabId={detail.record.kind === 'character' ? spriteTab : null} className="space-y-4">
               {detail.record.kind === 'character' && spriteTab === 'trimmer' ? (
                 <LoopTrimmer
                   record={detail.record}
@@ -656,6 +658,7 @@ export default function Sprites() {
                   )}
                 </>
               )}
+              </TabPanel>
             </div>
           )}
         </section>

@@ -117,7 +117,7 @@ describe.skipIf(!chrome).each(['idea', 'universeAesthetic', 'production'])('Stor
 async function assertGeometry(page, context) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const geometry = await page.evaluate(() => {
-    const section = document.querySelector('[aria-label="Current story stage"]');
+    const section = document.querySelector('[role="tabpanel"][id^="story-stage-panel-"]');
     const bounds = section.getBoundingClientRect();
     const work = section.querySelector('[aria-label="Stage work"]').getBoundingClientRect();
     const actions = [...section.querySelectorAll('header button')].map(button => button.getBoundingClientRect().toJSON());

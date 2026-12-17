@@ -4,7 +4,7 @@ import { FileText, RefreshCw } from '../components/icons';
 import useContainerWidth from '../hooks/useContainerWidth';
 import SettingsTabsHeader from '../components/settings/SettingsTabsHeader';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import StagesEditor from '../components/prompts/StagesEditor';
 import VariablesEditor from '../components/prompts/VariablesEditor';
@@ -108,6 +108,7 @@ function PromptManagerTabs({ tab }) {
           activeTab={tab}
           onChange={requestTab}
           ariaLabel="Prompt sections"
+          controlsIdPrefix="prompt-panel"
           className="mb-6"
         />
         {pendingTab && dirtyLabel && (
@@ -122,7 +123,9 @@ function PromptManagerTabs({ tab }) {
             onCancel={() => setPendingTab(null)}
           />
         )}
-        <Editor splitPane={splitPane} reloadKey={reloadKey} onDirtyChange={setDirtyLabel} />
+        <TabPanel prefix="prompt-panel" tabId={tab} className="contents">
+          <Editor splitPane={splitPane} reloadKey={reloadKey} onDirtyChange={setDirtyLabel} />
+        </TabPanel>
       </div>
     </div>
   );

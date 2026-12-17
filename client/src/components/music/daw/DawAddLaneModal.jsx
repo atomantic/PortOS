@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus } from '../../icons';
 import Modal from '../../ui/Modal';
 import LoadFailedState from '../../ui/LoadFailedState';
-import TabPills from '../../ui/TabPills';
+import TabPills, { TabPanel } from '../../ui/TabPills';
 import { listTracks } from '../../../services/apiTracks.js';
 import { formatTimecode } from '../../../lib/formatters';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
@@ -86,11 +86,11 @@ export default function DawAddLaneModal({ open, onClose, onImportTake, engines =
   return (
     <Modal open={open} onClose={onClose} ariaLabel="Add a lane" size="lg" panelClassName="rounded-lg border border-port-border bg-port-card p-4">
       <h2 className="mb-3 text-base font-semibold text-white">Add a lane</h2>
-      {tabs.length > 1 && <TabPills tabs={tabs} activeTab={tab} onChange={setTab} ariaLabel="Lane source" />}
-      <div className="mt-3">
+      {tabs.length > 1 && <TabPills tabs={tabs} activeTab={tab} onChange={setTab} ariaLabel="Lane source" controlsIdPrefix="daw-add-lane" />}
+      <TabPanel prefix="daw-add-lane" tabId={tabs.length > 1 ? tab : null} className="mt-3">
         {tab === 'tracks' ? <TrackTakes busy={busy} onImport={(take) => run(() => onImportTake(take))} />
           : engine?.render({ busy, add: (create) => run(create) })}
-      </div>
+      </TabPanel>
       {busy && <p className="mt-2 flex items-center gap-2 text-xs text-gray-400"><Loader2 className="h-3 w-3 animate-spin" /> Adding lane…</p>}
       {error && <p role="alert" className="mt-2 text-xs text-port-error">{error}</p>}
     </Modal>

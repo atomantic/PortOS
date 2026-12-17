@@ -19,7 +19,7 @@ import CrossDomainTab from '../components/insights/CrossDomainTab';
 import GoalScorecardTab from '../components/insights/GoalScorecardTab';
 import ConfidenceBadge from '../components/insights/ConfidenceBadge';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { timeAgo } from '../lib/formatters';
@@ -313,13 +313,14 @@ export default function Insights() {
         activeTab={activeTab}
         onChange={(id) => navigate(`/insights/${id}`)}
         ariaLabel="Insights sections"
+        controlsIdPrefix="insights-panel"
         mobileCompact
       />
 
       {/* Tab content */}
-      <div className="flex-1 overflow-auto p-6">
+      <TabPanel prefix="insights-panel" tabId={activeTab} className="flex-1 overflow-auto p-6">
         {renderTabContent()}
-      </div>
+      </TabPanel>
     </div>
   );
 }

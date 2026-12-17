@@ -5,7 +5,7 @@ import { getBrainSummary, getBrainSettings } from '../services/apiBrain.js';
 import {Brain as BrainIcon} from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useValidTab } from '../hooks/useValidTab';
 import { sameJsonShape } from '../lib/sameJsonShape';
@@ -177,11 +177,12 @@ export default function Brain() {
         onChange={handleTabChange}
         mobileCompact
         ariaLabel="Brain sections"
+        controlsIdPrefix="brain-panel"
       />
 
       {/* Tab content — full-bleed tabs own their own scroll and fill height;
           document-style tabs scroll inside a padded wrapper. */}
-      <div className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-3 sm:p-4'}`}>
+      <TabPanel prefix="brain-panel" tabId={activeTab} className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-3 sm:p-4'}`}>
         {/* The lazy tab chunk lands in a region the page has already sized, so
             reserve that region's card stack rather than centering a spinner in
             it (#4147). Mirror the wrapper: a document-style tab is padded by the
@@ -190,7 +191,7 @@ export default function Brain() {
         <Suspense fallback={<PageSkeleton header="none" label="Loading brain section" cards={3} sidebar={false} padded={fullBleed} />}>
           {renderTabContent()}
         </Suspense>
-      </div>
+      </TabPanel>
     </div>
   );
 }

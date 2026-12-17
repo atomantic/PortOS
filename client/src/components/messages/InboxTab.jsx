@@ -602,6 +602,7 @@ export default function InboxTab({ accounts }) {
         onChange={setActiveTab}
         size="sm"
         ariaLabel="Triage filters"
+        variant="filter"
         className="-mx-1 px-1"
       />
 

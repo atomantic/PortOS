@@ -429,7 +429,7 @@ export default function XSavedPanel({ account }) {
         <TabPills tabs={FILTERS.map((entry) => ({
           ...entry,
           label: counts?.[entry.id] == null ? entry.label : `${entry.label} (${formatCount(counts[entry.id])})`,
-        }))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" />
+        }))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" variant="filter" />
         {loaded
           ? items.length
             ? <div className="mt-4 space-y-3">{items.map((post) => (

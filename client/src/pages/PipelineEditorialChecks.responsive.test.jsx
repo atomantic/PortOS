@@ -82,8 +82,8 @@ describe('PipelineEditorialChecks responsive switch (#1611)', () => {
     // The Catalog <section> heading is the one stacked-hidden on mobile.
     const catalogHeading = screen.getByRole('heading', { name: 'Catalog' });
     const findingsHeading = screen.getByRole('heading', { name: 'Findings' });
-    const catalogSection = catalogHeading.closest('section');
-    const findingsSection = findingsHeading.closest('section');
+    const catalogSection = catalogHeading.closest('[role="tabpanel"]');
+    const findingsSection = findingsHeading.closest('[role="tabpanel"]');
 
     // Both columns always reappear on lg+; only the small-screen visibility flips.
     expect(catalogSection).toHaveClass('lg:block');

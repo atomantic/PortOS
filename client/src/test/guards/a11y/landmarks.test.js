@@ -47,6 +47,39 @@ describe('a11y conventions: landmarks', () => {
     expect(offenders, `<TabPills> without ariaLabel renders an unnamed role="tablist" (WCAG 4.1.2):\n${offenders.join('\n')}`).toEqual([]);
   });
 
+  // A tab that never reaches a panel is announced as a control for nothing:
+  // `controlsIdPrefix` is what gives the active tab its `aria-controls` target
+  // (WCAG 4.1.2), and `<TabPanel>` renders the matching `role="tabpanel"`.
+  // `variant="filter"` renders toggle buttons (no tab role) and so owes no
+  // panel. The allowlist only shrinks; both entries are navigation whose panel
+  // is a routed page rather than a sibling region this component can render.
+  const UNPAIRED_TABPILLS_ALLOWLIST = new Set([
+    // Route-link strip: the panel is whichever routed page the link opens.
+    'src/components/ui/RouteTabsHeader.jsx',
+    // PortOS | iTerm2 switch between two separate pages, hidden when the
+    // `iterm` feature is off, so neither page can own a panel naming its tab.
+    'src/components/shell/ShellSourceSwitch.jsx',
+  ]);
+
+  it('pairs every non-filter <TabPills> with a tabpanel via controlsIdPrefix (#23811)', () => {
+    const unpaired = (src) => [...forEachOpeningTag(src, 'TabPills')]
+      .filter((node) => !/\{\s*\.\.\./.test(node.tag)
+        && normalizedAttributeValue(attributeValue(node.tag, 'variant')) !== 'filter'
+        && attributeValue(node.tag, 'controlsIdPrefix') === null);
+    expect(unpaired('<TabPills tabs={t} activeTab={a} onChange={c} ariaLabel="X" />')).toHaveLength(1);
+    expect(unpaired('<TabPills tabs={t} activeTab={a} onChange={c} variant="pills" />')).toHaveLength(1);
+    expect(unpaired('<TabPills tabs={t} activeTab={a} onChange={c} controlsIdPrefix="x-panel" />')).toEqual([]);
+    expect(unpaired("<TabPills tabs={t} activeTab={a} onChange={c} variant='filter' />")).toEqual([]);
+    expect(unpaired('<TabPills tabs={t} activeTab={a} onChange={c} variant={"filter"} />')).toEqual([]);
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      if (file === 'src/components/ui/TabPills.jsx' || UNPAIRED_TABPILLS_ALLOWLIST.has(file)) continue;
+      const src = rawSourceOf(file);
+      for (const node of unpaired(src)) offenders.push(`${file}:${lineOf(src, node.index)}`);
+    }
+    expect(offenders, `<TabPills> tabs without controlsIdPrefix have no aria-controls target (WCAG 4.1.2). Pass controlsIdPrefix and wrap the content in <TabPanel prefix tabId>, or use variant="filter" for an in-place filter strip:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
   it('routes every tablist through the shared <TabPills> primitive (#7244)', () => {
     // Probe first — the tree is green by construction (the four audited sites
     // moved onto TabPills in the same change), so nothing in it pins what the

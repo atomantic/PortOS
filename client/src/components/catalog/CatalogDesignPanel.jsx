@@ -20,7 +20,7 @@ import MediaJobThumb from '../pipeline/MediaJobThumb';
 import IngredientPicker from '../IngredientPicker';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import MoodBoardPinPicker from '../storyboards/MoodBoardPinPicker';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import CatalogImagePreview from './CatalogImagePreview';
 import MediaImage from '../MediaImage';
 
@@ -340,8 +340,9 @@ function PickedActions({ ingredientId, take, isCanon, forms, images, disabled, o
         </div>
       </div>
     </div>
-    <TabPills variant="pills" size="sm" ariaLabel="Next round from this take" activeTab={action} onChange={setAction}
+    <TabPills variant="pills" size="sm" ariaLabel="Next round from this take" controlsIdPrefix={`${id}-round`} activeTab={action} onChange={setAction}
       tabs={ACTIONS.filter(([key]) => key !== 'age' || forms.length).map(([key, label]) => ({ id: key, label }))} />
+    <TabPanel prefix={`${id}-round`} tabId={action} className="contents">
     {action === 'feature' && <label htmlFor={`${id}-feature`} className="block space-y-1 text-xs"><span>Feature</span>
       <select id={`${id}-feature`} value={feature} disabled={disabled} onChange={(e) => setFeature(e.target.value)} className={fieldClass}>
         {Object.entries(DESIGN_FEATURES).map(([key, f]) => <option key={key} value={key}>{f.label}</option>)}
@@ -407,5 +408,6 @@ function PickedActions({ ingredientId, take, isCanon, forms, images, disabled, o
     <button type="button" onClick={async () => { if (await onRender(body)) setNote(''); }} disabled={disabled || !ready || !preview.preview || isTextOverLimit(note, DESIGN_NOTE_LIMIT)}
       className={buttonClass}>Render {lines.length || count} takes</button>
     {ready && <ModelInputPreview preview={preview} prompt={note} />}
+    </TabPanel>
   </div>;
 }

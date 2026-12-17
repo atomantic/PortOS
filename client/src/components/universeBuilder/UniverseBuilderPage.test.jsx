@@ -40,7 +40,7 @@ vi.mock('../media/MediaPreview', () => ({ default: () => null }));
 vi.mock('../sharing/OriginBadge', () => ({ default: () => null }));
 vi.mock('../sharing/ShareToButton', () => ({ default: () => null }));
 vi.mock('../sharing/SyncToPeerButton', () => ({ default: () => null }));
-vi.mock('../ui/TabPills', () => ({ default: () => null }));
+vi.mock('../ui/TabPills', () => ({ default: () => null, TabPanel: ({ children }) => children }));
 vi.mock('./CompositeSheetsEditor', () => ({ default: () => null }));
 vi.mock('./RenderTab', () => ({ default: () => null }));
 vi.mock('./UniverseBibleTab', () => ({ default: () => null }));

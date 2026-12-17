@@ -22,7 +22,7 @@ import { characterHeightStat } from '../../../../server/lib/catalog/catalogAppea
 import { CHARACTER_FRAMEWORK_EDITOR_FIELDS, CHARACTER_MOTIVATIONS_FIELD, CHARACTER_SECRETS_FIELD } from '../../lib/characterFramework';
 import useFieldDraft from '../../hooks/useFieldDraft';
 import VoicePicker from '../voice/VoicePicker';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { DraftCommitMode } from '../../hooks/useDraftCommitMode';
 import BoxedSection from './character/BoxedSection';
@@ -283,9 +283,9 @@ function CharacterDetailForm({ entry, universeId = null, onPatch, onExpand, expa
         </aside>
         <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-2">
           <TabPills tabs={SHEET_PAGES} activeTab={activePage} onChange={setActivePage}
-            variant="pills" size="sm" mobileCompact ariaLabel={`${entry.name} sheet page`} />
+            variant="pills" size="sm" mobileCompact ariaLabel={`${entry.name} sheet page`} controlsIdPrefix={`${entry.id}-sheet`} />
           {SHEET_PAGES.map((page) => (
-            <div key={page.id} role="tabpanel" aria-label={page.label} hidden={activePage !== page.id}>
+            <TabPanel key={page.id} prefix={`${entry.id}-sheet`} tabId={page.id} hidden={activePage !== page.id}>
               {activePage === page.id || visited[page.id] ? (
                 <div className="space-y-3">
                   {page.id === 'attributes' ? <>
@@ -338,7 +338,7 @@ function CharacterDetailForm({ entry, universeId = null, onPatch, onExpand, expa
                   </> : null}
                 </div>
               ) : null}
-            </div>
+            </TabPanel>
           ))}
         </div>
       </div>

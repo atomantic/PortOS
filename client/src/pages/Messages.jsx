@@ -5,7 +5,7 @@ import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { getMessageAccounts } from '../services/apiMessages.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
-import TabPills from '../components/ui/TabPills';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
@@ -175,16 +175,16 @@ export default function Messages() {
         )}
       />
 
-      <TabPills tabs={visibleTabs} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Messages sections" />
+      <TabPills tabs={visibleTabs} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Messages sections" controlsIdPrefix="messages-panel" />
 
-      <div className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
+      <TabPanel prefix="messages-panel" tabId={activeTab} className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
         <Suspense fallback={<PageSkeleton header="none" label="Loading messages tab" cards={3} sidebar={false} />}>
           {accountsError && (activeTab === 'sync' || activeTab === 'config' || activeTab === 'drafts') && (
             <ListLoadError what="message accounts" error={accountsError} onRetry={fetchAccounts} retrying={loading} className="mb-4" />
           )}
           {renderTabContent()}
         </Suspense>
-      </div>
+      </TabPanel>
     </div>
   );
 }

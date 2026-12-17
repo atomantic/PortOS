@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useSearchParams } from '../../lib/router/index.js';
 import { Clapperboard, Loader2, PenLine } from '../icons';
 import toast from '../ui/Toast';
-import TabPills from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import Drawer from '../Drawer';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { updateWritersRoomWork } from '../../services/apiWritersRoom';
@@ -353,6 +353,7 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
           size="sm"
           mobileCompact
           ariaLabel="Writing or storyboard"
+          controlsIdPrefix="writers-room-work-panel"
           className="lg:hidden shrink-0"
         />
       )}
@@ -364,7 +365,7 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
         word-count overlay, or the storyboard scroll area. Tracks the dock's
         own measured height (~52px); a few px of slack is fine.
       */}
-      <div
+      <TabPanel prefix="writers-room-work-panel" tabId={showSidebar ? mobileTab : null}
         ref={splitRef}
         className="flex-1 flex flex-col lg:flex-row min-h-0"
         style={renderQueue.length ? { paddingBottom: 56 } : undefined}
@@ -407,7 +408,7 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
             />
           </>
         )}
-      </div>
+      </TabPanel>
 
       {pop && (
         <Suspense fallback={null}>

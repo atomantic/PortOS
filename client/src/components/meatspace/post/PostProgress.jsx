@@ -13,7 +13,7 @@ import { streakGlyph } from '../../../lib/streakGlyph.js';
 import ListLoadError from '../../ui/ListLoadError';
 import StatCard from '../../ui/StatCard';
 import PostHistory from './PostHistory';
-import TabPills from '../../ui/TabPills';
+import TabPills, { TabPanel } from '../../ui/TabPills';
 
 const RANGES = [
   { label: '7d', days: 7 },
@@ -156,7 +156,7 @@ export default function PostProgress({ subtab, onBack }) {
     return (
       <div className="space-y-4">
         <ProgressTabs subtab="sessions" onChange={goToProgress} />
-        <PostHistory onBack={onBack} />
+        <TabPanel prefix="post-progress-panel" tabId="sessions" className="contents"><PostHistory onBack={onBack} /></TabPanel>
       </div>
     );
   }
@@ -196,6 +196,7 @@ export default function PostProgress({ subtab, onBack }) {
 
       <ProgressTabs subtab={undefined} onChange={goToProgress} />
 
+      <TabPanel prefix="post-progress-panel" tabId="trends" className="contents">
       {loadFailed && (
         <ListLoadError what="POST progress" onRetry={loadData} />
       )}
@@ -474,6 +475,7 @@ export default function PostProgress({ subtab, onBack }) {
           )}
         </>
       )}
+      </TabPanel>
     </div>
   );
 }
@@ -500,6 +502,7 @@ function ProgressTabs({ subtab, onChange }) {
       onChange={onChange}
       mobileCompact
       ariaLabel="Progress sections"
+      controlsIdPrefix="post-progress-panel"
     />
   );
 }

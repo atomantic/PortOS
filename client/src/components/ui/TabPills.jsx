@@ -32,7 +32,7 @@
 // Other knobs cover the call-site quirks: `runningKind` swaps a per-tab icon
 // for a spinner; `stretch` makes each tab `flex-1` (StoryboardPanel);
 // `controlsIdPrefix` scopes tab IDs and gives the selected tab an
-// `aria-controls` target. Most callers mount only the active panel (#7420).
+// `aria-controls` target that `TabPanel` (same prefix, active tab id) renders. Most callers mount only the active panel (#7420).
 // Every tab retains an ID so that mounted hidden panels can reference their
 // labels. `t.trailing` is an optional ReactNode rendered after the
 // count (e.g. PipelineIssue's per-stage status dot).
@@ -52,6 +52,20 @@ const ARROW_CLASS = 'shrink-0 flex min-w-[44px] min-h-[44px] items-center justif
 
 export const tabButtonId = (prefix, id) => `${prefix}-tab-${id}`;
 export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
+
+// The panel half of a `controlsIdPrefix` pairing: the active tab's
+// `aria-controls` target, labelled by that tab. A plain `div`, so a caller's
+// existing content wrapper can become the panel by swapping its tag. A null
+// `tabId` means the strip is not showing (a record kind with no tab bar), so
+// the wrapper stays a plain `div` rather than a panel naming a missing tab.
+export function TabPanel({ prefix, tabId, children, ...rest }) {
+  if (tabId == null) return <div {...rest}>{children}</div>;
+  return (
+    <div {...rest} role="tabpanel" id={tabPanelId(prefix, tabId)} aria-labelledby={tabButtonId(prefix, tabId)}>
+      {children}
+    </div>
+  );
+}
 
 export default function TabPills({
   tabs,
