@@ -953,6 +953,19 @@ describe('mediaJobQueue', () => {
       await waitFor(() => mediaJobQueue.getJob(second).status === 'canceled');
     });
 
+    it('rolls back a refused cancel on a finalizing Topaz upscale durably, so a restart does not abandon the completed render', async () => {
+      const id = '00000000-0000-4000-8000-000000000a05';
+      await restore([topazJob(id)]);
+      await waitFor(() => stubs.runTopazUpscale.mock.calls.length === 1);
+      // Provider reports finalization already began: cancel is refused.
+      stubs.cancelTopazUpscale.mockReturnValueOnce(false);
+      await expect(mediaJobQueue.cancelJob(id)).resolves.toMatchObject({ ok: false, code: 'ALREADY_TERMINAL' });
+      expect(mediaJobQueue.getJob(id).cancelRequested).toBeFalsy();
+      // The on-disk record must not retain the rolled-back intent.
+      const saved = JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs.find(j => j.id === id);
+      expect(saved.cancelRequested).toBeFalsy();
+    });
+
     it('settles an ordinary local job canceled before start without its provider and without stderr', async () => {
       const id = '00000000-0000-4000-8000-000000000a04';
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
