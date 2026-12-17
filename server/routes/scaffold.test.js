@@ -159,6 +159,25 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
     expectZeroMutations();
   });
 
+  it('rejects a leading-dash githubOrg before any gh spawn (flag injection)', async () => {
+    const res = await request(app)
+      .post('/api/scaffold')
+      .send({ ...validBody, createGitHubRepo: true, githubOrg: '--public' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expectZeroMutations();
+  });
+
+  it('strips leading and trailing hyphens from the derived directory name', async () => {
+    const res = await request(app)
+      .post('/api/scaffold')
+      .send({ ...validBody, name: '--public--' });
+
+    expect(res.status).toBe(200);
+    expect(ensureDir).toHaveBeenCalledWith(join(WORKSPACE, 'public'));
+  });
+
   it('rejects missing required fields with a validation error and zero mutations', async () => {
     const res = await request(app)
       .post('/api/scaffold')

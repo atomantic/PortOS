@@ -226,7 +226,8 @@ async function scaffoldApp(req, res) {
   }
 
   // Sanitize name for directory
-  const dirName = name.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  // Trim edge hyphens so a name like "--public" can't become a dir/repo arg that reads as a flag.
+  const dirName = name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '');
   const repoPath = join(parentDir, dirName);
 
   assertAllowedWorkspaceDir(parentDir, {

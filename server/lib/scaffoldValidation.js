@@ -37,6 +37,8 @@ export const scaffoldDirectoriesQuerySchema = z.object({
   includeFiles: z.enum(['true', 'false']).optional(),
 });
 
+const GITHUB_OWNER_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
+
 // Full request schema for POST /api/scaffold. Validated before the route
 // touches the filesystem — template enum, port range, and a name that yields a
 // usable directory slug are all enforced up front.
@@ -53,7 +55,11 @@ export const scaffoldSchema = z.object({
   uiPort: scaffoldPortSchema,
   apiPort: scaffoldPortSchema,
   createGitHubRepo: z.boolean().optional().default(false),
-  githubOrg: z.preprocess(emptyToNull, z.string().min(1).nullable().optional())
+  // GitHub owner logins: alphanumerics and inner hyphens only. A leading "-" would be
+  // parsed by `gh repo create` as a flag, so it is rejected here before any spawn.
+  githubOrg: z.preprocess(emptyToNull, z.string().regex(GITHUB_OWNER_PATTERN, {
+    message: 'githubOrg must be a valid GitHub owner name'
+  }).nullable().optional())
 });
 
 export const scaffoldTemplateCreateBodySchema = z.object({ templateId: nonEmptyString, name: nonEmptyString, targetPath: nonEmptyString });
