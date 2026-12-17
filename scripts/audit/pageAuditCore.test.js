@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTrafficAccumulator } from '../perf/collectionTraffic.js';
 import { createEndpointRedactor } from '../perf/liveTraffic.js';
-import { runPagesAudit } from './pages.js';
-import { runEndpointsAudit } from './endpoints.js';
+import { runEndpointsAudit, runPagesAudit } from './liveAudits.js';
 import { walkPages } from '../perf/livePageVisit.js';
 import {
   THRESHOLDS, buildPagesReport, countUnnamedControls, createTimingTracker, flagsFor, isConnectionRefused, largestFields,
