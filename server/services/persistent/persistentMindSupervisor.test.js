@@ -1117,6 +1117,46 @@ describe('persistent mind supervisor', () => {
     expect(mock.root.persistentMind.status).toBe('interrupted');
   });
 
+  it('a superseded turn unwinding into the park path leaves no usage-limit probe, provider mark or duplicate event', async () => {
+    const { markProviderUsageLimit } = await import('../provider/providerStatus.js');
+    markProviderUsageLimit.mockClear();
+    let failRun;
+    const run = vi.fn(() => new Promise((_resolve, reject) => { failRun = reject; }));
+    await supervisor.registerPersistentMindTurnAdapter({
+      prepare: vi.fn(async () => ({ ok: true, provider: { id: 'example-cloud' } })),
+      run,
+    });
+    await supervisor.startPersistentMind();
+    await supervisor.enqueuePersistentMindMessage({ id: 'message-1', text: 'Race the interrupt.' });
+    const drain = supervisor.drainPersistentMind();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+
+    // The turn's quota failure lands after the interrupt cleared activeTurn but
+    // before the generation bump, so only the ownership check can stop it.
+    const { saveState } = await import('../cos/cosState.js');
+    const restoreSave = async (state) => { mock.root = state; };
+    saveState.mockImplementation(async (state) => {
+      mock.root = state;
+      if (state.persistentMind.activeTurn === null && state.persistentMind.status === 'interrupted') {
+        failRun(new Error("You've hit your usage limit Get Cursor Pro to keep going."));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    });
+    mock.root.persistentMind.activeTurn.heartbeatAt = new Date(
+      Date.now() - PERSISTENT_MIND_LIMITS.WATCHDOG_STALE_MS
+    ).toISOString();
+    await expect(supervisor.checkPersistentMindWatchdog()).resolves.toEqual({ interrupted: true });
+    await drain;
+    saveState.mockImplementation(restoreSave);
+
+    expect(markProviderUsageLimit).not.toHaveBeenCalled();
+    expect(mock.scheduled.has(supervisor.PERSISTENT_MIND_USAGE_LIMIT_PROBE_EVENT_ID)).toBe(false);
+    expect(mock.scheduled.has(supervisor.PERSISTENT_MIND_WAKE_EVENT_ID)).toBe(true);
+    expect(mock.root.persistentMind.status).toBe('interrupted');
+    const kinds = mock.appendMindEvent.mock.calls.map(([event]) => event.kind);
+    expect(kinds.filter((kind) => kind === 'mind.paused' || kind === 'mind.failed')).toHaveLength(1);
+  });
+
   it.each([
     ['alive', () => Promise.resolve(new Response(JSON.stringify({ models: [{ name: 'example-model' }] }))), false],
     ['unloaded', () => Promise.resolve(new Response(JSON.stringify({ models: [] }))), true],

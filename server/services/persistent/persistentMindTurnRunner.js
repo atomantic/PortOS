@@ -305,8 +305,11 @@ export function createPersistentMindTurnRunner({
         value: { held, startedAt },
       };
     });
+    // A superseded turn (interrupted, then possibly resumed) no longer owns the
+    // mind: it must not cancel a newer wake or record a second failure.
+    if (!result.value) return { state: result.state, parked: false };
     if (paused) cancelWake();
-    const held = result.value?.held === true;
+    const held = result.value.held === true;
     await appendMindEvent({
       kind: paused ? 'mind.paused' : 'mind.failed',
       mindId: result.state.mindId,
@@ -323,7 +326,7 @@ export function createPersistentMindTurnRunner({
       },
     });
     emitMindStatus(result.state);
-    return result.state;
+    return { state: result.state, parked: true };
   }
 
   async function claimNextTurn() {
@@ -613,8 +616,8 @@ export function createPersistentMindTurnRunner({
 
   async function settleStoppedTurn(turnId, outcome) {
     if (!outcome.park) return;
-    await parkActiveTurn(turnId, outcome.park.reason, outcome.park.status, outcome.park.opts);
-    if (outcome.armUsageLimitProbe) scheduleUsageLimitProbe(0);
+    const { parked } = await parkActiveTurn(turnId, outcome.park.reason, outcome.park.status, outcome.park.opts);
+    if (parked && outcome.armUsageLimitProbe) scheduleUsageLimitProbe(0);
   }
 
   // The route is resolved before an adapter can run. This is a read-only
@@ -848,12 +851,13 @@ export function createPersistentMindTurnRunner({
     } catch (error) {
       if (generation === runtime.generation) {
         const failure = classifyPersistentMindTurnFailure(error, { signal: controller.signal, runStartedAt, profile });
-        await parkActiveTurn(turn.id, failure.message, failure.status, {
+        const { parked } = await parkActiveTurn(turn.id, failure.message, failure.status, {
           consumedAttempt: failure.consumedAttempt,
           retireWake: failure.retireWake,
           retryAt: failure.retryAt,
           localRuntimeWait: failure.localRuntimeWait || null,
         });
+        if (!parked) return;
         if (failure.localRuntimeWait) scheduleLocalRuntimeProbe(0);
         if (failure.markUsageLimit) {
           const providerId = profile?.provider?.id;
