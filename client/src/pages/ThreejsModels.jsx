@@ -5,7 +5,6 @@ import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
-import useListResource from '../hooks/useListResource';
 import EmptyState from '../components/EmptyState';
 import MediaImage from '../components/MediaImage';
 import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
@@ -13,7 +12,8 @@ import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel
 import ReferenceImagesEditor from '../components/threejsModels/ReferenceImagesEditor';
 import SubjectFamilySelect from '../components/threejsModels/SubjectFamilySelect';
 import useThreejsModelFamilies, { GENERAL_FAMILY_ID } from '../hooks/useThreejsModelFamilies';
-import { createThreejsModel, listThreejsModels } from '../services/apiThreejsModels.js';
+import { createThreejsModel, getThreejsModel, listThreejsModels } from '../services/apiThreejsModels.js';
+import useLiveModelList from '../hooks/useLiveModelList';
 import toast from '../components/ui/Toast';
 import { timeAgo, nameFromImageFilename } from '../lib/formatters';
 
@@ -36,8 +36,10 @@ export default function ThreejsModels() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const imageFromRoute = searchParams.get('image') || '';
-  const { items: models, state: modelsState, error: modelsError, retry: retryModels } = useListResource(fetchModels);
-  const loading = modelsState === 'loading';
+  const { items: models, state: modelsState, error: modelsError, retry: retryModels } = useLiveModelList({
+    list: fetchModels, read: getThreejsModel, event: 'threejs-model:changed',
+  });
+  const loading = modelsState === 'loading' && models.length === 0;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState(() => (
     imageFromRoute ? { filename: imageFromRoute, previewUrl: `/data/images/${encodeURIComponent(imageFromRoute)}` } : null
@@ -196,7 +198,7 @@ export default function ThreejsModels() {
         <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-400">Model workspaces</h2>
         {loading ? (
           <PageSkeleton header="none" label="Loading model workspaces" layout="grid" cards={3} gridColsClass="sm:grid-cols-2 lg:grid-cols-3" />
-        ) : modelsState === 'error' ? (
+        ) : modelsState === 'error' && models.length === 0 ? (
           <ListLoadError what="model workspaces" error={modelsError} onRetry={retryModels} />
         ) : models.length === 0 ? (
           <EmptyState

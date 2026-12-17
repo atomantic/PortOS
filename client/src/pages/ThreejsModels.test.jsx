@@ -6,6 +6,7 @@ import ThreejsModels from './ThreejsModels';
 vi.mock('../services/apiThreejsModels.js', () => ({
   getThreejsProductSheet: vi.fn(async () => ({ sheet: null })),
   createThreejsModel: vi.fn(),
+  getThreejsModel: vi.fn(),
   listThreejsModelFamilies: vi.fn(),
   listThreejsModels: vi.fn(),
 }));
