@@ -479,7 +479,9 @@ describe('POST /api/music-video/autonomous', () => {
     expect(res.status).toBe(202);
     const id = res.body.project.id;
     if (status === 'stopped') {
-      await vi.waitFor(() => expect(heldStage).toBeTruthy());
+      // Brief, lyrics and mood-board stages run on the real project store first; vi.waitFor's
+      // 1s default expires before the Suno stage starts on a loaded host.
+      await vi.waitFor(() => expect(heldStage).toBeTruthy(), { timeout: 15_000 });
       expect((await request(app).post(`/api/music-video/${id}/autonomous/stop`).send({})).status).toBe(200);
       heldStage.resolve();
     }
