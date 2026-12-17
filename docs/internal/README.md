@@ -16,6 +16,9 @@ Engineering workflows for PortOS contributors and agents. See the [documentation
 - [Local catalog consolidation](CATALOG_LOCAL_MERGE.md) defines preview, apply and owner-local compatibility.
 - [Runtime locks](RUNTIME_LOCKS.md) covers pinned dependencies, regeneration and readiness checks.
 - [Port allocation implementation](PORT_ALLOCATION.md) covers the configuration mirror, PM2 and port detection.
+- [Catalog primitives HTTP contract](CATALOG_PRIMITIVES_CONTRACT.md) covers ownership, locks, forks and casting design rounds.
+- [Media operation contract](MEDIA_OPERATION_CONTRACT.md) covers status, cancellation and GPU quiet-hour endpoints.
+- [Autonomous job reliability](AUTONOMOUS_JOB_RELIABILITY.md) and [audit lanes](AUDIT_LANES.md) map scheduled-job and audit modules.
 
 ## Auditing the repo
 
