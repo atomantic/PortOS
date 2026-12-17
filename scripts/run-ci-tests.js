@@ -363,7 +363,7 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
 
 async function main() {
   const input = parseLauncherInput(process.argv.slice(2), process.env);
-  const { scope, workspace, script, mode, repoFiles, checkCtc, checkRemaining, beforeAudioSetup,
+  const { scope, workspace, script, mode, checkCtc, checkRemaining, beforeAudioSetup,
     preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, emptySelectionMessage } = input;
   if (emptySelectionMessage !== null) {
     console.log(emptySelectionMessage);
