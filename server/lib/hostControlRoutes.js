@@ -22,7 +22,10 @@
  *   - the opt-in public API prefixes under `/api/` (lib/apiRegistry.js), whose
  *     routers require host control themselves while the API is not exposed.
  *
- * Reads stay open unless listed in HOST_CONTROL_GET_ROUTES: a GET that streams
+ * Reads are declared once per mount in READ_ACCESS_BY_MOUNT (#23660): an
+ * 'operator' mount gates every GET and HEAD under it, apart from the short
+ * OPERATOR_MOUNT_OPEN_READS exception list; an 'open' mount leaves reads open
+ * except the HOST_CONTROL_GET_ROUTES entries under it. Gate a read that streams
  * live capture, reveals sealed records, exports private archives or host listings,
  * exposes private communications or search results, steers or reads the signed-in
  * managed browser, or runs a process per request. A GET that only needs host
@@ -41,93 +44,227 @@ import { isAlwaysPublicApiPath, isPeerApiRequestAllowed, isPeerBasicBootstrapReq
 import { API_REGISTRY } from './apiRegistry.js';
 import { escapeRegExp } from './textUtils.js';
 
-export const HOST_CONTROL_GET_ROUTES = Object.freeze([
-  'GET /api/system/gpu-quiet-hours',
-  // Managed credential inventory includes private scopes and app identifiers.
-  'GET /api/managed-untrusted-admin',
-  'GET /api/managed-visitor-admin',
-  // Private review queues, pending message drafts, and migration diagnostics (#23349).
-  'GET /api/review/*path',
-  // Timeline personal history: GPS coordinates, browsing URLs, and correspondents (#23349).
-  'GET /api/timeline/*path',
-  // AI toolkit run prompts and completions (#23349).
-  'GET /api/runs',
-  'GET /api/runs/*path',
+/**
+ * Read access per `app.use('/api/...')` mount in server/index.js (#23660).
+ * 'operator' gates every GET and HEAD under the mount, so a new read there needs no
+ * further edit; 'open' leaves reads open except the HOST_CONTROL_GET_ROUTES entries.
+ * A path belongs to its longest matching mount, so a nested mount declares its own
+ * access. hostControlCoverage.test.js fails, naming the mount, when a mount that
+ * serves a GET is missing here.
+ */
+export const READ_ACCESS_BY_MOUNT = Object.freeze({
+  '/api/agent-context': 'open',
+  // Host processes with full command lines and agent prompts (#19170).
+  '/api/agents': 'operator',
+  '/api/agents/activity': 'open',
+  '/api/albums': 'open',
+  '/api/api-docs': 'open',
+  '/api/apps': 'open',
+  '/api/apps/:appId/reference-repos': 'open',
+  '/api/artists': 'open',
   // Private "Ask Yourself" conversations (#23349).
-  'GET /api/ask',
-  'GET /api/ask/*path',
-  // Brain records, workbench drafts/prompts, and imported archives (#23349);
-  // PEER_API_SURFACE federation pull routes take precedence.
-  'GET /api/brain/*path',
-  // Private memories and graph (#23349); /api/memory/sync stays on PEER_API_SURFACE.
-  'GET /api/memory',
-  'GET /api/memory/*path',
-  // Personal health, identity, substance, and POST cognitive records (#23135, #23349).
-  'GET /api/meatspace',
-  'GET /api/meatspace/*path',
-  'GET /api/health/correlation',
-  'GET /api/health/metrics/available',
-  'GET /api/health/metrics/latest',
-  'GET /api/health/metrics/:metricName',
-  'GET /api/health/metrics/:metricName/daily',
-  // Digital Twin reads include private records and complete Time Capsule snapshots.
-  'GET /api/digital-twin',
-  'GET /api/digital-twin/*rest',
-  'GET /api/legacy-export/preview',
-  'GET /api/insights/genome-health',
-  'GET /api/insights/goal-scorecard',
-  'GET /api/insights/goal-scorecard/rules',
-  'GET /api/insights/goal-scorecard/settings',
-  'GET /api/insights/narrative',
-  'GET /api/insights/themes',
-  // Messages, calendar, contacts and Tribe contain the operator's private records (#23134).
-  'GET /api/messages/accounts',
-  'GET /api/messages/accounts/:id/bridge/slack/channels',
-  'GET /api/messages/inbox',
-  'GET /api/messages/drafts',
-  'GET /api/messages/selectors',
-  'GET /api/messages/thread/:accountId/:threadId',
-  'GET /api/messages/debug/token-status',
-  'GET /api/messages/:accountId/:messageId',
-  'GET /api/imessage/status',
-  'GET /api/imessage/conversations',
-  'GET /api/imessage/conversations/:chatKey/events',
-  'GET /api/imessage/blocklist',
-  'GET /api/imessage/stats',
-  'GET /api/signal/status',
-  'GET /api/signal/conversations',
-  'GET /api/signal/blocklist',
-  'GET /api/calendar/accounts',
-  'GET /api/calendar/agenda',
-  'GET /api/calendar/events',
-  'GET /api/calendar/google/auth/status',
-  'GET /api/calendar/review/:date',
-  'GET /api/calendar/debug/token-status',
-  'GET /api/contacts/status',
-  'GET /api/contacts/suggest-tribe',
-  'GET /api/tribe/people',
-  'GET /api/tribe/care',
-  'GET /api/tribe/duplicate-identifiers',
-  'GET /api/tribe/outreach',
-  'GET /api/tribe/people/:id/touchpoints',
-  'GET /api/tribe/people/:id/memories',
-  // Cross-source search includes private Brain, memory, Tribe and Obsidian records.
-  'GET /api/search',
-  // Live camera and microphone feeds (#11272) and host device enumeration (#19025).
-  // This diagnostic fetches credentialed peer manifests and bypasses share filters (#23137).
-  'GET /api/peer-sync/integrity',
-  'GET /api/media/video',
-  'GET /api/media/audio',
-  'GET /api/media/devices',
+  '/api/ask': 'operator',
+  // Private operator files.
+  '/api/attachments': 'operator',
+  '/api/auth': 'open',
+  '/api/authors': 'open',
+  '/api/autofix': 'open',
+  '/api/avatar': 'open',
+  '/api/backup': 'open',
+  '/api/blender-models': 'open',
+  // Brain records, workbench drafts/prompts and imported archives (#23349).
+  '/api/brain': 'operator',
+  '/api/brain/import': 'operator',
+  '/api/browser': 'open',
+  // Messages, calendar, contacts and Tribe hold the operator's private records (#23134).
+  '/api/calendar': 'operator',
+  '/api/capabilities': 'open',
+  '/api/catalog': 'open',
+  '/api/character': 'open',
+  '/api/code-animation': 'open',
+  '/api/code-animation/execution': 'open',
+  '/api/code-review': 'open',
+  '/api/commands': 'open',
+  '/api/conflict-journal': 'open',
+  '/api/contacts': 'operator',
+  '/api/continuity': 'open',
+  '/api/continuous-video': 'open',
+  '/api/cos': 'open',
+  // Planning documents read from managed host repositories (#19495).
+  '/api/cos/gsd': 'operator',
+  '/api/creative-commission': 'open',
+  '/api/creative-director': 'open',
+  '/api/daily-driver': 'open',
+  '/api/dashboard/layouts': 'open',
+  // Private storage inventory and raw CoS recordings (#18851).
+  '/api/data': 'operator',
+  '/api/data-maintenance': 'open',
+  '/api/database': 'operator',
+  '/api/datadog': 'operator',
+  '/api/daw': 'open',
+  '/api/decks': 'open',
+  '/api/devtools/video-download': 'open',
+  // Private records and complete Time Capsule snapshots.
+  '/api/digital-twin': 'operator',
+  '/api/digital-twin/autobiography': 'operator',
+  '/api/digital-twin/identity': 'operator',
+  '/api/digital-twin/social-accounts': 'operator',
+  '/api/docker-containment': 'operator',
+  '/api/eidoverse/travel': 'operator',
+  '/api/eidoverse/world': 'open',
+  '/api/explorer': 'open',
+  '/api/fableloom': 'open',
+  '/api/feature-agents': 'open',
+  '/api/feature-priorities': 'open',
+  '/api/federation/media/v1': 'operator',
+  '/api/feeds': 'open',
+  '/api/film-styles': 'open',
+  '/api/games': 'open',
+  '/api/git': 'operator',
+  // Forge probes and private repository, account, inbox and audit data (#23136).
+  '/api/github': 'operator',
+  '/api/harnesses': 'open',
+  '/api/health': 'operator',
+  // Shell command lines, host workspace paths and command output (#23650).
+  '/api/history': 'operator',
+  '/api/html-composition': 'open',
+  '/api/html-pages': 'open',
+  '/api/human-actions': 'open',
+  '/api/image-clean': 'open',
+  '/api/image-gen': 'open',
+  '/api/image-to-3d': 'open',
+  '/api/image-video/models': 'open',
+  // TCC-protected chat.db and AddressBook reads and host paths (#18279).
+  '/api/imessage': 'operator',
+  '/api/importer': 'open',
+  '/api/insights': 'operator',
+  '/api/instances': 'open',
+  '/api/iterm': 'operator',
+  // Stored credentials and private records.
+  '/api/jira': 'operator',
+  '/api/legacy-export': 'operator',
+  '/api/local-llm': 'open',
+  '/api/logs': 'operator',
+  '/api/loops': 'open',
+  '/api/loras': 'open',
+  // Managed credential inventory: private scopes and app identifiers.
+  '/api/managed-untrusted-admin': 'operator',
+  '/api/managed-untrusted/v1': 'open',
+  '/api/managed-visitor-admin': 'operator',
+  '/api/managed-visitors/v1': 'open',
+  // Personal health, identity, substance and POST cognitive records (#23135, #23349).
+  '/api/meatspace': 'operator',
+  '/api/meatspace/genome': 'operator',
+  // Live camera and microphone feeds (#11272) and host devices (#19025).
+  '/api/media': 'operator',
+  '/api/media-jobs': 'open',
+  '/api/media/annotations': 'open',
+  '/api/media/archive': 'open',
+  '/api/media/collections': 'open',
+  '/api/media/holders': 'open',
+  '/api/media/sketches': 'open',
+  '/api/media/usages': 'open',
+  // Private memories and graph (#23349).
+  '/api/memory': 'operator',
+  '/api/messages': 'operator',
+  '/api/midi-runtime': 'operator',
+  '/api/moa-presets': 'open',
+  '/api/model-personality': 'open',
+  '/api/models/performance/task-benchmark': 'open',
+  '/api/mood-boards': 'open',
+  '/api/mortalloom': 'open',
+  '/api/music': 'open',
+  '/api/music-video': 'open',
+  '/api/music-video/character-styles': 'open',
+  '/api/music/supercollider': 'open',
+  '/api/network-exposure': 'operator',
+  // Obsidian vaults: arbitrary host directories and note contents (#19729).
+  '/api/notes': 'operator',
+  '/api/notifications': 'open',
+  '/api/palette': 'open',
+  '/api/peer-administration': 'open',
+  // The integrity diagnostic fetches credentialed peer manifests (#23137).
+  '/api/peer-sync': 'operator',
+  '/api/pipeline': 'open',
+  '/api/privacy': 'open',
+  '/api/prompts': 'open',
+  '/api/provider-fallbacks': 'open',
+  '/api/providers': 'open',
+  '/api/providers/comparison': 'open',
+  '/api/quota-burn': 'open',
+  '/api/rapid-reader': 'open',
+  '/api/remote-desktop': 'operator',
+  // Review queues, pending message drafts and migration diagnostics (#23349).
+  '/api/review': 'operator',
+  '/api/rigging': 'operator',
+  '/api/rounds': 'open',
+  // AI toolkit run prompts and completions (#23349).
+  '/api/runs': 'operator',
+  '/api/scaffold': 'open',
+  '/api/screenshots': 'operator',
+  // Cross-source search over Brain, memory, Tribe and Obsidian records.
+  '/api/search': 'operator',
+  '/api/settings': 'open',
+  '/api/sharing': 'open',
+  '/api/shell': 'open',
+  // The Signal Safe Storage keychain secret and the database it decrypts.
+  '/api/signal': 'operator',
+  '/api/skills': 'open',
+  '/api/spotify': 'operator',
+  '/api/sprites': 'open',
+  '/api/stacker-news': 'operator',
+  '/api/story-builder': 'open',
+  '/api/storyboards': 'open',
+  '/api/sync': 'operator',
+  '/api/system': 'open',
+  '/api/system-resources': 'open',
+  '/api/system/capabilities': 'open',
+  '/api/system/gpu-quiet-hours': 'operator',
+  '/api/tabletop': 'open',
+  '/api/telegram': 'open',
+  '/api/threejs-models': 'open',
+  // GPS coordinates, browsing URLs and correspondents (#23349).
+  '/api/timeline': 'operator',
+  '/api/tools': 'open',
+  '/api/tracks': 'open',
+  '/api/tribe': 'operator',
+  '/api/universe-builder': 'open',
+  '/api/update': 'open',
+  '/api/uploads': 'operator',
+  '/api/usage': 'open',
+  '/api/user-actions': 'open',
+  '/api/video-gen': 'open',
+  '/api/video-timeline': 'open',
+  '/api/voice': 'open',
+  '/api/voice/public': 'open',
+  // Host git repositories, live PTY sessions and host paths.
+  '/api/workspace-contexts': 'operator',
+  '/api/writers-room': 'open',
+  // Private integration data (#23413).
+  '/api/x': 'operator',
+  // Includes the signed-in managed-browser check (#23413).
+  '/api/youtube': 'operator',
+});
+
+/**
+ * Reads under an 'operator' mount that stay open, ahead of the mount declaration:
+ * PEER_API_SURFACE pulls (lib/apiAccessPolicy.js) and ALWAYS_PUBLIC_API_PATHS apply
+ * their own admission and are checked first; authGate's loopback status allowlist
+ * (`isLoopbackStatusRequest`) is applied over this module; and these OAuth redirects
+ * complete a flow the operator started, admitted by one-use state in a cross-site
+ * browser navigation that carries no PortOS session.
+ */
+export const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
+  'GET /api/calendar/google/oauth/callback',
+  'GET /api/spotify/oauth/callback',
+]);
+
+export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Tailcat serve capabilities (the remote ingress and its bearer address) and device trust.
   'GET /api/instances/peers/tailcat/serve',
   'GET /api/instances/peers/tailcat/devices',
-  // Managed app detail probes and private operator files and run output.
+  // Managed app detail probes and feature-agent run output.
   'GET /api/apps/:id',
-  'GET /api/uploads',
-  'GET /api/uploads/:filename',
-  'GET /api/attachments/:filename',
-  'GET /api/screenshots/:filename',
   'GET /api/feature-agents/:id/output',
   // Progress of a forge sign-in the operator started on the host.
   'GET /api/apps/:id/forge-auth/refresh/:jobId/events',
@@ -154,10 +291,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
   'GET /api/cos/agents/:id',
   'GET /api/cos/agents/:id/prompt',
-  'GET /api/cos/gsd/projects',
-  'GET /api/cos/gsd/projects/:appId',
-  'GET /api/cos/gsd/projects/:appId/phases',
-  'GET /api/cos/gsd/projects/:appId/documents/:docName',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
@@ -168,50 +301,10 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/apps/:id/removal-preview',
   'GET /api/apps/:id/quality-schedule',
   'GET /api/devtools/video-download/yt-dlp',
-  'GET /api/midi-runtime/install',
   'GET /api/music/setup/runtime-install',
   'GET /api/music/suno/status',
-  'GET /api/remote-desktop/status',
-  // Forge probes and private repository, account, inbox and audit data (#23136).
-  'GET /api/github/repos',
-  'GET /api/github/secrets',
-  'GET /api/github/status',
-  'GET /api/github/accounts',
-  'GET /api/github/accounts/:id/status',
-  'GET /api/github/notifications',
-  'GET /api/github/notifications/:accountId/:threadId',
-  'GET /api/github/notifications/:accountId/:threadId/deployment',
-  'GET /api/github/automations',
-  'GET /api/github/automations/activity',
-  'GET /api/github/automations/rules',
-  'GET /api/github/audit-changes',
-  'GET /api/github/audit/:accountId',
-  // Jira uses stored credentials and returns private records.
-  'GET /api/jira/instances',
-  'GET /api/jira/instances/:id/projects',
-  'GET /api/jira/instances/:instanceId/tickets/:ticketId',
-  'GET /api/jira/instances/:instanceId/tickets/:ticketId/transitions',
-  'GET /api/jira/instances/:instanceId/my-sprint-tickets/:projectKey',
-  'GET /api/jira/instances/:instanceId/board-columns/:projectKey',
-  'GET /api/jira/instances/:instanceId/boards/:boardId/sprints',
-  'GET /api/jira/instances/:instanceId/epics/:epicKey/children',
-  'GET /api/jira/instances/:instanceId/projects/:projectKey/boards',
-  'GET /api/jira/instances/:instanceId/issues/:issueKey',
-  'GET /api/jira/instances/:instanceId/projects/:projectKey/epics',
-  'GET /api/jira/reports',
-  'GET /api/jira/reports/:appId/:date',
-  // Host probes and private storage inventory. Match exact paths before categories.
-  'GET /api/database/status',
-  'GET /api/database/maintenance/status',
-  'GET /api/data',
-  'GET /api/data/backups',
-  'GET /api/data/retired',
-  'GET /api/data/cos/storage',
-  'GET /api/data/:category',
-  'GET /api/network-exposure/status',
-  // Host version, iTerm and Python probes; image/video setup also return host paths (#20300).
+  // Host version and Python probes; image/video setup also return host paths (#20300).
   'GET /api/local-llm/llama-server/update-status',
-  'GET /api/iterm/status',
   'GET /api/image-gen/setup/python',
   'GET /api/image-gen/setup/flux2-status',
   'GET /api/image-gen/setup/flux2-install',
@@ -238,9 +331,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/voice/studio/profiles',
   'GET /api/voice/profiles/:id/fine-tune',
   'GET /api/voice/profiles/:id/fine-tune/:jobId',
-  // Inspects host git repositories and enumerates live PTY shell sessions and host paths.
-  'GET /api/workspace-contexts',
-  'GET /api/workspace-contexts/:appId',
   // Both reads materialize generated HTML on demand.
   'GET /api/html-pages/runs/:id/pages/:index/file',
   'GET /api/html-pages/runs/:id/pages/:index/path',
@@ -262,19 +352,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Broker evidence and digest search URLs reveal sealed identity data (#18851).
   'GET /api/privacy/broker-cases/:id/evidence',
   'GET /api/privacy/optout/digest',
-  // Raw CoS recordings contain machine-local terminal output (#18851).
-  'GET /api/data/cos/storage/recording/:date/:id',
   // The directory picker lists any readable host directory, not a PortOS record.
   'GET /api/scaffold/directories',
-  // Obsidian vault reads scan arbitrary host directories and return note contents (#19729).
-  'GET /api/notes/detect',
-  'GET /api/notes/vaults',
-  'GET /api/notes/vaults/:id/scan',
-  'GET /api/notes/vaults/:id/note',
-  'GET /api/notes/vaults/:id/search',
-  'GET /api/notes/vaults/:id/tags',
-  'GET /api/notes/vaults/:id/folders',
-  'GET /api/notes/vaults/:id/graph',
   // Status of a Topaz upscale, part of the gated host upscale workflow (#11076).
   'GET /api/video-gen/upscale/topaz/jobs/:jobId/status',
   // DCP packaging progress, reports and the package's host location.
@@ -296,16 +375,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Fleet reads probe host topology and fan out to paired peers (#23413).
   'GET /api/providers/fleet-host/usage',
   'GET /api/providers/fleet-peer-hosts',
-  'GET /api/sync/tombstones/status',
-  // Private integration data, including YouTube's signed-in browser check (#23413).
-  'GET /api/x/*path',
-  'GET /api/stacker-news/*path',
-  // Spotify's cross-site browser callback is separately admitted by one-use OAuth state.
-  'GET /api/spotify/liked-songs',
-  'GET /api/spotify/playlists',
-  'GET /api/spotify/status',
-  'GET /api/youtube/*path',
-  'GET /api/datadog/*path',
   'GET /api/settings/credentials',
   // Which binaries, args and endpoints a provider can run with (#8721).
   'GET /api/providers/:id/execution-options',
@@ -321,11 +390,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/harnesses/update-reference',
   // The private FableLoom package an export produced.
   'GET /api/fableloom/:id/export/:jobId/download',
-  // Reads the Signal Safe Storage keychain secret and the database it decrypts.
-  'GET /api/signal/setup-check',
-  // Open the TCC-protected chat.db and AddressBook databases and return host paths (#18279).
-  'GET /api/imessage/setup-check',
-  'GET /api/contacts/setup-check',
   // Decodes the song master with ffmpeg; the client shows a refusal as unavailable.
   'GET /api/music-video/:id/dependency-impact',
   'GET /api/music/code/samples/:filename',
@@ -334,21 +398,12 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // The local recovery command checks private runner process and workspace identities.
   'GET /api/system/maintenance/runner-owner/:agentId',
   // Spawns `pm2 logs` per request or streams live PM2 output (#18224).
-  'GET /api/logs/:processName',
   'GET /api/apps/:id/logs',
   // Runs `brew update --quiet` and host runtime probes on `fresh=1` or cache miss (#18224).
   'GET /api/update/software/homebrew',
   // Reads host Homebrew support and live activity blockers for unattended software maintenance.
   'GET /api/update/software/auto',
-  // Enumerates host processes and exposes full command lines and agent prompts (#19170).
-  'GET /api/agents',
-  // Command history holds shell command lines, host workspace paths and command output (#23650).
-  'GET /api/history',
-  'GET /api/history/stats',
-  'GET /api/history/actions',
   // Host runtime probes and repository inspection (#19025).
-  'GET /api/git/submodules/status',
-  'GET /api/rigging/readiness',
   'GET /api/capabilities/getting-started',
   'GET /api/image-gen/setup/moss-install',
   'GET /api/voice/facetime/status',
@@ -358,13 +413,10 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/local-llm/conversational-gemma/status',
   'GET /api/update/software',
   'GET /api/update/node-runtime',
-  'GET /api/docker-containment/status',
   // Spawns bun/pm2 probes and fans out credentialed peer probes (#21365).
-  'GET /api/eidoverse/travel/destinations',
   'GET /api/eidoverse/world/status',
   // Host-probing, directory-creating, and path-disclosing GET routes (#21919).
   'GET /api/update/auto',
-  'GET /api/rigging/clips',
   'GET /api/voice/llm/residency',
   'GET /api/image-gen/setup/check',
   'GET /api/image-gen/setup/install',
@@ -389,6 +441,17 @@ const compileRoute = (route) => {
 };
 
 const COMPILED_GET_ROUTES = HOST_CONTROL_GET_ROUTES.map(compileRoute);
+const COMPILED_OPERATOR_MOUNT_OPEN_READS = OPERATOR_MOUNT_OPEN_READS.map(compileRoute);
+
+// Longest mount first, so a nested mount wins over the mount that contains it.
+const COMPILED_MOUNTS = Object.keys(READ_ACCESS_BY_MOUNT)
+  .map((mount) => {
+    const body = mount.split('/').slice(1).map((segment) => (
+      segment.startsWith(':') ? '[^/]+' : escapeRegExp(segment)
+    )).join('/');
+    return { mount, depth: mount.split('/').length, pattern: new RegExp(`^/${body}(?:/|$)`, 'i') };
+  })
+  .sort((a, b) => b.depth - a.depth);
 
 // The authenticated operator releases these actions. Some routes also accept
 // ordinary draft or queue updates, so check their intent after JSON parsing.
@@ -430,6 +493,11 @@ const isOpenWriteSurface = (method, path) => {
     || PUBLIC_API_PREFIXES.some((prefix) => path.startsWith(prefix));
 };
 
+/** The READ_ACCESS_BY_MOUNT key whose mount serves `path`, or null. */
+export const readAccessMountFor = (path) => (
+  typeof path === 'string' ? COMPILED_MOUNTS.find((entry) => entry.pattern.test(path))?.mount ?? null : null
+);
+
 /** The HOST_CONTROL_GET_ROUTES entry a GET/HEAD `method path` matches, or null. */
 export const hostControlGetRouteFor = (method, path) => {
   if (typeof method !== 'string' || typeof path !== 'string') return null;
@@ -442,11 +510,21 @@ export const hostControlGetRouteFor = (method, path) => {
   return COMPILED_GET_ROUTES.find((entry) => entry.pattern.test(path))?.route ?? null;
 };
 
+const isOperatorRead = (verb, path) => {
+  const lower = path.toLowerCase();
+  if (isPeerApiRequestAllowed(verb, lower) || isAlwaysPublicApiPath(lower.replace(/\/+$/, ''))) return false;
+  if (READ_ACCESS_BY_MOUNT[readAccessMountFor(path)] === 'operator') {
+    return !COMPILED_OPERATOR_MOUNT_OPEN_READS.some((entry) => entry.pattern.test(path));
+  }
+  return hostControlGetRouteFor(verb, path) !== null;
+};
+
 /** Whether `method path` (an Express `req.method` / `req.path`) needs operator authority. */
 export const isHostControlRoute = (method, path) => {
   if (typeof method !== 'string' || typeof path !== 'string') return false;
   const verb = method.toUpperCase();
-  if (READ_METHODS.has(verb)) return hostControlGetRouteFor(verb, path) !== null;
+  if (verb === 'GET' || verb === 'HEAD') return isOperatorRead(verb, path);
+  if (READ_METHODS.has(verb)) return false;
   const lower = path.toLowerCase();
   return isApiPath(lower) && !isOpenWriteSurface(verb, lower);
 };

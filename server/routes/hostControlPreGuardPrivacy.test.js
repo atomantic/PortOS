@@ -11,7 +11,7 @@ afterAll(cleanupTempDataRoots);
 // principal matrix live in services/authGate.test.js and server/test/guards/modules/hostControlCoverage.test.js.
 // This suite proves each mounted router still runs behind the real gates for a
 // local operator and a delegated agent session, and keeps the refusal/allow pair
-// for the YouTube setup check, a HOST_CONTROL_GET_ROUTES read that drives the
+// for the YouTube setup check, a host-control read that drives the
 // signed-in managed browser. The first service boundary is doubled.
 const auth = vi.hoisted(() => ({ enabled: false }));
 const effects = vi.hoisted(() => ({

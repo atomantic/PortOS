@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostControlGetRouteFor, isHostControlRoute } from './hostControlRoutes.js';
+import { hostControlGetRouteFor, isHostControlRoute, READ_ACCESS_BY_MOUNT, readAccessMountFor } from './hostControlRoutes.js';
 
 describe('isHostControlRoute (#16018)', () => {
   it.each(['config', 'logs', 'update-preflight'])('classifies managed browser %s reads as host control', (endpoint) => {
@@ -17,18 +17,52 @@ describe('isHostControlRoute (#16018)', () => {
   });
 
   it.each([
-    ['/api/brain/import/chatgpt/archive/example.json', '/api/brain/*path'],
+    ['/api/brain/import/chatgpt/archive/example.json', '/api/brain/import'],
     ['/api/meatspace', '/api/meatspace'],
-    ['/api/meatspace/genome/epigenetic/compliance', '/api/meatspace/*path'],
-    ['/api/meatspace/export/mortalloom', '/api/meatspace/*path'],
-    ['/api/health/metrics/heartRate/daily', '/api/health/metrics/:metricName/daily'],
-    ['/api/digital-twin/autobiography/prompt/example-id', '/api/digital-twin/*rest'],
-    ['/api/digital-twin/documents/example-id', '/api/digital-twin/*rest'],
-    ['/api/digital-twin/identity/cross-insights', '/api/digital-twin/*rest'],
-    ['/api/insights/genome-health', '/api/insights/genome-health'],
-  ])('classifies private reads at %s as host control (#23135)', (path, pattern) => {
-    expect(hostControlGetRouteFor('GET', path)).toBe(`GET ${pattern}`);
-    expect(hostControlGetRouteFor('HEAD', path.toUpperCase() + '/')).toBe(`GET ${pattern}`);
+    ['/api/meatspace/genome/epigenetic/compliance', '/api/meatspace/genome'],
+    ['/api/meatspace/export/mortalloom', '/api/meatspace'],
+    ['/api/health/metrics/heartRate/daily', '/api/health'],
+    ['/api/digital-twin/autobiography/prompt/example-id', '/api/digital-twin/autobiography'],
+    ['/api/digital-twin/documents/example-id', '/api/digital-twin'],
+    ['/api/digital-twin/identity/cross-insights', '/api/digital-twin/identity'],
+    ['/api/insights/genome-health', '/api/insights'],
+  ])('classifies private reads at %s as host control by their operator mount (#23135)', (path, mount) => {
+    expect(readAccessMountFor(path)).toBe(mount);
+    expect(READ_ACCESS_BY_MOUNT[mount]).toBe('operator');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+  });
+
+  it('gates a new read under an operator mount with no further edit (#23660)', () => {
+    for (const path of ['/api/github/example-new-read', '/api/jira/example/new/read', '/API/Notes/Example-New-Read//']) {
+      expect(hostControlGetRouteFor('GET', path), path).toBeNull();
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', path), path).toBe(true);
+    }
+    // OPTIONS stays open everywhere, and a mount's neighbour is not under it.
+    expect(isHostControlRoute('OPTIONS', '/api/github/example-new-read')).toBe(false);
+    expect(readAccessMountFor('/api/github-example')).toBeNull();
+    expect(isHostControlRoute('GET', '/api/github-example')).toBe(false);
+  });
+
+  it('resolves a path to its longest mount, so a nested mount declares its own reads (#23660)', () => {
+    expect(readAccessMountFor('/api/media/devices')).toBe('/api/media');
+    expect(isHostControlRoute('GET', '/api/media/devices')).toBe(true);
+    expect(readAccessMountFor('/api/media/annotations/example')).toBe('/api/media/annotations');
+    expect(isHostControlRoute('GET', '/api/media/annotations/example')).toBe(false);
+    expect(readAccessMountFor('/api/apps/example-app/reference-repos')).toBe('/api/apps/:appId/reference-repos');
+    expect(readAccessMountFor('/api/cos/gsd/projects')).toBe('/api/cos/gsd');
+    expect(isHostControlRoute('GET', '/api/cos/gsd/example-new-read')).toBe(true);
+    expect(isHostControlRoute('GET', '/api/cos/example-new-read')).toBe(false);
+  });
+
+  it('keeps OAuth redirects and always-public reads open under operator mounts (#23660)', () => {
+    for (const path of ['/api/calendar/google/oauth/callback', '/api/spotify/oauth/callback/', '/api/eidoverse/travel/guest']) {
+      expect(READ_ACCESS_BY_MOUNT[readAccessMountFor(path)], path).toBe('operator');
+      expect(isHostControlRoute('GET', path), path).toBe(false);
+    }
+    expect(isHostControlRoute('GET', '/api/calendar/google/oauth/callback/extra')).toBe(true);
+    expect(isHostControlRoute('GET', '/api/spotify/status')).toBe(true);
   });
 
   it('gates every /api write by default, whatever its family or spelling', () => {
@@ -78,7 +112,7 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('POST', '/api/voice/publicity')).toBe(true);
   });
 
-  it('opens reads except the listed sensitive GETs, which HEAD follows', () => {
+  it('opens reads under open mounts except the listed sensitive GETs, which HEAD follows', () => {
     expect(isHostControlRoute('GET', '/api/apps')).toBe(false);
     expect(isHostControlRoute('GET', '/api/apps/example')).toBe(true);
     expect(isHostControlRoute('HEAD', '/api/apps/QUALITY-FEDERATION/')).toBe(false);
@@ -87,15 +121,13 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/scaffold/directories')).toBe(true);
     expect(isHostControlRoute('HEAD', '/API/Scaffold/Directories//')).toBe(true);
     expect(hostControlGetRouteFor('GET', '/api/browser/downloads/example.zip')).toBe('GET /api/browser/downloads/:name');
-    expect(hostControlGetRouteFor('GET', '/api/messages/accounts/example-account/bridge/slack/channels'))
-      .toBe('GET /api/messages/accounts/:id/bridge/slack/channels');
+    expect(isHostControlRoute('GET', '/api/messages/accounts/example-account/bridge/slack/channels')).toBe(true);
     expect(hostControlGetRouteFor('GET', '/api/browser/downloads/example.zip/extra')).toBeNull();
     expect(hostControlGetRouteFor('POST', '/api/scaffold/directories')).toBeNull();
-    expect(hostControlGetRouteFor('GET', '/api/logs/portos-server')).toBe('GET /api/logs/:processName');
     expect(hostControlGetRouteFor('GET', '/api/browser/logs')).toBe('GET /api/browser/logs');
     expect(hostControlGetRouteFor('GET', '/api/apps/app-001/logs')).toBe('GET /api/apps/:id/logs');
     expect(hostControlGetRouteFor('GET', '/api/update/software/homebrew')).toBe('GET /api/update/software/homebrew');
-    expect(hostControlGetRouteFor('GET', '/api/agents')).toBe('GET /api/agents');
+    expect(isHostControlRoute('GET', '/api/agents')).toBe(true);
     for (const path of [
       '/api/cos/mind', '/api/cos/mind/stream', '/api/cos/mind/context', '/api/cos/mind/journal',
       '/api/cos/mind/signals', '/api/cos/mind/tools', '/api/cos/mind/runtime', '/api/cos/mind/visibility',
@@ -135,38 +167,26 @@ describe('isHostControlRoute (#16018)', () => {
   });
 
   it.each([
-    ['/api/timeline/day', '/api/timeline/*path'],
-    ['/api/timeline/search', '/api/timeline/*path'],
-    ['/api/timeline/sources', '/api/timeline/*path'],
+    ['/api/timeline/day', '/api/timeline'],
+    ['/api/timeline/search', '/api/timeline'],
     ['/api/runs', '/api/runs'],
-    ['/api/runs/example-run', '/api/runs/*path'],
-    ['/api/runs/example-run/prompt', '/api/runs/*path'],
-    ['/api/runs/example-run/output', '/api/runs/*path'],
-    ['/api/review/items', '/api/review/*path'],
-    ['/api/review/counts', '/api/review/*path'],
-    ['/api/review/queue', '/api/review/*path'],
-    ['/api/review/required-ci-migrations/example-id', '/api/review/*path'],
+    ['/api/runs/example-run/prompt', '/api/runs'],
+    ['/api/review/items', '/api/review'],
+    ['/api/review/required-ci-migrations/example-id', '/api/review'],
     ['/api/ask', '/api/ask'],
-    ['/api/ask/example-conv', '/api/ask/*path'],
-    ['/api/brain/people', '/api/brain/*path'],
-    ['/api/brain/projects/example-id', '/api/brain/*path'],
-    ['/api/brain/memories', '/api/brain/*path'],
-    ['/api/brain/reconcile/parity', '/api/brain/*path'],
+    ['/api/ask/example-conv', '/api/ask'],
+    ['/api/brain/people', '/api/brain'],
+    ['/api/brain/reconcile/parity', '/api/brain'],
     ['/api/memory', '/api/memory'],
-    ['/api/memory/graph', '/api/memory/*path'],
-    ['/api/memory/example-id/runs', '/api/memory/*path'],
-    ['/api/meatspace/alcohol', '/api/meatspace/*path'],
-    ['/api/meatspace/alcohol/daily', '/api/meatspace/*path'],
-    ['/api/meatspace/nicotine/daily', '/api/meatspace/*path'],
-    ['/api/meatspace/post/sessions/example-id', '/api/meatspace/*path'],
-  ])('gates private operator read %s via wildcard pattern (#23349)', (path, pattern) => {
-    expect(hostControlGetRouteFor('GET', path)).toBe(`GET ${pattern}`);
-    expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`)).toBe(`GET ${pattern}`);
+    ['/api/memory/example-id/runs', '/api/memory'],
+    ['/api/meatspace/post/sessions/example-id', '/api/meatspace'],
+  ])('gates private operator read %s by its operator mount (#23349)', (path, mount) => {
+    expect(readAccessMountFor(path)).toBe(mount);
     expect(isHostControlRoute('GET', path)).toBe(true);
     expect(isHostControlRoute('HEAD', `${path.toUpperCase()}//`)).toBe(true);
   });
 
-  it('preserves PEER_API_SURFACE precedence over wildcard GET gates (#23349)', () => {
+  it('preserves PEER_API_SURFACE precedence over operator mounts (#23349)', () => {
     for (const path of [
       '/api/memory/sync',
       '/api/brain/sync',
