@@ -25,7 +25,7 @@ async function prepareAccelerator(label, jobId) {
 const releaseAccelerator = (claim, label, jobId) => maintenance.continueSettlement(() => claim.release())
   .catch((err) => {
     maintenance.markCurrentUnsettled();
-    console.error(`❌ ${label} claim release [${jobId.slice(0, 8)}]: ${err.message}`);
+    console.error(`❌ Derived job claim release: ${label} [${jobId.slice(0, 8)}]: ${err.message}`);
   });
 
 /**
