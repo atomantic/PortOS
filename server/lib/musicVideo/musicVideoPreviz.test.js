@@ -314,6 +314,24 @@ describe('draft missing greyboxes and link cameras', () => {
   });
 });
 
+describe('circular action direction (#23977)', () => {
+  // Catches clockwise and counter-clockwise circles both tracing the same orbit because the direction sign was applied twice.
+  it('walks clockwise and counter-clockwise circles in opposite orbital directions', () => {
+    const orbitOffsets = (action) => {
+      const { previz } = backfillPrevizFromShots(project([scene('s1', 0, 4, { characters: ['Ana'], action })]), places);
+      const keys = previz.tracks.find((t) => t.subjectId === 'c-ana').keys;
+      const center = places['cat-street'].ingredient.payload.greybox.anchors[0].position;
+      return [1, 3].map((k) => keys[k].position[2] - center[2]);
+    };
+    const cw = orbitOffsets('walks a clockwise circle around the lamp');
+    const ccw = orbitOffsets('walks a counter-clockwise circle around the lamp');
+    // Quarter-turn and three-quarter-turn waypoints sit on opposite sides of the mark along z.
+    expect(Math.sign(cw[0])).toBe(-Math.sign(ccw[0]));
+    expect(Math.sign(cw[1])).toBe(-Math.sign(ccw[1]));
+    expect(Math.abs(cw[0])).toBeGreaterThan(1);
+  });
+});
+
 describe('in-set action paths and camera frustum seeding (#15493)', () => {
   // Catches frozen people during in-set action cuts: away, toward and pass, and circle.
   it('seeds in-set action movement for away, toward and pass, and circle (#15493)', () => {
