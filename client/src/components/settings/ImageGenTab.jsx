@@ -11,7 +11,7 @@
  * fal.ai) and ImageGenServiceSections (Tokens, Test).
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getImageGenStatus } from '../../services/apiImageVideo.js';
 import {
   Save, Image as ImageIcon, Zap, Wrench, Cloud, Cpu,
@@ -360,7 +360,9 @@ const diffSlicePatches = (next, previous) => {
   });
 };
 
-export function ImageGenTab() {
+// `onDirtyStateChange({ isDirty, saving })` lets a hosting drawer guard its own dismissal (Esc, backdrop,
+// X): closing the drawer only changes a search param, which the router guard inside this tab ignores.
+export function ImageGenTab({ onDirtyStateChange }) {
   // Deep-linkable active sub-tab, backed by the `mediaTab` search param so the
   // open section survives reload/share and is reachable from a bookmark. A
   // stale/hand-edited value degrades to 'backend'.
@@ -371,7 +373,7 @@ export function ImageGenTab() {
   // constants until the first fetch resolves.
   const [parallelBounds, setParallelBounds] = useState(PARALLEL_FALLBACK);
   const [status, setStatus] = useState(null);
-  const [checking, setChecking] = useState(false);
+  const [checkingTab, setCheckingTab] = useState(null);
   const [toolRegistered, setToolRegistered] = useState(false);
   const [codexToolRegistered, setCodexToolRegistered] = useState(false);
   const [grokToolRegistered, setGrokToolRegistered] = useState(false);
@@ -406,12 +408,18 @@ export function ImageGenTab() {
   const activeTab = MEDIA_TABS.find((t) => t.id === mediaTab);
   const probeMode = activeTab?.probeMode;
 
+  // Results stay tagged by tab (a late answer is still the answer for the tab that asked), but the
+  // in-flight flag belongs to the newest probe only: an older probe finishing must not clear it, and a
+  // probe running for another tab must not disable this tab's Test Connection.
+  const checkSeqRef = useRef(0);
+  const checking = checkingTab === mediaTab;
   const checkStatus = useCallback(() => {
-    setChecking(true);
+    const seq = ++checkSeqRef.current;
+    setCheckingTab(mediaTab);
     getImageGenStatus(probeMode, undefined, { silent: true })
       .then((result) => setStatus({ ...result, forTab: mediaTab }))
       .catch(() => setStatus({ connected: false, reason: 'Check failed', forTab: mediaTab }))
-      .finally(() => setChecking(false));
+      .finally(() => { if (seq === checkSeqRef.current) setCheckingTab(null); });
   }, [probeMode, mediaTab]);
   const statusReadiness = imageGenReadiness(status);
   const statusReady = statusReadiness === 'ready';
@@ -529,6 +537,10 @@ export function ImageGenTab() {
   // The Local tab's own verdict, for the model IT has pinned — independent of
   // `status`, which follows whichever backend tab is active. Probed from the
   // drawer's first render so the verdict is ready when the Local tab opens.
+  useEffect(() => {
+    onDirtyStateChange?.({ isDirty, saving });
+  }, [onDirtyStateChange, isDirty, saving]);
+  useEffect(() => () => onDirtyStateChange?.({ isDirty: false, saving: false }), [onDirtyStateChange]);
   const localRuntime = useLocalImageRuntime(values.localModelId || LOCAL_IMAGEGEN_DEFAULT_MODEL);
 
   // The settings are persisted once the slices land; the tool registry sync follows on its own and
@@ -591,7 +603,7 @@ export function ImageGenTab() {
           provider whose tab is open (falling back to the saved default backend
           on the non-provider tabs). Kept outside the tab panel so it's
           reachable no matter which section is open. */}
-      <div className="flex items-center gap-3 pt-3 border-t border-port-border">
+      <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-port-border">
         <button
           type="button"
           onClick={handleSave}
@@ -614,7 +626,7 @@ export function ImageGenTab() {
           Test Connection
         </button>
         {status?.forTab === mediaTab && (
-          <span className={`text-sm ${statusReady ? 'text-port-success' : statusUnknown ? 'text-port-warning' : 'text-port-error'}`}>
+          <span role={statusReady ? 'status' : 'alert'} className={`text-sm ${statusReady ? 'text-port-success' : statusUnknown ? 'text-port-warning' : 'text-port-error'}`}>
             {statusReady
               ? `Ready — ${status.mode} — ${status.model || status.pythonPath}`
               : `${statusUnknown ? 'Could not verify' : 'Unavailable'} — ${status.reason || 'Not connected'}`}

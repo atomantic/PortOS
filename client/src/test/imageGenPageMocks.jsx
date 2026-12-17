@@ -313,13 +313,11 @@ vi.mock('../components/media/MediaPreview', () => ({
 // Keep the policy-bearing controls real; replace unrelated, heavyweight page
 // surfaces so these stay focused orchestration tests rather than a gallery/SSE
 // integration suite.
-vi.mock('../components/Drawer', () => ({ default: ({ open, onClose, children }) => open ? (
+vi.mock('../components/settings/MediaSettingsDrawer', () => ({ default: ({ open, onClose }) => open ? (
   <div role="dialog" aria-label="Media Generation Settings">
     <button type="button" onClick={onClose}>Close settings</button>
-    {children}
   </div>
 ) : null }));
-vi.mock('../components/settings/ImageGenTab', () => ({ ImageGenTab: () => null }));
 vi.mock('../components/imageGen/Flux2InstallModal', () => ({ default: ({ open, onComplete }) => open ? (
   <button type="button" onClick={onComplete}>Complete runtime install</button>
 ) : null }));
