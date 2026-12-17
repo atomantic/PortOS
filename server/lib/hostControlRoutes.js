@@ -304,9 +304,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
   'GET /api/cos/agents/:id',
   'GET /api/cos/agents/:id/prompt',
-  // Archived and pending-feedback runs, live process stats, job prompts and commands, and
+  // Pending-feedback runs (`/agents/completed` already matches `/agents/:id`), live process stats, job prompts and commands, and
   // task, incident and branch detail (#23946).
-  'GET /api/cos/agents/completed',
   'GET /api/cos/agents/feedback/pending',
   'GET /api/cos/agents/:id/stats',
   'GET /api/apps/:id/agents',
