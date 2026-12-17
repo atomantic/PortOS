@@ -22,7 +22,7 @@ import {
   getActiveContinuousVideoEpisodes,
   cancelContinuousVideoEpisode,
 } from '../../services/apiContinuousVideo.js';
-import { useSseProgress } from '../../hooks/useSseProgress';
+import useCurrentSseRun from '../../hooks/useCurrentSseRun.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import toast from '../ui/Toast';
 import { uuidv4 } from '../../lib/uuid.js';
@@ -219,6 +219,11 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
   const [preview, setPreview] = useState(null); // { clips, lint }
   const [previewLoading, setPreviewLoading] = useState(false);
   const [queuedJobId, setQueuedJobId] = useState(null);
+  const [previewError, setPreviewError] = useState('');
+  const [previewRetry, setPreviewRetry] = useState(0);
+  const settledJobRef = useRef(null);
+  const onQueuedRef = useRef(onQueued);
+  useEffect(() => { onQueuedRef.current = onQueued; }, [onQueued]);
   const debounceRef = useRef(null);
   const previewRequestRef = useRef(0);
 
@@ -237,7 +242,8 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
   const sanitizedScenes = useMemo(() => sanitizeScenesForRequest(scenes), [scenes]);
   const hasContent = sanitizedScenes.length > 0;
 
-  const sse = useSseProgress(queuedJobId ? continuousVideoEpisodeEventsUrl(queuedJobId) : null);
+  const sse = useCurrentSseRun(queuedJobId ? continuousVideoEpisodeEventsUrl(queuedJobId) : null);
+  const currentFrame = sse.frame;
 
   // Reattach to an already-running episode on mount (e.g. after closing and
   // reopening the drawer or reloading the page).
@@ -269,48 +275,47 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
       previewRequestRef.current += 1;
     };
     if (queuedJobId) return invalidate;
-    if (!hasContent) { setPreview(null); setPreviewLoading(false); return invalidate; }
+    if (!hasContent) { setPreview(null); setPreviewError(''); setPreviewLoading(false); return invalidate; }
     setPreviewLoading(true);
+    setPreviewError('');
     debounceRef.current = setTimeout(async () => {
+      let failure = '';
       const result = await lintContinuousVideoEpisode({
         scenes: sanitizedScenes, bible, framings: framingsArrayFor(preview?.clips, framings),
-      }).catch(() => null);
+      }).catch((err) => { failure = err?.message || 'Beat preview failed'; return null; });
       // A newer edit may have started a later request while this one was in
       // flight — a slower earlier response must not overwrite it.
       if (requestId !== previewRequestRef.current) return;
       setPreview(result);
+      setPreviewError(failure);
       setPreviewLoading(false);
     }, PREVIEW_DEBOUNCE_MS);
     return invalidate;
     // Re-runs on any scene/bible/framing edit; `preview` itself is excluded to
     // avoid retriggering off its own write.
     // Dependency list is intentionally partial.
-  }, [sanitizedScenes, bible, framings, queuedJobId]);
+  }, [sanitizedScenes, bible, framings, queuedJobId, previewRetry]);
 
+  // Fire each job's terminal toast/onQueued exactly once, and only from a frame (or close) that
+  // belongs to the current job: a retained frame from the previous episode must not replay.
   useEffect(() => {
-    if (!queuedJobId) return;
-    if (sse.latest?.type === 'complete') {
+    if (!queuedJobId || settledJobRef.current === queuedJobId) return;
+    const type = currentFrame?.type;
+    if (type === 'complete') {
+      settledJobRef.current = queuedJobId;
       toast.success('Episode generated');
-      onQueued?.(sse.latest.result);
-    } else if (sse.latest?.type === 'error') {
-      toast.error(sse.latest.error?.message || sse.latest.error || 'Episode generation failed');
-    } else if (sse.latest?.type === 'canceled' || sse.latest?.type === 'cancelled') {
+      onQueuedRef.current?.(currentFrame.result);
+    } else if (type === 'error') {
+      settledJobRef.current = queuedJobId;
+      toast.error(currentFrame.error?.message || currentFrame.error || 'Episode generation failed');
+    } else if (type === 'canceled' || type === 'cancelled') {
+      settledJobRef.current = queuedJobId;
       toast.info('Episode generation canceled');
-    }
-  }, [queuedJobId, sse.latest, onQueued]);
-
-  useEffect(() => {
-    if (
-      queuedJobId
-      && sse.closed
-      && sse.latest?.type !== 'complete'
-      && sse.latest?.type !== 'error'
-      && sse.latest?.type !== 'canceled'
-      && sse.latest?.type !== 'cancelled'
-    ) {
+    } else if (sse.closed) {
+      settledJobRef.current = queuedJobId;
       toast.error('Episode progress stream closed unexpectedly');
     }
-  }, [queuedJobId, sse.closed, sse.latest]);
+  }, [queuedJobId, currentFrame, sse.closed]);
 
   const [handleQueue, queuing] = useAsyncAction(async () => {
     const result = await generateContinuousVideoEpisode({
@@ -340,11 +345,11 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
 
   const streaming = !!queuedJobId && !sse.closed;
   const busy = queuing || streaming;
-  const streamCompleted = !streaming && sse.latest?.type === 'complete';
-  const streamCanceled = !streaming && (sse.latest?.type === 'canceled' || sse.latest?.type === 'cancelled');
+  const streamCompleted = !streaming && currentFrame?.type === 'complete';
+  const streamCanceled = !streaming && (currentFrame?.type === 'canceled' || currentFrame?.type === 'cancelled');
   const streamError = !streaming && !streamCompleted && !streamCanceled
-    ? (sse.latest?.type === 'error'
-        ? (sse.latest.error?.message || sse.latest.error || 'Episode generation failed')
+    ? (currentFrame?.type === 'error'
+        ? (currentFrame.error?.message || currentFrame.error || 'Episode generation failed')
         : 'Episode progress stream closed unexpectedly')
     : null;
 
@@ -394,6 +399,12 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
           <Sparkles className="w-3.5 h-3.5" /> Beat preview
           {previewLoading && <Loader2 className="w-3 h-3 animate-spin" />}
         </div>
+        {previewError && (
+          <p role="alert" className="text-[11px] text-port-error">
+            Beat preview failed: {previewError}{' '}
+            <button type="button" onClick={() => setPreviewRetry((n) => n + 1)} className="text-port-accent hover:underline">Retry</button>
+          </p>
+        )}
         {!hasContent && <p className="text-[11px] text-gray-500">Write at least one scene to see a beat preview.</p>}
         {preview?.clips?.map((clip, i) => (
           <ClipPreviewCard
@@ -419,7 +430,7 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
               )}
               <span>
                 {streaming
-                  ? (sse.latest?.message || (canceling ? 'Canceling…' : 'Generating…'))
+                  ? (currentFrame?.message || (canceling ? 'Canceling…' : 'Generating…'))
                   : (streamError || (streamCanceled ? 'Episode generation canceled' : 'Episode generation finished'))}
               </span>
             </div>
@@ -435,8 +446,8 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
               </button>
             )}
           </div>
-          {typeof sse.latest?.progress === 'number' && (
-            <ProgressBar percent={Math.round(sse.latest.progress * 100)} label="Episode generation progress" track="border" />
+          {typeof currentFrame?.progress === 'number' && (
+            <ProgressBar percent={Math.round(currentFrame.progress * 100)} label="Episode generation progress" track="border" />
           )}
           {!streaming && (
             <button type="button" onClick={resetForNewEpisode} className="text-[11px] text-port-accent hover:underline">

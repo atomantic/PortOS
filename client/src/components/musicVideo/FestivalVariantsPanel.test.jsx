@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MockEventSource, lastEventSource } from '../../test/mockEventSource';
 
 const api = vi.hoisted(() => ({
   getMusicVideoFestivalVariants: vi.fn(), createMusicVideoFestivalVariant: vi.fn(), updateMusicVideoFestivalVariant: vi.fn(),
@@ -7,7 +8,6 @@ const api = vi.hoisted(() => ({
   musicVideoRenderEventsUrl: (jobId) => `/api/music-video/render/${jobId}/events`,
 }));
 vi.mock('../../services/apiMusicVideo.js', () => api);
-vi.mock('../../hooks/useSseProgress.js', () => ({ useSseProgress: () => ({ latest: { type: 'progress', progress: 0.25 } }) }));
 vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn() }));
 import FestivalVariantsPanel from './FestivalVariantsPanel.jsx';
 
@@ -21,7 +21,7 @@ const variant = (overrides = {}) => ({
 const listing = (variants, blocker = null) => ({ variants, blocker, destinations: DESTINATIONS });
 const project = { id: 'mv-example', renderHistoryId: 'master-1', status: 'complete' };
 
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); MockEventSource.reset(); global.EventSource = MockEventSource; });
 
 describe('Festival variants panel', () => {
   it('adds a festival, renders it and publishes it Unlisted, asking before a second upload', async () => {
@@ -36,6 +36,8 @@ describe('Festival variants panel', () => {
     expect(screen.getByRole('button', { name: 'Publish to YouTube (Unlisted)' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Render variant' }));
+    await waitFor(() => expect(lastEventSource()).toBeTruthy());
+    act(() => lastEventSource().emit({ type: 'progress', progress: 0.25 }));
     await screen.findByText('Rendering 25%');
     expect(api.renderMusicVideoFestivalVariant).toHaveBeenCalledWith('mv-example', 'fv-example-1', { silent: true });
   });
@@ -61,5 +63,40 @@ describe('Festival variants panel', () => {
     fireEvent.change(screen.getByLabelText('Credits role'), { target: { value: 'Official Selection' } });
     expect(screen.getByRole('button', { name: 'Publish to YouTube (Unlisted)' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save lines' })).toBeEnabled();
+  });
+
+  const startRender = async () => {
+    api.getMusicVideoFestivalVariants.mockResolvedValue(listing([variant()]));
+    render(<FestivalVariantsPanel project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Render again' }));
+    await waitFor(() => expect(lastEventSource()).toBeTruthy());
+  };
+
+  it('does not replay the previous render\'s terminal status when rendering again', async () => {
+    api.renderMusicVideoFestivalVariant.mockResolvedValueOnce({ jobId: 'job-1' }).mockResolvedValueOnce({ jobId: 'job-2' });
+    await startRender();
+    act(() => lastEventSource().emit({ type: 'complete' }));
+    await screen.findByText('Render finished');
+    fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
+    await waitFor(() => expect(lastEventSource().url).toContain('job-2'));
+    expect(screen.queryByText('Render finished')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Render again' })).toBeDisabled();
+  });
+
+  it('settles a canceled or dropped render and re-enables Render again', async () => {
+    api.renderMusicVideoFestivalVariant.mockResolvedValue({ jobId: 'job-1' });
+    await startRender();
+    act(() => lastEventSource().emit({ type: 'canceled' }));
+    await screen.findByText('Render canceled');
+    expect(screen.getByRole('button', { name: 'Render again' })).toBeEnabled();
+  });
+
+  it('reports a render stream that closes without a terminal frame', async () => {
+    api.renderMusicVideoFestivalVariant.mockResolvedValue({ jobId: 'job-1' });
+    await startRender();
+    expect(screen.getByRole('button', { name: 'Render again' })).toBeDisabled();
+    act(() => lastEventSource().fail());
+    await screen.findByText('Render progress stream closed unexpectedly');
+    expect(screen.getByRole('button', { name: 'Render again' })).toBeEnabled();
   });
 });
