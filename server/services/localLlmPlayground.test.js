@@ -302,6 +302,23 @@ describe('runLocalLlmTest timeout/abort contract', () => {
     expect(result.text).toBe('thinking aloud');
   });
 
+  it('returns accumulated reasoning on a completed run, separate from the answer', async () => {
+    stubStream(makeReader([sse({ reasoning: 'thinking ' }), sse({ reasoning: 'aloud' }), sse({ content: 'Answer.' })], { abort: false }));
+
+    const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 });
+
+    expect(result.text).toBe('Answer.');
+    expect(result.reasoning).toBe('thinking aloud');
+  });
+
+  it('omits reasoning when there is none or it merely duplicates the text', async () => {
+    stubStream(makeReader([sse({ content: 'Answer.' })], { abort: false }));
+    expect(await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 })).not.toHaveProperty('reasoning');
+
+    stubStream(makeReader([sse({ reasoning: 'only thinking' })], { abort: false }));
+    expect(await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 })).not.toHaveProperty('reasoning');
+  });
+
   it('records TTFT for a reasoning-only run (reasoning marks first-chunk timing)', async () => {
     stubStream(makeReader([sse({ reasoning: 'hmm' })], { abort: false }));
 
