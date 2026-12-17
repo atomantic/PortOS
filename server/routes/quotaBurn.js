@@ -7,6 +7,7 @@
 import { Router } from '../lib/http/index.js';
 import { refreshQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { assertHostControl } from '../services/authGate.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { quotaBurnConfigUpdateSchema, quotaBurnRearmSchema, quotaBurnRunSchema } from '../lib/quotaBurnValidation.js';
 import { clearQuotaBurnJobCompletion } from '../services/quotaBurnCompletions.js';
@@ -21,10 +22,12 @@ const router = Router();
 
 // GET /api/quota-burn — plan + live status (quota cards, per-job pending counts,
 // why each family would or wouldn't burn, recent runs). `?refresh=1` re-scrapes
-// provider usage; the default read is cached so opening the page is free.
+// provider usage and requires host control, as does the whole mount (hostControlRoutes.js);
+// the default read is cached so opening the page is free.
 router.get('/', asyncHandler(async (req, res) => {
   const { refresh: refreshParam } = validateRequest(refreshQuerySchema, req.query);
   const refresh = refreshParam === '1' || refreshParam === 'true';
+  if (refresh) assertHostControl(req);
   // getQuotaBurnStatus returns the config it already loaded — reading the file a
   // second time here would just normalize the same bytes twice per page load.
   res.json(await getQuotaBurnStatus({ refresh }));
