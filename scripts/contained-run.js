@@ -146,7 +146,8 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
     }
   }
   // Status lines go to stderr so stdout carries only the command's own log.
-  console.error(`contained-run ${result.exitCode === 0 ? '✅' : '❌'}: exit ${result.exitCode} (${where}, contained)`);
+  if (result.exitCode === 0) console.error(`✅ contained-run: exit 0 (${where}, contained)`);
+  else console.error(`❌ contained-run: exit ${result.exitCode} (${where}, contained)`);
   return result.exitCode;
 }
 
