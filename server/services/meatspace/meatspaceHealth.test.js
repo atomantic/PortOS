@@ -485,3 +485,14 @@ describe('default health log dates', () => {
     expect(JSON.parse(writeFile.mock.lastCall[1])[rows][0].date).toBe('2026-11-29');
   });
 });
+
+describe('blood tests read strictly under MortalLoom', () => {
+  it('rejects a corrupt blood-tests.json instead of reporting empty reference ranges', async () => {
+    mlArrayIfEnabled.mockResolvedValueOnce([]);
+    readJSONFile.mockImplementation(async (file, fallback, opts) => {
+      if (opts?.strict) throw Object.assign(new Error('unreadable'), { code: 'UNREADABLE_STORE' });
+      return fallback;
+    });
+    await expect(getBloodTests()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+  });
+});
