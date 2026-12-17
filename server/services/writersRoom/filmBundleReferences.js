@@ -9,3 +9,15 @@ export function filmTakeReferences(body) {
   }
   return refs;
 }
+
+/** Only already-validated TAKE directives are rewritten; ordinary prose stays intact. */
+export function remapFilmTakeReferences(body, assets) {
+  return body.split('\n').map(line => {
+    const refs = filmTakeReferences(line);
+    if (!refs.length) return line;
+    const { area, filename } = refs[0];
+    const replacement = assets.get(`${area}\u0000${filename}`)?.filename;
+    if (!replacement) throw new Error('Film take mapping is missing');
+    return line.replace(/^(\s*\[\[TAKE\s+)([^\s\]|]+)/i, (_match, prefix) => `${prefix}${replacement}`);
+  }).join('\n');
+}

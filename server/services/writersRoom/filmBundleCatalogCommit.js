@@ -6,12 +6,13 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { filmBundleCatalogSchema } from '../../lib/filmBundleCatalogValidation.js';
 import { createIngredient, findIngredientsByName, getIngredient } from '../catalogDB/ingredients.js';
 import { linkIngredientToRef } from '../catalogDB/refs.js';
+import { attachMedia } from '../catalogDB/media.js';
 import { lockCatalog } from '../catalogIdentity/snapshots.js';
 import { planFilmBundleCatalog } from './filmBundleCatalog.js';
 import { assertValidWorkId } from './_shared.js';
 
 /** Source reference bytes stay with the Film bundle; no existing Catalog media is changed. */
-export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new Map() } = {}) {
+export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new Map(), mediaBySource = new Map(), dryRun = false } = {}) {
   const { items } = validateRequest(filmBundleCatalogSchema, { workId, items: rawItems });
   assertValidWorkId(workId);
   return withTransaction(async client => {
@@ -29,6 +30,7 @@ export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new 
       }
     }
     const plan = planFilmBundleCatalog(items, { resolvedById, nameCandidates, mediaById });
+    if (dryRun) return plan.map(({ sourceId, targetId, action, metadataMismatch, referenceMismatch }) => ({ sourceId, targetId, action, metadataMismatch, referenceMismatch }));
     for (const entry of plan) {
       if (entry.action === 'create') {
         const { id, type, name, payload, tags } = entry.item;
@@ -37,6 +39,12 @@ export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new 
         if (!isDeepStrictEqual(created.payload, payload) || !isDeepStrictEqual([...created.tags].sort(), [...tags].sort())) {
           throw new ServerError(`Catalog item cannot be restored losslessly: ${name}`, { status: 409, code: 'FILM_BUNDLE_CATALOG_CONFLICT' });
         }
+        const media = mediaBySource.get(id) ?? [];
+        if (entry.item.media.some(item => !media.some(value => value.kind === item.kind && value.sha256 === item.sha256))) {
+          throw new ServerError(`Catalog media is missing for ${name}`, { status: 409, code: 'FILM_BUNDLE_CATALOG_CONFLICT' });
+        }
+        for (const value of media) await attachMedia(id, value.mediaKey, value.kind, { client, role: value.role, caption: value.caption,
+          metadata: value.metadata, library: value.library, preserveExistingOnConflict: true });
       }
       for (const role of new Set(entry.item.roles)) await linkIngredientToRef(entry.targetId, 'work', workId, role, { client });
     }

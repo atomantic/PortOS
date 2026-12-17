@@ -68,16 +68,30 @@ export async function exportFilmBundle(workId) {
       if (!area) throw fail(`Unsupported Catalog media kind: ${media.kind}`, 422);
       references.push({ area, filename: media.mediaKey });
     }
-    const assets = [], contents = new Map(), seen = new Set();
+    if (work.filmBundle !== undefined) {
+      if (!Array.isArray(work.filmBundle?.media) || work.filmBundle.media.length > 4096) throw fail('Imported Film provenance is invalid', 422);
+      for (const asset of work.filmBundle.media) {
+        if (!asset || !isFilmBundleAssetName(asset.area, asset.localFilename) || !/^[a-f0-9]{64}$/.test(asset.sha256 ?? '')
+          || !Number.isSafeInteger(asset.size) || asset.size < 0) throw fail('Imported Film media provenance is invalid', 422);
+        references.push({ area: asset.area, filename: asset.localFilename, expectedSha: asset.sha256, expectedSize: asset.size,
+          ...(Object.hasOwn(asset, 'provenance') ? { provenance: asset.provenance } : {}) });
+      }
+    }
+    const assets = [], contents = new Map(), byName = new Map();
+    for (const reference of references) {
+      const key = `${reference.area}\u0000${reference.filename}`;
+      const prior = byName.get(key);
+      if (prior && prior.expectedSha && reference.expectedSha && prior.expectedSha !== reference.expectedSha) throw fail('Imported Film media provenance conflicts', 422);
+      byName.set(key, { ...prior, ...reference, ...(prior?.expectedSha && !reference.expectedSha ? { expectedSha: prior.expectedSha, expectedSize: prior.expectedSize } : {}),
+        ...(prior?.provenance && !reference.provenance ? { provenance: prior.provenance } : {}) });
+    }
     let total = 0;
-    for (const { area, filename } of references) {
+    for (const { area, filename, expectedSha, expectedSize, provenance } of byName.values()) {
       if (!isFilmBundleAssetName(area, filename)) throw fail('A Film media reference has an unsafe filename', 422);
-      const key = `${area}\u0000${filename}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
       const bytes = await readFileSnapshot(join(PATHS[area], filename), MAX_MEDIA_BYTES - total);
       total += bytes.length;
       const sha256 = sha(bytes);
+      if (expectedSha && (sha256 !== expectedSha || bytes.length !== expectedSize)) throw fail('Retained Film media changed');
       const asset = { area, filename, sha256, size: bytes.length };
       if (area === 'images') {
         const stem = filename.slice(0, -extname(filename).length);
@@ -87,11 +101,14 @@ export async function exportFilmBundle(workId) {
           try { asset.provenance = JSON.parse(sidecar.toString('utf8')); } catch { throw fail('A Film image provenance sidecar is invalid'); }
         }
       }
+      if (provenance !== undefined) asset.provenance = provenance;
       assets.push(asset);
       contents.set(sha256, bytes);
     }
     const zip = writeFilmBundleArchive({ format: 'portos.film.bundle', version: 1, project: { work, drafts, bibles }, catalog, assets }, contents);
-    planFilmBundleImport(zip);
+    const plan = planFilmBundleImport(zip);
+    const { validateFilmBundleForRestore } = await import('./filmBundleImport.js');
+    validateFilmBundleForRestore(plan);
     return zip;
   });
 }

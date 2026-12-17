@@ -16,9 +16,11 @@ const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().mi
   referencedIngredientIds: z.array(z.string().min(1).max(120)).max(500).optional(),
   soundtrack: z.object({ revision: z.string().max(128), tracks: writersRoomSoundtrackSchema.shape.tracks }).passthrough().optional(),
 }).passthrough();
+const retainedMedia = z.object({ area: z.enum(['images', 'videos', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
+  localFilename: z.string().min(1).max(255), sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0) }).passthrough();
 const work = z.object({ id: z.string().regex(WORK_ID_RE), title: z.string().trim().min(1).max(300),
   kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
-  drafts: z.array(draft).min(1).max(200),
+  drafts: z.array(draft).min(1).max(200), filmBundle: z.object({ media: z.array(retainedMedia).max(4096) }).passthrough().optional(),
 }).passthrough();
 const projectSchema = z.strictObject({ work, drafts: z.array(z.strictObject({ id: z.string().regex(DRAFT_ID_RE), body: z.string().max(5_000_000) })).min(1).max(200),
   bibles: z.strictObject({ characters: z.array(z.unknown()).max(1000), places: z.array(z.unknown()).max(1000), objects: z.array(z.unknown()).max(1000) }) });
@@ -66,6 +68,10 @@ export function planFilmBundleImport(zip) {
   };
   for (const body of draftById.values()) for (const ref of filmTakeReferences(body)) need(ref.area, ref.filename);
   for (const value of project.work.drafts) for (const track of value.soundtrack?.tracks ?? []) need('music', track.filename);
+  for (const retained of project.work.filmBundle?.media ?? []) {
+    const current = need(retained.area, retained.localFilename);
+    if (current.sha256 !== retained.sha256 || current.size !== retained.size) throw fail('Retained Film media changed');
+  }
   const grouped = new Map();
   for (const value of catalog.ingredients) {
     const base = { id: value.id, type: value.type, name: value.name, payload: value.payload, tags: value.tags };

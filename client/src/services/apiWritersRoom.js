@@ -3,9 +3,11 @@
  * attach).
  */
 
-import { request } from './apiCore.js';
+import { request, uploadBody } from './apiCore.js';
 
 const enc = encodeURIComponent;
+export const exportFilmBundle = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film-bundle`, { ...options, responseType: 'blob' });
+export const importFilmBundle = (file, options = {}) => request('/writers-room/works/import-film-bundle', { ...options, method: 'POST', body: uploadBody(file, file.name) });
 
 // Folders
 export const listWritersRoomFolders = (options = {}) => request('/writers-room/folders', options);

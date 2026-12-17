@@ -4,6 +4,7 @@ import { BookOpen, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, List, 
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
+import FilePickerButton from '../components/ui/FilePickerButton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPersistence';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -17,7 +18,7 @@ import useWritingLibrary from '../hooks/useWritingLibrary';
 import useMounted from '../hooks/useMounted';
 import useAsyncAction from '../hooks/useAsyncAction';
 import { useSocketResource } from '../hooks/useSocketResource';
-import { createWritersRoomWork, getWritersRoomWork } from '../services/apiWritersRoom';
+import { createWritersRoomWork, exportFilmBundle, getWritersRoomWork, importFilmBundle } from '../services/apiWritersRoom';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
 import { formatDateTime, plural } from '../lib/formatters';
@@ -41,6 +42,20 @@ function FilmLibrary() {
   const navigate = useNavigate();
   const mounted = useMounted();
   const [title, setTitle] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
+  const importBundle = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file || importing) return;
+    setImporting(true);
+    setImportError('');
+    try {
+      const result = await importFilmBundle(file, { silent: true });
+      if (mounted.current) navigate(`/film/${encodeURIComponent(result.work.id)}`);
+    } catch (error) {
+      if (mounted.current) setImportError(error.message || 'Could not import Film bundle');
+    } finally { if (mounted.current) setImporting(false); }
+  };
   const [create, creating] = useAsyncAction(async () => {
     const work = await createWritersRoomWork({ title: title.trim(), kind: 'screenplay' }, { silent: true });
     if (mounted.current) navigate(`/film/${encodeURIComponent(work.id)}/script`);
@@ -88,6 +103,13 @@ function FilmLibrary() {
             Write screenplay
           </button>
         </form>
+        <div className="flex flex-wrap items-center gap-2">
+          <FilePickerButton className="port-studio-btn" accept=".zip,application/zip" disabled={importing} onChange={importBundle}>
+            {importing ? 'Importing…' : 'Import Film bundle'}
+          </FilePickerButton>
+          <span className="text-xs text-port-text-muted">ZIP up to 64 MiB. A failed import can leave copied media or Catalog items.</span>
+          {importError && <p role="alert" className="basis-full text-xs text-port-error">{importError}</p>}
+        </div>
 
         <div className="rounded-lg border border-port-border bg-port-card">
           <div className="border-b border-port-border px-3 py-2">
@@ -156,6 +178,9 @@ function FilmWork({ workId, shotId, script }) {
 
 function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) {
   const navigate = useNavigate();
+  const mounted = useMounted();
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleError, setBundleError] = useState('');
   const [castLoaded, setCastLoaded] = useState(false);
   const playingShotRef = useRef(null);
   const workId = data.id;
@@ -163,6 +188,13 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
   const draft = useWorkDraftPersistence({ work: data, onChange, guardScopePath: base });
   const soundtrack = useFilmSoundtrack({ work: data, onChange, onConflict: onReload });
   const busy = draft.saving || draft.switchingDraft;
+  const exportBundle = async () => {
+    setBundleBusy(true);
+    setBundleError('');
+    try { downloadBlob(await exportFilmBundle(workId, { silent: true }), 'portos-film.zip', 'application/zip'); }
+    catch (error) { if (mounted.current) setBundleError(error.message || 'Could not export Film bundle'); }
+    finally { if (mounted.current) setBundleBusy(false); }
+  };
   // A refresh cannot move the text either side of an open shot editor.
   editing.current = script || draft.dirty || busy;
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
@@ -275,6 +307,9 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
               >
                 Export .fountain
               </button>
+              <button type="button" className="port-studio-btn" disabled={draft.dirty || busy || soundtrack.busy || bundleBusy} onClick={exportBundle}>
+                {bundleBusy ? 'Exporting…' : 'Export bundle'}
+              </button>
               <Link to={editPath(workId)} className="port-studio-btn max-lg:hidden" title="Edit in Writers Room">
                 Writers Room
               </Link>
@@ -293,6 +328,12 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
       }
       bodyClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
     >
+      {bundleError && <p role="alert" className="shrink-0 px-3 py-1 text-xs text-port-error">{bundleError}</p>}
+      {data.filmBundle?.catalogReport?.some(item => item.referenceMismatch || item.metadataMismatch) && (
+        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
+          Imported reference media is retained. Catalog details or reference images differ or could not be verified; review them before rerendering.
+        </p>
+      )}
       <UnsavedChangesConfirm
         guard={draft.routeGuard}
         when={!busy}

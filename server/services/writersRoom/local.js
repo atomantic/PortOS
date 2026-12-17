@@ -432,6 +432,24 @@ export async function createWork({ folderId = null, title, kind = 'short-story' 
   return manifest;
 }
 
+/** Persist a validated Film import under fresh IDs; callers hold the backup publication lease. */
+export function createImportedFilmWork({ id, title, kind, status, style, drafts, activeDraftVersionId, bibles, provenance }) {
+  return queueWorkWrite(id, async () => withBackupAssetPublication(async () => {
+    const directory = wrWorkDir(id);
+    if (await store().readWork(id, { includeDeleted: true })) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+    const now = nowIso();
+    const manifest = { id, folderId: null, title, kind, status, ...style, activeDraftVersionId,
+      drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta)), createdAt: now, updatedAt: now, filmBundle: provenance };
+    await ensureDir(`${directory}/drafts`);
+    for (const draft of drafts) await atomicWrite(wrDraftPath(id, draft.id), draft.body);
+    for (const [filename, key] of [['characters.json', 'characters'], ['places.json', 'places'], ['objects.json', 'objects']]) {
+      if (bibles[key].length) await atomicWrite(`${directory}/${filename}`, { [key]: bibles[key], updatedAt: now });
+    }
+    await saveManifest(id, manifest);
+    return manifest;
+  }));
+}
+
 // Default Phase 5 live-mode config. Stored on the manifest only once the user
 // opts in; readers (the suggest path) fall back to this when the field is
 // absent. `usage` is the server-tracked daily budget counter for text

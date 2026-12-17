@@ -1,0 +1,219 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import sharp from 'sharp';
+import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { createTempDataRoot, cleanupTempDataRoots, makePathsProxy, mockNoPeers, mockNoPeerSync } from '../lib/mockPathsDataRoot.js';
+import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
+import { createZip } from '../lib/zipWriter.js';
+import { readZipArchive } from '../lib/zipArchive.js';
+import { requireDbOrSkip } from '../lib/dbTestGate.js';
+
+const fixture = vi.hoisted(() => ({ root: '' }));
+vi.mock('../lib/paths.js', async original => {
+  const actual = await original();
+  const wrapped = makePathsProxy(actual, { dataRoot: () => fixture.root });
+  const dynamic = new Proxy({}, { get: (_target, key) => wrapped.PATHS[key] });
+  return { ...actual, PATHS: dynamic };
+});
+vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
+vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'film-bundle-test', UNKNOWN_INSTANCE_ID: 'unknown' }));
+const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
+const ready = requireDbOrSkip('Film bundle import API', health.connected, health.error);
+if (ready) await ensureSchema();
+const roots = [];
+const ids = [`cat-chr-${randomUUID()}`, `cat-chr-${randomUUID()}`, `cat-chr-${randomUUID()}`];
+const [oldId, canonicalId, otherId] = ids;
+const mergeId = `film-test-${randomUUID()}`;
+const workIds = [];
+const { PATHS } = await import('../lib/fileUtils.js');
+const { createWork, saveDraftBody, snapshotDraft } = await import('../services/writersRoom/local.js');
+const { createCharacter } = await import('../services/writersRoom/characters.js');
+const { createPlace } = await import('../services/writersRoom/places.js');
+const { createObject } = await import('../services/writersRoom/objects.js');
+const { createIngredient } = await import('../services/catalogDB/ingredients.js');
+const { linkIngredientToRef } = await import('../services/catalogDB/refs.js');
+const { attachMedia } = await import('../services/catalogDB/media.js');
+const { readFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
+const { default: routes } = await import('./writersRoom.js');
+
+afterAll(async () => {
+  if (ready) {
+    await query('DELETE FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = ANY($2)', ['work', workIds]);
+    await query('DELETE FROM catalog_ingredient_media WHERE ingredient_id = ANY($1)', [ids]);
+    await query('DELETE FROM catalog_ingredient_merges WHERE id = $1', [mergeId]);
+    await query('DELETE FROM catalog_ingredient_revisions WHERE ingredient_id = ANY($1)', [ids]);
+    await query('DELETE FROM catalog_ingredients WHERE id = ANY($1)', [ids]);
+    await close();
+  }
+  cleanupTempDataRoots();
+  const { rm } = await import('node:fs/promises');
+  await Promise.all(roots.map(root => rm(root, { recursive: true, force: true })));
+});
+
+describe.skipIf(!ready)('Film bundle import against a clean destination and existing Catalog', () => {
+  it('creates a missing Catalog item on a clean target and reuses it on retry', async () => {
+    const sourceRoot = createTempDataRoot('portos-film-source-');
+    const destinationRoot = createTempDataRoot('portos-film-target-');
+    roots.push(sourceRoot, destinationRoot);
+    fixture.root = sourceRoot;
+    await mkdir(PATHS.images, { recursive: true });
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    await writeFile(join(PATHS.images, 'shot.png'), image);
+    await writeFile(join(PATHS.images, 'reference.png'), image);
+    const source = await createWork({ title: 'Clean destination film', kind: 'screenplay' });
+    workIds.push(source.id);
+    const item = await createIngredient({ type: 'character', name: `Fictional ${randomUUID()}`, payload: {}, tags: [] });
+    ids.push(item.id);
+    await linkIngredientToRef(item.id, 'work', source.id, 'cast');
+    await attachMedia(item.id, 'reference.png', 'reference', { metadata: { prompt: 'fictional reference' } });
+    await saveDraftBody(source.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nA fictional scene.', { referencedIngredientIds: [item.id] });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/writers-room', routes);
+    app.use('/data', express.static(destinationRoot));
+    app.use(errorMiddleware);
+    const server = await startLoopbackServer(app);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const exported = await fetch(`${base}/api/writers-room/works/${source.id}/film-bundle`);
+      expect(exported.status).toBe(200);
+      const zip = Buffer.from(await exported.arrayBuffer());
+      await query('DELETE FROM catalog_ingredient_refs WHERE ingredient_id = $1', [item.id]);
+      await query('DELETE FROM catalog_ingredient_media WHERE ingredient_id = $1', [item.id]);
+      await query('DELETE FROM catalog_ingredient_revisions WHERE ingredient_id = $1', [item.id]);
+      await query('DELETE FROM catalog_ingredients WHERE id = $1', [item.id]);
+      fixture.root = destinationRoot;
+      const entries = readZipArchive(zip);
+      const damaged = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
+      damaged.project.drafts[0].body += ' tampered';
+      const invalid = createZip([{ name: 'manifest.json', data: JSON.stringify(damaged) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+      const invalidForm = new FormData();
+      invalidForm.append('file', new Blob([invalid], { type: 'application/zip' }), 'film.zip');
+      expect((await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: invalidForm })).status).toBe(400);
+      expect((await query('SELECT id FROM catalog_ingredients WHERE id = $1', [item.id])).rows).toEqual([]);
+      expect(existsSync(PATHS.images)).toBe(false);
+      const conflictId = `cat-chr-${randomUUID()}`;
+      ids.push(conflictId);
+      await query('INSERT INTO catalog_ingredients (id, type, name, payload, origin_instance_id) VALUES ($1,$2,$3,$4::jsonb,$5)',
+        [conflictId, 'character', item.name, '{}', 'film-bundle-test']);
+      const conflictForm = new FormData();
+      conflictForm.append('file', new Blob([zip], { type: 'application/zip' }), 'film.zip');
+      expect((await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: conflictForm })).status).toBe(409);
+      expect((await query('SELECT id FROM catalog_ingredients WHERE id = $1', [item.id])).rows).toEqual([]);
+      expect(existsSync(PATHS.images)).toBe(false);
+      await query('DELETE FROM catalog_ingredients WHERE id = $1', [conflictId]);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const form = new FormData();
+        form.append('file', new Blob([zip], { type: 'application/zip' }), 'film.zip');
+        const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+        const result = await imported.json();
+        expect(imported.status, JSON.stringify(result)).toBe(201);
+        workIds.push(result.work.id);
+        expect(result.report.catalog).toMatchObject([{ sourceId: item.id, targetId: item.id, action: attempt ? 'reuse' : 'create' }]);
+        const opened = await (await fetch(`${base}/api/writers-room/works/${result.work.id}`)).json();
+        const rendered = opened.filmBundle.media.find(entry => entry.filename === 'shot.png');
+        const response = await fetch(`${base}/data/images/${rendered.localFilename}`);
+        expect(response.status).toBe(200);
+        expect(Buffer.from(await response.arrayBuffer())).toEqual(image);
+      }
+      expect((await query('SELECT id FROM catalog_ingredients WHERE id = $1 AND deleted = false', [item.id])).rows).toEqual([{ id: item.id }]);
+      const restoredMedia = (await query('SELECT media_key, metadata FROM catalog_ingredient_media WHERE ingredient_id = $1 AND deleted = false', [item.id])).rows;
+      expect(restoredMedia).toHaveLength(1);
+      expect(restoredMedia[0]).toMatchObject({ metadata: { prompt: 'fictional reference' } });
+      expect(await readFile(join(PATHS.images, restoredMedia[0].media_key))).toEqual(image);
+    } finally { await closeLoopbackServer(server); }
+  });
+
+  it('opens the packaged render and links the renamed canonical record on import and retry', async () => {
+    const sourceRoot = createTempDataRoot('portos-film-source-');
+    const destinationRoot = createTempDataRoot('portos-film-target-');
+    roots.push(sourceRoot, destinationRoot);
+    fixture.root = sourceRoot;
+    await mkdir(PATHS.images, { recursive: true });
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    await writeFile(join(PATHS.images, 'shot.png'), image);
+    await writeFile(join(PATHS.images, 'reference.png'), image);
+    await writeFile(join(PATHS.images, 'reference.metadata.json'), JSON.stringify({ prompt: 'fictional older reference' }));
+    const source = await createWork({ title: 'Fictional film', kind: 'screenplay' });
+    await createCharacter(source.id, { name: 'Fictional Pilot', personality: 'Curious' });
+    const charactersPath = join(PATHS.data, 'writers-room', 'works', source.id, 'characters.json');
+    const characters = JSON.parse(await readFile(charactersPath, 'utf8'));
+    characters.characters[0].ingredientId = oldId;
+    await writeFile(charactersPath, JSON.stringify(characters));
+    await createPlace(source.id, { slugline: 'INT. ROOM', description: 'A small room' });
+    await createObject(source.id, { name: 'Fictional Key', description: 'A small key' });
+    workIds.push(source.id);
+    await query('INSERT INTO catalog_ingredients (id, type, name, payload, origin_instance_id) VALUES ($1,$2,$3,$4::jsonb,$5)',
+      [oldId, 'character', 'Fictional Original', JSON.stringify({ description: 'Older look' }), 'film-bundle-test']);
+    await query('INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES ($1,$2,$3,$4)', [oldId, 'work', source.id, 'cast']);
+    await query('INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+      [oldId, 'reference.png', 'reference', JSON.stringify({ prompt: 'fictional older reference' })]);
+    await saveDraftBody(source.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nFirst draft.', { referencedIngredientIds: [oldId] });
+    await snapshotDraft(source.id, { label: 'Revision' });
+    await saveDraftBody(source.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nFinal draft.', { referencedIngredientIds: [oldId] });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/writers-room', routes);
+    app.use('/data', express.static(destinationRoot));
+    app.use(errorMiddleware);
+    const server = await startLoopbackServer(app);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const exported = await fetch(`${base}/api/writers-room/works/${source.id}/film-bundle`);
+      expect(exported.status).toBe(200);
+      const zip = Buffer.from(await exported.arrayBuffer());
+      fixture.root = destinationRoot;
+      await mkdir(PATHS.images, { recursive: true });
+      await writeFile(join(PATHS.images, 'new-reference.png'), Buffer.from('fictional newer reference'));
+      for (const [id, name, description] of [[canonicalId, 'Fictional Renamed', 'Newer look'], [otherId, 'Fictional Original', 'Different person']]) {
+        await query('INSERT INTO catalog_ingredients (id, type, name, payload, origin_instance_id) VALUES ($1,$2,$3,$4::jsonb,$5)',
+          [id, 'character', name, JSON.stringify({ description }), 'film-bundle-test']);
+      }
+      await query('INSERT INTO catalog_ingredient_merges (id, source_id, survivor_id, before_state, after_fingerprint) VALUES ($1,$2,$3,$4::jsonb,$5)', [mergeId, oldId, canonicalId, '{}', 'fixture']);
+      await query('INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, metadata) VALUES ($1,$2,$3,$4::jsonb)',
+        [canonicalId, 'new-reference.png', 'reference', JSON.stringify({ prompt: 'fictional newer reference' })]);
+      const before = (await query('SELECT id, name, payload, updated_at FROM catalog_ingredients WHERE id = ANY($1) ORDER BY id', [ids])).rows;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const form = new FormData();
+        form.append('file', new Blob([zip], { type: 'application/zip' }), 'film.zip');
+        const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+        const result = await imported.json();
+        expect(imported.status, JSON.stringify(result)).toBe(201);
+        workIds.push(result.work.id);
+        expect(result.report.catalog).toMatchObject([{ sourceId: oldId, targetId: canonicalId, action: 'reuse', referenceMismatch: true }]);
+        const opened = await (await fetch(`${base}/api/writers-room/works/${result.work.id}`)).json();
+        expect(opened.drafts).toHaveLength(2);
+        expect(opened.drafts[1].referencedIngredientIds).toEqual([canonicalId]);
+        expect(await (await fetch(`${base}/api/writers-room/works/${result.work.id}/characters`)).json()).toMatchObject([{ name: 'Fictional Pilot', personality: 'Curious', ingredientId: canonicalId }]);
+        expect(await (await fetch(`${base}/api/writers-room/works/${result.work.id}/places`)).json()).toMatchObject([{ slugline: 'INT. ROOM', description: 'A small room' }]);
+        expect(await (await fetch(`${base}/api/writers-room/works/${result.work.id}/objects`)).json()).toMatchObject([{ name: 'Fictional Key', description: 'A small key' }]);
+        const rendered = opened.filmBundle.media.find(item => item.filename === 'shot.png');
+        expect(opened.activeDraftBody).toContain(`[[TAKE ${rendered.localFilename}]]`);
+        const served = await fetch(`${base}/data/images/${rendered.localFilename}`);
+        expect(served.status).toBe(200);
+        const openedImage = Buffer.from(await served.arrayBuffer());
+        expect(openedImage).toEqual(image);
+        expect(await sharp(openedImage).raw().toBuffer({ resolveWithObject: true })).toMatchObject({ info: { width: 1, height: 1 } });
+        const reference = opened.filmBundle.media.find(item => item.filename === 'reference.png');
+        expect(reference.provenance).toEqual({ prompt: 'fictional older reference' });
+        expect(await readFile(join(PATHS.images, reference.localFilename))).toEqual(image);
+        const reexported = await fetch(`${base}/api/writers-room/works/${result.work.id}/film-bundle`);
+        expect(reexported.status).toBe(200);
+        const repackage = readFilmBundleArchive(Buffer.from(await reexported.arrayBuffer()));
+        expect(repackage.manifest.assets.find(item => item.filename === reference.localFilename))
+          .toMatchObject({ sha256: reference.sha256, provenance: { prompt: 'fictional older reference' } });
+        expect((await query('SELECT ingredient_id, role FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = $2 AND deleted = false', ['work', result.work.id])).rows)
+          .toEqual([{ ingredient_id: canonicalId, role: 'cast' }]);
+      }
+      expect((await query('SELECT id, name, payload, updated_at FROM catalog_ingredients WHERE id = ANY($1) ORDER BY id', [ids])).rows).toEqual(before);
+      expect((await query('SELECT media_key FROM catalog_ingredient_media WHERE ingredient_id = $1 AND deleted = false', [canonicalId])).rows)
+        .toEqual([{ media_key: 'new-reference.png' }]);
+    } finally { await closeLoopbackServer(server); }
+  });
+});
