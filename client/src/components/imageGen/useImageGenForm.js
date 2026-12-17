@@ -141,7 +141,7 @@ const resolveSubmitBlock = (gates) => {
   return gate ? { disabled: true, reason: gate[1] } : { disabled: false };
 };
 
-export function useImageGenForm({ searchParams, setSearchParams, backend, handoffStylePreset = null }) {
+export function useImageGenForm({ searchParams, setSearchParams, backend, initialPrompt, handoffStylePreset = null }) {
   const {
     status,
     effectiveMode,
@@ -163,7 +163,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
   const models = modelCatalog.items;
   const availableLoras = loraCatalog.items;
   const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(typeof initialPrompt === 'string' ? initialPrompt : '');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [optionsOpen, setOptionsOpen] = useState(() => (
     window.matchMedia?.('(min-width: 1024px)').matches ?? false

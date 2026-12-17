@@ -206,6 +206,7 @@ export const NAV_PRESENTATION = {
   '/code-animation/production': { icon: Film },
   '/creative-director': { icon: Clapperboard },
   '/pipeline/editorial-checks': { icon: ListChecks },
+  '/film': { icon: Film },
   '/fableloom': { icon: Waypoints },
   '/game': { icon: Gamepad2 },
   '/html-pages': { icon: GalleryVertical },

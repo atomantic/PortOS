@@ -9,7 +9,7 @@ const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center just
 
 export default function ShotTimelineToolbar({
   playhead, effects, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
-  effectOptions, onEditShot, onAddAudioLayer, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax,
+  effectOptions, onEditShot, onAddAudioLayer, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
   const { readoutRef, playing, timeRef } = playhead;
   const { playheadShot, playheadGlitches, addEffect, loopOn, loopRange, setLoopOn } = effects;
@@ -69,7 +69,7 @@ export default function ShotTimelineToolbar({
         <button type="button" className={zoomButtonCls} onClick={() => zoomBy(1 / TIMELINE_ZOOM_STEP)} disabled={atFit} aria-label="Zoom out" title="Zoom out">
           <ZoomOut size={14} aria-hidden="true" />
         </button>
-        <button type="button" className={zoomButtonCls} onClick={() => zoomTo(null)} disabled={atFit} aria-label="Fit the whole song" title="Fit the whole song">
+        <button type="button" className={zoomButtonCls} onClick={() => zoomTo(null)} disabled={atFit} aria-label={fitLabel} title={fitLabel}>
           <Maximize2 size={14} aria-hidden="true" />
         </button>
         <button type="button" className={zoomButtonCls} onClick={() => zoomBy(TIMELINE_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in" title="Zoom in">

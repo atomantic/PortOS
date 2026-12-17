@@ -92,6 +92,7 @@ const CreativeCommissions = lazyWithReload(() => import('./pages/CreativeCommiss
 const CreativeCommissionDetail = lazyWithReload(() => import('./pages/CreativeCommissionDetail'));
 const Game = lazyWithReload(() => import('./pages/Game'));
 const Tabletop = lazyWithReload(() => import('./pages/Tabletop'));
+const Film = lazyWithReload(() => import('./pages/Film'));
 const MusicVideo = lazyWithReload(() => import('./pages/MusicVideo'));
 const Sprites = lazyWithReload(() => import('./pages/Sprites'));
 const MoodBoards = lazyWithReload(() => import('./pages/MoodBoards'));
@@ -429,6 +430,9 @@ const routeContent = (
           {/* Music Video — a top-level Create page (moved out of the Media Gen
               tabs). The project id is the URL, per the ID-based deep-linking
               convention. */}
+          <Route path="film" element={<Film />} />
+          <Route path="film/:workId" element={<Film />} />
+          <Route path="film/:workId/shot/:shotId" element={<Film />} />
           <Route path="music-video" element={<MusicVideo />} />
           <Route path="music-video/:projectId" element={<MusicVideo />} />
           {/* Stage tab (story | setup | board | cast-sets | previz | produce | review | publish; legacy aliases such as compose still resolve); an unknown stage opens the project's default. */}
