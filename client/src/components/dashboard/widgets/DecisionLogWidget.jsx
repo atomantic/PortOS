@@ -308,6 +308,8 @@ const DecisionLogWidget = memo(function DecisionLogWidget() {
       {impactfulDecisions.length > 0 && (
         <div className="border-t border-port-border pt-4">
           <button
+            type="button"
+            aria-expanded={Boolean(expanded)}
             onClick={() => setExpanded(!expanded)}
             className="flex items-center justify-between w-full text-left mb-2 group"
           >
@@ -318,7 +320,7 @@ const DecisionLogWidget = memo(function DecisionLogWidget() {
                 (why tasks were skipped or changed)
               </span>
             </div>
-            <ChevronDown
+            <ChevronDown aria-hidden="true"
               size={16}
               className={`text-gray-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
             />

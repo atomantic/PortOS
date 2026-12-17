@@ -398,12 +398,13 @@ export default function QuickBrainCapture() {
         <p className="mt-2 text-xs text-gray-500">
           {isYoutube ? (
             <button
+              aria-expanded={Boolean(showAdvanced)}
               type="button"
               onClick={() => setShowAdvanced(v => !v)}
               className="inline-flex items-center gap-1 hover:text-gray-300 transition-colors"
             >
               Will ingest {INGEST_OPTIONS.filter(o => ingestOpts[o.key]).map(o => o.label.toLowerCase()).join(' + ') || 'nothing — pick an option'}
-              <ChevronDown size={12} className={showAdvanced ? 'rotate-180 transition-transform' : 'transition-transform'} />
+              <ChevronDown aria-hidden="true" size={12} className={showAdvanced ? 'rotate-180 transition-transform' : 'transition-transform'} />
             </button>
           ) : repoIntake.repo ? 'Will save as link and clone the repo' : isUrl ? 'Will save as link' : creative ? 'Will capture as a creative thought' : 'Will capture as thought'}
         </p>

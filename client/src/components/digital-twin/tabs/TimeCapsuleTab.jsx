@@ -352,6 +352,8 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                     {!compareMode && (
                       <div className="flex items-center gap-1 shrink-0">
                         <button
+                          type="button"
+                          aria-expanded={Boolean(isViewing)}
                           onClick={() => handleView(snap.id)}
                           className={`p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg transition-colors ${
                             isViewing ? 'text-port-accent bg-port-accent/10' : 'text-gray-400 hover:text-white hover:bg-port-border'
@@ -361,9 +363,9 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                           {viewLoading && viewingSnapshot === null ? (
                             <BrailleSpinner />
                           ) : isViewing ? (
-                            <ChevronUp size={16} />
+                            <ChevronUp aria-hidden="true" size={16} />
                           ) : (
-                            <ChevronDown size={16} />
+                            <ChevronDown aria-hidden="true" size={16} />
                           )}
                         </button>
                         {confirmDelete === snap.id ? (

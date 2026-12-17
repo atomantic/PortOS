@@ -454,10 +454,12 @@ function FolderRow({ folder, partial, works, isOpen, isDragging, confirming, onT
         }`}
       >
         <button
+          type="button"
+          aria-expanded={Boolean(isOpen)}
           onClick={onToggle}
           className="flex-1 flex items-center gap-1 px-2 py-1 text-gray-300 hover:text-white text-sm min-w-0"
         >
-          {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          {isOpen ? <ChevronDown aria-hidden="true" size={12} /> : <ChevronRight aria-hidden="true" size={12} />}
           <Folder size={14} className="text-gray-400" />
           <span className="flex-1 text-left truncate">{folder.name}</span>
           <span className="text-[10px] text-gray-500">{formatCount(works.length)}{partial ? '+ loaded' : ''}</span>
