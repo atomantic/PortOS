@@ -86,6 +86,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { SYNTH_WAV_MAX_BYTES } from '../lib/musicCodeLimits.js';
 import { uploadSingle } from '../lib/multipart.js';
+import { SOUNDTRACK_UPLOAD_MAX_BYTES } from '../lib/uploadLimits.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { probeVideoDuration } from '../lib/ffmpeg.js';
 import * as tracks from '../services/tracks/index.js';
@@ -93,7 +94,7 @@ import { attachAudioAsRender } from '../services/trackAudioAttach.js';
 import { createTrackWithAlbum, updateTrackWithAlbum, deleteTrackWithAlbum } from '../services/trackAlbumMembership.js';
 import {
   listMusicLibrary, importUploadedTrack, statMusicTrack,
-  isSupportedMusicUpload, assertSafeMusicFilename, MUSIC_UPLOAD_MAX_BYTES, SOUNDTRACK_UPLOAD_MAX_BYTES,
+  isSupportedMusicUpload, assertSafeMusicFilename, MUSIC_UPLOAD_MAX_BYTES,
 } from '../services/pipeline/musicLibrary.js';
 import {
   startYoutubeImport, attachImportSseClient, cancelYoutubeImport,

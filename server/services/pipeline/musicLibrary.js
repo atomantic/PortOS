@@ -40,10 +40,6 @@ export const MUSIC_SOURCE = Object.freeze({
 
 export const MUSIC_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 
-// A film soundtrack runs for the whole picture: four minutes of 24-bit/96 kHz
-// stereo WAV is about 140 MB, well past the background-music cap above.
-export const SOUNDTRACK_UPLOAD_MAX_BYTES = 256 * 1024 * 1024;
-
 // Returns true if the MIME or filename extension marks this as one of our
 // supported audio formats. Used by the multipart fileFilter — matching either
 // signal handles browsers that report `application/octet-stream` for drag-
