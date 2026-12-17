@@ -6,7 +6,7 @@
  * Mounts the real router over the real services (importer, series, issues,
  * session store) with only the data root and the LLM runner doubled, so the
  * assertions are about persisted records, not mock calls. The service-level
- * matrix (resume, stale session, concurrency) lives in services/importer.test.js.
+ * matrix (resume, stale session, concurrency) lives in services/importer.sessions.test.js.
  */
 
 import { describe, it, expect, vi, afterAll } from 'vitest';

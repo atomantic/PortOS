@@ -78,7 +78,7 @@ export const conflictJournalFactory = async (importOriginal) => {
 // runs outside this file's fileUtils mock window — so without this stub, creating a
 // non-ephemeral fixture (e.g. "Moebius SciFi") initial-pushes it across the
 // federation and the receiving instance persists it into the real data/universes/.
-// Mirrors the same guard in importer.test.js and writersRoom/promoteToPipeline.test.js.
+// Mirrors the same guard in importer.*.test.js and writersRoom/promoteToPipeline.test.js.
 export const instancesFactory = () => mockNoPeers();
 export const peerSyncFactory = () => mockNoPeerSync();
 
