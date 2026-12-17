@@ -4,7 +4,7 @@ import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../schemaVersions/music.js';
 import { extname } from 'node:path';
 import { isSafeMusicFilename } from '../musicFilename.js';
 import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
-import { DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX } from './dawLimits.js';
+import { DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
 
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 const id = z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/);
@@ -53,7 +53,7 @@ const lane = z.strictObject({
   duckByLaneId: id.nullish(), duckAmount: z.number().min(0).max(1).default(0),
   clips: records(clip, 128).default([]),
   synthSource: synthSource.optional(),
-  scSource: z.string().max(128 * 1024).optional(),
+  scSource: z.string().max(DAW_SUPERCOLLIDER_SOURCE_MAX).optional(),
   midiFilename: z.string().max(AUDIO_FILENAME_MAX).regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_. -]*\.midi?$/i).optional(),
 });
 const section = z.strictObject({ id, label: title, ...rangeFields, color: color.optional() }).refine(hasRange, 'Invalid section range');

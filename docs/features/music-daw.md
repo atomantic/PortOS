@@ -60,6 +60,13 @@ lanes.
   inspector, set a length and choose **Render**. The contained SuperCollider
   runtime renders it at the session tempo (40–240 BPM). Set up the runtime once
   from Music › DAW › Code editor › SuperCollider.
+- **AI code editor** in a Synth or SuperCollider lane writes or revises its
+  source through the same model writer as the DAW Code editor. Review the
+  proposed source and choose **Apply to lane** to replace it in one undoable
+  edit. If you changed the lane in the meantime, the proposal remains
+  downloadable but cannot overwrite the new source. Apply updates a Synth
+  lane through its normal live compiler; a SuperCollider lane still renders
+  only when you press **Render**.
 - **Add lane › AI generator** adds a lane filled by a local music generator
   (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3 and the other engines the
   Tracks generator offers). Write a prompt in the lane inspector and generate.
