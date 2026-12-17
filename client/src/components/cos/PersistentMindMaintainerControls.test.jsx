@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+const socket = vi.hoisted(() => ({ handlers: new Map(), on: vi.fn(), off: vi.fn() }));
+vi.mock('../../services/socket', () => ({ default: socket }));
 import PersistentMindMaintainerControls from './PersistentMindMaintainerControls';
 const api = vi.hoisted(() => ({ getCosConfig: vi.fn(), getPersistentMindMaintainer: vi.fn(), updateCosConfig: vi.fn(), previewPersistentMindMaintenance: vi.fn() }));
 vi.mock('../../services/apiAgents.js', () => ({
@@ -13,7 +15,12 @@ const initial = {
   availableApps: [{ id: 'example', name: 'Example app', repository: 'example/project', granted: false, available: true }],
   apps: [], prerequisites: ['Grant createTasks separately in Persistent Mind Tools.'], instructions: 'Use deterministic checks first.',
 };
-beforeEach(() => { vi.clearAllMocks(); api.getPersistentMindMaintainer.mockResolvedValue(initial); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  socket.handlers.clear();
+  socket.on.mockImplementation((event, handler) => socket.handlers.set(event, handler));
+  socket.off.mockImplementation(event => socket.handlers.delete(event));   api.getPersistentMindMaintainer.mockResolvedValue(initial);
+});
 describe('PersistentMindMaintainerControls', () => {
   it('stages available repositories and merges only the remaining new grants on save', async () => {
     const role = { ...initial.role, appIds: ['old'] };
@@ -119,5 +126,33 @@ describe('PersistentMindMaintainerControls', () => {
     expect(screen.getByLabelText('Enable maintainer role on this instance').checked).toBe(true);
     expect(screen.getByText(/Saved role: Disabled/)).toBeTruthy();
     expect(screen.queryByText('Maintainer settings saved.')).toBeNull();
+  });
+
+  it('shows saved grants and only a refresh warning when the post-save re-read fails', async () => {
+    const role = { ...initial.role, appIds: ['example'] };
+    api.getCosConfig.mockResolvedValue({ persistentMindCapabilities: { allowedAppIds: [] } });
+    api.updateCosConfig.mockResolvedValue({ persistentMindMaintainer: role, persistentMindCapabilities: { allowedAppIds: ['example'] } });
+    render(<PersistentMindMaintainerControls />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select and allow all' }));
+    api.getPersistentMindMaintainer.mockRejectedValueOnce(new Error('Refresh unavailable'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save maintainer settings' }));
+    await screen.findByText('Maintainer settings saved.');
+    await screen.findByText(/could not be refreshed: Refresh unavailable/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/Permission required/)).toBeNull();
+  });
+
+  it('reloads on cos:config:changed unless there are unsaved edits', async () => {
+    render(<PersistentMindMaintainerControls />);
+    await screen.findByText(/Saved role: Disabled/);
+    api.getPersistentMindMaintainer.mockResolvedValue({ ...initial, role: { ...initial.role, enabled: true } });
+    socket.handlers.get('cos:config:changed')();
+    await screen.findByText(/Saved role: Enabled/);
+    expect(screen.getByLabelText('Enable maintainer role on this instance').checked).toBe(true);
+
+    fireEvent.click(screen.getByLabelText('Enable maintainer role on this instance'));
+    const calls = api.getPersistentMindMaintainer.mock.calls.length;
+    socket.handlers.get('cos:config:changed')();
+    expect(api.getPersistentMindMaintainer).toHaveBeenCalledTimes(calls);
   });
 });
