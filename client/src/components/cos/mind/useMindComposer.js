@@ -90,6 +90,7 @@ export default function useMindComposer({
       }, { silent: true });
       stickToBottomRef.current = true;
       appendLocalInput({ id, content: trimmed, inputKind: 'message', images });
+      if (!mountedRef.current) return;
       setMessageText('');
       setMessageImages([]);
       messageDraftIdRef.current = null;
@@ -101,10 +102,10 @@ export default function useMindComposer({
       await loadHistory();
       stickToBottomRef.current = true;
     } catch (error) {
-      setSubmitError(error?.message || 'The input was not accepted');
+      if (mountedRef.current) setSubmitError(error?.message || 'The input was not accepted');
     } finally {
       submittingRef.current = false;
-      setSubmitting(false);
+      if (mountedRef.current) setSubmitting(false);
     }
   };
 
@@ -168,7 +169,8 @@ export default function useMindComposer({
   const removeMessageImage = async (image) => {
     const { attachmentId, originalName } = image;
     const removingIds = removingMessageImageIdsRef.current;
-    if (removingIds.has(attachmentId)) return;
+    // An in-flight submit froze this attachment id; deleting it would orphan the sent message.
+    if (submittingRef.current || removingIds.has(attachmentId)) return;
     removingIds.add(attachmentId);
     try {
       await deletePersistentMindAttachment(attachmentId, { silent: true });

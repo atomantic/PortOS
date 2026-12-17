@@ -1494,3 +1494,55 @@ describe('MindTab', () => {
     expect(screen.queryByText('On a FaceTime Audio call')).not.toBeInTheDocument();
   });
 });
+
+describe('MindTab async lifecycle and socket sync', () => {
+  const turnEvent = (kind) => ({ eventId: `evt-${kind}`, sequence: 9, kind, at: '2026-08-26T12:05:00.000Z', data: {} });
+
+  it('refreshes the open context drawer on config changes and turn or continuation events only', async () => {
+    renderTab('/cos/mind?panel=context');
+    await screen.findByRole('tab', { name: 'Inspect context' });
+    await waitFor(() => expect(api.getPersistentMindContext).toHaveBeenCalledTimes(1));
+
+    act(() => socket.emitServer('cos:mind:event', turnEvent('mind.reply')));
+    await act(async () => {});
+    expect(api.getPersistentMindContext).toHaveBeenCalledTimes(1);
+
+    act(() => socket.emitServer('cos:config:changed', {}));
+    await waitFor(() => expect(api.getPersistentMindContext).toHaveBeenCalledTimes(2));
+    act(() => socket.emitServer('cos:mind:event', turnEvent('mind.turn.completed')));
+    await waitFor(() => expect(api.getPersistentMindContext).toHaveBeenCalledTimes(3));
+    act(() => socket.emitServer('cos:mind:event', turnEvent('mind.continuation.updated')));
+    await waitFor(() => expect(api.getPersistentMindContext).toHaveBeenCalledTimes(4));
+  });
+
+  it('does not delete an attachment while its message is being sent', async () => {
+    const user = userEvent.setup();
+    const send = Promise.withResolvers();
+    api.sendPersistentMindMessage.mockReturnValueOnce(send.promise);
+    renderTab();
+    await screen.findByText('Review the next bounded slice.');
+    await user.upload(screen.getByLabelText('Attach images'), new File(['png'], 'diagram.png', { type: 'image/png' }));
+    const remove = await screen.findByRole('button', { name: 'Remove diagram.png' });
+    // Both clicks land before React commits `submitting`, so the button is not yet disabled.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+      fireEvent.click(remove);
+    });
+    expect(api.sendPersistentMindMessage).toHaveBeenCalledTimes(1);
+    expect(api.deletePersistentMindAttachment).not.toHaveBeenCalled();
+    await act(async () => send.resolve({ success: true }));
+  });
+
+  it('does not touch the preset route or state when the tab unmounts mid-send', async () => {
+    const send = Promise.withResolvers();
+    api.sendPersistentMindMessage.mockReturnValueOnce(send.promise);
+    const view = renderTab();
+    await screen.findByText('Review the next bounded slice.');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+    view.unmount();
+    const loads = api.getPersistentMind.mock.calls.length;
+    await act(async () => send.resolve({ success: true }));
+    expect(api.getPersistentMind.mock.calls.length).toBe(loads);
+  });
+});

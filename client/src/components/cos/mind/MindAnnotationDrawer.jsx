@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import useMounted from '../../../hooks/useMounted';
 import { uuidv4 } from '../../../lib/uuid.js';
 import {
   addPersistentMindAnnotation,
@@ -22,6 +23,11 @@ export default function MindAnnotationDrawer({
   const [eventActionPending, setEventActionPending] = useState(null);
   const annotationSubmittingRef = useRef(false);
   const annotationDraftIdRef = useRef(null);
+  const mountedRef = useMounted();
+  // A resolution that outlives its event must not touch the newly selected
+  // event's draft, error or action state.
+  const selectedEventIdRef = useRef(selectedEventId);
+  selectedEventIdRef.current = selectedEventId;
 
   useEffect(() => {
     annotationDraftIdRef.current = null;
@@ -42,14 +48,18 @@ export default function MindAnnotationDrawer({
     try {
       await addPersistentMindAnnotation({ id, text: trimmed, targetEventId: selectedEventId }, { silent: true });
       appendLocalInput({ id, content: trimmed, inputKind: 'annotation', targetEventId: selectedEventId });
-      setAnnotationText('');
-      annotationDraftIdRef.current = null;
+      if (mountedRef.current && selectedEventIdRef.current === selectedEventId) {
+        setAnnotationText('');
+        annotationDraftIdRef.current = null;
+      }
       await loadHistory();
     } catch (error) {
-      setAnnotationError(error?.message || 'The annotation was not accepted');
+      if (mountedRef.current && selectedEventIdRef.current === selectedEventId) {
+        setAnnotationError(error?.message || 'The annotation was not accepted');
+      }
     } finally {
       annotationSubmittingRef.current = false;
-      setAnnotationSubmitting(false);
+      if (mountedRef.current) setAnnotationSubmitting(false);
     }
   };
 
@@ -69,9 +79,9 @@ export default function MindAnnotationDrawer({
       await acknowledgePersistentMindEvent(event.eventId, `ack-${event.eventId}`, { silent: true });
       await loadHistory();
     } catch (error) {
-      setLifecycleError(error?.message || 'Could not acknowledge the action');
+      if (mountedRef.current && selectedEventIdRef.current === event.eventId) setLifecycleError(error?.message || 'Could not acknowledge the action');
     } finally {
-      setEventActionPending(null);
+      if (mountedRef.current) setEventActionPending(null);
     }
   };
 
@@ -86,9 +96,9 @@ export default function MindAnnotationDrawer({
       }, { silent: true });
       await loadHistory();
     } catch (error) {
-      setLifecycleError(error?.message || 'Could not promote the action');
+      if (mountedRef.current && selectedEventIdRef.current === event.eventId) setLifecycleError(error?.message || 'Could not promote the action');
     } finally {
-      setEventActionPending(null);
+      if (mountedRef.current) setEventActionPending(null);
     }
   };
 

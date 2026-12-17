@@ -4,8 +4,9 @@ import { getCosTodayActivity } from '../../../services/apiAgents.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
 import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 
-// A spawn changes the running count; a completion adds an accomplishment.
-const TODAY_EVENTS = ['cos:agent:spawned', 'cos:agent:completed'];
+// A spawn changes the running count; a completion adds an accomplishment; a
+// status change flips the Paused/Active/Stopped tile.
+const TODAY_EVENTS = ['cos:agent:spawned', 'cos:agent:completed', 'cos:status'];
 // The latest few; the card keeps its natural height.
 const SHOWN_LIMIT = 6;
 
@@ -18,7 +19,7 @@ const runStatus = (today) => (today.isPaused ? 'Paused' : today.isRunning ? 'Act
  */
 export default function TodayPanel() {
   const { data: today, loading, error, refetch } = useSocketResource(
-    () => getCosTodayActivity({ silent: true }),
+    ({ signal }) => getCosTodayActivity({ signal, silent: true }),
     { namespace: 'cos', events: TODAY_EVENTS },
   );
   const stats = today?.stats;
