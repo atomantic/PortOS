@@ -28,7 +28,6 @@ import { JOB_INTERVAL_VALUES } from '../autonomousJobIntervals.js';
 import { normalizeSuggestedAfter, SUGGESTED_AFTER_MAX } from '../scheduleRunOrder.js';
 import { jobFormFieldsSchema, jobFormValuesSchema } from '../jobFormFields.js';
 import { TASK_DATA_INPUT_IDS } from '../taskDataInputCatalog.js';
-import { GOAL_FIDELITY_FOLLOW_UP_TRIGGERS } from '../goalFidelityFollowUp.js';
 import {
   EFFORT_SELECTABLE_REVIEWERS,
   LOCAL_LLM_REVIEWERS,
@@ -422,30 +421,6 @@ export const resolveChallengeSchema = z.object({
   { message: 'Provide exactly one of `outcome` or `recheck`.', path: ['outcome'] },
 );
 
-// A follow-up investigator reporting that a goal-fidelity finding was WRONG —
-// the objective was delivered and the reviewer misjudged it
-// (`lib/goalFidelityCalibration.js`).
-//
-// Every field is a BOUNDED STRING, including `gap`, which is recorded on the
-// stamped run. Deliberately not the
-// `GOAL_FIDELITY_CONTEXT_GAPS` enum: `normalizeGoalFidelityContextGap` is the
-// single gate, and it folds an unrecognized gap onto `other` rather than
-// dropping the report. Rejecting here instead would throw away the prose
-// diagnosis — the expensive part, produced by an agent that investigated a
-// finished run — over a near-miss enum value, and would put that module in the
-// closure of the 283 suites this file is reached from to re-check what the
-// normalizer already checks.
-//
-// `fingerprint` / `verdict` are provenance only; nothing branches on them.
-export const goalFidelityFalsePositiveSchema = z.object({
-  gap: z.string().trim().min(1).max(60),
-  detail: z.string().trim().max(5000).optional(),
-  evidence: z.string().trim().max(20_000).optional(),
-  fingerprint: z.string().trim().max(500).optional(),
-  taskId: z.string().trim().max(200).optional(),
-  verdict: z.string().trim().max(40).optional(),
-});
-
 // =============================================================================
 // LOOP SCHEMAS
 // =============================================================================
@@ -813,22 +788,12 @@ export const codeReviewSettingsSchema = z.object({
   // pin no request would carry. All four absent = inherit the quality chain's own
   // local reviewer (see `resolveGoalFidelityConfig`); `enabled: false` is the
   // explicit off switch.
-  //
-  // `fileIssue` / `queueTask` / `followUpOn` are the FOLLOW-UP half (see
-  // `lib/goalFidelityFollowUp.js`): what to do about a finding once the review
-  // has one. Both actions default OFF — filing on someone's tracker and
-  // spawning an unattended run are each a thing a user opts into — and
-  // `followUpOn` narrows which verdicts count, defaulting to the `rethink` that
-  // already holds a run.
   goalFidelity: z.object({
     enabled: z.boolean().optional(),
     backend: z.preprocess(emptyToUndefined, z.enum(LOCAL_LLM_REVIEWERS).optional()),
     model: z.string().max(MAX_REVIEWER_MODEL_LENGTH).optional(),
     effort: z.preprocess(emptyToUndefined, z.string().optional()),
     executionOptions: executionOptionsSchema.optional(),
-    fileIssue: z.boolean().optional(),
-    queueTask: z.boolean().optional(),
-    followUpOn: z.preprocess(emptyToUndefined, z.enum(GOAL_FIDELITY_FOLLOW_UP_TRIGGERS).optional()),
   }).strict().optional(),
 }).strict();
 

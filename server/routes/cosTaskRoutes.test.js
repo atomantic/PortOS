@@ -73,7 +73,6 @@ vi.mock('../services/apps.js', () => ({ getAppById: vi.fn(), getAppWorkTracker: 
 vi.mock('../services/appProcessTypes.js', () => ({ NON_PM2_TYPES: new Set() }));
 vi.mock('../services/instances.js', () => ({ getAssignableInstances: vi.fn() }));
 vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn() }));
-vi.mock('../services/goalFidelityCalibration.js', () => ({ reportGoalFidelityFalsePositive: vi.fn() }));
 
 import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, resolveTaskChallenge, resolveTaskChallengeWithRecheck, updateTask } from '../services/cos/cosTaskStore.js';
 import { applyTaskListSave } from '../services/cos/cosTaskRepository.js';
@@ -88,7 +87,6 @@ import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { listUserActions } from '../services/userActions.js';
 import { __resetInvestigationCircuit } from '../services/investigationTaskProducer.js';
 import { clientInvestigationFingerprint } from '../lib/investigationTasks.js';
-import { reportGoalFidelityFalsePositive } from '../services/goalFidelityCalibration.js';
 
 const SELF = 'self-instance-id';
 const PEER = 'peer-instance-id';
@@ -838,52 +836,6 @@ describe('GET /api/cos/tasks — bounded view routing (#9677)', () => {
     const res = await request(buildApp()).get('/api/cos/tasks?view=full');
     expect(getTaskView).not.toHaveBeenCalled();
     expect(res.body.user.tasks[0]).toMatchObject({ id: 'user/1', spawning: true });
-  });
-});
-
-// The agent-facing false-positive report (`lib/goalFidelityCalibration.js`).
-// A follow-up investigator that overturned a fidelity finding POSTs here; the
-// route's whole job is to keep the gap vocabulary honest and to never turn a
-// refusal into an error the reporting agent would try to recover from.
-describe('POST /api/cos/goal-fidelity/false-positive', () => {
-  const post = (body) => request(buildApp()).post('/api/cos/goal-fidelity/false-positive').send(body);
-
-  it('passes a well-formed report through and answers with what was stamped', async () => {
-    reportGoalFidelityFalsePositive.mockResolvedValue({ stamped: true, gap: 'rubric-gap', runs: 1 });
-    const res = await post({ gap: 'rubric-gap', detail: 'A supporting change read as unrequested.', taskId: 'task-7' });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ stamped: true, runs: 1 });
-    expect(reportGoalFidelityFalsePositive).toHaveBeenCalledWith(
-      expect.objectContaining({ gap: 'rubric-gap', taskId: 'task-7' }),
-    );
-  });
-
-  // The gap is a BOUNDED STRING here, not the enum: a report costs an agent an
-  // investigation, and `normalizeGoalFidelityContextGap` folds a near-miss onto
-  // `other` with the prose diagnosis intact. Rejecting here would throw the
-  // expensive part away over a word.
-  it('accepts a gap outside the vocabulary and lets the service fold it', async () => {
-    reportGoalFidelityFalsePositive.mockResolvedValue({ stamped: true, gap: 'other', runs: 1 });
-    const res = await post({ gap: 'the-model-was-confused', detail: 'the cap was already on main' });
-    expect(res.status).toBe(200);
-    expect(reportGoalFidelityFalsePositive).toHaveBeenCalledWith(
-      expect.objectContaining({ gap: 'the-model-was-confused' }),
-    );
-  });
-
-  it('still requires a gap — a report naming no missing context cannot be keyed at all', async () => {
-    expect((await post({ detail: 'it was wrong' })).status).toBe(400);
-    expect(reportGoalFidelityFalsePositive).not.toHaveBeenCalled();
-  });
-
-  // A refusal is an outcome, not an error: the reporting agent cannot fix a
-  // run that is no longer retained, and a 4xx would send it into a
-  // retry loop over a state it does not own.
-  it('answers 200 with the reason when nothing was stamped', async () => {
-    reportGoalFidelityFalsePositive.mockResolvedValue({ stamped: false, gap: 'other', runs: 0, reason: 'no retained run of task t carries a verdict' });
-    const res = await post({ gap: 'other' });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ stamped: false, reason: expect.stringContaining('no retained run') });
   });
 });
 

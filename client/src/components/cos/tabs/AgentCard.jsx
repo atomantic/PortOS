@@ -218,11 +218,9 @@ function GoalFidelityPanel({ review }) {
   );
 }
 
-// What the configured follow-up actually did with this finding (#7690) — the
-// issue it filed or reused, and the task it queued. Rendered here rather than
-// only logged, because the whole point of the follow-up is that the finding
-// outlives the run record: a filed issue nobody can reach from the card is
-// half-delivered. An arm that could not run says so, with its reason.
+// What the automatic follow-up (since removed) did with this finding: the issue
+// it filed or reused, and the task it queued. Runs recorded before the removal
+// still carry it, so the card keeps rendering it.
 function GoalFidelityFollowUp({ followUp }) {
   if (!followUp) return null;
   const { issue, issueError, taskId, taskApprovalRequired, taskDuplicate, taskError } = followUp;
@@ -442,14 +440,8 @@ function AgentCompletionEvidence({ agent, completed, remote, cleanupTracked }) {
       )}
 
       {agent.result?.goalFidelity && <GoalFidelityPanel review={agent.result.goalFidelity} />}
-      {/* The manual button is the fallback for an install that has not armed
-          the automatic follow-up. Once that produced a task for this finding,
-          offering it again would put a second agent on the same work — the
-          panel above links the one that exists instead. That holds for a task
-          HELD for approval too: the answer there is to approve the task that
-          exists, not to queue an unheld duplicate beside it. */}
-      {completed && !remote && !agent.result?.goalFidelity?.overturned
-        && !agent.result?.goalFidelity?.followUp?.taskId
+      {/* The only way to act on a finding: nothing files an issue or queues a task automatically. */}
+      {completed && !remote
         && ['fix-first', 'rethink'].includes(agent.result?.goalFidelity?.verdict) && (
         <InvestigateFindingsButton key={agent.id} agent={agent} />
       )}

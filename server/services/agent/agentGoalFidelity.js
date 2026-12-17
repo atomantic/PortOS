@@ -1,12 +1,10 @@
 
 import { performance } from 'node:perf_hooks';
-import { PR_COMPLETIONS, resolvePrCompletion, } from '../../lib/prDisposition.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { execGit } from '../../lib/execGit.js';
 import { safeJSONParse, } from '../../lib/fileUtils.js';
 import { emitLog } from '../cos/cosEvents.js';
-import { getAgentsWithArchive } from '../cos/cosAgentHistory.js';
 import { getAgentRecord, } from '../cos/cosAgentLifecycle.js';
 import { runWindowDiff } from '../../lib/gitCommitProbe.js';
 import {
@@ -18,7 +16,6 @@ import {
   mergeOutcomeReview,
   taskObjective,
 } from '../../lib/goalFidelity.js';
-import { formatGoalFidelityFollowUpSummary, goalFidelityFollowUpApplies, isGoalFidelityInvestigation, overturnedInvestigatedFinding } from '../../lib/goalFidelityFollowUp.js';
 import { getGoalFidelityConfig, reportReviewerFailure, reportReviewerSuccess, runLocalGoalFidelityReview } from '../codeReview.js';
 import { resolveTaskHookType, declaresNoCommitCriterion, isClaimFlowDispatch, } from '../taskTypeHooks.js';
 import { issueNumberFromRef } from '../issueReconcile.js';
@@ -28,8 +25,6 @@ import { execGh, } from '../github/github.js';
 import { resolveRepoForgeTarget } from '../../lib/workTracker.js';
 import { resolveWorkspaceBranch, } from './agentPrVerification.js';
 
-// An approval-gated investigation can start days after the run it investigates.
-const OVERTURN_LOOKBACK_DAYS = 7;
 const queueFidelityReview = createKeyCachedQueue();
 
 /** Resolve requirements independently of the agent's transcript or PR prose. */
@@ -65,15 +60,7 @@ ${JSON.stringify({ title: issue.title, body })}`;
   // A partial issue body can omit its acceptance criteria. Decline rather than
   // grade against a silently truncated subset or the outer claim prompt.
   if (objective.length > 8_000) return null;
-  // Only a complete objective read from this exact tracker may be copied back
-  // to it. Ordinary task prose can contain private records that regex-based
-  // credential/PII scrubbers cannot recognize. Keep provenance outside task
-  // metadata so an operator-authored prompt cannot grant publication rights.
-  const publication = repo ? Object.freeze({
-    source: 'tracker-issue', title: issue.title, tracker,
-    webHost: target.webHost, fullName: target.fullName, number: issueNumber,
-  }) : null;
-  return { objective, publication };
+  return { objective };
 }
 
 /** The gate's no-verdict sentinel: nothing judged this run, so leave it alone. */
@@ -187,17 +174,6 @@ export async function evaluateGoalFidelity({ task, workspacePath, startedAt, exe
   if (!objective) return claimFlow
     ? fidelityNotJudged('Claimed issue requirements unavailable; claim workflow is not a code objective.')
     : noFidelityVerdict();
-  if (isGoalFidelityInvestigation(task)) {
-    const affected = Array.isArray(task.metadata?.affectedTasks) ? task.metadata.affectedTasks : [];
-    const overturned = overturnedInvestigatedFinding({
-      task,
-      agents: await getAgentsWithArchive({ endAt: Date.now(), lookbackDays: OVERTURN_LOOKBACK_DAYS, taskIds: affected }),
-    });
-    if (overturned) {
-      return fidelityNotJudged(`This investigation overturned the goal-fidelity finding (${overturned.gap}); its diff is not judged against the investigated objective.`);
-    }
-  }
-
   // Retain the actual compared commits for an investigator on another checkout.
   // Pin before reading the diff so a moving HEAD cannot misattribute the review.
   const headResult = await execGit(['rev-parse', 'HEAD'], workspacePath, { ignoreExitCode: true, timeout: 10_000 }).catch(() => null);
@@ -268,8 +244,6 @@ export async function evaluateGoalFidelity({ task, workspacePath, startedAt, exe
   }
   return {
     verdict: result.verdict,
-    // Handoff only: do not persist the task prompt again in the run record.
-    context: Object.freeze({ objective, base, head, ...(claimed?.publication ? { publication: claimed.publication } : {}) }),
     review: {
       verdict: result.verdict,
       missing: result.missing,
@@ -284,43 +258,6 @@ export async function evaluateGoalFidelity({ task, workspacePath, startedAt, exe
     error: null,
     metrics,
   };
-}
-
-export async function followUpAgentGoalFidelity({ agentId, task, fidelity }) {
-  // A finding that lives only in this run's record dies with the agent card
-  // nobody opened. When the user has configured it, the follow-up files the
-  // finding on the project's own tracker and/or queues the run that fixes it.
-  // Lazily imported: the filer reaches the apps roster, both forge CLIs, and
-  // (for a JIRA-tracked app) the JIRA client, and a static edge would put all
-  // of it on the closure of every suite that reaches finalization. Gated on the
-  // WIDEST trigger so a clean `ship` — the overwhelmingly common verdict — does
-  // not evaluate that graph just to be told there is nothing to act on.
-  if (resolvePrCompletion(task?.metadata) !== PR_COMPLETIONS.LEAVE_OPEN && goalFidelityFollowUpApplies(fidelity.review, 'any-finding')) {
-    const followUp = await import('../goalFidelityFollowUp.js')
-      .then(({ runGoalFidelityFollowUp }) => runGoalFidelityFollowUp({ agentId, task, review: fidelity.review, context: fidelity.context }))
-      .catch(err => {
-        emitLog('warn', `Goal-fidelity follow-up failed for ${agentId}: ${err.message}`, { agentId, taskId: task?.id });
-        return null;
-      });
-    if (followUp?.ran) {
-      emitLog('info', `📌 ${formatGoalFidelityFollowUpSummary(followUp)} for ${agentId}`, { agentId, taskId: task?.id });
-      // Recorded on the review so the agent card can link the issue and the
-      // queued task without re-deriving either from the tracker.
-      fidelity.review.followUp = {
-        ...(followUp.issue ? { issue: { number: followUp.issue.number, url: followUp.issue.url, duplicate: followUp.issue.duplicate === true } } : {}),
-        ...(followUp.issueError ? { issueError: followUp.issueError } : {}),
-        // The producer's verdict rides with the id: a task the loop policy HELD
-        // is not a queued one, and the card must not offer the manual fallback
-        // for a finding that already has a task waiting on the user.
-        ...(followUp.task?.id ? {
-          taskId: followUp.task.id,
-          ...(followUp.task.approvalRequired ? { taskApprovalRequired: true } : {}),
-          ...(followUp.task.duplicate ? { taskDuplicate: true } : {}),
-        } : {}),
-        ...(followUp.taskError ? { taskError: followUp.taskError } : {}),
-      };
-    }
-  }
 }
 
 // #5994: the run shipped — but did it ship what was asked? Runs only on a run

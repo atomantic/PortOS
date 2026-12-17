@@ -116,35 +116,6 @@ export function investigationFingerprint({ category, kind, scope } = {}) {
   return `${category || 'unknown'}:${kind || 'task'}:${scope || 'none'}`;
 }
 
-/**
- * One reading of what `fileInvestigationTask` just did, in the shape a caller
- * reports to a user. A task the loop policy HELD is not a queued one, and a
- * duplicate FOLD is a usable outcome rather than a failure; a deliberate
- * suppression must not be reported as "could not be queued".
- *
- * Pure, and here rather than beside the producer, so a suite that doubles the
- * filing side still reads the real interpretation. `subject` names the thing in
- * the refusal sentence and is the only per-caller part.
- */
-export function investigationOutcome(filed, { subject = 'the investigation task' } = {}) {
-  if (!filed?.task) {
-    return {
-      queued: false,
-      loopReason: filed?.loopReason || null,
-      reason: filed?.loopReason
-        ? `${subject} was suppressed (${filed.loopReason})`
-        : `${subject} could not be queued`,
-    };
-  }
-  return {
-    queued: true,
-    taskId: filed.task.id,
-    approvalRequired: filed.approvalRequired === true,
-    duplicate: filed.task.duplicate === true,
-    loopReason: filed.loopReason || null,
-  };
-}
-
 // ===== Approval policy =====
 
 /**

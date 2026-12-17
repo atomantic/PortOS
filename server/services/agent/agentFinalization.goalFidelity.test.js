@@ -38,14 +38,6 @@ vi.mock('../cos/cosAgentIndex.js', async () => {
   };
 });
 
-// The follow-up (file an issue / queue a fix) is dispatched through a LAZY
-// import, so it is doubled here rather than left to load the real filer's
-// apps + forge + JIRA graph into a suite that only cares about the wiring.
-const runGoalFidelityFollowUpMock = vi.fn(async () => ({ ran: false }));
-vi.mock('../goalFidelityFollowUp.js', () => ({
-  runGoalFidelityFollowUp: (...args) => runGoalFidelityFollowUpMock(...args),
-}));
-
 const priorTaskDeliveryMock = vi.fn(async () => null);
 vi.mock('../goalFidelityPriorDelivery.js', () => ({
   priorTaskDelivery: (...args) => priorTaskDeliveryMock(...args),
@@ -297,7 +289,6 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       taskOutcome: { status: 'blocked', reason: 'Operator parked the issue pending new evidence.' } }) });
     expect(completion()).toMatchObject({ success: true, validationPassed: true, taskOutcome: { status: 'no-action-needed' } });
     expect(runLocalGoalFidelityReviewMock).not.toHaveBeenCalled();
-    expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
     expect(resolveFailedTaskUpdate).not.toHaveBeenCalled();
     expect(updateTaskMock).toHaveBeenLastCalledWith(task.id, expect.objectContaining({ status: 'completed' }), task.taskType);
   });
@@ -358,57 +349,16 @@ describe('finalizeAgent — goal-fidelity gate', () => {
   });
 
   describe('investigation of a goal-fidelity finding', () => {
-    const task = {
-      id: 'investigate-example', taskType: 'internal',
-      description: '[Auto] Investigate goal-fidelity fix-first: Refresh the example catalog',
-      metadata: {
-        isInvestigation: 'true',
-        investigationFingerprint: 'goal-fidelity:internal:example-app/refresh-the-example-catalog',
-        affectedTasks: ['original-example'],
-      },
-    };
-    const investigatedRun = (id, checkedAt, overturned = null) => ({
-      id, taskId: 'original-example',
-      result: { goalFidelity: { verdict: 'fix-first', checkedAt, ...(overturned ? { overturned } : {}) } },
-    });
-    const stamp = { gap: 'other', calibrationTaskId: 'calibration-example', at: '2026-01-01T00:05:00Z' };
-    beforeEach(() => {
+    // No overturn lookup remains: an investigation's diff is judged like any other run.
+    it('judges an investigation task like any other run, even when its source run carries an overturn stamp', async () => {
+      getAgents.mockResolvedValue([{ id: 'agent-original', taskId: 'original-example',
+        result: { goalFidelity: { verdict: 'fix-first', checkedAt: '2026-01-01T00:00:00Z', overturned: { gap: 'other', at: '2026-01-01T00:05:00Z' } } } }]);
       runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({ verdict: 'rethink', missing: ['catalog refresh'] }));
-    });
-
-    // The regression: the investigator disproved the finding, shipped a one-line
-    // accuracy fix, and that diff was judged against the embedded objective —
-    // re-raising the disproved finding and re-dispatching the investigation.
-    it('does not judge an investigation whose finding was overturned', async () => {
-      getAgents.mockResolvedValue([investigatedRun('agent-original', '2026-01-01T00:00:00Z', stamp)]);
-      await finalize({ task });
-      expect(runLocalGoalFidelityReviewMock).not.toHaveBeenCalled();
-      expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
-      expect(completion()).toMatchObject({ success: true });
-      expect(completion().goalFidelity).toBeUndefined();
-    });
-
-    it('does not judge an investigation whose overturned run now lives only in the archive', async () => {
-      getAgents.mockResolvedValue([]);
-      getAgentsByDateMock.mockResolvedValue([investigatedRun('agent-original', '2026-01-01T00:00:00Z', stamp)]);
-      await finalize({ task });
-      expect(runLocalGoalFidelityReviewMock).not.toHaveBeenCalled();
-      expect(completion()).toMatchObject({ success: true });
-    });
-
-    it('still judges an investigation whose archived run carries no overturn stamp', async () => {
-      getAgents.mockResolvedValue([]);
-      getAgentsByDateMock.mockResolvedValue([investigatedRun('agent-original', '2026-01-01T00:00:00Z')]);
-      await finalize({ task });
-      expect(runLocalGoalFidelityReviewMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('still judges an investigation of a newer finding that nothing overturned', async () => {
-      getAgents.mockResolvedValue([
-        investigatedRun('agent-original', '2026-01-01T00:00:00Z', stamp),
-        investigatedRun('agent-retry', '2026-01-02T00:00:00Z'),
-      ]);
-      await finalize({ task });
+      await finalize({ task: {
+        id: 'investigate-example', taskType: 'internal',
+        description: 'Investigate goal-fidelity findings for agent-original: Refresh the example catalog',
+        metadata: { isInvestigation: 'true', affectedTasks: ['original-example'] },
+      } });
       expect(runLocalGoalFidelityReviewMock).toHaveBeenCalledTimes(1);
       expect(completion()).toMatchObject({ success: true, goalFidelity: { verdict: 'rethink' } });
     });
@@ -615,7 +565,6 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(result.goalFidelity).toEqual(reason
       ? { notJudged: true, reason, checkedAt: expect.any(String) }
       : undefined);
-    expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
     expect(reportReviewerFailure).toHaveBeenCalledTimes(reason === 'reviewer-error' ? 1 : 0);
   });
 
@@ -673,65 +622,24 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(emitLog).not.toHaveBeenCalledWith('info', expect.stringContaining('Goal-fidelity review skipped'), expect.anything());
   });
 
-// The follow-up is what carries a finding past this run's record — but the
-  // filer reaches the network, so a failure there must never change the run's
-  // own verdict.
-  describe('follow-up dispatch', () => {
+  // A verdict is advisory: it never files an issue or queues a task. The agent card's
+  // "Investigate findings" button is the only way to act on one.
+  describe('findings never trigger automatic follow-up', () => {
     beforeEach(() => {
       runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({ verdict: 'rethink', missing: ['the retry'] }));
     });
 
-    it.each(['draft', 'leave-open'])('retains findings without filing issues or queuing unrestricted followups for %s', async prCompletion => {
-      await finalize({ task: { id: 'task-1', taskType: 'internal', description: 'Add a retry', metadata: { prCompletion } } });
-      expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
-      expect(completion().goalFidelity.verdict).toBe('rethink');
-    });
-
-    it.each(['diff probe', 'reviewer'])('retains an advisory finding without follow-up when clipped by the %s', async source => {
-      runWindowDiffMock.mockResolvedValue({
-        diff: 'diff --git a/a.js b/a.js', base: 'abc', truncated: source === 'diff probe', reason: null,
-      });
-      runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({
-        verdict: 'fix-first', missing: ['the retry'], diffTruncated: source === 'reviewer',
-      }));
-
+    it.each(['rethink', 'fix-first'])('records a %s verdict on the run and files nothing, even with the removed settings stored', async v => {
+      runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({ verdict: v, missing: ['the retry'] }));
+      getGoalFidelityConfigMock.mockResolvedValue({ backend: 'ollama', model: 'm', effort: null,
+        fileIssue: true, queueTask: true, followUpOn: 'any-finding' });
       await finalize();
-
-      expect(completion()).toMatchObject({
-        success: true,
-        goalFidelity: { verdict: 'fix-first', diffTruncated: true, missing: ['the retry'] },
-      });
+      expect(completion()).toMatchObject({ success: true, goalFidelity: { verdict: v } });
       expect(completion().goalFidelity).not.toHaveProperty('followUp');
-      expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
+      expect(execGh).not.toHaveBeenCalledWith(expect.arrayContaining(['issue', 'create']), expect.anything(), expect.anything());
     });
 
-    it('hands the follow-up the review, and records what it did on the run', async () => {
-      runGoalFidelityFollowUpMock.mockResolvedValue({
-        ran: true,
-        issue: { number: 42, url: 'https://example.com/issues/42', duplicate: false },
-        task: { id: 'cos-9' },
-      });
-      await finalize();
-      expect(runGoalFidelityFollowUpMock).toHaveBeenCalledWith(expect.objectContaining({
-        agentId: 'agent-1', review: expect.objectContaining({ verdict: 'rethink' }),
-      }));
-      expect(completion().goalFidelity.followUp).toEqual({
-        issue: { number: 42, url: 'https://example.com/issues/42', duplicate: false },
-        taskId: 'cos-9',
-      });
-    });
-
-    it('records a follow-up task on a successful run', async () => {
-      runGoalFidelityFollowUpMock.mockResolvedValue({
-        ran: true,
-        task: { id: 'cos-9', approvalRequired: true, duplicate: false },
-      });
-      await finalize();
-      expect(completion().success).toBe(true);
-      expect(completion().goalFidelity.followUp).toMatchObject({ taskId: 'cos-9', taskApprovalRequired: true });
-    });
-
-    it('hands investigators the selected issue objective and the commits actually reviewed', async () => {
+    it('records the commits actually reviewed for the claimed issue objective', async () => {
       const head = 'a'.repeat(40);
       const base = 'b'.repeat(40);
       execGit.mockImplementation(async args => ({ stdout: args[0] === 'rev-parse' && args[1] === 'HEAD' ? head : 'claim/issue-42', exitCode: 0 }));
@@ -739,80 +647,12 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       resolveRepoForgeTarget.mockResolvedValue({ forge: 'github', webHost: 'github.com', fullName: 'example/project' });
       await finalize({ task: { id: 'task-1', description: 'PRIVATE LOCAL OUTER TASK', metadata: { claimFlow: true } } });
       expect(runWindowDiffMock).toHaveBeenCalledWith('/example/worktree', expect.any(Number), { maxChars: 60_000, head });
-      const { context } = runGoalFidelityFollowUpMock.mock.calls[0][0];
-      expect(context).toEqual({ base, head, objective: runLocalGoalFidelityReviewMock.mock.calls[0][0].objective,
-        publication: { source: 'tracker-issue', title: 'Retry the opening line', tracker: 'github',
-          webHost: 'github.com', fullName: 'example/project', number: 42 } });
       expect(execGh).toHaveBeenCalledWith(['issue', 'view', '42', '--json', 'number,title,body', '--repo', 'github.com/example/project'],
         30000, { cwd: '/example/worktree', env: { GH_TOKEN: 'synthetic-token' } });
-      expect(Object.isFrozen(context)).toBe(true);
-      expect(Object.isFrozen(context.publication)).toBe(true);
-      expect(context.objective).toContain('Retry transient synthesis failures');
-      expect(context.objective).not.toContain('PRIVATE LOCAL OUTER TASK');
+      const { objective } = runLocalGoalFidelityReviewMock.mock.calls[0][0];
+      expect(objective).toContain('Retry transient synthesis failures');
+      expect(objective).not.toContain('PRIVATE LOCAL OUTER TASK');
       expect(completion().goalFidelity).not.toHaveProperty('context');
-    });
-
-    it('keeps local objectives local even when task metadata claims publication provenance', async () => {
-      await finalize({ task: { id: 'task-1', description: 'Fix journal search\nPRIVATE JOURNAL RECORD',
-        metadata: { publication: { source: 'tracker-issue', title: 'Pretend public' } } } });
-      const { context } = runGoalFidelityFollowUpMock.mock.calls[0][0];
-      expect(context.objective).toContain('PRIVATE JOURNAL RECORD');
-      expect(context).not.toHaveProperty('publication');
-    });
-
-// The card reads these to decide what to call the task and whether to still
-    // offer the manual fallback, so the producer's verdict has to survive the
-    // completion write, not just the log line.
-    it("persists the producer's hold and duplicate verdict alongside the task id", async () => {
-      runGoalFidelityFollowUpMock.mockResolvedValue({
-        ran: true, task: { id: 'cos-9', approvalRequired: true, duplicate: false },
-      });
-      await finalize();
-      expect(completion().goalFidelity.followUp).toEqual({ taskId: 'cos-9', taskApprovalRequired: true });
-    });
-
-    it('omits the hold flags for an ordinary queued task', async () => {
-      runGoalFidelityFollowUpMock.mockResolvedValue({
-        ran: true, task: { id: 'cos-9', approvalRequired: false, duplicate: false },
-      });
-      await finalize();
-      expect(completion().goalFidelity.followUp).toEqual({ taskId: 'cos-9' });
-    });
-
-    it('records the reason when an arm could not run', async () => {
-      runGoalFidelityFollowUpMock.mockResolvedValue({ ran: true, issueError: 'gh unreachable', task: null, taskError: 'circuit open' });
-      await finalize();
-      expect(completion().goalFidelity.followUp).toEqual({ issueError: 'gh unreachable', taskError: 'circuit open' });
-    });
-
-    it('leaves no followUp key when nothing was configured', async () => {
-      runGoalFidelityFollowUpMock.mockResolvedValue({ ran: false });
-      await finalize();
-      expect(completion().goalFidelity.followUp).toBeUndefined();
-    });
-
-    it('a throwing follow-up does not change the run verdict', async () => {
-      runGoalFidelityFollowUpMock.mockRejectedValue(new Error('forge exploded'));
-      await finalize();
-      expect(completion()).toMatchObject({ success: true });
-      expect(completion().goalFidelity.followUp).toBeUndefined();
-    });
-
-    // No trigger fires on `ship`, so the overwhelmingly common verdict must not
-    // even resolve the follow-up's module graph (the apps roster, both forge
-    // CLIs, the JIRA client) to be told there is nothing to act on.
-    it('is never consulted on a clean verdict', async () => {
-      runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({ verdict: 'ship' }));
-      await finalize();
-      expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
-      expect(completion().success).toBe(true);
-    });
-
-    it('is consulted on the advisory fix-first verdict, which a wider trigger acts on', async () => {
-      runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({ verdict: 'fix-first' }));
-      await finalize();
-      expect(runGoalFidelityFollowUpMock).toHaveBeenCalled();
-      expect(completion().success).toBe(true);
     });
   });
 

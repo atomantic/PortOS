@@ -48,10 +48,8 @@ vi.mock('./agentPrVerification.js', async (importOriginal) => {
 });
 
 const reviewGoalFidelityMock = vi.fn(async () => ({ fidelity: { review: null } }));
-const followUpAgentGoalFidelityMock = vi.fn(async () => null);
 vi.mock('./agentGoalFidelity.js', () => ({
   reviewGoalFidelity: (...args) => reviewGoalFidelityMock(...args),
-  followUpAgentGoalFidelity: (...args) => followUpAgentGoalFidelityMock(...args),
 }));
 
 const dispatchTaskOutputHookOnceMock = vi.fn(async () => ({ ran: false }));
@@ -164,7 +162,6 @@ describe('resolveForgeOutcome', () => {
     expect(outcome.forgeVerifiable).toBe(false);
     expect(outcome.prEvidence.completionOk).toBe(true);
     expect(outcome.judgedVerdict.success).toBe(false);
-    expect(followUpAgentGoalFidelityMock).toHaveBeenCalledOnce();
   });
 
   it('records a run.pr-verified ledger event and downgrades judgedVerdict when PR claim is missing', async () => {
