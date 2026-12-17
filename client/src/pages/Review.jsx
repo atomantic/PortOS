@@ -49,12 +49,7 @@ const ACTION_VIEWS = [
 ];
 const ACTION_VIEW_IDS = new Set(ACTION_VIEWS.map(({ id }) => id));
 
-const queueItemKey = (itemOrId) => {
-  if (itemOrId && typeof itemOrId === 'object') {
-    return JSON.stringify([itemOrId.id || '', itemOrId.occurrence ?? '', itemOrId.revision ?? '']);
-  }
-  return JSON.stringify([itemOrId || '', '', '']);
-};
+const queueItemKey = (item) => JSON.stringify([item.id || '', item.occurrence ?? '', item.revision ?? '']);
 
 export default function Review() {
   const navigate = useNavigate();
@@ -76,7 +71,8 @@ export default function Review() {
   const { data: queue, error: queueError, loading: queueLoading, refetch: fetchQueue } = useActionQueue(actionView);
   const [dismissedQueueIds, setDismissedQueueIds] = useState(() => new Set());
   // Removed rows stay rendered (inert) until their collapse finishes, so focus can move on
-  // to a neighbor even when the refreshed snapshot already dropped them.
+  // to a neighbor even when the refreshed snapshot already dropped them. Keyed by id like
+  // the rendered rows, so a new revision arriving mid-exit cannot strand an entry.
   const [removingQueueRows, setRemovingQueueRows] = useState(() => new Map());
   // The list stays mounted in a view after its last row leaves; it is the focus fallback.
   const [emptiedView, setEmptiedView] = useState(null);
@@ -118,6 +114,7 @@ export default function Review() {
     }
     return rows;
   }, [queueItems, removingQueueRows, actionView]);
+  const showQueueList = queueRows.length > 0 || emptiedView === actionView;
   const queueSourceErrors = useMemo(
     () => Object.entries(queue?.sources || {}).filter(([, s]) => s.error),
     [queue]);
@@ -150,23 +147,18 @@ export default function Review() {
 
   // Counts drop the item at once; the row itself leaves in finishQueueExit.
   const handleQueueDismiss = (item) => {
-    const key = queueItemKey(item);
     const index = queueRows.findIndex(row => row.id === item.id);
     if (index >= 0) {
-      setRemovingQueueRows(prev => new Map(prev).set(key, { item, index, view: actionView }));
+      setRemovingQueueRows(prev => new Map(prev).set(item.id, { item, index, view: actionView }));
       setEmptiedView(actionView);
     }
-    setDismissedQueueIds(prev => {
-      const next = new Set(prev);
-      next.add(key);
-      return next;
-    });
+    setDismissedQueueIds(prev => new Set(prev).add(queueItemKey(item)));
   };
 
-  const finishQueueExit = (key) => {
+  const finishQueueExit = (id) => {
     setRemovingQueueRows(prev => {
       const next = new Map(prev);
-      next.delete(key);
+      next.delete(id);
       return next;
     });
   };
@@ -303,7 +295,7 @@ export default function Review() {
               todos, Ask, CoS, GitHub, Messages, Health, and Backups. Shown whenever there
               are items OR a source failed to load (so the degraded-source notice
               isn't hidden behind an otherwise-empty queue). */}
-          {(queueRows.length > 0 || emptiedView === actionView || queueSourceErrors.length > 0 || queue?.partial) && (
+          {(showQueueList || queueSourceErrors.length > 0 || queue?.partial) && (
             <section className="@container/page bg-port-card border border-port-border rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -316,39 +308,36 @@ export default function Review() {
                   </span>
                 )}
               </div>
-              {(queueRows.length > 0 || emptiedView === actionView) && (
+              {showQueueList && (
                 <div tabIndex={-1} role="group" aria-label="Action list">
-                  {queueRows.map(item => {
-                    const key = queueItemKey(item);
-                    return (
-                      <CollapsibleListItem
-                        key={item.id}
-                        removing={removingQueueRows.has(key)}
-                        onExited={() => finishQueueExit(key)}
-                        spacing="0.5rem"
-                      >
-                        <ActionQueueRow
-                          item={item}
-                          onSelect={handleQueueSelect}
-                          onDrill={handleQueueDrill}
-                          onResolve={handleQueueResolve}
-                          onPromoteAsk={handleQueuePromoteAsk}
-                          onTriage={handleQueueTriage}
-                          onFeedbackSaved={fetchQueue}
-                          onGitHubUpdated={handleGitHubUpdated}
-                          onNodeUpdate={runNodeUpdate}
-                          nodeUpdatePending={updatingNode || nodeRestarting || Boolean(pendingHarnessUpdate)}
-                          onHarnessUpdate={setPendingHarnessUpdate}
-                          harnessUpdatePending={Boolean(pendingHarnessUpdate) || updatingNode || nodeRestarting}
-                          harnessWarningDays={harnessWarningDays}
-                          onHarnessWarningDays={saveHarnessWarningDays}
-                          actionLink={`/review/${encodeURIComponent(item.id)}?view=${actionView}`}
-                          detailOpen={item.id === actionId}
-                          resolving={resolvingQueueIds.has(item.id)}
-                        />
-                      </CollapsibleListItem>
-                    );
-                  })}
+                  {queueRows.map(item => (
+                    <CollapsibleListItem
+                      key={item.id}
+                      removing={removingQueueRows.has(item.id)}
+                      onExited={() => finishQueueExit(item.id)}
+                      spacing="0.5rem"
+                    >
+                      <ActionQueueRow
+                        item={item}
+                        onSelect={handleQueueSelect}
+                        onDrill={handleQueueDrill}
+                        onResolve={handleQueueResolve}
+                        onPromoteAsk={handleQueuePromoteAsk}
+                        onTriage={handleQueueTriage}
+                        onFeedbackSaved={fetchQueue}
+                        onGitHubUpdated={handleGitHubUpdated}
+                        onNodeUpdate={runNodeUpdate}
+                        nodeUpdatePending={updatingNode || nodeRestarting || Boolean(pendingHarnessUpdate)}
+                        onHarnessUpdate={setPendingHarnessUpdate}
+                        harnessUpdatePending={Boolean(pendingHarnessUpdate) || updatingNode || nodeRestarting}
+                        harnessWarningDays={harnessWarningDays}
+                        onHarnessWarningDays={saveHarnessWarningDays}
+                        actionLink={`/review/${encodeURIComponent(item.id)}?view=${actionView}`}
+                        detailOpen={item.id === actionId}
+                        resolving={resolvingQueueIds.has(item.id)}
+                      />
+                    </CollapsibleListItem>
+                  ))}
                 </div>
               )}
               {queueSourceErrors.length > 0 && (
