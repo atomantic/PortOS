@@ -41,7 +41,7 @@ const APPROVAL_REASON_HINTS = {
 
 export const taskRowId = (taskId, source) => `cos-task-${source}-${encodeURIComponent(taskId)}`;
 
-export default function TaskItem({ task, recordLabel = taskCardLabel(task), agent = null, liveOutput, isSystem, spawning = false, waiting = false, unconfirmed = null, retryIdentity, retryIdentityLoading = false, selected = false, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, durations, dragHandleProps, apps, instances = null, onEditingChange }) {
+export default function TaskItem({ task, recordLabel = taskCardLabel(task), agent = null, liveOutput, isSystem, spawning = false, waiting = false, unconfirmed = null, retryIdentity, retryIdentityLoading = false, selected = false, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, durations, dragHandleProps, apps, instances = null, onEditingChange, onDirtyChange }) {
   // System tasks live in the internal queue. Every task mutation must name that
   // source; otherwise the API's user-queue default searches the user queue and
   // reports the system task as missing.
@@ -70,10 +70,10 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
   // that stamp no reason, which leaves the button's plain label untouched.
   const approvalHint = APPROVAL_REASON_HINTS[task.metadata?.approvalReason] || undefined;
   const {
-    editing, setEditing, hasPromptField, canPinInstance, knownInstances, targetInstanceId, targetInstanceName,
+    editing, setEditing, saving, hasPromptField, canPinInstance, knownInstances, targetInstanceId, targetInstanceName,
     taskModel, taskProvider, taskEffort, editData, setEditData, isConfirmingDiscard,
     handleConfirmDiscard, cancelDiscardConfirm, handleSave, handleCancelEdit,
-  } = useTaskItemEditor({ task, taskSource, providers, instances, onEditingChange, onRefresh });
+  } = useTaskItemEditor({ task, taskSource, providers, instances, onEditingChange, onDirtyChange, onRefresh });
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [relaunching, setRelaunching] = useState(false);
   const [blockedReason, setBlockedReason] = useState('');
@@ -231,7 +231,7 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
           {editing ? (
             <TaskItemInlineEditor
               task={task} idScope={idScope} editData={editData} setEditData={setEditData}
-              hasPromptField={hasPromptField} canPinInstance={canPinInstance} knownInstances={knownInstances}
+              saving={saving} hasPromptField={hasPromptField} canPinInstance={canPinInstance} knownInstances={knownInstances}
               providers={providers} isConfirmingDiscard={isConfirmingDiscard}
               handleConfirmDiscard={handleConfirmDiscard} cancelDiscardConfirm={cancelDiscardConfirm}
               handleSave={handleSave} handleCancelEdit={handleCancelEdit}

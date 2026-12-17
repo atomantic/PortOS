@@ -4,6 +4,8 @@ import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useLocation, useSearchParams } from '../../../lib/router/index.js';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import { ChevronDown, ChevronRight } from '../../icons';
 import toast from '../../ui/Toast';
 import {
@@ -71,6 +73,18 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
   const reorderInFlight = useRef(false);
   const [showCompletedUserTasks, setShowCompletedUserTasks] = useState(false);
   const [showCompletedSystemTasks, setShowCompletedSystemTasks] = useState(false);
+  // Task ids whose inline editor holds unsaved edits. Any one of them guards
+  // route navigation, so leaving the CoS tab cannot silently drop a draft.
+  const [dirtyEditorIds, setDirtyEditorIds] = useState(() => new Set());
+  const handleEditorDirtyChange = useCallback((taskId, dirty) => {
+    setDirtyEditorIds(prev => {
+      if (prev.has(taskId) === dirty) return prev;
+      const next = new Set(prev);
+      if (dirty) next.add(taskId); else next.delete(taskId);
+      return next;
+    });
+  }, []);
+  const routeGuard = useUnsavedChangesGuard(dirtyEditorIds.size > 0);
   const fetchUserHistory = useCallback(({ cursor, signal }) => getCosTasks({ view: 'completed', source: 'user', limit: 25, cursor, signal, silent: true }), []);
   const fetchSystemHistory = useCallback(({ cursor, signal }) => getCosTasks({ view: 'completed', source: 'internal', limit: 25, cursor, signal, silent: true }), []);
   const userHistory = usePagedCollection(fetchUserHistory, { enabled: showCompletedUserTasks && tasks.user?.completedCount != null });
@@ -282,7 +296,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
           && (assignableInstances !== null || instancesError) && task.metadata?.claimedBy && !task.metadata?.preflight?.requestId ? refreshInstances : null,
         retryIdentityLoading: instancesLoading,
         selected: isTaskSelected(task, source), onRefresh: section === 'completed' ? refreshHistory : onRefresh,
-        onTaskUnblocked, onTaskDeleted: handleTaskDeleted, providers, providersLoaded, durations, apps, instances: assignableInstances };
+        onTaskUnblocked, onTaskDeleted: handleTaskDeleted, onDirtyChange: handleEditorDirtyChange, providers, providersLoaded, durations, apps, instances: assignableInstances };
       const hidden = section === 'completed' && !expanded;
       return isSystem
         ? <div key={`task:${task.id}`} data-task-group={section} hidden={hidden}><TaskItem {...props} isSystem /></div>
@@ -294,6 +308,12 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
 
   return (
     <div className="space-y-6">
+      <UnsavedChangesConfirm
+        guard={routeGuard}
+        question="Discard your unsaved task edits?"
+        label="Discard unsaved task edits"
+        onDiscard={routeGuard.proceed}
+      />
       {/* User Tasks */}
       <div>
         <div className="mb-3">
