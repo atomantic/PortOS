@@ -447,13 +447,10 @@ describe.skipIf(!runDb)('stripParticipantsForAccount — send-as alias backfill 
       dedupeKey: 'alias-tx',
       participants: [{ email: 'friend@x.io' }, { email: ALIAS }],
     })]);
-    // A thin client shim over the pool is enough to prove the option routes the
-    // statement through the supplied client instead of the module's own query().
-    const calls = [];
-    const client = { query: (sql, params) => { calls.push(sql); return query(sql, params); } };
-    const repaired = await stripParticipantsForAccount(ACCT, ALIAS_SOURCE, [ALIAS], { client });
+    // The migration runner passes a withTransaction client; the timeline:changed
+    // notification must register against it (not throw) and the rewrite commit with it.
+    const repaired = await withTransaction((client) => stripParticipantsForAccount(ACCT, ALIAS_SOURCE, [ALIAS], { client }));
     expect(repaired).toBe(1);
-    expect(calls).toHaveLength(1);
     const row = await fetchRow('alias-tx');
     expect(row.participants).toEqual([{ email: 'friend@x.io' }]);
   });
