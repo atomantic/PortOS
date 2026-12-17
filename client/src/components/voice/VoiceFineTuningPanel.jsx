@@ -18,6 +18,7 @@ import useAsyncAction from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import {
   cancelFineTuningJob,
+  getQwen3InstallStatus,
   listFineTuningJobs,
   promoteFineTunedCheckpoint,
   startFineTuningJob,
@@ -26,6 +27,8 @@ import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import DraftNumber from '../ui/DraftNumber';
 
 const FINE_TUNE_EVENTS = ['voice:fine-tune:updated'];
+const QWEN3_STATUS_EVENTS = ['voice:qwen3:install-changed'];
+const fetchQwen3Status = ({ signal }) => getQwen3InstallStatus({ signal, silent: true });
 
 const STATUS_CLASS = {
   running: 'text-port-accent',
@@ -180,6 +183,11 @@ export default function VoiceFineTuningPanel({ profileId, disabled, activeModelR
     updateData(next);
   };
 
+  // Training needs a runtime-named adapter. Only a loaded status that reports
+  // none blocks Start; a pending or failed status leaves the server to decide.
+  const { data: qwen3Status } = useSocketResource(fetchQwen3Status, { events: QWEN3_STATUS_EVENTS });
+  const cannotTrain = qwen3Status?.runtime?.ok === true && qwen3Status.runtime.trainingAdapter === null;
+
   const [start, starting] = useAsyncAction(async () => {
     const result = await startFineTuningJob(profileId, { epochs }, { silent: true });
     applyJob(result?.job);
@@ -228,13 +236,18 @@ export default function VoiceFineTuningPanel({ profileId, disabled, activeModelR
         <button
           type="button"
           onClick={start}
-          disabled={disabled || starting || !profileId || anyRunning}
+          disabled={disabled || starting || !profileId || anyRunning || cannotTrain}
           title={anyRunning ? 'A fine-tuning run is already in progress for this voice' : undefined}
           className="inline-flex min-h-8 items-center gap-1 rounded bg-port-accent px-2 py-1 text-xs text-white hover:bg-port-accent/80 disabled:opacity-40"
         >
           {starting ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
           Start Fine-Tuning Job
         </button>
+        {cannotTrain ? (
+          <p role="note" className="basis-full text-[10px] text-port-warning">
+            Fine-tuning needs an NVIDIA GPU on this machine. Voice cloning still works without one.
+          </p>
+        ) : null}
       </div>
       {!profileId ? <p className="text-[10px] text-gray-500">Create or promote a voice profile before fine-tuning.</p> : null}
       {profileId && loading && !jobs ? (
