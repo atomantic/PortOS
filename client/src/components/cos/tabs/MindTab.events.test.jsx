@@ -376,6 +376,15 @@ describe('MindTab', () => {
     expect(await screen.findByText('2 grants enabled')).toBeInTheDocument();
   });
 
+  it('does not count non-grant flags in the dashboard grant total', async () => {
+    api.getPersistentMind.mockResolvedValue(response({
+      capabilities: { schemaVersion: 3, readPortos: true, toolExposureAllSchemas: true, taskModelAllowlistInvalid: true },
+    }));
+    renderTab();
+
+    expect(await screen.findByText('1 grant enabled')).toBeInTheDocument();
+  });
+
   it('cleans selected mindspace through an inline confirmation and refreshes the stopped state', async () => {
     const user = userEvent.setup();
     renderTab('/cos/mind?panel=maintenance');

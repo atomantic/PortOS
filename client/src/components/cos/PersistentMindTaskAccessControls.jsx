@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import toast from '../ui/Toast';
@@ -73,9 +73,12 @@ export default function PersistentMindTaskAccessControls({
   const apps = Array.isArray(managedApps) ? managedApps : [];
   const allowedAppIds = Array.isArray(draft.allowedAppIds) ? draft.allowedAppIds : null;
 
+  // Keyed on the whole normalized record so a newly added capability field can
+  // never be left out of the sync and then silently revoked by the next save.
+  const canonicalCapabilities = useMemo(() => JSON.stringify(normalizeCapabilities(capabilities)), [capabilities]);
   useEffect(() => {
-    if (!saving) setDraft(normalizeCapabilities(capabilities));
-  }, [capabilities?.schemaVersion, capabilities?.createTasks, capabilities?.fileIssues, capabilities?.auditReports, capabilities?.manageMind, capabilities?.manageToolRecipes, capabilities?.manageEidoverse, capabilities?.visitEidoversePeers, capabilities?.callUser, capabilities?.adjustLocalContext, capabilities?.manageSkills, capabilities?.readPortos, capabilities?.repairManagedMkserve, capabilities?.writePortos, capabilities?.taskModelAllowlist, capabilities?.taskModelAllowlistInvalid, capabilities?.allowedAppIds?.join('\0'), saving]);
+    if (!saving) setDraft(JSON.parse(canonicalCapabilities));
+  }, [canonicalCapabilities, saving]);
 
   const save = async (patch, message, narrow = false) => {
     const next = { ...draft, ...patch };

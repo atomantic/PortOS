@@ -1,3 +1,4 @@
+import { countCapabilityGrants } from '../mindCapabilityGrants.js';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { useTimeTick } from '../../../hooks/useTimeTick.js';
@@ -95,8 +96,7 @@ export default function MindTab() {
   const turnProgress = describeMindTurnProgress({ state, runtime, events, snapshotAgeMs });
   const isPaused = state?.status === 'paused';
   const profileReady = mind?.profile?.ready === true;
-  const grantedCapabilityCount = Object.entries(mind?.capabilities || {})
-    .filter(([key, value]) => key !== 'schemaVersion' && value === true).length;
+  const grantedCapabilityCount = countCapabilityGrants(mind?.capabilities);
   const setupSaving = profileSaving || capabilitiesSaving || presetsSaving;
 
   // Panel-scoped selections (the open preset editor, the inspected session) are
