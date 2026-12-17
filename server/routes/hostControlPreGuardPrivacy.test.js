@@ -21,6 +21,8 @@ const effects = vi.hoisted(() => ({
   youtubeSync: vi.fn(async () => ({ ok: true })),
   youtubeSetupCheck: vi.fn(async () => ({ ok: true })),
   rescheduleGoal: vi.fn(async () => ({ scheduled: 0 })),
+  brokers: vi.fn(async () => []),
+  recheckStatus: vi.fn(async () => ({ enabled: false })),
 }));
 vi.mock('../services/auth.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -34,12 +36,12 @@ vi.mock('../services/settings.js', () => ({
 vi.mock('../services/privacy/privacyTwinHistory.js', () => ({ cleanHistoricalTwinArtifacts: effects.history }));
 vi.mock('../services/privacy/privacyScan.js', () => ({ runScanPass: effects.scan }));
 vi.mock('../services/privacy/privacyOptOut.js', () => ({}));
-vi.mock('../services/privacy/privacyRecheckScheduler.js', () => ({}));
+vi.mock('../services/privacy/privacyRecheckScheduler.js', () => ({ getPrivacyRecheckStatus: effects.recheckStatus }));
 vi.mock('../services/privacy/privacySubjects.js', () => ({}));
 vi.mock('../services/privacy/privacyVault.js', () => ({}));
 vi.mock('../services/privacy/privacyWebsiteLogins.js', () => ({}));
 vi.mock('../services/privacy/privacyOrgs.js', () => ({}));
-vi.mock('../services/privacy/privacyBrokers.js', () => ({}));
+vi.mock('../services/privacy/privacyBrokers.js', () => ({ listBrokers: effects.brokers }));
 vi.mock('../services/privacy/privacyChanges.js', () => ({}));
 vi.mock('../services/youtubeSync.js', () => ({ runSync: effects.youtubeSync, checkSetup: effects.youtubeSetupCheck }));
 vi.mock('../services/youtubePlaylists.js', () => ({}));
@@ -48,10 +50,15 @@ vi.mock('../services/identity.js', () => ({}));
 
 
 const setupCheck = ['get', '/api/youtube/setup-check', undefined, effects.youtubeSetupCheck, 200];
+// Reads the Privacy operator mount gates by default, with no per-path entry.
+const brokers = ['get', '/api/privacy/brokers', undefined, effects.brokers, 200];
+const recheckSchedule = ['get', '/api/privacy/optout/schedule', undefined, effects.recheckStatus, 200];
 // One write per router plus the sensitive read: [method, path, body, effect, success status].
 const history = ['post', '/api/privacy/twin-history/cleanup', { action: 'list' }, effects.history, 200];
 const workflows = [
   history,
+  brokers,
+  recheckSchedule,
   ['post', '/api/privacy/scan', {}, effects.scan, 200],
   ['post', '/api/youtube/sync', {}, effects.youtubeSync, 200],
   setupCheck,
@@ -73,6 +80,12 @@ describe('privacy, YouTube and goal calendar routers behind the host-control gat
   it('refuses the YouTube setup check to a remote password-free caller before the browser opens', async () => {
     await expectRemoteRefusal(mounts, setupCheck);
   });
+
+  for (const workflow of [brokers, recheckSchedule]) {
+    it(`refuses a remote password-free privacy read of ${workflow[1]} before it runs`, async () => {
+      await expectRemoteRefusal(mounts, workflow);
+    });
+  }
 
   it('refuses a remote password-free cleanup before reading artifacts', async () => {
     await expectRemoteRefusal(mounts, history);
