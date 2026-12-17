@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const db = vi.hoisted(() => ({ query: vi.fn(), stamp: 'a' }));
 vi.mock('../lib/db.js', () => ({ query: db.query }));
@@ -10,7 +10,7 @@ vi.mock('./videoTimeline/local.js', () => ({
   listProjects: async () => [{ id: 'tl-1', name: 'Cut A', segments: [{ videoId: 'vid-2' }] }],
 }));
 
-const { getMediaUsageIndex, assertMediaDeletable } = await import('./mediaUsage.js');
+const { getMediaUsageIndex, assertMediaDeletable, invalidateMediaUsageCache } = await import('./mediaUsage.js');
 
 const tables = {
   music_video_projects: [{
@@ -90,6 +90,43 @@ describe('media usage index', () => {
     db.stamp = `${db.stamp}-changed`;
     await getMediaUsageIndex();
     expect(db.query.mock.calls.length).toBeGreaterThan(scans + 2);
+  });
+});
+
+describe('invalidateMediaUsageCache (live database restore)', () => {
+  const restoredRow = { id: 'deck-restored', title: 'Restored', data: { deck: {}, cards: [{ primaryImageRef: 'restored-art.png' }] } };
+  afterEach(() => { tables.decks = tables.decks.filter((d) => d !== restoredRow); });
+
+  it('serves restored rows even when the restore leaves the fingerprint unchanged', async () => {
+    expect((await getMediaUsageIndex())['image:restored-art.png']).toBeUndefined();
+    tables.decks = [...tables.decks, restoredRow];
+    // Same stamp: without invalidation the cached index still answers.
+    expect((await getMediaUsageIndex())['image:restored-art.png']).toBeUndefined();
+    invalidateMediaUsageCache();
+    expect((await getMediaUsageIndex())['image:restored-art.png']).toHaveLength(1);
+    await expect(assertMediaDeletable('image:restored-art.png')).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
+  });
+
+  // The decks row scan, not the shared fingerprint query that also names the table.
+  const isDeckRows = (sql) => !sql.includes('UNION ALL') && sql.includes('FROM decks WHERE');
+
+  it('does not let a build spanning the restore publish its pre-restore index', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    db.query.mockImplementation(async (sql) => {
+      const result = fakeQuery(sql);
+      // Rows are read before the restore lands, then delivered after it.
+      if (isDeckRows(sql)) await gate;
+      return result;
+    });
+    const stale = getMediaUsageIndex();
+    await vi.waitFor(() => expect(db.query.mock.calls.some(([sql]) => isDeckRows(sql))).toBe(true));
+    invalidateMediaUsageCache();
+    tables.decks = [...tables.decks, restoredRow];
+    release();
+    await stale;
+    db.query.mockImplementation(async (sql) => fakeQuery(sql));
+    expect((await getMediaUsageIndex())['image:restored-art.png']).toHaveLength(1);
   });
 });
 

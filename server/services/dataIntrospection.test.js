@@ -149,3 +149,27 @@ describe('getDataIntrospection — cache discipline', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('resetIntrospectionCache (live database restore)', () => {
+  it('drops a cached payload and ignores a build that started before the reset', async () => {
+    await getDataIntrospection();
+    expect(queryMock.mock.calls.length).toBeGreaterThan(0);
+    const staleRows = [{ name: 'old_table', row_estimate: '1', total_bytes: '1' }];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    resetIntrospectionCache();
+    queryMock.mockImplementation(async (sql) => {
+      const result = sql.includes('pg_stat_user_tables') ? { rows: staleRows } : happyQueries(sql);
+      await gate;
+      return result;
+    });
+    const stale = getDataIntrospection();
+    await vi.waitFor(() => expect(queryMock).toHaveBeenCalled());
+    resetIntrospectionCache();
+    queryMock.mockImplementation(async (sql) => happyQueries(sql));
+    release();
+    await stale;
+    const fresh = await getDataIntrospection();
+    expect(fresh.db.tables.map((t) => t.name)).toEqual(TABLE_ROWS.map((t) => t.name));
+  });
+});

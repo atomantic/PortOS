@@ -667,8 +667,12 @@ export async function buildSystemResourceReport() {
 let reportCache = null;
 let reportCacheAt = 0;
 let reportInFlight = null;
+// Bumped on reset so a build in flight across a database restore cannot
+// publish its pre-restore report.
+let reportGeneration = 0;
 
 export function resetSystemResourceReportCache() {
+  reportGeneration += 1;
   reportCache = null;
   reportCacheAt = 0;
   reportInFlight = null;
@@ -686,15 +690,18 @@ export function getSystemResourceReport({ force = false } = {}) {
     return Promise.resolve(reportCache);
   }
   if (!reportInFlight) {
+    const builtGeneration = reportGeneration;
     reportInFlight = buildSystemResourceReport().then(
       (report) => {
-        reportCache = report;
-        reportCacheAt = Date.now();
-        reportInFlight = null;
+        if (builtGeneration === reportGeneration) {
+          reportCache = report;
+          reportCacheAt = Date.now();
+          reportInFlight = null;
+        }
         return report;
       },
       (error) => {
-        reportInFlight = null;
+        if (builtGeneration === reportGeneration) reportInFlight = null;
         throw error;
       },
     );

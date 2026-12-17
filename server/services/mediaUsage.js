@@ -269,6 +269,16 @@ async function buildIndex() {
 
 let cached = null;
 let building = null;
+// Bumped by invalidateMediaUsageCache so a build that started before a database
+// restore cannot publish its pre-restore index afterwards.
+let generation = 0;
+
+/** Drop the cached index and orphan any in-flight build (live database restore). */
+export function invalidateMediaUsageCache() {
+  generation += 1;
+  cached = null;
+  building = null;
+}
 
 /** `{ '<kind>:<ref>': [{ source, label, id, title, role, href }] }` for every used media file. */
 export async function getMediaUsageIndex() {
@@ -278,8 +288,9 @@ export async function getMediaUsageIndex() {
   const stamp = await fingerprint();
   if (cached?.stamp === stamp) return cached.index;
   if (building?.stamp === stamp) return building.promise;
+  const builtGeneration = generation;
   const promise = buildIndex().then((index) => {
-    cached = { stamp, index };
+    if (builtGeneration === generation) cached = { stamp, index };
     return index;
   }).finally(() => {
     if (building?.promise === promise) building = null;

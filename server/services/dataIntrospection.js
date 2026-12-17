@@ -22,9 +22,13 @@ export const INTROSPECTION_TTL_MS = 45_000;
 let cache = null;
 let cacheBuiltAt = 0;
 let inFlight = null;
+// Bumped on reset so a build in flight across a database restore cannot
+// publish its pre-restore counts.
+let generation = 0;
 
-// Test hook — clears the module-level cache between suites.
+// Clears the module-level cache between suites and after a live database restore.
 export function resetIntrospectionCache() {
+  generation += 1;
   cache = null;
   cacheBuiltAt = 0;
   inFlight = null;
@@ -105,18 +109,21 @@ export async function getDataIntrospection() {
   if (cache && now - cacheBuiltAt < INTROSPECTION_TTL_MS) return cache;
 
   if (!inFlight) {
+    const builtGeneration = generation;
     inFlight = build().then(
       (result) => {
-        cache = result;
-        cacheBuiltAt = Date.now();
-        inFlight = null;
+        if (builtGeneration === generation) {
+          cache = result;
+          cacheBuiltAt = Date.now();
+          inFlight = null;
+        }
         return result;
       },
       (err) => {
         // When stale cache is being served nobody awaits this promise, so a
         // rethrow would be an unhandled rejection — resolve to the stale
         // payload instead and only propagate when there's nothing to serve.
-        inFlight = null;
+        if (builtGeneration === generation) inFlight = null;
         console.error(`❌ Data introspection rebuild failed: ${err.message}`);
         if (cache) return cache;
         throw err;
