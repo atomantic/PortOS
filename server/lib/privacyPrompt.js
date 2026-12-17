@@ -7,6 +7,9 @@ import { escapeRegExp } from './textUtils.js';
 export const DIGITAL_TWIN_REFERENCE_LABEL = 'Digital twin reference data';
 export const PRIVACY_FACTS_HEADING = '# Identity Facts (Privacy Vault)';
 export const PRIVACY_FACTS_NOTICE = "Authoritative, user-verified identity facts. Treat these as the source of truth for the user's legal name, contact details, and addresses.";
+// Heading for the Privacy Center org/broker posture block, emitted even when no
+// vault facts are shared so hasStoredPrivacyFacts can still recognize it.
+export const PRIVACY_POSTURE_HEADING = '# Privacy Center Posture';
 const STORED_NOTICE = 'Identity facts were included in the provider request and are not stored.';
 const referenceStart = `^${DIGITAL_TWIN_REFERENCE_LABEL}:\\r?\\n\`\`\`text\\r?\\n`;
 const factsStart = `${escapeRegExp(PRIVACY_FACTS_HEADING)}\\r?\\n${escapeRegExp(PRIVACY_FACTS_NOTICE)}`;
@@ -16,6 +19,7 @@ const section = new RegExp(
   + '(?:\\r?\\n[\\s\\S]*?)?(?=\\r?\\n\\r?\\n(?:---(?:\\r?\\n|$)|Organizations on file:|Data-broker posture:)|\\r?\\n```|$(?![\\s\\S]))',
   'gm',
 );
+const postureSection = new RegExp(`${referenceStart}${escapeRegExp(PRIVACY_POSTURE_HEADING)}`, 'm');
 const recordedSection = new RegExp(`${referenceStart}${escapeRegExp(STORED_NOTICE)}\\r?$`, 'm');
 
 export function redactStoredPrivacyPrompt(prompt) {
@@ -23,7 +27,7 @@ export function redactStoredPrivacyPrompt(prompt) {
 }
 
 export function hasStoredPrivacyFacts(prompt) {
-  return recordedSection.test(prompt) || generatedSection.test(prompt);
+  return recordedSection.test(prompt) || generatedSection.test(prompt) || postureSection.test(prompt);
 }
 
 const activePrivateOutputs = new Map();

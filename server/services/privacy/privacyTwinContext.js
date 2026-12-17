@@ -21,7 +21,7 @@
  * never fails just because Privacy Center isn't set up.
  */
 
-import { PRIVACY_FACTS_HEADING, PRIVACY_FACTS_NOTICE } from '../../lib/privacyPrompt.js';
+import { PRIVACY_FACTS_HEADING, PRIVACY_FACTS_NOTICE, PRIVACY_POSTURE_HEADING } from '../../lib/privacyPrompt.js';
 import { query } from '../../lib/db.js';
 import { PRIVACY_SENSITIVE_TYPES, PRIVACY_SELF_SUBJECT_ID } from '../../lib/privacyConstants.js';
 // vaultCrypto is imported lazily (inside getPrivacyTwinContext) so merely
@@ -121,7 +121,7 @@ export async function getPrivacyTwinContext() {
     const brokerLine = await buildBrokerPosture();
     if (brokerLine) posture.push(brokerLine);
   }
-  if (posture.length > 0) sections.push(posture.join('\n'));
+  if (posture.length > 0) sections.push(records.length > 0 ? posture.join('\n') : [PRIVACY_POSTURE_HEADING, ...posture].join('\n'));
 
   if (sections.length === 0) return '';
   console.log(`🔐 Built privacy twin context (${records.length} vault fact(s))`);

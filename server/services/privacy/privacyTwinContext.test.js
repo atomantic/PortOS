@@ -15,6 +15,7 @@ vi.mock('../../lib/vaultCrypto.js', () => ({
 
 const { getPrivacyTwinContext } = await import('./privacyTwinContext.js');
 const { decryptValue } = await import('../../lib/vaultCrypto.js');
+const { PRIVACY_POSTURE_HEADING, hasStoredPrivacyFacts } = await import('../../lib/privacyPrompt.js');
 
 // Route a query to a canned result by matching a substring of the SQL.
 function routeQueries(map) {
@@ -70,6 +71,18 @@ describe('getPrivacyTwinContext', () => {
       ['FROM privacy_orgs', []],
     ]);
     expect(await getPrivacyTwinContext()).toBe('');
+  });
+
+  it('marks org/broker posture without vault facts so federation detects it', async () => {
+    routeQueries([
+      ['to_regclass', ALL_TABLES],
+      ['FROM privacy_vault_records', []],
+      ['FROM privacy_orgs', [{ trust: 'trusted', category: 'bank' }]],
+      ['FROM privacy_broker_cases', [{ state: 'removed' }]],
+    ]);
+    const out = await getPrivacyTwinContext();
+    expect(out.startsWith(PRIVACY_POSTURE_HEADING)).toBe(true);
+    expect(hasStoredPrivacyFacts(`Digital twin reference data:\n\`\`\`text\n${out}\n\`\`\``)).toBe(true);
   });
 
   it('adds a one-line org summary grouped by trust + category span', async () => {

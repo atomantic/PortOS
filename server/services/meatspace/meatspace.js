@@ -202,6 +202,19 @@ export function computeLEV(birthDate, adjustedLE) {
 
 // === Exported Service Functions ===
 
+/** Drop a genome-derived sex (keeping a manually entered one) once the genome is deleted. */
+export async function clearGenomeDerivedSex() {
+  return queueConfigWrite(async () => {
+    const config = await loadConfig();
+    if (config.sexSource !== 'genome') return false;
+    delete config.sex;
+    delete config.sexSource;
+    config.updatedAt = new Date().toISOString();
+    await saveConfig(config);
+    return true;
+  });
+}
+
 export async function getConfig() {
   let config = await loadConfig();
 

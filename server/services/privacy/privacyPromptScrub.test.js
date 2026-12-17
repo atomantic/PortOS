@@ -24,6 +24,13 @@ vi.mock('../../lib/aiToolkit/internal/streamTransport.js', () => ({ requestProvi
 vi.mock('../cos/cosAgentLifecycle.js', () => ({ updateAgent: vi.fn(async () => {}), appendAgentOutputLines: vi.fn() }));
 vi.mock('../../lib/tuiHandshake.js', async actual => ({ ...await actual(), RAW_SPOOL_MAX_BYTES: 256 }));
 
+const cosStateFixture = vi.hoisted(() => ({ state: { agents: {} }, saveState: vi.fn(async () => {}) }));
+vi.mock('../cos/cosState.js', async actual => ({
+  ...await actual(),
+  loadState: async () => cosStateFixture.state,
+  saveState: cosStateFixture.saveState,
+}));
+
 const fixtures = vi.hoisted(() => ({ paths: {}, query: vi.fn(), failWrite: null }));
 vi.mock('../../lib/db.js', () => ({
   query: fixtures.query,
@@ -75,6 +82,8 @@ async function writeFixture(path, content) {
 beforeEach(async () => {
   vi.stubEnv('PRIVACY_VAULT_KEY', 'a'.repeat(64));
   clearSubjectIdentityEvidence.mockClear();
+  cosStateFixture.saveState.mockClear();
+  cosStateFixture.state = { agents: {} };
   log = vi.spyOn(console, 'log').mockImplementation(() => {});
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   error = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -156,6 +165,24 @@ describe('privacy vault mutations and existing local run artifacts', () => {
     expect(await readFile(join(paths.unrelatedAgent, 'raw.txt.gz'))).toEqual(compressedRaw);
     expect(await readFile(join(paths.unrelatedAgent, 'raw-storage.json'), 'utf8')).toBe(JSON.stringify(recordingManifest));
     expect([log, warn, error].flatMap(spy => spy.mock.calls.flat()).join('\n')).not.toContain(fact);
+  });
+
+  it('scrubs live PostgreSQL-backed cos_agents output and summaries on revocation', async () => {
+    cosStateFixture.state.agents = {
+      'agent-live': {
+        output: [{ timestamp: 't', line: `hello ${fact}` }, { timestamp: 't', line: survivor }],
+        metadata: { taskSummary: `Done for ${fact}`, simplifySummary: survivor },
+      },
+      'agent-clean': { output: [{ timestamp: 't', line: survivor }], metadata: {} },
+    };
+    await updateVaultRecord('record-example', { shareWithTwin: false });
+
+    const { agents } = cosStateFixture.state;
+    expect(agents['agent-live'].output.map(entry => entry.line)).toEqual(['hello [redacted]', survivor]);
+    expect(agents['agent-live'].metadata).toEqual({ taskSummary: 'Done for [redacted]', simplifySummary: survivor });
+    expect(agents['agent-clean'].output[0].line).toBe(survivor);
+    expect(cosStateFixture.saveState).toHaveBeenCalledTimes(1);
+    expect(cosStateFixture.saveState).toHaveBeenCalledWith(cosStateFixture.state, { changedAgentIds: ['agent-live'] });
   });
 
   it('scrubs both formats when a compressed recording has no manifest', async () => {
