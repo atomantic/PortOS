@@ -968,7 +968,7 @@ describe('MoodBoardDetail phone tool sheet', () => {
     const row = screen.getByRole('navigation', { name: 'Board tools' });
     fireEvent.click(within(row).getByRole('button', { name: 'Import' }));
     const sheet = screen.getByRole('dialog', { name: 'Board tools' });
-    expect(sheet.parentElement).toBe(document.body);
+    expect(sheet.parentElement.parentElement).toBe(document.body);
     expect(sheet).toContainElement(screen.getByRole('heading', { name: 'Import from Pinterest' }));
 
     // Switching tools inside the sheet keeps it open on the same entry.

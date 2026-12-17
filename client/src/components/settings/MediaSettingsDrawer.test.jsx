@@ -49,7 +49,7 @@ describe('MediaSettingsDrawer', () => {
     const onClose = renderDrawer();
     setForm({ isDirty: true, saving: false });
     fireEvent.keyDown(document, { key: 'Escape' });
-    fireEvent.click(document.querySelector('.fixed.inset-0.bg-black\\/60'));
+    fireEvent.click(document.querySelector('.absolute.inset-0.bg-black\\/60'));
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -58,14 +58,14 @@ describe('MediaSettingsDrawer', () => {
     setForm({ isDirty: true, saving: true });
     fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
     fireEvent.keyDown(document, { key: 'Escape' });
-    fireEvent.click(document.querySelector('.fixed.inset-0.bg-black\\/60'));
+    fireEvent.click(document.querySelector('.absolute.inset-0.bg-black\\/60'));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.queryByText('Discard unsaved image generation settings?')).toBeNull();
   });
 
   it('closes on a backdrop click when clean', () => {
     const onClose = renderDrawer();
-    fireEvent.click(document.querySelector('.fixed.inset-0.bg-black\\/60'));
+    fireEvent.click(document.querySelector('.absolute.inset-0.bg-black\\/60'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

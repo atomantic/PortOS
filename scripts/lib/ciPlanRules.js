@@ -391,6 +391,14 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedFiles.some((path) => /^(?:server\/sockets\/|server\/services\/socket(?:\/|\.js$)|server\/cos-runner\/runnerSockets\.js$)/.test(path))) {
     add('server/sockets/asyncHandlerGuard.test.js');
   }
+  // The chunk-budget test builds the client and measures every route's closure,
+  // but imports only the Vite config, so no import edge reaches it from the
+  // sources it measures. Any shipped client source can move bytes between
+  // chunks: #23765 grew the shared icon chunk past its budget with no plan
+  // selecting the test (#23924).
+  if (changedFiles.some((path) => /^client\/src\/.*\.(?:jsx?|css)$/.test(path) && !isTestFile(path))) {
+    add('client/src/test/viteChunkGroups.test.js');
+  }
   // The client structural guard runners (src/test/guards/{a11y,ui}.guard.test.js,
   // #16996) read class strings, storage accesses, declarations, JSX markup and test
   // files out of both extensions; none has a source sibling or imports an app
