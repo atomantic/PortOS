@@ -331,6 +331,56 @@ describe('the ChatGPT sign-in flow', () => {
     await expect(startCodexChatGptLogin()).rejects.toMatchObject({ status: 409, code: CODEX_ERROR_CODES.loginFailed });
   });
 
+  it('latches a concurrent start synchronously, so the second never dispatches or orphans the first', async () => {
+    await connect();
+    const first = startCodexChatGptLogin();
+    const second = startCodexChatGptLogin();
+
+    await expect(second).rejects.toMatchObject({ status: 409, code: CODEX_ERROR_CODES.loginFailed });
+    await scripted(child, first, [['account/login/start', { loginId: 'login-a', authUrl: 'https://auth.example.com/x' }]]);
+    await first;
+    expect(child.written.filter((f) => f.method === 'account/login/start')).toHaveLength(1);
+  });
+
+  it('releases the start latch when the RPC fails', async () => {
+    await connect();
+    const failed = startCodexChatGptLogin();
+    const rejection = expect(failed).rejects.toBeTruthy();
+    await scripted(child, null, [['account/login/start', (frame) => child.replyError(frame, { message: 'nope' })]]);
+    await rejection;
+
+    const retry = startCodexChatGptLogin();
+    await scripted(child, retry, [['account/login/start', { loginId: 'login-b', authUrl: 'https://auth.example.com/x' }]]);
+    await expect(retry).resolves.toMatchObject({ loginId: 'login-b' });
+  });
+
+  it('keeps a newer connection login alive when a replaced child exits late', async () => {
+    await connect();
+    const oldChild = child;
+    oldChild.emit('exit', 1, null);
+
+    child = makeChild();
+    spawn.mockReturnValue(child);
+    const started = startCodexChatGptLogin();
+    await scripted(child, started, [['initialize', {}], ['account/login/start', { loginId: 'login-c', authUrl: 'https://auth.example.com/x' }]]);
+    await started;
+
+    oldChild.emit('exit', 1, null);
+
+    await expect(cancelCodexChatGptLogin('login-c').catch((e) => e.code)).resolves.not.toBe(CODEX_ERROR_CODES.unknownLogin);
+  });
+
+  it('ends the login when the live child exits', async () => {
+    await connect();
+    const started = startCodexChatGptLogin();
+    await scripted(child, started, [['account/login/start', { loginId: 'login-d', authUrl: 'https://auth.example.com/x' }]]);
+    await started;
+
+    child.emit('exit', 1, null);
+
+    await expect(cancelCodexChatGptLogin('login-d')).rejects.toMatchObject({ code: CODEX_ERROR_CODES.unknownLogin });
+  });
+
   it('cancels the pending login and settles back to signed-out', async () => {
     await connect();
     const started = startCodexChatGptLogin();
@@ -383,6 +433,15 @@ describe('the ChatGPT sign-in flow', () => {
 });
 
 describe('failure paths settle exactly once', () => {
+  it('refuses to spawn once the app-server was stopped', async () => {
+    await stopCodexAppServer();
+
+    const readiness = await getCodexAccountReadiness({ fresh: true });
+
+    expect(spawn).not.toHaveBeenCalled();
+    expect(readiness.status).toBe(CODEX_ACCOUNT_STATUS.unknown);
+  });
+
   it('reports a failed write but allows the next request on the same connection', async () => {
     const initial = getCodexAccountReadiness();
     await scripted(child, initial, [['initialize', {}], ['account/read', { account: null }]]);

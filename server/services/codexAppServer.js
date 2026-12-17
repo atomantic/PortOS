@@ -102,6 +102,8 @@ let connectingTarget = null;
 let readinessCache = null;
 /** `{ loginId, startedAt, expiresAt, timer }` for a PortOS-initiated login. */
 let pendingLogin = null;
+/** Synchronous latch for the awaited `account/login/start` window, before `pendingLogin` exists. */
+let startingLogin = false;
 /**
  * Live text turns, keyed by threadId. One app-server connection serves every
  * caller, so notifications are routed by thread rather than broadcast — a
@@ -173,6 +175,9 @@ const teardown = (target, error) => {
   if (wasLive) {
     connection = null;
     failActiveTurns(error);
+    // The login lives inside this child; a replaced child's late exit must not
+    // end a login that belongs to the connection that took over.
+    settleLogin('ended because the Codex app-server stopped');
   }
 };
 
@@ -204,8 +209,10 @@ const stopTarget = (target, error) => {
 };
 
 /** Settle a pending login once, clearing its deadline. */
-const settleLogin = (reason) => {
+const settleLogin = (reason, loginId) => {
   if (!pendingLogin) return;
+  // A deadline or completion for an earlier login must not end a newer one.
+  if (loginId && loginId !== pendingLogin.loginId) return;
   clearTimeout(pendingLogin.timer);
   pendingLogin = null;
   if (reason) console.log(`🔑 Codex sign-in ${reason}`);
@@ -412,7 +419,6 @@ const openConnection = async () => {
   child.stdin?.on('error', (err) => console.error(`❌ Codex app-server stdin: ${err.message}`));
   child.on('error', (err) => {
     teardown(target, codexError(CODEX_ERROR_CODES.startFailed, `Codex app-server failed to start: ${err.message}`));
-    settleLogin('ended because the Codex app-server stopped');
   });
   child.on('exit', (code, signal) => {
     reader.flush();
@@ -420,7 +426,6 @@ const openConnection = async () => {
       CODEX_ERROR_CODES.exited,
       `The Codex app-server exited (${signal ? `signal ${signal}` : `code ${code}`}).`,
     ));
-    settleLogin('ended because the Codex app-server stopped');
   });
 
   connectingTarget = target;
@@ -441,6 +446,9 @@ const openConnection = async () => {
 
 /** The live connection, opening one if needed. One connect in flight at a time. */
 const connect = async () => {
+  // Checked before `openConnection()` so a call after shutdown never spawns a
+  // child that the then-finished shutdown hook cannot reap.
+  if (stopped) throw codexError(CODEX_ERROR_CODES.exited, 'PortOS is shutting down the Codex app-server.');
   if (connection && !connection.closed) return connection;
   if (!connecting) {
     connecting = openConnection()
@@ -599,15 +607,23 @@ export function peekCodexAccountReadiness({ includeDiagnostics = true } = {}) {
  *   a short code) instead of opening a browser URL directly.
  */
 export async function startCodexChatGptLogin({ deviceCode = false } = {}) {
-  if (pendingLogin) {
+  if (pendingLogin || startingLogin) {
     throw codexError(CODEX_ERROR_CODES.loginFailed, 'A ChatGPT sign-in is already in progress. Finish or cancel it first.', { status: 409 });
   }
-  const result = await call(CODEX_RPC.loginStart, { type: deviceCode ? 'chatgptDeviceCode' : 'chatgpt' });
+  // Latched before the first await: `pendingLogin` is only set after the RPC
+  // answers, so two concurrent starts would both pass the check above.
+  startingLogin = true;
+  let result;
+  try {
+    result = await call(CODEX_RPC.loginStart, { type: deviceCode ? 'chatgptDeviceCode' : 'chatgpt' });
+  } finally {
+    startingLogin = false;
+  }
   const login = normalizeCodexLoginStart(result);
   const startedAt = Date.now();
   const timer = setTimeout(() => {
     readinessCache = null;
-    settleLogin('timed out');
+    settleLogin('timed out', login.loginId);
   }, LOGIN_TIMEOUT_MS);
   timer.unref?.();
   pendingLogin = { loginId: login.loginId, startedAt, expiresAt: startedAt + LOGIN_TIMEOUT_MS, timer };
@@ -729,6 +745,28 @@ export function clearCodexTextTransportBench() {
 }
 
 /**
+ * Read the whole `model/list` catalog through `request`, following `nextCursor`.
+ *
+ * A truncated catalog is not just a short picker: a model on a later page is
+ * absent from `cachedModelEntry`, so its effort is sent unclamped. The page cap
+ * bounds a server that never stops handing back a cursor; hitting it throws
+ * (via `makeError`) rather than returning a partial list, so a truncated read
+ * is never cached or reported as authoritative.
+ */
+const fetchAllCodexModels = async (request, makeError = (message) => new Error(message)) => {
+  const models = [];
+  let cursor = null;
+  for (let page = 0; page < MODEL_LIST_MAX_PAGES; page += 1) {
+    const result = normalizeCodexModels(await request(CODEX_TURN_RPC.modelList, cursor ? { cursor } : {}));
+    models.push(...result.models);
+    cursor = result.nextCursor;
+    if (!cursor) return models;
+  }
+  console.error(`❌ Codex model/list stopped after ${MODEL_LIST_MAX_PAGES} pages with a cursor still pending`);
+  throw makeError(`model/list did not finish paginating within ${MODEL_LIST_MAX_PAGES} pages`);
+};
+
+/**
  * The models this ChatGPT account may run, from the app-server catalog.
  *
  * `null` means NEVER FETCHED and `[]` means fetched-and-empty; a failed read
@@ -743,25 +781,7 @@ export async function listCodexModels({ fresh = false } = {}) {
     return { models: modelsCache.models, fetchedAt: modelsCache.at, error: null };
   }
   try {
-    // Follow `nextCursor`. A truncated catalog is not just a short picker: a
-    // model on a later page is absent from `cachedModelEntry`, so its effort is
-    // sent unclamped — the exact failure the clamp exists to prevent. The page
-    // cap bounds a server that never stops handing back a cursor.
-    const models = [];
-    let cursor = null;
-    for (let page = 0; page < MODEL_LIST_MAX_PAGES; page += 1) {
-      const result = normalizeCodexModels(await call(CODEX_TURN_RPC.modelList, cursor ? { cursor } : {}));
-      models.push(...result.models);
-      cursor = result.nextCursor;
-      if (!cursor) break;
-    }
-    if (cursor) {
-      // A truncated catalog is not a successful read: caching it would replace a
-      // complete last-known-good list with a partial one, and reporting
-      // `error: null` would tell the client the picker is authoritative.
-      console.error(`❌ Codex model/list stopped after ${MODEL_LIST_MAX_PAGES} pages with a cursor still pending`);
-      throw new Error(`model/list did not finish paginating within ${MODEL_LIST_MAX_PAGES} pages`);
-    }
+    const models = await fetchAllCodexModels((method, params) => call(method, params));
     modelsCache = { at: Date.now(), models };
     modelsError = null;
     return { models, fetchedAt: modelsCache.at, error: null };
@@ -931,32 +951,31 @@ export async function runCodexTextTurn({
   const owner = await connect();
   let speedCatalog;
   if (requestedTier) {
-    const [account, requirements, catalog, configuration] = await raceCodexAbort(Promise.all([
+    const [account, requirements, catalogModels, configuration] = await raceCodexAbort(Promise.all([
       sendRequest(owner, CODEX_RPC.accountRead, {}, REQUEST_TIMEOUT_MS),
       sendRequest(owner, 'configRequirements/read', {}, REQUEST_TIMEOUT_MS),
-      (async () => {
-        const models = [];
-        let cursor;
-        for (let page = 0; page < MODEL_LIST_MAX_PAGES; page++) {
-          const result = normalizeCodexModels(await sendRequest(owner, CODEX_TURN_RPC.modelList, cursor ? { cursor } : {}, REQUEST_TIMEOUT_MS));
-          models.push(...result.models);
-          cursor = result.nextCursor;
-          if (!cursor) return { models };
-        }
-        throw executionOptionsError('The model capability catalog did not finish paginating.');
-      })(),
+      // The catalog is account-scoped and invalidated on account changes, so a
+      // fresh cache entry is as good as a re-read for the speed capability check.
+      modelsCache && Date.now() - modelsCache.at < MODELS_TTL_MS
+        ? modelsCache.models
+        : fetchAllCodexModels((method, params) => sendRequest(owner, method, params, REQUEST_TIMEOUT_MS), executionOptionsError)
+          .then((models) => {
+            modelsCache = { at: Date.now(), models };
+            modelsError = null;
+            return models;
+          }),
       sendRequest(owner, 'config/read', { includeLayers: false, cwd }, REQUEST_TIMEOUT_MS),
     ]), signal);
     if (!['chatgpt', 'chatgptAuthTokens'].includes(account?.account?.type)
         || !configuration?.config || (configuration.config.model_provider && configuration.config.model_provider !== 'openai')
         || configuration.config.forced_login_method === 'api'
-        || !Object.hasOwn(requirements || {}, 'requirements') || catalog.error || !Array.isArray(catalog.models)) {
+        || !Object.hasOwn(requirements || {}, 'requirements')) {
       throw executionOptionsError('This app-server route could not verify subscription speed capabilities.');
     }
     if (speed.feature && requirements.requirements?.featureRequirements?.[speed.feature] === false) {
       throw executionOptionsError(`The requested speed (${requestedTier}) is disabled by managed requirements.`);
     }
-    speedCatalog = catalog.models;
+    speedCatalog = catalogModels;
   }
   // `connect()` can spawn and handshake a whole app-server child, which is the
   // longest await in this function. Re-read the signal before paying for a
@@ -1132,6 +1151,7 @@ export function __codexActiveTurnCount() {
 export function __resetCodexAppServer() {
   if (pendingLogin) clearTimeout(pendingLogin.timer);
   pendingLogin = null;
+  startingLogin = false;
   readinessCache = null;
   connection = null;
   connecting = null;
