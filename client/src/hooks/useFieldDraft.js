@@ -47,5 +47,8 @@ export default function useFieldDraft(persisted, onCommit) {
   // stale draft can't be blurred onto the new record on the next unrelated blur.
   const reset = () => setDraft(undefined);
 
-  return { value, onChange, onBlur, reset };
+  // A buffered edit that only a blur would persist, for unsaved-changes guards.
+  const isDirty = draft !== undefined && draft !== persistedStr && !immediate;
+
+  return { value, onChange, onBlur, reset, isDirty };
 }

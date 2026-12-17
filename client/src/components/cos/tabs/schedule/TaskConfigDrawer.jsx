@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { requiresInstallWideTarget } from '../../../../../../server/lib/taskTargetScope.js';
 import Drawer from '../../../Drawer';
 import InlineConfirmRow from '../../../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../../../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../../../hooks/useUnsavedChangesGuard.js';
 import GuidedSteps from '../../../setup/GuidedSteps.jsx';
 import { formatDateTime } from '../../../../lib/formatters.js';
 import useDrawerTab from '../../../../hooks/useDrawerTab';
@@ -51,8 +53,8 @@ export default function TaskConfigDrawer({
   dataInputCatalog,
 }) {
   const [updating, setUpdating] = useState(false);
-  // Mirrors GlobalConfigControls' unsaved prompt/schedule drafts (reset on its
-  // unmount). pendingAction holds the close/tab switch awaiting confirmation.
+  // Mirrors the mounted editor's unsaved drafts (reset on its unmount).
+  // pendingAction holds the close/tab switch awaiting confirmation.
   const [dirty, setDirty] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
 
@@ -74,6 +76,13 @@ export default function TaskConfigDrawer({
   const tabIds = tabs.map(t => t.id);
   const defaultTab = 'guide';
   const [activeTab, setActiveTab] = useDrawerTab('taskTab', defaultTab, tabIds);
+
+  // Closing and tab switches only change search params, which this ignores; they
+  // go through `guard` below.
+  const routeGuard = useUnsavedChangesGuard(open && !!config && dirty);
+  // Focusing a confirm button would blur a focused field, and blur-buffered
+  // fields save on blur: keep focus put so Discard really discards.
+  const takeFocus = !document.activeElement?.matches('input, textarea');
 
   // A save in flight blocks every exit; unsaved drafts ask before being dropped.
   const guard = (action) => {
@@ -106,17 +115,27 @@ export default function TaskConfigDrawer({
       // drafts; they fall through to the confirmation via a plain close request.
       closeOnEsc={!updating}
       closeOnBackdrop={!updating}
-      beforeBody={pendingAction && (
-        <InlineConfirmRow
-          className="shrink-0"
-          variant="separator"
-          question="Discard unsaved task changes?"
-          confirmText="Discard"
-          cancelText="Keep editing"
-          onConfirm={confirmDiscard}
-          onCancel={() => setPendingAction(null)}
-          autoFocus
-        />
+      beforeBody={(
+        <div className="shrink-0" onMouseDown={(e) => e.preventDefault()}>
+          {pendingAction && !routeGuard.blocked && (
+            <InlineConfirmRow
+              variant="separator"
+              question="Discard unsaved task changes?"
+              confirmText="Discard"
+              cancelText="Keep editing"
+              onConfirm={confirmDiscard}
+              onCancel={() => setPendingAction(null)}
+              autoFocus={takeFocus}
+            />
+          )}
+          <UnsavedChangesConfirm
+            guard={routeGuard}
+            when={!updating}
+            autoFocus={takeFocus}
+            question="Discard unsaved task changes and leave?"
+            onDiscard={() => { setPendingAction(null); setDirty(false); routeGuard.proceed(); }}
+          />
+        </div>
       )}
     >
       {config && (
@@ -146,6 +165,7 @@ export default function TaskConfigDrawer({
               onUpdate={onUpdate}
               updating={updating}
               setUpdating={setUpdating}
+              onDirtyChange={setDirty}
             />
           )}
 
