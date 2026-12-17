@@ -61,6 +61,9 @@ const touchesDirectory = (scope, dir) => !scope || scope === dir || scope.starts
 
 const restoresFile = (scope, path) => !scope || scope === path || path.startsWith(`${scope}/`);
 
+// A scope overlaps a directory when it contains the directory or lies inside it.
+const restoresPath = (scope, path) => restoresFile(scope, path) || touchesDirectory(scope, path);
+
 const restoresMediaScope = scope => ['images', 'videos', 'video-thumbnails', 'video-history.json', 'media-collections', 'media-collections.json']
   .some(path => touchesDirectory(scope, path));
 
@@ -126,11 +129,6 @@ function collectLiveFileReconcileFailures(scope, ownerRefreshes) {
       ? [{ label: 'Brain cache invalidation', run: invalidateBrainCaches }]
       : []),
     { label: 'settings reload', run: () => settingsReload },
-    ...(touchesDirectory(scope, 'media-collections')
-      ? [{ label: 'media collections cache invalidation', run: async () => {
-        const { invalidateMediaCollectionCache } = await import('../mediaCollections/collectionStore.js');
-        invalidateMediaCollectionCache();
-      } }] : []),
     ...(restoresMedia && !usesFileEscapeHatch()
       ? [{ label: 'media index rebuild', run: async () => {
         const { reconcileMediaAssets } = await import('../mediaAssetIndex/db.js');
@@ -704,14 +702,22 @@ async function snapshotLegacyCosConfig(srcDir, scope, filter) {
   return config && typeof config === 'object' && !Array.isArray(config) ? config : null;
 }
 
-function cachedStoreOwner(path, loadOwner) {
+// A store whose every write passes one queue or write fence: its
+// `withLiveRestore` drains in-flight writes, runs the transfer and holds new
+// writes until reconciliation settles. A cached store passes its invalidation
+// to `inner`, which runs inside that hold.
+function queuedStoreOwner(path, loadOwner) {
   return {
     name: path,
     refreshLabel: `${path} cache invalidation`,
-    appliesTo: scope => restoresFile(scope, path),
+    appliesTo: scope => restoresPath(scope, path),
     hold: async inner => (await loadOwner()).withLiveRestore(inner),
   };
 }
+
+// A `createCachedStore` owner, named apart so cachedStoreRestoreOwners.test.js
+// can match every cached store to its row.
+const cachedStoreOwner = queuedStoreOwner;
 
 /**
  * Domain owners a live file restore holds inside the outer backup snapshot cut,
@@ -937,6 +943,24 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     appliesTo: scope => restoresFile(scope, 'sharing/buckets.json'),
     hold: async inner => (await import('../sharing/buckets.js')).withLiveRestore(inner),
   },
+  // Leaf stores: each write callback only touches its own files and never
+  // awaits another owner, so they follow every owner that may write into them.
+  queuedStoreOwner('media-collections', () => import('../mediaCollections/collectionStore.js')),
+  queuedStoreOwner('media-annotations.json', () => import('../mediaAnnotations.js')),
+  queuedStoreOwner('sharing/subscriptions.json', () => import('../sharing/subscriptions.js')),
+  queuedStoreOwner('sharing/inbox', () => import('../sharing/importerInbox.js')),
+  queuedStoreOwner('sharing/cursors', () => import('../sharing/manifest.js')),
+  queuedStoreOwner('meatspace/post-morse-progress.json', () => import('../meatspace/meatspacePostMorse.js')),
+  queuedStoreOwner('telegram/checkins.json', () => import('../telegramCheckins.js')),
+  queuedStoreOwner('moa-presets.json', () => import('../moaPresets.js')),
+  queuedStoreOwner('html-story-tasks.json', () => import('../htmlPages/customTasks.js')),
+  queuedStoreOwner('audio-models.json', () => import('../audioModels.js')),
+  {
+    name: 'observed twin evidence',
+    appliesTo: scope => ['taste', 'chronotype'].some(name => restoresFile(scope, `digital-twin/${name}-observed.json`)),
+    hold: async inner => (await import('../twinEnrichment.js')).withLiveRestore(inner),
+  },
+  queuedStoreOwner('cos/maintenance-runs.json', () => import('../maintenanceRun.js')),
   {
     name: 'Apple Health day files',
     appliesTo: scope => touchesDirectory(scope, 'health'),

@@ -4,6 +4,7 @@ import { peerLogLabel } from '../instances/peerRecord.js';
 import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { EventEmitter } from 'events';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
+import { createFileWorkFence } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { unlink } from 'fs/promises';
 import { PATHS, ensureDir, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
@@ -25,7 +26,12 @@ export function isSelfAuthored(senderInstanceId, localInstanceId) {
 
 export const sharingEvents = new EventEmitter();
 
-const queueInboxWrite = createKeyCachedQueue();
+// Inbox files serialize per bucket; the shared fence lets a live restore drain
+// every bucket's in-flight write and hold new ones until the transfer settles.
+const inboxWrites = createFileWorkFence();
+const queueBucketInbox = createKeyCachedQueue();
+const queueInboxWrite = (bucketId, work) => queueBucketInbox(bucketId, () => inboxWrites.run(work));
+export const withLiveRestore = (restore) => inboxWrites.exclusive(() => restore());
 
 const inboxPath = (bucketId) => join(PATHS.data, 'sharing', 'inbox', `${bucketId}.json`);
 

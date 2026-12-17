@@ -22,7 +22,18 @@ import * as feedbackStore from './feedbackStore.js';
 import * as tasteQuestionnaire from './taste-questionnaire.js';
 import * as taskLearningStore from './taskLearning/store.js';
 import * as tools from './tools.js';
-import { listCollections } from './mediaCollections.js';
+import { listCollections, updateCollection } from './mediaCollections.js';
+import { mergePeerAnnotations } from './mediaAnnotations.js';
+import { unsubscribe } from './sharing/subscriptions.js';
+import { dismissInboxItem } from './sharing/importerInbox.js';
+import { markProcessed } from './sharing/manifest.js';
+import { setKochLevel } from './meatspace/meatspacePostMorse.js';
+import { loadCheckins, queueCheckinsWrite, saveCheckins } from './telegramCheckins.js';
+import { deleteMoaPreset } from './moaPresets.js';
+import { createCustomTask } from './htmlPages/customTasks.js';
+import { addAudioModel } from './audioModels.js';
+import { applyChronotypeObservedMerge, applyTasteObservedMerge } from './twinEnrichment.js';
+import { stopMaintenanceRun } from './maintenanceRun.js';
 import { fileRevision } from '../lib/fileRevisionCache.js';
 
 import * as brainStorage from './brain/brainStorage.js';
@@ -172,6 +183,117 @@ describe('live file restore caches', () => {
       edit: () => epigenetic.addIntervention({ id: 'queued', name: 'Queued' }),
       expected: { interventions: { restored: { name: 'Restored' }, queued: { name: 'Queued' } } },
     },
+    {
+      name: 'a media collection record',
+      subdirFilter: 'media-collections/example-col',
+      path: () => join(testDataRoot(), 'media-collections', 'example-col', 'index.json'),
+      original: { id: 'example-col', name: 'Before', description: '', items: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+      restored: { id: 'example-col', name: 'Restored', description: '', items: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+      edit: () => updateCollection('example-col', { description: 'Queued' }),
+      expected: { name: 'Restored', description: 'Queued' },
+    },
+    {
+      name: 'media-annotations.json',
+      subdirFilter: 'media-annotations.json',
+      path: () => join(testDataRoot(), 'media-annotations.json'),
+      original: { annotations: {} },
+      restored: { annotations: { 'image:restored.png': { authors: { 'peer-a': { authorName: 'A', starred: true, note: '', updatedAt: '2026-01-01T00:00:00.000Z' } } } } },
+      edit: () => mergePeerAnnotations({ instanceId: 'peer-b', authorName: 'B', annotations: { 'image:queued.png': { starred: true, updatedAt: '2026-01-01T00:00:00.000Z' } } }),
+      expected: { annotations: { 'image:restored.png': { authors: { 'peer-a': { starred: true } } }, 'image:queued.png': { authors: { 'peer-b': { starred: true } } } } },
+    },
+    {
+      name: 'sharing subscriptions.json',
+      subdirFilter: 'sharing/subscriptions.json',
+      path: () => join(testDataRoot(), 'sharing', 'subscriptions.json'),
+      original: { subscriptions: [{ id: 'sub-kept', bucketId: 'bkt-gone' }] },
+      restored: { subscriptions: [{ id: 'sub-kept', bucketId: 'bkt-gone', restored: true }, { id: 'sub-queued', bucketId: 'bkt-gone' }] },
+      edit: () => unsubscribe('sub-queued'),
+      expected: { subscriptions: [{ id: 'sub-kept', restored: true }] },
+    },
+    {
+      name: 'a sharing inbox',
+      subdirFilter: 'sharing/inbox',
+      path: () => join(testDataRoot(), 'sharing', 'inbox', 'bkt-example.json'),
+      original: { items: [] },
+      restored: { items: [{ manifestId: 'm-kept' }, { manifestId: 'm-dismissed' }] },
+      edit: () => dismissInboxItem('bkt-example', 'm-dismissed'),
+      expected: { items: [{ manifestId: 'm-kept' }] },
+    },
+    {
+      name: 'a sharing cursor',
+      subdirFilter: 'sharing',
+      path: () => join(testDataRoot(), 'sharing', 'cursors', 'bkt-example.json'),
+      original: { processedById: {}, processed: [] },
+      restored: { processedById: { 'restored.json': 'm-restored' }, processed: [] },
+      edit: () => markProcessed('bkt-example', 'queued.json', 'm-queued'),
+      expected: { processedById: { 'restored.json': 'm-restored', 'queued.json': 'm-queued' } },
+    },
+    {
+      name: 'post-morse-progress.json',
+      subdirFilter: 'meatspace/post-morse-progress.json',
+      path: () => join(PATHS.meatspace, 'post-morse-progress.json'),
+      original: { kochLevel: 3, settings: null, rounds: [] },
+      restored: { kochLevel: 4, settings: null, rounds: [{ id: 'round-restored' }] },
+      edit: () => setKochLevel({ kochLevel: 5 }),
+      expected: { kochLevel: 5, rounds: [{ id: 'round-restored' }] },
+    },
+    {
+      name: 'telegram checkins.json',
+      subdirFilter: 'telegram/checkins.json',
+      path: () => join(testDataRoot(), 'telegram', 'checkins.json'),
+      original: { checkins: [{ id: 'checkin-before' }] },
+      restored: { checkins: [{ id: 'checkin-restored' }] },
+      edit: () => queueCheckinsWrite(async () => {
+        const log = await loadCheckins();
+        await saveCheckins({ checkins: [...log.checkins, { id: 'checkin-queued' }] });
+      }),
+      expected: { checkins: [{ id: 'checkin-restored' }, { id: 'checkin-queued' }] },
+    },
+    {
+      name: 'moa-presets.json',
+      subdirFilter: 'moa-presets.json',
+      path: () => join(testDataRoot(), 'moa-presets.json'),
+      original: { presets: [{ id: 'kept' }] },
+      restored: { presets: [{ id: 'kept', restored: true }, { id: 'deleted' }] },
+      edit: () => deleteMoaPreset('deleted'),
+      expected: { presets: [{ id: 'kept', restored: true }] },
+    },
+    {
+      name: 'html-story-tasks.json',
+      subdirFilter: 'html-story-tasks.json',
+      path: () => join(testDataRoot(), 'html-story-tasks.json'),
+      original: { tasks: [] },
+      restored: { tasks: [{ id: 'custom-00000000-0000-4000-8000-000000000001', title: 'Restored' }] },
+      edit: () => createCustomTask({ title: 'Queued', mode: 'story', durationSec: 30, brief: 'Queued brief' }),
+      expected: { tasks: [{ title: 'Restored' }, { title: 'Queued' }] },
+    },
+    {
+      name: 'audio-models.json',
+      subdirFilter: 'audio-models.json',
+      path: () => join(testDataRoot(), 'audio-models.json'),
+      original: {},
+      restored: { musicgen: [{ id: 'example/restored', repo: 'example/restored', name: 'restored' }] },
+      edit: () => addAudioModel({ engine: 'musicgen', repo: 'example/queued' }),
+      expected: { musicgen: [{ repo: 'example/restored' }, { repo: 'example/queued' }] },
+    },
+    ...['taste', 'chronotype'].map(kind => ({
+      name: `${kind}-observed.json`,
+      subdirFilter: `digital-twin/${kind}-observed.json`,
+      path: () => join(PATHS.digitalTwin, `${kind}-observed.json`),
+      original: { source: 'observed', derivedAt: '2026-01-01T00:00:00.000Z' },
+      restored: { source: 'observed', derivedAt: '2026-02-01T00:00:00.000Z' },
+      edit: () => (kind === 'taste' ? applyTasteObservedMerge : applyChronotypeObservedMerge)(local => ({ merged: { ...local, edited: true }, changed: true })),
+      expected: { derivedAt: '2026-02-01T00:00:00.000Z', edited: true },
+    })),
+    {
+      name: 'maintenance-runs.json',
+      subdirFilter: 'cos/maintenance-runs.json',
+      path: () => join(PATHS.cos, 'maintenance-runs.json'),
+      original: { runs: [{ id: 'run-1', appId: 'app-before', status: 'running', completed: {} }] },
+      restored: { runs: [{ id: 'run-1', appId: 'app-restored', status: 'running', completed: {} }] },
+      edit: () => stopMaintenanceRun('run-1'),
+      expected: { runs: [{ id: 'run-1', appId: 'app-restored', status: 'stopped' }] },
+    },
   ])('fences $name so a queued write lands on the restored bytes', async ({ subdirFilter, path, original, restored, edit, expected }) => {
     const file = path();
     await fs.mkdir(dirname(file), { recursive: true });
@@ -183,7 +305,9 @@ describe('live file restore caches', () => {
     try {
       await Promise.race([flush(), pending]);
       edited = edit();
-      await new Promise(resolve => setImmediate(resolve));
+      // An unfenced write settles well inside this window (some await identity
+      // or directory setup first); a fenced one cannot settle until the close.
+      await Promise.race([edited.catch(() => {}), new Promise(resolve => setTimeout(resolve, 100))]);
       // The queued write must not have touched the file while the restore holds the fence.
       expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual(original);
       await fs.writeFile(file, JSON.stringify(restored));

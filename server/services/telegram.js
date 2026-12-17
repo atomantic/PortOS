@@ -7,14 +7,13 @@ import { noteReadinessChanged } from './readinessSignal.js';
  */
 
 import { createTelegramBot } from '../lib/telegramClient.js';
-import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { getSettings } from './settings.js';
 import { notificationEvents, getNotifications } from './notifications.js';
 import { forwardNotification as forwardToTelegram } from './telegramForward.js';
 import { approveMemory, rejectMemory } from './memory/memoryBackend.js';
-import { ensureDir, PATHS, readJSONFileStrict, formatDuration, atomicWrite } from '../lib/fileUtils.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { ensureDir, formatDuration } from '../lib/fileUtils.js';
+import { CHECKINS_DIR, loadCheckins, queueCheckinsWrite, saveCheckins } from './telegramCheckins.js';
 import { createTokenBucket } from '../lib/telegramRateLimit.js';
 import { escapeHtml, CALLBACK_APPROVE, CALLBACK_REJECT } from '../lib/telegramMessage.js';
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
@@ -55,14 +54,7 @@ const rateLimiter = createTokenBucket();
 const pendingCheckins = new Map();
 const CHECKIN_TTL = 10 * 60 * 1000;
 
-const CHECKINS_DIR = join(PATHS.data, 'telegram');
-const CHECKINS_FILE = join(CHECKINS_DIR, 'checkins.json');
 const MAX_CHECKINS = 500;
-
-// Serializes the checkins.json load -> mutate -> save cycle (handleCheckinResponse)
-// against concurrent Telegram messages/callbacks, matching voice/timers.js's use of
-// the same helper for its single JSON state file.
-const queueCheckinsWrite = createFileWriteQueue();
 
 /**
  * Wrap an async `bot.onText`/`bot.on(...)` callback so a rejection is caught
@@ -591,37 +583,6 @@ async function handleCheckinResponse(msg) {
   }
 
   await bot.sendMessage(chatId, '✅ Check-in recorded. Thanks!', { parse_mode: 'HTML' });
-}
-
-// === Check-in persistence ===
-
-/**
- * Load the check-in log, or `null` when the file is present but unreadable.
- *
- * Strict (#4115) with a null sentinel rather than a throw: every caller runs
- * inside a `bot.on(...)` handler that node-telegram-bot-api never awaits, so a
- * rejection would leak as an unhandled rejection instead of reaching a caller.
- * Callers must bail on `null` — `handleCheckinResponse` is a
- * `load → push → atomicWrite`, so treating an unreadable file as "no check-ins
- * yet" would write a one-entry log over the user's entire check-in history.
- *
- * A file that reads cleanly but has no `checkins` array is untrustworthy for the
- * same reason and gets the same `null`: we can't interpret it, so we must not
- * replace it. Only ENOENT yields the real empty log (the default below).
- *
- * @returns {Promise<{checkins: Array}|null>} the log, or null if untrustworthy
- */
-async function loadCheckins() {
-  const { ok, value } = await readJSONFileStrict(CHECKINS_FILE, { checkins: [] });
-  if (!ok || !Array.isArray(value?.checkins)) {
-    console.error(`📱 Telegram: check-in log at data/telegram/checkins.json is unreadable — refusing to overwrite it`);
-    return null;
-  }
-  return value;
-}
-
-async function saveCheckins(data) {
-  await atomicWrite(CHECKINS_FILE, data);
 }
 
 // Process signal handlers to prevent orphan polling
