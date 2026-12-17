@@ -620,7 +620,7 @@ describe('gallery route and view', () => {
     rows = rows.slice(0, 2);
     open();
     await screen.findByRole('option', { name: 'Test Collection' });
-    primaryApi.listMediaCollections.mockResolvedValue([{ id: 'col-1', name: 'Test Collection' }, { id: 'col-2', name: 'Added Elsewhere' }]);
+    primaryApi.listMediaCollectionSummaries.mockResolvedValue([{ id: 'col-1', name: 'Test Collection' }, { id: 'col-2', name: 'Added Elsewhere' }]);
     await act(async () => socketHandlers.get('media-collection:changed')({ id: 'col-2' }));
     expect(await screen.findByRole('option', { name: 'Added Elsewhere' })).toBeInTheDocument();
   });
