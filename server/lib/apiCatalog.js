@@ -13,7 +13,7 @@
 import { ALWAYS_PUBLIC_API_PATHS } from './apiAccessPolicy.js';
 import { modeledApiOperationKeys } from './apiOperationContracts.js';
 import { API_REGISTRY, resolveApiAccess } from './apiRegistry.js';
-import { getApiRouteCatalog } from './apiRouteGraph.js';
+import { getApiRouteCatalog, getApiRouteInputs } from './apiRouteGraph.js';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PROCESS_ACTION_RE = /\/(start|stop|restart|launch|open|install|uninstall|execute|run|cancel|interrupt|resume|pause|reload|sync|update)(?:\/|$)/i;
@@ -71,8 +71,14 @@ export const pathParametersFor = (path) => {
   }));
 };
 
+// Modeled: a hand-written contract, or a request/query schema the route validates
+// with an imported schema the OpenAPI builder publishes (`apiRouteInputContracts.js`).
+const isModeled = (key, routeInputs) => modeledOperationKeys.has(key)
+  || (routeInputs.get(key)?.some((input) => input.module) ?? false);
+
 export const buildApiCatalog = (settings = {}) => {
   const routeManifest = getApiRouteCatalog();
+  const routeInputs = getApiRouteInputs();
   const operations = routeManifest.routes.map((route) => {
     const domain = apiDomainForPath(route.path);
     const key = `${route.method} ${route.path}`;
@@ -84,7 +90,7 @@ export const buildApiCatalog = (settings = {}) => {
       summary: apiSummaryFor(route.method, route.path),
       access: apiAccessForPath(route.path),
       sideEffect: apiSideEffectFor(route.method, route.path),
-      contractStatus: modeledOperationKeys.has(key) ? 'modeled' : 'generated',
+      contractStatus: isModeled(key, routeInputs) ? 'modeled' : 'generated',
     };
   });
 

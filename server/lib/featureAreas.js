@@ -95,7 +95,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'jira', label: 'JIRA', instanceFeatureId: 'jira',
     codeGlobs: [
-      'server/{routes,services}/jira*',
+      'server/{lib,routes,services}/jira*',
       'client/src/pages/Jira*',
       'client/src/components/apps/JiraConfigPanel.jsx',
       'client/src/components/apps/tabs/JiraTab.jsx',
@@ -134,7 +134,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'gsd', label: 'GSD', instanceFeatureId: 'gsd',
     codeGlobs: [
-      'server/routes/gsd*',
+      'server/{lib,routes}/gsd*',
       'server/services/gsd*',
       'client/src/components/gsd/**',
       'client/src/components/{apps,cos}/tabs/Gsd*',
@@ -202,7 +202,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'imessage', label: 'iMessage', instanceFeatureId: 'imessage',
     codeGlobs: [
-      'server/{routes,services}/imessage*',
+      'server/{lib,routes,services}/imessage*',
       'client/src/components/messages/IMessage*',
     ],
   }),

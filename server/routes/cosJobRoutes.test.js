@@ -142,6 +142,47 @@ describe('CoS Job Routes', () => {
       expect(computeNextJobRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'j1' }), 'UTC');
       expect(response.body.jobs[0].nextRunAt).toBe('2026-08-31T02:00:00.000Z');
     });
+
+    it('serves list rows without prompts, investigations or editor catalogs for view=summary', async () => {
+      autonomousJobs.getAllJobs.mockResolvedValue([
+        { id: 'j1', name: 'Overridden', enabled: true, promptTemplate: 'own prompt' },
+        { id: 'j2', name: 'Plain', enabled: false, promptTemplate: 'own prompt' },
+      ]);
+      autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
+      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'daily-briefing', prompt: 'override prompt' }));
+      hasGate.mockReturnValue(false);
+      getRegisteredGates.mockReturnValue([{ id: 'gate' }]);
+      listJobIncidents.mockResolvedValueOnce([{ id: 'i1', jobId: 'j1', state: 'alerted', sampleError: 'boom' }]);
+
+      const full = await request(app).get('/api/cos/jobs');
+      expect(full.body.jobs[0]).toMatchObject({ effectivePrompt: 'override prompt', promptTemplate: 'own prompt' });
+      expect(full.body.jobs[0].openIncident.investigation).toBeDefined();
+      expect(full.body).toHaveProperty('registeredGates');
+
+      listJobIncidents.mockResolvedValueOnce([{ id: 'i1', jobId: 'j1', state: 'alerted', sampleError: 'boom' }]);
+      const { status, body } = await request(app).get('/api/cos/jobs?view=summary');
+
+      expect(status).toBe(200);
+      expect(Object.keys(body).sort()).toEqual(['jobs', 'stats']);
+      expect(body.jobs.map(({ id, name, enabled }) => ({ id, name, enabled }))).toEqual([
+        { id: 'j1', name: 'Overridden', enabled: true },
+        { id: 'j2', name: 'Plain', enabled: false },
+      ]);
+      for (const job of body.jobs) {
+        expect(job).not.toHaveProperty('effectivePrompt');
+        expect(job).not.toHaveProperty('promptTemplate');
+      }
+      expect(body.jobs[0].openIncident).toEqual({ id: 'i1', jobId: 'j1', state: 'alerted', sampleError: 'boom' });
+      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
+    });
+
+    it('rejects an unknown list view or query key', async () => {
+      for (const query of ['view=full', 'limit=5']) {
+        const response = await request(app).get(`/api/cos/jobs?${query}`);
+        expect(response.status, query).toBe(400);
+      }
+      expect(autonomousJobs.getAllJobs).not.toHaveBeenCalled();
+    });
   });
 
   describe('autonomous job incidents', () => {

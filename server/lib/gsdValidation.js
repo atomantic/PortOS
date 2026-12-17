@@ -1,0 +1,13 @@
+/** Request schemas for the GSD project routes (`/api/cos/gsd`). */
+import { z } from './schema/index.js';
+
+export const concernIdsSchema = z.object({
+  concernIds: z.array(z.string()).optional(),
+  all: z.boolean().optional()
+}).refine(data => data.all || (data.concernIds && data.concernIds.length > 0), {
+  message: 'Either concernIds or all:true is required'
+});
+
+export const phaseActionSchema = z.object({
+  action: z.enum(['plan', 'execute', 'verify'])
+});

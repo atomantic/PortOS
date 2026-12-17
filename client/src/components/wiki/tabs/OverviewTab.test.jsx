@@ -44,6 +44,7 @@ describe('OverviewTab empty Health Report', () => {
     renderTab();
     expect(await screen.findByText(/Weekly wiki maintenance is on/)).toBeTruthy();
     expect(screen.getByText(/next run/)).toBeTruthy();
+    expect(getCosJobs).toHaveBeenCalledWith({ silent: true, view: 'summary' });
   });
 
   it('reports unavailable status instead of off when the jobs request fails', async () => {

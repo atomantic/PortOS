@@ -183,7 +183,10 @@ export const toOpenApi30Schema = (schema) => {
 
   assertNoReferences(schema);
 
+  // Collapse a nullable union first: its inlined survivor's own keywords
+  // (`propertyNames`, `prefixItems`, a `type` array) need every rewrite below.
   let out = { ...schema };
+  for (const keyword of ['anyOf', 'oneOf']) out = collapseNullableUnion(out, keyword);
   for (const keyword of UNSUPPORTED_KEYWORDS) delete out[keyword];
 
   if (out.const !== undefined) {
@@ -198,7 +201,6 @@ export const toOpenApi30Schema = (schema) => {
   out = convertTuple(out);
   out = convertExclusiveBounds(out);
   out = collapseNullableType(out);
-  for (const keyword of ['anyOf', 'oneOf']) out = collapseNullableUnion(out, keyword);
 
   for (const key of NESTED_SCHEMA_KEYS) {
     if (out[key] !== undefined && typeof out[key] !== 'boolean') out[key] = toOpenApi30Schema(out[key]);

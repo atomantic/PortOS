@@ -42,8 +42,10 @@ async function liveContracts() {
   const { SOCKET_EVENT_CONTRACTS } = await import('../socketEventContracts.js');
   const { advertiseAgentContextTools } = await import('../agent/agentContextValidation.js');
   const { getCosToolCatalog } = await import('../../services/cos/cosToolRegistry.js');
+  const { loadRouteInputContracts } = await import('../apiRouteInputContracts.js');
   return {
     api: API_OPERATION_CONTRACTS,
+    routeInputs: Object.fromEntries((await loadRouteInputContracts()).contracts),
     sockets: SOCKET_EVENT_CONTRACTS,
     agentContextTools: Object.fromEntries(
       advertiseAgentContextTools().map(({ name, inputSchema, outputSchema }) => [name, { inputSchema, outputSchema }]),
@@ -78,6 +80,16 @@ describe('Owned JSON Schema generation', () => {
       properties: CAPTURE_PROPERTIES,
       required: ['nested'],
     });
+  });
+
+  it('publishes unrepresentable members as any value only when asked, and an undefined fallback as no default', () => {
+    const custom = z.object({ id: z.string(), payload: z.custom((value) => value instanceof Uint8Array) });
+    expect(() => z.toJSONSchema(custom)).toThrow('cannot be represented');
+    expect(z.toJSONSchema(custom, { unrepresentable: 'any' }).properties.payload).toStrictEqual({});
+
+    const lenient = z.object({ peerId: z.string().max(10).catch(undefined) });
+    const { peerId } = z.toJSONSchema(lenient, { io: 'input' }).properties;
+    expect(JSON.parse(JSON.stringify(peerId))).toStrictEqual({ type: 'string', maxLength: 10 });
   });
 
   it('keeps every generated schema in the published contracts structurally valid without pinning their keys', async () => {

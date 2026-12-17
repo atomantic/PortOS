@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { z } from './schema/index.js';
-import { buildApiCatalog } from './apiCatalog.js';
+import { buildApiCatalog, expressPathToOpenApiPath } from './apiCatalog.js';
+import { zodToOpenApiSchema as toJsonSchema } from './apiContractSchemas.js';
+import { getApiRouteInputs } from './apiRouteGraph.js';
+import { loadRouteInputContracts } from './apiRouteInputContracts.js';
+import { cosJobListQuerySchema, createCosJobSchema } from './cos/cosValidation.js';
+import { localLlmLlamaServerStartSchema } from './mediaValidation.js';
+import { musicVideoProjectCreateRequestSchema } from './musicVideo/routeValidation/project.js';
+import { toOpenApi30Schema } from './openapiDowngrade.js';
 import { API_OPERATION_CONTRACTS } from './apiOperationContracts.js';
 import { buildInternalOpenApiSpec, buildOpenApiSpec } from './openapiSpec.js';
 import { synthesizeBodySchema as routeSchema } from '../routes/voicePublic.js';
@@ -20,8 +27,8 @@ describe('buildOpenApiSpec', () => {
     expect(spec.components.securitySchemes.basicAuth).toBeDefined();
   });
 
-  it('documents selected merged cleanup and its fail-closed request scope', () => {
-    const spec = buildInternalOpenApiSpec({});
+  it('documents selected merged cleanup and its fail-closed request scope', async () => {
+    const spec = await buildInternalOpenApiSpec({});
     const body = spec.paths['/api/git/cleanup-merged'].post.requestBody.content['application/json'].schema;
     expect(body.properties.branches).toMatchObject({ type: 'array', minItems: 1, maxItems: 100, items: { type: 'string' } });
     expect(body.required).toEqual(['path']);
@@ -86,8 +93,8 @@ describe('buildOpenApiSpec', () => {
 });
 
 describe('buildInternalOpenApiSpec', () => {
-  it('documents every generated operation with unique operation ids', () => {
-    const spec = buildInternalOpenApiSpec({}, { baseUrl: 'http://host:5555', version: '1.2.3' });
+  it('documents every generated operation with unique operation ids', async () => {
+    const spec = await buildInternalOpenApiSpec({}, { baseUrl: 'http://host:5555', version: '1.2.3' });
     const operations = Object.values(spec.paths).flatMap((pathItem) => Object.values(pathItem));
     expect(operations.length).toBeGreaterThan(2000);
     expect(new Set(operations.map((operation) => operation.operationId)).size).toBe(operations.length);
@@ -96,16 +103,16 @@ describe('buildInternalOpenApiSpec', () => {
     });
   });
 
-  it('distinguishes detailed contracts from generated inventory', () => {
-    const spec = buildInternalOpenApiSpec({}, {});
+  it('distinguishes detailed contracts from generated inventory', async () => {
+    const spec = await buildInternalOpenApiSpec({}, {});
     expect(spec.paths['/api/voice/public/synthesize'].post['x-portos-contract-status']).toBe('modeled');
     expect(spec.paths['/api/voice/public/synthesize'].post.requestBody).toBeDefined();
-    expect(spec.paths['/api/apps'].get['x-portos-contract-status']).toBe('generated');
-    expect(spec.paths['/api/apps'].get.responses.default).toBeDefined();
+    expect(spec.paths['/api/cos/mind/runtime'].get['x-portos-contract-status']).toBe('generated');
+    expect(spec.paths['/api/cos/mind/runtime'].get.responses.default).toBeDefined();
   });
 
-  it('documents the settings PATCH input envelope and allowed slice paths', () => {
-    const spec = buildInternalOpenApiSpec({});
+  it('documents the settings PATCH input envelope and allowed slice paths', async () => {
+    const spec = await buildInternalOpenApiSpec({});
     const body = spec.paths['/api/settings/slice'].patch.requestBody.content['application/json'].schema;
     expect(body.required).toEqual(['slicePath', 'partial']);
     expect(body.properties.slicePath.enum).toContain('videoGen.google');
@@ -124,8 +131,8 @@ describe('buildInternalOpenApiSpec', () => {
     }
   });
 
-  it('models log endpoints with required path params, query params, pm2 schema, and error codes', () => {
-    const spec = buildInternalOpenApiSpec({}, {});
+  it('models log endpoints with required path params, query params, pm2 schema, and error codes', async () => {
+    const spec = await buildInternalOpenApiSpec({}, {});
     const pm2Pattern = z.toJSONSchema(pm2ProcessNameSchema).pattern;
 
     const processLogs = spec.paths['/api/logs/{processName}'].get;
@@ -153,8 +160,8 @@ describe('buildInternalOpenApiSpec', () => {
     expect(appLogs.responses[400]['x-portos-error-codes']).toEqual(['MISSING_PROCESS', 'INVALID_PROCESS_NAME', 'VALIDATION_ERROR']);
   });
 
-  it('documents the review queue query from its route schema', () => {
-    const spec = buildInternalOpenApiSpec({}, {});
+  it('documents the review queue query from its route schema', async () => {
+    const spec = await buildInternalOpenApiSpec({}, {});
     const reviewQueue = spec.paths['/api/review/queue'].get;
     expect(reviewQueue.parameters).toContainEqual(expect.objectContaining({
       name: 'view', in: 'query', required: false,
@@ -164,10 +171,88 @@ describe('buildInternalOpenApiSpec', () => {
     }));
   });
 
-  it('documents refusal responses on the voice synthesize endpoint', () => {
-    const spec = buildInternalOpenApiSpec({}, {});
+  it('documents refusal responses on the voice synthesize endpoint', async () => {
+    const spec = await buildInternalOpenApiSpec({}, {});
     expect(spec.paths['/api/voice/public/synthesize'].post.responses[403]).toMatchObject({
       'x-portos-error-codes': ['HOST_CONTROL_FORBIDDEN'],
     });
+  });
+});
+
+// The domains #23769 brought into the internal document.
+const CORE_DOMAIN = /^\/api\/(cos|music-video|image-gen|video-gen|local-llm)(\/|$)/;
+// Core inputs validated through a value the builder cannot load as-is.
+const UNPUBLISHED_CORE_INPUTS = new Map([
+  ['PUT /api/cos/schedule/task/:taskType body', 'a per-task-type schema factory'],
+  ['POST /api/image-gen/generate body', 'multipart fields are coerced first; the media contract declares generateSchema itself'],
+]);
+
+describe('route-derived request contracts', () => {
+  const published = (schema) => toOpenApi30Schema(toJsonSchema(schema, { io: 'input' }));
+  const operation = (spec, key) => {
+    const [method, path] = key.split(' ');
+    return spec.paths[expressPathToOpenApiPath(path)][method.toLowerCase()];
+  };
+
+  it('loads and converts every schema a route validates its whole body or query with', async () => {
+    const { contracts, failures } = await loadRouteInputContracts();
+    expect(failures.map(({ key, input, message }) => `${key} ${input.module}#${input.export}: ${message}`)).toEqual([]);
+    expect(contracts.size).toBeGreaterThan(1000);
+  });
+
+  it('publishes the validated request of every core CoS, Mind, media, Music Video and local runtime route', async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    const { contracts } = await loadRouteInputContracts();
+    const missing = [];
+    const unpublished = [];
+    for (const [key, inputs] of getApiRouteInputs()) {
+      if (!CORE_DOMAIN.test(key.split(' ')[1])) continue;
+      const documented = operation(spec, key);
+      const queryNames = new Set((documented.parameters ?? []).filter((param) => param.in === 'query').map((param) => param.name));
+      for (const input of inputs) {
+        if (!input.module) {
+          unpublished.push(`${key} ${input.in}`);
+          continue;
+        }
+        const derived = contracts.get(key);
+        const ok = input.in === 'body'
+          ? documented.requestBody !== undefined
+          : (derived.parameters ?? []).every((param) => queryNames.has(param.name));
+        if (!ok || documented['x-portos-contract-status'] !== 'modeled') missing.push(`${key} ${input.in}`);
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(unpublished.sort()).toEqual([...UNPUBLISHED_CORE_INPUTS.keys()].sort());
+    expect(operation(spec, 'POST /api/image-gen/generate').requestBody.content['multipart/form-data']).toBeDefined();
+  });
+
+  it('publishes the same schema objects the routes validate with', async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    const body = (key) => operation(spec, key).requestBody.content['application/json'].schema;
+    expect(body('POST /api/cos/jobs')).toEqual(published(createCosJobSchema));
+    expect(body('POST /api/music-video')).toEqual(published(musicVideoProjectCreateRequestSchema));
+    expect(body('POST /api/local-llm/llama-server/start')).toEqual(published(localLlmLlamaServerStartSchema));
+    expect(operation(spec, 'GET /api/cos/jobs').parameters).toEqual([
+      { name: 'view', in: 'query', required: false, schema: published(cosJobListQuerySchema).properties.view },
+    ]);
+  });
+
+  it('labels derived operations honestly and keeps hand-written summaries over them', async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    const derivedOnly = operation(spec, 'POST /api/cos/mind/annotations');
+    expect(derivedOnly['x-portos-contract-status']).toBe('modeled');
+    expect(derivedOnly.responses.default.description).toBe('Response shape is not yet modeled.');
+    expect(derivedOnly.responses[400]['x-portos-error-codes']).toEqual(['VALIDATION_ERROR']);
+    const primary = operation(spec, 'GET /api/cos/jobs');
+    expect(primary.summary).toBe('List autonomous jobs');
+    expect(primary.responses[200].description).toMatch(/stats/);
+  });
+
+  it('agrees with the catalog about which operations are modeled', async () => {
+    const spec = await buildInternalOpenApiSpec({});
+    const disagreements = buildApiCatalog({}).operations
+      .filter((entry) => (operation(spec, `${entry.method} ${entry.path}`)['x-portos-contract-status'] === 'modeled') !== (entry.contractStatus === 'modeled'))
+      .map((entry) => `${entry.method} ${entry.path}`);
+    expect(disagreements).toEqual([]);
   });
 });
