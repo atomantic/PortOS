@@ -144,6 +144,9 @@ function isTabbable(el, container) {
   for (let node = el; node && node !== container; node = node.parentElement) {
     if (node.nodeType !== 1) return false;
     if (node.hasAttribute('hidden')) return false;
+    // Check the attribute too: jsdom lacks the `inert` IDL property. The walk
+    // stops at the container, so the trap's own isolation never rejects it.
+    if (node.inert || node.hasAttribute('inert')) return false;
     // Closed disclosures keep their descendants in the DOM and computed
     // styles, but only their summary participates in native keyboard focus.
     if (node.tagName === 'DETAILS' && !node.open) {
@@ -160,7 +163,21 @@ function isTabbable(el, container) {
 
 function getFocusable(container) {
   if (!container) return [];
-  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => isTabbable(el, container));
+  const tabbable = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => isTabbable(el, container));
+  // Browsers keep only the checked radio of a named group in the Tab order. A
+  // group with no checked radio keeps every member (Tab enters at the first).
+  const checkedByGroup = new Map();
+  const radioGroup = (el) => el.tagName === 'INPUT' && el.type === 'radio' && el.name
+    ? (checkedByGroup.get(el.form) ?? checkedByGroup.set(el.form, new Map()).get(el.form))
+    : null;
+  for (const el of tabbable) {
+    const groups = radioGroup(el);
+    if (groups && el.checked) groups.set(el.name, el);
+  }
+  return tabbable.filter((el) => {
+    const checked = radioGroup(el)?.get(el.name);
+    return !checked || checked === el;
+  });
 }
 
 export default function useFocusTrap(
