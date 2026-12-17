@@ -102,7 +102,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   const { confirm: downloadConfirm, request: requestWeightDownload, cancel: cancelDownloadConfirm, confirmRun: runDownloadConfirm } = useDownloadPreflightConfirm();
   const [llamaDownloading, setLlamaDownloading] = useState(false);
   const loadRuntime = useCallback(async (id) => {
-    const { api, kind } = LOCAL_RUNTIME_DESCRIPTORS[id];
+    const { api } = LOCAL_RUNTIME_DESCRIPTORS[id];
     const requestId = Symbol(id);
     const progressAtRequest = bundleProgress.current[id];
     statusRequests.current[id] = requestId;
