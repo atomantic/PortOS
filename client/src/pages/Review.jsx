@@ -144,6 +144,18 @@ export default function Review() {
     });
   };
 
+  // A local dismissal only bridges the refresh. The server's snapshot then decides,
+  // so an unsnoozed or reopened item with the same key shows again.
+  const refetchAfterDismiss = async (item) => {
+    await fetchQueue();
+    const key = queueItemKey(item);
+    setDismissedQueueIds(prev => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+  };
+
   const handleQueueDrill = (item) => {
     if (!item.drillTo) return;
     const externalUrl = safeExternalHttpUrl(item.drillTo);
@@ -161,13 +173,13 @@ export default function Review() {
     if ((notification.mutedInPortOS || handled) && actionId === item.id) {
       navigate(`/review?view=${actionView}`, { replace: true });
     }
-    void fetchQueue();
+    void (handled ? refetchAfterDismiss(item) : fetchQueue());
   };
 
   const reconcileQueueOperation = async (item) => {
     // Dismiss immediately, then re-read the canonical source for status views.
     handleQueueDismiss(item);
-    await fetchQueue();
+    await refetchAfterDismiss(item);
     // The refresh can remove the drawer while its action is still in the URL.
     const route = currentActionRoute.current;
     if (actionId === item.id && route?.actionId === actionId && route.actionView === actionView) {
