@@ -258,11 +258,39 @@ async function pullOneCosArchiveFile(peer, base, entry, stagingRoot) {
 }
 
 /**
+ * The sender filters its manifest, but an older or modified peer may not, so
+ * judge each pulled archive again before any of its files are published. A file
+ * this pull did not stage is read from the local archive.
+ *
+ * `held` means metadata or prompt has not arrived, so the archive cannot be
+ * judged yet and stays retryable. Both sets hold `<date>/<agentId>` keys.
+ */
+async function screenPulledCosArchives(missing, staged) {
+  const stagedPaths = new Map(staged.map(e => [`${e.date}/${e.agentId}/${e.file}`, e.stagedPath]));
+  const held = new Set(missing
+    .filter(e => e.file !== 'output.txt' && !stagedPaths.has(`${e.date}/${e.agentId}/${e.file}`))
+    .map(e => `${e.date}/${e.agentId}`));
+  const agents = [...new Set(staged.map(e => `${e.date}/${e.agentId}`))].filter(key => !held.has(key));
+  const refused = new Set();
+  await mapWithConcurrency(agents, COS_ARCHIVE_CONCURRENCY, async key => {
+    const directory = join(cosAgentsDir(), key);
+    const federatable = await isFederatableCosArchive(directory, {
+      metadataPath: stagedPaths.get(`${key}/metadata.json`),
+      promptPath: stagedPaths.get(`${key}/prompt.txt`),
+    });
+    if (federatable) return;
+    refused.add(key);
+    console.log('🔒 peerSync: refused non-federatable cos archive from peer');
+  });
+  return { held, refused };
+}
+
+/**
  * Merge the manifest's completed-agent archives into the local agentId→date
  * index so the CoS history UI lists them. Called ONLY when the manifest's files
  * are confirmed present on disk (the diff returned empty), so every referenced
  * agent — including its metadata.json — exists; a half-pulled agent is never
- * indexed. Dynamic import keeps cosAgentIndex out of peerSync's static graph (mirrors
+ * indexed, and neither is an archive that fails the federation rule. Dynamic import keeps cosAgentIndex out of peerSync's static graph (mirrors
  * reconcileMediaLibraryIndex). addAgentArchivesToIndex unions and never
  * overwrites a locally-owned id.
  */
@@ -277,9 +305,11 @@ async function reconcileCosHistoryIndex(entries) {
     seen.add(key);
     pairs.push({ date: e.date, agentId: e.agentId });
   }
+  const federatable = await mapWithConcurrency(pairs, COS_ARCHIVE_CONCURRENCY, ({ date, agentId }) =>
+    isCachedCosArchiveFederatable(join(cosAgentsDir(), date, agentId)));
   const mod = await import('../cos/cosAgentIndex.js').catch(() => null);
   if (!mod?.addAgentArchivesToIndex) return false;
-  return mod.addAgentArchivesToIndex(pairs).then(() => true, err => {
+  return mod.addAgentArchivesToIndex(pairs.filter((_, i) => federatable[i])).then(() => true, err => {
     logFailureWithStack('⚠️ peerSync: cos-history index merge failed', err);
     return false;
   });
@@ -337,9 +367,11 @@ export async function syncCosHistoryFromPeer(peer) {
     try {
       const staged = await pullMissingCosArchives(peer.instanceId, missing, stagingRoot);
       return await withBackupAssetPublication(async () => {
-        const metadataIds = [...new Set(staged.filter(entry => entry.file === 'metadata.json').map(entry => entry.agentId))];
+        const { held, refused } = await screenPulledCosArchives(missing, staged);
+        const publishable = staged.filter(({ date, agentId }) => !held.has(`${date}/${agentId}`) && !refused.has(`${date}/${agentId}`));
+        const metadataIds = [...new Set(publishable.filter(entry => entry.file === 'metadata.json').map(entry => entry.agentId))];
         const publish = async invalidate => {
-          await mapWithConcurrency(staged, COS_ARCHIVE_CONCURRENCY, async ({ date, agentId, file, stagedPath }) => {
+          await mapWithConcurrency(publishable, COS_ARCHIVE_CONCURRENCY, async ({ date, agentId, file, stagedPath }) => {
             const safeLabel = `${date}/${agentId}/${file}`;
             const destDir = join(cosAgentsDir(), date, agentId);
             try {
@@ -363,8 +395,10 @@ export async function syncCosHistoryFromPeer(peer) {
         }
         // A resolved download does not prove publication. Re-diff before the
         // index commit, while the same lease still protects landed bytes.
-        const stillMissing = await diffCosHistoryManifestAgainstLocal(manifest.entries);
-        const pulled = missing.length - stillMissing.length;
+        // Refused archives are settled, not missing: nothing to retry.
+        const wanted = entries => entries.filter(({ date, agentId }) => !refused.has(`${date}/${agentId}`));
+        const stillMissing = wanted(await diffCosHistoryManifestAgainstLocal(manifest.entries));
+        const pulled = wanted(missing).length - stillMissing.length;
         if (stillMissing.length === 0) {
           if (await reconcileCosHistoryIndex(manifest.entries)) {
             lastCosHistoryManifestHash.set(peer.instanceId, manifest.manifestHash);
