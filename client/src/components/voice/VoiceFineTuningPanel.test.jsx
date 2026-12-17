@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import VoiceFineTuningPanel from './VoiceFineTuningPanel';
 
 const mocks = vi.hoisted(() => ({
-  handlers: new Map(), list: vi.fn(), start: vi.fn(), cancel: vi.fn(), promote: vi.fn(),
+  handlers: new Map(), list: vi.fn(), start: vi.fn(), cancel: vi.fn(), promote: vi.fn(), qwen3Status: vi.fn(),
 }));
 vi.mock('../../services/socket', () => ({ default: {
   on: (event, callback) => { if (!mocks.handlers.has(event)) mocks.handlers.set(event, new Set()); mocks.handlers.get(event).add(callback); },
@@ -11,6 +11,7 @@ vi.mock('../../services/socket', () => ({ default: {
 } }));
 vi.mock('../../services/apiVoice', () => ({
   listFineTuningJobs: (...args) => mocks.list(...args),
+  getQwen3InstallStatus: (...args) => mocks.qwen3Status(...args),
   startFineTuningJob: (...args) => mocks.start(...args),
   cancelFineTuningJob: (...args) => mocks.cancel(...args),
   promoteFineTunedCheckpoint: (...args) => mocks.promote(...args),
@@ -37,6 +38,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.handlers.clear();
   mocks.list.mockResolvedValue({ jobs: [] });
+  mocks.qwen3Status.mockResolvedValue({ runtime: { ok: true, trainingAdapter: 'qwen-tts-sft-12hz' }, install: {} });
 });
 
 describe('VoiceFineTuningPanel', () => {
@@ -130,5 +132,27 @@ describe('VoiceFineTuningPanel', () => {
     mocks.promote.mockRejectedValue(refusal);
     fireEvent.click(button);
     await waitFor(() => expect(within(button.closest('li')).getByRole('note').textContent).toMatch(/supported training adapter/));
+  });
+
+  it('disables Start and names the missing GPU when the runtime reports no training adapter', async () => {
+    mocks.qwen3Status.mockResolvedValue({ runtime: { ok: true, trainingAdapter: null }, install: {} });
+    render(<VoiceFineTuningPanel profileId={PROFILE_ID} />);
+    expect(await screen.findByText(/Fine-tuning needs an NVIDIA GPU/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Start Fine-Tuning Job/ })).toBeDisabled();
+    expect(screen.getByText(/Voice cloning still works/)).toBeTruthy();
+  });
+
+  it('keeps Start enabled when the runtime has an adapter or the status request fails', async () => {
+    const { unmount } = render(<VoiceFineTuningPanel profileId={PROFILE_ID} />);
+    await screen.findByText(/No fine-tuning runs/);
+    expect(screen.getByRole('button', { name: /Start Fine-Tuning Job/ })).toBeEnabled();
+    expect(screen.queryByText(/Fine-tuning needs an NVIDIA GPU/)).toBeNull();
+    unmount();
+
+    mocks.qwen3Status.mockRejectedValue(new Error('status unavailable'));
+    render(<VoiceFineTuningPanel profileId={PROFILE_ID} />);
+    await screen.findByText(/No fine-tuning runs/);
+    expect(screen.getByRole('button', { name: /Start Fine-Tuning Job/ })).toBeEnabled();
+    expect(screen.queryByText(/Fine-tuning needs an NVIDIA GPU/)).toBeNull();
   });
 });
