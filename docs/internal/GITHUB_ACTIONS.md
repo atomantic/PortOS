@@ -34,8 +34,10 @@ verdict inside the selected set.
 Server and client `node_modules` trees are cached separately through
 `.github/actions/`. Server cache reuse requires a matching trusted-rebuild stamp.
 The setup actions restore the npm download cache only when the workspace needs
-`npm ci`. Pull requests can restore these download caches. Other runs can also
-save them. Jobs still verify their inputs on a `node_modules` cache hit.
+`npm ci`. Every event can restore them. Only the job that passes
+`save-cache: 'true'` saves them, on non-PR runs, so parallel jobs never race the
+same key. Cache saves are `continue-on-error`. Jobs still verify their inputs on
+a `node_modules` cache hit.
 
 If a selected suite needs the bundled slashdo renderer, the plan enables
 shallow initialization of `lib/slashdo`. With `CI_EXPECT_SLASHDO_SUBMODULE`,
