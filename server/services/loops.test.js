@@ -43,6 +43,7 @@ import { tryReadFile, atomicWrite } from '../lib/fileUtils.js';
 import { createRun, stopRun } from './runner.js';
 import { runPromptThroughProvider, resolveProviderAndModel } from './promptRunner.js';
 import { getActiveProvider, listSelectableProviders } from './provider/providers.js';
+import { BOOT_GRACE_MS, getEvent } from './eventScheduler.js';
 import {
   createLoop,
   getLoop,
@@ -253,10 +254,13 @@ describe('loops.js', () => {
 
     it('dispatches the exact saved prompt on the first iteration', async () => {
       const prompt = '    example\n\n';
-      await createLoop({ prompt, interval: '1m' });
-      const saved = atomicWrite.mock.calls[0][1];
-      expect(saved[0].prompt).toBe(prompt);
-      tryReadFile.mockResolvedValue(JSON.stringify(saved));
+      // The first iteration starts immediately, so it must read back what createLoop saved.
+      let disk = '[]';
+      tryReadFile.mockImplementation(async () => disk);
+      atomicWrite.mockImplementation(async (_path, data) => { disk = JSON.stringify(data); });
+      const { id } = await createLoop({ prompt, interval: '1m' });
+      createdLoopIds.push(id);
+      expect(JSON.parse(disk)[0].prompt).toBe(prompt);
 
       await vi.advanceTimersByTimeAsync(100);
       expect(mockRunPrompt).toHaveBeenCalledTimes(1);
@@ -695,7 +699,9 @@ describe('loops.js', () => {
       stubDisk([rec('o1', Date.now() - 100 * HOUR, HOUR), rec('o2', Date.now() - 100 * HOUR, HOUR)]);
       await restoreLoops();
 
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(BOOT_GRACE_MS - 1);
+      expect(mockRunPrompt).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
       expect(mockRunPrompt).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(9_000);
       expect(mockRunPrompt).toHaveBeenCalledTimes(1);
@@ -703,17 +709,29 @@ describe('loops.js', () => {
       expect(mockRunPrompt).toHaveBeenCalledTimes(2);
 
       // No further catch-ups for the missed intervals; next runs are an interval later.
-      await vi.advanceTimersByTimeAsync(HOUR - 12_000);
+      await vi.advanceTimersByTimeAsync(HOUR - 10_001);
       expect(mockRunPrompt).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(12_000);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mockRunPrompt).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(10_000);
       expect(mockRunPrompt).toHaveBeenCalledTimes(4);
     });
 
-    it('clamps a stored oversized interval so it never fires every 1 ms', async () => {
-      stubDisk([rec('big', Date.now(), 2_592_000_000)]);
+    it('does not fire a stored oversized interval early', async () => {
+      const intervalMs = 2_592_000_000; // 30 days, above the 2^31-1 ms timer limit
+      stubDisk([rec('big', Date.now(), intervalMs)]);
       await restoreLoops();
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(2 ** 31);
       expect(mockRunPrompt).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(intervalMs - 2 ** 31);
+      expect(mockRunPrompt).toHaveBeenCalledTimes(1);
+    });
+
+    it('lists a running loop on the scheduler with readable metadata', async () => {
+      const loop = await createLoop({ prompt: 'p', interval: '1m', name: 'Digest', runImmediately: false });
+      expect(getEvent(`loop:${loop.id}`)).toMatchObject({ active: true, intervalMs: 60_000, metadata: { source: 'loops', description: 'Loop: Digest' } });
+      await stopLoop(loop.id);
+      expect(getEvent(`loop:${loop.id}`)).toBeNull();
     });
 
     it('stopLoop before the first fire cancels it', async () => {
@@ -804,7 +822,7 @@ describe('loops.js', () => {
       releaseWrite();
       await expect(first).resolves.toMatchObject({ id: 'resume-race' });
       await expect(second).rejects.toMatchObject({ status: 409, code: 'INVALID_STATE' });
-      expect(vi.getTimerCount()).toBe(2); // steady interval and immediate run
+      expect(vi.getTimerCount()).toBe(1); // the scheduler's pending run
 
       await deleteLoop('resume-race');
       expect(vi.getTimerCount()).toBe(0);

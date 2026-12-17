@@ -14,8 +14,9 @@ const HOUR = 3_600_000;
 
 // Event ids owned by machinery the timeline already draws: each System task arms a `job:<id>`
 // one-shot (its own `job` node projects the cadence) and the improvement check is the task
-// schedule's dispatcher (its `task` nodes project the cadence).
-const REPRESENTED_EVENT_PREFIXES = ['job:'];
+// schedule's dispatcher (its `task` nodes project the cadence). Each running loop registers a
+// `loop:<id>` interval, but the loop store draws its own richer node below.
+const REPRESENTED_EVENT_PREFIXES = ['job:', 'loop:'];
 const REPRESENTED_EVENT_IDS = new Set(['cos-improvement-check']);
 
 /** `brain-schedule-check` → `Brain schedule check`. */
