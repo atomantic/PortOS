@@ -188,6 +188,8 @@ memory only.
 
 ## Live install audit (`liveBrowserAudit.mjs`)
 
+The shared browser session and useful-content gate live in `liveBrowserSession.js`; `npm run audit:pages` and `audit:endpoints` reuse them (see `docs/internal/README.md`).
+
 The synthetic fixture cannot show production fan-out: unavailable APIs return
 503 there, and its useful-content marker is only a visible shell. The live audit
 is a separate, explicitly selected workflow against this machine's running

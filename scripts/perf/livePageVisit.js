@@ -1,0 +1,132 @@
+/**
+ * Visit nav pages on the running install through the write-blocking transport
+ * (liveTraffic.js) and measure each one. Shared by `audit:pages` and
+ * `audit:endpoints`; the pure metrics, thresholds and report shape live in
+ * scripts/audit/pageAuditCore.js.
+ */
+import { setTimeout as delay } from 'node:timers/promises';
+import { performance } from 'node:perf_hooks';
+import { createTrafficAccumulator } from './collectionTraffic.js';
+import { createEndpointRedactor, installLiveTransport } from './liveTraffic.js';
+import { CDP_EVENTS, STAGE_TIMEOUT_MS, waitForUsefulContent } from './liveBrowserSession.js';
+import { requestApi } from '../portos-api.js';
+import {
+  countUnnamedControls, createTimingTracker, isConnectionRefused, summarizePage,
+} from '../audit/pageAuditCore.js';
+
+const DEFAULT_TAIL_MS = 1000;
+const VISIT_ATTEMPTS = 3;
+const HEALTH_WAIT_MS = 120000;
+
+/** Wait until the install answers its health check again (it may be restarting). Resolves false on timeout or abort. */
+export async function waitForHealth({ origin, request = requestApi, signal, timeoutMs = HEALTH_WAIT_MS, pollMs = 2000 }) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline && !signal?.aborted) {
+    const healthy = await request(`${origin}/api/system/health`, { method: 'GET', headers: {}, body: null, timeoutMs: 5000 })
+      .then(response => response.status === 200, () => false);
+    if (healthy) return true;
+    await delay(pollMs, undefined, { signal }).catch(() => {});
+  }
+  return false;
+}
+
+// Runs in the page. Scrolling is the only honest test for sideways overflow.
+const domFacts = () => {
+  const root = document.scrollingElement || document.documentElement;
+  window.scrollTo(1, 0);
+  const scrolledX = window.scrollX;
+  window.scrollTo(0, 0);
+  return {
+    elements: document.getElementsByTagName('*').length,
+    headings: document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]').length,
+    scrollWidth: root.scrollWidth, clientWidth: root.clientWidth, scrolledX,
+  };
+};
+
+async function visitOnce({ context, origin, path, redact, tailMs }) {
+  const traffic = createTrafficAccumulator({ label: redact });
+  const timings = createTimingTracker({ label: redact });
+  const page = await context.newPage();
+  let consoleErrors = 0;
+  // A write the transport blocked logs its own console error; that is the audit, not the page.
+  page.on('console', message => { if (message.type() === 'error' && !/ERR_BLOCKED_BY_CLIENT/.test(message.text())) consoleErrors++; });
+  page.on('pageerror', () => { consoleErrors++; });
+  try {
+    page.setDefaultTimeout(STAGE_TIMEOUT_MS);
+    const cdp = await context.newCDPSession(page);
+    for (const name of CDP_EVENTS) cdp.on('Network.' + name, event => { traffic.event(name, event); timings.event(name, event); });
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+    const started = performance.now();
+    await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+    if (new URL(page.url()).pathname === '/login') return { loginRedirect: true };
+    let status = 'ok';
+    let settleMs = null;
+    try {
+      await waitForUsefulContent(page, traffic);
+      settleMs = Math.round(performance.now() - started);
+    } catch { status = 'unsettled'; }
+    await delay(tailMs);
+    const dom = await page.evaluate(domFacts);
+    dom.unnamedControls = countUnnamedControls(await page.locator('body').ariaSnapshot());
+    const result = summarizePage({
+      path, status, settleMs, rows: traffic.snapshot().cold ?? {}, timings: timings.endpoints(), dom, consoleErrors,
+    });
+    return { result, readUrls: timings.readUrls() };
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+/**
+ * Visit `pages` in order. Finished pages are handed to `onPage` as they complete,
+ * so an interrupted run keeps them. A refused connection waits for the health
+ * check and retries; a page still refused afterwards is left out of `visited`
+ * (the caller reports it as never reached).
+ *
+ * Returns `{ visited, blocked, readUrls, unverified }`; `unverified` is the
+ * NEXT_STEPS reason when the browser lands on /login.
+ */
+export async function walkPages({ browser, origin, token, pages, width, signal, request = requestApi, onPage = () => {}, tailMs = DEFAULT_TAIL_MS }) {
+  const redact = createEndpointRedactor({ origin, pages: pages.map(path => path.split('?')[0]) });
+  const blocked = new Map();
+  const visited = [];
+  const readUrls = new Set();
+  const context = await browser.newContext({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
+  try {
+    await installLiveTransport(context, {
+      origin, token,
+      onBlocked: (reason, url, method) => {
+        const key = [reason, redact(url, method)].join('\0');
+        blocked.set(key, (blocked.get(key) || 0) + 1);
+      },
+    });
+    for (const path of pages) {
+      if (signal?.aborted) break;
+      for (let attempt = 1; attempt <= VISIT_ATTEMPTS && !signal?.aborted; attempt++) {
+        try {
+          const visit = await visitOnce({ context, origin, path, redact, tailMs });
+          if (visit.loginRedirect) return { visited, blocked, readUrls, unverified: 'login-redirect' };
+          visited.push(visit.result);
+          for (const url of visit.readUrls) readUrls.add(url);
+          onPage(visit.result);
+          break;
+        } catch (error) {
+          // Playwright errors carry URLs and DOM text: only the class crosses.
+          if (isConnectionRefused(error)) {
+            if (!await waitForHealth({ origin, request, signal })) break;
+          } else {
+            const result = summarizePage({ path, status: 'failed', settleMs: null, rows: {}, timings: [],
+              dom: { elements: 0, headings: 0, scrollWidth: 0, clientWidth: 0, scrolledX: 0, unnamedControls: 0 }, consoleErrors: 0 });
+            visited.push(result);
+            onPage(result);
+            break;
+          }
+        }
+      }
+    }
+  } finally {
+    await context.close().catch(() => {});
+  }
+  return { visited, blocked, readUrls };
+}
