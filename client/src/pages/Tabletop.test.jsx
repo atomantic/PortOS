@@ -456,4 +456,30 @@ describe('Tabletop page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show component list' }));
     expect(await screen.findByText('Add a component')).toBeInTheDocument();
   });
+
+  it('opens a ?component deep link in the editor even when gallery mode is saved', async () => {
+    localStorage.setItem('portos:tabletopComponentsGalleryView', '1');
+    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    expect(await screen.findByRole('form', { name: 'Edit Storm Surge' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Component art gallery' })).not.toBeInTheDocument();
+  });
+
+  it('previews and edits the component whose record is named, when components share artwork', async () => {
+    const shared = {
+      ...baseGame,
+      components: [
+        { ...baseGame.components[0], id: 'cmp-a', kind: 'card', name: 'Clone A', imageRefs: ['shared.png'], primaryImageRef: 'shared.png' },
+        { ...baseGame.components[0], id: 'cmp-b', kind: 'card', name: 'Clone B', imageRefs: ['shared.png'], primaryImageRef: 'shared.png' },
+      ],
+    };
+    api.getTabletopGame.mockResolvedValueOnce(shared);
+    renderAt('/tabletop/tabletop-1/components');
+    fireEvent.click(await screen.findByRole('button', { name: /^gallery$/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Clone B' }));
+    expect(await screen.findByText('Clone B', { selector: 'div' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /edit component/i }));
+
+    expect(await screen.findByRole('form', { name: 'Edit Clone B' })).toBeInTheDocument();
+  });
 });

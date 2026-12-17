@@ -51,6 +51,8 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
   const filter = FILTERS.includes(kindParam) ? kindParam : 'all';
   const openId = params.get('component');
   const [galleryView, setGalleryView] = useState(() => safeReadStorage(GALLERY_VIEW_KEY) === '1');
+  // A `?component=<id>` deep link always opens the editor, even when gallery mode is saved.
+  const showingGallery = galleryView && !openId;
   const [densityId, setDensityId] = useState(readInitialDensity);
   const density = TABLETOP_GALLERY_DENSITIES.find((d) => d.id === densityId) || TABLETOP_GALLERY_DENSITIES[1];
   const [newKind, setNewKind] = useState('card');
@@ -76,35 +78,31 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
     const filename = primaryComponentImageRef(component);
     if (!filename) return [];
     const composed = composeTabletopRenderPrompt(game, component);
+    // Keyed per component: components can share an artwork filename (clones, shared backs).
+    const key = `tabletop:${component.id}:${filename}`;
     return [{
       component,
       filename,
-      item: normalizeImage({
+      key,
+      item: { ...normalizeImage({
         filename,
         prompt: composed.prompt,
         negativePrompt: composed.negativePrompt || null,
-      }),
+      }), key },
     }];
   }), [visible, game]);
-  const previewItems = useMemo(() => {
-    const seen = new Set();
-    return galleryEntries.reduce((acc, entry) => {
-      if (!seen.has(entry.filename)) {
-        seen.add(entry.filename);
-        acc.push(entry.item);
-      }
-      return acc;
-    }, []);
-  }, [galleryEntries]);
+  const previewItems = useMemo(() => galleryEntries.map((entry) => entry.item), [galleryEntries]);
   const [preview, setPreview] = useHydratedPreviewRoute(previewItems);
-  const previewComponent = useMemo(
-    () => (preview?.filename ? galleryEntries.find((e) => e.filename === preview.filename)?.component || null : null),
-    [galleryEntries, preview?.filename],
-  );
-  const openGalleryPreview = useCallback((_component, filename) => {
-    const item = previewItems.find((i) => i.filename === filename);
-    if (item) setPreview(item);
-  }, [previewItems, setPreview]);
+  const previewComponent = useMemo(() => {
+    if (!preview) return null;
+    const entry = galleryEntries.find((e) => e.key === preview.key)
+      || galleryEntries.find((e) => e.filename === preview.filename);
+    return entry?.component || null;
+  }, [galleryEntries, preview]);
+  const openGalleryPreview = useCallback((component, filename) => {
+    const entry = galleryEntries.find((e) => e.component.id === component.id && e.filename === filename);
+    if (entry) setPreview(entry.item);
+  }, [galleryEntries, setPreview]);
   const editFromPreview = useCallback((componentId) => {
     setGalleryView(false);
     safeWriteStorage(GALLERY_VIEW_KEY, '0');
@@ -189,7 +187,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
           })}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {galleryView ? (
+          {showingGallery ? (
             <div role="group" aria-label="Grid density" className="inline-flex items-center overflow-hidden rounded-lg border border-port-border">
               {TABLETOP_GALLERY_DENSITIES.map((d) => (
                 <button
@@ -225,7 +223,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
         </div>
       </div>
 
-      {galleryView ? (
+      {showingGallery ? (
         <TabletopComponentsGallery
           game={game}
           entries={galleryEntries}
