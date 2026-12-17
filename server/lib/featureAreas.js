@@ -219,6 +219,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/{routes,services}/x.*',
       'server/services/xBrowser*',
       'server/{lib,services}/xSaved*',
+      'server/services/xSaved/**',
       'client/src/components/x/**',
       'server/integrations/x/**',
       'server/lib/xPostMedia*',
