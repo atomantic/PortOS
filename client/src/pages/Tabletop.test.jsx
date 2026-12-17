@@ -73,6 +73,12 @@ vi.mock('../services/socket', async () => {
 });
 vi.mock('../components/decks/DeckLlmPinPicker', () => ({ default: () => null }));
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: { mode: 'local' }, backends: [] }) }));
+vi.mock('../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: async () => {} }));
+vi.mock('../services/apiImageVideo', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getGalleryImages: vi.fn(async () => []),
+  listImageVariants: vi.fn(async () => ({ items: [] })),
+}));
 
 const failures = vi.hoisted(() => ({ newMatch: null, bot: null }));
 const simulationStarted = vi.hoisted(() => vi.fn());
@@ -122,6 +128,7 @@ const renderAt = (path) => render(
 describe('Tabletop page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     Object.assign(failures, { newMatch: null, bot: null });
     socket.removeAllListeners();
   });
@@ -389,5 +396,64 @@ describe('Tabletop page', () => {
 
     expect(await screen.findByRole('columnheader', { name: 'Previous run' })).toBeInTheDocument();
     expect(simulationStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it('toggles metadata-free gallery view, respects kind filters and density, and opens the lightbox editor handoff', async () => {
+    const withArt = {
+      ...baseGame,
+      components: [
+        { ...baseGame.components[0], id: 'cmp-1', kind: 'card', name: 'Storm Surge', imageRefs: ['storm-1.png'], primaryImageRef: 'storm-1.png' },
+        { ...baseGame.components[0], id: 'cmp-2', kind: 'board', name: 'Harbor Map', group: '', quantity: 1, imageRefs: ['harbor-map.png'], primaryImageRef: 'harbor-map.png' },
+        { ...baseGame.components[0], id: 'cmp-3', kind: 'card', name: 'Unrendered Card', imageRefs: [], primaryImageRef: null },
+      ],
+    };
+    api.getTabletopGame.mockResolvedValueOnce(withArt);
+    renderAt('/tabletop/tabletop-1/components');
+
+    // Default components view shows forms and component metadata.
+    expect(await screen.findByText('Add a component')).toBeInTheDocument();
+    expect(screen.getByText('Storm Surge')).toBeInTheDocument();
+
+    const galleryBtn = screen.getByRole('button', { name: /^gallery$/i });
+    expect(galleryBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(galleryBtn);
+
+    // Gallery view hides creation forms, card metadata, and unrendered components.
+    expect(galleryBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Add a component')).not.toBeInTheDocument();
+    expect(screen.queryByText('Storm Surge')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview Unrendered Card' })).not.toBeInTheDocument();
+
+    const list = screen.getByRole('list', { name: 'Component art gallery' });
+    expect(list).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview Storm Surge' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview Harbor Map' })).toBeInTheDocument();
+
+    // Density toggle switches the gallery grid layout.
+    fireEvent.click(screen.getByRole('button', { name: 'S' }));
+    expect(screen.getByRole('button', { name: 'S' })).toHaveAttribute('aria-pressed', 'true');
+    expect(list.className).toContain('lg:grid-cols-8');
+
+    // Kind filter narrows the gallery tiles.
+    fireEvent.click(screen.getByRole('button', { name: /^Boards/i }));
+    expect(screen.queryByRole('button', { name: 'Preview Storm Surge' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview Harbor Map' })).toBeInTheDocument();
+
+    // Clicking a gallery tile opens the MediaPreview lightbox with an Edit component action.
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Harbor Map' }));
+    const editBtn = await screen.findByRole('button', { name: /edit component/i });
+    fireEvent.click(editBtn);
+
+    // Edit component closes the lightbox, exits gallery mode, and opens the component editor.
+    expect(await screen.findByRole('form', { name: 'Edit Harbor Map' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^gallery$/i })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('shows an empty gallery state with a return button when no visible components have art', async () => {
+    renderAt('/tabletop/tabletop-1/components');
+    fireEvent.click(await screen.findByRole('button', { name: /^gallery$/i }));
+    expect(await screen.findByText('No rendered component art yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show component list' }));
+    expect(await screen.findByText('Add a component')).toBeInTheDocument();
   });
 });
