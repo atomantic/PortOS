@@ -1,5 +1,5 @@
 # MuScriptor CUDA: direct pins for the dedicated CPython 3.11 runtime.
-# Install from the hash locks. Regeneration: docs/RUNTIME_LOCKS.md#muscriptor.
+# Install from the hash locks. Regeneration: docs/internal/RUNTIME_LOCKS.md#muscriptor.
 # Resolve these inference dependencies independently of MuScriptor's metadata.
 beat-this>=1.1
 einops>=0.4
