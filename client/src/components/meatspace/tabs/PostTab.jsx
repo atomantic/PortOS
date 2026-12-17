@@ -227,6 +227,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               drillCount={session.drillCount}
               completedResults={session.drillResults}
               onContinue={session.nextDrill}
+              error={session.drillError}
             />
           );
         }

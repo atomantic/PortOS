@@ -204,6 +204,7 @@ export function usePostSession() {
   );
   const [sessionPlan, setSessionPlan] = useState(restored?.sessionPlan ?? null);
   const [benchmark, setBenchmark] = useState(restored?.benchmark ?? null);
+  const [drillError, setDrillError] = useState(null); // last next-drill generation failure (not persisted)
   const [lastAnswer, setLastAnswer] = useState(null); // { correct, expected, answered } for training feedback
   // Seed the timing refs from the restored snapshot so a mid-drill refresh keeps
   // measuring elapsed time from the ORIGINAL question/drill start — otherwise the
@@ -418,12 +419,18 @@ export function usePostSession() {
   const nextDrill = useCallback(async () => {
     const nextIndex = currentDrillIndex + 1;
     setCurrentDrillIndex(nextIndex);
+    setDrillError(null);
     setState(STATES.LOADING);
 
     const next = drills[nextIndex];
     const drill = await generatePostDrill(next.type, next.config, next.providerId, next.model, { silent: true }).catch(err => {
       toast.error(`Failed to generate drill: ${err.message}`);
-      setState(STATES.IDLE);
+      // Completed results are real work: return to the between-drills screen
+      // with the previous index so Continue retries this same drill, instead of
+      // going idle (which clears the snapshot and drops every result).
+      setDrillError(err.message || 'Drill generation failed');
+      setCurrentDrillIndex(nextIndex - 1);
+      setState(STATES.BETWEEN_DRILLS);
       return null;
     });
     if (!drill) return false;
@@ -693,6 +700,8 @@ export function usePostSession() {
     currentDrillIndex,
     drills,
     drillCount: drills.length,
+    drillError,
+    drillStartedAt: drillStartRef.current,
     answers,
     drillResults,
     sessionScore,

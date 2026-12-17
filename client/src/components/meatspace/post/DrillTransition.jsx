@@ -15,7 +15,7 @@ const DOMAIN_ICONS = {
   cognitive: Brain,
 };
 
-export default function DrillTransition({ nextDrillType, drillIndex, drillCount, completedResults, onContinue }) {
+export default function DrillTransition({ nextDrillType, drillIndex, drillCount, completedResults, onContinue, error = null }) {
   const [countdown, setCountdown] = useState(3);
   // Explicit user pause (Pause/Resume button) vs. transient hover/focus pause —
   // tracked separately so releasing one doesn't silently un-pause another.
@@ -27,7 +27,8 @@ export default function DrillTransition({ nextDrillType, drillIndex, drillCount,
   const [manuallyPaused, setManuallyPaused] = useState(false);
   const [hoveringMouse, setHoveringMouse] = useState(false);
   const [hoveringFocus, setHoveringFocus] = useState(false);
-  const paused = manuallyPaused || hoveringMouse || hoveringFocus;
+  // A failed generation never auto-retries: the user reads the error and presses Continue.
+  const paused = manuallyPaused || hoveringMouse || hoveringFocus || Boolean(error);
 
   const domainKey = DRILL_TO_DOMAIN[nextDrillType];
   const domain = domainKey ? DOMAINS[domainKey] : null;
@@ -76,6 +77,12 @@ export default function DrillTransition({ nextDrillType, drillIndex, drillCount,
             );
           })}
         </div>
+      )}
+
+      {error && (
+        <p role="alert" className="text-center text-sm text-port-error">
+          Failed to generate drill: {error}. Your completed drills are kept.
+        </p>
       )}
 
       {/* Next domain card */}
@@ -134,10 +141,10 @@ export default function DrillTransition({ nextDrillType, drillIndex, drillCount,
           onClick={onContinue}
           className="flex-1 px-6 py-3 bg-port-accent hover:bg-port-accent/80 text-white font-medium rounded-lg transition-colors"
         >
-          Continue now {!paused && countdown > 0 ? `(${countdown})` : ''}
+          {error ? 'Retry drill' : 'Continue now'} {!paused && countdown > 0 ? `(${countdown})` : ''}
         </button>
       </div>
-      {paused && (
+      {paused && !error && (
         <p className="text-center text-xs text-gray-500">
           {manuallyPaused ? 'Paused' : 'Paused — hover or focus'} · auto-advance stopped
         </p>

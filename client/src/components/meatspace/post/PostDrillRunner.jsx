@@ -44,6 +44,7 @@ export default function PostDrillRunner({ session }) {
     currentQuestionIndex,
     currentDrillIndex,
     drillCount,
+    drillStartedAt,
     state,
     isTraining,
     lastAnswer,
@@ -82,9 +83,15 @@ export default function PostDrillRunner({ session }) {
       return;
     }
 
-    const startTime = Date.now();
+    const startTime = drillStartedAt ?? Date.now();
     const limit = (currentDrill.timeLimitSec || 120) * 1000;
-    setTimeLeft(limit);
+    const initialRemaining = Math.max(0, limit - (Date.now() - startTime));
+    setTimeLeft(initialRemaining);
+    // A drill whose time ran out during a reload expires at once.
+    if (initialRemaining <= 0) {
+      timeExpiredRef.current();
+      return;
+    }
 
     // biome-ignore lint/plugin/lint-no-view-interval: Drill countdown timer; no I/O.
     timerRef.current = setInterval(() => {
@@ -98,7 +105,7 @@ export default function PostDrillRunner({ session }) {
     }, 100);
 
     return () => clearInterval(timerRef.current);
-  }, [state, currentDrill, currentDrillIndex, isTraining]);
+  }, [state, currentDrill, currentDrillIndex, isTraining, drillStartedAt]);
 
   // Auto-focus input on question change
   useEffect(() => {

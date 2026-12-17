@@ -39,6 +39,16 @@ describe('DrillTransition', () => {
     expect(onContinue).toHaveBeenCalledTimes(1);
   });
 
+  it('does not auto-retry after a failed generation, and shows the error', async () => {
+    const onContinue = vi.fn();
+    render(<DrillTransition {...baseProps} onContinue={onContinue} error="provider down" />);
+    await tickSeconds(5);
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toMatch(/provider down/);
+    fireEvent.click(screen.getByRole('button', { name: /Retry drill/ }));
+    expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
   it('"Continue now" advances immediately without waiting for the countdown', () => {
     const onContinue = vi.fn();
     render(<DrillTransition {...baseProps} onContinue={onContinue} />);

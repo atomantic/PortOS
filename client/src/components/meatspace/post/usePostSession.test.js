@@ -922,6 +922,49 @@ describe('usePostSession — refresh-safe run + idempotent submit (issue #2098)'
     expect(snap.drillResults).toHaveLength(1);
   });
 
+  it('keeps finished drills when the next drill fails to generate, and retries the same drill', async () => {
+    const q = { type: 'doubling-chain', config: {}, questions: [{ prompt: '2 x 2', expected: 4 }] };
+    generatePostDrill
+      .mockResolvedValueOnce(q).mockResolvedValueOnce(q)
+      .mockRejectedValueOnce(new Error('provider down'))
+      .mockResolvedValueOnce(q);
+    submitPostSession.mockResolvedValue({ id: 'saved' });
+
+    const { result } = renderHook(() => usePostSession());
+    const cfg = { type: 'doubling-chain', config: {}, timeLimitSec: 60 };
+    await act(async () => { await result.current.startSession({ drills: [cfg, cfg, cfg] }); });
+    act(() => { result.current.submitAnswer('4'); });
+    await act(async () => { await result.current.nextDrill(); });
+    act(() => { result.current.submitAnswer('4'); });
+    expect(result.current.drillResults).toHaveLength(2);
+
+    await act(async () => { await result.current.nextDrill(); }); // drill 3 rejects
+    expect(result.current.state).toBe('between-drills');
+    expect(result.current.currentDrillIndex).toBe(1);
+    expect(result.current.drillError).toBe('provider down');
+    expect(result.current.drillResults).toHaveLength(2);
+    expect(JSON.parse(sessionStorage.getItem('post.activeRun')).drillResults).toHaveLength(2);
+
+    await act(async () => { await result.current.nextDrill(); }); // retry drill 3
+    expect(generatePostDrill).toHaveBeenCalledTimes(4);
+    expect(result.current.drillError).toBeNull();
+    act(() => { result.current.submitAnswer('4'); });
+    expect(result.current.state).toBe('complete');
+    await act(async () => { await result.current.saveSession(); });
+    expect(result.current.drillResults).toHaveLength(3);
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes the restored drill start time so the countdown resumes', async () => {
+    generatePostDrill.mockResolvedValue({ type: 'doubling-chain', config: {}, questions: [{ prompt: '2 x 2', expected: 4 }] });
+    const first = renderHook(() => usePostSession());
+    await act(async () => { await first.result.current.startSession({ drills: [{ type: 'doubling-chain', config: {}, timeLimitSec: 120 }] }); });
+    const started = first.result.current.drillStartedAt;
+    first.unmount();
+    const second = renderHook(() => usePostSession());
+    expect(second.result.current.drillStartedAt).toBe(started);
+  });
+
   it('keeps a training run alive when sessionStorage.setItem throws (private mode)', async () => {
     // Safari private browsing: `sessionStorage` EXISTS, so the old
     // `typeof sessionStorage === 'undefined'` half-guard passed and the very
