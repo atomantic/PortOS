@@ -214,7 +214,6 @@ export function withLiveRestore(restore) {
       resetBaseHashCache();
     }
   });
-  // biome-ignore lint/plugin/lint-promise-tail: Later flushes chain behind the restore; its failure belongs to the caller.
   _flushTail = held.then(() => undefined, () => undefined);
   return held;
 }
