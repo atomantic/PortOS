@@ -76,7 +76,7 @@ export async function processAgentCompletion(agentId, task, success, outputBuffe
     }
 
     const config = await getConfig();
-    const cooldownMs = config.appReviewCooldownMs ?? 3600000;
+    const cooldownMs = config.appReviewCooldownMs;
 
     // Perpetual (drain-until-done) tasks intentionally re-queue back-to-back
     // until their work-detector idles and the task PARKS itself
