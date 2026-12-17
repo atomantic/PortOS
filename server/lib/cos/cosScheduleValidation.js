@@ -2,62 +2,20 @@
  * CoS route-boundary Zod schemas: task schedules (split from cosValidation.js, #23750).
  */
 
-import { CHECKOUT_WORKFLOWS } from '../agent/agentCompletionMode.js';
-import { CODEX_SPEED_PROBE_FAILURES, CODEX_SPEED_PROBE_STAGES } from '../executionOptions.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
-import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from './issueContext.js';
 import { z } from '../schema/index.js';
 import { taskDataInputsSchema } from './cosJobValidation.js';
 import { scheduledAuditIdsSchema } from './cosAgentValidation.js';
 import { effortUpdateSchema } from './cosSharedValidation.js';
-import { paginationQuerySchema } from '../queryValidation.js';
-import { MALFORMED_REVIEW_REASONS, REVIEW_FINISH_REASONS, MAX_REVIEW_RESPONSE_LENGTH, CLI_REVIEW_PHASES, CLI_REVIEW_METRICS } from '../reviewerHealth.js';
-import { emptyToUndefined, emptyToNull, providerRefFieldSchema, providerRefSchema } from '../zodCompat.js';
-import { MIN_INTERVAL_MS, MAX_INTERVAL_MS, isValidLoopInterval } from '../loopInterval.js';
+import { emptyToNull, } from '../zodCompat.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { PR_COMPLETION_VALUES, PR_REVIEW_MODE_VALUES } from '../prDisposition.js';
-import { ORCHESTRATION_MODES, ORCHESTRATION_ROLES } from '../orchestrationProfile.js';
-import { RUN_EVENT_READ_LIMITS } from '../agent/agentRunEvents.js';
-import { TASK_STATUS_VALUES, TASK_PRIORITY_VALUES } from '../taskParser.js';
-import { HHMM_RE, recurrenceRuleSchema } from '../recurrenceValidation.js';
-import { AUDIT_DOMAIN_ALIASES, auditDomainFor } from '../auditDomains.js';
-import { AUDIT_TASK_TYPE_LIST, DEPFREE_MODES } from '../auditCatalog.js';
-import { CLAIM_DRAIN_TASK_TYPES } from '../qualitySchedulePlan.js';
-import { JOB_INTERVAL_VALUES } from '../autonomousJobIntervals.js';
+import { PR_COMPLETION_VALUES, } from '../prDisposition.js';
 import { normalizeSuggestedAfter, SUGGESTED_AFTER_MAX } from '../scheduleRunOrder.js';
-import { jobFormFieldsSchema, jobFormValuesSchema } from '../jobFormFields.js';
-import { TASK_DATA_INPUT_IDS } from '../taskDataInputCatalog.js';
-import {
-  EFFORT_SELECTABLE_REVIEWERS,
-  LOCAL_LLM_REVIEWERS,
-  MAX_REVIEWER_MAX_ROUNDS,
-  MAX_REVIEWER_MODEL_LENGTH,
-  MODEL_SELECTABLE_REVIEWERS,
-  REVIEWER_ALIASES,
-  isReviewer,
-  isCliReviewer,
-  isToolFreeReviewer,
-  REVIEW_STOP_MODES,
-  normalizeOptionalReviewers,
-  normalizeReviewUsernames,
-  normalizeStoredReviewerEffort,
-  normalizeStoredReviewerEfforts,
-  normalizeReviewerMaxRounds,
-  normalizeReviewerModel,
-  normalizeReviewerModels,
-} from '../reviewerConfig.js';
 import { scheduleExecutionFieldsSchema } from '../scheduleExecutionFieldsValidation.js';
 import { findCronExpressionError } from '../cronValidation.js';
 import { decodeIntervalType, isCronExpression, isKnownIntervalType } from './scheduleCadence.js';
 import { autopilotGrantInputSchema } from '../musicVideo/routeValidation/autopilot.js';
-import { calendarDateSchema, nullishString, nonEmptyString } from '../sharedSchemas.js';
 import {
-  CLAIM_OVERRIDE_CONTEXT_MAX_CHARS,
-  cosTaskTypeSchema,
-  slashdoCommandSchema,
-  slashdoCommandInputSchema,
-  slashdoArgsInputSchema,
-  ISSUE_AUTHOR_FILTERS,
   sanitizeTaskMetadata,
 } from './cosTaskMetadata.js';
 
