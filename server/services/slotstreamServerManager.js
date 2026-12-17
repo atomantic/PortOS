@@ -178,6 +178,7 @@ export async function getSlotstreamServerStatus({ includeLogs } = {}) {
  * fetches model weights.
  */
 export async function installSlotstream(options = {}) {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   return installation.change(() => installPinnedSlotstream(options));
 }
 
@@ -209,6 +210,9 @@ async function installPinnedSlotstream({ onProgress = () => {} } = {}) {
         })),
       });
     } catch (err) {
+      // Node 22's stream pipeline can reject with a generic AbortError instead
+      // of the abort reason, which would turn the 502 stall into a 500.
+      if (stalled.signal.aborted) throw stalled.signal.reason;
       if (err?.code !== 'DOWNLOAD_HASH_MISMATCH') throw err;
       throw new ServerError(
         'Slotstream download failed SHA-256 verification and was discarded.',
@@ -312,7 +316,7 @@ export const startSlotstreamServer = (options = {}) => onDemand.runStart(() => l
  */
 export const withUnusedSlotstreamCheckpoint = ({ model, modelDir, cacheDir, linked }, remove) => onDemand.runStart(async () => {
   if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
-  const inUse = () => new ServerError('Stop Slotstream before removing a checkpoint it may be serving.', {
+  const inUse = () => new ServerError('Stop Slotstream before changing a checkpoint it may be serving.', {
     status: 409, code: 'SLOTSTREAM_CHECKPOINT_IN_USE',
   });
 

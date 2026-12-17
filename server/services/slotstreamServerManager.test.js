@@ -488,6 +488,22 @@ describe('slotstreamServerManager', () => {
       await expect(stat(workDir())).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
+    it('refuses on an isolated install without touching the shared binary', async () => {
+      vi.stubEnv('PORTOS_SHARED_SIDECARS', '0');
+      await expect(installSlotstream()).rejects.toMatchObject({ status: 503, code: 'SIDECAR_UNAVAILABLE' });
+      expect(download).not.toHaveBeenCalled();
+      await expect(stat(binDir)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('surfaces an idle stall as 502 DOWNLOAD_FAILED even when the pipeline throws a generic AbortError', async () => {
+      download.mockImplementationOnce(async ({ onIdleStall }) => {
+        onIdleStall();
+        throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
+      });
+      await expect(installSlotstream()).rejects.toMatchObject({ status: 502, code: 'DOWNLOAD_FAILED' });
+      await expect(stat(binDir)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
     it('refuses on a host that cannot run it', async () => {
       vi.spyOn(platform, 'isAppleSilicon').mockReturnValue(false);
       await expect(installSlotstream()).rejects.toThrow(/macOS with Apple Silicon/);
