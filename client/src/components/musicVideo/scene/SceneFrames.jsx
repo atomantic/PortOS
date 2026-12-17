@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeftRight, ArrowRight } from '../../icons';
 import { musicVideoGreyboxReference } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
@@ -8,9 +8,12 @@ import SceneFrameRenderTarget, { frameRenderProjectLabel, frameRenderTargetOverr
 import SceneCameoLink from './SceneCameoLink.jsx';
 import SceneFrameReferences from './SceneFrameReferences.jsx';
 import SceneResearchSeed from './SceneResearchSeed.jsx';
-import SceneGreyboxReference from './SceneGreyboxReference.jsx';
 import SceneFrameColumn from './SceneFrameColumn.jsx';
 import { sceneButtonClass as SECONDARY_BUTTON } from '../controlClasses.js';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
+
+// Mounted only once the Greybox layout toggle is on.
+const SceneGreyboxReference = lazyWithReload(() => import('./SceneGreyboxReference.jsx'));
 
 /**
  * A shot's frames: the still its clip starts from and, for footage, the
@@ -142,7 +145,9 @@ export default function SceneFrames({
         </label>
       )}
       {greyboxOn && (
-        <SceneGreyboxReference project={project} scene={scene} places={greyboxPlaces} onSaving={markGreyboxSaving} onChange={saveGreybox} />
+        <Suspense fallback={<p className="text-xs text-port-text-muted" role="status">Loading greybox layout…</p>}>
+          <SceneGreyboxReference project={project} scene={scene} places={greyboxPlaces} onSaving={markGreyboxSaving} onChange={saveGreybox} />
+        </Suspense>
       )}
       {motionGuide}
       {endFrames ? (
