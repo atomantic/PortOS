@@ -5,6 +5,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
   PATHS: { meatspace: '/tmp/test-meatspace' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
   readJSONFile: vi.fn(),
+  unreadableStoreError: (file) => Object.assign(new Error(`Unreadable JSON file: ${file}`), { code: 'UNREADABLE_STORE' }),
 }));
 
 // appendMorseRound / getMorseProgress derive the local day via userLocalToday →
@@ -290,5 +291,19 @@ describe('getMorseProgress', () => {
       vi.useRealTimers();
       settingsState.current = { timezone: 'UTC' };
     }
+  });
+});
+
+describe('corrupt progress file is never reset to an empty store', () => {
+  it('rejects a scalar root instead of overwriting the progress file', async () => {
+    readJSONFile.mockResolvedValue(42);
+    await expect(setKochLevel({ kochLevel: 5 })).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+    expect(atomicWrite).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-array rounds field instead of dropping the stored rounds', async () => {
+    readJSONFile.mockResolvedValue({ kochLevel: 4, settings: null, rounds: { corrupt: true } });
+    await expect(appendMorseRound({ mode: 'copy', items: [] })).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+    expect(atomicWrite).not.toHaveBeenCalled();
   });
 });

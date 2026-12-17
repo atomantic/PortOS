@@ -8,6 +8,8 @@ vi.mock('../lib/fileUtils.js', () => ({
   PATHS: { calendar: '/test/calendar' },
   ensureDir: vi.fn(async () => {}),
   tryReadFile: vi.fn(),
+  tryReadFileStrict: vi.fn(),
+  unreadableStoreError: (file) => Object.assign(new Error(`Unreadable JSON file: ${file}`), { code: 'UNREADABLE_STORE' }),
   atomicWrite: vi.fn(async () => {}),
 }));
 
@@ -18,7 +20,7 @@ vi.mock('../lib/secureAuthStore.js', () => ({
 }));
 
 import * as googleOAuthClient from '../lib/googleOAuthClient.js';
-import { atomicWrite, tryReadFile } from '../lib/fileUtils.js';
+import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { clearAuth, getAuthenticatedClient, getAuthUrl, handleCallback, saveCredentials } from './googleAuth.js';
 
@@ -41,6 +43,8 @@ function stubFiles({ credentials = CREDENTIALS, tokens }) {
     if (file.endsWith('tokens.json')) return tokens ? JSON.stringify(tokens) : null;
     return null;
   });
+  // Token persistence reads through the trust-aware reader; absent files are ok.
+  tryReadFileStrict.mockImplementation(async (file) => ({ ok: true, value: await tryReadFile(file) }));
 }
 
 const expiredTokens = () => ({ access_token: 'stale-access', refresh_token: 'durable-refresh', expiry_date: Date.now() - 60_000, scope: 'https://www.googleapis.com/auth/calendar' });
@@ -237,6 +241,17 @@ describe('googleAuth token refresh', () => {
     await expect(client.getAccessToken()).rejects.toThrow();
     expect(lastTokenWrite()).toBeUndefined();
     expect(client.credentials.refresh_token).toBe('durable-refresh');
+  });
+
+  it('never persists a refresh without the stored refresh_token when the token read fails', async () => {
+    stubFiles({ tokens: expiredTokens() });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = await getAuthenticatedClient();
+    tryReadFileStrict.mockResolvedValueOnce({ ok: false, value: null });
+    client.emit('tokens', { access_token: 'rotated-access', expiry_date: Date.now() + 3_600_000 });
+    await vi.waitFor(() => expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('Failed to persist refreshed Google OAuth tokens')));
+    expect(lastTokenWrite()).toBeUndefined();
+    consoleError.mockRestore();
   });
 
   it('serves an unexpired token from the client without re-hitting the token endpoint', async () => {

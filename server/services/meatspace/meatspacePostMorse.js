@@ -25,7 +25,7 @@
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
+import { atomicWrite, PATHS, ensureDir, readJSONFile, unreadableStoreError } from '../../lib/fileUtils.js';
 import { MORSE_MODE_IDS } from '../../lib/morseModes.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
@@ -54,16 +54,17 @@ function clampLevel(level) {
 }
 
 async function loadMorseProgress() {
-  const raw = await readJSONFile(
+  const data = await readJSONFile(
     MORSE_FILE,
     { kochLevel: null, settings: null, rounds: [] },
     { allowArray: false, strict: true },
   );
-  // `allowArray: false` only rejects a root array — a bare JSON scalar
-  // (corrupted file) still parses, and the field assignments below would
-  // throw on one, so fall back to a fresh object rather than that scalar.
-  const data = raw && typeof raw === 'object' ? raw : { kochLevel: null, settings: null, rounds: [] };
-  if (!Array.isArray(data.rounds)) data.rounds = [];
+  // A present-but-non-object root (scalar, null) is corruption, not an empty
+  // store: throw rather than overwrite the file with a blank progress object.
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw unreadableStoreError(MORSE_FILE);
+  // A missing `rounds` key is a partial file; any other non-array is corruption.
+  if (data.rounds === undefined) data.rounds = [];
+  else if (!Array.isArray(data.rounds)) throw unreadableStoreError(MORSE_FILE);
   // Preserve the "never set" sentinel: anything that isn't a real number stays
   // null so adopt-once keeps working across older/partial files.
   if (typeof data.kochLevel !== 'number') data.kochLevel = null;

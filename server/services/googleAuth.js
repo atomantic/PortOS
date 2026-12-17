@@ -1,5 +1,5 @@
 import { join } from 'path';
-import { PATHS, tryReadFile } from '../lib/fileUtils.js';
+import { PATHS, tryReadFile, tryReadFileStrict, unreadableStoreError } from '../lib/fileUtils.js';
 import { ensureSecureDir, writeSecureJson } from '../lib/secureAuthStore.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -62,7 +62,11 @@ async function persistRefreshedTokens(newTokens, generation) {
   await queueTokenWrite(async () => {
     if (generation !== authGeneration || activeClears > 0) return;
     await ensureAuthDir();
-    const existing = (await getTokens()) || {};
+    // Refresh responses omit refresh_token, so the stored one must be read
+    // trustworthily: a transient read error must abort, never persist without it.
+    const stored = await tryReadFileStrict(TOKENS_FILE);
+    if (!stored.ok) throw unreadableStoreError(TOKENS_FILE);
+    const existing = stored.value ? JSON.parse(stored.value) : {};
     if (generation !== authGeneration || activeClears > 0) return;
     await writeSecureJson(TOKENS_FILE, { ...existing, ...newTokens });
   });

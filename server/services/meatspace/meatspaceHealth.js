@@ -124,7 +124,7 @@ async function removeLocalRow(file, arrayKey, id) {
 export async function getBloodTests() {
   const ml = await mlArrayIfEnabled('bloodTests');
   if (ml) {
-    const local = await readJSONFile(BLOOD_TESTS_FILE, { tests: [], referenceRanges: {} });
+    const local = await readJSONFile(BLOOD_TESTS_FILE, { tests: [], referenceRanges: {} }, { strict: true });
     return {
       tests: ml.map(flattenBloodRow).sort(byDate),
       referenceRanges: local.referenceRanges || {},

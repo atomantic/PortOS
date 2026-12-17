@@ -8,6 +8,7 @@ vi.mock('../lib/fileUtils.js', async importOriginal => ({
   PATHS: { calendar: '/mock/calendar', messages: '/mock/messages' },
   ensureDir: async () => {},
   tryReadFile: async path => fixture.files.get(path) ?? null,
+  tryReadFileStrict: async path => ({ ok: true, value: fixture.files.get(path) ?? null }),
   atomicWrite: async (path, data) => { fixture.files.set(path, JSON.stringify(data)); }
 }));
 vi.mock('../lib/secureAuthStore.js', () => ({
