@@ -291,9 +291,12 @@ export async function ensureSeeded() {
   await seedPromise;
 }
 
-export function resetEnsureSeededForTests() {
+/** Re-run the curated seed on next use (live database restore replaced privacy_brokers). */
+export function resetBrokerSeedCache() {
   seedPromise = null;
 }
+
+export const resetEnsureSeededForTests = resetBrokerSeedCache;
 
 export async function listBrokers({ enabled } = {}) {
   await ensureSeeded();

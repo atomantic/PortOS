@@ -158,6 +158,24 @@ async function resyncFederationAfterRestore(feedPositions) {
   return peers;
 }
 
+// In-memory copies of DB-backed state that would otherwise keep serving the
+// pre-restore database (seed latch, Care Queue detection, media-usage index
+// behind assertMediaDeletable, and the DB stats payloads).
+async function invalidateDbBackedCaches() {
+  const [brokers, outreach, mediaUsage, introspection, resources] = await Promise.all([
+    import('./privacy/privacyBrokers.js'),
+    import('./tribe/outreachCache.js'),
+    import('./mediaUsage.js'),
+    import('./dataIntrospection.js'),
+    import('./systemResources.js'),
+  ]);
+  brokers.resetBrokerSeedCache();
+  outreach.invalidateUnansweredThreadsCache();
+  mediaUsage.invalidateMediaUsageCache();
+  introspection.resetIntrospectionCache();
+  resources.resetSystemResourceReportCache();
+}
+
 /**
  * Finish a COMMITTED replay. Must run inside the maintenance context that owns
  * this operation. Releases admission only after every step succeeded.
@@ -178,6 +196,7 @@ export async function repairCommittedRestore(record) {
     const { clearTaskWorkingSetCache } = await import('./cos/cosTaskWorkingSet.js');
     await invalidateCosStateAfterDbRestore();
     clearTaskWorkingSetCache();
+    await invalidateDbBackedCaches();
   })().then(() => null, (err) => err);
   if (reconciliationError) {
     console.error(`❌ DB restore ${record.id}: schema reconciliation failed: ${reconciliationError.message}`);
