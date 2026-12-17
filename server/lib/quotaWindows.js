@@ -16,7 +16,7 @@ const PERIOD_WORDS = Object.freeze([
   [/\b(?:month|monthly)\b/i, 30 * 24],
 ]);
 
-/** `5-hour`, `5h window`, `2 days`, `45m window` → hours; mirrors `humanizeWindowMinutes` in `providerUsage.js`. */
+/** `5-hour`, `5h window`, `2 days`, `45m window` → hours; mirrors `humanizeWindowMinutes` in `services/provider/quotaAdapters/codexRateLimits.js`. */
 const PERIOD_UNITS = Object.freeze([
   [/(\d+(?:\.\d+)?)\s*-?\s*(?:h|hr|hrs|hour|hours)\b/i, 1],
   [/(\d+(?:\.\d+)?)\s*-?\s*(?:d|day|days)\b/i, 24],
