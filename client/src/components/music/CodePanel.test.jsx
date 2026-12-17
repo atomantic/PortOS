@@ -131,7 +131,8 @@ describe('<CodePanel>', () => {
     writeMusicCode.mockResolvedValue({ language: 'strudel', code: CODE, llm: { provider: 'provider-a', model: 'model-a' } });
     renderTrackCode.mockResolvedValue({ track: { id: 'track-1' }, filename: 'music-x.wav', durationSec: 4 });
   });
-  afterEach(() => { cleanup(); });
+  // Toasts live in a module-level store, so an Undo toast left by one test would leak into the next.
+  afterEach(() => { cleanup(); toast.dismiss(); });
 
   const mountReady = async (props) => {
     renderPanel(props);
@@ -235,6 +236,47 @@ describe('<CodePanel>', () => {
       expect.objectContaining({ language: 'tonejs' }),
       { silent: true },
     ));
+  });
+
+  it('offers Undo when a language switch clears code, and Undo restores the code and language', async () => {
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE, language: 'strudel' }));
+    render(<Toaster />);
+    renderPanel();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Tone.js' }));
+    expect(screen.getByLabelText('Tone.js code')).toHaveValue('');
+    fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Strudel' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
+    expect(JSON.parse(window.localStorage.getItem('portos.musicDesigner.strudelCode'))).toMatchObject({ code: CODE, language: 'strudel' });
+    await act(async () => { toast.dismiss(); });
+  });
+
+  it('switching language with an empty editor shows no Undo toast', async () => {
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: '', language: 'strudel' }));
+    render(<Toaster />);
+    renderPanel();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Tone.js' }));
+    expect(screen.getByLabelText('Tone.js code')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: /Undo/i })).toBeNull();
+  });
+
+  it('saves typed code to the draft after 500 ms without waiting for blur', async () => {
+    vi.useFakeTimers();
+    try {
+      window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE, language: 'strudel' }));
+      renderPanel();
+      const draft = () => JSON.parse(window.localStorage.getItem('portos.musicDesigner.strudelCode')).code;
+      fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: 'note("e3")' } });
+      expect(draft()).toBe(CODE);
+      await act(async () => { vi.advanceTimersByTime(499); });
+      expect(draft()).toBe(CODE);
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(draft()).toBe('note("e3")');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a refused SuperCollider result in place, then loads a successful retry', async () => {
