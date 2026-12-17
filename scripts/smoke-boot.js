@@ -233,7 +233,7 @@ async function runSmoke() {
   child.stderr.on('data', (d) => process.stderr.write(`[smoke err] ${d}`));
   const result = await monitorSmokeChild(child, { startupMs, windowMs, shutdownMs, postKillMs });
   if (result.ok) console.log(`✅ Server ready, survived ${windowMs}ms, and shut down cleanly.`);
-  else console.error(`❌ ${result.error}`);
+  else console.error(`❌ smoke boot: ${result.error}`);
   process.exit(result.ok ? 0 : 1);
 }
 

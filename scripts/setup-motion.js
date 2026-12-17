@@ -114,7 +114,7 @@ async function installSkills(ids) {
     try {
       await installMotionSkillPack(pack);
     } catch (error) {
-      console.error(`❌ ${pack.label} skill install failed: ${error.message}`);
+      console.error(`❌ setup motion: ${pack.label} skill install failed: ${error.message}`);
       ok = false;
     }
   }

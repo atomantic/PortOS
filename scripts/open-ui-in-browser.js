@@ -63,7 +63,7 @@ async function poll(checkFn, label, timeoutMs) {
     if (await checkFn()) return true;
     await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
   }
-  console.warn(`⚠️  ${label} didn't respond within ${timeoutMs / 1000}s — skipping auto-open. Check \`npm run pm2:logs -- portos-server\` for startup errors.`);
+  console.warn(`⚠️  open UI: ${label} didn't respond within ${timeoutMs / 1000}s — skipping auto-open. Check \`npm run pm2:logs -- portos-server\` for startup errors.`);
   return false;
 }
 

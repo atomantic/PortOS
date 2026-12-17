@@ -103,6 +103,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`❌ ${err?.message || err}`);
+  console.error(`❌ repair orphaned issues: ${err?.message || err}`);
   process.exit(1);
 });

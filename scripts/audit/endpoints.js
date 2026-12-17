@@ -10,7 +10,7 @@ import { parseAuditCliArgs, renderEndpointsReport } from './pageAuditCore.js';
 
 let options;
 try { options = parseAuditCliArgs(process.argv.slice(2), { positionals: true }); } catch (error) {
-  console.error(`❌ ${error.message}\n${ENDPOINTS_USAGE}`);
+  console.error(`❌ audit endpoints: ${error.message}\n${ENDPOINTS_USAGE}`);
   process.exit(1);
 }
 if (options.help) console.log(ENDPOINTS_USAGE);

@@ -83,7 +83,7 @@ function guardBudgetStatus(files, results, loads) {
   if (over.length === 0) return 0;
   const title = 'Guard over its time budget';
   const detail = `${describeGuardDurations(over)} over the ${(CI_GUARD_BUDGET_MS / 1000).toFixed(1)}s per-guard budget. Speed the check up (read the tree through scripts/lib/guardCorpus.js, which lists and reads it once per runner) rather than raising the budget.`;
-  console.error(`❌ ${title}: ${detail}`);
+  console.error(`❌ run-ci-tests: ${title}: ${detail}`);
   console.error(formatErrorAnnotation(title, detail));
   return 1;
 }

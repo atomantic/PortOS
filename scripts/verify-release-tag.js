@@ -96,7 +96,7 @@ function main() {
 
   writeStepOutput('tag_exists', result.exists);
   if (!ok) {
-    console.error(`❌ ${reason}`);
+    console.error(`❌ verify release tag: ${reason}`);
     console.log(`::error::release ${tag || ''} blocked: ${reason}`);
     process.exit(1);
   }

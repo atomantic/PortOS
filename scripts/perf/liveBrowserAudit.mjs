@@ -150,7 +150,7 @@ export const exitCodeFor = report => report.status === 'unverified' ? 2
 if (isDirectlyInvoked(import.meta.url)) {
   let args;
   try { args = parseLiveAuditArgs(process.argv.slice(2)); } catch (error) {
-    console.error(`❌ ${error.message}`);
+    console.error(`❌ live browser audit: ${error.message}`);
     process.exit(1);
   }
   const { chromium } = createRequire(new URL('../../server/package.json', import.meta.url))('playwright-core');

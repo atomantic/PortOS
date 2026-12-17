@@ -5,6 +5,7 @@
  *   - Messages built into a variable before the call, aliased loggers (`const log = console.log`), or `emitLog` with a non-literal level.
  *   - Failures phrased without a marker emoji, or non-literal first arguments.
  *   - `scripts/`, `client/`, `server/scripts/` (marker rule), and `server/test/` (marker rule) are out of scope.
+ *     The variable-first stderr check (#23978) does cover `scripts/` and `lib/`.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -110,6 +111,12 @@ const PROCESS_ROOTS = ['server/', 'autofixer/'];
 const LINE_SHAPE_EXEMPT_PREFIXES = ['server/scripts/', 'server/test/'];
 let serverSources;
 const trackedServerSources = () => (serverSources ??= trackedFiles(REPO_ROOT, ['*.js', '*.mjs', '*.cjs']).filter((f) => f && PROCESS_ROOTS.some((root) => f.startsWith(root)) && !f.includes('.test.')));
+// PM2 stderr attribution (`npm run audit:logs`) indexes these roots too; a
+// variable-first call in a CLI still prints an unattributable line. lib/ is
+// tracked-files only, so the lib/slashdo submodule (a gitlink) is never listed.
+const STDERR_ROOTS = [...PROCESS_ROOTS, 'scripts/', 'lib/'];
+let stderrSources;
+const trackedStderrSources = () => (stderrSources ??= trackedFiles(REPO_ROOT, ['*.js', '*.mjs', '*.cjs']).filter((f) => f && STDERR_ROOTS.some((root) => f.startsWith(root)) && !f.startsWith('server/test/') && !f.includes('.test.')));
 
 describe('failure lines log at error level (#7945)', () => {
   it('scans both long-running Node process trees', () => {
@@ -206,7 +213,9 @@ describe('log lines carry a marker and no bare error object (#9951)', () => {
   });
 
   it('has no console.error/warn that starts with an interpolation instead of a static subsystem name', () => {
-    const violations = scanned().flatMap(({ file, src }) => findVariableFirstStderrLogs(src).map((hit) => `${file} ${hit}`));
+    // Scanning nothing would pass vacuously; the scripts/ root must be present.
+    expect(trackedStderrSources().some((file) => file.startsWith('scripts/'))).toBe(true);
+    const violations = trackedStderrSources().flatMap((file) => findVariableFirstStderrLogs(readText(file)).map((hit) => `${file} ${hit}`));
     expect(
       violations,
       'PM2 stderr lines whose static head has no word cannot be attributed to a call site (npm run audit:logs). '

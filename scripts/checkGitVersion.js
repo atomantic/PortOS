@@ -6,7 +6,7 @@ if (isDirectlyInvoked(import.meta.url)) {
   try {
     assertGitMergeTree(process.cwd());
   } catch (error) {
-    console.error(`❌ ${error.message}`);
+    console.error(`❌ check git version: ${error.message}`);
     process.exitCode = 1;
   }
 }

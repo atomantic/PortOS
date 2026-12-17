@@ -146,7 +146,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
     }
   }
   // Status lines go to stderr so stdout carries only the command's own log.
-  console.error(`${result.exitCode === 0 ? '✅' : '❌'} contained-run: exit ${result.exitCode} (${where}, contained)`);
+  console.error(`contained-run ${result.exitCode === 0 ? '✅' : '❌'}: exit ${result.exitCode} (${where}, contained)`);
   return result.exitCode;
 }
 
@@ -154,7 +154,7 @@ if (isDirectlyInvoked(import.meta.url)) {
   main()
     .then((code) => { process.exitCode = code; })
     .catch((err) => {
-      console.error(`❌ ${err.message}`);
+      console.error(`❌ contained-run: ${err.message}`);
       if (/needs|Unknown option|must be|required/.test(err.message)) console.error(USAGE);
       process.exitCode = 1;
     });

@@ -157,6 +157,15 @@ describe('local audit CLI probes', () => {
     expect(find.variableFirst).toEqual(['src/a.js:1', 'src/a.js:2', 'src/a.js:4']);
   });
 
+  it('never attributes an unmatched bare-marker warning to a variable-first site with a static tail', () => {
+    write('src/b.js', [
+      'console.warn(`⚠️ ${name}: ${detail}`);',
+      'console.warn(`⚠️ ${migration}: skipping ${kind} with invalid id "${id}" (left in backup)`);',
+    ].join('\n'));
+    const find = indexStderrSources({ root, files: ['src/b.js'] });
+    expect(find('⚠️ Something unrelated')).toEqual({ bare: true, candidates: 2 });
+  });
+
   it('attributes media failures, folds multiline entries and tallies each process safely', () => {
     const earlier = new Date(Date.now() - 120 * 60_000).toISOString();
     const later = new Date(Date.now() - 60 * 60_000).toISOString();
