@@ -175,6 +175,8 @@ describe('CoS Routes', () => {
 
   beforeEach(() => {
     app = express();
+    // A local password-free operator: the dead-agent sweep needs host control (#23946).
+    app.use((req, _res, next) => { req.portosAuthContext = { enabled: false, authenticated: false, method: null }; next(); });
     app.use(express.json());
     app.use('/api/cos', cosRoutes);
 

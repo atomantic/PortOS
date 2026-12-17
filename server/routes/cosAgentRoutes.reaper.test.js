@@ -64,6 +64,8 @@ const SWEEP_INTERVAL_MS = 15_000;
 const SPAWNED_AT = '2026-01-01T00:00:00.000Z';
 
 const app = express();
+// A local password-free operator: the dead-agent sweep needs host control (#23946).
+app.use((req, _res, next) => { req.portosAuthContext = { enabled: false, authenticated: false, method: null }; next(); });
 app.use(express.json());
 app.use('/api/cos', cosAgentRoutes);
 
