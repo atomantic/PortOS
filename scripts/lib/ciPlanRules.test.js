@@ -409,7 +409,9 @@ describe('CI test impact planner', () => {
     { changed: 'server/routes/sprites.js', runner: 'server', guards: ['server/test/guards/modules.guard.test.js', 'server/lib/apiRouteParity.test.js', 'scripts/generate-prompt-stage-call-sites.test.js'] },
     { changed: 'server/scripts/init-db.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
     { changed: 'server/scripts/init-db.base.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
-    { changed: 'client/src/components/catalog/CatalogCard.jsx', runner: 'client', guards: ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js'] },
+    { changed: 'client/src/components/catalog/CatalogCard.jsx', runner: 'client', guards: ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js', 'client/src/test/viteChunkGroups.test.js'] },
+    { changed: 'client/src/lib/navItemIconMap.js', runner: 'client', guards: ['client/src/test/viteChunkGroups.test.js'] },
+    { changed: 'client/src/index.css', runner: 'client', guards: ['client/src/test/viteChunkGroups.test.js'] },
   ];
   it.each(STRUCTURAL_GUARD_ROWS)('schedules the structural guards for $changed in a mixed diff', ({ changed, runner, guards }) => {
     const trackedFiles = [...TRACKED, changed, ...STRUCTURAL_GUARD_ROWS.flatMap((row) => row.guards)];
@@ -419,6 +421,14 @@ describe('CI test impact planner', () => {
     for (const guard of guards) {
       expect(plan[runner].files, guard).toContain(guard);
     }
+  });
+
+  it('selects the chunk-budget build test for shipped client sources but not for client tests or server code', () => {
+    const chunkTest = 'client/src/test/viteChunkGroups.test.js';
+    const tracked = new Set([chunkTest]);
+    expect(structuralTestsFor(['client/src/components/icons/index.js'], tracked)).toContain(chunkTest);
+    expect(structuralTestsFor(['client/src/components/catalog/CatalogCard.test.jsx'], tracked)).not.toContain(chunkTest);
+    expect(structuralTestsFor(['server/services/auth.js', 'docs/README.md'], tracked)).not.toContain(chunkTest);
   });
 
   // update.* and the lockfiles already force a full CI plan, so the planner

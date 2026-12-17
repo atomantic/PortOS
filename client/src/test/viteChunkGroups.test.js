@@ -1,4 +1,5 @@
 // @vitest-environment node
+// test-memo: never (the build reads the whole client tree; the memo key covers only the Vite config closure)
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { build, createLogger } from 'vite';
 
-import { CHUNK_GROUPS } from '../../vite.chunkGroups.js';
+import { CHUNK_GROUPS, navItemIconIds } from '../../vite.chunkGroups.js';
 import viteConfig from '../../vite.config.js';
 import { parseIconBarrel } from '../../vite.splitIcons.js';
 
@@ -81,6 +82,16 @@ const assertRouteClosures = (outDir, preloads) => {
   const { files, lazy, sizes, closure } = staticClosures(outDir);
   const initial = new Set();
   for (const href of preloads) for (const file of closure(href.split('/').pop())) initial.add(file);
+  // The shell requests the sidebar/tab icon map at idle on every page
+  // (src/lib/navItemIcons.js), so a route finds it loaded. It must stay its own
+  // icon chunk: when its icons fell into `icons-lazy`, every lazy route paid
+  // for them (#23924). Measured: navItemIconMap 4 KB + icons-nav 29 KB.
+  const navIcons = files.find((file) => file.startsWith('navItemIconMap-') && lazy.has(file));
+  expect(navIcons, 'navItemIconMap').toBeDefined();
+  const navClosure = [...closure(navIcons)].filter((file) => !initial.has(file));
+  expect(navClosure.filter((file) => !/^(?:navItemIconMap|icons-nav)-/.test(file))).toEqual([]);
+  expect(navClosure.reduce((sum, file) => sum + sizes.get(file), 0)).toBeLessThan(45_000);
+  for (const file of navClosure) initial.add(file);
   const reaches = (set, prefix) => [...set].some((file) => file.startsWith(prefix));
   const reachCount = (prefix) => [...lazy].filter((entry) => reaches(closure(entry), prefix)).length;
   expect(lazy.size).toBeGreaterThan(0);
@@ -152,6 +163,23 @@ describe('vite chunk groups', () => {
     expect(lazyIcons.test('\0portos-icon:Bell')).toBe(true);
     expect(lazyIcons.test('/app/client/src/components/iconsPanel/index.js')).toBe(false);
     expect(lazyIcons.priority).toBeLessThan(groupNamed('app-initial').priority);
+  });
+
+  it('keeps sidebar/tab item icons in their own chunk, below app-initial and above icons-lazy', () => {
+    const navIcons = groupNamed('icons-nav');
+    expect(navIcons).toBeDefined();
+    expect(navItemIconIds().has('\0portos-icon:Activity')).toBe(true);
+    expect(navIcons.test('\0portos-icon:Activity')).toBe(true);
+    expect(navIcons.test('\0portos-icon:AlarmClock')).toBe(false);
+    expect(navIcons.priority).toBeLessThan(groupNamed('app-initial').priority);
+    expect(navIcons.priority).toBeGreaterThan(groupNamed('icons-lazy').priority);
+  });
+
+  it('refuses a nav icon map it cannot read instead of matching nothing', () => {
+    const barrel = 'export const Bell = createIcon(nodes.Bell);\n';
+    expect([...navItemIconIds("export {\n  Bell,\n} from '../components/icons';\n", barrel)]).toEqual(['\0portos-icon:Bell']);
+    expect(() => navItemIconIds("export * from '../components/icons';\n", barrel)).toThrow(/one export/);
+    expect(() => navItemIconIds("export { Nope } from '../components/icons';\n", barrel)).toThrow(/unknown icon Nope/);
   });
 
   it('keeps the owned realtime client in its own chunk on both path separators', () => {

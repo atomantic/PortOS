@@ -1,4 +1,5 @@
 // Item-level sidebar/tab icons, loaded on demand by navItemIcons.js.
+// vite.chunkGroups.js parses this single export list to build the `icons-nav` chunk.
 export {
   Activity,
   Archive,
