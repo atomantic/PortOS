@@ -106,7 +106,7 @@ function resolveTurnProfile({ selfThinkingRequest, thinkingPresetId, thinkingSel
 // Reason a degraded park carries when the profile has no provider/model chosen yet.
 const PROFILE_SETUP_REASONS = new Set(Object.values(PERSISTENT_MIND_PROFILE_SETUP_ERRORS));
 
-function classifyPersistentMindTurnFailure(error, { signal, runStartedAt, profile }) {
+export function classifyPersistentMindTurnFailure(error, { signal, runStartedAt, profile }) {
   const denied = isPersistentMindCallDenial(error);
   const aborted = signal.aborted;
   const detail = aborted
