@@ -12,10 +12,13 @@ const mocks = vi.hoisted(() => ({
   getHistoryItem: vi.fn(),
   planUpscaleHistoryItem: vi.fn(),
   mutateVideoHistory: vi.fn(),
+  claimHeavyLocalJob: vi.fn(),
 }));
 vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: mocks.enqueueJob }));
 vi.mock('./history.js', () => ({ getHistoryItem: mocks.getHistoryItem, mutateVideoHistory: mocks.mutateVideoHistory }));
 vi.mock('./upscaleVideo.js', () => ({ planUpscaleHistoryItem: mocks.planUpscaleHistoryItem }));
+vi.mock('../../lib/heavyJobClaim.js', () => ({ claimHeavyLocalJob: mocks.claimHeavyLocalJob }));
+vi.mock('../localMemory.js', () => ({ prepareLocalMemory: async () => ({ blockers: [], unloaded: [] }), gpuBlockersMessage: () => 'blocked' }));
 
 vi.mock('./realesrganRuntime.js', () => ({
   resolveRealesrganInvocation: async () => ({ bin: 'realesrgan-fixture' }),
@@ -68,6 +71,7 @@ beforeEach(() => {
   resetSseForTests();
   mocks.planUpscaleHistoryItem.mockResolvedValue(READY_PLAN);
   mocks.getHistoryItem.mockResolvedValue({ id: SOURCE_ID, filename: `${SOURCE_ID}.mp4`, prompt: 'Example clip' });
+  mocks.claimHeavyLocalJob.mockResolvedValue({ ok: true, release: async () => {} });
   mocks.enqueueJob.mockResolvedValue({ jobId: 'job-1', position: 1, status: 'queued' });
 });
 
@@ -115,6 +119,11 @@ it('publishes the selected attribution, measured duration and timing through the
   });
   expect(result.musicVideo).toEqual({ projectId: 'mv-other' });
   expect(history).toEqual([result, item]);
+});
+
+it('rejects for a requeue while another job holds the accelerator', async () => {
+  mocks.claimHeavyLocalJob.mockResolvedValue({ ok: false, holder: null, message: 'busy' });
+  await expect(runVideoUpscale({ jobId: 'busy-fixture', historyId: SOURCE_ID })).rejects.toMatchObject({ code: 'HEAVY_LOCAL_JOB_BUSY' });
 });
 
 describe('enqueueRealesrganUpscale', () => {

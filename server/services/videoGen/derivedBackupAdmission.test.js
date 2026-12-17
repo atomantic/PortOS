@@ -60,6 +60,8 @@ vi.mock('../../lib/childProcess.js', async original => ({ ...(await original()),
 } }));
 vi.mock('../../lib/sseUtils.js', async original => ({ ...(await original()), closeJobAfterDelay: () => {} }));
 vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: vi.fn() }));
+vi.mock('../../lib/heavyJobClaim.js', () => ({ claimHeavyLocalJob: async () => ({ ok: true, release: async () => {} }) }));
+vi.mock('../localMemory.js', () => ({ prepareLocalMemory: async () => ({ blockers: [], unloaded: [] }), gpuBlockersMessage: () => 'blocked' }));
 vi.mock('../hfToken.js', () => ({ hfChildEnv: async () => ({}) }));
 vi.mock('./renderArgs.js', () => ({ buildArgs: ({ outputPath }) => ({ bin: 'fixture', args: [outputPath] }) }));
 vi.mock('../../lib/detachedSpawn.js', () => ({ spawnDetached: async (_bin, args) => {

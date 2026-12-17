@@ -28,6 +28,13 @@ const state = vi.hoisted(() => ({
   writesOutput: true,
   buildArgsCalls: [],
   admission: null,
+  claim: null,
+  blockers: [],
+}));
+vi.mock('../../lib/heavyJobClaim.js', () => ({ claimHeavyLocalJob: vi.fn(async () => state.claim) }));
+vi.mock('../localMemory.js', () => ({
+  prepareLocalMemory: vi.fn(async () => ({ blockers: state.blockers, unloaded: [] })),
+  gpuBlockersMessage: () => 'The GPU is taken',
 }));
 vi.mock('../../lib/maintenanceAdmission.js', async importOriginal => ({
   ...await importOriginal(),
@@ -92,6 +99,7 @@ const { enqueueLtxUpscale, runVideoUpscale, cancel } = await import('./upscaleJo
 const { enqueueJob } = await import('../mediaJobQueue/index.js');
 const { mutateVideoHistory } = await import('./history.js');
 const { padSourceForUpscale, finalizeUpscaleOutput } = await import('./upscaleFfmpeg.js');
+const { spawnDetached } = await import('../../lib/detachedSpawn.js');
 const { videoGenEvents } = await import('./events.js');
 const { PATHS, unlinkGuarded } = await import('../../lib/fileUtils.js');
 const realFiles = await vi.importActual('../../lib/fileUtils.js');
@@ -205,6 +213,8 @@ beforeEach(() => {
   state.writesOutput = true;
   state.buildArgsCalls = [];
   state.child = makeChild();
+  state.blockers = [];
+  state.claim = { ok: true, handoffTo: vi.fn(async () => {}), release: vi.fn(async () => {}) };
   vi.clearAllMocks();
 });
 
@@ -708,5 +718,38 @@ describe('runVideoUpscale — failure and cancellation leave the source alone', 
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('accelerator admission', () => {
+  const frames = async (run) => {
+    const seen = [];
+    const listen = type => payload => seen.push({ type, ...payload });
+    const listeners = ['started', 'completed', 'failed'].map(type => [type, listen(type)]);
+    for (const [type, fn] of listeners) videoGenEvents.on(type, fn);
+    await run().finally(() => { for (const [type, fn] of listeners) videoGenEvents.off(type, fn); });
+    return seen;
+  };
+
+  it('names the detached child in the claim and releases it before completing', async () => {
+    const seen = await frames(() => runWith(() => finishChild()));
+    expect(state.claim.handoffTo).toHaveBeenCalledWith(101);
+    expect(state.claim.release).toHaveBeenCalledTimes(1);
+    expect(seen.map(f => f.type)).toEqual(['started', 'completed']);
+  });
+
+  it('fails without spawning when another tenant blocks the GPU, and releases the claim', async () => {
+    state.blockers = [{ id: 'fixture' }];
+    const seen = await frames(() => runVideoUpscale(jobParams()));
+    expect(seen.at(-1)).toMatchObject({ type: 'failed', error: 'The GPU is taken' });
+    expect(spawnDetached).not.toHaveBeenCalled();
+    expect(state.claim.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a busy claim for a requeue without emitting any event', async () => {
+    state.claim = { ok: false, holder: null, message: 'busy' };
+    const seen = await frames(() => expect(runVideoUpscale(jobParams())).rejects.toMatchObject({ code: 'HEAVY_LOCAL_JOB_BUSY' }));
+    expect(seen).toEqual([]);
+    expect(spawnDetached).not.toHaveBeenCalled();
   });
 });

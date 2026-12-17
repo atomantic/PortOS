@@ -11,9 +11,7 @@ import { recordVideoExecutionDiagnostics } from './executionRecorder.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { videoGenEvents } from './events.js';
 import { broadcastSse, dispatchCanceledJob, closeJobAfterDelay } from '../../lib/sseUtils.js';
-import { hfChildEnv } from '../hfToken.js';
-import { withGrokUnifiedPath } from '../../lib/grokUnifiedRuntime.js';
-import { stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv } from '../../lib/processEnv.js';
+import { buildVideoChildEnv } from './childEnv.js';
 import { bufferChildExit } from './generateVideoHelpers.js';
 import { runtimeIsCacheOnly, runtimeNeedsProcessGroupKill } from './runtimes.js';
 import { loadHistory } from './history.js';
@@ -64,36 +62,6 @@ async function announceRenderStart({ batch, job, jobId, modelId, width: w, heigh
 
   console.log(`🎬 Generating video [${jobId.slice(0, 8)}]: ${modelId} ${w}x${h} frames=${parsedNumFrames} steps=${actualSteps} eta=${etaEstimate ? `${Math.round(etaEstimate.etaMs / 1000)}s (${etaEstimate.basis}, n=${etaEstimate.sampleCount})` : 'unknown'}`);
   videoGenEvents.emit('started', { generationId: jobId, totalSteps: actualSteps, ...meta, ...etaFields });
-}
-
-async function buildRenderEnv(cacheOnly) {
-  // Clear PYTHONPATH so the child uses the venv's own site-packages instead
-  // of the parent shell's PYTHONPATH. Setting to `undefined` in a spread does
-  // NOT unset the var — Node coerces it to the literal string "undefined" —
-  // so build the env explicitly and `delete`.
-  // Build the complete HF child env so BYOV Python helpers can authenticate
-  // snapshot_download() against gated repos
-  // (mirrors the imageGen child-spawn pattern). LTX-2 doesn't currently use
-  // a gated repo, but the merge is harmless when no token is configured.
-  const childEnv = cacheOnly
-    ? withTorchCompilerCacheEnv(stripDebugMallocEnv(withGrokUnifiedPath(withoutServerSecretsEnv(process.env))))
-    : await hfChildEnv();
-  delete childEnv.PYTHONPATH;
-  // Force unbuffered Python I/O so tqdm + loguru + our own STAGE: prints flush
-  // immediately. Without this, child stdio is line-buffered against a pipe and
-  // long inference loops emit nothing to handleLine() for minutes — the UI
-  // looks dead even when the model is making progress.
-  childEnv.PYTHONUNBUFFERED = '1';
-  if (cacheOnly) {
-    // A cache-only runner never reaches the network. Do not hand it an ambient
-    // saved HF credential it neither needs nor may transmit.
-    delete childEnv.HF_TOKEN;
-    delete childEnv.HUGGING_FACE_HUB_TOKEN;
-    childEnv.HF_HUB_DISABLE_IMPLICIT_TOKEN = '1';
-    childEnv.HF_HUB_OFFLINE = '1';
-    childEnv.TRANSFORMERS_OFFLINE = '1';
-  }
-  return childEnv;
 }
 
 export async function spawnAndWatchVideo(options) {
@@ -160,7 +128,7 @@ export async function spawnAndWatchVideo(options) {
   try {
     await prepareRenderMemory(options);
     await announceRenderStart(options);
-    const childEnv = await buildRenderEnv(options.cacheOnly || runtimeIsCacheOnly(model.runtime));
+    const childEnv = await buildVideoChildEnv(options.cacheOnly || runtimeIsCacheOnly(model.runtime));
     await metal.configure(childEnv);
     // Keep this last cancellation check adjacent to spawn. The detached child
     // survives a server restart and its temporary control directory is reaped on exit.

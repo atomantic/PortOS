@@ -28,15 +28,13 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { createLineReader } from '../../lib/streamLines.js';
 import { spawnDetached } from '../../lib/detachedSpawn.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { withGrokUnifiedPath } from '../../lib/grokUnifiedRuntime.js';
-import { stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv } from '../../lib/processEnv.js';
 import { PYTHON_NOISE_RE } from '../../lib/sseUtils.js';
 import { resolveIcLoraWeightByKey } from '../../lib/icLoraWeights.js';
-import { hfChildEnv } from '../hfToken.js';
 import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { createVideoOutputStage } from './videoOutputStage.js';
 import { videoGenEvents } from './events.js';
+import { buildVideoChildEnv } from './childEnv.js';
 import {
   RUNTIME_LINE_PREFIX, parseRuntimeFingerprintLine, formatRuntimeFingerprint,
   LORA_STRATEGY_LINE_PREFIX, parseLoraStrategyLine,
@@ -125,27 +123,6 @@ export async function enqueueLtxUpscale(historyId, attribution = {}) {
   });
 }
 
-// Build the child env for the upscale runner, mirroring the render path: no
-// inherited PYTHONPATH (the venv owns its site-packages), unbuffered stdio so
-// STAGE lines reach the watchdog as they happen, and no ambient HF credential
-// for a cache-only runtime that must never reach the network.
-const upscaleChildEnv = async (runtime) => {
-  const cacheOnly = runtimeIsCacheOnly(runtime);
-  const env = cacheOnly
-    ? withTorchCompilerCacheEnv(stripDebugMallocEnv(withGrokUnifiedPath(withoutServerSecretsEnv(process.env))))
-    : await hfChildEnv();
-  delete env.PYTHONPATH;
-  env.PYTHONUNBUFFERED = '1';
-  if (cacheOnly) {
-    delete env.HF_TOKEN;
-    delete env.HUGGING_FACE_HUB_TOKEN;
-    env.HF_HUB_DISABLE_IMPLICIT_TOKEN = '1';
-    env.HF_HUB_OFFLINE = '1';
-    env.TRANSFORMERS_OFFLINE = '1';
-  }
-  return env;
-};
-
 /**
  * Spawn the upscale runner and settle when it exits.
  *
@@ -154,13 +131,13 @@ const upscaleChildEnv = async (runtime) => {
  * forwarded as `activity` so the queue's idle watchdog measures real silence,
  * and `STAGE:` markers become status frames the UI can name.
  */
-const runUpscaleChild = async ({ jobId, bin, args, runtime, signal }) => {
+const runUpscaleChild = async ({ jobId, bin, args, runtime, signal, handoffTo }) => {
   // A cancel that landed while the alignment pass was still running has no
   // child to kill yet, so it is honored HERE rather than letting the runner
   // start and burn a GPU on work nobody is waiting for.
   if (signal.aborted) return { ok: false, reason: 'canceled before the runner started' };
   const proc = await spawnDetached(bin, args, {
-    env: await upscaleChildEnv(runtime),
+    env: await buildVideoChildEnv(runtimeIsCacheOnly(runtime)),
     controlDir: join(PATHS.videos, '.detached', jobId),
     cleanup: true,
     killProcessGroup: runtimeNeedsProcessGroupKill(runtime),
@@ -203,7 +180,7 @@ const runUpscaleChild = async ({ jobId, bin, args, runtime, signal }) => {
   const errReader = createLineReader((l) => onLine(l, true));
   proc.stdout.on('data', (c) => outReader.push(c));
   proc.stderr.on('data', (c) => errReader.push(c));
-  return new Promise((resolve) => {
+  const exited = new Promise((resolve) => {
     let settled = false;
     let processError;
     const stopChild = () => {
@@ -236,10 +213,20 @@ const runUpscaleChild = async ({ jobId, bin, args, runtime, signal }) => {
     if (signal.aborted) stopChild();
     else signal.addEventListener('abort', stopChild, { once: true });
   });
+  // Listeners are attached above: a fast child can exit during this file I/O.
+  try {
+    await handoffTo(proc.pid);
+  } catch (err) {
+    // The claim stays held until this child has actually exited.
+    killWithEscalation(proc, { label: 'video upscale child', stillRunning: () => true });
+    await exited;
+    throw err;
+  }
+  return exited;
 };
 
 async function upscaleVideo({
-  jobId, signal, params: {
+  jobId, signal, handoffTo, params: {
     historyId, sourceFilename, runtime, adapterPath, adapterKey, baseModelPath,
     icMinReferences, icMaxReferences, seed, source, alignment, target, musicVideo,
   },
@@ -290,7 +277,7 @@ async function upscaleVideo({
       },
       outputPath: renderPath,
     });
-    const rendered = await runUpscaleChild({ jobId, bin, args, runtime, signal });
+    const rendered = await runUpscaleChild({ jobId, bin, args, runtime, signal, handoffTo });
     if (!rendered.ok) {
       throw new ServerError(rendered.reason, { status: 500, code: 'UPSCALE_RENDER_FAILED' });
     }
@@ -353,6 +340,7 @@ async function upscaleVideo({
 
 const runner = createDerivedJobRunner({
   label: 'Video upscale',
+  heavyJobKind: 'LTX video upscale',
   events: videoGenEvents,
   started: (id, { historyId, runtime, target, source, seed }) => ({
     id,
