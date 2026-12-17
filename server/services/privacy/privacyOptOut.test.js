@@ -597,13 +597,21 @@ describe('getOptOutDigest', () => {
   it('aggregates human-task + blocked cases with playbook + reason', async () => {
     listBrokerCases.mockImplementation(async ({ state } = {}) => {
       if (state === 'human_task_queued') return [{ id: 'h1', brokerId: 'wp', brokerName: 'Whitepages', state, allowedTransitions: ['submitted', 'not_found', 'human_task_queued'], reason: 'auto_submit_disabled', evidence: { optout_url: 'https://wp/o', playbook: ['call back'] } }];
+      if (state === 'verification_pending') return [
+        { id: 'v1', brokerId: 'ip', brokerName: 'Intelius', state, allowedTransitions: [], identity: { verification_url: 'https://ip/confirm?t=1' } },
+        { id: 'v2', brokerId: 'ip', brokerName: 'Intelius', state, allowedTransitions: [], identity: null },
+      ];
       if (state === 'blocked') return [{ id: 'b1', brokerId: 'rad', brokerName: 'Radaris', state, allowedTransitions: ['found', 'not_found', 'human_task_queued'], reason: 'antibot_wall', evidence: { match_basis: 'antibot_wall' }, identity: { search_url: 'https://rad/p/Jane/Doe/' } }];
       return [];
     });
     const digest = await getOptOutDigest();
-    expect(digest.total).toBe(2);
+    expect(digest.total).toBe(4);
     expect(digest.humanTasks).toBe(1);
     expect(digest.blocked).toBe(1);
+    expect(digest.verifying).toBe(2);
+    // Confirmation link is read from sealed identity; null once erased.
+    expect(digest.items[2].verificationUrl).toBe('https://ip/confirm?t=1');
+    expect(digest.items[3].verificationUrl).toBe(null);
     expect(digest.items[0].playbook).toEqual(['call back']);
     // Server-derived legal moves pass through so the digest strip filters the
     // same as the drawer (issue #2417).

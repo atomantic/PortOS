@@ -27,7 +27,7 @@ import { timeAgo, formatDateShort } from '../../lib/formatters';
 import BrokerCaseDrawer from './BrokerCaseDrawer';
 import {
   CASE_STATES, CASE_STATE_TONE, EXPOSURE_MAP_STATES, BROKER_SOURCES, BROKER_CONFIDENCE,
-  ACTION_TONES, BROKER_CONSENT_PURPOSES, CONSENT_SCOPES, manualCaseActions, labelFor,
+  ACTION_TONES, BROKER_CONSENT_PURPOSES, CONSENT_SCOPES, manualCaseActions, labelFor, caseCodeLabel,
 } from './constants';
 import { isHttpUrl } from '../../lib/urlNormalize';
 import CronSchedulePicker from '../CronSchedulePicker';
@@ -186,9 +186,10 @@ export default function PrivacyBrokersTab({ subjectId, consentScopes, onManageCo
       toast.error(r.nextActions.join('. '));
       return r;
     }
+    const drafts = (r?.submitted || []).filter((s) => s.lane === 'email' && s.draftId).length;
     toast.success(r?.reason === 'no_disclosure_identity'
       ? 'Add a scan-eligible name to the vault to run an opt-out pass'
-      : `Opt-out pass: ${r?.submitted?.length || 0} actioned, ${r?.skipped || 0} skipped`);
+      : `Opt-out pass: ${r?.submitted?.length || 0} actioned, ${r?.skipped || 0} skipped${drafts ? `. ${drafts} email draft${drafts === 1 ? '' : 's'} waiting in Comms to send` : ''}`);
     return r;
   }, { errorMessage: 'Opt-out pass failed' });
 
@@ -379,19 +380,39 @@ export default function PrivacyBrokersTab({ subjectId, consentScopes, onManageCo
           <div className="flex items-center gap-2">
             <AlertTriangle size={16} className="text-port-warning" />
             <h2 className="text-sm font-semibold text-white">Human tasks ({digest.total})</h2>
-            <span className="text-[11px] text-gray-500">{digest.humanTasks} manual · {digest.blocked} blocked</span>
+            <span className="text-[11px] text-gray-500">{digest.humanTasks} manual · {digest.blocked} blocked{digest.verifying > 0 ? ` · ${digest.verifying} to confirm` : ''}</span>
           </div>
           <div className="space-y-2">
             {digest.items.map((item) => (
               <div key={item.caseId} className="flex flex-wrap items-center justify-between gap-2 bg-port-card border border-port-border rounded p-2.5">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm text-white truncate">{item.brokerName || item.brokerId}</span>
+                    <button type="button" onClick={() => openDrawer(item.caseId)} className="text-sm text-white truncate hover:underline text-left" aria-label={`Open case for ${item.brokerName || item.brokerId}`}>{item.brokerName || item.brokerId}</button>
                     <span className={`text-[10px] px-1.5 py-0.5 rounded border ${CASE_STATE_TONE[item.state] || ''}`}>
                       {labelFor(CASE_STATES, item.state)}
                     </span>
                   </div>
-                  {item.reason && <div className="text-[11px] text-gray-500 mt-0.5">{item.reason}{item.channel ? ` · ${item.channel}` : ''}</div>}
+                  {item.reason && <div className="text-[11px] text-gray-500 mt-0.5">{caseCodeLabel(item.reason)}{item.channel ? ` · ${caseCodeLabel(item.channel)}` : ''}</div>}
+                  {item.state === 'verification_pending' && (
+                    item.verificationUrl && isHttpUrl(item.verificationUrl) ? (
+                      <a href={item.verificationUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline mt-1">
+                        <ExternalLink size={12} /> Open the broker&apos;s confirmation link
+                      </a>
+                    ) : <div className="text-[11px] text-gray-500 mt-0.5">Waiting on the broker&apos;s confirmation email</div>
+                  )}
+                  {item.playbook?.length > 0 && (
+                    <ol className="list-decimal list-inside space-y-0.5 text-xs text-gray-300 mt-1.5">
+                      {item.playbook.map((step, i) => <li key={i}>{step}</li>)}
+                    </ol>
+                  )}
+                  {item.disclosedFields?.length > 0 && (
+                    <div className="text-[11px] text-gray-500 mt-1">
+                      Fields to disclose:{' '}
+                      {item.disclosedFields.map((f) => (
+                        <span key={f} className="inline-block text-[10px] px-1.5 py-0.5 mr-1 rounded border border-port-border text-gray-400">{f}</span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {item.state === 'blocked' && item.searchUrl && isHttpUrl(item.searchUrl) && (

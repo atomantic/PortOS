@@ -629,15 +629,17 @@ export async function runOptOutPass({
 
 /**
  * Aggregate the cases that need a human: `human_task_queued` (auto-submit off,
- * fax/phone/gov-ID channels, mid-flow surprises) and `blocked` (anti-bot walls).
+ * fax/phone/gov-ID channels, mid-flow surprises), `blocked` (anti-bot walls) and
+ * `verification_pending` (the broker's confirmation link awaits a click).
  * Each item carries the broker, the reason, the prepared disclosure, and the
  * playbook so the UI digest is an actionable checklist. Read-only.
  */
 export async function getOptOutDigest({ subjectId } = {}) {
   const resolvedSubjectId = resolveSubjectId(subjectId);
-  const [human, blocked] = await Promise.all([
+  const [human, blocked, verifying] = await Promise.all([
     listBrokerCases({ state: 'human_task_queued', subjectId: resolvedSubjectId, includeIdentity: true }),
     listBrokerCases({ state: 'blocked', subjectId: resolvedSubjectId, includeIdentity: true }),
+    listBrokerCases({ state: 'verification_pending', subjectId: resolvedSubjectId, includeIdentity: true }),
   ]);
   const toItem = (c) => ({
     caseId: c.id,
@@ -655,15 +657,18 @@ export async function getOptOutDigest({ subjectId } = {}) {
     // "check manually in your browser" (the sanctioned path past a bot wall).
     // Decrypted from the sealed identity evidence (#8333); null once erased.
     searchUrl: c.identity?.search_url || null,
+    // The broker's confirmation link, sealed like searchUrl; null once erased.
+    verificationUrl: c.identity?.verification_url || null,
     playbook: c.evidence?.playbook || [],
     nextRecheckAt: c.nextRecheckAt,
   });
-  const items = [...human.map(toItem), ...blocked.map(toItem)];
+  const items = [...human.map(toItem), ...blocked.map(toItem), ...verifying.map(toItem)];
   return {
     total: items.length,
     subjectId: resolvedSubjectId,
     humanTasks: human.length,
     blocked: blocked.length,
+    verifying: verifying.length,
     items,
   };
 }
