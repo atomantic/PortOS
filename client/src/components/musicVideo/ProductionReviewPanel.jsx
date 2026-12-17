@@ -4,7 +4,7 @@ import ArtDirectionPlanningForm from './ArtDirectionPlanningForm.jsx';
 import ProductionApprovalCard from './ProductionApprovalCard.jsx';
 import ProductionFeedbackHistory from './ProductionFeedbackHistory.jsx';
 import StoryboardPlanningForm from './StoryboardPlanningForm.jsx';
-import { useRenderOnFirstOpen } from './useRenderOnFirstOpen.js';
+import { useRenderOnFirstOpen } from './hooks/useRenderOnFirstOpen.js';
 import { reviewAnchorStyle, reviewButtonClass as buttonClass } from './controlClasses.js';
 
 const EMPTY = { cast: '', environments: '', visualLanguage: '', motionLanguage: '', guideArtifactId: null,

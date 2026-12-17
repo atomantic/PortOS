@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight } from '../icons';
-import { useRenderOnFirstOpen } from './useRenderOnFirstOpen.js';
+import { useRenderOnFirstOpen } from './hooks/useRenderOnFirstOpen.js';
 
 /**
  * A stage panel group that folds away: a native `<details>` (so it works
