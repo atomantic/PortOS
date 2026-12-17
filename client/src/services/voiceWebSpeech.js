@@ -61,7 +61,7 @@ export const startWebSpeechCapture = ({ language, ...callbacks } = {}, getCaptur
   const generation = ++webSpeechGeneration;
 
   // Barge-in: abort any in-flight turn and silence current playback
-  socket.emit('voice:interrupt');
+  socket.emit('voice:interrupt', { bargeIn: true });
   cancelVoicePlayback();
 
   const recognition = new SpeechRecognition();

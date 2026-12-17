@@ -327,6 +327,25 @@ describe('voice:text turn recovery', () => {
     }
   });
 
+  it('keeps a cut-off turn\'s unanswered words through a barge-in and drops them on any other interrupt', async () => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:text', { text: 'Example question', source: 'voice' });
+    const { state } = runTurn.mock.calls.at(-1)[0];
+    const words = { text: 'Example question', at: Date.now() };
+
+    state.unansweredSpeech = words;
+    socket.fire('voice:interrupt', { bargeIn: true });
+    expect(state.unansweredSpeech).toBe(words);
+
+    socket.fire('voice:interrupt');
+    expect(state.unansweredSpeech).toBeNull();
+
+    state.unansweredSpeech = words;
+    socket.fire('voice:reset');
+    expect(state.unansweredSpeech).toBeNull();
+  });
+
   it('emits voice:error and voice:idle when the LLM deadline expires', async () => {
     const socket = makeFakeSocket();
     registerVoiceHandlers(socket);

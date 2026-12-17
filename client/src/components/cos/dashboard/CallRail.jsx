@@ -5,7 +5,8 @@ import { ChevronRight, PhoneOff, Radio, Settings2 } from '../../icons';
 import { SchematicLabel } from '../../micrographics';
 import AvatarPortrait from '../../voice/AvatarPortrait';
 import { activeChannelOf, useAvatarLibrary } from '../../voice/useAvatarLibrary';
-import { useVoiceConsole, useVoiceEnabled } from '../../voice/VoiceWidgetGate';
+import { useVoiceCallLive, useVoiceConsole, useVoiceEnabled } from '../../voice/VoiceWidgetGate';
+import { END_CALL_EVENT } from '../../../services/voiceVisibility';
 
 function DockedConsole() {
   const hostRef = useVoiceConsole('dock');
@@ -39,12 +40,18 @@ function StandbyPortrait({ channel, dimmed }) {
  * and drops the portrait on short viewports, so a landscape phone keeps the
  * dashboard in view. Standby shows the active channel's portrait; Start call hosts
  * the voice console here, which loads the voice model and the avatar runtime,
- * so opening the dashboard never does. Hanging up or leaving the dashboard
- * returns the call to the floating handset's standby.
+ * so opening the dashboard never does. Hanging up ends the call; leaving the
+ * dashboard keeps it live in the floating handset, and coming back docks it here.
  */
 export default function CallRail() {
   const enabled = useVoiceEnabled();
-  const [onCall, setOnCall] = useState(false);
+  // A call that carried on while the user was on another page docks again here.
+  const callLive = useVoiceCallLive();
+  const [onCall, setOnCall] = useState(callLive);
+  const hangUp = () => {
+    window.dispatchEvent(new Event(END_CALL_EVENT));
+    setOnCall(false);
+  };
   const live = enabled && onCall;
   const { data: library } = useAvatarLibrary(enabled && !live);
   const channel = activeChannelOf(library);
@@ -65,7 +72,7 @@ export default function CallRail() {
           {live && (
             <button
               type="button"
-              onClick={() => setOnCall(false)}
+              onClick={hangUp}
               className="inline-flex min-h-9 items-center gap-1 rounded-md border border-port-error/40 px-2 text-xs text-port-error transition-colors hover:bg-port-error/10 pointer-coarse:min-h-11"
             >
               <PhoneOff size={13} aria-hidden="true" />

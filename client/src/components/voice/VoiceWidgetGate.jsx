@@ -35,6 +35,7 @@ const DISABLED_CONFIG = {
 
 const VoiceEnabledContext = createContext(false);
 const VoiceConsoleContext = createContext(null);
+const VoiceCallLiveContext = createContext(false);
 
 /**
  * A ref callback that hosts the call console inside the element it is attached
@@ -63,6 +64,9 @@ export const useVoiceConsole = (layout = 'page') => {
 /** Whether voice mode is on. False until the gate's config read answers. */
 export const useVoiceEnabled = () => useContext(VoiceEnabledContext);
 
+/** Whether a voice conversation is live (listening, thinking or speaking) right now. */
+export const useVoiceCallLive = () => useContext(VoiceCallLiveContext);
+
 // The fields a config read or event sets; `updated` collects them so a bootstrap
 // read that lands after an event cannot overwrite what the event already set.
 const CONFIG_FIELDS = ['enabled', 'hotkey', 'sttEngine', 'sttLanguage', 'fastPath', 'personality', 'llm', 'vad', 'tts'];
@@ -89,6 +93,7 @@ export default function VoiceWidgetGate({ children }) {
   const [config, setConfig] = useState(DISABLED_CONFIG);
   const [Widget, setWidget] = useState(null);
   const [consoleHost, setConsoleHost] = useState(null);
+  const [callLive, setCallLive] = useState(false);
   const mountedRef = useMounted();
   const loadRequestedRef = useRef(false);
   // What the widget missed while its chunk was loading, kept as two separate
@@ -234,10 +239,20 @@ export default function VoiceWidgetGate({ children }) {
 
   return (
     <VoiceEnabledContext.Provider value={enabled}>
-      <VoiceConsoleContext.Provider value={setConsoleHost}>
-        {children}
-      </VoiceConsoleContext.Provider>
-      {Widget && <Widget config={config} claimHeld={claimHeld} consoleHost={consoleHost?.element ?? null} consoleLayout={consoleHost?.layout} />}
+      <VoiceCallLiveContext.Provider value={enabled && callLive}>
+        <VoiceConsoleContext.Provider value={setConsoleHost}>
+          {children}
+        </VoiceConsoleContext.Provider>
+      </VoiceCallLiveContext.Provider>
+      {Widget && (
+        <Widget
+          config={config}
+          claimHeld={claimHeld}
+          consoleHost={consoleHost?.element ?? null}
+          consoleLayout={consoleHost?.layout}
+          onCallLive={setCallLive}
+        />
+      )}
     </VoiceEnabledContext.Provider>
   );
 }

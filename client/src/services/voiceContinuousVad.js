@@ -254,7 +254,7 @@ const handleFrame = (frame, capture) => {
         vad.silenceStartedAt = 0;
         vad.onsetFrames = 0;
         if (isTtsActive()) {
-          socket.emit('voice:interrupt');
+          socket.emit('voice:interrupt', { bargeIn: true });
           cancelVoicePlayback();
         }
         vad.speechChunks = snapshotPreRoll(vad);

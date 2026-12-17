@@ -172,13 +172,13 @@ vi.mock('../ThemeContext', () => ({
 vi.mock('../micrographics', () => ({ MicroGlyph: () => null }));
 
 import * as voiceWidgetModule from './VoiceWidget';
-import VoiceWidgetGate, { useVoiceConsole } from './VoiceWidgetGate';
+import VoiceWidgetGate, { useVoiceCallLive, useVoiceConsole } from './VoiceWidgetGate';
 import VoiceToggleButton from './VoiceToggleButton';
 import SidebarContext from '../SidebarContext';
 import * as voiceClientMock from '../../services/voiceClient';
 import { changeVoiceAvatar, fetchVoiceAvatar, saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import { updateVoiceConfig, preloadVoiceLlm, listVoiceEngines } from '../../services/apiVoice';
-import { ENGAGE_EVENT, DISENGAGE_EVENT } from '../../services/voiceVisibility';
+import { ENGAGE_EVENT, DISENGAGE_EVENT, END_CALL_EVENT } from '../../services/voiceVisibility';
 import { REALTIME_ACTIVE_EVENT } from '../../services/voiceRealtime';
 import { submitClientVoiceTurn } from '../../services/voiceTurn';
 
@@ -914,10 +914,28 @@ describe('Voice Call console', () => {
     });
     expect(ui.queryByRole('button', { name: 'End' })).not.toBeInTheDocument();
 
+    // Leaving the console page (a link, or the assistant navigating) keeps
+    // the call: the same capture carries on in the floating controls, which
+    // show even though the widget was hidden, so the live mic stays in sight.
     fireEvent.click(ui.getByRole('button', { name: 'Open mic' }));
-    rerender(<VoiceWidgetGate><main /></VoiceWidgetGate>);
-    expect(voiceClientMock.disposeCaptureOwner).toHaveBeenCalledTimes(3);
+    const startsBeforeLeaving = voiceClientMock.startContinuous.mock.calls.length;
+    function CallLiveProbe() {
+      return <output aria-label="Call live">{useVoiceCallLive() ? 'live' : 'idle'}</output>;
+    }
+    rerender(<VoiceWidgetGate><main><CallLiveProbe /></main></VoiceWidgetGate>);
+    await settle();
     expect(screen.queryByRole('region', { name: 'PortOS call console' })).not.toBeInTheDocument();
+    // A console surface opened again reads this to dock the live call.
+    expect(screen.getByRole('status', { name: 'Call live' })).toHaveTextContent('live');
+    expect(voiceClientMock.disposeCaptureOwner).toHaveBeenCalledTimes(2);
+    expect(voiceClientMock.startContinuous).toHaveBeenCalledTimes(startsBeforeLeaving);
+    expect(localStorage.getItem(HIDDEN_KEY)).toBe('0');
+    expect(screen.getByRole('complementary', { name: 'Voice assistant' })).toBeInTheDocument();
+
+    // Hang up is what ends it.
+    act(() => { window.dispatchEvent(new Event(END_CALL_EVENT)); });
+    expect(voiceClientMock.disposeCaptureOwner).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('status', { name: 'Call live' })).toHaveTextContent('idle');
   });
 
   it('docks the console for a dock host and moves it to the station layout when that host takes over', async () => {

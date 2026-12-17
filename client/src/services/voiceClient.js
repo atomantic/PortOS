@@ -97,7 +97,7 @@ export const startCapture = async () => {
   const generation = ++recorderGeneration;
   recorderStartPendingGeneration = generation;
   // Barge-in: abort any in-flight turn and silence current playback
-  socket.emit('voice:interrupt');
+  socket.emit('voice:interrupt', { bargeIn: true });
   cancelVoicePlayback();
 
   // Claimed BEFORE getUserMedia — an output-only session already in force would
