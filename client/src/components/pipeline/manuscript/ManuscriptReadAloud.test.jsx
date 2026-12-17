@@ -65,12 +65,16 @@ describe('ManuscriptReadAloud segment review', () => {
     api.rerenderNarrationSegment.mockResolvedValue({
       filename: 'fresh.wav', durationMs: 600, verification: { status: 'matched', similarity: 1, heard: 'The AI woke' },
     });
+    const playedSources = [];
+    window.HTMLMediaElement.prototype.play.mockImplementation(function () {
+      playedSources.push(this.getAttribute('src'));
+      return Promise.resolve();
+    });
     await open();
-    const playCalls = window.HTMLMediaElement.prototype.play.mock.calls.length;
-    expect(playCalls).toBeGreaterThan(0);
+    // Review rows can render before the playback effect starts the first file.
+    await waitFor(() => expect(playedSources).toContain('/data/audio/s0.wav'));
     fireEvent.click(screen.getByText('Re-render'));
-    await waitFor(() => expect(document.querySelector('audio').getAttribute('src')).toContain('fresh.wav'));
-    await waitFor(() => expect(window.HTMLMediaElement.prototype.play.mock.calls.length).toBeGreaterThan(playCalls));
+    await waitFor(() => expect(playedSources).toContain('/data/audio/fresh.wav'));
   });
 
   it('stops playback and toasts when the audio element errors', async () => {
