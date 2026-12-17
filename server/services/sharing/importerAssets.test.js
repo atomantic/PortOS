@@ -1,4 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, describe, it, expect, vi } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('portos-importer-assets-'),
+}));
+afterAll(() => cleanupTempDataRoots());
+
 import { manifestAssetRefs, copyAssetsLocally } from './importerAssets.js';
 
 const HASH = 'a'.repeat(64);
