@@ -276,6 +276,54 @@ describe('EditAppDrawer unsaved changes', () => {
   });
 });
 
+describe('EditAppDrawer guarded exits and text limits', () => {
+  it('confirms before the Configure DataDog link discards unsaved changes', async () => {
+    const onClose = vi.fn();
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <MemoryRouter>
+          {open && <EditAppDrawer app={APP} onClose={() => {
+            onClose();
+            setOpen(false);
+          }} />}
+          <Routes>
+            <Route path="/devtools/datadog" element={<h1>DataDog settings</h1>} />
+            <Route path="*" element={null} />
+          </Routes>
+        </MemoryRouter>
+      );
+    }
+    render(<Harness />);
+    await openTab('Features');
+    fireEvent.click(screen.getByLabelText('Enable DataDog Monitoring'));
+    fireEvent.click(await screen.findByRole('link', { name: 'Configure DataDog' }));
+
+    expect(screen.queryByText('DataDog settings')).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('heading', { name: 'DataDog settings' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Workflow', 'Deployment model for quality audits', 2000],
+    ['Intelligence', 'Guidance rules', 8000],
+  ])('returns to the %s tab when Save finds %s over its limit', async (tab, field, limit) => {
+    renderDrawer();
+    await openTab(tab);
+    fireEvent.change(await screen.findByLabelText(field), { target: { value: 'x'.repeat(limit + 1) } });
+    await openTab('General');
+    const save = screen.getByRole('button', { name: 'Save Changes' });
+    expect(save).toBeEnabled();
+    await act(async () => { fireEvent.click(save); });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(`${field} must be ${limit.toLocaleString('en-US')} characters or fewer.`);
+    expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
+    expect(updateApp).not.toHaveBeenCalled();
+  });
+});
+
 describe('EditAppDrawer work tracker selector', () => {
   it('renders a labeled select with the five tracker options on the Workflow tab', async () => {
     renderDrawer();
