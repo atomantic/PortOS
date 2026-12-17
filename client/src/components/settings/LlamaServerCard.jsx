@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ChevronDown, ChevronUp, Download, ExternalLink, Power, PowerOff, RefreshCw, Zap } from '../icons';
 import toast from '../ui/Toast';
@@ -90,6 +90,20 @@ export default function LlamaServerCard({
   // value the handler already started with.
   const llamaPresetIdRef = useRef(llamaPresetId);
   llamaPresetIdRef.current = llamaPresetId;
+  // A shipped preset field is empty or still `models/<file>`. Adopt the path a
+  // download resolved to (the hub snapshot for those presets) so the next start
+  // uses it. A hand-entered path outside `models/` stays. Called from both the
+  // HTTP response and the socket `complete` frame, so a dropped request or a
+  // second tab still lands the path.
+  const adoptPresetWeightPath = useCallback((presetId, role, resolvedPath) => {
+    if (!resolvedPath || presetId !== llamaPresetIdRef.current) return;
+    setLlamaForm((prev) => {
+      const current = String(prev[role] || '').trim().replace(/\\/g, '/');
+      if (current && !current.startsWith('models/')) return prev;
+      if (current === resolvedPath) return prev;
+      return { ...prev, [role]: resolvedPath };
+    });
+  }, []);
   const [showLlamaAdvanced, setShowLlamaAdvanced] = useState(false);
 
   const downloading = Object.keys(llamaDownloads).length > 0;
@@ -118,6 +132,26 @@ export default function LlamaServerCard({
     }));
   }, [llamaStatus?.presets]);
 
+  // A status refresh that now reports a weight on disk at its resolved path
+  // (the hub snapshot) replaces a still-stale `models/<file>` placeholder for the
+  // active preset. Only placeholders: an empty projector is the user's text-only
+  // choice, and must not be re-armed on every refresh.
+  useEffect(() => {
+    const preset = llamaStatus?.presets?.find((p) => p.id === llamaPresetIdRef.current);
+    if (!preset) return;
+    setLlamaForm((prev) => {
+      let next = prev;
+      for (const role of ['model', 'draftModel', 'projector']) {
+        const entry = preset[role];
+        if (!entry?.exists || !entry.path) continue;
+        const current = String(next[role] || '').trim().replace(/\\/g, '/');
+        if (!current.startsWith('models/') || current === entry.path) continue;
+        next = { ...next, [role]: entry.path };
+      }
+      return next;
+    });
+  }, [llamaStatus?.presets]);
+
   // Byte progress for an in-flight GGUF download. Frames are adopted no matter
   // who started the transfer — a reload mid-download, or a second tab, would
   // otherwise sit on whatever byte count the last status fetch happened to
@@ -128,6 +162,7 @@ export default function LlamaServerCard({
       if (!frame?.presetId || !frame?.role) return;
       const key = downloadKey(frame.presetId, frame.role);
       if (frame.event === 'complete' || frame.event === 'error' || frame.event === 'cancelled') {
+        if (frame.event === 'complete') adoptPresetWeightPath(frame.presetId, frame.role, frame.path);
         setLlamaDownloads((prev) => {
           if (!prev[key]) return prev;
           const next = { ...prev };
@@ -144,7 +179,7 @@ export default function LlamaServerCard({
     };
     const stopLlamaServerDownload = subscribeSocketEvent('llamaServer:download', handleDownloadProgress);
     return () => stopLlamaServerDownload();
-  }, [onRefresh]);
+  }, [onRefresh, adoptPresetWeightPath]);
 
   // Hand-editing a path the preset supplied means the form no longer describes
   // that preset — say Custom rather than keep claiming the preset is in effect.
@@ -228,16 +263,7 @@ export default function LlamaServerCard({
       // Custom catch below owns the failure toast — `silent` keeps apiCore from
       // firing a second one for the same error.
       const res = await downloadSpecDecodeModel(presetId, role, { silent: true });
-      // A shipped preset field is empty or still `models/<file>`. Adopt the
-      // path the download wrote (the hub snapshot for those presets) so the
-      // next start uses it. A hand-entered path outside `models/` stays.
-      if (res?.path && presetId === llamaPresetIdRef.current) {
-        setLlamaForm((prev) => {
-          const current = String(prev[role] || '').trim().replace(/\\/g, '/');
-          if (current && !current.startsWith('models/')) return prev;
-          return { ...prev, [role]: res.path };
-        });
-      }
+      adoptPresetWeightPath(presetId, role, res?.path);
       toast.success(res?.alreadyDownloaded
         ? `${res.path} is already on disk`
         : `${res?.path || 'Model'} downloaded`);
