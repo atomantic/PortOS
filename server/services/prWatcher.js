@@ -347,7 +347,7 @@ const INVALID_HANDOFF = Symbol('invalid-handoff');
 const CLEANUP_REQUIRES_RECOVERY = new Set([
   'receipt-checkout-locked', 'receipt-checkout-head-unverified', 'receipt-pr-head-changed',
   'pr-completion-human-handoff', 'checkout-head-changed', 'checkout-branch-changed',
-  'checkout-lock-changed', 'checkout-not-found', 'checkout-primary', 'protected-branch',
+  'checkout-lock-changed', 'checkout-primary', 'protected-branch',
 ]);
 
 // An agent handoff (#12247) pins the coordinator to one reviewed head. A legacy
@@ -492,7 +492,8 @@ async function finishMergedReceipt(app, entry, binding) {
  * head drops the binding and dispatches the recorded review/validation policy.
  */
 export function processPendingMergePrs(app, { spendTicks = true, receipts = null } = {}) {
-  return joinPendingMergeSweep(app?.id, () => runPendingMergePrs(app, { spendTicks, receipts }));
+  return joinPendingMergeSweep(app?.id, () => runPendingMergePrs(app, { spendTicks, receipts }),
+    { spendTicks, fullQueue: receipts === null });
 }
 
 /** A reconciliation click wakes only existing, bound receipts on local unlocked
@@ -509,7 +510,7 @@ export async function nudgeLocalPendingMergePrs(appId, deps = {}) {
   const locked = new Set(trees.filter(tree => tree.locked).map(tree => tree.branch?.replace(/^refs\/heads\//, '')));
   const local = new Set(branches.map(branch => branch.name).filter(branch => !locked.has(branch)));
   const receipts = readPendingMergePrs(app).filter(entry => entry.handoff?.receiptId && local.has(entry.prBranch))
-    .map(entry => JSON.stringify(entry.handoff));
+    .map(entry => entry.handoff.receiptId);
   if (!receipts.length) return { ok: true, checked: 0 };
   return processPendingMergePrs(app, { spendTicks: false, receipts });
 }
@@ -517,14 +518,20 @@ export async function nudgeLocalPendingMergePrs(appId, deps = {}) {
 // The timer sweep, the task-generator sweep and a receipt sweep can overlap:
 // a caller joins the app's in-flight pass rather than double-escalating or
 // double-merging the same entry. Registration is synchronous, so a pass started
-// by one caller is visible to the next before either awaits.
-function joinPendingMergeSweep(appId, start) {
+// by one caller is visible to the next before either awaits. A caller joins the
+// newest pass only if that pass covers what it needs (the whole queue, and a
+// tick charge when it spends one); otherwise it runs after that pass, so a
+// narrow receipt nudge never absorbs the 30-minute timer's full sweep.
+function joinPendingMergeSweep(appId, start, { spendTicks = false, fullQueue = true } = {}) {
   if (!appId) return start();
-  const inFlight = pendingMergeSweeps.get(appId);
-  if (inFlight) return inFlight;
-  const settled = start().finally(() => pendingMergeSweeps.delete(appId));
-  pendingMergeSweeps.set(appId, settled);
-  return settled;
+  const tail = pendingMergeSweeps.get(appId);
+  if (tail && (tail.fullQueue || !fullQueue) && (tail.spendTicks || !spendTicks)) return tail.promise;
+  const entry = { spendTicks, fullQueue };
+  entry.promise = (tail ? tail.promise.catch(() => null).then(start) : start()).finally(() => {
+    if (pendingMergeSweeps.get(appId) === entry) pendingMergeSweeps.delete(appId);
+  });
+  pendingMergeSweeps.set(appId, entry);
+  return entry.promise;
 }
 
 // Each per-entry step answers `{ outcome, tally }`: `outcome` is the entry to
@@ -758,21 +765,27 @@ async function processPendingMergeEntry(stored, ctx) {
 async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
   // Reconcile against the entire live queue, even for empty or receipt-only
   // sweeps. Read it under the queue's write lock so a new receipt is preserved.
+  // The caller's snapshot may predate earlier apps' gh sweeps, so the fresh
+  // read taken under the write lock owns the queue and the sweep context.
+  let freshApp = app;
   if (app?.id) await queuePendingMergeWrite(async () => {
     const current = await getAppById(app.id);
-    if (current) await withdrawUnqueuedPendingWarnings(current);
+    if (current) {
+      freshApp = current;
+      await withdrawUnqueuedPendingWarnings(current);
+    }
   });
-  const pending = readPendingMergePrs(app).map(normalizePendingMerge).filter(Boolean)
-    .filter(entry => receipts === null || receipts.includes(JSON.stringify(entry.handoff)));
+  const pending = readPendingMergePrs(freshApp).map(normalizePendingMerge).filter(Boolean)
+    .filter(entry => receipts === null || (entry.handoff?.receiptId && receipts.includes(entry.handoff.receiptId)));
   if (pending.length === 0) return { ok: true, checked: 0, merged: 0, escalated: 0, timedOut: 0 };
 
-  const origin = await getOriginInfo(app?.repoPath).catch(() => null);
+  const origin = await getOriginInfo(freshApp?.repoPath).catch(() => null);
   const repoSpec = githubRepoSpec(origin);
   if (!repoSpec) return { ok: false, reason: 'not-a-github-repo' };
 
   // Run gh as the account THIS app's repo needs, not gh's ambient active login
   // (#7540) — mirrors appPullRequests.fetchGithubPullRequests.
-  const forgeExec = await resolveForgeExecOptions(app?.repoPath, { forgeAccount: app?.forgeAccount });
+  const forgeExec = await resolveForgeExecOptions(freshApp?.repoPath, { forgeAccount: freshApp?.forgeAccount });
 
   // Skip rather than poll every pending PR into an `errors` count we can't act on.
   const forge = await ensureForgeReachable('pr-watcher pending-merge', {
@@ -781,7 +794,7 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
   });
   if (!forge.ok) return { ok: false, reason: 'forge-unreachable', forgeStatus: forge.status };
 
-  const ctx = { app, origin, repoSpec, forgeExec, charge: spendTicks ? 1 : 0 };
+  const ctx = { app: freshApp, origin, repoSpec, forgeExec, charge: spendTicks ? 1 : 0 };
   const outcomes = new Map();
   const withheldGenerations = new Map();
   const timedOut = new Set();
@@ -861,7 +874,7 @@ export async function sweepPendingMergePrs() {
  * never throws: the timer sweep remains the owner of every queued entry.
  */
 export function _sweepPendingMergeApp(appId) {
-  const inFlight = pendingMergeSweeps.get(appId);
+  const inFlight = pendingMergeSweeps.get(appId)?.promise;
   if (!inFlight) return receiptSweep(appId);
   // That pass read the queue before this receipt was written: reload it once the
   // pass settles. Receipts arriving meanwhile share the one follow-up pass.
@@ -879,7 +892,7 @@ function receiptSweep(appId) {
     // A timer sweep may join this pass, so it answers in the same result shape.
     const app = await getAppById(appId);
     return app ? runPendingMergePrs(app, { spendTicks: false }) : { ok: false, reason: 'app-not-found' };
-  }).catch((err) => {
+  }, { spendTicks: false, fullQueue: true }).catch((err) => {
     console.error(`❌ Receipt pending-merge sweep failed for app ${appId}: ${err.message}`);
     return null;
   });
