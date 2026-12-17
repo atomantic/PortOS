@@ -342,13 +342,22 @@ describe('instances.js', () => {
       expect(peer.name).toBe('10.0.0.3');
     });
 
-    it('should accept names like null/undefined/NaN as valid hostnames', async () => {
+    it('should accept NaN as a valid hostname', async () => {
       readJSONFile.mockResolvedValue({ self: null, peers: [] });
       fetch.mockRejectedValue(new Error('not reachable'));
 
-      const peer = await addPeer({ address: '10.0.0.4', name: 'null' });
+      const peer = await addPeer({ address: '10.0.0.4', name: 'NaN' });
 
-      expect(peer.name).toBe('null');
+      expect(peer.name).toBe('NaN');
+    });
+
+    it.each(['null', ' Undefined '])('falls back to the address when the name is the literal %j (#23731)', async (name) => {
+      readJSONFile.mockResolvedValue({ self: null, peers: [] });
+      fetch.mockRejectedValue(new Error('not reachable'));
+
+      const peer = await addPeer({ address: '10.0.0.4', name });
+
+      expect(peer.name).toBe('10.0.0.4');
     });
 
     it('should use custom port when specified', async () => {
@@ -644,13 +653,13 @@ describe('instances.js', () => {
       expect(result).toBeNull();
     });
 
-    it('should accept names like undefined as valid hostnames', async () => {
+    it.each(['undefined', 'null'])('keeps the existing name when renamed to the literal %j (#23731)', async (name) => {
       const peers = [{ id: 'peer-1', name: 'good-name', enabled: true }];
       readJSONFile.mockResolvedValue({ self: null, peers });
 
-      const result = await updatePeer('peer-1', { name: 'undefined' });
+      const result = await updatePeer('peer-1', { name });
 
-      expect(result.name).toBe('undefined');
+      expect(result.name).toBe('good-name');
     });
 
     it('should set a credential on a peer', async () => {
@@ -1559,6 +1568,20 @@ describe('instances.js', () => {
       expect(result.name).toBe('proper-hostname');
     });
 
+    it('keeps an IP-address name when the probed hostname is the literal "null" (#23731)', async () => {
+      const peer = makePeer({ name: '10.0.0.1' });
+      readJSONFile.mockResolvedValue({ self: null, peers: [peer] });
+
+      fetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ instanceId: 'r-id', hostname: 'null' }) })
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce({ ok: false });
+
+      const result = await probePeer(peer);
+
+      expect(result.name).toBe('10.0.0.1');
+    });
+
     it('should emit peer:online when transitioning to online', async () => {
       const peer = makePeer({ status: 'offline' });
       const peers = [peer];
@@ -2034,6 +2057,15 @@ describe('instances.js', () => {
 
       // Name preserved because 'good-name' is not an IP address
       expect(result.peer.name).toBe('good-name');
+    });
+
+    it('keeps an IP-address name when the announced name is the literal "undefined" (#23731)', async () => {
+      const existing = { id: 'p1', address: '10.0.0.5', port: 5555, instanceId: 'remote', name: '10.0.0.5', status: 'offline', directions: [] };
+      readJSONFile.mockResolvedValue({ self: null, peers: [existing] });
+
+      const result = await announce({ address: '10.0.0.5', port: 5555, instanceId: 'remote', name: 'undefined' });
+
+      expect(result.peer.name).toBe('10.0.0.5');
     });
 
     it('should not duplicate inbound direction on re-announce', async () => {

@@ -51,10 +51,15 @@ export function sanitizePeerForClient(peer) {
   return { ...safePeer, auth, hasSyncSecret: Boolean(peer.syncSecret), syncCategories: resolveEffectiveCategories(peer, { masterSwitch: false }) };
 }
 
+// A stringified null/undefined (form value, announce payload, health hostname)
+// is a missing name, not a peer called "null" — it would render as "Hosted on null".
+const STRINGIFIED_ABSENT_NAMES = new Set(['null', 'undefined']);
+
 export function validName(name, fallback) {
   if (!name || typeof name !== 'string') return fallback;
-  if (!name.trim()) return fallback;
-  return name.trim();
+  const trimmed = name.trim();
+  if (!trimmed || STRINGIFIED_ABSENT_NAMES.has(trimmed.toLowerCase())) return fallback;
+  return trimmed;
 }
 
 /**
