@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
-const fault = vi.hoisted(() => ({ kind: null, countdown: 0 }));
+const fault = vi.hoisted(() => ({ kind: null, countdown: 0, gate: null, entered: null }));
 // Mirrors calendarSync.getEvents: a bounded page plus the filtered window's total.
 const source = vi.hoisted(() => ({ events: [], calls: [] }));
 vi.mock('../lib/fileUtils.js', async original => {
@@ -13,6 +13,7 @@ vi.mock('../lib/fileUtils.js', async original => {
     overrides: {
       atomicWrite: async (path, ...args) => {
         const kind = path.endsWith('goals.json') ? 'goals' : 'review';
+        if (kind === 'review' && fault.gate) { fault.entered?.(); await fault.gate; }
         if (kind === fault.kind && --fault.countdown === 0) throw new Error('injected write failure');
         return actual.atomicWrite(path, ...args);
       }
@@ -57,6 +58,8 @@ let review;
 let goals;
 beforeEach(async () => {
   fault.kind = null;
+  fault.gate = null;
+  fault.entered = null;
   source.events = ['event-a', 'event-b', '__proto__', 'constructor', 'toString'].map(id => ({ id }));
   source.calls = [];
   vi.resetModules();
@@ -100,6 +103,25 @@ describe('daily review pagination', () => {
     expect(page.events.map(event => event.id)).toEqual(['event-2', 'event-3']);
     expect(page).toMatchObject({ total: 5, nextOffset: 4, hasMore: true });
     expect(page.summary.unreviewed).toBe(5);
+  });
+});
+
+describe('live restore fence', () => {
+  it('drains an admitted review write before restoring and holds later turns out until it finishes', async () => {
+    const events = [];
+    let release;
+    fault.gate = new Promise(resolve => { release = resolve; });
+    const entered = new Promise(resolve => { fault.entered = resolve; });
+    const admitted = review.confirmEvent(date, input);
+    await entered;
+    const restoring = review.withLiveRestore(async () => { events.push((await read(reviewPath)).confirmations['event-a'] ? 'restore-after-write' : 'restore-before-write'); });
+    const later = review.getDailyReview(date).then(() => events.push('later-done'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(events).toEqual([]);
+    fault.gate = null;
+    release();
+    await Promise.all([admitted, restoring, later]);
+    expect(events).toEqual(['restore-after-write', 'later-done']);
   });
 });
 

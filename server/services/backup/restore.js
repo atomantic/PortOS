@@ -828,6 +828,9 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     hold: async inner => (await import('../identity/store.js')).withLiveRestore(inner),
   },
   cachedStoreOwner('calendar/accounts.json', () => import('../calendarAccounts.js')),
+  // Cache writers precede review writers: a confirmation holds the account's cache turn, then its review turn.
+  cachedStoreOwner('calendar/cache', () => import('../calendarSync.js')),
+  cachedStoreOwner('calendar/daily-reviews', () => import('../dailyReview.js')),
   {
     name: 'epigenetic interventions',
     appliesTo: scope => restoresFile(scope, 'meatspace/epigenetic.json'),

@@ -14,9 +14,16 @@ import * as calendarSync from './calendarSync.js';
 import * as calendarAccounts from './calendarAccounts.js';
 import { getGoals, reconcileCalendarProgress } from './identity.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
+import { createFileWorkFence } from '../lib/fileWriteQueue.js';
 
 const REVIEW_DIR = join(PATHS.calendar, 'daily-reviews');
-const reviewQueue = createKeyCachedQueue();
+const dateQueue = createKeyCachedQueue();
+// Live restore drains admitted review turns before replacing `calendar/daily-reviews`
+// and holds new ones out until it finishes.
+const reviewFence = createFileWorkFence();
+const reviewQueue = (date, work) => reviewFence.run(() => dateQueue(date, work));
+
+export const withLiveRestore = restore => reviewFence.exclusive(restore);
 
 async function loadReview(date) {
   await ensureDir(REVIEW_DIR, { mode: 0o700 });
