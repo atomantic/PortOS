@@ -72,8 +72,13 @@ describe('Telegram bot and bridge operator authority', () => {
     await expectRemoteRefusal(mounts, ['post', '/api/telegram/test', { message: 'Test message' }, telegramEffects.sendMessage]);
   });
 
+  it('refuses a remote caller reading the status (#24004)', async () => {
+    await expectRemoteRefusal(mounts, ['get', '/api/telegram/status', undefined, telegramEffects.getStatus]);
+  });
+
   it('preserves local and delegated-agent Telegram operations', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
+      ['get', '/api/telegram/status', undefined, telegramEffects.getStatus, 200],
       ['put', '/api/telegram/config', { token: 'new-token', chatId: '87654321' }, telegramEffects.init, 200],
       ['post', '/api/telegram/test', { message: 'Hello from test' }, telegramEffects.sendMessage, 200],
       ['put', '/api/telegram/method', { method: 'mcp-bridge' }, bridgeEffects.init, 200],

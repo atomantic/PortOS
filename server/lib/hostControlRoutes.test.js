@@ -62,6 +62,14 @@ describe('isHostControlRoute (#16018)', () => {
     }
   });
 
+  it('gates the Telegram and self-update reads by mount (#24004)', () => {
+    for (const path of ['/api/telegram/status', '/api/update/status', '/api/update/software/history']) {
+      expect(READ_ACCESS_BY_MOUNT[readAccessMountFor(path)], path).toBe('operator');
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+    }
+  });
+
   it('gates a new read under an operator mount with no further edit (#23660)', () => {
     for (const path of ['/api/github/example-new-read', '/api/jira/example/new/read', '/API/Notes/Example-New-Read//']) {
       expect(hostControlGetRouteFor('GET', path), path).toBeNull();
@@ -159,7 +167,6 @@ describe('isHostControlRoute (#16018)', () => {
     expect(hostControlGetRouteFor('POST', '/api/scaffold/directories')).toBeNull();
     expect(hostControlGetRouteFor('GET', '/api/browser/logs')).toBe('GET /api/browser/logs');
     expect(hostControlGetRouteFor('GET', '/api/apps/app-001/logs')).toBe('GET /api/apps/:id/logs');
-    expect(hostControlGetRouteFor('GET', '/api/update/software/homebrew')).toBe('GET /api/update/software/homebrew');
     expect(isHostControlRoute('GET', '/api/agents')).toBe(true);
     for (const path of [
       '/api/cos/mind', '/api/cos/mind/stream', '/api/cos/mind/context', '/api/cos/mind/journal',
