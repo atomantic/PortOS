@@ -105,3 +105,59 @@ it.skipIf(!chrome)('puts controls beside chat when the workspace fits and stacks
     await page.close();
   }
 }, 30_000);
+
+it.skipIf(!chrome)('fits the repository shortcut on a phone and updates the previously opened Tools panel', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 800 } });
+  try {
+    const app = { id: 'example', name: 'Example', available: true, repository: 'example/project', forge: 'github' };
+    const config = {
+      persistentMindCapabilities: { createTasks: true, allowedAppIds: [] },
+      persistentMindMaintainer: { enabled: false, appIds: [], intervalMinutes: 60 },
+    };
+    await page.route('**/socket.io/**', route => route.abort());
+    await page.route('**/api/**', route => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      if (pathname === '/api/cos/config' && request.method() === 'PUT') {
+        const patch = request.postDataJSON();
+        Object.assign(config.persistentMindCapabilities, patch.persistentMindCapabilities);
+        Object.assign(config.persistentMindMaintainer, patch.persistentMindMaintainer);
+      }
+      const roster = [{ ...app, granted: config.persistentMindCapabilities.allowedAppIds.includes(app.id) }];
+      const payloads = {
+        '/api/cos/mind': { state: { status: 'paused' }, identity: { name: 'Sample Mind' }, events: [], capabilities: config.persistentMindCapabilities },
+        '/api/cos/mind/tools': { capabilities: config.persistentMindCapabilities, managedApps: roster, tools: [] },
+        '/api/cos/mind/maintainer': { role: config.persistentMindMaintainer, availableApps: roster },
+        '/api/cos/config': config,
+        '/api/providers': { providers: [] },
+      };
+      return route.fulfill({ json: payloads[pathname] ?? {} });
+    });
+    await page.goto(`${fixture.origin}cos/mind`);
+    await page.getByRole('button', { name: 'Tools & permissions' }).click();
+    const grant = page.getByRole('checkbox', { name: 'Example', exact: true });
+    expect(await grant.isChecked()).toBe(false);
+    await page.getByRole('tab', { name: 'Context' }).click();
+    const scope = page.getByRole('group', { name: 'Repository scope' });
+    await scope.getByRole('button', { name: 'Select and allow all' }).click();
+    await page.setViewportSize({ width: 320, height: 700 });
+    const rect = await scope.boundingBox();
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(320);
+    expect(await scope.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    for (const button of await scope.getByRole('button').all()) {
+      const box = await button.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(rect.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(rect.x + rect.width);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.getByRole('button', { name: 'Save maintainer settings' }).click();
+    await page.getByText('Maintainer settings saved.').waitFor();
+    await page.getByRole('button', { name: 'Review app permissions' }).click();
+    await grant.and(page.locator(':checked')).waitFor();
+    expect(await page.getByRole('button', { name: 'Allow all listed apps' }).isDisabled()).toBe(true);
+    expect(config.persistentMindMaintainer).toMatchObject({ enabled: false, appIds: ['example'] });
+  } finally {
+    await page.close();
+  }
+}, 30_000);

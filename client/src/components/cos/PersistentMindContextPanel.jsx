@@ -111,7 +111,7 @@ const harnessTone = (recommendation) => recommendation === 'recommended'
   ? 'success'
   : recommendation === 'unavailable' ? 'error' : 'info';
 
-export default function PersistentMindContextPanel({ context, limits, view, onViewChange, onOpenTools, onOpenProfile, runtimeDetails }) {
+export default function PersistentMindContextPanel({ context, limits, view, onViewChange, onOpenTools, onAccessSaved, onOpenProfile, runtimeDetails }) {
   const { data, loading, error, refetch, updateData } = context;
   const [promptEdit, setPromptEdit] = useState(null);
   const [playbookEdit, setPlaybookEdit] = useState(null);
@@ -254,7 +254,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
         className="min-h-11 shrink-0 rounded-lg border border-port-border px-3 text-sm text-port-text">
         {step.id === 'profile' ? 'Open AI profile' : 'Review tools'}
       </button>} />
-      <PersistentMindMaintainerControls onOpenTools={onOpenTools} />
+      <PersistentMindMaintainerControls onOpenTools={onOpenTools} onAccessSaved={onAccessSaved} />
       </div>}
 
       {view === 'identity' && (
