@@ -37,6 +37,7 @@ const {
   PULL_DENY_UNKNOWN_PEER,
   PULL_DENY_OUTBOUND,
   PULL_DENY_CATEGORY,
+  PULL_DENY_PAIR_AUTH_REQUIRED,
 } = await import('./peerPullAuthorization.js');
 const { peerAllowsOutbound, peerHasCategory } = await import('./peerSyncShared.js');
 
@@ -117,6 +118,41 @@ describe('peerPullAuthorization', () => {
     ]) {
       await expect(authorizePeerPull(request, scope)).rejects.toMatchObject({ status: 403, code: 'PEER_PULL_FORBIDDEN' });
     }
+  });
+
+  describe('paired peer identity', () => {
+    const pairedPeer = (overrides = {}) => universePeer({ id: 'paired-peer', syncSecret: 'p'.repeat(32), ...overrides });
+    const anonymous = { enabled: false, authenticated: false, method: null };
+
+    it('refuses a paired peer id claimed without its verified pair credential on every route shape', async () => {
+      setPeers(pairedPeer());
+      for (const scope of [{}, { recordKind: 'universe' }, { syncCategory: 'universe' }, { alwaysEnforce: true }, { syncCategory: 'brain', alwaysEnforce: true, allowOperator: true }]) {
+        for (const portosAuthContext of [undefined, anonymous]) {
+          await expect(authorizePeerPull({ ...req(PEER_A), socket: { remoteAddress: '203.0.113.7' }, portosAuthContext }, scope))
+            .rejects.toMatchObject({ status: 403, code: 'PEER_PULL_FORBIDDEN', context: { reason: PULL_DENY_PAIR_AUTH_REQUIRED } });
+        }
+      }
+      // A session is not the peer: outside an operator exception it cannot borrow the peer's sharing scope either.
+      await expect(authorizePeerPull({ ...req(PEER_A), portosAuthContext: { enabled: true, authenticated: true, method: 'session' } }, { alwaysEnforce: true }))
+        .rejects.toMatchObject({ status: 403, context: { reason: PULL_DENY_PAIR_AUTH_REQUIRED } });
+    });
+
+    it('serves the paired peer once its pair credential (or the instance password) is verified', async () => {
+      setPeers(pairedPeer());
+      await expect(authorizePeerPull({ ...req(null), portosAuthContext: { enabled: false, authenticated: true, method: 'peer', peerId: 'paired-peer' } }, { alwaysEnforce: true }))
+        .resolves.toMatchObject({ allowed: true, callerId: PEER_A });
+      await expect(authorizePeerPull({ ...req(PEER_A), portosAuthContext: { enabled: true, authenticated: true, method: 'basic' } }, { alwaysEnforce: true }))
+        .resolves.toMatchObject({ allowed: true, callerId: PEER_A });
+    });
+
+    it('keeps the local operator exception and unpaired password-free federation', async () => {
+      setPeers(pairedPeer());
+      await expect(authorizePeerPull({ ...req(PEER_A), socket: { remoteAddress: '127.0.0.1' }, portosAuthContext: anonymous }, { syncCategory: 'brain', alwaysEnforce: true, allowOperator: true }))
+        .resolves.toMatchObject({ allowed: true, callerId: null });
+      setPeers(pairedPeer({ syncSecret: 'short' }));
+      await expect(authorizePeerPull({ ...req(PEER_A), portosAuthContext: anonymous }, { alwaysEnforce: true }))
+        .resolves.toMatchObject({ allowed: true, callerId: PEER_A });
+    });
   });
 
   describe('decidePeerPull', () => {

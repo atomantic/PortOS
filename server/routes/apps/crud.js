@@ -63,7 +63,10 @@ async function withGitRepoFlag(app) {
 router.get('/quality-federation', asyncHandler(async (req, res) => {
   const { days, repository, repositories, categories } = validateRequest(appQualityFederationQuerySchema, req.query);
   // `repository` keeps the v1 body. `repositories` is the list pull; older callers omit it.
-  const payload = await exportPortosQuality(req.get('X-PortOS-Instance-Id'), days, {}, repository, categories, repositories);
+  // Same caller gate as every other peer pull, so a paired peer's id is honored only with its verified pair credential.
+  const { authorizePeerPull } = await import('../../services/sharing/peerPullAuthorization.js');
+  const { callerId } = await authorizePeerPull(req, { route: 'quality-federation', alwaysEnforce: true });
+  const payload = await exportPortosQuality(callerId, days, {}, repository, categories, repositories);
   if (!payload) throw new ServerError('Quality sharing requires a registered enabled sync peer and a known repository', {
     status: 403,
     code: 'PEER_PULL_FORBIDDEN',
