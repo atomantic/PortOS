@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import SceneResearchSeed from './SceneResearchSeed.jsx';
 
 const handlers = vi.hoisted(() => new Map());
-vi.mock('../../../services/socket', () => ({ default: { on: (event, handler) => handlers.set(event, handler), off: (event) => handlers.delete(event) } }));
+const emitSocket = (event, payload) => handlers.get(event)?.forEach((handler) => handler(payload));
+vi.mock('../../../services/socket', () => ({ default: { on: (event, handler) => handlers.set(event, (handlers.get(event) || new Set()).add(handler)), off: (event, handler) => handlers.get(event)?.delete(handler) } }));
 vi.mock('../../../hooks/useProviderModels.js', () => ({ default: () => ({ providers: [], selectedProviderId: 'example-api', selectedModel: '', availableModels: [], loading: false,
   setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn() }) }));
 vi.mock('../../ProviderModelSelector.jsx', () => ({ default: () => null }));
@@ -27,7 +28,7 @@ describe('a shot\'s Research and seed step', () => {
     expect(start).toHaveBeenCalledWith('mv-1', 's1', expect.objectContaining({ subject: 'Example Breed', count: 3, providerId: 'example-api' }), { silent: true });
 
     const saved = { ...scene, researchReferences: [photo], frameReferenceIds: [photo.id, 'set'] };
-    act(() => handlers.get('music-video:research-seed')({ projectId: 'mv-1', sceneId: 's1', status: 'done', added: 1, project: { scenes: [saved] } }));
+    act(() => emitSocket('music-video:research-seed', { projectId: 'mv-1', sceneId: 's1', status: 'done', added: 1, project: { scenes: [saved] } }));
     expect(onEditLocal).toHaveBeenCalledWith('s1', { researchReferences: [photo], frameReferenceIds: [photo.id, 'set'] });
     expect(screen.getByRole('status').textContent).toContain('Added 1 photo');
 

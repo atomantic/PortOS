@@ -5,7 +5,8 @@ import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import InfoTooltip from '../ui/InfoTooltip';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
-import { cancelMusicVideoResearch, getMusicVideoResearchRuns } from '../../services/apiMusicVideoStories.js';
+import useMusicVideoResearchRuns from '../../hooks/useMusicVideoResearchRuns.js';
+import { cancelMusicVideoResearch } from '../../services/apiMusicVideoStories.js';
 
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 const COUNTS = [1, 2, 3, 4];
@@ -53,20 +54,18 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
     return () => stopResearchSeed();
   }, [projectId, key, value]);
 
-  // A reload loses the run this form started; opening the form reattaches to it so it can still be
-  // canceled. Gated on `open` so a page of closed shot forms costs no request.
+  // A reload loses the run this form started; the project-wide run list (one shared request) reattaches
+  // it so it shows and cancels without the form being opened.
+  const runs = useMusicVideoResearchRuns(projectId);
+  const current = runs.find((r) => r[key] === value);
+  const currentRunId = current?.runId;
+  const currentCanceling = current?.status === 'cancelling';
   useEffect(() => {
-    if (!open) return undefined;
-    let active = true;
-    getMusicVideoResearchRuns(projectId, { silent: true }).then((result) => {
-      const current = result?.runs?.find((r) => r[key] === value);
-      if (!active || !current) return;
-      setStatus((prev) => prev ?? 'running');
-      setRunId((prev) => prev ?? current.runId);
-      setCanceling(current.status === 'cancelling');
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [open, projectId, key, value]);
+    if (!currentRunId) return;
+    setStatus((prev) => prev ?? 'running');
+    setRunId((prev) => prev ?? currentRunId);
+    setCanceling(currentCanceling);
+  }, [currentRunId, currentCanceling]);
 
   const cancel = async () => {
     setCanceling(true);
