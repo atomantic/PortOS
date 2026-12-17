@@ -4,11 +4,36 @@
  */
 import { describe, it, expect } from 'vitest';
 import { trackedJsxFiles, maskedSourceOf, rawSourceOf, openingTagAt, forEachOpeningTag, lineOf, isUnnamedIconOnlyButton } from '../../a11yScanCore.js';
-import { maskComments, isResponsiveHiddenOnlyLabelControl, } from '../../a11yScanNames.js';
+import { maskComments, attributeValue, isResponsiveHiddenOnlyLabelControl, } from '../../a11yScanNames.js';
 import { hasCallerSuppliedName } from '../../a11yScanWrappers.js';
 import { unreachableClickTargets, unnamedControlAnchors, CONTROL_NAME_RULES, isNamed, namesId } from '../../a11yScanRules.js';
 
 describe('a11y conventions: controlNames', () => {
+  it('gives every <button> inside a <form> an explicit type', () => {
+    // An untyped button defaults to type="submit", so a cancel/toggle/helper
+    // button in a form submits it. A `{...props}` spread may carry the type.
+    const typeless = (src) => {
+      const found = [];
+      for (const node of forEachOpeningTag(src, 'button')) {
+        if (/\{\s*\.\.\./.test(node.tag) || attributeValue(node.tag, 'type') !== null) continue;
+        for (let p = node.parent; p; p = p.parent) {
+          if (p.name === 'form') { found.push(node); break; }
+        }
+      }
+      return found;
+    };
+    expect(typeless('<form><button onClick={x}>Go</button></form>')).toHaveLength(1);
+    expect(typeless('<form><button type="button">Go</button></form>')).toEqual([]);
+    expect(typeless('<div><button>Go</button></div>')).toEqual([]);
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      const src = rawSourceOf(file);
+      if (!src.includes('<form')) continue;
+      for (const node of typeless(src)) offenders.push(`${file}:${lineOf(src, node.index)}`);
+    }
+    expect(offenders, `<button> inside <form> with no type defaults to submit — set type="button" or type="submit":\n${offenders.join('\n')}`).toEqual([]);
+  });
+
   it('gives every icon-only button an accessible name', () => {
     // A <button> whose entire body is an icon (including one chosen by a
     // ternary, e.g. play/pause, expand/collapse) has no text content for a

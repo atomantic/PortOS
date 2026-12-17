@@ -252,6 +252,7 @@ function MoodBoardEditor({ id }) {
     <div ref={rootRef} className="@container/board min-w-0 max-w-7xl mx-auto space-y-4">
       {/* One compact header: the pins start right below it. */}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="sr-only">{board.name || 'Mood board'}</h1>
         <button
           type="button"
           onClick={() => navigate('/mood-boards')}

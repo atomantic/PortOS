@@ -263,7 +263,7 @@ export default function BrowserPage() {
       {showLogs && (
         <div className="mb-6 bg-port-card border border-port-border rounded-xl overflow-hidden">
           <div className="flex items-center justify-between p-3 border-b border-port-border">
-            <h3 className="text-sm font-semibold text-white">Recent Logs</h3>
+            <h2 className="text-sm font-semibold text-white">Recent Logs</h2>
             <button
               onClick={fetchLogs}
               aria-label="Refresh logs"
@@ -309,10 +309,10 @@ export default function BrowserPage() {
           {/* Navigate to URL */}
           {(isConnected || awaitingStatus) && (
             <div className={`bg-port-card border border-port-border rounded-xl p-5 ${awaitingStatus ? 'invisible' : ''}`} inert={awaitingStatus}>
-              <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
                 <ExternalLink size={20} className="text-port-accent" />
                 Open URL
-              </h3>
+              </h2>
               <form
                 onSubmit={e => { e.preventDefault(); handleNavigate(); }}
                 className="flex gap-2"

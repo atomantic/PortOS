@@ -53,7 +53,7 @@ export default function SignalManager() {
     {data && <>
       <form onSubmit={(event) => { event.preventDefault(); void run(load); }} className="flex gap-2">
         <input aria-label="Search Signal conversations" value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-port-bg border border-port-border rounded p-2" />
-        <button disabled={busy} className="min-h-10 p-2 border border-port-border rounded">Search</button>
+        <button type="submit" disabled={busy} className="min-h-10 p-2 border border-port-border rounded">Search</button>
       </form>
       <p className="text-xs text-gray-400">Showing up to 500 conversations. Search all imported history to narrow results.</p>
       <ul className="space-y-2">{data.map((row) => <li key={row.conversationId} className="border border-port-border rounded p-3 flex flex-wrap gap-2 items-center">

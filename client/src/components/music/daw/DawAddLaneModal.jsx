@@ -84,7 +84,7 @@ export default function DawAddLaneModal({ open, onClose, onImportTake, engines =
   };
   const engine = engines.find((candidate) => candidate.id === tab);
   return (
-    <Modal open={open} onClose={onClose} size="lg" panelClassName="rounded-lg border border-port-border bg-port-card p-4">
+    <Modal open={open} onClose={onClose} ariaLabel="Add a lane" size="lg" panelClassName="rounded-lg border border-port-border bg-port-card p-4">
       <h2 className="mb-3 text-base font-semibold text-white">Add a lane</h2>
       {tabs.length > 1 && <TabPills tabs={tabs} activeTab={tab} onChange={setTab} ariaLabel="Lane source" />}
       <div className="mt-3">

@@ -33,6 +33,20 @@ describe('a11y conventions: landmarks', () => {
     }
   };
 
+  it('gives every <TabPills> tablist an accessible name', () => {
+    const unnamed = (src) => [...forEachOpeningTag(src, 'TabPills')]
+      .filter((node) => !/\{\s*\.\.\./.test(node.tag) && attributeValue(node.tag, 'ariaLabel') === null);
+    expect(unnamed('<TabPills tabs={t} activeTab={a} onChange={c} />')).toHaveLength(1);
+    expect(unnamed('<TabPills tabs={t} activeTab={a} onChange={c} ariaLabel="Sections" />')).toEqual([]);
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      if (file === 'src/components/ui/TabPills.jsx') continue;
+      const src = rawSourceOf(file);
+      for (const node of unnamed(src)) offenders.push(`${file}:${lineOf(src, node.index)}`);
+    }
+    expect(offenders, `<TabPills> without ariaLabel renders an unnamed role="tablist" (WCAG 4.1.2):\n${offenders.join('\n')}`).toEqual([]);
+  });
+
   it('routes every tablist through the shared <TabPills> primitive (#7244)', () => {
     // Probe first — the tree is green by construction (the four audited sites
     // moved onto TabPills in the same change), so nothing in it pins what the

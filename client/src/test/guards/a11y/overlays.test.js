@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { trackedJsxFiles, rawSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
-import { tokenPx } from '../../a11yScanNames.js';
+import { tokenPx, attributeValue } from '../../a11yScanNames.js';
 
 describe('a11y conventions: overlays', () => {
   // Modal.jsx IS the shared implementation; Drawer and Layout use the same
@@ -39,6 +39,35 @@ describe('a11y conventions: overlays', () => {
       }
     }
     expect(offenders, `Hand-rolled modal backdrop — use components/ui/Modal.jsx (focus trap + Esc stack + role=dialog):\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  // A <Modal> renders role="dialog"; without ariaLabel/ariaLabelledBy it is an
+  // unnamed dialog (WCAG 4.1.2). A `{...props}` spread may carry the name, so
+  // it is left to review. `labelledBy` is a typo for `ariaLabelledBy` that
+  // Modal silently ignores.
+  const modalNameOffenders = (src, file) => {
+    const offenders = [];
+    for (const node of forEachOpeningTag(src, 'Modal')) {
+      const tag = node.tag;
+      const where = `${file}:${lineOf(src, node.index)}`;
+      if (attributeValue(tag, 'labelledBy') !== null) offenders.push(`${where} (labelledBy is not a Modal prop — use ariaLabelledBy)`);
+      if (/\{\s*\.\.\./.test(tag)) continue;
+      if (attributeValue(tag, 'ariaLabel') === null && attributeValue(tag, 'ariaLabelledBy') === null) offenders.push(`${where} (no ariaLabel/ariaLabelledBy)`);
+    }
+    return offenders;
+  };
+
+  it('names every <Modal> dialog and rejects the labelledBy typo', () => {
+    expect(modalNameOffenders('<Modal open onClose={c}><h2>T</h2></Modal>', 'probe')).toHaveLength(1);
+    expect(modalNameOffenders('<Modal open labelledBy={id} ariaLabelledBy={id} />', 'probe')).toHaveLength(1);
+    expect(modalNameOffenders('<Modal open ariaLabel="Add" />', 'probe')).toEqual([]);
+    expect(modalNameOffenders('<Modal open ariaLabelledBy={titleId} />', 'probe')).toEqual([]);
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      if (file === 'src/components/ui/Modal.jsx') continue;
+      offenders.push(...modalNameOffenders(rawSourceOf(file), file));
+    }
+    expect(offenders, `<Modal> without an accessible name (WCAG 4.1.2) — pass ariaLabel or ariaLabelledBy (with a useId() title id):\n${offenders.join('\n')}`).toEqual([]);
   });
 
   it('marks toggle-switch buttons with role="switch"', () => {
