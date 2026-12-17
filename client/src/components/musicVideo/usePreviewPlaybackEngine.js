@@ -124,7 +124,12 @@ export default function usePreviewPlaybackEngine({
       nativePlaying.current = false;
       setPlaying(false);
       setPreparing(true);
-      preview.preparePlayback(time).then((native) => { if (live() && native !== null) startAudio(native); }).catch((error) => failed(error, 'native-prepare'));
+      preview.preparePlayback(time).then((native) => {
+        if (!live()) return;
+        // null = preparation aborted (e.g. socket disconnect) while this intent is still current: settle, don't wedge on `preparing`.
+        if (native === null) stopPlayback(audio.currentTime || time);
+        else startAudio(native);
+      }).catch((error) => failed(error, 'native-prepare'));
     } else startAudio(false);
   }, [mounted, preview.ready, preview.playback, preview.preparePlayback, preview.startPlayback, stopPlayback, cancelAudioStart]);
   playFromRef.current = playFrom;
@@ -204,23 +209,29 @@ export default function usePreviewPlaybackEngine({
     playFromRef.current?.(audioRef.current?.currentTime || 0);
   }, [preview.playbackResync, preview.playbackResyncReason, stopPlayback]);
 
+  // stopPlayback changes identity with duration/fps; read it through a ref so a metadata
+  // update never re-runs a teardown that would pause audio without updating UI state.
+  const stopPlaybackRef = useRef(stopPlayback);
+  stopPlaybackRef.current = stopPlayback;
   useEffect(() => {
-    const onVisibility = () => { if (document.visibilityState === 'hidden' && wantsPlay.current) stopPlayback(); };
+    const onVisibility = () => { if (document.visibilityState === 'hidden' && wantsPlay.current) stopPlaybackRef.current(); };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      cancelAudioStart();
-      intent.current += 1;
-      wantsPlay.current = false;
-      audioRef.current?.pause?.();
-    };
-  }, [stopPlayback, cancelAudioStart]);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+  useEffect(() => () => {
+    cancelAudioStart();
+    intent.current += 1;
+    wantsPlay.current = false;
+    audioRef.current?.pause?.();
+  }, [cancelAudioStart]);
 
   const togglePlay = () => {
     if (playing || preparing) stopPlayback();
     else {
-      if (audioRef.current?.ended) stopPlayback();
-      playFrom(audioRef.current?.currentTime || 0);
+      // After the end the media clock sits at duration; restart from 0 rather than the clamped last frame.
+      const restart = audioRef.current?.ended;
+      if (restart) stopPlayback(0);
+      playFrom(restart ? 0 : audioRef.current?.currentTime || 0);
     }
   };
 
