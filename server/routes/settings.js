@@ -205,18 +205,43 @@ const sanitizeSettingsForResponse = (settings) => {
   return projectEffectiveSoftwareAutoMaintenance(projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(redactExternalTokens(safe)))));
 };
 
+// Fields a password-free remote caller must not read (#23950): the home location,
+// the private Telegram chat, and host filesystem paths (backup, skills, image-gen
+// CLIs and the local-LLM launch lines). The operator's own UI reads them in full.
+const omitKeys = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
+const LOCAL_LLM_LAUNCH_PATH_KEYS = ['model', 'draftModel', 'projector'];
+
+const withoutHostDetails = (safe) => {
+  const next = { ...safe };
+  delete next.location;
+  if (isPlainObject(next.telegram)) next.telegram = omitKeys(next.telegram, ['chatId']);
+  if (isPlainObject(next.backup)) next.backup = omitKeys(next.backup, ['destPath', 'excludePaths']);
+  if (isPlainObject(next.skills)) next.skills = omitKeys(next.skills, ['externalDirs']);
+  if (isPlainObject(next.imageGen)) {
+    const imageGen = { ...next.imageGen };
+    if (isPlainObject(imageGen.local)) imageGen.local = omitKeys(imageGen.local, ['pythonPath']);
+    if (isPlainObject(imageGen.codex)) imageGen.codex = omitKeys(imageGen.codex, ['codexPath']);
+    if (isPlainObject(imageGen.grok)) imageGen.grok = omitKeys(imageGen.grok, ['grokPath']);
+    if (isPlainObject(imageGen.agy)) imageGen.agy = omitKeys(imageGen.agy, ['agyPath']);
+    next.imageGen = imageGen;
+  }
+  if (isPlainObject(next.localLlm)) {
+    const localLlm = { ...next.localLlm };
+    for (const runtime of ['llama', 'mtplx', 'slotstream']) {
+      if (isPlainObject(localLlm[runtime]?.launch)) {
+        localLlm[runtime] = { ...localLlm[runtime], launch: omitKeys(localLlm[runtime].launch, LOCAL_LLM_LAUNCH_PATH_KEYS) };
+      }
+    }
+    next.localLlm = localLlm;
+  }
+  if (next.voice != null) next.voice = projectVoiceClientConfig(next.voice);
+  return next;
+};
+
 // GET /api/settings
 router.get('/', asyncHandler(async (req, res) => {
-  const safe = sanitizeSettingsForResponse(await getSettings());
-  if (!requestHasHostControl(req)) {
-    const { destPath, ...backup } = safe.backup;
-    safe.backup = backup;
-    if (safe.imageGen.local) {
-      const { pythonPath, ...local } = safe.imageGen.local;
-      safe.imageGen.local = local;
-    }
-    if (safe.voice != null) safe.voice = projectVoiceClientConfig(safe.voice);
-  }
+  let safe = sanitizeSettingsForResponse(await getSettings());
+  if (!requestHasHostControl(req)) safe = withoutHostDetails(safe);
   res.set('Cache-Control', 'private, no-store').json(safe);
 }));
 
