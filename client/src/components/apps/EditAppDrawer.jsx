@@ -23,6 +23,7 @@ import ListLoadError from '../ui/ListLoadError';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import useListResource from '../../hooks/useListResource';
 import { copyToClipboard } from '../../lib/clipboard';
+import { formatCount } from '../../lib/formatters';
 import AppAuditPrioritiesEditor, { priorityRowsError, toPriorityRows } from './AppAuditPrioritiesEditor';
 import { buildAppSavePayload, changedFormKeys } from './editAppPayload';
 import LayeredIntelligenceTab, { buildLayeredIntelligenceUpdate, buildLayeredIntelligenceScheduleUpdate, LAYERED_RULES_LIMIT } from './LayeredIntelligenceTab';
@@ -40,6 +41,7 @@ import {
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 
 const DEPLOYMENT_MODEL_LIMIT = 2000;
+const DATADOG_PATH = '/devtools/datadog';
 
 // JIRA configuration remains on the app detail page's JIRA tab (/apps/:id/jira),
 // where it sits next to the sprint board it drives. This drawer owns only the
@@ -248,7 +250,8 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
   const closeEditor = (exit) => {
     onClose();
     // A same-app route change would otherwise leave the drawer open over JIRA.
-    if (exit === 'jira') navigate(jiraPath);
+    // `exit` is either 'drawer' or the route to open after closing.
+    if (exit !== 'drawer') navigate(exit);
   };
 
   const requestClose = (exit = 'drawer') => {
@@ -260,17 +263,16 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     closeEditor(exit);
   };
 
-  const handleJiraLink = (event) => {
+  // In-drawer links leave the editor, so they pass the same unsaved-changes guard as Cancel.
+  const handleGuardedLink = (targetPath) => (event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    requestClose('jira');
+    requestClose(targetPath);
   };
 
-  const textOverLimit = isTextOverLimit(formData.deploymentModel, DEPLOYMENT_MODEL_LIMIT)
-    || isTextOverLimit(liConfig?.rules, LAYERED_RULES_LIMIT);
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (saving || textOverLimit) return;
+    if (saving) return;
     setPendingExit(null);
     setError(null);
 
@@ -334,6 +336,18 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
         setError(prioritiesError);
         return;
       }
+    }
+
+    const textLimits = [
+      ['workflow', 'Deployment model for quality audits', formData.deploymentModel, DEPLOYMENT_MODEL_LIMIT],
+      ['intelligence', 'Guidance rules', liConfig?.rules, LAYERED_RULES_LIMIT]
+    ];
+    const overLimit = textLimits.find(([, , value, limit]) => isTextOverLimit(value, limit));
+    if (overLimit) {
+      const [tab, label, , limit] = overLimit;
+      setActiveTab(tab);
+      setError(`${label} must be ${formatCount(limit)} characters or fewer.`);
+      return;
     }
 
     setSaving(true);
@@ -737,7 +751,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                 {formData.workTracker === 'jira' && (
                   <p className="text-xs text-gray-500 mt-1">
                     {appUsesJira(app) ? (
-                      <>Instance, project, and board live on the app’s <Link to={jiraPath} onClick={handleJiraLink} className="underline hover:text-white">JIRA tab</Link>.</>
+                      <>Instance, project, and board live on the app’s <Link to={jiraPath} onClick={handleGuardedLink(jiraPath)} className="underline hover:text-white">JIRA tab</Link>.</>
                     ) : (
                       <>Save to reveal the app’s JIRA tab, where the instance, project, and board are configured.</>
                     )}
@@ -1038,7 +1052,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                               <p className="text-sm text-gray-500">Loading DataDog instances…</p>
                             ) : datadogInstances.items.length === 0 ? (
                               <Banner tone="warning" size="md">
-                                No DataDog instances configured. <Link to="/devtools/datadog" className="underline hover:text-white">Configure DataDog</Link> first.
+                                No DataDog instances configured. <Link to={DATADOG_PATH} onClick={handleGuardedLink(DATADOG_PATH)} className="underline hover:text-white">Configure DataDog</Link> first.
                               </Banner>
                             ) : (
                               <>
@@ -1104,7 +1118,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
             </button>
             <button
               type="submit"
-              disabled={saving || textOverLimit}
+              disabled={saving}
               className="px-6 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50"
             >
               {saving ? 'Saving...' : 'Save Changes'}
