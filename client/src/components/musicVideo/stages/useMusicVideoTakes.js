@@ -100,6 +100,13 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
     takes: scene.takes || [],
   });
 
+  // A select-take reply made outside the chain (Undo from the Assets page): the edit result, when no chained
+  // decision is running, corrects readiness and revision; otherwise only this shot's takes are patched.
+  const applySceneEdit = (projectId, scene) => {
+    if (scene?.edit && applyEdit && runningRef.current === 0) applyEdit(projectId, scene.edit);
+    else applyScene(projectId, scene);
+  };
+
   // The take controls waiting on a reply, by `control` key (`pendingKey`): the pressed control shows it is
   // saving, and pressing it again before the reply sends nothing (#16306). The ref answers a double click
   // that lands before React renders the disabled control.
@@ -410,5 +417,5 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
   const writeMark = () => startedRef.current;
   const settledSince = (mark) => startedRef.current === mark && runningRef.current === 0;
 
-  return { busy, pending, writeMark, settledSince, reconcileError: reconcileError?.projectId === project.id ? reconcileError : null, reconciling, retryReconcile: () => reconcileProject(project.id), afterTakeWrites, selectTake, placePoolItem, trimClipTake, handheldClipTake, reviewTake, checkTake, checking, rejectUnusedTakes, moveTake, swapFrames, markTake, applyPoolMarks, continueFromPrevious, endFromNext, importTake, importClipTake, exportHandoff, exportHandoffBundle, importHandoffFiles };
+  return { busy, pending, writeMark, settledSince, reconcileError: reconcileError?.projectId === project.id ? reconcileError : null, reconciling, retryReconcile: () => reconcileProject(project.id), afterTakeWrites, selectTake, placePoolItem, trimClipTake, handheldClipTake, reviewTake, checkTake, checking, rejectUnusedTakes, moveTake, swapFrames, markTake, applyPoolMarks, applySceneEdit, continueFromPrevious, endFromNext, importTake, importClipTake, exportHandoff, exportHandoffBundle, importHandoffFiles };
 }

@@ -189,6 +189,19 @@ const EDIT = { updatedAt: '2026-01-02T00:00:00.000Z', baseUpdatedAt: '2026-01-01
 const OWN = { silent: true, headers: { 'X-PortOS-Origin': 'socket-example' } };
 
 describe('useMusicVideoTakes edit results beyond the take decisions', () => {
+  // Uniquely catches the Assets page's Mark-bad Undo calling a handler the hook never exported: the restored take
+  // then never reached the board, which kept the stale shot and edit revision until a reload.
+  it('exports applySceneEdit: a reply with an edit result advances the board, otherwise only the shot is patched', () => {
+    const applyEdit = vi.fn();
+    const applyScenePatch = vi.fn();
+    const { result } = renderHook(() => useMusicVideoTakes({ project: { id: 'mv-1' }, applyScenePatch, applyEdit }));
+    result.current.applySceneEdit('mv-1', { sceneId: 's1', takes: [], edit: EDIT });
+    expect(applyEdit).toHaveBeenCalledWith('mv-1', EDIT);
+    expect(applyScenePatch).not.toHaveBeenCalled();
+    result.current.applySceneEdit('mv-1', { sceneId: 's1', takes: [{ takeId: 't1' }] });
+    expect(applyScenePatch).toHaveBeenCalledWith('mv-1', 's1', expect.objectContaining({ takes: [{ takeId: 't1' }] }));
+  });
+
   // Uniquely catches Continue from previous patching only the shot: the board would keep the pre-continue revision.
   it('applies the edit result of continuing from the previous shot, sent with this tab\'s origin', async () => {
     const applyEdit = vi.fn();
