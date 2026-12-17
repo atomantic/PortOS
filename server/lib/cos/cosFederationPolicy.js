@@ -17,6 +17,12 @@ export function isMachineLocalCosTask(task) {
     || isTruthyMeta(task?.metadata?.machineLocal);
 }
 
+/**
+ * Live agent records carry the same flags as their tasks (`machineLocal` is also set when
+ * Privacy Vault facts were injected), so peer snapshots and the peer socket relay share one rule.
+ */
+export const isFederatableCosAgent = (agent) => !isMachineLocalCosTask(agent);
+
 /** Apply the same rule to discovery and direct byte serving, including pre-flag archives. */
 export async function isFederatableCosArchive(directory) {
   const metadata = safeJSONParse(await tryReadFile(join(directory, 'metadata.json')), null);
