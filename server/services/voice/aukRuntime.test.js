@@ -319,7 +319,7 @@ describe('AuK explicit setup', () => {
     await settled();
     expect(await getAukStatus()).toMatchObject({ state: 'complete', ready: true });
     expect(callback).toHaveBeenCalledTimes(commands().length + 4);
-    expect(log.mock.calls).toEqual([['❌ AuK setup status notification failed.']]);
+    expect(log.mock.calls).toEqual([['❌ runtime install: AuK setup status notification failed.']]);
     expect(listActiveRenders()).toEqual([]);
   });
 

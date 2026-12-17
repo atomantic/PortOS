@@ -35,7 +35,7 @@ import { describeTransportError, fetchWithPreHeaderRetry, isReplaySafeLocalReque
 function emitUsageSafely(onStats, label, stats) {
   if (typeof onStats !== 'function') return;
   try { onStats(stats); }
-  catch (err) { console.error(`❌ ${label}: usage listener failed: ${err.message}`); }
+  catch (err) { console.error(`❌ OpenAI chat stream: ${label}: usage listener failed: ${err.message}`); }
 }
 
 /**

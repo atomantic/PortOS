@@ -448,7 +448,7 @@ describe('corrupt settings read at boot (#8428)', () => {
 
     expect(schedule).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('❌ Backup scheduler: settings unreadable'));
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('❌ scheduler: Backup scheduler: settings unreadable'));
   });
 
   it('does not cancel an already-registered cron when a later read is corrupt', async () => {

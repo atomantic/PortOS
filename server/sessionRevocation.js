@@ -12,7 +12,7 @@ export function registerSessionRevocation({
     try {
       fn();
     } catch (err) {
-      console.error(`❌ ${label} revocation failed: ${err?.message ?? err}`);
+      console.error(`❌ session revocation: ${label} revocation failed: ${err?.message ?? err}`);
     }
   };
 

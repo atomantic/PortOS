@@ -127,7 +127,7 @@ export function recordClientError(rawPayload) {
 
   lastAcceptedAt = now;
   recentHashes.set(hash, now);
-  console.warn(`⚠️ ${kind} [${hash}] ${singleLine(safeRoute)}: ${singleLine(payload.message)} · ${singleLine(frame)}`);
+  console.warn(`⚠️ client error: ${kind} [${hash}] ${singleLine(safeRoute)}: ${singleLine(payload.message)} · ${singleLine(frame)}`);
   return { accepted: true };
 }
 

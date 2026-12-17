@@ -30,7 +30,7 @@ router.post('/toolkit/skills/install', asyncHandler(async (req, res) => {
     for (const { id, label } of packs) {
       console.log(`🎬 Installing ${label} motion skills`);
       const ok = await installMotionSkillPack(sources.get(id)).then(() => true, error => {
-        console.error(`❌ ${label} skill install failed: ${error.message.split('\n')[0]}`);
+        console.error(`❌ HTML composition: ${label} skill install failed: ${error.message.split('\n')[0]}`);
         return false;
       });
       if (!ok) failed.push(label);

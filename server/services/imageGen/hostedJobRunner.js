@@ -57,7 +57,7 @@ export function createHostedImageJobRunner({ mode, provider, logName = provider,
     imageGenEvents.emit('started', { generationId: jobId, totalSteps: 1 });
     activeJobs.set(jobId, { ...meta, generationId: jobId, totalSteps: 1, step: 0, progress: 0, currentImage: null });
     broadcastSse(job, { type: 'status', message: status });
-    run(job).catch((err) => console.error(`❌ ${logName} image run failed [${jobId.slice(0, 8)}]: ${err?.message}`));
+    run(job).catch((err) => console.error(`❌ image gen: ${logName} image run failed [${jobId.slice(0, 8)}]: ${err?.message}`));
     return { jobId, filename, path: `/data/images/${filename}`, generationId: jobId, mode, status: 'running' };
   };
 

@@ -60,7 +60,7 @@ async function runOverlayStep(work, { ms, sceneId, tail, abort }) {
       settled = true;
       const error = new Error(`Music-video overlay timed out after ${ms}ms for scene ${sceneId || 'unknown'}; last output: ${overlayOutputTail(tail())}`);
       error.code = 'OVERLAY_TIMEOUT';
-      console.error(`❌ ${error.message}`);
+      console.error(`❌ music video render: ${error.message}`);
       abort?.(error);
       resolve({ ok: false, error });
     }, ms);

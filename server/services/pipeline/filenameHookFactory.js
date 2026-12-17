@@ -92,7 +92,7 @@ export function createFilenameHook({ name, stageId, kind = 'image', parseOwner, 
         },
       ).then(() => { writeOk = true; }).catch((err) => {
         maintenance.markCurrentUnsettled();
-        console.error(`❌ ${name} filename hook failed for job ${shortId}: ${err?.message || err}`);
+        console.error(`❌ filename hook: ${name} filename hook failed for job ${shortId}: ${err?.message || err}`);
       });
 
       if (stampedLabel && writeOk) {
@@ -100,13 +100,13 @@ export function createFilenameHook({ name, stageId, kind = 'image', parseOwner, 
         if (onStamped) {
           await onStamped({ parsed, job, filename, label: stampedLabel }).catch((err) => {
         maintenance.markCurrentUnsettled();
-            console.error(`❌ ${name} onStamped hook failed for job ${shortId}: ${err?.message || err}`);
+            console.error(`❌ filename hook: ${name} onStamped hook failed for job ${shortId}: ${err?.message || err}`);
           });
         }
       }
     }).catch((err) => {
         maintenance.markCurrentUnsettled();
-      console.error(`❌ ${name} filename hook crashed: ${err?.message || err}`);
+      console.error(`❌ filename hook: ${name} filename hook crashed: ${err?.message || err}`);
     }));
   };
 

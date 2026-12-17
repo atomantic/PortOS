@@ -222,8 +222,8 @@ function run() {
   printSection('Tests and fixtures', sections.tests, sections.tests.limit);
   if (failures.length) {
     console.error(`Scan incomplete: ${failures.length} error(s):`);
-    for (const failure of failures.slice(0, ERROR_LIMIT)) console.error(`  ${failure}`);
-    if (failures.length > ERROR_LIMIT) console.error(`  ... ${failures.length - ERROR_LIMIT} more`);
+    for (const failure of failures.slice(0, ERROR_LIMIT)) console.error(`  scan error: ${failure}`);
+    if (failures.length > ERROR_LIMIT) console.error(`  ... and ${failures.length - ERROR_LIMIT} more`);
     process.exitCode = 1;
   }
 }

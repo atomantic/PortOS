@@ -177,7 +177,7 @@ it('pins native handler imports and their deferred descendants before a checkout
     // Run native ESM so Vitest's transform does not replace the loader/cache being tested.
     const { stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, dir], { timeout: 5000 });
     expect(stderr.trim().split('\n')).toEqual([
-      '❌ Deferred module broken.mjs warmup failed: broken deferred module',
+      '❌ module: Deferred module broken.mjs warmup failed: broken deferred module',
       expect.stringMatching(/^❌ .*Restart PortOS.*does not provide an export named 'added'$/),
       expect.stringMatching(/^❌ .*Restart PortOS.*does not provide an export named 'added'$/),
     ]);
@@ -278,5 +278,5 @@ it('skips disabled features, memoizes checks per featureId, supports featureIds,
   // A transient check error fails open so warmup preserves revision safety.
   expect(errored).toHaveBeenCalledOnce();
   expect(isFeatureEnabled).toHaveBeenCalledTimes(4);
-  expect(log).toHaveBeenCalledExactlyOnceWith('❌ Feature "broken" check warmup failed: probe failed');
+  expect(log).toHaveBeenCalledExactlyOnceWith('❌ module: Feature "broken" check warmup failed: probe failed');
 });

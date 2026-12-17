@@ -42,6 +42,12 @@ function staticParts(arg) {
   return [];
 }
 
+/** True when a template's first interpolation precedes any alphanumeric text. */
+export function isVariableFirstArg(arg) {
+  const parts = staticParts(arg);
+  return parts.length > 1 && !ALNUM.test(singleLineParts(parts).head);
+}
+
 function followsHead(message, head, tail) {
   let at = head.length;
   for (const part of tail) {
@@ -77,7 +83,7 @@ export function indexStderrSources({ root = REPO_ROOT, files } = {}) {
       if (method !== 'error' && method !== 'warn') continue;
       const parts = staticParts(args[0]);
       const { head, tail } = singleLineParts(parts);
-      if (parts.length > 1 && !ALNUM.test(head)) variableFirst.push(`${file}:${line}`);
+      if (isVariableFirstArg(args[0])) variableFirst.push(`${file}:${line}`);
       if (!head.trim()) continue;
       const sites = heads.get(head) ?? [];
       sites.push({ location: `${file}:${line}`, tail });

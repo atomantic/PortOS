@@ -1040,7 +1040,7 @@ export async function ensureForgeReachable(label, { hostname = null, env = null 
   if (health.ok) return health;
   const detail = health.detail ? ` — ${String(health.detail).split('\n')[0].slice(0, 160)}` : '';
   const where = hostname ? ` on ${hostname}` : '';
-  console.error(`❌ ${label}: skipping this cycle, gh is ${health.status}${where}${detail}`);
+  console.error(`❌ GitHub poll: ${label}: skipping this cycle, gh is ${health.status}${where}${detail}`);
   return health;
 }
 

@@ -424,7 +424,7 @@ export async function collectLocalAnimationClip({ jobId, videoAbs, label }) {
     await copyFileGuarded(renderedAbs, videoAbs);
     return true;
   } catch (err) {
-    console.error(`❌ ${label} could not stage the local clip into its run: ${err?.message || err}`);
+    console.error(`❌ sprite render: ${label} could not stage the local clip into its run: ${err?.message || err}`);
     return false;
   }
 }

@@ -141,12 +141,12 @@ export function createArtworkImageRequest({
     });
     if (!out.updated) return false;
     if (!filename || !current) {
-      if (!filename) console.warn(`⚠️ ${logPrefix(projectId)}: ${action} ${status || 'failed'}`);
+      if (!filename) console.warn(`⚠️ music video artwork: ${logPrefix(projectId)}: ${action} ${status || 'failed'}`);
       publishArtwork(projectId, out.project);
       return true;
     }
     await compose(projectId, filename).catch(async (err) => {
-      console.error(`❌ ${logPrefix(projectId)} compose failed: ${err.message}`);
+      console.error(`❌ music video artwork: ${logPrefix(projectId)} compose failed: ${err.message}`);
       const failed = await write(projectId, () => ({ lastError: trimTo(`${errors.compose}: ${err.message}`, 300) }));
       publishArtwork(projectId, failed.project);
     });

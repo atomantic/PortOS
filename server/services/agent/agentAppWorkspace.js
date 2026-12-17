@@ -18,7 +18,7 @@ const ROOT_DIR = PATHS.root;
  */
 export async function getAppWorkspace(appName) {
   const appsFile = join(ROOT_DIR, 'data/apps.json');
-  const unresolved = (why) => { console.warn(`⚠️ ${why} — no agent workspace resolved`); return null; };
+  const unresolved = (why) => { console.warn(`⚠️ agent workspace: ${why} — no agent workspace resolved`); return null; };
 
   const data = await readJSONFile(appsFile, null);
   if (!data) return unresolved(`No apps registry at ${appsFile}`);

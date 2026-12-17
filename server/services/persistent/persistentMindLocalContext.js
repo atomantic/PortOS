@@ -151,7 +151,7 @@ export async function adjustPersistentMindLocalContext(args, { turnId, requestId
     try {
       history = await loadStore();
     } catch (error) {
-      console.warn(`⚠️ ${error.message}`);
+      console.warn(`⚠️ persistent mind: ${error.message}`);
       return fail(error.message);
     }
     const prior = history.find((entry) => entry.requestId === requestId);

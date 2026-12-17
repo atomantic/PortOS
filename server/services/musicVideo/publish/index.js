@@ -90,7 +90,7 @@ function watchForPost(draft, adapter) {
     Promise.resolve()
       .then(() => adapter.findPost(page, draft.payload))
       .then((url) => (url ? recordDetectedPost(draft, url) : null))
-      .catch((err) => console.warn(`⚠️ ${adapter.label}: could not read the new post's link (${err?.message})`))
+      .catch((err) => console.warn(`⚠️ publish: ${adapter.label}: could not read the new post's link (${err?.message})`))
       .finally(() => { checking = false; if (again) check(); });
   };
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) check(); });

@@ -12,6 +12,7 @@ import { join } from 'path';
 import { matchBracket } from '../../../lib/sourceScan.js';
 import { findConsoleCalls, lineCounter, splitCallArgs } from '../../../../scripts/lib/consoleCallScan.js';
 import { blankLiterals } from '../../guardSources.js';
+import { isVariableFirstArg } from '../../../../scripts/audit/logSources.js';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
@@ -84,6 +85,13 @@ export function findMarkerlessLogs(src) {
     if (!LEADING_MARKER.test(body.trimStart())) hits.push(`line ${line}: ${args[0].slice(0, 80)}`);
   }
   return hits;
+}
+
+/** `line N: <excerpt>` for every console.error/warn whose first interpolation precedes any static word (#23790). */
+export function findVariableFirstStderrLogs(src) {
+  return consoleCalls(src)
+    .filter(({ method, args }) => (method === 'error' || method === 'warn') && isVariableFirstArg(args[0]))
+    .map(({ line, args }) => `line ${line}: ${args[0].slice(0, 80)}`);
 }
 
 /** `line N: <excerpt>` for every console call passing a bare error identifier as an argument. */
@@ -195,6 +203,29 @@ describe('log lines carry a marker and no bare error object (#9951)', () => {
       + 'Interpolate it: `console.error(`❌ … ${err.message}`)`.\n'
       + `Offenders:\n  ${violations.join('\n  ')}`,
     ).toEqual([]);
+  });
+
+  it('has no console.error/warn that starts with an interpolation instead of a static subsystem name', () => {
+    const violations = scanned().flatMap(({ file, src }) => findVariableFirstStderrLogs(src).map((hit) => `${file} ${hit}`));
+    expect(
+      violations,
+      'PM2 stderr lines whose static head has no word cannot be attributed to a call site (npm run audit:logs). '
+      + 'Put a static subsystem lead-in before the first interpolation: `console.error(`❌ iTerm bridge: ${err.message}`)`.\n'
+      + `Offenders:\n  ${violations.join('\n  ')}`,
+    ).toEqual([]);
+  });
+
+  it('flags an interpolation-first stderr literal and accepts a static lead-in', () => {
+    expect(findVariableFirstStderrLogs('console.error(`❌ ${label} failed`);')).toHaveLength(1);
+    expect(findVariableFirstStderrLogs('console.warn(`⚠️ ${err.message}`);')).toHaveLength(1);
+
+    expect(findVariableFirstStderrLogs('console.error(`❌ scheduler: ${label} failed`);')).toEqual([]);
+    expect(findVariableFirstStderrLogs('console.warn(`⚠️ voice [${event}]: refused`);')).toEqual([]);
+    // Fully static literals and non-literal arguments are not judged.
+    expect(findVariableFirstStderrLogs("console.error('❌ boot refused');")).toEqual([]);
+    expect(findVariableFirstStderrLogs('console.error(message);')).toEqual([]);
+    // console.log is not stderr.
+    expect(findVariableFirstStderrLogs('console.log(`🚀 ${label} started`);')).toEqual([]);
   });
 
   it('flags a marker-less literal and accepts the shapes it cannot judge', () => {

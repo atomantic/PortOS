@@ -600,7 +600,7 @@ async function deliverViaBrowser(account, draft, { replyTarget, requireIdentity 
   if (verdict.outcome === 'refused') {
     return notSent(502, 'PROVIDER_REFUSED', `${label} refused the message. Close its compose window, fix the problem, and approve the draft again`);
   }
-  console.warn(`⚠️ ${label} delivery unconfirmed: draft ${draft.id}`);
+  console.warn(`⚠️ message sync: ${label} delivery unconfirmed: draft ${draft.id}`);
   return deliveryUnknown(label);
 }
 
@@ -620,10 +620,10 @@ export async function sendPlaywright(account, draft, options) {
       // A throw before the click is a definite failure; once Send may have been
       // clicked the same throw cannot prove the message stayed in the mailbox.
       if (submitting) {
-        console.warn(`⚠️ ${label} delivery unconfirmed after error: draft ${draft.id}: ${messageLogError(error)}`);
+        console.warn(`⚠️ message sync: ${label} delivery unconfirmed after error: draft ${draft.id}: ${messageLogError(error)}`);
         return deliveryUnknown(label);
       }
-      console.error(`❌ ${label} send failed before submit: draft ${draft.id}: ${messageLogError(error)}`);
+      console.error(`❌ message sync: ${label} send failed before submit: draft ${draft.id}: ${messageLogError(error)}`);
       return notSent(502, 'SEND_FAILED', `${label} send failed before anything was submitted — nothing was sent`);
     });
   });

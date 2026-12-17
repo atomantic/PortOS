@@ -109,7 +109,7 @@ function runCmd(cmd, args, timeout = 120_000, env = process.env, { redactFailure
       if (exitCode !== 0) {
         const detail = commandDetail({ stderr, stdout: stdout || err.message }, env.PGPASSWORD || pgPassword);
         const loggedArgs = scrubPgToolOutput(args.join(' '), pgPassword === 'portos' ? undefined : pgPassword);
-        console.error(`🗄️ ${cmd} ${loggedArgs} exited ${exitCode}: ${detail}`);
+        console.error(`🗄️ db admin: ${cmd} ${loggedArgs} exited ${exitCode}: ${detail}`);
       }
       resolve({
         stdout: stripAnsi(stdout || ''),

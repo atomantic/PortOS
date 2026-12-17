@@ -201,7 +201,7 @@ async function handleTargetInstall(targetId, target, adapter, repair, req, res) 
   try {
     installEnv = adapter.resolveEnv ? await adapter.resolveEnv() : undefined;
   } catch (err) {
-    console.error(`❌ ${target.label} install could not resolve its environment: ${err.message}`);
+    console.error(`❌ image-to-3D: ${target.label} install could not resolve its environment: ${err.message}`);
     emit({ type: 'error', message: `Could not prepare the ${target.label} install environment: ${err.message}` });
     releaseSlot();
     return safeEnd();
@@ -216,7 +216,7 @@ async function handleTargetInstall(targetId, target, adapter, repair, req, res) 
     installHandle = await adapter.install({ onEvent: emit, env: installEnv });
   } catch (err) {
     const message = err?.message || String(err);
-    console.error(`❌ ${target.label} install failed to start: ${message}`);
+    console.error(`❌ image-to-3D: ${target.label} install failed to start: ${message}`);
     emit({ type: 'error', message: `Could not start the ${target.label} install: ${message}` });
     releaseSlot();
     return safeEnd();

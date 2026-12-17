@@ -587,7 +587,7 @@ export async function loadState() {
   // read: the database is the only source, and the next save drops the key.
   if (state && Object.hasOwn(state, 'agents') && !warnedLegacyAgents) {
     warnedLegacyAgents = true;
-    console.warn(`⚠️ ${STATE_FILE} carries a legacy agents map; ignoring it — agent records are stored in cos_agents`);
+    console.warn(`⚠️ CoS state: ${STATE_FILE} carries a legacy agents map; ignoring it — agent records are stored in cos_agents`);
   }
   agentStore = store;
   lastStatePayload = null;

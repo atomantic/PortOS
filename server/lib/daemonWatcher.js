@@ -338,7 +338,7 @@ export function createDaemonLogFiles(appName) {
           writeFile(path, '')
             .then(() => true)
             .catch((error) => {
-              console.error(`❌ ${appName}: could not reset ${stream} startup log (${error?.code || 'unknown'}); bootstrap diagnosis disabled for this launch`);
+              console.error(`❌ daemon watcher: ${appName}: could not reset ${stream} startup log (${error?.code || 'unknown'}); bootstrap diagnosis disabled for this launch`);
               return false;
             })
         )),

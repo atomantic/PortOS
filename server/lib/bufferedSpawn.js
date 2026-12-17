@@ -187,9 +187,9 @@ export function terminateWithEscalation(child, { graceMs = 5000, label = 'child 
         if (child.exitCode !== null || child.signalCode !== null) return;
         killProcessTree(child, 'SIGKILL', { processGroup }, isWin32);
       }
-      console.warn(`⚠️ ${label} ignored SIGTERM for ${graceMs}ms — escalating to SIGKILL`);
+      console.warn(`⚠️ spawn: ${label} ignored SIGTERM for ${graceMs}ms — escalating to SIGKILL`);
     } catch (err) {
-      if (err.code !== 'ESRCH') console.error(`❌ ${label} SIGKILL escalation failed: ${err.message}`);
+      if (err.code !== 'ESRCH') console.error(`❌ spawn: ${label} SIGKILL escalation failed: ${err.message}`);
     }
   }, graceMs);
   timer.unref?.();
@@ -266,7 +266,7 @@ export function bufferedSpawn(cmd, args, {
       try {
         cancelEscalation = terminateWithEscalation(child, { graceMs: killGraceMs, label: cmd, processGroup: detached });
       } catch (err) {
-        console.error(`❌ ${cmd} termination failed: ${err.message}`);
+        console.error(`❌ spawn: ${cmd} termination failed: ${err.message}`);
       }
       if (processGroup && child.pid && (IS_WIN32 || hasProcessGroup(child.pid))) {
         // Keep the operation reserved during teardown, then settle even if
@@ -287,7 +287,7 @@ export function bufferedSpawn(cmd, args, {
       if (stream === 'stdout') stdout = (stdout + text).slice(-MAX_OUTPUT_BYTES);
       else stderr = (stderr + text).slice(-MAX_OUTPUT_BYTES);
       try { onOutput?.(chunk, stream); }
-      catch (err) { console.error(`❌ ${cmd} output hook failed: ${err.message}`); }
+      catch (err) { console.error(`❌ spawn: ${cmd} output hook failed: ${err.message}`); }
     };
     child.stdout?.on('data', (chunk) => collect('stdout', chunk));
     child.stderr?.on('data', (chunk) => collect('stderr', chunk));
@@ -397,7 +397,7 @@ export function guardChildStdin(child) {
  */
 export function deliverChildStdin(child, payload, label) {
   if (!child?.stdin) {
-    console.error(`❌ ${label} has no stdin pipe — the prompt was not delivered`);
+    console.error(`❌ spawn: ${label} has no stdin pipe — the prompt was not delivered`);
     return false;
   }
   try {
@@ -405,7 +405,7 @@ export function deliverChildStdin(child, payload, label) {
     child.stdin.end();
     return true;
   } catch (err) {
-    console.error(`❌ ${label} stdin write failed, closing the pipe: ${err?.code || err?.message || err}`);
+    console.error(`❌ spawn: ${label} stdin write failed, closing the pipe: ${err?.code || err?.message || err}`);
     child.stdin?.destroy();
     return false;
   }

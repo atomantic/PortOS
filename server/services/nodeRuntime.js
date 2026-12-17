@@ -521,7 +521,7 @@ function launchJob(kind, io, work, { restart = true, record }) {
     emit: (frame) => emitToOperatorsOn(io, 'portos:update:step', frame),
     onSettled: ({ event, message }) => {
       if (event === 'error') {
-        console.error(`❌ ${kind} failed: ${message}`);
+        console.error(`❌ Node runtime: ${kind} failed: ${message}`);
         emitToOperatorsOn(io, 'portos:update:error', { message, step: kind });
       }
       runtimeUpdateEvents.emit('changed');

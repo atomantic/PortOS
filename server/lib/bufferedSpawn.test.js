@@ -964,7 +964,7 @@ describe('deliverChildStdin', () => {
     expect(deliverChildStdin(child, 'prompt', 'run r1')).toBe(false);
 
     expect(child.stdin.destroy).toHaveBeenCalled();
-    expect(consoleSpy.mock.calls[0][0]).toContain('❌ run r1 stdin write failed');
+    expect(consoleSpy.mock.calls[0][0]).toContain('❌ spawn: run r1 stdin write failed');
     expect(consoleSpy.mock.calls[0][0]).toContain('EPIPE');
     consoleSpy.mockRestore();
   });

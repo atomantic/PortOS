@@ -143,7 +143,7 @@ export async function observeAgentChurn(agent, task, {
   // of quick user tasks is just a busy hour and nothing acts on it.
   const looping = NON_COMMITTING_COORDINATOR_TASK_TYPES.has(analysisType);
   const summary = `CoS churn: ${taskType} ${churn.reason} (${churn.windowCompleted} runs in ${formatWindow(churn.windowMs)})`;
-  if (looping) console.warn(`⚠️ ${summary}`);
+  if (looping) console.warn(`⚠️ agent churn: ${summary}`);
   else console.log(`🔁 ${summary}`);
 
   let parked = false;

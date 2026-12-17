@@ -115,7 +115,7 @@ function createCheckpointPull({ codePrefix, busyError, removalError }) {
           emit('cancelled', { message: 'Checkpoint download cancelled' });
           return { success: false, cancelled: true, model };
         }
-        console.error(`❌ ${codePrefix} pull failed for ${label}: ${result.error}`);
+        console.error(`❌ local LLM download: ${codePrefix} pull failed for ${label}: ${result.error}`);
         emit('error', { message: result.error });
         return { success: false, model, error: result.error };
       });

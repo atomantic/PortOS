@@ -114,7 +114,7 @@ export const linkedinAdapter = {
       commented.add(payload);
       // Typed, never sent: the director presses Comment. A miss still records the post.
       await pasteInto(page, page.locator(COMMENT_EDITOR).first(), payload.firstComment)
-        .catch((err) => console.warn(`⚠️ ${label}: could not type the first comment (${err?.message?.split('\n')[0]})`));
+        .catch((err) => console.warn(`⚠️ LinkedIn publish: ${label}: could not type the first comment (${err?.message?.split('\n')[0]})`));
     }
     return url;
   },

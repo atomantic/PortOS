@@ -383,7 +383,7 @@ function attachUpdateLineStreams(child, onStep) {
     const stream = child[name];
     if (!stream) continue;
     // The detached child can still write after the parent's pipe closes.
-    stream.on('error', error => { if (error.code !== 'EPIPE') console.error(`⚠️ ${name} stream error: ${error.message}`); });
+    stream.on('error', error => { if (error.code !== 'EPIPE') console.error(`⚠️ update: ${name} stream error: ${error.message}`); });
     let buffer = '';
     stream.on('data', data => {
       buffer += data.toString();

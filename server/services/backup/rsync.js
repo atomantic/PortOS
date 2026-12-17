@@ -79,7 +79,7 @@ export function watchBackupProcess(proc, { label, progressPath = null, idleTimeo
   const startTermination = (timeoutKind) => {
     if (finished || timeoutError || proc.exitCode !== null || proc.signalCode !== null) return;
     timeoutError = new BackupProcessTimeoutError(label, timeoutKind, idleDeadlineMs);
-    console.warn(`⚠️ ${timeoutError.message} — terminating child process`);
+    console.warn(`⚠️ backup rsync: ${timeoutError.message} — terminating child process`);
     try {
       escalationTimer = killWithEscalation(proc, {
         label,
@@ -88,7 +88,7 @@ export function watchBackupProcess(proc, { label, progressPath = null, idleTimeo
     } catch (err) {
       // Keep the caller pending if termination itself fails. Releasing a backup
       // lock while its child may still mutate files or the database is unsafe.
-      console.error(`❌ ${label} timeout termination failed: ${err.message}`);
+      console.error(`❌ backup rsync: ${label} timeout termination failed: ${err.message}`);
     }
   };
 

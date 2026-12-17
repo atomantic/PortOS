@@ -69,10 +69,10 @@ function safeSettle(fn, label) {
   try {
     const result = fn();
     if (result && typeof result.then === 'function') {
-      result.catch(err => console.error(`❌ ${label} threw during recovery: ${err.message}`));
+      result.catch(err => console.error(`❌ runner recovery: ${label} threw during recovery: ${err.message}`));
     }
   } catch (err) {
-    console.error(`❌ ${label} threw during recovery: ${err.message}`);
+    console.error(`❌ runner recovery: ${label} threw during recovery: ${err.message}`);
   }
 }
 

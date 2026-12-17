@@ -45,7 +45,7 @@ export async function streamSetupScriptInstall({
       emit(event);
       safeEnd();
     } catch (err) {
-      console.error(`❌ ${label} install result could not be sent: ${err.message}`);
+      console.error(`❌ setup script: ${label} install result could not be sent: ${err.message}`);
     }
   };
 
@@ -60,7 +60,7 @@ export async function streamSetupScriptInstall({
         installLog?.cancel();
         if (child && !childClosed) stopSetupScript(child);
       } catch (err) {
-        console.error(`❌ ${label} install cancellation failed: ${err.message}`);
+        console.error(`❌ setup script: ${label} install cancellation failed: ${err.message}`);
       }
     });
 
@@ -101,7 +101,7 @@ export async function streamSetupScriptInstall({
     try {
       emit(eventForLine(message));
     } catch (err) {
-      console.error(`❌ ${label} installer output failed: ${err.message}`);
+      console.error(`❌ setup script: ${label} installer output failed: ${err.message}`);
     }
   };
   // Each stream has its own carry, including carriage-return progress redraws.
@@ -129,7 +129,7 @@ export async function streamSetupScriptInstall({
       if (event) finish(event);
     } catch (err) {
       if (!isActive()) return;
-      console.error(`❌ ${label} install completion check failed: ${err.message}`);
+      console.error(`❌ setup script: ${label} install completion check failed: ${err.message}`);
       finish({ type: 'error', message: `${label} install completion check failed: ${err.message}` });
     }
   });

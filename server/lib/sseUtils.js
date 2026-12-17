@@ -284,7 +284,7 @@ export function createSseRunner({ logLabel = 'sse run' } = {}) {
         await work({ runId, signal: abort.signal, record, broadcast });
       } catch (err) {
         const message = (err?.message || String(err)).slice(0, 1000);
-        console.error(`❌ ${logLabel} failed — series=${String(key).slice(0, 12)} ${message}`);
+        console.error(`❌ SSE: ${logLabel} failed — series=${String(key).slice(0, 12)} ${message}`);
         broadcast({ type: 'error', runId, error: message, failedAt: new Date().toISOString() });
       } finally {
         record.finished = true;

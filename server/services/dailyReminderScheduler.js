@@ -188,7 +188,7 @@ export function createDailyReminderScheduler({
 
     const cron = dailyCronFromHHMM(time);
     if (!cron) {
-      console.error(`❌ ${logPrefix}: invalid time "${time}" — not scheduling`);
+      console.error(`❌ reminder: ${logPrefix}: invalid time "${time}" — not scheduling`);
       unregister();
       return;
     }
@@ -238,7 +238,7 @@ export function createDailyReminderScheduler({
   }
 
   settingsEvents.on('settings:updated', () => {
-    reconcile().catch(err => console.error(`❌ ${logPrefix} reconcile failed: ${err.message}`));
+    reconcile().catch(err => console.error(`❌ reminder: ${logPrefix} reconcile failed: ${err.message}`));
   });
 
   // Reschedule-on-save lives here rather than in a route handler so every
@@ -248,7 +248,7 @@ export function createDailyReminderScheduler({
   if (configEvents) {
     configEvents.emitter.on(configEvents.event, ({ updates } = {}) => {
       if (!updates?.reminder) return;
-      register().catch(err => console.error(`❌ ${logPrefix} reschedule failed: ${err.message}`));
+      register().catch(err => console.error(`❌ reminder: ${logPrefix} reschedule failed: ${err.message}`));
     });
   }
 

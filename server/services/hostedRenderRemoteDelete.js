@@ -87,7 +87,7 @@ export async function autoDeleteHostedCopy(providerId, kind, id, { apiKey, setti
     console.log(`🧹 Removed ${providerFor(providerId).label} copy of ${kind} [${String(id).slice(0, 8)}] after download`);
     return true;
   } catch (err) {
-    console.error(`❌ ${providerId} delete-after-download failed for ${kind} [${String(id).slice(0, 8)}]: ${err?.message || err}`);
+    console.error(`❌ hosted render: ${providerId} delete-after-download failed for ${kind} [${String(id).slice(0, 8)}]: ${err?.message || err}`);
     return false;
   }
 }

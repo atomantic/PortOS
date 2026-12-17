@@ -21,7 +21,7 @@ describe('recordClientError', () => {
     })).toEqual({ accepted: true });
 
     expect(warn).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^⚠️ Browser error \[([0-9a-f]{16})\] \/callback: .*\[REDACTED\].* more details · at AuthorizedRequest \(\/assets\/app\.js:5:9\) \[REDACTED\]$/),
+      expect.stringMatching(/^⚠️ client error: Browser error \[([0-9a-f]{16})\] \/callback: .*\[REDACTED\].* more details · at AuthorizedRequest \(\/assets\/app\.js:5:9\) \[REDACTED\]$/),
     );
     expect(warn.mock.calls[0][0]).not.toMatch(/keepout|sk-abcdef|bearer|AnotherFrame|[\r\n]/);
   });

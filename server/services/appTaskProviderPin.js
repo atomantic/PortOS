@@ -83,7 +83,7 @@ export async function resolveAgentProviderPin({ appPin, readSchedulePin, taskTyp
   }
 
   if (healedFrom) {
-    console.warn(`⚠️ ${taskType}: ${appName} per-app provider '${healedFrom}' is API-only (no coding harness) — using the task provider '${providerId}' instead`);
+    console.warn(`⚠️ app task provider: ${taskType}: ${appName} per-app provider '${healedFrom}' is API-only (no coding harness) — using the task provider '${providerId}' instead`);
   }
 
   return { providerId, model, healedFrom, skipReason: type === 'api' ? NOT_AGENT_CAPABLE : null };

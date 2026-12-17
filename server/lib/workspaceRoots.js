@@ -201,7 +201,7 @@ export function assertAllowedWorkspaceDir(rawPath, {
     throw new ServerError(`${field} is not a directory`, invalid);
   }
   if (!isWithinAllowedRoots(realPath)) {
-    console.error(`❌ ${outsideAllowedRootsMessage(realPath, { field })}`);
+    console.error(`❌ workspace roots: ${outsideAllowedRootsMessage(realPath, { field })}`);
     throw new ServerError(`${field} is outside allowed directories`, {
       status: outsideStatus,
       code: outsideStatus === 403 ? 'FORBIDDEN' : invalidCode,

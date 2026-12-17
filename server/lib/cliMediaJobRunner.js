@@ -116,7 +116,7 @@ export function createCliMediaJobRunner({
       });
     } catch (err) {
       maintenance.markCurrentUnsettled();
-      console.error(`❌ ${logName} scratch cleanup failed: ${err.message}`);
+      console.error(`❌ CLI media job: ${logName} scratch cleanup failed: ${err.message}`);
     }
   };
 

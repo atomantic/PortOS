@@ -26,7 +26,7 @@ export function createBlenderJobRegistry({ keyOf, label, keptPerOwner = 20 }) {
     try {
       entry.owner.emit({ kind: 'job', job: { ...entry.job } });
     } catch (error) {
-      console.error(`❌ ${label} job ${entry.job.id} could not be announced: ${error.message}`);
+      console.error(`❌ Blender job: ${label} job ${entry.job.id} could not be announced: ${error.message}`);
     }
   };
 

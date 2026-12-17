@@ -90,7 +90,7 @@ function runProbe({ prepareCliSpawn, killProcessTree, IS_WIN32 }, cmd, args, pro
       try {
         killProcessTree(child, sig, { processGroup: !IS_WIN32 });
       } catch (err) {
-        console.warn(`⚠️ ${cmd} probe could not send ${sig}: ${err?.code || err?.message}`);
+        console.warn(`⚠️ command probe: ${cmd} probe could not send ${sig}: ${err?.code || err?.message}`);
       }
     };
     const terminate = () => {

@@ -25,7 +25,7 @@ export function killWithEscalation(proc, { label, stillRunning, delayMs = 8000 }
         proc.kill('SIGKILL');
       }
     } catch (err) {
-      console.error(`❌ ${label} SIGKILL escalation failed: ${err.message}`);
+      console.error(`❌ kill: ${label} SIGKILL escalation failed: ${err.message}`);
     }
   }, delayMs);
   timer.unref?.();

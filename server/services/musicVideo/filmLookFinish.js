@@ -273,7 +273,7 @@ async function stageRender({ ffmpeg, runFfmpegProcess, probeVideoCodecSignature,
     });
     if (labelled.ok) return;
     signal?.throwIfAborted();
-    console.warn(`⚠️ ${label}: the render could not be labelled sRGB for the pass (${labelled.reason}); its levels follow the browser's conversion`);
+    console.warn(`⚠️ film look: ${label}: the render could not be labelled sRGB for the pass (${labelled.reason}); its levels follow the browser's conversion`);
     await rm(source, { force: true });
   }
   // A hard link stages it without a copy on the same volume (the browser refuses symlinks); a copy stands in elsewhere.
@@ -455,7 +455,7 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
       ? async (pageSignal) => {
         const opened = await openSvgPage(pageSignal);
         const switched = await opened.evaluate('globalThis.__portosFilmLookFinish.useGpu(true)').catch((error) => ({ on: false, error: error.message }));
-        if (!switched?.on) console.warn(`⚠️ ${label} [${jobId.slice(0, 8)}]: a worker browser kept the SVG film look (${switched?.error || 'GPU unavailable'})`);
+        if (!switched?.on) console.warn(`⚠️ film look: ${label} [${jobId.slice(0, 8)}]: a worker browser kept the SVG film look (${switched?.error || 'GPU unavailable'})`);
         return opened;
       }
       : openSvgPage;
@@ -466,7 +466,7 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
       const checkTimes = card ? titleCardCheckTimes(card, { offsetSec, durationSec, untilSec: titleCardUntilSec }) : [];
       useWeb = await admitFilmLookWeb(page, contract, scratch, { signal, offsetSec, checkTimes }).catch((error) => {
         signal?.throwIfAborted();
-        console.warn(`⚠️ ${label} [${jobId.slice(0, 8)}]: WebCodecs check declined (${error.message})`);
+        console.warn(`⚠️ film look: ${label} [${jobId.slice(0, 8)}]: WebCodecs check declined (${error.message})`);
         return false;
       });
       if (!useWeb) console.log(`🎞️ ${label} [${jobId.slice(0, 8)}]: WebCodecs quality or capability check declined; using PNG`);
@@ -479,14 +479,14 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
     const run = encode => encodeCompositionSegments(page, contract, silent, {
       openPage, encode, signal, offsetSec, ...(workers ? { workers } : {}),
       onProgress: (fraction) => { progress = Math.max(progress, fraction * 0.95); onProgress?.(progress); },
-      onRetry: ({ frame, attempt, segment, error }) => console.warn(`⚠️ ${label} [${jobId.slice(0, 8)}] ${segment == null ? '' : `worker ${segment + 1} `}restarting its browser at song frame ${frame} (retry ${attempt}): ${error.message}`),
+      onRetry: ({ frame, attempt, segment, error }) => console.warn(`⚠️ film look: ${label} [${jobId.slice(0, 8)}] ${segment == null ? '' : `worker ${segment + 1} `}restarting its browser at song frame ${frame} (retry ${attempt}): ${error.message}`),
     });
     let encoded;
     if (useWeb) {
       try { encoded = await run(encodeFilmLookWeb); }
       catch (error) {
         signal?.throwIfAborted();
-        console.warn(`⚠️ ${label} [${jobId.slice(0, 8)}]: WebCodecs pass failed; restarting with PNG (${error.message})`);
+        console.warn(`⚠️ film look: ${label} [${jobId.slice(0, 8)}]: WebCodecs pass failed; restarting with PNG (${error.message})`);
         await page.close().catch(() => {});
         await rm(silent, { force: true }).catch(() => {});
         page = await openPage(signal);

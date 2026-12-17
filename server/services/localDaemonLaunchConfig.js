@@ -33,6 +33,6 @@ export async function persistDaemonLaunchConfig({ key, label, launch }) {
       },
     },
   })).catch((error) => {
-    console.error(`❌ ${label}: could not persist the launch line (${error?.message || 'unknown'}); an idle restart will fall back to defaults`);
+    console.error(`❌ local daemon: ${label}: could not persist the launch line (${error?.message || 'unknown'}); an idle restart will fall back to defaults`);
   });
 }

@@ -264,7 +264,7 @@ function logServerRestartRequired(error) {
   if (reportedModuleLinkFailures.has(module)) return;
   reportedModuleLinkFailures.add(module);
   const detail = errorMessage(error).replace(/[\r\n]+/g, ' ');
-  console.error(`❌ ${SERVER_RESTART_MESSAGE} ${detail}`);
+  console.error(`❌ server restart: ${SERVER_RESTART_MESSAGE} ${detail}`);
 }
 
 /**

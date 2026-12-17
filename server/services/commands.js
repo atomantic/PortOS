@@ -93,7 +93,7 @@ export function executeCommand(command, workspacePath, onData, onComplete, { tim
   const timeoutTimer = timeoutMs > 0
     ? setTimeout(() => {
       entry.timedOut = true;
-      console.warn(`⚠️ ${entry.label} exceeded ${timeoutMs}ms — stopping it`);
+      console.warn(`⚠️ command: ${entry.label} exceeded ${timeoutMs}ms — stopping it`);
       stopEntry(entry);
     }, timeoutMs)
     : null;

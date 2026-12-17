@@ -61,7 +61,10 @@ async function collect({ since, now }) {
   const countsByProcess = new Map();
   const sourceGroups = new Map();
   const shapeGroups = new Map();
-  const findSource = files.length ? indexStderrSources() : () => null;
+  // Probe tests index a fixture tree instead of this checkout's call sites.
+  const fixtureFiles = process.env.PORTOS_AUDIT_SOURCE_FILES;
+  const sourceOptions = fixtureFiles ? { root: process.cwd(), files: fixtureFiles.split(',') } : undefined;
+  const findSource = files.length ? indexStderrSources(sourceOptions) : () => null;
   let privateProcesses = 0;
   let linesWithoutTimestamp = 0;
   let unreadableLogs = 0;

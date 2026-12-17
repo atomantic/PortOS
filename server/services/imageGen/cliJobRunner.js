@@ -209,7 +209,7 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
     attachSseClient: core.attachSseClient,
     cancel: core.cancel, cancelAll: core.cancelAll, registerJob, removeScratchDirectory, discoverStagedImage,
     run: (...args) => {
-      run(...args).catch(err => console.error(`❌ ${provider} image run failed: ${err.message}`));
+      run(...args).catch(err => console.error(`❌ image gen: ${provider} image run failed: ${err.message}`));
     },
   };
 }

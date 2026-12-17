@@ -100,7 +100,7 @@ async function readPolicies(repairIndex, repoPath, agents) {
     await Promise.all(entries.slice(offset, offset + 50).map(async ([id, date]) => {
       const epoch = archivedRecordCacheEpoch();
       const agent = await readBranchPolicyArchiveRecord(dir, id, date).catch(error => {
-        console.error(`❌ ${error.message}`);
+        console.error(`❌ branch completion: ${error.message}`);
         throw unavailableBecause(error);
       });
       if (agent === null) { dangling.push(id); cacheArchivedRecord(id, date, null, epoch); return; }

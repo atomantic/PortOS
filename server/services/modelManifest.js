@@ -89,7 +89,7 @@ const mutateManifest = async (label, fn, fallback) => {
       ? raw
       : { schemaVersion: MODEL_MANIFEST_SCHEMA_VERSION, ...outcome.document };
   }).then(() => value, (err) => {
-    console.error(`❌ ${label}: ${err.message}`);
+    console.error(`❌ model manifest: ${label}: ${err.message}`);
     return fallback;
   });
 };

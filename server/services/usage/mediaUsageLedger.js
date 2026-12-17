@@ -42,7 +42,7 @@ export function createMediaUsageRecorder({ family, fallbackProviderId, label, im
       const { listProviders } = await import('../provider/providers.js');
       return providerIdFromList(await listProviders());
     } catch (err) {
-      console.error(`❌ ${label} usage provider lookup failed: ${err.message}`);
+      console.error(`❌ media usage: ${label} usage provider lookup failed: ${err.message}`);
       return fallbackProviderId;
     }
   }

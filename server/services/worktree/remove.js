@@ -279,7 +279,7 @@ async function forceRemoveWorktreeDirAdmitted(repo, worktreePath, { label, log =
     // says "retryable"); an unreadable registry or a removal Git refused is a fault.
     const designedHold = heldReason && !REMOVAL_FAULT_HOLDS.has(heldReason);
     if (designedHold) console.log(`⏸️ ${outcome.warning}`);
-    else console.warn(`⚠️ ${outcome.warning}`);
+    else console.warn(`⚠️ worktree: ${outcome.warning}`);
   }
   return outcome;
 }
