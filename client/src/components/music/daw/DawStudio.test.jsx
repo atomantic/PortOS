@@ -137,6 +137,62 @@ describe('<DawStudio>', () => {
     expect(await screen.findByText('Saved')).toBeInTheDocument();
   });
 
+  it('asks before leaving a session whose save failed, and leaving sends the edit again', async () => {
+    getDawSession.mockResolvedValue(session());
+    listDawSessions.mockResolvedValue([]);
+    patchDawSession.mockRejectedValueOnce(new Error('Server unavailable'));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+
+    const bpm = screen.getByLabelText('BPM');
+    fireEvent.change(bpm, { target: { value: '96' } });
+    fireEvent.blur(bpm);
+    expect(await screen.findByText('Save failed', {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(patchDawSession).toHaveBeenCalledTimes(1);
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Sessions' }));
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
+    expect(patchDawSession).toHaveBeenCalledTimes(2);
+    expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true });
+  });
+
+  it('sends a failed pending edit when the session unmounts without a running autosave timer', async () => {
+    getDawSession.mockResolvedValue(session());
+    patchDawSession.mockRejectedValueOnce(new Error('Server unavailable'));
+    const { unmount } = renderAt(`/music/daw/${SESSION_ID}`);
+    expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+
+    const bpm = screen.getByLabelText('BPM');
+    fireEvent.change(bpm, { target: { value: '96' } });
+    fireEvent.blur(bpm);
+    expect(await screen.findByText('Save failed', {}, { timeout: 2000 })).toBeInTheDocument();
+
+    unmount();
+    await waitFor(() => expect(patchDawSession).toHaveBeenCalledTimes(2));
+    expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true });
+  });
+
+  it('leaves a saved session without asking or warning the tab', async () => {
+    getDawSession.mockResolvedValue(session());
+    listDawSessions.mockResolvedValue([]);
+    renderAt(`/music/daw/${SESSION_ID}`);
+    expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+    const saved = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(saved);
+    expect(saved.defaultPrevented).toBe(false);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Sessions' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
+    expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+  });
+
   it('splits and duplicates the selected clip from the keyboard', async () => {
     getDawSession.mockResolvedValue(session());
     renderAt(`/music/daw/${SESSION_ID}`);

@@ -75,12 +75,11 @@ export default function useDawSession(id) {
   }, [drain]);
 
   // Leaving the session sends its last edit rather than dropping it.
+  // A failed save leaves no timer but keeps the edit queued, so drain whenever something is pending.
   useEffect(() => () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-      drain().catch(() => {});
-    }
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+    if (pendingRef.current) drain().catch(() => {});
   }, [id, drain]);
 
   const present = history?.present ?? null;
