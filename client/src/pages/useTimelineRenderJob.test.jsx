@@ -90,3 +90,22 @@ it('reports missing clips and assets without opening a stream', async () => {
   expect(toast.error).toHaveBeenCalledWith('Render failed — 2 missing sources');
   expect(MockEventSource.instances).toHaveLength(0);
 });
+
+it('a double click on Render posts exactly one render', async () => {
+  let resolveFlush;
+  const flushForRender = vi.fn(() => new Promise((resolve) => { resolveFlush = resolve; }));
+  renderTimelineProject.mockResolvedValue({ jobId: 'job-1' });
+  const { result } = mountRenderJob({ flushForRender });
+
+  act(() => {
+    result.current.handleRender();
+    result.current.handleRender();
+  });
+  expect(result.current.starting).toBe(true);
+  await act(async () => { resolveFlush(true); });
+
+  expect(flushForRender).toHaveBeenCalledOnce();
+  expect(renderTimelineProject).toHaveBeenCalledOnce();
+  expect(result.current.starting).toBe(false);
+  expect(result.current.renderJobId).toBe('job-1');
+});
