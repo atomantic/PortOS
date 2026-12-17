@@ -62,6 +62,17 @@ describe('isHostControlRoute (#16018)', () => {
     }
   });
 
+  it('gates the Feature Agents reads and the private per-app agent reads (#24003)', () => {
+    for (const path of [
+      '/api/feature-agents', '/api/feature-agents/example-agent', '/api/feature-agents/example-agent/runs',
+      '/api/feature-agents/example-agent/output', '/api/apps/example-app/work-tracker',
+      '/api/apps/example-app/claim-reviewers', '/api/apps/example-app/layered-intelligence/outcomes',
+    ]) {
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+    }
+  });
+
   it('gates the Telegram and self-update reads by mount (#24004)', () => {
     for (const path of ['/api/telegram/status', '/api/update/status', '/api/update/software/history']) {
       expect(READ_ACCESS_BY_MOUNT[readAccessMountFor(path)], path).toBe('operator');

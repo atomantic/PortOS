@@ -116,7 +116,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/eidoverse/world': 'open',
   '/api/explorer': 'open',
   '/api/fableloom': 'open',
-  '/api/feature-agents': 'open',
+  // Agent persona prompts, goals, constraints, branch names and run history (#24003).
+  '/api/feature-agents': 'operator',
   '/api/feature-priorities': 'open',
   '/api/federation/media/v1': 'operator',
   '/api/feeds': 'open',
@@ -268,9 +269,13 @@ export const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
 ]);
 
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
-  // Managed app detail probes and feature-agent run output.
+  // Managed app detail probes.
   'GET /api/apps/:id',
-  'GET /api/feature-agents/:id/output',
+  // Runs `git remote get-url` on the host, and returns private reviewer usernames
+  // and filed proposal refs with their rejection reasons (#24003).
+  'GET /api/apps/:id/work-tracker',
+  'GET /api/apps/:id/claim-reviewers',
+  'GET /api/apps/:id/layered-intelligence/outcomes',
   // Progress of a forge sign-in the operator started on the host.
   'GET /api/apps/:id/forge-auth/refresh/:jobId/events',
   // Reads files and planning metadata from managed host repositories (#19495).
