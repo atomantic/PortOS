@@ -1,20 +1,14 @@
 /**
- * Behavioral contract for the ONE on-demand drain both Priority 0 engines run.
+ * Behavioral contract for the on-demand drain — the Priority 0 loop body of
+ * `dequeueNextTask` (`cosDequeue.js#spawnDequeuePriority0OnDemand`), the one
+ * CoS spawn engine (#23955). Concurrent dequeue cycles race for the same queue.
  *
- * PortOS has two on-demand engines racing the same queue —
- * `cosTaskGenerator.js#spawnPriority0OnDemand` (periodic `evaluateTasks`) and
- * `cos.js#spawnDequeuePriority0OnDemand` (event-driven `dequeueNextTask`) — and
- * which one drains a given request is a race. While the loop was hand-mirrored,
- * the ONLY guards on that parity were source greps against each engine's body,
- * and they still passed while #3294's registry-failure fix sat in the generator
- * copy alone: a request drained by the cos.js copy during a `getActiveApps()`
- * failure had the user's "Run Now" silently deleted (#6618).
- *
- * These run the shared loop through BOTH engines' adapters, so a divergence has
- * to be a real behavioral difference rather than a grep that stopped matching.
- * The registry-failure case below is the one that was live-broken: it fails
- * against `cos.js` on unmodified `main`, where the read was `catch(() => [])`
- * inside the loop and the request was cleared as an "unknown app".
+ * Each contract runs through both trigger shapes of that engine's adapter: a
+ * completion continuation (forwards the completing task's `ignoreTaskId`) and
+ * every other trigger, including `evaluateTasks` (forwards null). The
+ * registry-failure case below pins #6618: a request drained during a
+ * `getActiveApps()` failure must stay queued, never be cleared as an
+ * "unknown app".
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -110,23 +104,9 @@ const { drainOnDemandRequests } = await import('./onDemandDrain.js');
 const APP = { id: 'acme', name: 'Acme App' };
 const STATE = { agents: {}, stats: {}, config: {} };
 
-// The two real adapters, reproduced from the engines they belong to. Each test
-// runs the shared loop through BOTH, so a behavior that only holds for one is a
-// failure rather than an untested corner.
-function generatorAdapter({ availableSlots = 5, projectCapacityExhausted = () => false } = {}) {
-  const tasksToSpawn = [];
-  return {
-    spawned: tasksToSpawn,
-    adapter: {
-      capacityExhausted: () => tasksToSpawn.length >= availableSlots,
-      projectCapacityExhausted,
-      canSpawn: () => true,
-      emitSpawn: (task) => tasksToSpawn.push(task),
-    },
-  };
-}
-
-function dequeueAdapter({ availableSlots = 5, ignoreTaskId = 'completing-task', projectCapacityExhausted = () => false } = {}) {
+// The dequeue engine's adapter, reproduced from cosDequeue.js. Every trigger
+// forwards `ignoreTaskId`; only a completion continuation sets it.
+function dequeueAdapter({ availableSlots = 5, ignoreTaskId = null, projectCapacityExhausted = () => false } = {}) {
   const spawned = [];
   return {
     spawned,
@@ -140,9 +120,11 @@ function dequeueAdapter({ availableSlots = 5, ignoreTaskId = 'completing-task', 
   };
 }
 
+const continuationAdapter = (options = {}) => dequeueAdapter({ ignoreTaskId: 'completing-task', ...options });
+
 const ENGINES = [
-  ['evaluateTasks (spawnPriority0OnDemand)', generatorAdapter],
-  ['dequeueNextTask (spawnDequeuePriority0OnDemand)', dequeueAdapter],
+  ['ordinary trigger', dequeueAdapter],
+  ['completion continuation', continuationAdapter],
 ];
 
 const appRequest = (overrides = {}) => ({
@@ -228,7 +210,7 @@ describe.each(ENGINES)('%s — registry read cost', (_name, makeAdapter) => {
   });
 });
 
-// ── The parity the deleted "Mirrors the sibling engine" comments asserted ────
+// ── Drain contracts ─────────────────────────────────────────────────────────
 describe.each(ENGINES)('%s — on-demand metadata stamp', (_name, makeAdapter) => {
   it('rechecks a cleanup refill and uses one idempotent successor', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'refill', cleanupSourceAgentId: 'agent-original' })]);
@@ -564,13 +546,13 @@ describe.each(ENGINES)('%s — skip gates', (_name, makeAdapter) => {
 });
 
 // ── The three real differences the adapters own ─────────────────────────────
-describe('the per-engine adapter differences', () => {
+describe('the trigger-specific adapter options', () => {
   beforeEach(() => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
   });
 
-  it('the dequeue engine forwards ignoreTaskId so a completion re-issue is dedup-safe', async () => {
-    const { adapter } = dequeueAdapter();
+  it('a completion continuation forwards ignoreTaskId so its re-issue is dedup-safe', async () => {
+    const { adapter } = continuationAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(mocks.addTask).toHaveBeenCalledWith(
       expect.anything(), 'internal',
@@ -578,20 +560,20 @@ describe('the per-engine adapter differences', () => {
     );
   });
 
-  it('the generator engine sends no ignoreTaskId — it has no completing task to exclude', async () => {
-    const { adapter } = generatorAdapter();
+  it('any other trigger forwards a null ignoreTaskId — it has no completing task to exclude', async () => {
+    const { adapter } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(mocks.addTask).toHaveBeenCalledWith(
-      expect.anything(), 'internal', { raw: true, suppressDequeue: true }
+      expect.anything(), 'internal', { raw: true, ignoreTaskId: null, suppressDequeue: true }
     );
   });
 
   it('a denied admission discards nothing else — the request stays cleared and no task is emitted', async () => {
     // Priority 0 is a COMMITTED tier: `canSpawn` returning false is the
     // destructive case cosDequeue's `canSpawnCommitted` exists to avoid, so the
-    // engines never pass a capacity predicate that can deny here. Pin the shape
+    // engine never passes a capacity predicate that can deny here. Pin the shape
     // anyway so the shared loop's behavior under a denial is not a surprise.
-    const { spawned, adapter } = generatorAdapter();
+    const { spawned, adapter } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, { ...adapter, canSpawn: () => false });
     expect(spawned).toEqual([]);
     expect(mocks.addTask).not.toHaveBeenCalled();
@@ -601,7 +583,7 @@ describe('the per-engine adapter differences', () => {
   it('returns the loaded schedule so a caller reuses it instead of loading twice', async () => {
     const schedule = { tasks: { 'code-quality': { enabled: true } } };
     mocks.loadSchedule.mockResolvedValue(schedule);
-    const { adapter } = dequeueAdapter();
+    const { adapter } = continuationAdapter();
     const result = await drainOnDemandRequests({ state: STATE }, adapter);
     expect(result.schedule).toBe(schedule);
     expect(mocks.loadSchedule).toHaveBeenCalledTimes(1);
@@ -609,7 +591,7 @@ describe('the per-engine adapter differences', () => {
 
   it('returns the schedule even when the registry read defers the whole cycle', async () => {
     mocks.getActiveApps.mockRejectedValue(new Error('registry read failed'));
-    const { adapter } = dequeueAdapter();
+    const { adapter } = continuationAdapter();
     const result = await drainOnDemandRequests({ state: STATE }, adapter);
     expect(result.schedule).toEqual({ tasks: { 'code-quality': { enabled: true } } });
   });
@@ -625,7 +607,7 @@ describe('schedule disablement at dispatch', () => {
   ])('dispatches only explicit runs: %j', async (provenance, shouldSpawn) => {
     mocks.loadSchedule.mockResolvedValue({ tasks: { 'code-quality': { enabled: false } } });
     mocks.getOnDemandRequests.mockResolvedValue([appRequest(provenance)]);
-    const { adapter, spawned } = generatorAdapter();
+    const { adapter, spawned } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(spawned).toHaveLength(shouldSpawn ? 1 : 0);
   });
@@ -640,25 +622,27 @@ describe('schedule disablement at dispatch', () => {
  * every exit from the loop.
  */
 describe('preflight task card', () => {
-  it('keeps activity with the evaluator until the actual dispatch is settled', async () => {
+  it('keeps preflight activity through the task:ready handoff and settles the card after it', async () => {
     const { isPreflightActive } = await import('./preflightActivity.js');
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
-    const { adapter } = generatorAdapter();
-    let deferred;
-    adapter.deferPreflightDispatch = (taskId, entry) => { deferred = { taskId, ...entry }; };
+    const { adapter } = dequeueAdapter();
+    const atHandoff = [];
+    const emitSpawn = adapter.emitSpawn;
+    adapter.emitSpawn = (task) => {
+      atHandoff.push({ active: isPreflightActive('preflight-req-1'), settled: mocks.finishPreflightDispatch.mock.calls.length > 0 });
+      emitSpawn(task);
+    };
 
     await drainOnDemandRequests({ state: STATE }, adapter);
-    expect(deferred).toMatchObject({ taskId: 'gen-1', cardId: 'preflight-req-1', resultTaskId: 'persisted-1', persisted: true });
-    expect(isPreflightActive(deferred.cardId)).toBe(true);
-    expect(mocks.finishPreflightDispatch).not.toHaveBeenCalled();
-    deferred.endPreflight();
-    expect(isPreflightActive(deferred.cardId)).toBe(false);
+    expect(atHandoff).toEqual([{ active: true, settled: false }]);
+    expect(mocks.finishPreflightDispatch).toHaveBeenCalledWith('preflight-req-1', 'persisted-1');
+    expect(isPreflightActive('preflight-req-1')).toBe(false);
   });
 
   it('does not suggest an immediate rerun after the task was already persisted', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
     mocks.recordDeferredPerpetualDispatch.mockRejectedValueOnce(new Error('schedule write failed'));
-    await expect(drainOnDemandRequests({ state: STATE }, generatorAdapter().adapter)).rejects.toThrow('schedule write failed');
+    await expect(drainOnDemandRequests({ state: STATE }, dequeueAdapter().adapter)).rejects.toThrow('schedule write failed');
     expect(mocks.addTask).toHaveBeenCalledOnce();
     expect(mocks.finishPreflightCard).toHaveBeenCalledWith('preflight-req-1', expect.objectContaining({
       outcome: 'failed', note: expect.stringContaining('Inspect the task'),
@@ -667,7 +651,7 @@ describe('preflight task card', () => {
 
   it('opens a card for a human Run before the capacity check, so a waiting Run is still visible', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest({ targetPullRequest: 42 })]);
-    const { adapter } = generatorAdapter({ availableSlots: 0 });
+    const { adapter } = dequeueAdapter({ availableSlots: 0 });
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(mocks.startPreflightCard).toHaveBeenCalledWith({
       requestId: 'req-1', taskType: 'code-quality', appId: 'acme', appName: 'Acme App', targetPullRequest: 42,
@@ -676,7 +660,7 @@ describe('preflight task card', () => {
 
   it.each([['refill'], ['quota-burn']])('opens no card for the automated origin %s', async (origin) => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin })]);
-    const { adapter } = generatorAdapter();
+    const { adapter } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(mocks.startPreflightCard).not.toHaveBeenCalled();
     // No card means no card id either: every report and close site short-circuits
@@ -689,7 +673,7 @@ describe('preflight task card', () => {
 
   it('hands the card to the generator so the preflight reports into the card the user is watching', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
-    const { adapter } = generatorAdapter();
+    const { adapter } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(mocks.prepareManagedAppImprovementTask).toHaveBeenCalledWith(
       'code-quality', APP, STATE, expect.objectContaining({ preflightCardId: 'preflight-req-1' }),
@@ -704,7 +688,7 @@ describe('preflight task card', () => {
       expect(projectPreflightTask(card).preflightActive).toBe(true);
       throw new Error('synthetic preparation failure');
     });
-    await expect(drainOnDemandRequests({ state: STATE }, generatorAdapter().adapter)).rejects.toThrow('synthetic preparation failure');
+    await expect(drainOnDemandRequests({ state: STATE }, dequeueAdapter().adapter)).rejects.toThrow('synthetic preparation failure');
     expect(projectPreflightTask(card).preflightActive).toBe(false);
     expect(mocks.finishPreflightCard).toHaveBeenCalledWith(card.id, expect.objectContaining({ outcome: 'failed', reason: 'preparation-failed' }));
   });
@@ -715,7 +699,7 @@ describe('preflight task card', () => {
     const release = Promise.withResolvers();
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
     mocks.clearOnDemandRequest.mockImplementationOnce(async () => { entered.resolve(); await release.promise; return null; });
-    const pending = drainOnDemandRequests({ state: STATE }, generatorAdapter().adapter);
+    const pending = drainOnDemandRequests({ state: STATE }, dequeueAdapter().adapter);
     await entered.promise;
     expect(isPreflightActive('preflight-req-1')).toBe(true);
     release.resolve();
@@ -727,21 +711,21 @@ describe('preflight task card', () => {
   it('does not claim a handoff occurred when task persistence fails or a duplicate cannot be resumed', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
     mocks.addTask.mockResolvedValueOnce({ error: 'storage unavailable' });
-    await expect(drainOnDemandRequests({ state: STATE }, generatorAdapter().adapter)).rejects.toThrow('storage unavailable');
+    await expect(drainOnDemandRequests({ state: STATE }, dequeueAdapter().adapter)).rejects.toThrow('storage unavailable');
     expect(mocks.finishPreflightDispatch).not.toHaveBeenCalled();
     expect(mocks.finishPreflightCard).toHaveBeenCalledWith('preflight-req-1', expect.objectContaining({ outcome: 'failed' }));
 
     vi.clearAllMocks();
     mocks.addTask.mockResolvedValueOnce({ id: 'blocked-1', duplicate: true, status: 'blocked' });
     mocks.reviveBlockedTask.mockResolvedValueOnce({ error: 'cleanup held' });
-    await drainOnDemandRequests({ state: STATE }, generatorAdapter().adapter);
+    await drainOnDemandRequests({ state: STATE }, dequeueAdapter().adapter);
     expect(mocks.finishPreflightDispatch).not.toHaveBeenCalled();
     expect(mocks.finishPreflightCard).toHaveBeenCalledWith('preflight-req-1', expect.objectContaining({ outcome: 'failed', reason: 'existing-task-held' }));
   });
 
   it('closes the card against the persisted task id once an agent task exists', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
-    const { adapter } = generatorAdapter();
+    const { adapter } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(mocks.finishPreflightDispatch).toHaveBeenCalledWith('preflight-req-1', 'persisted-1');
   });
@@ -753,7 +737,7 @@ describe('preflight task card', () => {
   ])('closes the card with a reason when the run is dropped: %s', async (_label, arrange, reason) => {
     arrange();
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
-    const { adapter } = generatorAdapter();
+    const { adapter } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(mocks.finishPreflightCard).toHaveBeenCalledWith('preflight-req-1', expect.objectContaining({
       outcome: 'failed', reason,
@@ -763,7 +747,7 @@ describe('preflight task card', () => {
   it('closes a card whose request a programmatic handler satisfied without any agent', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
     mocks.drainProgrammaticOnDemandRequests.mockResolvedValue(new Set(['req-1']));
-    const { adapter } = generatorAdapter();
+    const { adapter } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     expect(mocks.finishPreflightCard).toHaveBeenCalledWith('preflight-req-1', { outcome: 'programmatic' });
     expect(mocks.startPreflightCard).not.toHaveBeenCalled();
@@ -772,7 +756,7 @@ describe('preflight task card', () => {
   it('leaves no card open when the run produces nothing', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
     mocks.prepareManagedAppImprovementTask.mockResolvedValue({ task: null, pendingPerpetualDispatch: null, skip: null });
-    const { adapter } = generatorAdapter();
+    const { adapter } = dequeueAdapter();
     await drainOnDemandRequests({ state: STATE }, adapter);
     // emitOnDemandEmpty owns the specific reason; this is the backstop close.
     expect(mocks.emitOnDemandEmpty).toHaveBeenCalledWith(expect.objectContaining({ preflightCardId: 'preflight-req-1' }));
@@ -782,7 +766,7 @@ describe('preflight task card', () => {
 
 
 describe('atomic on-demand preparation ownership', () => {
-  it.each([0, 1])('prepares once when engine %i wins overlapping snapshots', async (winner) => {
+  it.each([0, 1])('prepares once when concurrent cycle %i wins overlapping snapshots', async (winner) => {
     const receipt = appRequest();
     const queue = [receipt];
     const firstClaimReady = Promise.withResolvers();
@@ -804,10 +788,10 @@ describe('atomic on-demand preparation ownership', () => {
       await preparationRelease.promise;
       return { task: { id: 'winner-task' }, pendingPerpetualDispatch: null };
     });
-    const engines = [generatorAdapter(), dequeueAdapter()];
-    const drains = [drainOnDemandRequests({ state: STATE }, engines[0].adapter)];
+    const cycles = [dequeueAdapter(), continuationAdapter()];
+    const drains = [drainOnDemandRequests({ state: STATE }, cycles[0].adapter)];
     await firstClaimReady.promise;
-    drains.push(drainOnDemandRequests({ state: STATE }, engines[1].adapter));
+    drains.push(drainOnDemandRequests({ state: STATE }, cycles[1].adapter));
     await claimsReady.promise;
     claims[winner].resolve();
     await preparationEntered.promise;
@@ -827,15 +811,15 @@ describe('atomic on-demand preparation ownership', () => {
     await Promise.all(drains);
     expect(mocks.recordExecution).toHaveBeenCalledTimes(1);
     expect(mocks.addTask).toHaveBeenCalledTimes(1);
-    expect(engines[winner].spawned).toHaveLength(1);
-    expect(engines[1 - winner].spawned).toEqual([]);
+    expect(cycles[winner].spawned).toHaveLength(1);
+    expect(cycles[1 - winner].spawned).toEqual([]);
     expect(queue).toEqual([]);
   });
 
   it('does not prepare install-wide work cancelled after the snapshot', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest({ appId: null })]);
     mocks.clearOnDemandRequest.mockResolvedValue(null);
-    await drainOnDemandRequests({ state: STATE }, generatorAdapter().adapter);
+    await drainOnDemandRequests({ state: STATE }, dequeueAdapter().adapter);
     expect(mocks.generateSelfImprovementTaskForType).not.toHaveBeenCalled();
     expect(mocks.applyOnDemandRunResets).not.toHaveBeenCalled();
     expect(mocks.recordExecution).not.toHaveBeenCalled();
@@ -848,7 +832,7 @@ describe('atomic on-demand preparation ownership', () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
     mocks.isImprovementEnabled.mockReturnValue(false);
     mocks.clearOnDemandRequest.mockResolvedValue(null);
-    await drainOnDemandRequests({ state: STATE }, generatorAdapter().adapter);
+    await drainOnDemandRequests({ state: STATE }, dequeueAdapter().adapter);
     expect(mocks.startPreflightCard).not.toHaveBeenCalled();
     expect(mocks.finishPreflightCard).not.toHaveBeenCalled();
   });
@@ -861,7 +845,7 @@ describe('atomic on-demand preparation ownership', () => {
     });
     mocks.getOnDemandRequests.mockResolvedValue([appRequest()]);
     mocks.clearOnDemandRequest.mockResolvedValue(claimed);
-    await drainOnDemandRequests({ state: STATE }, generatorAdapter().adapter);
+    await drainOnDemandRequests({ state: STATE }, dequeueAdapter().adapter);
     expect(mocks.applyOnDemandRunResets).toHaveBeenCalledWith(claimed, APP.id);
     expect(mocks.prepareManagedAppImprovementTask).toHaveBeenCalledWith('code-quality', APP, STATE,
       expect.objectContaining({
@@ -879,7 +863,7 @@ it('settles burn preparation failures and successful task persistence without le
   const { settleOnDemandRequest } = await import('./onDemandHandoff.js');
   mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'quota-burn', burn: { family: 'codex', stepId: 'step' } })]);
   mocks.prepareManagedAppImprovementTask.mockRejectedValueOnce(new Error('preparation failed'));
-  const { adapter } = generatorAdapter({});
+  const { adapter } = dequeueAdapter({});
   await expect(drainOnDemandRequests({ state: STATE }, adapter)).rejects.toThrow('preparation failed');
   expect(settleOnDemandRequest).toHaveBeenLastCalledWith(expect.objectContaining({ request: expect.objectContaining({ id: 'req-1' }) }), { taskId: null, reason: 'Request preparation failed; resume explicitly.' });
   await drainOnDemandRequests({ state: STATE }, adapter);
@@ -891,7 +875,7 @@ it('refuses an unrelated active duplicate instead of claiming its delivery', asy
   const { settleOnDemandRequest } = await import('./onDemandHandoff.js');
   mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'quota-burn', burn: { family: 'codex', stepId: 'step' } })]);
   mocks.addTask.mockResolvedValue({ id: 'other-task', duplicate: true, status: 'in_progress', metadata: { quotaBurnRequestId: 'other-request' } });
-  const { adapter, spawned } = generatorAdapter({});
+  const { adapter, spawned } = dequeueAdapter({});
   await drainOnDemandRequests({ state: STATE }, adapter);
   expect(spawned).toEqual([]);
   expect(settleOnDemandRequest).toHaveBeenLastCalledWith(expect.anything(), { taskId: null, reason: 'Request produced no task; resume explicitly.' });

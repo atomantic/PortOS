@@ -10,6 +10,7 @@ import { loadState, isDaemonRunning } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { getUserTasks, getCosTasks } from './cosTaskStore.js';
 import { ensureInstanceId } from '../instanceIdentity.js';
+import { recordDecision, DECISION_TYPES } from '../decisionLog.js';
 import { admitAutoApprovedSystemTasks, admitPendingUserTasks, resolveAutonomyBudget, countRunningAgentsByProject, isWithinProjectLimit } from './cosTaskGenerator.js';
 import { admitFeatureAgentTasks, admitIdleReviewTask, createDequeueCapacity, countRunningAgentsByLocalEndpoint, countAvailableGlobalSlots } from './cosDequeueAdmission.js';
 import { buildLocalEndpointSlotContext } from './cosLocalEndpointSlots.js';
@@ -84,11 +85,64 @@ export async function tryImmediateSpawn(task) {
 // dequeueNextTask (below) is a thin orchestrator that threads a shared `ctx`
 // through the five priority tiers in order. Each tier is a focused async helper
 // that reads/mutates the per-cycle spawn capacity via `ctx.capacity` (the pure
-// tracker from cosDequeueAdmission.js) and emits `task:ready` for admitted tasks. This
-// mirrors the established `spawnPriorityN(ctx)` decomposition in
-// cosTaskGenerator.js's evaluateTasks (issue #2530). `ctx` is frozen: a tier
-// returns the values a later tier needs and the orchestrator passes them on as
-// named arguments, so tier order cannot silently change what a tier reads.
+// tracker from cosDequeueAdmission.js) and emits `task:ready` for admitted tasks
+// (issue #2530). `ctx` is frozen: a tier returns the values a later tier needs
+// and the orchestrator passes them on as named arguments, so tier order cannot
+// silently change what a tier reads. `ctx.decisions` is null except on an
+// explicit evaluation (see `createDecisionRecorder`).
+
+/**
+ * Decision-log writers for an explicit evaluation (`evaluateTasks` passes
+ * `recordDecisions`). Event-driven cycles fire on every completion and task
+ * change, so they stay silent; an explicit evaluation is the user (or boot, or
+ * orphan recovery) asking why nothing ran, and owes the log an answer.
+ *
+ * A capacity denial is recorded as a per-project deferral only when the
+ * project really is at its cap — the local-endpoint cap also denies here, and
+ * the capacity tracker already logs that hold itself.
+ */
+function createDecisionRecorder(state, capacity) {
+  const { perProjectLimit, spawnProjectCounts } = capacity;
+  const atProjectLimit = (project) => (spawnProjectCounts[project] || 0) >= perProjectLimit;
+  return Object.freeze({
+    async userDeferred(task) {
+      const project = task.metadata?.app || '_self';
+      if (!atProjectLimit(project)) return;
+      emitLog('debug', `⏳ Queued user task ${task.id} - per-project limit reached for ${project}`);
+      await recordDecision(
+        DECISION_TYPES.CAPACITY_FULL,
+        `User task ${task.id} deferred — per-project limit (${perProjectLimit}) reached for ${project}`,
+        { taskId: task.id, project, limit: perProjectLimit }
+      );
+    },
+    async systemDeferred({ type, task, appId, project }) {
+      if (type === 'cooldown') {
+        const cooldownMs = state.config.appReviewCooldownMs;
+        emitLog('debug', `Skipping system task ${task.id} - app ${appId} on cooldown`);
+        await recordDecision(
+          DECISION_TYPES.COOLDOWN_ACTIVE,
+          `System task ${task.id} skipped — app ${appId} on cooldown (${Math.round(cooldownMs / 60000)}min window)`,
+          { taskId: task.id, appId, cooldownMs }
+        );
+        return;
+      }
+      if (!atProjectLimit(project)) return;
+      emitLog('debug', `⏳ Queued system task ${task.id} - per-project limit reached for ${project}`);
+      await recordDecision(
+        DECISION_TYPES.CAPACITY_FULL,
+        `System task ${task.id} deferred — per-project limit (${perProjectLimit}) reached for ${project}`,
+        { taskId: task.id, project, limit: perProjectLimit }
+      );
+    },
+  });
+}
+
+async function recordPoolSaturated(state) {
+  const max = state.config.maxConcurrentAgents;
+  const running = Object.values(state.agents).filter(a => a.status === 'running').length;
+  emitLog('warn', `Max concurrent agents reached (${running}/${max})`);
+  await recordDecision(DECISION_TYPES.CAPACITY_FULL, `All ${max} agent slots occupied`, { running, max });
+}
 
 /**
  * Priority 0 — on-demand task requests (explicit user "Run"). Runs even while
@@ -124,7 +178,7 @@ async function spawnDequeuePriority0OnDemand(ctx) {
  * for the idle tier below.
  */
 async function spawnDequeuePriority1UserTasks(ctx) {
-  const { instanceId, capacity } = ctx;
+  const { instanceId, capacity, decisions } = ctx;
 
   const userTaskData = await getUserTasks();
   const pendingUserTasks = userTaskData.grouped?.pending || [];
@@ -135,6 +189,7 @@ async function spawnDequeuePriority1UserTasks(ctx) {
     canSpawn: (task) => capacity.canSpawn(task),
     emitSpawn: (task) => cosEvents.emit('task:ready', task),
     trackSpawn: (task) => capacity.trackSpawn(task),
+    onDefer: decisions?.userDeferred,
   });
 
   return { hasPendingUserTasks: pendingUserTasks.length > 0 };
@@ -143,11 +198,12 @@ async function spawnDequeuePriority1UserTasks(ctx) {
 /**
  * Priority 2 — auto-approved system tasks, gated by the CoS auto-run domain.
  * Returns `cosAutonomyMode` and `autonomousSpawnCeiling` (used by the
- * idle tier) resolved from the daily CoS budget (#711). `off`/`dry-run` withhold
- * the unattended spawn; `dry-run` logs what execute mode would have run.
+ * idle tier) resolved from the daily CoS budget (#711), plus the task snapshot
+ * it read. `off`/`dry-run` withhold the unattended spawn; `dry-run` logs what
+ * execute mode would have run.
  */
 async function spawnDequeuePriority2AutoApproved(ctx, { taskSchedule }) {
-  const { state, instanceId, capacity } = ctx;
+  const { state, instanceId, capacity, decisions } = ctx;
 
   const cosTaskData = await getCosTasks();
   const runningAgentEntries = Object.values(state.agents).filter((agent) => agent.status === 'running');
@@ -171,15 +227,29 @@ async function spawnDequeuePriority2AutoApproved(ctx, { taskSchedule }) {
     emitSpawn: (task) => {
       cosEvents.emit('task:ready', task);
     },
+    onDefer: decisions?.systemDeferred,
   });
 
-  return { cosAutonomyMode, autonomousSpawnCeiling };
+  return { cosAutonomyMode, autonomousSpawnCeiling, cosTaskData };
 }
 
 /**
- * Priority 3.6 — due feature agents. Same shared admission pass as
- * evaluateTasks, so an agent that comes due is dispatched by the next
- * completion/queue event instead of waiting for a batch evaluation.
+ * Batch improvement-queue regeneration (`queueImprovements`, explicit
+ * evaluations only). Runs between Priority 2 and 3.6: it only WRITES queue rows,
+ * and running it before the idle tier keeps idle review from firing while fresh
+ * auto-approved work is waiting. Queueing creates autonomous work, so it yields
+ * to pending user tasks and needs CoS auto-run in `execute` (after the budget).
+ */
+async function queueDueImprovementTasks(ctx, { hasPendingUserTasks, cosAutonomyMode, cosTaskData }) {
+  const { state } = ctx;
+  if (!state.config.idleReviewEnabled || hasPendingUserTasks || cosAutonomyMode !== 'execute') return;
+  const { queueEligibleImprovementTasks } = await import('./cosImprovementTasks.js');
+  await queueEligibleImprovementTasks(state, cosTaskData);
+}
+
+/**
+ * Priority 3.6 — due feature agents, dispatched by the next completion/queue
+ * event instead of waiting for a batch evaluation.
  */
 async function spawnDequeuePriority36FeatureAgents(ctx, { hasPendingUserTasks, cosAutonomyMode, autonomousSpawnCeiling }) {
   const { capacity } = ctx;
@@ -228,35 +298,41 @@ export const scheduleDequeue = (options = {}) => setImmediate(() => {
 });
 
 /**
- * Event-driven task dequeue — the primary way tasks get spawned.
+ * The CoS spawn engine — the only place queued tasks are admitted (#23955).
  *
- * Triggered by: agent:completed, tasks:changed, status:resumed
- * Thin orchestrator: computes per-cycle capacity, then threads a shared `ctx`
- * through the priority tiers in order (same tiers/numbering as evaluateTasks;
- * evaluateTasks' queue-regeneration step is
- * batch-only and has no event-driven counterpart):
+ * Triggered by: agent:completed, tasks:changed, status:resumed and the other
+ * event sources, plus `evaluateTasks` (boot, `POST /api/cos/evaluate`, orphan
+ * recovery) after its housekeeping. Thin orchestrator: computes per-cycle
+ * capacity, then threads a shared `ctx` through the priority tiers in order:
  *   0. On-demand requests (bypasses pause)
  *   1. User tasks
  *   2. Auto-approved system tasks
+ *   (improvement-queue regeneration, `queueImprovements` only)
  *   3.6. Due feature agents
  *   4. Idle review task (if idleReviewEnabled)
  * Returns silently when idle — no log noise.
- */
-/**
+ *
  * `ignoreTaskId` names a task that just completed but may still read
  * `pending`/`in_progress` on disk — `agent:completed` fires from `completeAgent`,
  * before the completion flow's `updateTask` settles it. Generators that count
  * in-flight work against a spend budget (#3179) must exclude it or they
  * charge the finished run twice. Only the completion continuation passes it; every
  * other caller runs outside that window and correctly leaves it null.
+ *
+ * `recordDecisions` and `queueImprovements` are the explicit-evaluation extras
+ * (`evaluateTasks`): decision-log records for a saturated pool and per-task
+ * deferrals, and the batch improvement-queue regeneration.
+ *
+ * @returns {Promise<{ spawned: number, availableSlots: number } | null>} null
+ *   when a gate or a full pool stopped the cycle before any tier ran.
  */
-export async function dequeueNextTask({ ignoreTaskId = null } = {}) {
-  if (maintenance.held() || maintenance.agentDiskPressure()) return;
-  if (!isDaemonRunning()) return;
+export async function dequeueNextTask({ ignoreTaskId = null, recordDecisions = false, queueImprovements = false } = {}) {
+  if (maintenance.held() || maintenance.agentDiskPressure()) return null;
+  if (!isDaemonRunning()) return null;
   // Same reason as the runner gate below: the tiers' side effects cannot be
   // taken back, and an agent registered after the shutdown marker snapshot is
   // charged as a genuine orphan on the next boot (#14170).
-  if (isHostShuttingDown()) return;
+  if (isHostShuttingDown()) return null;
 
   // In runner mode the cos-runner app owns every agent process, so a cycle run
   // while it is down can only produce holds. Bail before the tiers rather than
@@ -265,7 +341,7 @@ export async function dequeueNextTask({ ignoreTaskId = null } = {}) {
   // downstream cannot take back. Same shape as the `availableSlots <= 0` gate
   // below; "the runner is off" is the same fact as "there is nowhere to spawn".
   // `connection:ready` re-runs this the moment the runner returns.
-  if (await isRunnerHolding()) return;
+  if (await isRunnerHolding()) return null;
 
   // A global pause stops scheduled/autonomous spawning, but NOT explicit user
   // triggers: on-demand requests (Priority 0) are processed even while paused so
@@ -278,7 +354,10 @@ export async function dequeueNextTask({ ignoreTaskId = null } = {}) {
   // sources plus a setImmediate on every completion, and a saturated pool — the
   // state that makes those fire in bursts — would otherwise pay two awaits and
   // a full agent scan per trigger for a tracker discarded immediately.
-  if (countAvailableGlobalSlots(state, spawningTasks) <= 0) return;
+  if (countAvailableGlobalSlots(state, spawningTasks) <= 0) {
+    if (recordDecisions) await recordPoolSaturated(state);
+    return null;
+  }
 
   // Per-local-endpoint agent slots (#4834). A CoS agent runs a vendor CLI that
   // talks to the local model server directly, so promptRunner's in-flight gate
@@ -313,7 +392,10 @@ export async function dequeueNextTask({ ignoreTaskId = null } = {}) {
   });
   const availableSlots = capacity.availableSlots;
 
-  if (availableSlots <= 0) return;
+  if (availableSlots <= 0) {
+    if (recordDecisions) await recordPoolSaturated(state);
+    return null;
+  }
 
   // This instance's federation id, resolved once per cycle so the priority
   // tiers below can skip tasks a peer holds a live lease on (#1650). Warm path
@@ -329,7 +411,8 @@ export async function dequeueNextTask({ ignoreTaskId = null } = {}) {
     state,
     instanceId,
     capacity,
-    ignoreTaskId
+    ignoreTaskId,
+    decisions: recordDecisions ? createDecisionRecorder(state, capacity) : null,
   });
 
   // Priority 0 (on-demand) runs even when paused — an explicit user "Run"
@@ -338,16 +421,17 @@ export async function dequeueNextTask({ ignoreTaskId = null } = {}) {
 
   // Global pause stops every autonomous/scheduled/user tier below; only the
   // on-demand queue above (explicit user "Run") bypasses it.
-  if (paused) return;
+  if (!paused) {
+    // Priority 1 spends against the global slot cap.
+    const { hasPendingUserTasks } = await spawnDequeuePriority1UserTasks(ctx);
 
-  // Priority 1 spends against the global slot cap.
-  const { hasPendingUserTasks } = await spawnDequeuePriority1UserTasks(ctx);
-
-  // Priorities 2, 3.6 and 4 spend against the lower autonomous ceiling that
-  // Priority 2 resolves `autonomousSpawnCeiling` from the daily budget.
-  const { cosAutonomyMode, autonomousSpawnCeiling } = await spawnDequeuePriority2AutoApproved(ctx, { taskSchedule });
-  await spawnDequeuePriority36FeatureAgents(ctx, { hasPendingUserTasks, cosAutonomyMode, autonomousSpawnCeiling });
-  await spawnDequeuePriority4IdleReview(ctx, { hasPendingUserTasks, cosAutonomyMode, autonomousSpawnCeiling });
+    // Priorities 2, 3.6 and 4 spend against the lower autonomous ceiling that
+    // Priority 2 resolves `autonomousSpawnCeiling` from the daily budget.
+    const { cosAutonomyMode, autonomousSpawnCeiling, cosTaskData } = await spawnDequeuePriority2AutoApproved(ctx, { taskSchedule });
+    if (queueImprovements) await queueDueImprovementTasks(ctx, { hasPendingUserTasks, cosAutonomyMode, cosTaskData });
+    await spawnDequeuePriority36FeatureAgents(ctx, { hasPendingUserTasks, cosAutonomyMode, autonomousSpawnCeiling });
+    await spawnDequeuePriority4IdleReview(ctx, { hasPendingUserTasks, cosAutonomyMode, autonomousSpawnCeiling });
+  }
 
   if (capacity.spawned > 0) {
     const ids = capacity.spawnedTaskIds.join(', ');
@@ -357,4 +441,5 @@ export async function dequeueNextTask({ ignoreTaskId = null } = {}) {
       availableSlots,
     });
   }
+  return { spawned: capacity.spawned, availableSlots };
 }

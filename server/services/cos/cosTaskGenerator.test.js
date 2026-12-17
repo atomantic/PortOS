@@ -1,8 +1,8 @@
 /**
  * Tests for the dry-run eligibility helpers in cosTaskGenerator.js.
  *
- * `selectDryRunAutoApproved` is the shared, non-mutating pass both spawn
- * engines (`dequeueNextTask` in cosDequeue.js and `evaluateTasks` here) use to log
+ * `selectDryRunAutoApproved` is the non-mutating pass the spawn engine
+ * (`dequeueNextTask` in cosDequeue.js) uses to log
  * exactly the auto-approved system tasks execute mode WOULD spawn — applying
  * the same global-slot / max-spawns / cooldown / per-project gates against
  * virtual capacity, without blocking, persisting, or emitting anything. The
@@ -624,12 +624,10 @@ describe('selectDryRunAutoApproved', () => {
   });
 });
 
-// admitPendingUserTasks is the one ordered Priority-1 admission pass shared by
-// evaluateTasks (spawnPriority1UserTasks, cosTaskGenerator.js) and
-// dequeueNextTask (spawnDequeuePriority1UserTasks, cos.js) — #7523. Both
-// engines used to hand-mirror the not-runnable-here / approval / max-spawn /
-// capacity ladder. The scheduler tests drive both engines, while these cases
-// exercise the shared pass's individual rejection reasons via its adapters.
+// admitPendingUserTasks is the ordered Priority-1 admission pass of
+// dequeueNextTask (spawnDequeuePriority1UserTasks, cosDequeue.js) — #7523. The
+// scheduler tests drive the engine, while these cases exercise the pass's
+// individual rejection reasons via its adapter.
 describe('admitPendingUserTasks', () => {
   const makeAdapter = (overrides = {}) => {
     const emitted = [];
@@ -657,7 +655,7 @@ describe('admitPendingUserTasks', () => {
     expect(admitted.map(t => t.id)).toEqual(['ordinary', 'fieldless']);
     expect(emitted).toEqual(['ordinary', 'fieldless']);
     expect(tracked).toEqual(['ordinary', 'fieldless']);
-    // Priority 1 stamps taskType for the spawner, same as both engines did inline.
+    // Priority 1 stamps taskType for the spawner.
     expect(admitted.every(t => t.taskType === 'user')).toBe(true);
   });
 
@@ -1491,7 +1489,7 @@ describe('admitAutoApprovedSystemTasks dry-run/execute parity', () => {
     }
   });
 
-  it('withholds disabled task types in both engines', async () => {
+  it('withholds disabled task types in dry-run and execute', async () => {
     vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(false);
     const tasks = [task('disabled', { analysisType: 'disabled-type' })];
     for (const mode of ['dry-run', 'execute']) {

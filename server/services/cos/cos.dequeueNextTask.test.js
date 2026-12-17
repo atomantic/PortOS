@@ -1,6 +1,8 @@
 /**
- * Scheduler entry points share the same task and capacity fixtures. The tests
- * observe task:ready dispatch, merge-sweep calls, and real tasks:changed wakes.
+ * The CoS spawn engine (`dequeueNextTask`) and the explicit evaluation pass
+ * (`evaluateTasks`) that delegates to it (#23955) share the same task and
+ * capacity fixtures. The tests observe task:ready dispatch, merge-sweep calls,
+ * decision records and real tasks:changed wakes.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
@@ -16,8 +18,12 @@ const mocks = vi.hoisted(() => ({
   resolution: { ok: true, provider: { id: 'cloud-cli', type: 'cli' } },
   localCapacityError: null,
   localEndpoint: null,
+  userBlocked: [],
   sweep: vi.fn(async () => ({ merged: 0, escalated: 0, timedOut: 0 })),
   retryInvestigation: vi.fn(async () => {}),
+  recordDecision: vi.fn(async () => {}),
+  queueImprovements: vi.fn(async () => {}),
+  runnerReachable: true,
 }));
 
 vi.mock('./cosState.js', async (importActual) => ({
@@ -33,9 +39,17 @@ vi.mock('./cosTaskStore.js', async (importActual) => ({
   getTaskById: async () => mocks.task,
   getUserTasks: async () => ({ exists: true, grouped: { pending: mocks.userPending } }),
   getAllTasks: async () => ({
-    user: { exists: true, grouped: { pending: mocks.userPending } },
+    user: { exists: true, grouped: { pending: [...mocks.userPending], blocked: [...mocks.userBlocked] } },
     cos: { exists: true, autoApproved: mocks.autoApproved, grouped: { pending: mocks.autoApproved, blocked: [] } },
   }),
+  // The cooldown sweep's revive: move the row from blocked to pending.
+  updateTask: async (id, patch) => {
+    const task = mocks.userBlocked.find(t => t.id === id);
+    mocks.userBlocked = mocks.userBlocked.filter(t => t.id !== id);
+    const revived = { ...task, status: patch.status };
+    mocks.userPending = [...mocks.userPending, revived];
+    return revived;
+  },
   reconcileLegacyForgeMaintenanceTasks: async () => ({ recovered: 0, retired: 0 }),
   getCosTasks: async () => ({
     exists: true,
@@ -62,7 +76,13 @@ vi.mock('../domainUsage.js', async (importActual) => ({
   getDomainBudgetStatus: async () => ({ exceeded: null, budget: {}, usage: {} }),
 }));
 vi.mock('../decisionLog.js', async original => ({
-  ...await original(), recordDecision: vi.fn(async () => {}),
+  ...await original(), recordDecision: mocks.recordDecision,
+}));
+vi.mock('./cosImprovementTasks.js', async original => ({
+  ...await original(), queueEligibleImprovementTasks: mocks.queueImprovements,
+}));
+vi.mock('./cosRunnerClient.js', async original => ({
+  ...await original(), isRunnerReachable: async () => mocks.runnerReachable,
 }));
 vi.mock('../instanceIdentity.js', async (importActual) => ({
   ...(await importActual()),
@@ -102,6 +122,7 @@ const { dequeueNextTask, forceSpawnTask, init } = await import('./cos.js');
 const { cosEvents } = await import('./cosEvents.js');
 const { setUseRunner, useRunner } = await import('../agent/agentState.js');
 const { acquireCosGlobalSlot, __resetCosAdmissionReservations } = await import('./cosAdmissionReservations.js');
+const { markHostShuttingDown, resetHostShutdownFlagForTests } = await import('../../lib/hostShutdown.js');
 
 const originalUseRunner = useRunner;
 const pendingTask = (id, metadata = {}) => ({
@@ -118,7 +139,9 @@ beforeEach(() => {
   mocks.drainCalls = 0;
   mocks.onDemand = [];
   mocks.userPending = [];
+  mocks.userBlocked = [];
   mocks.autoApproved = [];
+  mocks.runnerReachable = true;
   mocks.task = pendingTask('task-run-now');
   mocks.resolution = { ok: true, provider: { id: 'cloud-cli', type: 'cli' } };
   mocks.localCapacityError = null;
@@ -142,9 +165,14 @@ afterEach(() => {
   __resetCosAdmissionReservations();
   emit.mockRestore();
   setUseRunner(originalUseRunner);
+  resetHostShutdownFlagForTests();
 });
 
-describe.each([['dequeueNextTask', dequeueNextTask], ['evaluateTasks', evaluateTasks]])('%s — behavior', (_name, run) => {
+const decisionTypes = () => mocks.recordDecision.mock.calls.map(([type]) => type);
+
+describe('dequeueNextTask — behavior', () => {
+  const run = dequeueNextTask;
+
   it('admits tiers in precedence order: on-demand, then user, then auto-approved', async () => {
     mocks.onDemand = [pendingTask('od-1')];
     mocks.userPending = [pendingTask('user-1')];
@@ -255,6 +283,106 @@ describe.each([['dequeueNextTask', dequeueNextTask], ['evaluateTasks', evaluateT
     await run();
 
     expect(readyIds(emit)).toEqual(['od-1', 'user-1']);
+  });
+});
+
+describe('evaluateTasks — housekeeping, then the one spawn engine', () => {
+  it.each([
+    ['a maintenance hold', () => vi.spyOn(maintenance, 'held').mockReturnValue(true)],
+    ['host shutdown', () => markHostShuttingDown()],
+    ['a CoS Runner outage', () => { setUseRunner(true); mocks.runnerReachable = false; }],
+  ])('admits nothing during %s, while housekeeping still runs', async (_gate, arrange) => {
+    const restore = arrange();
+    try {
+      mocks.onDemand = [pendingTask('od-1')];
+      mocks.userPending = [pendingTask('user-1')];
+      mocks.autoApproved = [pendingTask('sys-1', { analysisType: 'enabled' })];
+
+      await evaluateTasks();
+
+      expect(mocks.sweep).toHaveBeenCalledOnce();
+      expect(mocks.drainCalls).toBe(0);
+      expect(readyIds(emit)).toEqual([]);
+    } finally { restore?.mockRestore?.(); }
+  });
+
+  it('holds automatic local work when the endpoint is full', async () => {
+    mocks.localEndpoint = 'http://localhost:11434';
+    mocks.state.agents = { busy: { status: 'running' } };
+    mocks.onDemand = [pendingTask('od-1')];
+    mocks.userPending = [pendingTask('user-1')];
+    mocks.autoApproved = [pendingTask('sys-1', { analysisType: 'enabled' })];
+
+    await evaluateTasks();
+
+    expect(readyIds(emit)).toEqual(['od-1']);
+  });
+
+  it('admits against the agent pool as it stands after the sweeps', async () => {
+    mocks.state.config.maxConcurrentAgents = 1;
+    mocks.state.agents = { busy: { status: 'running' } };
+    mocks.userPending = [pendingTask('user-1')];
+    mocks.sweep.mockImplementationOnce(async () => {
+      mocks.state.agents = {};
+      return { merged: 1, escalated: 0, timedOut: 0 };
+    });
+
+    await evaluateTasks();
+
+    expect(readyIds(emit)).toEqual(['user-1']);
+  });
+
+  it('admits a task the cooldown sweep revived in the same pass', async () => {
+    mocks.userBlocked = [{
+      ...pendingTask('revived'), status: 'blocked',
+      metadata: { blockedCategory: 'orphan-cooldown', blockedAt: '2026-01-01T00:00:00.000Z', cooldownUntil: '2026-01-01T00:05:00.000Z' },
+    }];
+
+    await evaluateTasks();
+
+    expect(readyIds(emit)).toEqual(['revived']);
+  });
+
+  it('records a saturated pool and per-project deferrals; event-driven cycles stay silent', async () => {
+    mocks.state.config.maxConcurrentAgents = 1;
+    mocks.state.agents = { busy: { status: 'running' } };
+    await evaluateTasks();
+    expect(decisionTypes()).toEqual(['capacity_full']);
+
+    mocks.recordDecision.mockClear();
+    mocks.state.agents = {};
+    mocks.state.config.maxConcurrentAgents = 5;
+    mocks.state.config.maxConcurrentAgentsPerProject = 1;
+    mocks.userPending = [pendingTask('user-1', { app: 'example' }), pendingTask('user-2', { app: 'example' })];
+    await evaluateTasks();
+    expect(readyIds(emit)).toEqual(['user-1']);
+    expect(mocks.recordDecision).toHaveBeenCalledWith('capacity_full',
+      expect.stringContaining('user-2'), expect.objectContaining({ taskId: 'user-2', project: 'example', limit: 1 }));
+
+    mocks.recordDecision.mockClear();
+    await dequeueNextTask();
+    expect(mocks.recordDecision).not.toHaveBeenCalled();
+  });
+
+  it('records idle when nothing was admitted', async () => {
+    await evaluateTasks();
+    expect(decisionTypes()).toEqual(['idle']);
+  });
+
+  it('regenerates the improvement queue after the auto-approved tier, except on the boot pass', async () => {
+    mocks.state.config.idleReviewEnabled = true;
+    mocks.autoApproved = [pendingTask('sys-1', { analysisType: 'enabled' })];
+
+    await evaluateTasks();
+    expect(mocks.queueImprovements).toHaveBeenCalledOnce();
+    const queuedAt = mocks.queueImprovements.mock.invocationCallOrder[0];
+    const dispatchedAt = emit.mock.invocationCallOrder[emit.mock.calls.findIndex(([event]) => event === 'task:ready')];
+    expect(dispatchedAt).toBeLessThan(queuedAt);
+
+    mocks.queueImprovements.mockClear();
+    await evaluateTasks({ initialStartup: true });
+    await dequeueNextTask();
+    expect(mocks.queueImprovements).not.toHaveBeenCalled();
   });
 });
 

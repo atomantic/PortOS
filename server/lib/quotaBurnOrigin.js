@@ -2,7 +2,7 @@
  * Quota-burn PROVENANCE carried on an on-demand scheduled-task request, and the metadata an on-demand engine stamps from it.
  *
  * A burn step asks the schedule to run a task the user owns (`quotaBurnInvoke.js` → `taskSchedule.triggerOnDemandTask` with `origin: 'quota-burn'`). Acceptance is ASYNCHRONOUS
- * (`cos.js#spawnDequeuePriority0OnDemand` / `cosTaskGenerator.js#spawnPriority0OnDemand` generate the task later), so the "which burn was this?" facts ride ON the request.
+ * (`cosDequeue.js#spawnDequeuePriority0OnDemand` generates the task later), so the "which burn was this?" facts ride ON the request.
  *
  * Pure and import-light (`objects.js` only): `taskScheduleConstants.js` declares the origin strings and is reached by much of the server suite, so this must not pull the quota-burn
  * config graph in (server/AGENTS.md "Import scoping"); hence `onDemandOrigin` is copied as an opaque string, not validated against the enum.
@@ -133,7 +133,7 @@ const scalarParams = (raw) => {
   * Attribution is the family whose window is spent OR the manual maintenance run. An AUTOMATIC burn never carries a run id, so family stays required. A MANUAL run pinned outside every
   * subscription family omits `family` (`null` means "spends no subscription"), keeping `recordBurnAgentCompletion` and the plan walk from crediting a subscription it never touched.
   *
-  * `overrides` carries provider, model and reasoning effort (absorbed AFTER generation off `task.metadata`) plus the step's run `params`. Params must reach the PROMPT, so both engines hand
+  * `overrides` carries provider, model and reasoning effort (absorbed AFTER generation off `task.metadata`) plus the step's run `params`. Params must reach the PROMPT, so the on-demand drain hands
   * them to `prepareManagedAppImprovementTask` as `runOverrides`, layered over the saved `taskMetadata` before the mode banner is chosen (#6381: a migrated issues-only burn pins
   * `fileIssues: true` even against a default-false audit type). Shallow scalars only; the generator validates them via `sanitizeTaskMetadata`. Copied rather than imported from
   * `quotaBurnTaskRef.js` to keep this module's one-import budget.
@@ -162,7 +162,7 @@ export function normalizeQuotaBurnProvenance(raw) {
 
 /**
  /**
-  * The metadata BOTH on-demand engines merge onto the task they generated (`cos.js#spawnDequeuePriority0OnDemand`, `cosTaskGenerator.js#spawnPriority0OnDemand`), one helper so the mirrored engines agree.
+  * The metadata the on-demand drain (`onDemandDrain.js`, run by `cosDequeue.js#spawnDequeuePriority0OnDemand`) merges onto the task it generated.
   * `onDemand` says the task came from the request queue; `onDemandOrigin` says WHO asked (read by `perpetualRefillPlan`); separate keys keep a burn distinguishable from a Run Now.
   * A `null` origin is "not recorded" and every reader treats it as a human Run.
   *
