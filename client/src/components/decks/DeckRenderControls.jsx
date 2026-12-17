@@ -36,6 +36,7 @@ const SIZE_BOUNDS = { min: DECK_CARD_SIZE_MIN, max: DECK_CARD_SIZE_MAX, step: 8 
 export default function DeckRenderControls({
   deck, completion, renderTarget, onPatch, onGeneratePrompts, onRenderMissing, onRenderAll,
   generating = false, generatingStatus = null, rendering = false,
+  onCancelPrompts, cancelingPrompts = false, canCancelPrompts = false,
 }) {
   const { backends, size, summary: renderSummary, localRuntime, blocked: runtimeBlocked } = renderTarget;
   const total = completion?.total || 0;
@@ -112,6 +113,17 @@ export default function DeckRenderControls({
               {generating ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <WandSparkles size={14} aria-hidden="true" />}
               {generating ? 'Writing prompts…' : `Generate prompts${unprompted ? ` (${unprompted})` : ''}`}
             </button>
+            {generating && onCancelPrompts && (
+              <button
+                type="button"
+                onClick={onCancelPrompts}
+                disabled={!canCancelPrompts || cancelingPrompts}
+                aria-describedby={noteId}
+                className={SECONDARY_BTN}
+              >
+                {cancelingPrompts ? 'Canceling…' : 'Cancel'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onGeneratePrompts({ overwrite: true })}
