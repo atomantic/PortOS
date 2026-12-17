@@ -16,6 +16,7 @@ import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { deleteSubject } from './privacySubjects.js';
 import { cleanHistoricalTwinArtifacts } from './privacyTwinHistory.js';
 import { scrubRevokedPrivacyFacts } from './privacyPromptScrub.js';
+import { archivedRecordCacheEpoch } from '../cos/cosAgentIndex.js';
 import { createOutputSpooler } from '../agentTuiSpawning/outputSpooler.js';
 
 const { providerRequest } = vi.hoisted(() => ({ providerRequest: vi.fn() }));
@@ -183,6 +184,22 @@ describe('privacy vault mutations and existing local run artifacts', () => {
     expect(agents['agent-clean'].output[0].line).toBe(survivor);
     expect(cosStateFixture.saveState).toHaveBeenCalledTimes(1);
     expect(cosStateFixture.saveState).toHaveBeenCalledWith(cosStateFixture.state, { changedAgentIds: ['agent-live'] });
+  });
+
+  it('scrubs echoed values from archived agent metadata.json and invalidates the archive cache', async () => {
+    const metadataPath = join(paths.unrelatedAgent, 'metadata.json');
+    await writeFixture(metadataPath, JSON.stringify({
+      id: 'unrelated-agent', taskDescription: `Look up ${fact}`, result: { summary: `Found ${fact}` }, error: null,
+      metadata: { taskSummary: `Done for ${fact}`, simplifySummary: survivor },
+    }));
+    const epoch = archivedRecordCacheEpoch();
+    await deleteVaultRecord('record-example');
+
+    expect(JSON.parse(await readFile(metadataPath, 'utf8'))).toEqual({
+      id: 'unrelated-agent', taskDescription: 'Look up [redacted]', result: { summary: 'Found [redacted]' }, error: null,
+      metadata: { taskSummary: 'Done for [redacted]', simplifySummary: survivor },
+    });
+    expect(archivedRecordCacheEpoch()).toBeGreaterThan(epoch);
   });
 
   it('scrubs both formats when a compressed recording has no manifest', async () => {
