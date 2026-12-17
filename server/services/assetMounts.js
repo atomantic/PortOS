@@ -26,6 +26,8 @@ import { escapeRegExp } from '../lib/textUtils.js';
 import { ensureImageThumbnail, ensureVideoPosterThumbnail } from '../lib/imageThumbnail.js';
 import { hostedAssetFallback } from './peer/peerHostedMedia.js';
 import { requireHostControl } from './authGate.js';
+import { authorizePeerPull } from './sharing/peerPullAuthorization.js';
+import { PEER_API_SURFACE } from '../lib/apiAccessPolicy.js';
 
 // `acceptRanges` is set explicitly: the peer-sync receiver (services/sharing/peerSync.js)
 // relies on HTTP Range to resume partial asset downloads.
@@ -79,18 +81,19 @@ const writersRoomAssetsOnly = (req, res, next) => {
 // weights stay off the static surface, and source recordings require an operator.
 const voiceProfilesGate = (req, res, next) => {
   if (hasAmbiguousSegment(parseOriginalUrl(req)?.pathname ?? req.path)) return res.status(404).end();
-  if (/^\/[^/]+\/benchmarks\/v\d+\/[^/]+\.wav$/.test(req.path)) return next();
+  // Consented performer voice clones: every playable file needs host authority,
+  // matching the gated `GET /api/voice/profiles*` listing.
+  const hostOnly = () => requireHostControl(req, res, () => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
+  if (/^\/[^/]+\/benchmarks\/v\d+\/[^/]+\.wav$/.test(req.path)) return hostOnly();
 
   const audition = /^\/[^/]+\/fine-tune\/([^/]+)\/[^/]+\/audition\.wav$/.exec(req.path);
-  if (audition && UUID_RE.test(audition[1])) return next();
+  if (audition && UUID_RE.test(audition[1])) return hostOnly();
 
   const source = /^\/[^/]+\/source\/([^/]+)$/.exec(req.path);
-  if (source && /\.(wav|mp3|flac|m4a)$/i.test(source[1])) {
-    return requireHostControl(req, res, () => {
-      res.setHeader('Cache-Control', 'private, no-store');
-      next();
-    });
-  }
+  if (source && /\.(wav|mp3|flac|m4a)$/i.test(source[1])) return hostOnly();
   return res.status(404).end();
 };
 
@@ -111,6 +114,22 @@ const brainImportsGate = (req, res, next) => {
     res.setHeader('Cache-Control', 'private, no-store');
     next();
   });
+};
+
+// Every `/data/*` mount a paired peer may read (PEER_API_SURFACE) honors the same
+// per-peer sharing consent as `/api/peer-sync/*`. Only a peer-credentialed caller is
+// checked, so operators, sessions and password-free local access are unaffected.
+// Writers Room drafts gate on their record category; media mounts serve assets of many
+// record kinds (gallery, universes, projects), so they require outbound sharing only.
+const PEER_PULL_KINDS = { '/data/writers-room/works': 'writersRoomWork' };
+const PEER_DATA_MOUNTS = new Set(PEER_API_SURFACE
+  .map(({ prefix }) => prefix)
+  .filter((prefix) => prefix?.startsWith('/data/'))
+  .map((prefix) => prefix.replace(/\/$/, '')));
+
+const peerPullGate = (route) => async (req, res, next) => {
+  if (req.portosAuthContext?.method !== 'peer') return next();
+  await authorizePeerPull(req, { recordKind: PEER_PULL_KINDS[route] ?? null, route, alwaysEnforce: true }).then(() => next(), next);
 };
 
 // Keyed by route so the mount ORDER stays owned by `ASSET_ROUTE_PREFIXES`. A key
@@ -233,7 +252,8 @@ function toRouteMatcher(pattern) {
 export function mountAssetRoutes(app, ownedPrefixes = SERVER_OWNED_PREFIXES) {
   ASSET_MOUNTS.forEach(({ route, dir, gate }) => {
     const options = route === '/data/image-thumbnails' ? IMAGE_THUMBNAIL_STATIC_OPTS : ASSET_STATIC_OPTS;
-    app.use(route, ...(gate ? [gate] : []), markDownloadRequest, express.static(dir(), options));
+    const peerGate = PEER_DATA_MOUNTS.has(route) ? [peerPullGate(route)] : [];
+    app.use(route, ...peerGate, ...(gate ? [gate] : []), markDownloadRequest, express.static(dir(), options));
     // Media a `host`-mode peer keeps: local file absent → stream from the peer.
     if (HOSTED_FALLBACK_ROUTES.has(route)) app.use(route, hostedAssetFallback(route));
   });
