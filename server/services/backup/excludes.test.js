@@ -108,6 +108,22 @@ describe('Machine-local peer authority backup exclusions', () => {
   });
 });
 
+describe('Persistent mind decision journal backup policy', () => {
+  it('backs the journal up and restores it with data/cos', () => {
+    const excludes = computeEffectiveExcludes();
+    expect(excludes).not.toContain('/cos/persistent-mind-journal.json');
+    expect(isRestorePreservedPath('cos/persistent-mind-journal.json')).toBe(false);
+    expect(RESTORE_PRESERVED_RSYNC_EXCLUDES.join('\n')).not.toMatch(/[pP][eE][rR][sS][iI][sS][tT][eE][nN][tT]-[mM][iI][nN][dD]-[jJ][oO][uU][rR][nN][aA][lL]\.[jJ][sS][oO][nN]$/m);
+  });
+
+  it('keeps unpublished atomic staging files local even if the exclusion is disabled', () => {
+    const path = '/cos/persistent-mind-journal.json.*.tmp';
+    expect(DEFAULT_EXCLUDES).toContainEqual(expect.objectContaining({ path, overridable: false }));
+    expect(computeEffectiveExcludes({ disabledDefaultExcludes: [path] })).toContain(path);
+    expect(isRestorePreservedPath('COS/PERSISTENT-MIND-JOURNAL.JSON.1234.tmp')).toBe(true);
+  });
+});
+
 describe('Autofixer session backup exclusions', () => {
   it('keeps repair session artifacts out of backups even if the exclusion is disabled', () => {
     const path = '/autofixer/sessions/';
@@ -148,7 +164,6 @@ describe('Machine-local lock and scratch backup exclusions', () => {
     '/migrations.lock/',
     '/migrations.lock.retired-*/',
     '/migrations.applied.json.tmp-*',
-    '/cos/persistent-mind-journal.json',
   ])('keeps %s out of backups even if disabled', (path) => {
     expect(DEFAULT_EXCLUDES).toContainEqual(expect.objectContaining({ path, overridable: false }));
     expect(computeEffectiveExcludes({ disabledDefaultExcludes: [path] })).toContain(path);
@@ -166,7 +181,6 @@ describe('Machine-local lock and scratch backup exclusions', () => {
     ['workflow-maintenance/state.json', 'WORKFLOW-MAINTENANCE/transaction/lock'],
     ['migrations.lock.retired-abc-123', 'MIGRATIONS.LOCK.RETIRED-ABC-123/owner.json'],
     ['cos/agents/.branch-policy-revision', 'COS/AGENTS/.BRANCH-POLICY-REVISION.1234.tmp'],
-    ['cos/persistent-mind-journal.json', 'COS/PERSISTENT-MIND-JOURNAL.JSON.1234.tmp'],
   ])('preserves %s and %s case-insensitively on restore', (lower, upperOrTemp) => {
     expect(isRestorePreservedPath(lower)).toBe(true);
     expect(isRestorePreservedPath(upperOrTemp)).toBe(true);
