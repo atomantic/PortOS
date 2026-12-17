@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({ check: vi.fn(), screen: vi.fn(), persist: vi.fn() }));
 vi.mock('../apps.js', () => ({ getActiveApps: vi.fn() }));
+vi.mock('./cosState.js', () => ({ readAgentsStateForSafetyCheck: vi.fn(async () => ({ trusted: true, agents: {} })) }));
 vi.mock('../codeReview.js', () => ({ getCodeReviewDefaults: vi.fn() }));
 vi.mock('./cosEvents.js', () => ({ emitLog: vi.fn() }));
 vi.mock('../github/github.js', () => ({ execGh: vi.fn() }));

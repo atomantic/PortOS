@@ -40,6 +40,7 @@
  * follow-up race is deduped by the coordinator.
  */
 
+import { liveAgentsInRepository, liveClaimBranches } from '../lib/claimContinuation.js';
 import { execGit } from '../lib/execGit.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
@@ -121,6 +122,32 @@ export function ticketKeyFromRef(refName) {
   if (claim) return claim[1];
   const cos = /(?:^|\/)cos\/[^/]+\/([A-Z][A-Z0-9]+-\d+)(?=\/|$)/.exec(ref);
   return cos ? cos[1] : null;
+}
+
+/**
+ * Issue numbers (Number) and JIRA ticket KEYs (string) that live agents working in
+ * `app`'s repository hold, for `reconcile`'s `activeAgentIssueNums`. A claim agent
+ * holds its issue before the first push, when no ref or PR shows it yet.
+ * @param {object[]} agents - CoS agent records
+ * @param {{ id:string, repoPath:string }} app
+ * @returns {Set<number|string>}
+ */
+export function activeAgentIssueIds(agents, app) {
+  const ids = new Set();
+  const addRef = (ref) => {
+    const id = issueNumberFromRef(ref) ?? ticketKeyFromRef(ref);
+    if (id !== null) ids.add(id);
+  };
+  liveClaimBranches(agents, app.repoPath).forEach(addRef);
+  for (const { metadata = {} } of liveAgentsInRepository(agents, app.repoPath)) {
+    addRef(metadata.worktreeBranch);
+    const number = Number(metadata.issueNumber);
+    if (Number.isInteger(number) && number > 0) ids.add(number);
+    for (const key of [metadata.jiraKey, metadata.jiraTicketId]) {
+      if (typeof key === 'string' && key) ids.add(key.toUpperCase());
+    }
+  }
+  return ids;
 }
 
 /**
