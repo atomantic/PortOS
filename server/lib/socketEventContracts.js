@@ -8,6 +8,8 @@ import { COS_SOCKET_CONTRACTS } from './socketContracts/cos.js';
 import { CREATIVE_SOCKET_CONTRACTS } from './socketContracts/creative.js';
 import { EIDOVERSE_SOCKET_CONTRACTS } from './socketContracts/eidoverse.js';
 import { FABLE_LOOM_SOCKET_CONTRACTS } from './socketContracts/fableLoom.js';
+import { GENERATED_PREVIEW_SOCKET_CONTRACTS } from './socketContracts/generatedPreview.js';
+import { HOSTED_SOCKET_CONTRACTS } from './socketContracts/hosted.js';
 import { MEDIA_SOCKET_CONTRACTS } from './socketContracts/media.js';
 import { MUSIC_VIDEO_SOCKET_CONTRACTS } from './socketContracts/musicVideo.js';
 import { PERSONAL_SOCKET_CONTRACTS } from './socketContracts/personal.js';
@@ -17,6 +19,7 @@ import { SYNC_SOCKET_CONTRACTS } from './socketContracts/sync.js';
 import { TERMINAL_SOCKET_CONTRACTS } from './socketContracts/terminal.js';
 import { USAGE_SOCKET_CONTRACTS } from './socketContracts/usage.js';
 import { VOICE_SOCKET_CONTRACTS } from './socketContracts/voice.js';
+import { VOICE_TURN_SOCKET_CONTRACTS } from './socketContracts/voiceTurns.js';
 
 export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   ...APPS_SOCKET_CONTRACTS,
@@ -27,6 +30,8 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   ...CREATIVE_SOCKET_CONTRACTS,
   ...EIDOVERSE_SOCKET_CONTRACTS,
   ...FABLE_LOOM_SOCKET_CONTRACTS,
+  ...GENERATED_PREVIEW_SOCKET_CONTRACTS,
+  ...HOSTED_SOCKET_CONTRACTS,
   ...MEDIA_SOCKET_CONTRACTS,
   ...MUSIC_VIDEO_SOCKET_CONTRACTS,
   ...PERSONAL_SOCKET_CONTRACTS,
@@ -36,6 +41,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   ...TERMINAL_SOCKET_CONTRACTS,
   ...USAGE_SOCKET_CONTRACTS,
   ...VOICE_SOCKET_CONTRACTS,
+  ...VOICE_TURN_SOCKET_CONTRACTS,
 });
 
 const SOCKET_DIRECTIONS = new Set(['client-to-server', 'server-to-client']);

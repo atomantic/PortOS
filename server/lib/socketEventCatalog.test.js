@@ -114,4 +114,32 @@ describe('socket event catalog', () => {
       || event.modeledDirections.some((direction) => !event.payloadSchemas[direction]));
     expect(unmodeled.map((event) => event.event)).toEqual([]);
   });
+
+  // Payload-free signals (`shell:list`, `voice:reset`, ...) are modeled without a schema; every other
+  // event of these domains must carry one per modeled direction.
+  const PAYLOAD_FREE = new Set([
+    'shell:list', 'shell:release-views', 'voice:reset', 'voice:output:available', 'voice:output:claim',
+    'voice:call:attach', 'voice:call:detach', 'voice:call:hangup', 'voice:capture:start', 'voice:capture:stop',
+    'voice:realtime:start', 'voice:realtime:stop', 'hosted:session:end', 'hosted:mic:start', 'hosted:turn:abort',
+    'voice:avatar:changed', 'voice:avatar:library:changed', 'voice:llm:residency:changed', 'voice:conversationalGemma:changed',
+    'voice:qwen3:install-changed', 'voice:realtime:install-changed',
+  ]);
+  it.each(['voice', 'hosted', 'generated-preview', 'shell'])('models every %s event and gives each payload-bearing one a schema', async (domain) => {
+    const catalog = await buildSocketEventCatalog();
+    const events = catalog.events.filter((event) => event.domain === domain && !SUBSCRIPTION_ACK.test(event.event));
+    expect(events.length, `${domain} has events`).toBeGreaterThan(0);
+    expect(events.filter((event) => event.contractStatus !== 'modeled').map((event) => event.event)).toEqual([]);
+    const unschematized = events
+      .filter((event) => !PAYLOAD_FREE.has(event.event))
+      .filter((event) => event.modeledDirections.some((direction) => !event.payloadSchemas[direction]));
+    expect(unschematized.map((event) => event.event)).toEqual([]);
+  });
+
+  it('keeps the modeled-event ratchet above 67% overall and 70% of client-to-server events', async () => {
+    const catalog = await buildSocketEventCatalog();
+    expect(catalog.stats.modeled / catalog.events.length).toBeGreaterThan(0.67);
+    const inbound = catalog.events.filter((event) => event.directions.includes('client-to-server'));
+    const modeledInbound = inbound.filter((event) => event.modeledDirections.includes('client-to-server'));
+    expect(modeledInbound.length / inbound.length).toBeGreaterThan(0.7);
+  });
 });

@@ -791,6 +791,17 @@ describe('fableLoomHosted Socket.IO namespace', () => {
       expect(getHostedSession(session.id).episodeId).toBe('ep-1');
     });
 
+    it('validates hosted:audio:target against the host/audience contract', async () => {
+      const host = connectHost();
+
+      await host.listeners['hosted:audio:target']({ target: 'speaker' });
+      expect(host.emitted.find((e) => e.event === 'hosted:error')?.data).toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(getHostedSession(session.id).audioTarget).toBe('host');
+
+      await host.listeners['hosted:audio:target']({ target: 'audience' });
+      expect(getHostedSession(session.id).audioTarget).toBe('audience');
+    });
+
     it('emits hosted:error to the host when the target episode does not exist', async () => {
       const host = connectHost();
 
