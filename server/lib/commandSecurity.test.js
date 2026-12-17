@@ -450,6 +450,12 @@ describe('commandSecurity', () => {
       'git remote -v',
       'git remote show origin',
       'git config --get user.name',
+      'git remote --verbose',
+      'git remote -v show origin',
+      'git remote get-url origin',
+      'git branch --list',
+      'git branch --list=feature',
+      'git tag --list v1',
     ])('accepts read-only git form %s', (cmd) => {
       expect(validateUnattendedCommand(cmd).valid).toBe(true)
     })
@@ -463,6 +469,20 @@ describe('commandSecurity', () => {
       ['git tag -d deletes one', 'git tag -d v1'],
       ['git remote add rewrites remotes', 'git remote add evil https://example.com'],
       ['git config <key> <value> writes config', 'git config user.email a@example.com'],
+      ['git remote -v add writes a remote behind the verbose toggle', 'git remote -v add evil https://example.com'],
+      ['git remote -v set-url rewrites a remote', 'git remote -v set-url origin https://example.com'],
+      ['git remote -v remove drops a remote', 'git remote -v remove origin'],
+      ['git remote --verbose rename renames a remote', 'git remote --verbose rename origin evil'],
+      ['git remote -v update fetches external refs', 'git remote -v update'],
+      ['git remote with an unknown leading flag', 'git remote --unknown show'],
+      ['git branch --set-upstream-to=<ref> rewrites tracking', 'git branch --set-upstream-to=origin/main'],
+      ['git branch -fD is a delete with a cluster', 'git branch -fD main'],
+      ['git branch -am clusters a move', 'git branch -am main new'],
+      ['git tag --message=<msg> names a tag with a value', 'git tag --message=hi v9.9.9'],
+      ['git tag --file=<path> names a tag from a file', 'git tag --file=notes v9.9.9'],
+      ['git tag -am clusters an annotated tag', 'git tag -am hi v9.9.9'],
+      ['git branch -uorigin/main clusters an upstream write', 'git branch -uorigin/main'],
+      ['git tag --message=hi without a ref still writes', 'git tag --message=hi'],
     ])('rejects the mutating form of a listing verb: %s', (_label, cmd) => {
       expect(validateUnattendedCommand(cmd).valid).toBe(false)
     })
