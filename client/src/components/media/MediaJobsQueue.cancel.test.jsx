@@ -1,0 +1,581 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+// Mock the media-jobs API so the queue renders a controlled job list without
+// the network. The socket resource fetches once on mount.
+const listQueueMediaJobs = vi.fn();
+const cancelMediaJob = vi.fn();
+const cancelQueuedMediaJobs = vi.fn();
+const runMediaJobNow = vi.fn();
+const deleteFailedCanceledMediaJobs = vi.fn();
+const retryMediaJob = vi.fn();
+const previewMediaJobRetry = vi.fn();
+const resumeMediaVideoHold = vi.fn();
+const listMediaVideoHolds = vi.fn();
+const bypassMediaJobGpuQuietHours = vi.fn();
+const getGpuQuietHours = vi.fn();
+vi.mock('../../services/apiMediaJobs.js', () => ({
+  listQueueMediaJobs: (...a) => listQueueMediaJobs(...a),
+  cancelMediaJob: (...a) => cancelMediaJob(...a),
+  cancelQueuedMediaJobs: (...a) => cancelQueuedMediaJobs(...a),
+  deleteMediaJob: vi.fn(),
+  deleteFailedCanceledMediaJobs: (...a) => deleteFailedCanceledMediaJobs(...a),
+  retryMediaJob: (...a) => retryMediaJob(...a),
+  previewMediaJobRetry: (...a) => previewMediaJobRetry(...a),
+  runMediaJobNow: (...a) => runMediaJobNow(...a),
+  bypassMediaJobGpuQuietHours: (...args) => bypassMediaJobGpuQuietHours(...args),
+  resumeMediaVideoHold: (...a) => resumeMediaVideoHold(...a),
+  listMediaVideoHolds: (...a) => listMediaVideoHolds(...a),
+}));
+
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
+vi.mock('../ui/Toast', () => ({ default: toast }));
+
+const getVideoGenModelContext = vi.fn();
+const getTopazJobStatus = vi.fn();
+const cancelTopazRemoteJob = vi.fn();
+const recoverTopazJob = vi.fn();
+vi.mock('../../services/apiImageVideo.js', () => ({
+  getVideoGenModelContext: (...a) => getVideoGenModelContext(...a),
+  getVideoHistoryItem: vi.fn(async () => ({ filename: 'source.mp4' })),
+  getTopazJobStatus: (...a) => getTopazJobStatus(...a),
+  cancelTopazRemoteJob: (...a) => cancelTopazRemoteJob(...a),
+  recoverTopazJob: (...a) => recoverTopazJob(...a),
+  listLorasFull: (...a) => listLorasFull(...a),
+  listImageModels: (...a) => listImageModels(...a),
+}));
+const listLorasFull = vi.fn();
+const listImageModels = vi.fn();
+vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn(async () => ({})),
+  getGpuQuietHours: (...args) => getGpuQuietHours(...args),
+}));
+
+const socketHandlers = vi.hoisted(() => new Map());
+const socketEmit = vi.hoisted(() => vi.fn());
+vi.mock('../../services/socket', () => ({
+  default: {
+    emit: socketEmit,
+    on: (event, handler) => {
+      if (!socketHandlers.has(event)) socketHandlers.set(event, new Set());
+      socketHandlers.get(event).add(handler);
+    },
+    off: (event, handler) => socketHandlers.get(event)?.delete(handler),
+  },
+}));
+const emitSocket = (event, payload) => {
+  for (const handler of socketHandlers.get(event) ?? []) handler(payload);
+};
+
+import MediaJobsQueue from './MediaJobsQueue';
+import { expandReel } from '../../test/mediaJobsQueueFixtures.js';
+
+beforeEach(() => {
+  listQueueMediaJobs.mockReset();
+  getGpuQuietHours.mockReset().mockResolvedValue({ reservation: { reserved: false } });
+  bypassMediaJobGpuQuietHours.mockReset().mockResolvedValue({ bypassed: true });
+  previewMediaJobRetry.mockReset().mockResolvedValue({ sentPrompt: 'Example' });
+  socketEmit.mockClear();
+  cancelMediaJob.mockReset().mockResolvedValue({ ok: true, status: 'canceling' });
+  cancelQueuedMediaJobs.mockReset();
+  runMediaJobNow.mockReset();
+  getTopazJobStatus.mockReset();
+  cancelTopazRemoteJob.mockReset();
+  recoverTopazJob.mockReset();
+  deleteFailedCanceledMediaJobs.mockReset();
+  toast.mockClear();
+  toast.success.mockClear();
+  toast.error.mockClear();
+  listMediaVideoHolds.mockReset().mockResolvedValue([]);
+  resumeMediaVideoHold.mockReset();
+  retryMediaJob.mockReset();
+  retryMediaJob.mockResolvedValue({ jobId: 'new-job-1234' });
+  getVideoGenModelContext.mockReset();
+  getVideoGenModelContext.mockResolvedValue({ models: [] });
+  listLorasFull.mockReset();
+  listLorasFull.mockResolvedValue([]);
+  listImageModels.mockReset();
+  listImageModels.mockResolvedValue([
+    { id: 'z-image-turbo', name: 'Z-Image Turbo', steps: 8, cfgDisabled: true },
+    { id: 'flux-dev', name: 'Flux Dev', steps: 25, guidance: 3.5 },
+  ]);
+});
+
+describe('MediaJobsQueue — unavailable state', () => {
+  it('discloses unavailable continuation and distinguishes unmeasured queued history from still-only delivery', async () => {
+    const reason = 'The pinned adapter has no verified hardware comparison.';
+    const continuation = { requestedStrategy: 'window', effectiveStrategy: 'frame', contextFrames: 0,
+      actualHistoryFrames: 0, runtime: 'minimax_h3_cuda', backendPin: 'diffusers==0.42.0', capability: false,
+      unavailableReason: reason };
+    listQueueMediaJobs.mockResolvedValue([{ id: 'example-continuation', kind: 'video', status: 'queued',
+      params: { modelId: 'example-h3', prompt: 'Example motion', continuation } }]);
+    render(<MediaJobsQueue kind="video" />);
+    await userEvent.click(await screen.findByText('Continuation details'));
+    const receipt = screen.getByRole('region', { name: 'Continuation receipt' });
+    expect(receipt).toHaveTextContent('Requested strategyTemporal window');
+    expect(receipt).toHaveTextContent('Effective strategyLast frame only');
+    expect(receipt).toHaveTextContent('Actual history0 frames');
+    expect(receipt).toHaveTextContent('minimax_h3_cuda');
+    expect(receipt).toHaveTextContent('diffusers==0.42.0');
+    expect(receipt).toHaveTextContent(reason);
+
+    listQueueMediaJobs.mockResolvedValue([{ id: 'example-continuation', kind: 'video', status: 'running',
+      params: { modelId: 'example-h3', continuation: { ...continuation, effectiveStrategy: 'window',
+        contextFrames: 17, actualHistoryFrames: null, capability: true, unavailableReason: null } } }]);
+    act(() => emitSocket('media-jobs:changed', {}));
+    await waitFor(() => expect(receipt).toHaveTextContent('Actual historyNot measured'));
+    expect(receipt).toHaveTextContent('Admitted context17 frames');
+  });
+
+  it('does not report a failed queue probe as an empty queue', async () => {
+    listQueueMediaJobs.mockRejectedValue(new Error('offline'));
+
+    render(<MediaJobsQueue kind="image" />);
+
+    expect(await screen.findByText('Queue status unavailable.')).toBeInTheDocument();
+    expect(screen.queryByText('No image renders queued.')).not.toBeInTheDocument();
+  });
+});
+
+describe('MediaJobsQueue — cancellation state', () => {
+  it('keeps a running cancellation through refresh and clears it on terminal status', async () => {
+    const user = userEvent.setup();
+    const runningJob = {
+      id: 'canceljob12345678',
+      kind: 'image',
+      status: 'running',
+      queuedAt: '2026-06-19T10:00:00Z',
+      params: { prompt: 'an invented cancellation prompt', modelId: 'example-model' },
+    };
+    let queueSnapshot = [runningJob];
+    listQueueMediaJobs.mockImplementation(() => Promise.resolve(queueSnapshot));
+
+    render(<MediaJobsQueue kind="image" />);
+
+    await screen.findByText(/an invented cancellation prompt/);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cancelMediaJob).toHaveBeenCalledWith('canceljob12345678', { silent: true });
+    expect(await screen.findByText('cancelling…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+
+    queueSnapshot = [{ ...runningJob, cancelRequested: true }];
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      expect(screen.getByText('cancelling…')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    });
+
+    queueSnapshot = [{ ...runningJob, status: 'canceled', cancelRequested: false, error: 'Canceled' }];
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    const recent = await screen.findByRole('button', { name: /Show failed \/ canceled/ });
+    expect(recent).toHaveAttribute('aria-expanded', 'false');
+    expect(recent).toHaveClass('pointer-coarse:min-h-11');
+    await user.click(recent);
+    expect(recent).toHaveAttribute('aria-expanded', 'true');
+
+    expect(await screen.findByText('canceled')).toBeInTheDocument();
+    expect(screen.queryByText('cancelling…')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+});
+
+it('confirms bulk cancellation and reconciles jobs that started while it was pending', async () => {
+  const jobs = [
+    { id: 'queued-1', kind: 'image', status: 'queued', params: {} },
+    { id: 'queued-2', kind: 'image', status: 'queued', params: {} },
+  ];
+  listQueueMediaJobs.mockResolvedValue(jobs);
+  const cancellation = Promise.withResolvers();
+  cancelQueuedMediaJobs.mockReturnValue(cancellation.promise);
+  const user = userEvent.setup();
+  render(<MediaJobsQueue kind="image" />);
+
+  await user.click(await screen.findByRole('button', { name: 'Clear queued (2)' }));
+  const confirmation = () => within(screen.getByRole('group', { name: 'Cancel all queued jobs?' }));
+  await user.click(confirmation().getByRole('button', { name: 'Keep jobs' }));
+  expect(cancelQueuedMediaJobs).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole('button', { name: 'Clear queued (2)' }));
+  const confirm = confirmation().getByRole('button', { name: 'Cancel jobs' });
+  act(() => {
+    confirm.click();
+    confirm.click();
+  });
+  expect(cancelQueuedMediaJobs).toHaveBeenCalledExactlyOnceWith({ kind: 'image' }, { silent: true });
+  expect(confirmation().getByRole('button', { name: 'Canceling jobs…' })).toBeDisabled();
+  expect(confirmation().getByRole('button', { name: 'Keep jobs' })).toBeDisabled();
+
+  listQueueMediaJobs.mockResolvedValue([{ ...jobs[0], status: 'canceled' }, { ...jobs[1], status: 'running' }]);
+  await act(async () => cancellation.resolve({ canceled: 1 }));
+  expect(screen.getByText('1 active • 1 canceled')).toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Cancel all queued jobs?' })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['Run now', 'queued', runMediaJobNow, { status: 'running' }],
+  ['Cancel', 'queued', cancelMediaJob, { status: 'canceled' }],
+  ['Retry', 'failed', retryMediaJob, { jobId: 'retry-job' }],
+])('dispatches %s once when activated twice before the disabled state renders', async (label, status, request, result) => {
+  const job = { id: 'image-job', kind: 'image', status, executionLane: 'cloud', params: { mode: 'codex' } };
+  listQueueMediaJobs.mockResolvedValue([job]);
+  const pending = Promise.withResolvers();
+  request.mockReturnValue(pending.promise);
+  render(<MediaJobsQueue kind="image" />);
+  if (status === 'failed') await expandReel(userEvent.setup());
+  const button = await screen.findByRole('button', { name: label });
+  act(() => {
+    button.click();
+    expect(button).toBeEnabled();
+    button.click();
+  });
+  expect(request).toHaveBeenCalledOnce();
+  expect(button).toBeDisabled();
+  await act(async () => pending.resolve(result));
+});
+
+it.each([
+  ['Check Topaz status', getTopazJobStatus, 'Topaz request request-1: processing'],
+  ['Request Topaz cancellation', cancelTopazRemoteJob, 'Topaz request request-1: processing'],
+  ['Retrieve Topaz result', recoverTopazJob, 'Result retrieval queued.'],
+])('dispatches %s once and blocks other provider actions while pending', async (label, request, message) => {
+  const job = { id: 'topaz-job', kind: 'video-upscale', status: 'failed', params: { mode: 'topaz' },
+    result: { topazUncertain: true, topazRecoveryAvailable: true } };
+  listQueueMediaJobs.mockResolvedValue([job]);
+  const pending = Promise.withResolvers();
+  request.mockReturnValue(pending.promise);
+  render(<MediaJobsQueue kind="video-upscale" />);
+  await expandReel(userEvent.setup());
+  const button = screen.getByRole('button', { name: label });
+  const cancel = screen.getByRole('button', { name: 'Request Topaz cancellation' });
+  act(() => {
+    button.click();
+    expect(button).toBeEnabled();
+    button.click();
+    cancel.click();
+  });
+  expect(request).toHaveBeenCalledExactlyOnceWith(job.id, { silent: true });
+  expect(cancelTopazRemoteJob).toHaveBeenCalledTimes(request === cancelTopazRemoteJob ? 1 : 0);
+  expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Retrieve Topaz result' })).toBeDisabled();
+  expect(cancel).toBeDisabled();
+  await act(async () => pending.resolve({ requestId: 'request-1', status: 'processing' }));
+  expect(screen.getByText(message)).toBeInTheDocument();
+  expect(button).toBeEnabled();
+});
+
+it.each([
+  ['video-upscale', 'Upscale Render Queue', 'No upscale renders queued.'],
+  ['video-erase', 'Object Erase Render Queue', 'No object erase renders queued.'],
+])('shows a readable empty message for %s and still discovers new jobs when hidden', async (kind, title, emptyMessage) => {
+  listQueueMediaJobs.mockResolvedValue([]);
+  const { rerender } = render(<MediaJobsQueue kind={kind} />);
+  await screen.findByText(emptyMessage);
+
+  rerender(<MediaJobsQueue kind={kind} hideWhenEmpty />);
+  expect(screen.queryByRole('heading', { name: title })).not.toBeInTheDocument();
+
+  listQueueMediaJobs.mockResolvedValue([{ id: 'video-edit', kind, status: 'queued', params: {} }]);
+  act(() => emitSocket('media-jobs:changed', {}));
+  expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+  expect(screen.getByText('1 active')).toBeInTheDocument();
+});
+
+describe('MediaJobsQueue — clearing failed and canceled jobs', () => {
+  it('keeps keyboard focus in the confirmation and restores it when canceled', async () => {
+    const user = userEvent.setup();
+    listQueueMediaJobs.mockResolvedValue([{ id: 'failed-job', kind: 'image', status: 'failed', params: {} }]);
+    render(<MediaJobsQueue kind="image" />);
+    const trigger = await screen.findByRole('button', { name: 'Clear failed / canceled' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const confirmation = screen.getByRole('group', { name: 'Confirm clearing failed and canceled jobs' });
+    expect(confirmation.parentElement).toHaveFocus();
+    await user.tab();
+    expect(within(confirmation).getByRole('button', { name: 'Remove all' })).toHaveFocus();
+    await user.tab();
+    expect(within(confirmation).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Clear failed / canceled' })).toHaveFocus();
+    expect(deleteFailedCanceledMediaJobs).not.toHaveBeenCalled();
+  });
+
+  it.each(['image', 'video', 'video-upscale'])('confirms and clears %s history, keeping active and protected jobs', async (kind) => {
+    const user = userEvent.setup();
+    const job = (id, status) => ({ id, kind, status, params: { prompt: `Example ${id}` } });
+    const running = job('running-job', 'running');
+    const failed = job('failed-job', 'failed');
+    const canceled = job('canceled-job', 'canceled');
+    const protectedJob = { ...job('protected-job', 'failed'), result: kind === 'video-upscale' ? { topazUncertain: true } : undefined };
+    const completed = kind === 'video-upscale' ? [job('completed-job', 'completed')] : [];
+    let snapshot = [running, failed, canceled, protectedJob, ...completed];
+    listQueueMediaJobs.mockImplementation(() => Promise.resolve(snapshot));
+    let resolveDelete;
+    deleteFailedCanceledMediaJobs.mockImplementation(() => new Promise((resolve) => { resolveDelete = resolve; }));
+
+    render(<MediaJobsQueue kind={kind} allowClearFailed />);
+    await expandReel(user);
+    await user.click(screen.getByRole('button', { name: 'Clear failed / canceled' }));
+    await user.click(within(screen.getByRole('group', { name: 'Confirm clearing failed and canceled jobs' })).getByRole('button', { name: 'Cancel' }));
+    expect(deleteFailedCanceledMediaJobs).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Clear failed / canceled' }));
+    await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    expect(deleteFailedCanceledMediaJobs).toHaveBeenCalledWith(kind, { silent: true });
+    expect(screen.getByRole('button', { name: 'Removing…' })).toBeDisabled();
+
+    snapshot = [running, protectedJob, ...completed];
+    const readsBeforeEvent = listQueueMediaJobs.mock.calls.length;
+    act(() => emitSocket('media-jobs:changed', {}));
+    expect(listQueueMediaJobs).toHaveBeenCalledTimes(readsBeforeEvent);
+    await act(async () => resolveDelete({ deletedIds: ['failed-job', 'canceled-job', 'older-job'], skipped: 1 }));
+    expect(toast.error).toHaveBeenCalledWith('Removed 3 jobs; 1 could not be removed. Retry or review them individually.');
+    await waitFor(() => expect(screen.queryByText(/Example failed-job/)).not.toBeInTheDocument());
+    expect(screen.queryByText(/Example canceled-job/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Example running-job/)).toBeInTheDocument();
+    expect(screen.getByText(/Example protected-job/)).toBeInTheDocument();
+    if (completed.length) expect(screen.getByText(/Example completed-job/)).toBeInTheDocument();
+    await waitFor(() => expect(listQueueMediaJobs).toHaveBeenCalledTimes(readsBeforeEvent + 1));
+  });
+
+  it('hides the action on an empty queue and keeps failed jobs visible after a request error', async () => {
+    const user = userEvent.setup();
+    listQueueMediaJobs.mockResolvedValueOnce([]);
+    const { unmount } = render(<MediaJobsQueue kind="image" />);
+    await screen.findByText('No image renders queued.');
+    expect(screen.queryByRole('button', { name: 'Clear failed / canceled' })).not.toBeInTheDocument();
+    unmount();
+
+    listQueueMediaJobs.mockResolvedValue([{ id: 'failed-job', kind: 'image', status: 'failed', params: { prompt: 'Example failure' } }]);
+    deleteFailedCanceledMediaJobs.mockRejectedValue(new Error('Queue storage unavailable'));
+    render(<MediaJobsQueue kind="image" />);
+    await expandReel(user);
+    await user.click(screen.getByRole('button', { name: 'Clear failed / canceled' }));
+    await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Queue storage unavailable'));
+    expect(screen.getByText(/Example failure/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear failed / canceled' })).toBeInTheDocument();
+  });
+
+  it('reconciles a stale collapsed queue when nothing remains', async () => {
+    const user = userEvent.setup();
+    const failed = { id: 'failed-job', kind: 'image', status: 'failed', params: { prompt: 'Example failure' } };
+    let snapshot = [failed];
+    listQueueMediaJobs.mockImplementation(() => Promise.resolve(snapshot));
+    deleteFailedCanceledMediaJobs.mockImplementation(async () => {
+      snapshot = [];
+      return { deletedIds: [], skipped: 0 };
+    });
+    render(<MediaJobsQueue kind="image" />);
+    await user.click(await screen.findByRole('button', { name: 'Clear failed / canceled' }));
+    await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    expect(toast).toHaveBeenCalledWith('No failed or canceled jobs to remove');
+    expect(await screen.findByText('No image renders queued.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear failed / canceled' })).not.toBeInTheDocument();
+  });
+
+  it('updates the empty state after clearing a collapsed queue', async () => {
+    const user = userEvent.setup();
+    listQueueMediaJobs.mockResolvedValue([{ id: 'failed-job', kind: 'image', status: 'failed', params: {} }]);
+    deleteFailedCanceledMediaJobs.mockResolvedValue({ deletedIds: ['failed-job'], skipped: 0 });
+    render(<MediaJobsQueue kind="image" />);
+    await user.click(await screen.findByRole('button', { name: 'Clear failed / canceled' }));
+    await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    expect(await screen.findByText('No image renders queued.')).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith('Removed 1 failed or canceled job');
+  });
+
+  it('keeps a recoverable Topaz result available after a bulk clear skips it', async () => {
+    const user = userEvent.setup();
+    listQueueMediaJobs.mockResolvedValue([{ id: 'topaz-recovery', kind: 'video-upscale', status: 'failed',
+      params: { mode: 'topaz' }, result: { topazRecoveryAvailable: true } }]);
+    deleteFailedCanceledMediaJobs.mockResolvedValue({ deletedIds: [], skipped: 1 });
+    render(<MediaJobsQueue kind="video-upscale" allowClearFailed />);
+    await expandReel(user);
+    expect(screen.getByRole('button', { name: 'Retrieve Topaz result' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear failed / canceled' }));
+    await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Removed 0 jobs; 1 could not be removed. Retry or review them individually.'));
+    expect(screen.getByRole('button', { name: 'Retrieve Topaz result' })).toBeInTheDocument();
+  });
+
+  it('reports a separate queue warning after a successful clear', async () => {
+    const user = userEvent.setup();
+    listQueueMediaJobs.mockResolvedValue([{ id: 'failed-job', kind: 'image', status: 'failed', params: {} }]);
+    deleteFailedCanceledMediaJobs.mockResolvedValue({ deletedIds: ['failed-job'], skipped: 0,
+      warning: 'Another queue update could not finish. Check the queue.' });
+    render(<MediaJobsQueue kind="image" />);
+    await user.click(await screen.findByRole('button', { name: 'Clear failed / canceled' }));
+    await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    expect(await screen.findByText('No image renders queued.')).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith('Removed 1 job. Another queue update could not finish. Check the queue.');
+  });
+
+  it('can clear older upscale failures when the visible reel contains only completed jobs', async () => {
+    const user = userEvent.setup();
+    listQueueMediaJobs.mockResolvedValue([{ id: 'completed-job', kind: 'video-upscale', status: 'completed', params: {} }]);
+    deleteFailedCanceledMediaJobs.mockResolvedValue({ deletedIds: ['older-failed-job'], skipped: 0 });
+    render(<MediaJobsQueue kind="video-upscale" allowClearFailed />);
+    expect(await screen.findByText(/Show completed \/ failed \/ canceled/)).toBeInTheDocument();
+    expect(screen.getByText('0 active • 1 completed')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear failed / canceled' }));
+    await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    expect(deleteFailedCanceledMediaJobs).toHaveBeenCalledWith('video-upscale', { silent: true });
+    expect(toast.success).toHaveBeenCalledWith('Removed 1 failed or canceled job');
+    expect(screen.getByText('0 active • 1 completed')).toBeInTheDocument();
+  });
+});
+
+describe('MediaJobsQueue — Creative Director renders', () => {
+  it('surfaces a Creative Director-owned video job in the live queue', async () => {
+    listQueueMediaJobs.mockResolvedValue([{
+      id: 'cdvideo0000live',
+      kind: 'video',
+      owner: 'cd:example-project',
+      status: 'queued',
+      position: 2,
+      queuedAt: '2026-06-19T10:00:00Z',
+      params: { prompt: 'an invented establishing shot', modelId: 'example-video-model' },
+    }]);
+
+    render(<MediaJobsQueue kind="video" />);
+
+    await waitFor(() => expect(screen.getByText(/Creative Director/)).toBeInTheDocument());
+    expect(listQueueMediaJobs).toHaveBeenCalledWith({ kind: 'video', limit: 10 });
+    expect(screen.getByText(/#2 in queue/)).toBeInTheDocument();
+    expect(screen.getByText(/an invented establishing shot/)).toBeInTheDocument();
+  });
+});
+
+describe('MediaJobsQueue — queued status', () => {
+  it('shows why a queued render is waiting', async () => {
+    listQueueMediaJobs.mockResolvedValue([{
+      id: 'quotawait0000beef',
+      kind: 'image',
+      status: 'queued',
+      position: 1,
+      statusMsg: 'Waiting for codex quota — resumes at 3:00 PM',
+      queuedAt: '2026-06-19T10:00:00Z',
+      params: { prompt: 'a fox', mode: 'codex' },
+    }]);
+
+    render(<MediaJobsQueue kind="image" />);
+
+    expect(await screen.findByText('Waiting for codex quota — resumes at 3:00 PM')).toBeInTheDocument();
+  });
+});
+
+describe('MediaJobsQueue — video render lanes', () => {
+  it('files each job under the lane the server scheduled it into', async () => {
+    // The lane comes from the server's own classifier (`executionLane`), so a
+    // cloud backend the client has never heard of still lands in Cloud renders.
+    listQueueMediaJobs.mockResolvedValue([
+      {
+        id: 'localvideo0001',
+        kind: 'video',
+        status: 'running',
+        executionLane: 'gpu',
+        queuedAt: '2026-06-19T10:00:00Z',
+        params: { prompt: 'an invented local shot', mode: 'text', modelId: 'local-video' },
+      },
+      {
+        id: 'grokvideo0001',
+        kind: 'video',
+        status: 'running',
+        executionLane: 'cloud',
+        queuedAt: '2026-06-19T10:01:00Z',
+        params: { prompt: 'an invented grok shot', mode: 'grok' },
+      },
+      {
+        id: 'falvideo00001',
+        kind: 'video',
+        status: 'running',
+        executionLane: 'cloud',
+        queuedAt: '2026-06-19T10:01:30Z',
+        params: { prompt: 'an invented fal shot', mode: 'fal', modelId: 'provider/video-model' },
+      },
+      {
+        id: 'reactorvideo01',
+        kind: 'video',
+        status: 'queued',
+        executionLane: 'cloud',
+        queuedAt: '2026-06-19T10:01:45Z',
+        params: { prompt: 'an invented reactor shot', mode: 'reactor' },
+      },
+      {
+        id: 'remotevideo001',
+        kind: 'video',
+        status: 'queued',
+        executionLane: 'remote',
+        renderer: 'remote',
+        queuedAt: '2026-06-19T10:02:00Z',
+        params: { prompt: 'an invented peer shot', mode: 'text', modelId: 'peer-video' },
+      },
+    ]);
+
+    render(<MediaJobsQueue kind="video" />);
+
+    const local = await screen.findByRole('region', { name: 'Local machine video queue' });
+    expect(local).toHaveTextContent('an invented local shot');
+    expect(local).not.toHaveTextContent('an invented fal shot');
+
+    const cloud = screen.getByRole('region', { name: 'Cloud renders video queue' });
+    expect(cloud).toHaveTextContent('an invented grok shot');
+    expect(cloud).toHaveTextContent('an invented fal shot');
+    expect(cloud).toHaveTextContent('an invented reactor shot');
+
+    expect(screen.getByRole('region', { name: 'Remote machines video queue' })).toHaveTextContent('an invented peer shot');
+  });
+
+  it('badges a cloud provider render with its provider, not the local engine', async () => {
+    listQueueMediaJobs.mockResolvedValue([{
+      id: 'falvideo00001',
+      kind: 'video',
+      status: 'running',
+      executionLane: 'cloud',
+      queuedAt: '2026-06-19T10:00:00Z',
+      params: { prompt: 'an invented fal shot', mode: 'fal', modelId: 'provider/video-model' },
+    }]);
+
+    render(<MediaJobsQueue kind="video" />);
+
+    expect(await screen.findByTitle('provider/video-model')).toHaveTextContent('fal.ai / provider/video-model');
+    expect(screen.queryByText(/local \//)).not.toBeInTheDocument();
+  });
+
+  it('derives the lane from mode + renderer when the response predates executionLane', async () => {
+    // A rebuilt bundle can be served briefly by a server process that has not
+    // restarted onto the new projection yet; the queue must not fall back to
+    // filing every cloud render under Local machine while that window is open.
+    listQueueMediaJobs.mockResolvedValue([
+      {
+        id: 'legacylocal01',
+        kind: 'video',
+        status: 'running',
+        queuedAt: '2026-06-19T10:00:00Z',
+        params: { prompt: 'an invented legacy local shot', mode: 'text', modelId: 'local-video' },
+      },
+      {
+        id: 'legacyfal0001',
+        kind: 'video',
+        status: 'running',
+        queuedAt: '2026-06-19T10:01:00Z',
+        params: { prompt: 'an invented legacy fal shot', mode: 'fal' },
+      },
+      {
+        id: 'legacyremote1',
+        kind: 'video',
+        status: 'queued',
+        renderer: 'remote',
+        queuedAt: '2026-06-19T10:02:00Z',
+        params: { prompt: 'an invented legacy peer shot', mode: 'text', modelId: 'peer-video' },
+      },
+    ]);
+
+    render(<MediaJobsQueue kind="video" />);
+
+    expect(await screen.findByRole('region', { name: 'Local machine video queue' })).toHaveTextContent('an invented legacy local shot');
+    expect(screen.getByRole('region', { name: 'Cloud renders video queue' })).toHaveTextContent('an invented legacy fal shot');
+    expect(screen.getByRole('region', { name: 'Remote machines video queue' })).toHaveTextContent('an invented legacy peer shot');
+  });
+});
