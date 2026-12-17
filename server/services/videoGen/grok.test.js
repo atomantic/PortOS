@@ -88,14 +88,14 @@ const { recordGrokVideoUsage } = vi.hoisted(() => ({ recordGrokVideoUsage: vi.fn
 vi.mock('../grokMediaUsage.js', () => ({ recordGrokVideoUsage }));
 
 // The CLI probe is mocked: tests choose the tool catalog and never depend on a local grok binary.
-const catalogProbe = vi.hoisted(() => ({ detect: vi.fn() }));
+const catalogProbe = vi.hoisted(() => ({ detect: vi.fn(), version: vi.fn() }));
 vi.mock('../../lib/bufferedSpawn.js', async importOriginal => {
   const actual = await importOriginal();
   return {
     ...actual,
     bufferedSpawn: vi.fn(async (bin, args, options) => args.includes('inspect') ? ({
       success: true, stderr: '',
-      stdout: JSON.stringify({ cwd: options.cwd, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] }),
+      stdout: JSON.stringify({ grokVersion: catalogProbe.version(), cwd: options.cwd, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] }),
     }) : actual.bufferedSpawn(bin, args, options)),
   };
 });
@@ -174,12 +174,34 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
     const event = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: reason } }] };
     child.stdout.emit('data', Buffer.from(`truncated\n${JSON.stringify(event)}\n{"type":"end"}\n`));
-    if (code) child.stderr.emit('data', Buffer.from('Max turns reached\n'));
+    if (code) child.stderr.emit('data', Buffer.from('Max turns reached /private/input.png\n'));
     await closeChild(0, code);
     const error = failed.mock.calls[0][0].error;
     expect(error).toContain(expected);
     expect(error).not.toContain('/private/');
     if (code) expect(error).toContain('Max turns reached');
+  });
+
+  it('preflights the macOS native save denial before a paid run, retaining operator and other build support', async () => {
+    const restore = pinPlatform('darwin');
+    try {
+      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false };
+      catalogProbe.version.mockReturnValueOnce('2.0.21').mockReturnValueOnce('2.0.21').mockReturnValueOnce('2.0.22');
+      const refused = grok.generateVideo({ ...input, jobId: 'mac-save' });
+      await expect(refused).rejects.toMatchObject({ code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE', status: 503 });
+      await expect(refused).rejects.toThrow(/No generation was submitted. Update Grok/);
+      await expect(refused).rejects.not.toThrow(TEST_ROOT);
+      expect(spawnCalls).toHaveLength(0);
+      expect(existsSync(scratchDirFor('mac-save'))).toBe(false);
+      await grok.generateVideo({ ...input, grokOperatorRender: true });
+      expect(spawnCalls[0].args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
+      await closeChild();
+      await grok.generateVideo(input);
+      expect(spawnCalls[1].args).toContain('dontAsk');
+      await closeChild(1);
+    } finally {
+      restore();
+    }
   });
 
   // A delegated POST /api/video-gen reaches the provider with grokOperatorRender false (#23709).
