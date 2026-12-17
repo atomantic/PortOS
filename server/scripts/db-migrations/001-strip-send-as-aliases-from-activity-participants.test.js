@@ -36,6 +36,10 @@ vi.mock('../../lib/fileUtils.js', () => ({
   atomicWrite: vi.fn(),
 }));
 
+// The stub client is not a withTransaction client, so the repair's post-commit
+// timeline notification cannot register against it; the real runner's client can.
+vi.mock('../../lib/db.js', async (importOriginal) => ({ ...(await importOriginal()), afterTransactionCommitOnce: vi.fn() }));
+
 const { up } = await import('./001-strip-send-as-aliases-from-activity-participants.js');
 
 const makeClient = () => {

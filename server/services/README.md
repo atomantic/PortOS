@@ -54,6 +54,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `git/` | Git fetch and sync, checkout mutations, PR operations, and cleanup. |
 | `htmlComposition/` | HTML composition rendering, browser process ownership, and motion effects. |
 | `htmlPages/` | HTML page files and persistent page records. |
+| `humanActivity/` | Human activity timeline internals: event recording and alias repair, plus listing, paging, deletion and day summaries. |
 | `imageTo3d/` | Image-to-3D backends, materials, installation state, and persistence. |
 | `importer/` | Import analysis, comic splitting, session state, and commit. |
 | `instances/` | Peer records, pairing, reachability checks, and reciprocal sync. |
