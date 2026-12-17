@@ -11,8 +11,10 @@ import {
   createServiceErrorMapper,
   asyncHandler,
   buildErrorEnvelope,
-  sendErrorResponse
+  sendErrorResponse,
+  sanitizeContext
 } from './errorHandler.js';
+import { registerEphemeralSecret, clearEphemeralSecrets } from './secretText.js';
 
 // Build a fake Express req/res pair. `res.status()` and `res.json()` are
 // chainable (they return `res`) to mirror Express, and `req.app.get('io')`
@@ -889,6 +891,76 @@ describe('errorHandler.js', () => {
         timestamp: expect.any(Number),
       });
       expect(error.message).toContain('Example Peer');
+    });
+  });
+  describe('secret scrubbing', () => {
+    const GH = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4';
+    const SK = 'sk-ant-' + 'abcDEF123456ghiJKL';
+    const BEARER = 'Bearer ' + 'abcdef0123456789ZYXWVU';
+    const leaky = `fetch failed ${BEARER} key ${SK} at https://user:hunter2pw@example.test/x?access_token=opaque123&ok=1 pasted ${GH} ephemeral-lit-9`;
+    const forbidden = [GH, SK, 'abcdef0123456789ZYXWVU', 'hunter2pw', 'opaque123', 'ephemeral-lit-9'];
+    const expectClean = (text) => {
+      for (const secret of forbidden) expect(text).not.toContain(secret);
+    };
+
+    // EventEmitter throws on an unheard 'error' event; keep a noop subscriber attached.
+    const noop = () => {};
+    beforeEach(() => {
+      errorEvents.on('error', noop);
+      registerEphemeralSecret('ephemeral-lit-9', { ttlMs: 60_000 });
+    });
+    afterEach(() => {
+      errorEvents.off('error', noop);
+      clearEphemeralSecrets();
+      vi.restoreAllMocks();
+    });
+
+    it('scrubs the HTTP envelope message and context strings, and drops credential keys', () => {
+      const error = new ServerError(leaky, { status: 502, code: 'UPSTREAM' });
+      const safe = sanitizeContext({
+        causeChain: leaky,
+        nested: [{ note: leaky }],
+        cookie: 'sid=1', 'Set-Cookie': 'sid=2', passphrase: 'p', private_key: 'k', totpCode: '123456', session: 's', api_key: 'x',
+        sessionId: 'keep-me',
+      });
+      const body = buildErrorEnvelope(error, safe);
+      expectClean(JSON.stringify(body));
+      expect(body.error).toContain('fetch failed');
+      expect(body.error).toContain('ok=1');
+      expect(Object.keys(safe).sort()).toEqual(['causeChain', 'nested', 'sessionId']);
+    });
+
+    it('scrubs logged message, cause chain, stack and summarized details', async () => {
+      const logs = [];
+      vi.spyOn(console, 'error').mockImplementation((...a) => logs.push(a.join(' ')));
+      vi.spyOn(console, 'log').mockImplementation((...a) => logs.push(a.join(' ')));
+      const cause = new Error(leaky);
+      const err = Object.assign(new Error(leaky, { cause }), { status: 500 });
+      err.stack = `Error: ${leaky}\n    at fn (file.js:1:1)`;
+      const refused = new ServerError('bad', { status: 400, context: { details: [{ path: 'a', message: leaky }] } });
+      const { req, res } = makeReqRes(recordingOperatorIo());
+      for (const e of [err, refused]) {
+        asyncHandler(() => Promise.reject(e))(req, res, vi.fn());
+      }
+      errorMiddleware(err, req, res, vi.fn());
+      await flushMicrotasks();
+      expect(logs.length).toBeGreaterThan(2);
+      expectClean(logs.join('\n'));
+    });
+
+    it('scrubs the error:occurred socket payload', () => {
+      const emit = vi.fn();
+      const error = new ServerError(leaky, { status: 500, context: { causeChain: leaky } });
+      emitErrorEvent(recordingOperatorIo(emit), error);
+      const [event, payload] = emit.mock.calls[0];
+      expect(event).toBe('error:occurred');
+      expectClean(JSON.stringify(payload));
+      expect(payload.message).toContain('fetch failed');
+    });
+
+    it('leaves non-secret text unchanged', () => {
+      expect(buildErrorEnvelope(new ServerError('Project not found: abc123 (https://example.test/a?page=2)', { status: 404 })).error)
+        .toBe('Project not found: abc123 (https://example.test/a?page=2)');
     });
   });
 });

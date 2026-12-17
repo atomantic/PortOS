@@ -9,6 +9,8 @@
 import { emitToOperatorsOn } from './socketAudience.js';
 import { EventEmitter } from 'events';
 import { getErrorCode, ServerError } from './http/serverError.js';
+import { scrubSecretTokens } from './secretText.js';
+import { redactOutput } from './commandSecurity.js';
 
 export { ERROR_CODES_BY_STATUS, getErrorCode, ServerError } from './http/serverError.js';
 
@@ -31,10 +33,31 @@ const DATABASE_CONSTRAINT_ERRORS = {
 };
 const DATABASE_INTERNAL_ERROR = [500, 'INTERNAL_ERROR', 'Database operation failed.'];
 
-const errorMessage = (error) => error.originalMessage || error.message;
+// `scheme://user:pass@host` userinfo and credential-bearing query/fragment params
+// that the token-SHAPE patterns in secretText.js cannot see (opaque values).
+const URL_USERINFO_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi;
+const URL_SECRET_PARAM_PATTERN = /([?&#;](?:access_?token|refresh_?token|id_?token|token|api_?key|apikey|key|secret|client_?secret|password|passwd|pwd|auth|authorization|signature|sig|code|session|totp)=)[^&#\s"'<>]+/gi;
+
+/**
+ * Value-level scrub for any free text that leaves the process through logs,
+ * HTTP error envelopes or `error:occurred` sockets: credential-shaped tokens and
+ * registered ephemeral secrets (secretText.js), `KEY=value` / JSON secret pairs
+ * (commandSecurity.js), URL userinfo and URL query/fragment credentials.
+ * Non-strings pass through.
+ */
+export function scrubErrorText(text) {
+  if (typeof text !== 'string' || text.length === 0) return text;
+  return redactOutput(scrubSecretTokens(text))
+    .replace(URL_USERINFO_PATTERN, '$1[REDACTED]@')
+    .replace(URL_SECRET_PARAM_PATTERN, '$1[REDACTED]');
+}
+
+const errorMessage = (error) => scrubErrorText(error.originalMessage || error.message);
 
 const causeSuffix = (error) =>
-  error.context?.causeChain ? ` ← ${error.context.causeChain}` : '';
+  error.context?.causeChain ? ` ← ${scrubErrorText(error.context.causeChain)}` : '';
+
+const errorStack = (error) => scrubErrorText(error.originalStack || error.stack);
 
 /**
  * Strip the `?query` and `#fragment` (whichever appears first, plus everything
@@ -161,7 +184,7 @@ const LOG_DETAIL_MAX_ENTRIES = 5;
 const LOG_DETAIL_MAX_CHARS = 300;
 
 const clampLogText = (value) => {
-  const flat = String(value).replace(/\s+/g, ' ').trim();
+  const flat = scrubErrorText(String(value)).replace(/\s+/g, ' ').trim();
   return flat.length > LOG_DETAIL_MAX_CHARS ? `${flat.slice(0, LOG_DETAIL_MAX_CHARS)}…` : flat;
 };
 
@@ -229,14 +252,14 @@ const isServerFault = (error) => error.severity === 'critical'
   || (error.status >= 500 && !(error.status === 503 && error.code === 'SIDECAR_UNAVAILABLE'));
 
 function logDatabaseUnavailable(error, route) {
-  const reason = error.originalMessage ? ` ← ${error.originalMessage}` : '';
-  console.error(`🗄️ Database unavailable [${route}]: ${error.message}${reason}`);
+  const reason = error.originalMessage ? ` ← ${scrubErrorText(error.originalMessage)}` : '';
+  console.error(`🗄️ Database unavailable [${route}]: ${scrubErrorText(error.message)}${reason}`);
 }
 
 function logServerRestartRequired(error) {
   // Node puts the importing module's file URL above the source excerpt. A
   // relative requested specifier alone could name files in several directories.
-  const module = error.originalStack?.match(/^(file:\/\/[^\r\n]+?):\d+(?::\d+)?\r?\n/)?.[1]
+  const module = scrubErrorText(error.originalStack)?.match(/^(file:\/\/[^\r\n]+?):\d+(?::\d+)?\r?\n/)?.[1]
     ?? errorMessage(error);
   if (reportedModuleLinkFailures.has(module)) return;
   reportedModuleLinkFailures.add(module);
@@ -267,7 +290,7 @@ export function asyncHandler(fn) {
       const suffix = causeSuffix(error);
       if (error.code === 'PLATFORM_UNAVAILABLE') {
         // An upstream outage, not a defect here — the response already says so.
-        console.log(`🌩️ Platform unavailable [${route}]: ${error.message}${suffix}`);
+        console.log(`🌩️ Platform unavailable [${route}]: ${scrubErrorText(error.message)}${suffix}`);
       } else if (error.code === 'DATABASE_UNAVAILABLE') {
         logDatabaseUnavailable(error, route);
       } else if (error.code === SERVER_RESTART_REQUIRED) {
@@ -275,14 +298,14 @@ export function asyncHandler(fn) {
       } else if (error.code === 'DB_EXTENSION_UNAVAILABLE') {
         // A broken local Postgres install: one line naming the fix, not a
         // stack trace per request (peers poll these routes every minute).
-        console.error(`🗄️ Database extension unavailable [${route}]: ${error.message}`);
+        console.error(`🗄️ Database extension unavailable [${route}]: ${scrubErrorText(error.message)}`);
       } else if (error.severity === 'warning') {
         // Expected high-volume 404s (e.g. speculative media-job archive
         // lookups) — already classified as benign; don't pollute server logs.
       } else if (isServerFault(error)) {
         // Use the original Error's stack (from before normalization) when available
         // so diagnostics point to the actual throwing function, not normalizeError.
-        const stack = error.originalStack || error.stack;
+        const stack = errorStack(error);
         console.error(`❌ Route error [${route}]: ${errorMessage(error)}${suffix}`, stack ? stack : '');
       } else {
         // An empty `[]`/`{}` is truthy but summarizes to nothing — gate on the
@@ -305,7 +328,7 @@ export function asyncHandler(fn) {
  */
 export function buildErrorEnvelope(error, safeContext) {
   return {
-    error: error.responseMessage || error.message,
+    error: scrubErrorText(error.responseMessage || error.message),
     code: error.code,
     timestamp: error.timestamp,
     ...(safeContext && Object.keys(safeContext).length > 0 && { context: safeContext })
@@ -443,6 +466,16 @@ export function normalizeError(err) {
   });
 }
 
+// Compared against the lowercased key with `_`/`-`/spaces removed, so `api_key`
+// and `Set-Cookie` match. `session` is matched whole only: `sessionId` is a
+// routine diagnostic id in terminal/agent contexts, while bare `session` and
+// `session*token|secret|cookie` keys carry the credential itself.
+const SENSITIVE_CONTEXT_KEY_PARTS = ['apikey', 'token', 'secret', 'password', 'passphrase', 'credential', 'authorization', 'bearer', 'cookie', 'privatekey', 'totp', 'envvars', 'secretenvvars'];
+const isSensitiveContextKey = (key) => {
+  const normalized = key.toLowerCase().replace(/[\s_-]/g, '');
+  return normalized === 'session' || SENSITIVE_CONTEXT_KEY_PARTS.some((part) => normalized.includes(part));
+};
+
 /**
  * Strip sensitive fields from error context before broadcasting to clients.
  * Full context is still available in server-side console logs. Exported so
@@ -451,17 +484,17 @@ export function normalizeError(err) {
  */
 export function sanitizeContext(context) {
   if (!context || typeof context !== 'object') return context;
-  const sensitive = ['apikey', 'token', 'secret', 'password', 'credential', 'authorization', 'bearer', 'envvars', 'secretenvvars'];
   const visited = new WeakSet();
 
   function sanitize(value) {
+    if (typeof value === 'string') return scrubErrorText(value);
     if (value === null || typeof value !== 'object') return value;
     if (visited.has(value)) return undefined;
     visited.add(value);
     if (Array.isArray(value)) return value.map(sanitize).filter(v => v !== undefined);
     const result = {};
     for (const [key, val] of Object.entries(value)) {
-      if (sensitive.some(s => key.toLowerCase().includes(s))) continue;
+      if (isSensitiveContextKey(key)) continue;
       const sanitized = sanitize(val);
       if (sanitized !== undefined) result[key] = sanitized;
     }
@@ -487,7 +520,7 @@ export function socketErrorFields(error, safeContext) {
     }
   }
   return {
-    message: boundedErrorMessage(error, 'Request failed', MAX_SOCKET_ERROR_MESSAGE_CHARS),
+    message: scrubErrorText(boundedErrorMessage(error, 'Request failed', MAX_SOCKET_ERROR_MESSAGE_CHARS)),
     code: typeof error.code === 'string' ? error.code.slice(0, 128) : error.code,
     context,
   };
@@ -545,7 +578,7 @@ export function errorMiddleware(err, req, res, next) {
     logServerRestartRequired(error);
   } else if (isServerFault(error)) {
     console.error(`❌ Server error [${route}]: ${errorMessage(error)}${causeSuffix(error)}`);
-    const stack = error.originalStack || error.stack;
+    const stack = errorStack(error);
     if (stack) console.error(stack);
   } else if (error.code === 'REQUEST_BODY_IDLE') {
     console.log(`🚫 Request body idle [${req.method} ${req.route?.path ?? 'body middleware'}] after ${err.received} bytes`);
@@ -577,7 +610,7 @@ export function setupProcessErrorHandlers(io) {
 
     console.error(`❌ Unhandled Promise Rejection: ${errorMessage(error)}${causeSuffix(error)}`);
     if (reason instanceof Error) {
-      console.error(reason.stack);
+      console.error(scrubErrorText(reason.stack));
     }
 
     if (io) {
@@ -595,7 +628,7 @@ export function setupProcessErrorHandlers(io) {
     // has no `.stack`, and the safety net itself must never throw while handling
     // a failure (it would mask the original and skip the clean exit/flush below).
     if (error instanceof Error) {
-      console.error(error.stack);
+      console.error(scrubErrorText(error.stack));
     }
 
     if (io) {
