@@ -122,6 +122,70 @@ afterEach(async () => {
 const handshake = async () => awaitRequest(child, 'initialize', {});
 
 describe('running a text turn', () => {
+  it('reuses and populates the shared model catalog cache across speed-tier turns', async () => {
+    const answered = new Set();
+    const answerMetadata = () => {
+      for (const request of [...child.written]) {
+        if (answered.has(request.id)) continue;
+        const responses = {
+          'account/read': { account: { type: 'chatgpt' } },
+          'configRequirements/read': { requirements: null },
+          'model/list': { data: [{ id: 'model-alpha', model: 'model-alpha', serviceTiers: [{ id: 'fast' }] }] },
+          'config/read': { config: { model_provider: 'openai' } },
+        };
+        if (responses[request.method]) {
+          answered.add(request.id);
+          child.reply(request, responses[request.method]);
+        }
+      }
+    };
+    child.on('request-written', answerMetadata);
+
+    expect(peekCodexModels()).toBeNull();
+    const first = runCodexTextTurn({ prompt: 'one', model: 'model-alpha', executionOptions: { serviceTier: 'fast' } });
+    await handshake();
+    await driveTurn(child, { deltas: ['ok'] });
+    await first;
+    expect(peekCodexModels().models.map((m) => m.id)).toEqual(['model-alpha']);
+
+    const second = runCodexTextTurn({ prompt: 'two', model: 'model-alpha', executionOptions: { serviceTier: 'fast' } });
+    await driveTurn(child, { deltas: ['ok'] });
+    await second;
+
+    expect(child.written.filter((f) => f.method === 'model/list')).toHaveLength(1);
+    const listed = await listCodexModels();
+    expect(listed.error).toBeNull();
+    expect(child.written.filter((f) => f.method === 'model/list')).toHaveLength(1);
+  });
+
+  it('fails a speed-tier turn when the catalog never finishes paginating', async () => {
+    const promise = runCodexTextTurn({ prompt: 'hello', model: 'model-alpha', executionOptions: { serviceTier: 'fast' } });
+    promise.catch(() => {});
+    await handshake();
+    let pages = 0;
+    const answered = new Set();
+    const answerMetadata = () => {
+      for (const request of [...child.written]) {
+        if (answered.has(request.id)) continue;
+        const responses = {
+          'account/read': { account: { type: 'chatgpt' } },
+          'configRequirements/read': { requirements: null },
+          'model/list': { data: [], nextCursor: `c${pages++}` },
+          'config/read': { config: { model_provider: 'openai' } },
+        };
+        if (responses[request.method]) {
+          answered.add(request.id);
+          child.reply(request, responses[request.method]);
+        }
+      }
+    };
+    child.on('request-written', answerMetadata);
+    answerMetadata();
+
+    await expect(promise).rejects.toThrow(/did not finish paginating/);
+    expect(peekCodexModels()).toBeNull();
+  });
+
   it.each([
     ['fast', 'fast', 'fast_mode'],
     ['standard', 'default', null],
