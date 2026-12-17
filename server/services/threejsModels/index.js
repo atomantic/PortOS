@@ -22,7 +22,7 @@ import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { admittedRenderMap } from '../renderActivity.js';
 import { buildThreejsGenerationPrompt, REFERENCE_IMAGE_UNAVAILABLE } from './prompt.js';
-import { trimRuns, updateRun } from '../modelStore.js';
+import { failedAttemptPatch, trimRuns, updateRun } from '../modelStore.js';
 import * as store from './db.js';
 
 const SUPPORTED_PROVIDER_TYPES = new Set(['api', 'cli', 'tui']);
@@ -67,9 +67,7 @@ async function failGeneration(id, operationId, error, runMeta = null) {
   const message = cleanError(error);
   await mutateOwnedRun(id, operationId, (current) => ({
     ...current,
-    status: 'failed',
-    error: message,
-    generationOperationId: null,
+    ...failedAttemptPatch(Boolean(current.spec), { error: message, generationOperationId: null }),
     runs: updateRun(current.runs, operationId, {
       status: 'failed',
       ...(runMeta?.runId ? { runId: runMeta.runId } : {}),

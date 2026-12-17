@@ -131,7 +131,7 @@ export default function ThreejsModelDetail() {
 
       {record.error && (
         <div role="status" className="rounded-lg border border-port-error/30 bg-port-error/10 px-3 py-2 text-sm text-port-error">
-          {record.error}
+          {record.status === 'ready' ? `Last refinement failed, the earlier model is kept: ${record.error}` : record.error}
         </div>
       )}
 

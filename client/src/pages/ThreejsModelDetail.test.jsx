@@ -105,6 +105,18 @@ describe('ThreejsModelDetail request lifecycle', () => {
   beforeEach(() => { resetMocks(); getThreejsModel.mockReset(); });
   afterEach(() => { vi.useRealTimers(); });
 
+  it('says the earlier model is kept when a refinement failed on a ready record', async () => {
+    getThreejsModel.mockResolvedValue({ ...baseRecord, status: 'ready', error: 'provider exploded' });
+    renderDetail();
+    expect(await screen.findByText('Last refinement failed, the earlier model is kept: provider exploded')).toBeInTheDocument();
+  });
+
+  it('shows the raw error when the record never produced a model', async () => {
+    getThreejsModel.mockResolvedValue({ ...baseRecord, status: 'failed', spec: null, error: 'provider exploded' });
+    renderDetail();
+    expect(await screen.findByText('provider exploded')).toBeInTheDocument();
+  });
+
   it('stops a running generation from the progress banner and drops Stop once it settles', async () => {
     getThreejsModel.mockResolvedValue({ ...baseRecord, status: 'generating' });
     cancelThreejsModel.mockResolvedValue({ ok: true });
