@@ -93,7 +93,7 @@ const closeChild = async (i = 0, code = 1) => {
 beforeEach(async () => {
   vi.stubEnv('GROK_HOME', TEST_ROOT);
   spawnCalls.length = 0;
-  catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.legacy);
+  catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.unified);
   imageGenEvents.removeAllListeners();
   grok._internals.setHarvestTimeoutForTests(10);
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
@@ -159,7 +159,7 @@ describe('grok provider — generateImage', () => {
     expect(bin).toBe('grok');
     // Restricted media process: only the image tool and no coding approval bypass.
     expect(args).toEqual(expect.arrayContaining(['--output-format', 'plain']));
-    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'image_gen', '--sandbox']));
+    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'GenerateImage', '--sandbox']));
     expect(args).not.toContain('bypassPermissions');
     expect(args[args.indexOf('--allow') + 1]).toBe('Edit');
     expect(args.flatMap((arg, i) => arg === '--deny' ? [args[i + 1]] : [])).not.toContain('Edit');
@@ -172,7 +172,7 @@ describe('grok provider — generateImage', () => {
     expect(args).not.toContain('--model');
     // The agent prompt names the tool, the image prompt, and the directed path.
     const prompt = promptOf();
-    expect(prompt).toContain('image_gen');
+    expect(prompt).toContain('GenerateImage');
     expect(prompt).toContain('a small fox');
     expect(prompt).toContain('give it output.png');
     expect(prompt).not.toContain(stagingPathFor(job.jobId));
@@ -217,7 +217,8 @@ describe('grok provider — generateImage', () => {
   it('switches to image_edit and the fidelity phrase for an init image', async () => {
     await mkdir(FAKE_IMAGES_DIR, { recursive: true });
     await writeFile(join(FAKE_IMAGES_DIR, 'proof.png'), 'fake');
-    await grok.generateImage({ prompt: 'cover art', initImagePath: 'proof.png', initImageStrength: 0.2 });
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await grok.generateImage({ prompt: 'cover art', initImagePath: 'proof.png', initImageStrength: 0.2, grokOperatorRender: true });
     const prompt = promptOf();
     expect(prompt).toContain('image_edit');
     expect(prompt).toContain('source image at input-1.png');
@@ -234,7 +235,8 @@ describe('grok provider — generateImage', () => {
     await mkdir(FAKE_IMAGES_DIR, { recursive: true });
     await writeFile(join(FAKE_IMAGES_DIR, 'ref-a.png'), 'fake');
     await writeFile(join(FAKE_IMAGES_DIR, 'ref-b.png'), 'fake');
-    await grok.generateImage({ prompt: 'a fox', referenceImagePaths: ['ref-a.png', 'ref-b.png'] });
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await grok.generateImage({ prompt: 'a fox', referenceImagePaths: ['ref-a.png', 'ref-b.png'], grokOperatorRender: true });
     const prompt = promptOf();
     expect(prompt).toContain('image_edit');
     expect(prompt).toContain('`image` array');
@@ -273,8 +275,30 @@ describe('grok provider — generateImage', () => {
     await mkdir(FAKE_IMAGES_DIR, { recursive: true });
     await writeFile(join(FAKE_IMAGES_DIR, 'editme.png'), 'fake');
     await grok.generateImage({ prompt: '', initImagePath: 'editme.png' });
-    expect(promptOf()).toContain('image_edit');
+    expect(promptOf()).toContain('GenerateImage');
     await closeChild();
+  });
+
+  // #23709: only the 1.x tools that ask for approval are refused up front.
+  it('keeps a restricted 1.x text-to-image render on the blanket Read deny', async () => {
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await grok.generateImage({ prompt: 'a small fox' });
+    const { args } = spawnCalls[0];
+    const rules = flag => args.flatMap((arg, i) => arg === flag ? [args[i + 1]] : []);
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
+    expect(args[args.indexOf('--tools') + 1]).toBe('image_gen');
+    expect(rules('--allow')).toEqual(['Edit']);
+    expect(rules('--deny')).toEqual(['Bash', 'Read', 'Grep', 'WebFetch', 'WebSearch', 'MCPTool']);
+    await closeChild();
+  });
+
+  it('refuses a restricted 1.x image edit before spawning', async () => {
+    catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await mkdir(FAKE_IMAGES_DIR, { recursive: true });
+    await writeFile(join(FAKE_IMAGES_DIR, 'proof.png'), 'fake');
+    await expect(grok.generateImage({ prompt: 'cover art', initImagePath: 'proof.png' }))
+      .rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' });
+    expect(spawnCalls).toHaveLength(0);
   });
 
   it('allows concurrent generations (parallel cloud lane)', async () => {
