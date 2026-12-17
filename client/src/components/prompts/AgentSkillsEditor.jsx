@@ -11,7 +11,7 @@ import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import {
-  applySkillAction, editSkill, getCuratorStatus, getSkillLedger, getSkills, rollbackSkillLedgerEntry, runCurator, viewSkill,
+  applySkillAction, editSkill, getCuratorStatus, getSkillLedger, getSkills, getSkillsConfig, rollbackSkillLedgerEntry, runCurator, updateSkillsConfig, viewSkill,
 } from '../../services/apiSkills';
 import { formatCount, timeAgo } from '../../lib/formatters';
 import CatalogueNotice from './CatalogueNotice';
@@ -59,12 +59,79 @@ function UsageLine({ usage }) {
   );
 }
 
+const inputCls = 'w-full rounded border border-port-border bg-port-card px-2 py-1 text-sm text-white';
+
+// Mirrors skillsSettingsSchema's bounds so most mistakes show before the round
+// trip; the server stays authoritative and its message is shown verbatim.
+function validateConfigDraft({ staleAfterDays, archiveAfterDays, externalDirs }) {
+  const stale = Number(staleAfterDays);
+  const archive = Number(archiveAfterDays);
+  if (!Number.isInteger(stale) || stale < 1 || stale > 365) return 'Stale threshold must be a whole number of days from 1 to 365.';
+  if (!Number.isInteger(archive) || archive < 2 || archive > 3650) return 'Archive threshold must be a whole number of days from 2 to 3650.';
+  if (archive <= stale) return 'Archive threshold must be greater than the stale threshold.';
+  const relative = externalDirs.find((dir) => !/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(dir));
+  if (relative) return `External skill directories must be absolute paths: ${relative}`;
+  return null;
+}
+
+// Loads GET /api/skills/config when opened and saves only the fields it edits
+// (PUT merges), so ledgerMaxBytes is never clobbered.
+function CuratorConfigForm({ onSaved }) {
+  const [draft, setDraft] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    getSkillsConfig({ silent: true })
+      .then((cfg) => { if (live) setDraft({ staleAfterDays: String(cfg.curator.staleAfterDays), archiveAfterDays: String(cfg.curator.archiveAfterDays), dirsText: (cfg.externalDirs || []).join('\n') }); })
+      .catch(() => { if (live) setLoadFailed(true); });
+    return () => { live = false; };
+  }, []);
+
+  if (loadFailed) return <div role="alert" className="mt-2 text-xs text-port-error">Could not load curator settings.</div>;
+  if (!draft) return <div className="mt-2 text-xs text-gray-500">Loading settings…</div>;
+
+  const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
+  const save = async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    const externalDirs = draft.dirsText.split('\n').map((line) => line.trim()).filter(Boolean);
+    const problem = validateConfigDraft({ ...draft, externalDirs });
+    setError(problem);
+    if (problem) return;
+    setSaving(true);
+    const res = await updateSkillsConfig({
+      curator: { staleAfterDays: Number(draft.staleAfterDays), archiveAfterDays: Number(draft.archiveAfterDays) },
+      externalDirs,
+    }, { silent: true }).catch((err) => { setError(err.message || 'Save failed'); return null; });
+    setSaving(false);
+    if (!res) return;
+    toast.success('Curator settings saved');
+    onSaved();
+  };
+
+  return (
+    <form onSubmit={save} className="mt-2 space-y-2 rounded border border-port-border p-2" aria-label="Curator settings">
+      <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2">
+        <FormField label="Stale after (idle days)"><input type="number" min={1} max={365} className={inputCls} value={draft.staleAfterDays} onChange={set('staleAfterDays')} /></FormField>
+        <FormField label="Archive after (idle days)"><input type="number" min={2} max={3650} className={inputCls} value={draft.archiveAfterDays} onChange={set('archiveAfterDays')} /></FormField>
+      </div>
+      <FormField label="External skill directories" hint="One absolute path per line."><textarea rows={3} className={inputCls} value={draft.dirsText} onChange={set('dirsText')} /></FormField>
+      {error && <div role="alert" className="text-xs text-port-error [overflow-wrap:anywhere]">{error}</div>}
+      <button type="submit" className={btn} disabled={saving}><Save size={14} />{saving ? 'Saving…' : 'Save settings'}</button>
+    </form>
+  );
+}
+
 // `editBlocked`: the open skill holds unsaved edits or a save is in flight, so
 // a live pass (which may archive that skill) waits until it is clean.
 function CuratorPanel({ status, failed, onReload, onChanged, editBlocked }) {
   const [busy, setBusy] = useState(false);
   const [plan, setPlan] = useState(null);
   const [confirmRun, setConfirmRun] = useState(false);
+  const [showConfig, setShowConfig] = useState(false);
 
   const run = async (dryRun) => {
     setBusy(true);
@@ -102,7 +169,9 @@ function CuratorPanel({ status, failed, onReload, onChanged, editBlocked }) {
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" className={btn} disabled={busy || !counts} onClick={() => run(true)}>Preview pass</button>
         <button type="button" className={btn} disabled={busy || !counts || editBlocked} onClick={() => setConfirmRun(true)}>Run now</button>
+        <button type="button" className={btn} aria-expanded={showConfig} onClick={() => setShowConfig((v) => !v)}>Settings</button>
       </div>
+      {showConfig && <CuratorConfigForm onSaved={onReload} />}
       {editBlocked && <div className="mt-1 text-xs text-gray-500">Save or discard the open skill's edits before running a pass.</div>}
       {confirmRun && (
         <InlineConfirmRow
