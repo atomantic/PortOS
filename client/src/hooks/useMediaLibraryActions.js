@@ -11,12 +11,10 @@ import { useCallback, useState } from 'react';
 import { useNavigate } from '../lib/router/index.js';
 import toast from '../components/ui/Toast';
 import { makeVideoVertical } from '../services/apiImageVideo.js';
+import { galleryRowKey } from './useGalleryPage';
 import { useMediaDelete } from './useMediaDelete';
 import { useMediaHideToggle } from './useMediaHideToggle';
 import useMediaPreviewActions from './useMediaPreviewActions';
-
-/** The normalized item key (`image:<filename>` / `video:<id>`) of a `{ kind, data }` gallery row. */
-export const galleryRowKey = row => `${row.kind}:${row.kind === 'video' ? row.data.id : row.data.filename}`;
 
 /**
  * @param {object} options

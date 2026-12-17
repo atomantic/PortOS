@@ -24,9 +24,9 @@ import {
 } from '../services/apiImageVideo.js';
 import { pullMissingMetadata } from '../services/apiPeerSync.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
-import useMediaLibraryActions, { galleryRowKey } from '../hooks/useMediaLibraryActions';
+import useMediaLibraryActions from '../hooks/useMediaLibraryActions';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
-import { useGalleryPage } from '../hooks/useGalleryPage';
+import { galleryRowKey, useGalleryPage } from '../hooks/useGalleryPage';
 import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import useMounted from '../hooks/useMounted';

@@ -10,6 +10,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listImageGalleryPage, listMediaGalleryPage } from '../services/apiImageVideo';
 
+/** The normalized item key (`image:<filename>` / `video:<id>`) of a mixed-media `{ kind, data }` row. */
+export const galleryRowKey = row => `${row.kind}:${row.kind === 'video' ? row.data.id : row.data.filename}`;
+
 /** Server-filtered gallery windows. Failed next pages keep the last good page. */
 export function useGalleryPage(filters = {}, { enabled = true, media = false, revision = '', paused = false, preserveLoadedOnRefresh = false } = {}) {
   const [query, setQuery] = useState(filters.q || '');
@@ -60,7 +63,7 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
     const read = async () => {
       let page = await fetchPage({ limit: 60, ...JSON.parse(scope), offset }, { silent: true });
       const combined = [...page.items];
-      const rowKey = row => media ? `${row.kind}:${row.kind === 'video' ? row.data.id : row.data.filename}` : row.filename;
+      const rowKey = row => media ? galleryRowKey(row) : row.filename;
       const retained = new Set(retainedItems.current.map(rowKey));
       const tail = retainedItems.current.at(-1);
       const crossedBoundary = () => !tail || combined.some(row => rowKey(row) === rowKey(tail))
@@ -79,7 +82,7 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
       refreshLength.current = 0;
       setItems(previous => {
         const rows = offset === 0 ? [] : previous;
-        const key = row => media ? `${row.kind}:${row.kind === 'video' ? row.data.id : row.data.filename}` : row.filename;
+        const key = row => media ? galleryRowKey(row) : row.filename;
         const byKey = new Map(rows.map(row => [key(row), row]));
         for (const row of page.items) byKey.set(key(row), row);
         return [...byKey.values()];
