@@ -82,6 +82,24 @@ Paging uses a default limit of 50 and caps it at 500. Filters apply before
 paging, and `total` counts all matching records. Without paging parameters, decks
 and looms return arrays, and Tribe and rounds return `{ people }` and `{ rounds }`.
 
+## Light list views for pickers
+
+`GET /api/tracks` returns every full track record. `GET /api/tracks?view=summary`
+returns `{ id, title, artist, durationSec, audioFilename, createdAt }` per track in
+the same order, selected in SQL so takes, lyrics and prompts stay out of the
+response. `limit` and `offset` page either view.
+
+`GET /api/mood-boards` returns full boards. `GET /api/mood-boards?view=summary`
+returns one card per board with `id`, `name`, `description`, `posterImageRef`,
+`createdAt`, `updatedAt`, `itemCounts` (`images`, `videos`, `texts`, `total`),
+`analysis` (`analyzed`, `media`), `hasTaste`, `hasStyle` (a non-blank style
+prompt), `visualCount` (items with a display image) and `previewItems`, the first
+five of those items as `{ id, type, imageUrl, mediaKey, caption }`. It carries no
+taste, style or item bodies. `GET /api/mood-boards/pins?mediaKey=<key>` or
+`?imageUrl=<url>` returns `{ id, name, pinnedItemId }` for every board, where
+`pinnedItemId` is the item that asset is pinned as, or `null`. A `mediaKey` takes
+precedence, so an asset pinned only by URL is found with `imageUrl`.
+
 ## Operator workspace status
 
 Use `POST /api/git/status` in the API Explorer with a JSON `path` field to

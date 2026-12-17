@@ -264,6 +264,28 @@ export function sanitizeTrack(raw) {
 }
 
 /**
+ * The picker-sized projection of a track: only what a track chooser labels and
+ * plays (`GET /api/tracks?view=summary`). Fed either a full record (file backend)
+ * or the handful of JSONB fields the PostgreSQL backend selects, and applies the
+ * same normalization as `sanitizeTrack` so both views agree on every shared field.
+ * Returns null for a row `sanitizeTrack` would drop (no id or title).
+ */
+export function summarizeTrack(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!isStr(raw.id) || !raw.id) return null;
+  const title = trimTo(raw.title, TITLE_MAX);
+  if (!title) return null;
+  return {
+    id: raw.id,
+    title,
+    artist: trimTo(raw.artist, ARTIST_NAME_MAX),
+    durationSec: sanitizeDuration(raw.durationSec, raw.engine),
+    audioFilename: trimTo(raw.audioFilename, AUDIO_FILENAME_MAX),
+    createdAt: isStr(raw.createdAt) ? raw.createdAt : '',
+  };
+}
+
+/**
  * The bare music-library filename for a track's audio (already a basename), or
  * null when no audio is attached. Tracks store the filename directly (not a
  * URL), so this is mostly an existence/trim guard for the asset pipeline.

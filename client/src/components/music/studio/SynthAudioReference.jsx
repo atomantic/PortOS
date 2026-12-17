@@ -3,7 +3,7 @@ import useYoutubeTrackImport from '../../../hooks/useYoutubeTrackImport.js';
 import useMounted from '../../../hooks/useMounted.js';
 import AlbumTrackPicker from '../AlbumTrackPicker.jsx';
 import useAsyncAction from '../../../hooks/useAsyncAction.js';
-import { listTracks, trackAudioUrl } from '../../../services/apiTracks.js';
+import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
 import { analyzeSynthReference } from '../../../services/apiMusic.js';
 import { isYoutubeVideoUrl } from '../../../lib/youtubeUrl.js';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
@@ -12,7 +12,7 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
   const id = useId();
   const [library, setLibrary] = useState(null);
   const [pick, loading] = useAsyncAction(async () => {
-    const tracks = await listTracks({ silent: true });
+    const tracks = await listTrackSummaries({ silent: true });
     setLibrary(tracks.filter(row => row.audioFilename));
   });
   const [url, setUrl] = useState('');

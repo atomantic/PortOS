@@ -9,14 +9,14 @@ vi.mock('../ui/Toast');
 vi.mock('../../hooks/useMediaJobProgress', () => ({ default: () => ({ status: 'idle' }) }));
 
 const listAlbums = vi.fn();
-const listTracks = vi.fn();
+const listTrackSummaries = vi.fn();
 vi.mock('../../services/apiAlbums.js', async (importOriginal) => ({
   ...(await importOriginal()),
   listAlbums: (...a) => listAlbums(...a),
 }));
 vi.mock('../../services/apiTracks.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  listTracks: (...a) => listTracks(...a),
+  listTrackSummaries: (...a) => listTrackSummaries(...a),
 }));
 
 import AlbumsManager from './AlbumsManager';
@@ -37,7 +37,7 @@ const renderAt = async (path) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listTracks.mockResolvedValue([]);
+  listTrackSummaries.mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -57,7 +57,7 @@ describe('<AlbumsManager> failed load', () => {
 
   it('treats a failed track-pool read as a failed load too', async () => {
     listAlbums.mockResolvedValue([ALBUM]);
-    listTracks.mockRejectedValueOnce(new Error('Tracks unavailable'));
+    listTrackSummaries.mockRejectedValueOnce(new Error('Tracks unavailable'));
     await renderAt('/music/albums');
     expect(screen.getByRole('alert')).toHaveTextContent('Tracks unavailable');
   });

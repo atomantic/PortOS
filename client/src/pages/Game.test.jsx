@@ -87,7 +87,7 @@ vi.mock('../services/apiSprites.js', () => ({
   listSpriteRecords: vi.fn(async () => [{ id: 'hero', name: 'Hero', kind: 'character', status: 'ready' }]),
 }));
 vi.mock('../services/apiTracks.js', () => ({
-  listTracks: vi.fn(async () => []),
+  listTrackSummaries: vi.fn(async () => []),
 }));
 vi.mock('../services/apiImageVideo.js', () => ({
   getGalleryImages: vi.fn(async () => []),

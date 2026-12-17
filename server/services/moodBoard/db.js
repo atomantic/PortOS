@@ -42,6 +42,7 @@ import {
   appendPinterestPins,
   appendImportedItems as appendImportedItemsRecord,
   applyLocalizedImageUrls,
+  summarizeBoard,
 } from './logic.js';
 import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord, flushBaseHashes, deleteSyncBaseHash,
@@ -83,30 +84,63 @@ async function persist(exec, board) {
   return board;
 }
 
-/**
- * omitItemAnalysis drops each item's heavy `analysis` payload; an item whose
- * analysis has a prompt (what analyzeJob counts as analyzed) keeps
- * `analyzed: true` so the board index can show analysis coverage.
- */
-export async function listBoards({ includeDeleted = false, omitItemAnalysis = false } = {}) {
-  const projection = omitItemAnalysis
-    ? `CASE WHEN jsonb_typeof(data->'items') = 'array' THEN
-         jsonb_set(data, '{items}', COALESCE((
-           SELECT jsonb_agg(
-             CASE WHEN jsonb_typeof(item) = 'object' THEN (item - 'analysis') ||
-               CASE WHEN COALESCE(item #>> '{analysis,prompt}', '') ~ '\\S'
-                 THEN '{"analyzed": true}'::jsonb ELSE '{}'::jsonb END
-             ELSE item END
-             ORDER BY position
-           )
-           FROM jsonb_array_elements(data->'items') WITH ORDINALITY AS entries(item, position)
-         ), '[]'::jsonb))
-       ELSE data END`
-    : 'data';
+export async function listBoards({ includeDeleted = false } = {}) {
   const filter = includeDeleted ? '' : 'WHERE deleted = FALSE';
   // updated_at DESC — most-recently-touched first (the board grid's default).
-  const result = await query(`SELECT ${projection} AS data FROM mood_boards ${filter} ORDER BY updated_at DESC`);
+  const result = await query(`SELECT data FROM mood_boards ${filter} ORDER BY updated_at DESC`);
   return result.rows.map(rowToBoard);
+}
+
+/**
+ * Board-card rows for `GET /api/mood-boards?view=summary`. The heavy `taste`,
+ * `style` and per-item `analysis` bodies stay in the database: SQL keeps a
+ * five-field projection of each item (plus whether it is analyzed) and the
+ * scalar columns the card prints, and `summarizeBoard` folds that into counts,
+ * flags and the first few thumbnails.
+ */
+export async function listBoardSummaries() {
+  const result = await query(
+    `SELECT id, name,
+            data->>'description' AS description,
+            data->>'posterImageRef' AS "posterImageRef",
+            COALESCE(data->>'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "createdAt",
+            COALESCE(data->>'updatedAt', to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "updatedAt",
+            jsonb_typeof(data->'taste') AS "tasteType",
+            data#>>'{style,prompt}' AS "stylePrompt",
+            CASE WHEN jsonb_typeof(data->'items') = 'array' THEN COALESCE((
+              SELECT jsonb_agg(jsonb_build_object(
+                'id', item->'id', 'type', item->'type', 'imageUrl', item->'imageUrl',
+                'mediaKey', item->'mediaKey', 'caption', item->'caption',
+                'analyzed', COALESCE(item #>> '{analysis,prompt}', '') ~ '\\S'
+              ) ORDER BY position)
+              FROM jsonb_array_elements(data->'items') WITH ORDINALITY AS entries(item, position)
+            ), '[]'::jsonb) ELSE '[]'::jsonb END AS items
+       FROM mood_boards WHERE deleted = FALSE ORDER BY updated_at DESC, id ASC`,
+  );
+  return result.rows.map(summarizeBoard);
+}
+
+/**
+ * Every live board as `{ id, name, pinnedItemId }` for the Pin menu: the id of
+ * the item this asset is pinned as on that board, or null. Matches by media key
+ * when the asset has one, else by the image URL it was pinned under — the same
+ * rule the menu applied client-side when it downloaded every board's items.
+ */
+export async function listBoardPins({ mediaKey = '', imageUrl = '' } = {}) {
+  const result = await query(
+    `SELECT id, name, (
+        SELECT item->>'id'
+          FROM jsonb_array_elements(CASE WHEN jsonb_typeof(data->'items') = 'array' THEN data->'items' ELSE '[]'::jsonb END)
+               WITH ORDINALITY AS entries(item, position)
+         WHERE jsonb_typeof(item) = 'object'
+           AND CASE WHEN $1::text <> '' THEN item->>'mediaKey' = $1::text
+                    ELSE $2::text <> '' AND item->>'imageUrl' = $2::text END
+         ORDER BY position LIMIT 1
+      ) AS "pinnedItemId"
+       FROM mood_boards WHERE deleted = FALSE ORDER BY updated_at DESC, id ASC`,
+    [mediaKey, imageUrl],
+  );
+  return result.rows.map((row) => ({ id: row.id, name: row.name || '', pinnedItemId: row.pinnedItemId ?? null }));
 }
 
 /** Keep saved board ownership stable until a media retirement has settled. */

@@ -16,6 +16,15 @@ export const listMoodBoards = ({ view, ...options } = {}) =>
 // `{ id, name }` only — for pickers; skips every board's inline items.
 export const listMoodBoardNames = (options) => request('/mood-boards/names', options);
 
+// Pin menu rows: `{ id, name, pinnedItemId }` per board, where `pinnedItemId` is the board item this
+// asset is pinned as (matched server-side by media key, else image URL) or null.
+export const listMoodBoardPins = ({ mediaKey, imageUrl } = {}, options) => {
+  const params = new URLSearchParams();
+  if (mediaKey) params.set('mediaKey', mediaKey);
+  else if (imageUrl) params.set('imageUrl', imageUrl);
+  return request(`/mood-boards/pins?${params}`, options);
+};
+
 export const getMoodBoard = (id, options) =>
   request(`/mood-boards/${encodeURIComponent(id)}`, options);
 

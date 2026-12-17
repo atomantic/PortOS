@@ -90,6 +90,11 @@ export async function listTracks(options = {}) {
   return (await selectBackend()).listTracks({ ...options, client: musicMutationClient() });
 }
 
+/** Picker-sized rows (id, title, artist, durationSec, audioFilename, createdAt) for `?view=summary`. */
+export async function listTrackSummaries() {
+  return (await selectBackend()).listTrackSummaries();
+}
+
 export async function listTrackIds(options = {}) {
   return (await selectBackend()).listTrackIds(options);
 }

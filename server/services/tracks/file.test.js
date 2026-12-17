@@ -88,6 +88,18 @@ describe('tracks file backend — CRUD', () => {
   });
 });
 
+describe('tracks file backend — listTrackSummaries', () => {
+  it('returns picker rows without takes or lyrics, skipping tombstones', async () => {
+    const kept = await createTrack({ title: 'Kept', artist: 'Fictional Band', lyrics: 'la la', audioFilename: 'kept.wav' });
+    const gone = await createTrack({ title: 'Gone' });
+    await file.deleteTrack(gone.id);
+    const rows = await file.listTrackSummaries();
+    expect(rows).toEqual([{
+      id: kept.id, title: 'Kept', artist: 'Fictional Band', durationSec: null, audioFilename: 'kept.wav', createdAt: kept.createdAt,
+    }]);
+  });
+});
+
 describe('tracks content hash', () => {
   it('excludes the render history (additive backfilled field stays base-hash compatible)', () => {
     // A pre-renders track and the same track carrying a render history must hash

@@ -13,7 +13,7 @@ vi.mock('./PromptFromMedia', () => ({ PromptFromMediaModal: () => null }));
 const api = vi.hoisted(() => ({
   listMediaCollectionSummaries: vi.fn(), createMediaCollection: vi.fn(),
   addMediaCollectionItem: vi.fn(), removeMediaCollectionItem: vi.fn(),
-  listMoodBoards: vi.fn(), createMoodBoard: vi.fn(),
+  listMoodBoardPins: vi.fn(), createMoodBoard: vi.fn(),
   addMoodBoardItem: vi.fn(), removeMoodBoardItem: vi.fn(),
 }));
 vi.mock('../../services/apiImageVideo.js', () => ({
@@ -23,7 +23,7 @@ vi.mock('../../services/apiImageVideo.js', () => ({
   removeMediaCollectionItem: api.removeMediaCollectionItem,
 }));
 vi.mock('../../services/apiMoodBoard.js', () => ({
-  listMoodBoards: api.listMoodBoards,
+  listMoodBoardPins: api.listMoodBoardPins,
   createMoodBoard: api.createMoodBoard,
   addMoodBoardItem: api.addMoodBoardItem,
   removeMoodBoardItem: api.removeMoodBoardItem,
@@ -47,7 +47,7 @@ describe('lightbox organization keyboard ownership', () => {
     ['Pin to mood board', 'Mood boards', 1], ['Pin to mood board', 'Mood boards', 6],
   ])('%s / %s contains focus and Escape with %i records', async (triggerName, dialogName, count) => {
     api.listMediaCollectionSummaries.mockResolvedValue(records(count));
-    api.listMoodBoards.mockResolvedValue(records(count));
+    api.listMoodBoardPins.mockResolvedValue(records(count));
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(<MediaLightbox item={item} onClose={onClose} />);
