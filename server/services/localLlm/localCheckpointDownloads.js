@@ -109,7 +109,15 @@ function createCheckpointPull({ codePrefix, busyError, removalError }) {
         } finally {
           running = null;
         }
-        if (result.success) return onSuccess(checkpoint, emit);
+        if (result.success) {
+          try {
+            return await onSuccess(checkpoint, emit);
+          } catch (err) {
+            // Without a terminal frame the client's bar would never come down.
+            emit('error', { message: err.message });
+            throw err;
+          }
+        }
         if (slot.cancelled) {
           console.log(`🛑 ${codePrefix} pull cancelled for ${label}`);
           emit('cancelled', { message: 'Checkpoint download cancelled' });

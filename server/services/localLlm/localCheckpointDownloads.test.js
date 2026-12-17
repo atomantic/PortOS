@@ -161,6 +161,14 @@ describe('mtplxPulls', () => {
     expect(frames.map(({ event }) => event)).toEqual(['start', 'cancelled']);
   });
 
+  it('emits a terminal error frame when registration throws after a successful child', async () => {
+    runStreamingCommand.mockResolvedValue({ success: true });
+    const frames = [];
+    await expect(pull((frame) => frames.push(frame), () => { throw new Error('registry offline'); })).rejects.toThrow('registry offline');
+    expect(frames.map(({ event }) => event)).toEqual(['start', 'error']);
+    expect(frames.at(-1)).toMatchObject({ message: 'registry offline' });
+  });
+
   it('refuses cancellation once the child has exited, while registration still holds the claim', async () => {
     runStreamingCommand.mockResolvedValue({ success: true });
     const registration = Promise.withResolvers();

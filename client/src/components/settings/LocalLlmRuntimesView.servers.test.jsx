@@ -302,6 +302,83 @@ describe('LocalLlmRuntimesView runtime servers', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  describe('download bar recovery', () => {
+    const model = 'example-org/example-model';
+    const api = () => import('../../services/apiLocalLlm.js');
+    const listener = (event) => socket.on.mock.calls.filter(([name]) => name === event).at(-1)[1];
+    const startSlotstream = async () => {
+      const { getSlotstreamServerStatus } = await api();
+      getSlotstreamServerStatus.mockResolvedValue({
+        installed: true, running: false, supported: true, cachedModels: [],
+        catalog: [{ id: model, label: 'Example', params: '30B', approxBytes: 1000 }],
+      });
+      await renderRuntimes('slotstream');
+      fireEvent.change(screen.getByLabelText('Add a checkpoint'), { target: { value: model } });
+      fireEvent.click(screen.getByRole('button', { name: 'Download checkpoint' }));
+      await clickStartDownload();
+    };
+
+    it('clears an MTPLX bar when the pull fails without a typed error code', async () => {
+      const { getMtplxServerStatus, pullMtplxModel } = await api();
+      getMtplxServerStatus.mockResolvedValue({ installed: true, running: false, supported: true, cachedModels: [] });
+      const transfer = Promise.withResolvers();
+      pullMtplxModel.mockReturnValueOnce(transfer.promise);
+      await renderRuntimes('mtplx');
+      fireEvent.click(screen.getByRole('button', { name: 'Download default checkpoint' }));
+      await clickStartDownload();
+      await act(async () => listener('mtplx:download')({ event: 'start', model: null, message: 'Resolving…' }));
+      await act(async () => transfer.resolve({ success: false, error: 'boom' }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('MTPLX download failed: boom'));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull());
+      expect(screen.getByRole('button', { name: 'Download default checkpoint' })).toBeEnabled();
+    });
+
+    it('clears a stale MTPLX bar when Cancel finds nothing running', async () => {
+      const { getMtplxServerStatus, pullMtplxModel, cancelMtplxModelPull } = await api();
+      getMtplxServerStatus.mockResolvedValue({ installed: true, running: false, supported: true, cachedModels: [] });
+      pullMtplxModel.mockReturnValueOnce(new Promise(() => {}));
+      cancelMtplxModelPull.mockResolvedValueOnce({ success: true, cancelled: false });
+      await renderRuntimes('mtplx');
+      fireEvent.click(screen.getByRole('button', { name: 'Download default checkpoint' }));
+      await clickStartDownload();
+      await act(async () => listener('mtplx:download')({ event: 'start', model: null, message: 'Resolving…' }));
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+      expect(toast.info).toHaveBeenCalledWith('No checkpoint download is running');
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    });
+
+    it('keeps the active Slotstream bar when a second request is refused with 409', async () => {
+      const { downloadSlotstreamModel } = await api();
+      const refused = Promise.withResolvers();
+      downloadSlotstreamModel.mockReturnValueOnce(refused.promise);
+      await startSlotstream();
+      act(() => listener('slotstream:download')({ event: 'progress', model, received: 5, total: 10 }));
+      await act(async () => refused.reject(Object.assign(new Error('busy'), { code: 'SLOTSTREAM_DOWNLOAD_IN_PROGRESS' })));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Slotstream download failed: busy'));
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    });
+
+    it('clears a stale Slotstream bar when Cancel finds nothing running', async () => {
+      const { downloadSlotstreamModel, cancelSlotstreamModelDownload } = await api();
+      downloadSlotstreamModel.mockReturnValueOnce(new Promise(() => {}));
+      cancelSlotstreamModelDownload.mockResolvedValueOnce({ success: true, cancelled: false });
+      await startSlotstream();
+      act(() => listener('slotstream:download')({ event: 'progress', model, received: 5, total: 10 }));
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    });
+
+    it('refreshes the runtime status after a socket reconnect while a bar is active', async () => {
+      const { getSlotstreamServerStatus, downloadSlotstreamModel } = await api();
+      downloadSlotstreamModel.mockReturnValueOnce(new Promise(() => {}));
+      await startSlotstream();
+      act(() => listener('slotstream:download')({ event: 'progress', model, received: 5, total: 10 }));
+      const before = getSlotstreamServerStatus.mock.calls.length;
+      await act(async () => listener('connect')());
+      expect(getSlotstreamServerStatus.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
   it('saves the PM2 process list so the managed daemons survive a reboot', async () => {
     const { saveRuntimeStartupList } = await import('../../services/apiLocalLlm.js');
     saveRuntimeStartupList.mockResolvedValue({ success: true });

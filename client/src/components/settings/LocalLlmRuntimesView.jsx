@@ -313,9 +313,13 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       return r;
     }),
     null,
-    { onError: (err) => toast.error(`Slotstream download failed: ${err.message}`) },
-  ).then(() => {
-    clearSlotstreamDownload();
+    { onError: (err) => {
+      // A 409 means another transfer owns the bar; leave it alone.
+      if (err?.code !== 'SLOTSTREAM_DOWNLOAD_IN_PROGRESS') clearSlotstreamDownload();
+      toast.error(`Slotstream download failed: ${err.message}`);
+    } },
+  ).then((result) => {
+    if (result) clearSlotstreamDownload();
     return loadRuntime('slotstream');
   });
   const slotstreamDownloadModel = (model) => requestWeightDownload({
@@ -328,7 +332,14 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   // terminal 'canceled' frame from the transfer.
   const [cancelSlotstreamDownload, cancellingSlotstreamDownload] = useAsyncAction(async (model) => {
     const result = await cancelSlotstreamModelDownload(model, { silent: true });
-    toast.info(result?.cancelled ? 'Cancelling checkpoint download…' : 'No checkpoint download is running');
+    if (result?.cancelled) {
+      toast.info('Cancelling checkpoint download…');
+      return;
+    }
+    // Nothing is running server-side, so any remaining bar is stale.
+    toast.info('No checkpoint download is running');
+    clearSlotstreamDownload();
+    loadRuntime('slotstream');
   }, { errorMessage: 'Could not cancel the checkpoint download' });
   const slotstreamRemove = (model, onRemoved) => runAction(
     'slotstream-remove',
@@ -373,7 +384,8 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     }),
     null,
     { onError: (err) => {
-      if (err.code === 'MTPLX_PULL_FAILED') clearMtplxDownload();
+      // BUSY means another pull owns the bar; every other failure leaves none running.
+      if (err?.code !== 'MTPLX_PULL_BUSY') clearMtplxDownload();
       toast.error(`MTPLX download failed: ${err.message}`);
     } },
   ).then((result) => {
@@ -382,8 +394,13 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   });
   const [cancelMtplxPull, cancellingMtplxPull] = useAsyncAction(async () => {
     const result = await cancelMtplxModelPull({ silent: true });
-    if (result.cancelled) toast.info('Cancelling checkpoint download…');
-    else toast.info('No checkpoint download is running');
+    if (result?.cancelled) {
+      toast.info('Cancelling checkpoint download…');
+      return;
+    }
+    toast.info('No checkpoint download is running');
+    clearMtplxDownload();
+    loadRuntime('mtplx');
   });
   const mtplxPull = (model) => requestWeightDownload({
     title: 'Download MTPLX checkpoint',
