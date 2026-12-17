@@ -238,7 +238,7 @@ function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, captureLongE
  * moves the camera when its id or framing changes. `ref` exposes `getView()` and
  * `capture()` (PNG data URL).
  */
-const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLengthMm = 35, shotView = null, selected = '', onSelect, onMoveAnchor, activeShot = null, modelSrc = null, captureLongEdge, fixedFrame = false, scout = false, sceneMaterials = false, showStandIns = true, onModelCameras, onExitScout, onReady }, ref) {
+const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLengthMm = 35, shotView = null, selected = '', onSelect, onMoveAnchor, activeShot = null, modelSrc = null, captureLongEdge, fixedFrame = false, scout = false, sceneMaterials = false, showStandIns = true, onModelCameras, onExitScout, onReady, onRenderError }, ref) {
   const helpersRef = useRef(null);
   const apiRef = useRef(null);
   useImperativeHandle(ref, () => ({ getView: () => apiRef.current?.getView(), capture: () => apiRef.current?.capture(), moveScout: (step) => apiRef.current?.moveScout(step) }), []);
@@ -262,7 +262,7 @@ const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clear
       {scene.source === 'glb' && modelFailure?.src === modelSrc ? <div role="alert" className="p-4 text-sm text-port-text">
         The 3D scene could not be loaded. Replace it or retry.
         <button type="button" className="ml-2 underline" onClick={() => { clearModel(modelSrc); setModelFailure(null); }}>Retry model</button>
-      </div> : <ErrorBoundary key={modelSrc || 'spec'} fallback={null} onError={(error) => setModelFailure({ src: modelSrc, error })}>
+      </div> : <ErrorBoundary key={modelSrc || 'spec'} fallback={null} onError={(error) => { setModelFailure({ src: modelSrc, error }); onRenderError?.(error); }}>
       <ThreeCanvas
         camera={{ position: start.position, fov: fovFromFocalLength(focalLengthMm), near: 0.1, far: 2000 }}
         gl={{ preserveDrawingBuffer: true, antialias: true }}
