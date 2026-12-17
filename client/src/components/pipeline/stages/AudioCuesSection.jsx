@@ -293,7 +293,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
                       <p className="mt-1 text-xs text-port-warning">{cueReadinessMessage}</p>
                     ) : null}
                     {cue.trackFilename ? (
-                      <audio
+                      <audio aria-label="Cue track audio"
                         controls
                         src={`/data/music/${encodeURIComponent(cue.trackFilename)}`}
                         className="mt-2 w-full max-w-md"

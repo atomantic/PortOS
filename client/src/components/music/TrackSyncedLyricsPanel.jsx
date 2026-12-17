@@ -123,7 +123,7 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
       </div>
 
       {/* The player the lines seek; it mirrors the take the cues were aligned against. */}
-      <audio ref={audioRef} controls preload="metadata" src={trackAudioUrl(audioFilename)} className="w-full h-9"
+      <audio aria-label="Track audio for synced lyrics" ref={audioRef} controls preload="metadata" src={trackAudioUrl(audioFilename)} className="w-full h-9"
         onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)} />
 
       {loadError ? (

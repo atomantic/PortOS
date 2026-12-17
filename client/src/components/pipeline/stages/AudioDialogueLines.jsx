@@ -262,7 +262,7 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
             </div>
           ) : null}
           {line.audioFilename ? (
-            <audio
+            <audio aria-label="Dialogue line audio"
               controls
               src={`/data/audio/${encodeURIComponent(line.audioFilename)}`}
               className="mt-2 w-full max-w-md"

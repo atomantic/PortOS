@@ -137,7 +137,7 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
         <span className="flex items-center gap-1.5 text-xs text-port-success">
           <AudioLines size={14} /> Audio attached
         </span>
-        <audio controls preload="none" src={getUploadUrl(reference.audioFilename)} className="h-8 max-w-[180px]" />
+        <audio aria-label="Attached reference audio" controls preload="none" src={getUploadUrl(reference.audioFilename)} className="h-8 max-w-[180px]" />
         {reference.midiFilename ? (
           <>
             <a

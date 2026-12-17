@@ -272,7 +272,7 @@ function VideoSuggestionCard({ card, installedHfKeys, installingVideoKey, instal
         // Mounted only after a click — the browser makes no network request
         // for the clip until the user asks for it, and `controls` (no
         // `autoPlay`) keeps playback itself opt-in too.
-        <video
+        <video aria-label="LoRA preview video"
           src={card.previewVideoUrl}
           controls
           preload="none"

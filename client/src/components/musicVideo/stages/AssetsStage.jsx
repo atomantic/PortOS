@@ -226,7 +226,7 @@ export default function AssetsStage({ board }) {
         {picked && (
           <div className="space-y-2 rounded border border-port-border p-2">
             {kind === 'video'
-              ? <video key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />
+              ? <video aria-label="Selected take video" key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />
               : <img src={takeImageUrl(picked)} alt="" className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />}
             <p className="text-[11px] text-port-text-muted">
               {[pickedShot ? `Made for shot ${pickedShot}` : 'On the floor', usedLabel(picked, shotNumbers)].filter(Boolean).join(' · ')}

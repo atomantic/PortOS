@@ -312,7 +312,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                 </span>
               </div>
               {music.trackFilename ? (
-                <audio
+                <audio aria-label="Music track audio"
                   controls
                   src={`/data/music/${encodeURIComponent(music.trackFilename)}`}
                   className="w-full max-w-md"
