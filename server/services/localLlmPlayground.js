@@ -164,6 +164,66 @@ async function streamChatCompletion({ provider, backend, modelId, prompt, system
   });
 }
 
+const CANCELED_MESSAGE = 'Local LLM test canceled by client';
+
+/**
+ * Run one streamed chat completion under the shared deadline / cancel / timing contract.
+ * `stream({ signal, onStats, onChunk })` performs the transport call and resolves the full text.
+ * Never throws: resolves `{ ok: true, text, timings }` or `{ ok: false, error, canceled, partialText,
+ * timings }`. The deadline restarts on each chunk when `progressBound`; either caller cancel or
+ * deadline ends the upstream request.
+ */
+async function runTimedChatStream({ stream, timeoutMs, progressBound, signal: clientSignal, onToken, startedAt = Date.now() }) {
+  let firstChunkAt = null;
+  // Filled by the stream's terminal usage frame (or the frame-count fallback). Stays null until then
+  // so a run that died before any frame records "no token count" rather than a fabricated zero.
+  let usage = null;
+  let streamChunks = 0;
+  const timeoutController = new AbortController();
+  let timeoutHandle = null;
+  const armTimeout = () => {
+    clearTimeout(timeoutHandle);
+    if (!(timeoutMs > 0)) return;
+    timeoutHandle = setTimeout(() => timeoutController.abort(), timeoutMs);
+  };
+  armTimeout();
+  const signal = anyAbortSignal([clientSignal, timeoutController.signal]);
+  const timingsFor = (text) => summarizeTimings({ startedAt, firstChunkAt, endedAt: Date.now(), text, usage, streamChunks });
+  try {
+    const text = await stream({
+      signal,
+      onStats: (stats) => { usage = stats; },
+      onChunk: (chunk, kind = 'content') => {
+        if (progressBound && chunk) armTimeout();
+        // First token of EITHER channel marks TTFT: a reasoning model emits reasoning first, so
+        // timing from that chunk is the honest time-to-first-token.
+        if (!firstChunkAt && chunk) firstChunkAt = Date.now();
+        if (chunk) streamChunks += 1;
+        // Await the consumer so socket backpressure from the streaming route propagates back up to
+        // the upstream read loop. Non-streaming callers pass no onToken, so this no-ops.
+        if (chunk) return onToken?.(chunk, kind);
+        return undefined;
+      },
+    });
+    return { ok: true, text, timings: timingsFor(text) };
+  } catch (err) {
+    // Some transports wrap a rejected fetch before headers as a status-0 error. The source
+    // controller identifies our deadline even in that case.
+    const timedOut = timeoutController.signal.aborted;
+    const canceled = clientSignal?.aborted === true && !timedOut;
+    const partialText = typeof err?.partialOutput === 'string' ? err.partialOutput : '';
+    return {
+      ok: false,
+      canceled,
+      error: canceled ? CANCELED_MESSAGE : timedOut ? `Timed out after ${timeoutMs}ms` : err?.message || 'Local LLM test failed',
+      partialText,
+      timings: timingsFor(partialText),
+    };
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+}
+
 export async function runLocalLlmTest({
   backend,
   modelId,
@@ -241,15 +301,8 @@ export async function runLocalLlmTest({
   const provider = await resolveLocalProvider(backend);
   const fullPrompt = buildPrompt({ systemPrompt, prompt });
   const startedAt = Date.now();
-  let firstChunkAt = null;
   let runId = null;
-  // Filled by the stream's terminal usage frame (or the frame-count fallback).
-  // Stays null until then so a run that died before any frame records "no token
-  // count" rather than a fabricated zero.
-  let usage = null;
-  let streamChunks = 0;
-  const onStats = (stats) => { usage = stats; };
-  const timeoutController = new AbortController();
+  let outcome;
 
   try {
     const run = await createRun({
@@ -264,95 +317,71 @@ export async function runLocalLlmTest({
       throw new Error(`Local LLM playground refused fallback provider for ${provider.id}`);
     }
 
-    // Either the caller's deadline or a browser disconnect ends the upstream request.
-    let timeoutHandle = null;
-    const armTimeout = () => {
-      clearTimeout(timeoutHandle);
-      if (!(timeoutMs > 0)) return;
-      timeoutHandle = setTimeout(() => timeoutController.abort(), timeoutMs);
-    };
-    armTimeout();
-    const signal = anyAbortSignal([clientSignal, timeoutController.signal]);
-    const text = await streamChatCompletion({
-      provider,
-      backend,
-      modelId,
-      prompt,
-      systemPrompt,
-      images,
-      temperature,
-      maxTokens,
-      extraBody,
-      signal,
-      nativeOllamaUsage,
-      onStats,
-      onChunk: (chunk, kind = 'content') => {
-        if (progressBound && chunk) armTimeout();
-        // First token of EITHER channel marks TTFT: for a reasoning model the
-        // first thing it emits is reasoning, so timing it from that chunk is the
-        // honest time-to-first-token (previously reasoning-only runs reported a
-        // null TTFT because reasoning never reached this callback).
-        if (!firstChunkAt && chunk) firstChunkAt = Date.now();
-        if (chunk) streamChunks += 1;
-        // Await the consumer so socket backpressure from the streaming route
-        // propagates back up to the upstream read loop (pauses reading until the
-        // client drains). Non-streaming callers pass no onToken, so this no-ops.
-        if (chunk) return onToken?.(chunk, kind);
-        return undefined;
-      },
-    }).finally(() => clearTimeout(timeoutHandle));
-
-    const endedAt = Date.now();
-    await finalizeRunRecord({ runId, output: text, exitCode: 0, success: true, startTime: startedAt });
-    return {
-      backend,
-      modelId,
-      providerId: provider.id,
-      runId,
-      text,
-      timings: summarizeTimings({ startedAt, firstChunkAt, endedAt, text, usage, streamChunks }),
-      options: { temperature, maxTokens, timeoutMs, nativeOllamaUsage },
-    };
-  } catch (err) {
-    const endedAt = Date.now();
-    // Some transports wrap a rejected fetch before headers as a status-0
-    // error. The source controller identifies our deadline even in that case.
-    const timedOut = timeoutController.signal.aborted;
-    const canceled = clientSignal?.aborted === true && !timedOut;
-    const error = canceled
-      ? 'Local LLM test canceled by client'
-      : timedOut ? `Timed out after ${timeoutMs}ms` : err?.message || 'Local LLM test failed';
-    // A timeout/abort mid-stream still has tokens worth keeping — surface what the
-    // model already streamed (attached to the error by streamChatCompletion) instead
-    // of discarding it. Persist it on the failed run record too so /runs replay shows it.
-    // (TTFT is recorded even for a reasoning-only partial now, since reasoning deltas
-    // mark first-chunk timing too.)
-    const partialText = typeof err?.partialOutput === 'string' ? err.partialOutput : '';
-    if (runId) {
-      await finalizeRunRecord({
-        runId,
-        output: partialText,
-        exitCode: canceled ? null : 1,
-        success: false,
-        error,
-        startTime: startedAt,
-        // The playground returns probe failures to the caller as results.
-        reportFailure: false,
-        ...(canceled ? { extras: { canceled: true, completionReason: 'client-disconnect' } } : {}),
-      }).catch(() => {});
+    outcome = await runTimedChatStream({
+      startedAt, timeoutMs, progressBound, signal: clientSignal, onToken,
+      stream: ({ signal, onStats, onChunk }) => streamChatCompletion({
+        provider,
+        backend,
+        modelId,
+        prompt,
+        systemPrompt,
+        images,
+        temperature,
+        maxTokens,
+        extraBody,
+        signal,
+        nativeOllamaUsage,
+        onStats,
+        onChunk,
+      }),
+    });
+    if (outcome.ok) {
+      await finalizeRunRecord({ runId, output: outcome.text, exitCode: 0, success: true, startTime: startedAt });
     }
-    return {
-      backend,
-      modelId,
-      providerId: provider.id,
-      runId,
-      error,
-      text: partialText,
-      ...(canceled ? { canceled: true } : {}),
-      timings: summarizeTimings({ startedAt, firstChunkAt, endedAt, text: partialText, usage, streamChunks }),
-      options: { temperature, maxTokens, timeoutMs, nativeOllamaUsage },
+  } catch (err) {
+    // createRun / fallback refusal / run-record finalization failed outside the stream itself.
+    const canceled = clientSignal?.aborted === true;
+    outcome = {
+      ok: false,
+      canceled,
+      error: canceled ? CANCELED_MESSAGE : err?.message || 'Local LLM test failed',
+      partialText: '',
+      timings: summarizeTimings({ startedAt, firstChunkAt: null, endedAt: Date.now(), text: '' }),
     };
   }
+
+  const options = { temperature, maxTokens, timeoutMs, nativeOllamaUsage };
+  if (outcome.ok) {
+    return { backend, modelId, providerId: provider.id, runId, text: outcome.text, timings: outcome.timings, options };
+  }
+  const { canceled, error, partialText } = outcome;
+  // A timeout/abort mid-stream still has tokens worth keeping — surface what the
+  // model already streamed (attached to the error by streamChatCompletion) instead
+  // of discarding it. Persist it on the failed run record too so /runs replay shows it.
+  if (runId) {
+    await finalizeRunRecord({
+      runId,
+      output: partialText,
+      exitCode: canceled ? null : 1,
+      success: false,
+      error,
+      startTime: startedAt,
+      // The playground returns probe failures to the caller as results.
+      reportFailure: false,
+      ...(canceled ? { extras: { canceled: true, completionReason: 'client-disconnect' } } : {}),
+    }).catch(() => {});
+  }
+  return {
+    backend,
+    modelId,
+    providerId: provider.id,
+    runId,
+    error,
+    text: partialText,
+    ...(canceled ? { canceled: true } : {}),
+    timings: outcome.timings,
+    options,
+  };
 }
 
 /**
@@ -388,22 +417,9 @@ export async function runEndpointLlmTest({
   signal: clientSignal,
   onToken,
 }) {
-  const startedAt = Date.now();
-  let firstChunkAt = null;
-  let usage = null;
-  let streamChunks = 0;
-  const timeoutController = new AbortController();
-  let timeoutHandle = null;
-  const armTimeout = () => {
-    clearTimeout(timeoutHandle);
-    if (!(timeoutMs > 0)) return;
-    timeoutHandle = setTimeout(() => timeoutController.abort(), timeoutMs);
-  };
-  armTimeout();
-  const signal = anyAbortSignal([clientSignal, timeoutController.signal]);
-
-  try {
-    const text = await streamOpenAiChat({
+  const outcome = await runTimedChatStream({
+    timeoutMs, progressBound, signal: clientSignal, onToken,
+    stream: ({ signal, onStats, onChunk }) => streamOpenAiChat({
       endpoint,
       apiKey,
       model: modelId,
@@ -412,42 +428,24 @@ export async function runEndpointLlmTest({
       maxTokens,
       extraBody,
       signal,
-      onStats: (stats) => { usage = stats; },
-      onChunk: (chunk, kind = 'content') => {
-        if (progressBound && chunk) armTimeout();
-        if (!firstChunkAt && chunk) firstChunkAt = Date.now();
-        if (chunk) streamChunks += 1;
-        if (chunk) return onToken?.(chunk, kind);
-        return undefined;
-      },
-    }).finally(() => clearTimeout(timeoutHandle));
-    return {
-      backend: runtime,
-      modelId,
-      endpoint,
-      text,
-      timings: summarizeTimings({ startedAt, firstChunkAt, endedAt: Date.now(), text, usage, streamChunks }),
-      options: { temperature, maxTokens, timeoutMs },
-    };
-  } catch (err) {
-    clearTimeout(timeoutHandle);
-    const timedOut = timeoutController.signal.aborted;
-    const canceled = clientSignal?.aborted === true && !timedOut;
-    const error = canceled
-      ? 'Local LLM test canceled by client'
-      : timedOut ? `Timed out after ${timeoutMs}ms` : err?.message || 'Local LLM test failed';
-    const partialText = typeof err?.partialOutput === 'string' ? err.partialOutput : '';
-    return {
-      backend: runtime,
-      modelId,
-      endpoint,
-      error,
-      text: partialText,
-      ...(canceled ? { canceled: true } : {}),
-      timings: summarizeTimings({ startedAt, firstChunkAt, endedAt: Date.now(), text: partialText, usage, streamChunks }),
-      options: { temperature, maxTokens, timeoutMs },
-    };
+      onStats,
+      onChunk,
+    }),
+  });
+  const options = { temperature, maxTokens, timeoutMs };
+  if (outcome.ok) {
+    return { backend: runtime, modelId, endpoint, text: outcome.text, timings: outcome.timings, options };
   }
+  return {
+    backend: runtime,
+    modelId,
+    endpoint,
+    error: outcome.error,
+    text: outcome.partialText,
+    ...(outcome.canceled ? { canceled: true } : {}),
+    timings: outcome.timings,
+    options,
+  };
 }
 
 export async function compareLocalLlmModels({ targets, prompt, mode = 'round-robin', options = {}, signal }) {

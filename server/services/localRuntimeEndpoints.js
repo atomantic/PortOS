@@ -7,6 +7,8 @@
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
+import { describeMtplxRuntime, resolveMtplxBinary } from '../lib/mtplxRuntime.js';
+import { listMtplxCachedModels } from '../lib/mtplxModels.js';
 import { listSlotstreamCachedModels } from '../lib/slotstreamModels.js';
 import { collapseSplashModelAliases } from '../lib/splashRuntime.js';
 import {
@@ -20,7 +22,7 @@ import {
 import { getSettings } from './settings.js';
 import { listProviders } from './provider/providers.js';
 import { getLlamaServerEndpoint } from './llamaServerManager.js';
-import { getMtplxServerEndpoint, getMtplxServerStatus } from './mtplxServerManager.js';
+import { getMtplxServerEndpoint } from './mtplxServerManager.js';
 import { getSlotstreamServerEndpoint } from './slotstreamServerManager.js';
 import { getSpecDecodePresetStatus } from './specDecodeModels.js';
 import { listManagedBackendModels } from './localLlm.js';
@@ -67,8 +69,13 @@ export async function durableRuntimeModels(runtime) {
       .map((preset) => ({ id: preset.id, params: null, quantization: preset.model.quant ?? null }));
   }
   if (runtime === 'mtplx') {
-    const status = await getMtplxServerStatus().catch(() => null);
-    return (status?.cachedModels || []).map((id) => ({ id, params: null, quantization: null }));
+    // Disk only, like slotstream: the full status would re-probe /v1/models, PM2 and logs the failed
+    // probe already covered. The cache is read only once the runtime is ready, because invoking the
+    // Homebrew wrapper earlier can trigger a large bootstrap download.
+    const binaryPath = resolveMtplxBinary();
+    if (!binaryPath || !(await describeMtplxRuntime(binaryPath)).ready) return [];
+    const { models } = await listMtplxCachedModels();
+    return (models || []).map((m) => m?.repo_id).filter(Boolean).map((id) => ({ id, params: null, quantization: null }));
   }
   if (runtime === 'slotstream') {
     const cache = await listSlotstreamCachedModels();

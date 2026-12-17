@@ -781,7 +781,7 @@ export default function AIProviders() {
         <ProviderHarnessesTab
           selectedHarnessId={harnessId || null}
           runtimes={runtimes}
-          onInstallRuntime={setInstallingRuntime}
+          onRuntimesChanged={loadRuntimes}
         />
       )}
 

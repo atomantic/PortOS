@@ -1,6 +1,6 @@
 import socket from '../services/socket';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
-const socketEvent = event => { for (const [name, handler] of socket.on.mock.calls) if (name === event) handler({}); };
+const socketEvent = (event, payload = {}) => { for (const [name, handler] of socket.on.mock.calls) if (name === event) handler(payload); };
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { StrictMode } from 'react';
@@ -479,7 +479,21 @@ describe('LocalLlmPlayground endpoint runtimes', () => {
     const offline = screen.getByTestId('local-llm-offline-runtimes');
     expect(offline.textContent).toContain('Splash');
     expect(offline.textContent).toContain('not running');
-    expect(offline.querySelector('a')).toHaveAttribute('href', '/models/llms-runtimes');
+    expect(offline.querySelector('a')).toHaveAttribute('href', '/models/llms-runtimes/splash');
+
+    // A runtime coming up pushes `providers:changed`; the sidebar re-reads without a reload.
+    getLocalRuntimeModels.mockClear();
+    getLocalRuntimeModels.mockResolvedValue({ runtimes: runtimes.map((r) => (r.id === 'splash' ? { ...r, offline: false, error: null, models: [{ id: 'inkling2-mini' }] } : r)) });
+    await act(async () => { socketEvent('providers:changed'); });
+    expect((await screen.findAllByText('inkling2-mini')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('local-llm-offline-runtimes')).not.toBeInTheDocument();
+
+    // Per-chunk progress frames carry no new inventory; only the terminal frame refreshes.
+    getLocalRuntimeModels.mockClear();
+    await act(async () => { socketEvent('localLlm:progress', { event: 'progress', runtime: 'mtplx' }); });
+    expect(getLocalRuntimeModels).not.toHaveBeenCalled();
+    await act(async () => { socketEvent('localLlm:progress', { event: 'complete', runtime: 'mtplx' }); });
+    expect(getLocalRuntimeModels).toHaveBeenCalledTimes(1);
 
     // Select dflash, deselect the URL-selected Ollama model, and run a chat.
     fireEvent.click(screen.getAllByText('dflash')[0]);
