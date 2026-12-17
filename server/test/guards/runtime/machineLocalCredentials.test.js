@@ -15,6 +15,7 @@ const portablePrivateWrites = new Set([
   'services/messageAccounts.js:messages/accounts.json',
   'services/messageDrafts.js:messages/drafts.json',
   'services/messageTriageRules.js:messages/triage-rules.json',
+  'services/persistent/persistentMindJournal.js:cos/persistent-mind-journal.json',
   'services/spotifyPlaylists.js:spotify/playlists.json',
   'services/youtubePlaylists.js:youtube/playlists.json',
 ]);
