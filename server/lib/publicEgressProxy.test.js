@@ -186,7 +186,7 @@ describe('startPublicEgressProxy — plain http forwarding', () => {
   it.each([
     ['cloud metadata', 'http://169.254.169.254/latest/meta-data/'],
     ['a private LAN literal', 'http://192.168.1.10/'],
-    ['a tailnet (CGNAT) literal', 'http://100.101.102.103/'],
+    ['a tailnet (CGNAT) literal', 'http://100.64.0.5/'],
     ['a name resolving to a private address', 'http://rebind.test/'],
     ['an unresolvable name', 'http://nowhere.test/'],
   ])('refuses %s', async (_label, target) => {

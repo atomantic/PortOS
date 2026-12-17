@@ -67,7 +67,7 @@ export async function startPublicEgressProxy({ resolveTarget = strictResolve } =
   const vet = async (href) => {
     const resolved = await resolveTarget(href).catch(() => null);
     if (!resolved?.safe) {
-      console.log(`⛔ Egress proxy refused ${logSafeUrl(href)}`);
+      console.log(`🛡️ Egress proxy refused ${logSafeUrl(href)}`);
       return null;
     }
     return { host: resolved.address ?? new URL(href).hostname.replace(/^\[|\]$/g, '') };
