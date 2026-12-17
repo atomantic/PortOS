@@ -57,7 +57,7 @@ vi.mock('../../lib/bufferedSpawn.js', async importOriginal => {
 });
 vi.mock('./grokCatalog.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, detectGrokCatalog: vi.fn(async () => actual.GROK_CATALOGS.legacy) };
+  return { ...actual, detectGrokCatalog: vi.fn(async () => actual.GROK_CATALOGS.unified) };
 });
 const grokImage = await import('./grok.js');
 const agyImage = await import('./agy.js');
