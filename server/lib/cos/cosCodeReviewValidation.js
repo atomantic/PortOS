@@ -1,5 +1,5 @@
 /**
- * CoS route-boundary Zod schemas: code review settings and CLI reviewer outcomes (split from cosValidation.js, #23750).
+ * CoS Zod schemas: code review settings and CLI outcomes (#23750).
  */
 
 import { CODEX_SPEED_PROBE_FAILURES, CODEX_SPEED_PROBE_STAGES } from '../executionOptions.js';

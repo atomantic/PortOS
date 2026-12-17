@@ -1,5 +1,5 @@
 /**
- * CoS route-boundary Zod schemas: agents, run-event ledger and quality schedule plan (split from cosValidation.js, #23750).
+ * CoS Zod schemas: agents, run-event ledger, quality plan (#23750).
  */
 
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';

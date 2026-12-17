@@ -1,5 +1,5 @@
 /**
- * CoS route-boundary Zod schemas: autonomous jobs, learning/digests and quick task templates (split from cosValidation.js, #23750).
+ * CoS Zod schemas: autonomous jobs, learning and task templates (#23750).
  */
 
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';

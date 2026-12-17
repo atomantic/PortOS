@@ -1,5 +1,5 @@
 /**
- * CoS route-boundary Zod schemas: task schedules (split from cosValidation.js, #23750).
+ * CoS Zod schemas: task schedules (#23750).
  */
 
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
