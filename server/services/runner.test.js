@@ -2026,6 +2026,31 @@ describe('resolveRunCwd — callback containment (#3180)', () => {
   });
 });
 
+// launchModel is the model the child actually runs: a `--model` baked into
+// provider.args wins over provider.defaultModel. Ollama context setup, the
+// child env and the onRunStarted hook must all see that model, not the default.
+describe('executeCliRun — launchModel threading for a baked --model', () => {
+  const bakedProvider = {
+    id: 'claude-ollama', name: 'claude-ollama', command: 'claude', ollamaBacked: true, timeout: 5000,
+    args: ['--model', 'baked-model'], defaultModel: 'default-model',
+  };
+
+  it('passes the baked launchModel to Ollama context setup and onRunStarted', async () => {
+    const { ensureOllamaAgentContext } = await import('./ollamaAgentContext.js');
+    const onRunStarted = vi.fn();
+    setAIToolkit(fakeToolkit(), { dataDir: '/tmp/test-runner', hooks: { onRunStarted } });
+    const child = makeChild();
+    child.pid = 123458;
+    spawn.mockReturnValueOnce(child);
+
+    await executeCliRun({ runId: 'baked-model-run', provider: bakedProvider, prompt: 'Example', workspacePath: TEST_WORKSPACE, onComplete: vi.fn() });
+    expect(ensureOllamaAgentContext).toHaveBeenCalledWith(bakedProvider, { model: 'baked-model' });
+    expect(onRunStarted).toHaveBeenCalledWith({ runId: 'baked-model-run', provider: 'claude-ollama', model: 'baked-model' });
+
+    child.emit('exit', 0, null);
+  });
+});
+
 // #17341: an Ollama-backed CLI run is in-flight daemon work for its child's
 // lifetime, so another agent's context reload defers instead of restarting
 // Ollama under it.
