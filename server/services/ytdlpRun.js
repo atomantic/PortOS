@@ -92,6 +92,7 @@ export function describeYtDlpFailure(code, output, { fallback, url } = {}) {
  * @param {string}   [opts.url]          Source URL, forwarded to `describeYtDlpFailure`.
  * @param {function} opts.onProgress      ({ percent, stage }) => void — SSE-agnostic.
  * @param {function} opts.registerProcess (proc|null) => void — lets the caller wire cancel.
+ * @param {object}   [opts.env]           Variables layered over the scrubbed server env.
  * @returns {Promise<{ canceled:boolean, code:number|null, signal:string|null, reason:string|null, title:string, output:string }>}
  *   `canceled` is true when the child died on SIGTERM/SIGKILL. `reason` is the
  *   user-facing failure prose for any non-zero exit — the spawn-failure message
@@ -99,9 +100,9 @@ export function describeYtDlpFailure(code, output, { fallback, url } = {}) {
  *   `describeYtDlpFailure`) — and null on a clean exit. `output` is the raw tail
  *   of non-marker output, for callers that compose their own reason.
  */
-export async function runYtDlp({ ytDlp, args, url, onProgress, registerProcess }) {
+export async function runYtDlp({ ytDlp, args, url, onProgress, registerProcess, env }) {
   const proc = spawn(ytDlp, args, safeChildProcessOptions({
-    env: withoutServerSecretsEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...withoutServerSecretsEnv(process.env), ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   }));
   registerProcess(proc);
 

@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import net from 'node:net';
 import { ServerError } from '../lib/errorHandler.js';
 import { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } from '../lib/backupSnapshotBoundary.js';
 
-vi.mock('../lib/safeUrlFetch.js', () => ({ assertPublicHttpUrl: vi.fn(async () => {}) }));
+vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  assertPublicHttpUrl: vi.fn(async () => {}),
+}));
 vi.mock('../lib/sseUtils.js', () => ({
   broadcastSse: vi.fn(),
   attachSseClient: vi.fn(() => true),
@@ -54,6 +58,50 @@ describe('startReferenceAudioImport — pre-kickoff guards', () => {
     await startReferenceAudioImport('https://example.com/clip');
     await flush();
     expect(assertPublicHttpUrl).toHaveBeenCalledWith('https://example.com/clip', { blockPrivate: true });
+  });
+});
+
+// #23782: the first-hop check alone let redirects, playlists and ffmpeg
+// sub-fetches reach loopback/LAN, so every fetch goes through a per-job proxy.
+describe('startReferenceAudioImport — egress confinement', () => {
+  const canConnect = (port) => new Promise((resolve) => {
+    const s = net.connect({ host: '127.0.0.1', port }, () => { s.destroy(); resolve(true); });
+    s.on('error', () => resolve(false));
+  });
+
+  it('runs yt-dlp through a live loopback egress proxy and closes it when the job ends', async () => {
+    let proxyUrl = null;
+    let liveDuringDownload = null;
+    downloadAudioToTempMp3.mockImplementationOnce(async ({ egressProxyUrl }) => {
+      proxyUrl = egressProxyUrl;
+      liveDuringDownload = await canConnect(Number(new URL(egressProxyUrl).port));
+      return { outcome: 'failed', reason: 'nope' };
+    });
+    await startReferenceAudioImport('https://example.com/clip');
+    await vi.waitFor(() => expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'error' })));
+
+    expect(proxyUrl).toMatch(/^http:\/\/portos:[0-9a-f]+@127\.0\.0\.1:\d+$/);
+    expect(liveDuringDownload).toBe(true);
+    await vi.waitFor(async () => expect(await canConnect(Number(new URL(proxyUrl).port))).toBe(false));
+  });
+
+  it('never logs the URL\'s query, fragment or credentials', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const url = 'https://alice:hunter2@cdn.example.com/v/clip.mp4?sig=SIGNEDTOKEN&exp=1#t=30';
+      // yt-dlp's own failure output commonly echoes the URL it was given.
+      downloadAudioToTempMp3.mockResolvedValueOnce({ outcome: 'failed', reason: `ERROR: [generic] Unable to download ${url}: HTTP Error 404` });
+      await startReferenceAudioImport(url);
+      await vi.waitFor(() => expect(error).toHaveBeenCalled());
+
+      const logged = [...log.mock.calls, ...error.mock.calls].flat().join('\n');
+      expect(logged).toContain('https://cdn.example.com/v/clip.mp4');
+      for (const leak of ['SIGNEDTOKEN', 'exp=1', 't=30', 'alice', 'hunter2']) expect(logged).not.toContain(leak);
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
   });
 });
 
