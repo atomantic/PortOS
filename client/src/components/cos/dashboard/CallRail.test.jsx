@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
-const voice = vi.hoisted(() => ({ enabled: true, hostRef: vi.fn(), useVoiceConsole: vi.fn() }));
+const voice = vi.hoisted(() => ({ enabled: true, live: false, hostRef: vi.fn(), useVoiceConsole: vi.fn() }));
 const library = vi.hoisted(() => ({ data: null, enabledArgs: [] }));
 
 vi.mock('../../voice/VoiceWidgetGate', () => ({
   useVoiceEnabled: () => voice.enabled,
+  useVoiceCallLive: () => voice.live,
   useVoiceConsole: voice.useVoiceConsole,
 }));
 vi.mock('../../voice/useAvatarLibrary', async (original) => ({
@@ -18,6 +19,7 @@ vi.mock('../../voice/useAvatarLibrary', async (original) => ({
 }));
 
 import CallRail from './CallRail';
+import { END_CALL_EVENT } from '../../../services/voiceVisibility';
 
 const renderRail = () => render(<MemoryRouter><CallRail /></MemoryRouter>);
 const rail = () => within(screen.getByRole('complementary', { name: /^Call/ }));
@@ -26,6 +28,7 @@ describe('Chief of Staff call rail', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     voice.enabled = true;
+    voice.live = false;
     voice.useVoiceConsole.mockReturnValue(voice.hostRef);
     library.data = { active: 1, channels: [{ label: 'Scout' }, { label: 'Alba', avatar: 'alba.webp' }] };
     library.enabledArgs = [];
@@ -47,9 +50,25 @@ describe('Chief of Staff call rail', () => {
     // The live handset reads the library itself; the rail stops its own read.
     expect(library.enabledArgs.at(-1)).toBe(false);
 
-    fireEvent.click(rail().getByRole('button', { name: 'Hang up' }));
+    const endCall = vi.fn();
+    window.addEventListener(END_CALL_EVENT, endCall);
+    try {
+      fireEvent.click(rail().getByRole('button', { name: 'Hang up' }));
+    } finally {
+      window.removeEventListener(END_CALL_EVENT, endCall);
+    }
+    // Hang up ends the call itself; only then does the console host go away.
+    expect(endCall).toHaveBeenCalledTimes(1);
     expect(voice.hostRef.mock.lastCall[0]).toBeNull();
     expect(rail().getByRole('button', { name: 'Start call' })).toBeInTheDocument();
+  });
+
+  it('docks a call that stayed live while the user was on another page', () => {
+    voice.live = true;
+    renderRail();
+    expect(voice.useVoiceConsole).toHaveBeenCalledWith('dock');
+    expect(voice.hostRef).toHaveBeenCalledWith(expect.any(HTMLElement));
+    expect(rail().getByRole('button', { name: 'Hang up' })).toBeInTheDocument();
   });
 
   it('points to voice setup instead of a call when voice is off, without reading the channels', () => {

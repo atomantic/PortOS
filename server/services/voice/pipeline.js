@@ -754,6 +754,25 @@ const withAttachedImages = async ({ userText, cfg, state, emit, signal, hasHostC
   return appendImageBlocks(userText, blocks);
 };
 
+// A pause longer than the end-of-speech silence splits one spoken thought
+// into two audio turns, and the second supersedes the first (or talks over its
+// reply) before it finishes. A superseded turn is never recorded in history,
+// so the next spoken turn carries its words in front of its own instead of the
+// model hearing only the second half. Words a turn already acted on (a tool,
+// a navigation, a UI action) or finished answering are never carried, nor are
+// words left unanswered for longer than this.
+export const UNANSWERED_SPEECH_TTL_MS = 15_000;
+// Events that mean a turn acted on or finished answering what it heard.
+const SETTLES_SPEECH_EVENT = /^voice:(?:tool|navigate|ui:|theme|transceiver|dictation|llm:done|idle)/;
+
+/** The unanswered words of a superseded spoken turn, followed by this turn's. */
+const withUnansweredSpeech = (state, heard, now = Date.now()) => {
+  const pending = state.unansweredSpeech;
+  state.unansweredSpeech = null;
+  if (!pending?.text || now - pending.at > UNANSWERED_SPEECH_TTL_MS) return heard;
+  return heard ? `${pending.text} ${heard}` : pending.text;
+};
+
 /**
  * Run one turn.
  *
@@ -778,7 +797,16 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
   // Every event of this turn carries its id, TTS audio and cancel included, so
   // the browser admits a turn's output by id instead of inferring turn
   // boundaries from event order. The field is additive for older clients.
-  const emit = (event, data) => emitEvent(event, { ...data, turnId });
+  // `unansweredSpeech` holds this turn's spoken words from the moment they are
+  // heard until the turn acts on them or finishes (see withUnansweredSpeech).
+  let holdsUnansweredSpeech = false;
+  const emit = (event, data) => {
+    if (holdsUnansweredSpeech && SETTLES_SPEECH_EVENT.test(event) && !signal?.aborted) {
+      holdsUnansweredSpeech = false;
+      if (state) state.unansweredSpeech = null;
+    }
+    emitEvent(event, { ...data, turnId });
+  };
   const elapsed = () => Date.now() - turnStart;
   // The Voice Call timing debug toggle (state.timingDebug) mirrors each stage line to the client's
   // Transmission log; the server console keeps the same lines either way.
@@ -816,11 +844,7 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
     });
   }
 
-  if (!userText) {
-    tlog(`done empty-input stt=${sttLatencyMs}ms`);
-    emit('voice:idle', { reason: 'empty-transcript' });
-    return { transcript: '', reply: '' };
-  }
+  const isSpokenInput = !text || source === 'voice';
   if (signal?.aborted) return { transcript: userText, reply: '' };
 
   // Echo gate: if the transcript looks like the bot's own TTS being picked
@@ -831,12 +855,31 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
   // Only applies to spoken input — typed text never echoes. The detector is
   // length-gated (< 4 words always passes) so short barge-ins like "wait"
   // and "stop" still interrupt even if those words appear in TTS.
-  if (state?.recentTts?.length && (!text || source === 'voice')) {
+  if (userText && state?.recentTts?.length && isSpokenInput) {
     if (isEchoOfRecentTts(userText, state.recentTts)) {
       console.log(`🔇 [${turnId}] dropping TTS echo (${userText.length} chars)`);
       emit('voice:idle', { reason: 'echo-suppressed' });
       return { transcript: userText, reply: '' };
     }
+  }
+
+  // Dictation writes each utterance to the journal as heard, so it never
+  // carries words between turns. A turn that heard nothing (a cough that
+  // superseded a turn still thinking) answers the words it superseded.
+  if (isSpokenInput && state && !state.dictation?.enabled) {
+    const heard = userText;
+    userText = withUnansweredSpeech(state, heard);
+    if (userText !== heard) tlog(`stt.joined unanswered speech chars=${userText.length}`);
+    if (userText) {
+      state.unansweredSpeech = { text: userText, at: Date.now() };
+      holdsUnansweredSpeech = true;
+    }
+  }
+
+  if (!userText) {
+    tlog(`done empty-input stt=${sttLatencyMs}ms`);
+    emit('voice:idle', { reason: 'empty-transcript' });
+    return { transcript: '', reply: '' };
   }
 
   // Dictation mode bypasses the LLM: speech goes into the daily log, and
@@ -847,7 +890,6 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
   // user can still drive the app while dictation is live. Web Speech mode
   // hands transcripts over as voice:text with source='voice', so we honor
   // that hint in addition to the no-text case.
-  const isSpokenInput = !text || source === 'voice';
   if (isSpokenInput && state?.dictation?.enabled) {
     return runDictationTurn({ userText, state, signal, emit, hasHostControl });
   }

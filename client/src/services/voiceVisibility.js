@@ -10,6 +10,10 @@ export const VISIBILITY_EVENT = 'portos:voice:visibility';
 export const VISUAL_MODE_EVENT = 'portos:voice:visualMode';
 export const ENGAGE_EVENT = 'portos:voice:engage';
 export const DISENGAGE_EVENT = 'portos:voice:disengage';
+// Hang up: a surface that hosts the call console asks the widget to end the
+// call. Leaving that surface does not; the call carries on in the floating
+// controls.
+export const END_CALL_EVENT = 'portos:voice:end-call';
 
 // Sentinel '0' = explicitly engaged. Anything else (including key absent)
 // means hidden — keeps legacy users hidden by default after the flip.

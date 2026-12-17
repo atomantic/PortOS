@@ -35,6 +35,9 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     history: [],
     ctrl: null,
     dictation: { enabled: false, date: null },
+    // `{ text, at }`: spoken words a superseded turn heard but never answered,
+    // carried into the next spoken turn by the pipeline.
+    unansweredSpeech: null,
     ui: null, // { path, title, elements:[{ ref, kind, label, ... }], text?, textOnDemand, updatedAt }
     // Promises awaiting the NEXT voice:ui:index arrival — used by the
     // pipeline to chain ui_* actions within one LLM turn: after firing a
@@ -159,14 +162,19 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     await runTurnWithState({ text, source, errorStage: 'text', clientTurnId: turn.turnId });
   };
 
-  const onInterrupt = () => {
+  // Talking over a reply (`bargeIn`) continues the conversation, so the words
+  // of the turn it cut off stay to be carried into the next one. Any other
+  // interrupt (Stop, a mode switch) discards them.
+  const onInterrupt = (payload) => {
     state.ctrl?.abort();
+    if (payload?.bargeIn !== true) state.unansweredSpeech = null;
     socket.emit('voice:idle', { reason: 'interrupted' });
   };
 
   const onReset = () => {
     state.ctrl?.abort();
     state.history = [];
+    state.unansweredSpeech = null;
     state.dictation = { enabled: false, date: null };
     // The cleared history no longer holds the last shared frame, so the next
     // turn re-attaches it even when the screen did not change.

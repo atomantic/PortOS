@@ -36,6 +36,7 @@ import {
   VISUAL_MODE_EVENT,
   ENGAGE_EVENT,
   DISENGAGE_EVENT,
+  END_CALL_EVENT,
   readVoiceHidden,
   writeVoiceHidden,
   isVoiceHiddenStorageEvent,
@@ -80,7 +81,7 @@ const warnIfQuiet = (peak) => {
 // its `voice:config:changed` subscription and hands the result down as
 // `config`. `claimHeld` returns, once, what happened while this chunk was
 // still loading: `{ start, dictation }`.
-export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLayout = 'page' }) {
+export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLayout = 'page', onCallLive }) {
   // Read at capture start so a settings change applies to the next turn without rebinding the mic.
   const vadRef = useRef(config.vad);
   vadRef.current = config.vad;
@@ -745,14 +746,32 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     return () => window.removeEventListener(REALTIME_ACTIVE_EVENT, onRealtime);
   }, [endCall]);
 
-  // Leaving the dedicated call console stops its microphone and cancels
-  // playback; switching surfaces never mounts a second capture engine.
-  const previousConsole = useRef(null);
+  // A surface's Hang up ends the call here, before its console host goes away.
   useEffect(() => {
-    if (previousConsole.current && !consoleHost) endCall();
+    const onEndCall = () => endCall();
+    window.addEventListener(END_CALL_EVENT, onEndCall);
+    return () => window.removeEventListener(END_CALL_EVENT, onEndCall);
+  }, [endCall]);
+
+  // The call is live while the conversation is anywhere but idle (hands-free
+  // rests in 'handsfree'). A console surface reads it to re-dock a call that
+  // carried on while the user (or the assistant) was on another page.
+  const callLive = stage !== 'idle';
+  useEffect(() => { onCallLive?.(callLive); }, [onCallLive, callLive]);
+  useEffect(() => () => onCallLive?.(false), [onCallLive]);
+
+  // Leaving the call console, by a link or by the assistant navigating, keeps
+  // the call: the same capture carries on in the floating controls, which are
+  // shown if they were hidden so a live mic is never out of sight. Only Hang
+  // up or End stops it. Switching surfaces never mounts a second capture engine.
+  const previousConsole = useRef(null);
+  const callLiveRef = useRef(callLive);
+  callLiveRef.current = callLive;
+  useEffect(() => {
+    if (previousConsole.current && !consoleHost && callLiveRef.current && readVoiceHidden()) writeVoiceHidden(false);
     if (consoleHost && !previousConsole.current) setAvatarIdlePaused(false);
     previousConsole.current = consoleHost;
-  }, [consoleHost, endCall]);
+  }, [consoleHost]);
 
   if (!enabled) return null;
 
