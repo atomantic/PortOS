@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,7 @@ function cli(command, ...args) {
   const script = fileURLToPath(new URL(`./${command}.js`, import.meta.url));
   const output = execFileSync(process.execPath, [script, ...args], {
     cwd: root,
-    env: { ...process.env, PORTOS_DATA_ROOT: '', PM2_HOME: root },
+    env: { ...process.env, PORTOS_DATA_ROOT: '', PM2_HOME: root, ...(existsSync(join(root, 'src/bare.js')) && { PORTOS_AUDIT_SOURCE_FILES: 'src/bare.js' }) },
     encoding: 'utf8',
   });
   for (const secret of [fakeName, 'example-owner', homePath, fakeToken]) {
@@ -120,6 +120,10 @@ describe('local audit CLI probes', () => {
 
   it('reports bare-marker lines as unattributed shapes and folds idle unrelated processes', () => {
     const stamp = new Date(Date.now() - 60_000).toISOString();
+    write('src/bare.js', [
+      'console.warn(`⚠️ ${name}: ${detail}`);',
+      'console.warn(`⚠️ ${detail}`);',
+    ].join('\n'));
     write('logs/portos-server-error.log', [
       `${stamp}: ⚠️ widget-sync: EACCES permission denied`,
       `${stamp}: ⚠️ cache-warm: ETIMEDOUT connect timeout`,
