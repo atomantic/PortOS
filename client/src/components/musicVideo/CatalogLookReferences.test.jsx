@@ -3,6 +3,7 @@ import { getMusicVideoCastAndSets } from '../../services/apiMusicVideo.js';
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { openDisclosure } from '../../test/openDisclosure.js';
 import CastSetsStage from './stages/CastSetsStage.jsx';
 import { detachCatalogIngredientMedia, listCatalogIngredientMedia } from '../../services/apiCatalog.js';
 
@@ -123,8 +124,10 @@ describe('live catalog references on the Look step', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve catalog Cast & Sets' }));
     expect(approve).toHaveBeenCalledWith('seen-basis');
     expect(applyCatalogCheckin).toHaveBeenCalledWith(expect.objectContaining({ basis: 'seen-basis' }));
-    const old = screen.getByAltText('Old generated sheet — previous revision');
-    expect(old.closest('details')).not.toHaveAttribute('open');
+    // The closed history renders nothing until the director opens it.
+    expect(screen.queryByAltText('Old generated sheet — previous revision')).toBeNull();
+    await openDisclosure('Previous generated sheet · history');
+    expect(screen.getByAltText('Old generated sheet — previous revision')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Catalog-linked look' })).queryByRole('img', { name: /Old generated sheet/ })).toBeNull();
     expect(screen.queryByText('Approved sheet')).toBeNull();
     expect(save).not.toHaveBeenCalled();

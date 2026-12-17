@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import ProductionReviewPanel from './ProductionReviewPanel.jsx';
+import { openDisclosure } from '../../test/openDisclosure.js';
 import { problem, withProblems } from '../../test/musicVideoProblems.js';
 
 afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
@@ -48,6 +49,19 @@ describe('Production review interactions', () => {
     fireEvent.change(screen.getByLabelText('Storyboard source'), { target: { value: 'document' } });
     expect(disclosure.open).toBe(true);
     expect(screen.getByRole('button', { name: 'Save planning edits' })).toBeEnabled();
+  });
+
+  it('renders the planning form on first open and keeps its edits after the disclosure is closed and reopened', () => {
+    const view = render(<ProductionReviewPanel project={project} review={reviewFixture()} stage="storyboard" />);
+    expect(screen.queryByLabelText('Storyboard source')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save planning edits' })).toBeNull();
+    const summary = screen.getByText('Edit storyboard shots');
+    fireEvent.click(summary);
+    fireEvent.change(screen.getByLabelText('Storyboard source'), { target: { value: 'document' } });
+    fireEvent.click(summary);
+    fireEvent.click(summary);
+    expect(screen.getByLabelText('Storyboard source')).toHaveValue('document');
+    view.unmount();
   });
 
   it('submits the active feedback stage when the panel stays mounted through a stage change', async () => {
@@ -402,6 +416,7 @@ describe('Production proof playback evidence', () => {
       return <ProductionReviewPanel key={stage} project={project} review={review} onOpenArtifact={vi.fn()} stage={stage} planning={planning} />;
     }
     const view = render(<Steps stage="art" />);
+    await openDisclosure('Edit art direction and visual guide');
     fireEvent.change(screen.getByLabelText('Timed choreography and energy plan'), { target: { value: 'Energy target: explosive. 0:04 — replace the turn with a leap.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save planning edits', hidden: true }));
     await waitFor(() => expect(review.save).toHaveBeenCalled());
@@ -494,12 +509,14 @@ describe('Per-stage approval sections (#10151)', () => {
     expect(onNavigate).toHaveBeenCalledWith('cast-sets', 'mv-review-art');
   });
 
-  it('keeps the art fields on the art section and the shot editor on the board section', () => {
+  it('keeps the art fields on the art section and the shot editor on the board section', async () => {
     const art = render(<ProductionReviewPanel project={project} review={reviewFixture()} onOpenArtifact={vi.fn()} stage="art" />);
+    await openDisclosure('Edit art direction and visual guide');
     expect(screen.getByLabelText('Cast guide')).toBeTruthy();
     expect(screen.queryByLabelText('Storyboard source')).toBeNull();
     art.unmount();
     render(<ProductionReviewPanel project={project} review={reviewFixture()} onOpenArtifact={vi.fn()} stage="storyboard" />);
+    await openDisclosure('Edit storyboard shots');
     expect(screen.getByLabelText('Storyboard source')).toBeTruthy();
     expect(screen.queryByLabelText('Cast guide')).toBeNull();
   });
@@ -560,7 +577,7 @@ describe('shots rendered from an older character reference (#16473)', () => {
 });
 
 describe('Board scenes planned without draft shots', () => {
-  it('counts and lists them in the storyboard approval card with the rows the server derived', () => {
+  it('counts and lists them in the storyboard approval card with the rows the server derived', async () => {
     const planned = { ...project, scenes: [
       { sceneId: 's1', label: 'Opening', startSec: 0, endSec: 4 },
       { sceneId: 's2', label: 'Chorus', startSec: 4, endSec: 8 },
@@ -573,6 +590,7 @@ describe('Board scenes planned without draft shots', () => {
     render(<ProductionReviewPanel project={planned} review={review} onOpenArtifact={vi.fn()} stage="storyboard" />);
     expect(screen.getByText(/Watch the storyboard in the player, then approve\. 2 storyboard shots/)).toBeTruthy();
     expect(screen.queryByText(/No storyboard shots to review/)).toBeNull();
+    await openDisclosure('Edit storyboard shots');
     // The card's shot list and the shot editor both start from the derived row.
     expect(screen.getAllByText('She looks up from the monitor')).toHaveLength(2);
   });

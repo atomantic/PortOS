@@ -1,24 +1,28 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { openChangeRequests } from '../../lib/musicVideoStages.js';
+import { ART_DIRECTION_ANCHOR, openChangeRequests } from '../../lib/musicVideoStages.js';
 import ArtDirectionPlanningForm from './ArtDirectionPlanningForm.jsx';
 import ProductionApprovalCard from './ProductionApprovalCard.jsx';
 import ProductionFeedbackHistory from './ProductionFeedbackHistory.jsx';
 import StoryboardPlanningForm from './StoryboardPlanningForm.jsx';
+import { useRenderOnFirstOpen } from './useRenderOnFirstOpen.js';
 import { reviewAnchorStyle, reviewButtonClass as buttonClass } from './controlClasses.js';
 
 const EMPTY = { cast: '', environments: '', visualLanguage: '', motionLanguage: '', guideArtifactId: null,
   lyricsMode: 'vocal', timingStatus: 'provisional', timingNotes: '', storyboard: [] };
 
 function PlanningDisclosure({ stage, dirty, busy, onSave, children }) {
-  // Let the browser own subsequent toggles, even after the URL fragment changes.
+  // The planning form renders on first open; the art step's editor anchor sits inside it. The browser
+  // owns subsequent toggles, even after the URL fragment changes.
+  const anchors = stage === 'art' ? [ART_DIRECTION_ANCHOR] : null;
+  const { rendered, foldProps } = useRenderOnFirstOpen({ ids: ['mv-review-planning', ...(anchors || [])] });
   const [initialOpen] = useState(() => window.location.hash === '#mv-review-planning');
-  return <details id="mv-review-planning" tabIndex={-1} open={initialOpen || undefined} style={reviewAnchorStyle}>
+  return <details id="mv-review-planning" tabIndex={-1} open={initialOpen || undefined} data-anchors={anchors?.join(' ')} {...foldProps} style={reviewAnchorStyle}>
     <summary className="cursor-pointer min-h-[44px] py-2 text-sm">{stage === 'art' ? 'Edit art direction and visual guide' : 'Edit storyboard shots'}</summary>
-    <div className="space-y-3">
+    {rendered && <div className="space-y-3">
       {children}
       <button type="button" className={buttonClass} disabled={!dirty || busy} onClick={onSave}>Save planning edits</button>
       {dirty && <p role="status" className="text-sm">Save edits before preparing, approving or rendering.</p>}
-    </div>
+    </div>}
   </details>;
 }
 

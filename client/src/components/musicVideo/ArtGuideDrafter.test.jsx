@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ProductionReviewPanel from './ProductionReviewPanel.jsx';
+import { openDisclosure } from '../../test/openDisclosure.js';
 
 const { proposeMusicVideoArtGuides, getSettings, getActiveProvider } = vi.hoisted(() => ({
   proposeMusicVideoArtGuides: vi.fn(),
@@ -23,8 +24,9 @@ beforeEach(() => {
 });
 
 describe('Drafting the art guides from the story', () => {
-  it('asks for the story first', () => {
+  it('asks for the story first', async () => {
     render(<ProductionReviewPanel project={project('')} review={review()} onOpenArtifact={vi.fn()} stage="art" />);
+    await openDisclosure('Edit art direction and visual guide');
     expect(screen.getByRole('button', { name: 'Draft guides from my story' })).toBeDisabled();
   });
 
@@ -34,6 +36,7 @@ describe('Drafting the art guides from the story', () => {
       sentPrompt: 'Story in your own words:\nJune grows up', promptAdditions: [{ id: 'story', label: 'Story in your own words', text: 'June grows up' }] });
     const r = review();
     render(<ProductionReviewPanel project={project('June grows up')} review={r} onOpenArtifact={vi.fn()} stage="art" />);
+    await openDisclosure('Edit art direction and visual guide');
     fireEvent.click(screen.getByRole('button', { name: 'Draft guides from my story' }));
     expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Draft guides' })); });
@@ -52,6 +55,7 @@ describe('Drafting the art guides from the story', () => {
   it('sends no provider in Auto mode', async () => {
     proposeMusicVideoArtGuides.mockResolvedValue({ proposal: { cast: 'June' }, sentPrompt: 'p', promptAdditions: [] });
     render(<ProductionReviewPanel project={project('June grows up')} review={review()} onOpenArtifact={vi.fn()} stage="art" />);
+    await openDisclosure('Edit art direction and visual guide');
     fireEvent.click(screen.getByRole('button', { name: 'Draft guides from my story' }));
     expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Draft guides' })); });
