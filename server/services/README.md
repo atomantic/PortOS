@@ -30,6 +30,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `catalog/`, `catalogDB/`, `catalogIdentity/`, `universeBuilder/` | Creative catalog, ingredients and universe records. |
 | `voice/` | Voice pipeline (STT/TTS, tools, config). |
 | `provider/`, `backup/`, `sharing/`, `identity/`, `worktree/`, `branchReconcile/` | Provider execution, backups, sharing, identity, worktree and branch maintenance. |
+| `browser/` | PortOS Browser pinned (SSRF-checked) CDP navigation and downloads directory operations, re-exported from `browserService.js`. |
 | `agentTuiSpawning/` | Agent PTY lifecycle, invocation configuration, output spooling, and completion sentinels. |
 | `trackAudioIntel/` | Local per-render audio measurements, file freshness, manual tempo and section edits, and Synth reference evidence. |
 | `lyricAlignment/` | File-level lyric forced alignment (MMS_FA CTC, Whisper fallback) shared by Music Video projects and Tracks. |
