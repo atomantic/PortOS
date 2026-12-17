@@ -336,6 +336,29 @@ describe('BlenderModelDetail', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Build draft' })).toBeEnabled());
   });
 
+  it('guards unsaved source edits against leaving the model, but not against tab switches (#23753)', async () => {
+    const user = userEvent.setup();
+    renderAt(`/3d/blender/${ID}/files?bfile=model.py`);
+    const editor = await screen.findByLabelText('src/model.py');
+    await waitFor(() => expect(editor).toHaveValue('SIDES = 8\n'));
+    await user.type(editor, '# note');
+
+    await user.click(screen.getByRole('tab', { name: 'Model' }));
+    expect(screen.queryByLabelText('Discard unsaved model source edits')).toBeNull();
+    expect(screen.getByLabelText('Current location')).toHaveTextContent(`/3d/blender/${ID}/model`);
+
+    await user.click(screen.getByRole('link', { name: 'Back to 3D' }));
+    expect(screen.getByLabelText('Discard unsaved model source edits')).toBeInTheDocument();
+    expect(screen.getByLabelText('Current location')).toHaveTextContent(`/3d/blender/${ID}/model`);
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByLabelText('Discard unsaved model source edits')).toBeNull();
+    expect(screen.getByText(/Save or discard your changes to src\/model.py/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'Back to 3D' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/3d$/);
+  });
+
   it('copies a brief naming the workspace, skill, readiness and open findings', async () => {
     const user = userEvent.setup();
     serve(modelState({ builds: [build(A, { publishable: false, counts: { error: 1, warning: 0, note: 0 } })] }));
