@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -90,9 +90,13 @@ function ProcessHistory() {
   const actionsResource = useListResource(fetchActions);
   const { items: actions, state: actionsState, error: actionsError, retry: retryActions } = actionsResource;
 
+  // Entries deleted since the next cursor was minted shift the server's
+  // newest-first window down, so the next page starts that many rows earlier.
+  const removedSinceCursorRef = useRef(0);
   // A filter change rebuilds fetchPage, which makes usePagedCollection restart at the first page.
   const fetchPage = useCallback(async ({ cursor, signal }) => {
-    const offset = cursor?.offset ?? 0;
+    const offset = cursor ? Math.max(0, cursor.offset - removedSinceCursorRef.current) : 0;
+    removedSinceCursorRef.current = 0;
     const response = await getHistory({
       limit: PAGE_SIZE,
       offset,
@@ -125,13 +129,14 @@ function ProcessHistory() {
     const result = await clearHistory().catch(() => null);
     if (result === null) return;
     setConfirmingClear(false);
-    paged.setItems([], { updateTotal: () => 0 });
+    paged.reload();
     loadStats();
   };
 
   const handleDelete = async (id) => {
     const result = await deleteHistoryEntry(id).catch(() => null);
     if (result === null) return;
+    if (paged.items.some(entry => entry.id === id)) removedSinceCursorRef.current += 1;
     paged.setItems(items => items.filter(entry => entry.id !== id), {
       updateTotal: (total, items) => (items.some(entry => entry.id === id) ? total - 1 : total),
     });
