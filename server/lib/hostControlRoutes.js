@@ -174,7 +174,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/model-personality': 'open',
   '/api/models/performance/task-benchmark': 'open',
   '/api/mood-boards': 'open',
-  '/api/mortalloom': 'open',
+  // Host iCloud paths and health counts; status can also start a download (#24001).
+  '/api/mortalloom': 'operator',
   '/api/music': 'open',
   '/api/music-video': 'open',
   '/api/music-video/character-styles': 'open',
@@ -193,7 +194,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/provider-fallbacks': 'open',
   '/api/providers': 'open',
   '/api/providers/comparison': 'open',
-  '/api/quota-burn': 'open',
+  // Reads scrape provider TUIs on demand and expose burn plans, task catalog and runs (#24002).
+  '/api/quota-burn': 'operator',
   '/api/rapid-reader': 'open',
   '/api/remote-desktop': 'operator',
   // Review queues, pending message drafts and migration diagnostics (#23349).
@@ -436,6 +438,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/voice/llm/residency',
   'GET /api/image-gen/setup/check',
   'GET /api/image-gen/setup/install',
+  // Both run nvidia-smi on every request on CUDA hosts.
+  'GET /api/system/gpu-telemetry',
+  'GET /api/system/processing',
 ]);
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

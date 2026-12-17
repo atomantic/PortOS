@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act, } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TaskAddForm from './TaskAddForm';
 
@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   getAppWorkTracker: vi.fn(),
   getAppRepositorySources: vi.fn(),
   applyCosTaskTemplate: vi.fn(),
+  createCosTaskTemplate: vi.fn(),
   deleteCosTaskTemplate: vi.fn(),
   addCosTask: vi.fn(),
   getOrchestrationProfiles: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock('../../services/apiInstances', () => apiSystem);
 vi.mock('../../services/apiAgents.js', () => ({
   getCosPopularTemplates: api.getCosPopularTemplates,
   applyCosTaskTemplate: api.applyCosTaskTemplate,
+  createCosTaskTemplate: api.createCosTaskTemplate,
   deleteCosTaskTemplate: api.deleteCosTaskTemplate,
   addCosTask: api.addCosTask,
   getOrchestrationProfiles: api.getOrchestrationProfiles,
@@ -197,6 +199,30 @@ describe('TaskAddForm quick templates', () => {
     await waitFor(() => expect(apply).not.toBeInTheDocument());
     expect(api.deleteCosTaskTemplate).toHaveBeenCalledWith('user-abc', { silent: true });
     expect(api.applyCosTaskTemplate).not.toHaveBeenCalled();
+  });
+
+  it('focuses the template name and creates one template on a rapid double submit', async () => {
+    const user = userEvent.setup();
+    api.getCosPopularTemplates.mockResolvedValue({ templates: [] });
+    let resolveCreate;
+    api.createCosTaskTemplate.mockReturnValue(new Promise((resolve) => { resolveCreate = resolve; }));
+    renderForm();
+    await user.type(screen.getByPlaceholderText('Task description *'), 'Example task');
+    await user.click(screen.getByRole('button', { name: /Save Template/ }));
+
+    const name = screen.getByRole('textbox', { name: 'Template name' });
+    expect(name).toHaveFocus();
+
+    // Both presses land before React re-renders, so only a synchronous lock stops the second.
+    act(() => {
+      fireEvent.keyDown(name, { key: 'Enter' });
+      fireEvent.keyDown(name, { key: 'Enter' });
+    });
+    expect(api.createCosTaskTemplate).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+
+    await act(async () => resolveCreate({ success: true }));
+    expect(screen.queryByRole('textbox', { name: 'Template name' })).toBeNull();
   });
 
   it('remembers a collapsed section across queue-first task forms', async () => {

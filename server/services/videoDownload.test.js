@@ -124,12 +124,7 @@ describe('videoDownload URL allowlist', () => {
       expect(() => assertSupportedVideoUrl(url)).toThrow(/Unsupported video URL/);
     }
     // The thrown error carries the 400 status/code contract.
-    try {
-      assertSupportedVideoUrl('https://vimeo.com/12345');
-    } catch (err) {
-      expect(err.status).toBe(400);
-      expect(err.code).toBe('VIDEO_URL_INVALID');
-    }
+    expect(() => assertSupportedVideoUrl('https://vimeo.com/12345')).toThrow(expect.objectContaining({ status: 400, code: 'VIDEO_URL_INVALID' }));
   });
 });
 

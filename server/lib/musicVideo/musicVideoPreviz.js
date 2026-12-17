@@ -528,11 +528,11 @@ function seedCutKeys(cut, greybox, people, timing, actionPath, actionText, pose,
           const tSec = k === 0 ? timing.startSec : (k === 4 ? round(timing.endSec - HOLD_EPSILON) : round(timing.startSec + cutSpan * (k / 4)));
           const alpha = baseAngle + (isCCW ? 1 : -1) * (k / 4) * 2 * Math.PI;
           const x = round(center[0] + radius * Math.cos(alpha));
-          const z = round(center[2] + radius * (isCCW ? -Math.sin(alpha) : Math.sin(alpha)));
+          const z = round(center[2] - radius * Math.sin(alpha));
           const y = groundHeightAt(greybox, x, z);
           const nextAlpha = alpha + (isCCW ? 1 : -1) * 0.1;
           const nx = center[0] + radius * Math.cos(nextAlpha);
-          const nz = center[2] + radius * (isCCW ? -Math.sin(nextAlpha) : Math.sin(nextAlpha));
+          const nz = center[2] - radius * Math.sin(nextAlpha);
           const facing = facingToward([x, y, z], [nx, y, nz]);
           waypoints.push({ timeSec: tSec, position: [x, y, z], facingDegrees: facing });
         }

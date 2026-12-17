@@ -30,6 +30,16 @@ vi.mock('../../ui/Toast', () => ({ default: mockToast }));
 
 import BackupWidget from './BackupWidget.jsx';
 
+// A tab returning to the foreground reconciles the resource.
+const hideThenShowTab = () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  for (const state of ['hidden', 'visible']) {
+    visibility.mockReturnValue(state);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  }
+  visibility.mockRestore();
+};
+
 const renderWidget = () => render(
   <MemoryRouter>
     <BackupWidget />
@@ -627,5 +637,51 @@ describe('BackupWidget manual backup', () => {
     expect(mockToast.error).toHaveBeenCalledExactlyOnceWith('Connection lost');
     expect(mockToast.success).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Backup Now' })).toBeEnabled();
+  });
+});
+
+describe('BackupWidget status read states (#24036)', () => {
+  beforeEach(() => {
+    mockGetBackupStatus.mockReset();
+  });
+
+  it('shows a neutral loading state, not a health verdict, before the first read', () => {
+    mockGetBackupStatus.mockReturnValue(new Promise(() => {}));
+    renderWidget();
+
+    expect(screen.getByText('Loading backup status...')).toBeInTheDocument();
+    expect(screen.queryByText('Critical')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Backup Now' })).not.toBeInTheDocument();
+  });
+
+  it('recovers from a failed first read via Retry without claiming Critical', async () => {
+    mockGetBackupStatus
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ status: 'ok', lastRun: new Date().toISOString() });
+    renderWidget();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Backup status unavailable.');
+    expect(screen.queryByText('Critical')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Healthy')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the last known status with a stale warning when a refresh fails', async () => {
+    const status = { status: 'ok', lastRun: new Date().toISOString() };
+    mockGetBackupStatus
+      .mockResolvedValueOnce(status)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(status);
+    renderWidget();
+    expect(await screen.findByText('Healthy')).toBeInTheDocument();
+
+    hideThenShowTab();
+    expect(await screen.findByText(/Showing the last known status/)).toBeInTheDocument();
+    expect(screen.getByText('Healthy')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Showing the last known status/)).not.toBeInTheDocument());
   });
 });

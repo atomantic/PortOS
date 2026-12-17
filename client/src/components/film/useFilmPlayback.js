@@ -52,10 +52,13 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS) {
     if (!media?.readyState) return;
     const { t, playing } = read();
     const at = t - offset;
-    const time = Math.min(media.duration, Math.max(0, at));
-    if (Math.abs(media.currentTime - time) > (playing ? 0.15 : 0.001)) media.currentTime = time;
+    const time = Math.max(0, at);
+    // MediaRecorder WebM and streaming takes can report a NaN/Infinity duration.
+    const finiteDuration = Number.isFinite(media.duration) && media.duration > 0;
+    const target = finiteDuration ? Math.min(media.duration, time) : time;
+    if (Number.isFinite(target) && Math.abs(media.currentTime - target) > (playing ? 0.15 : 0.001)) media.currentTime = target;
     // Silent before its start offset and after a short recording ends.
-    if (!playing || at < 0 || at >= media.duration) media.pause();
+    if (!playing || at < 0 || (finiteDuration && at >= media.duration)) media.pause();
     else if (media.paused) media.play().catch(err => {
       if (!media.isConnected || err.name === 'AbortError') return;
       if (onFail) return onFail();

@@ -10,9 +10,19 @@ function formatMs(ms) {
   return `${(ms / 1000).toFixed(2)} s`;
 }
 
-function formatRate(value) {
+function formatRate(value, unit) {
   if (!Number.isFinite(value)) return 'n/a';
-  return `${value.toFixed(value >= 10 ? 1 : 2)} chars/s`;
+  return `${value.toFixed(value >= 10 ? 1 : 2)} ${unit}`;
+}
+
+// Decode tok/s is the honest speed: a reasoning model with a short visible answer
+// reports ~0 chars/s. Fall back to chars/s when no token count exists, and mark
+// frame-count estimates as such.
+function formatSpeed(timings) {
+  if (Number.isFinite(timings?.tokensPerSecond)) {
+    return formatRate(timings.tokensPerSecond, timings.tokensEstimated === true ? 'tok/s (est.)' : 'tok/s');
+  }
+  return formatRate(timings?.charsPerSecond, 'chars/s');
 }
 
 // Ollama auto-evicts an idle model after `keep_alive` (5m default). `/api/ps`
@@ -50,9 +60,20 @@ function ResultPanel({ result, backendLabel }) {
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <Metric icon={Clock} label="TTFT" value={formatMs(result.timings?.ttftMs)} />
         <Metric icon={Gauge} label="Total" value={formatMs(result.timings?.totalMs)} />
-        <Metric icon={MessageSquare} label="Speed" value={formatRate(result.timings?.charsPerSecond)} />
+        <Metric icon={MessageSquare} label="Speed" value={formatSpeed(result.timings)} />
       </div>
 
+      {result.reasoning && (
+        <details className="rounded-lg border border-port-border bg-port-card/40 p-2">
+          <summary className="flex items-center gap-1.5 text-xs text-gray-500 cursor-pointer">
+            <Brain size={12} className="text-gray-600" />
+            Thinking
+          </summary>
+          <div className="mt-1 max-h-48 overflow-auto text-xs text-gray-400 whitespace-pre-wrap break-words">
+            {result.reasoning}
+          </div>
+        </details>
+      )}
       {result.error && (
         <p role="alert" className="text-sm text-port-error whitespace-pre-wrap">{result.error}</p>
       )}

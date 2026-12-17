@@ -8,8 +8,17 @@ import { getRunwayCreativeAccessToken } from './auth.js';
 import { creativeError, openCreativeMcp } from './client.js';
 
 const taskIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{8,120}$/);
+// Seedream IDs are not in a public Runway schema, so each one is offered only
+// when the connected generate_image tool lists it in its model enum. A plan
+// without Seedream, or a guessed ID Runway does not use, is simply omitted.
 const MODELS = {
-  image: { 'gen-4': { label: 'Gen-4 Image' } },
+  image: {
+    'gen-4': { label: 'Gen-4 Image' },
+    'seedream-5': { label: 'Seedream 5.0', advertised: true },
+    'seedream-5-pro': { label: 'Seedream 5.0 Pro', advertised: true },
+    'seedream-5-flash': { label: 'Seedream 5.0 Flash', advertised: true },
+    'seedream-5.5': { label: 'Seedream 5.5', advertised: true },
+  },
   video: { 'gen-4.5': { label: 'Gen-4.5' }, 'seedance-2.5': { label: 'Seedance 2.5' } },
 };
 const OPERATIONS = { image: 'generate_image', video: 'generate_video' };
@@ -67,6 +76,14 @@ function supported(tool, args) {
     && Object.entries(args).every(([key, value]) => !Array.isArray(schema.properties[key].enum) || schema.properties[key].enum.includes(value));
 }
 
+function available(tools, kind, model, prompt) {
+  const tool = tools.find((entry) => entry.name === OPERATIONS[kind]);
+  const args = generationArgs({ kind, model, prompt });
+  if (!supported(tool, args)) return null;
+  const listed = tool.inputSchema.properties.model.enum;
+  return !MODELS[kind][model].advertised || (Array.isArray(listed) && listed.includes(model)) ? { tool, args } : null;
+}
+
 export function inspectRunwayCreative() {
   return withClient(async (client) => {
     const tools = await client.listTools();
@@ -75,7 +92,7 @@ export function inspectRunwayCreative() {
     return {
       models: Object.fromEntries(Object.entries(MODELS).map(([kind, models]) => [
         kind,
-        Object.entries(models).filter(([model]) => supported(tools.find((tool) => tool.name === OPERATIONS[kind]), generationArgs({ kind, model, prompt: 'discovery-only' })))
+        Object.entries(models).filter(([model]) => available(tools, kind, model, 'discovery-only'))
           .map(([id, value]) => ({ id, label: value.label })),
       ])),
     };
@@ -95,12 +112,11 @@ export function submitRunwayCreative({ kind, model, prompt }) {
   if (!Object.hasOwn(MODELS, kind) || !Object.hasOwn(MODELS[kind], model)) throw creativeError('Choose a supported Runway Creative model.', 'VALIDATION_ERROR', 400);
   return withClient(async (client) => {
     const tools = await client.listTools();
-    const tool = tools.find((entry) => entry.name === OPERATIONS[kind]);
-    const args = generationArgs({ kind, model, prompt });
-    if (!supported(tool, args) || !supported(tools.find((entry) => entry.name === 'get_task'), { id: 'discovery-only' })) {
-      throw creativeError('Runway changed its tool contract. No generation was submitted.');
+    const submission = available(tools, kind, model, prompt);
+    if (!submission || !supported(tools.find((entry) => entry.name === 'get_task'), { id: 'discovery-only' })) {
+      throw creativeError('Runway did not advertise a compatible tool for this model. No generation was submitted.');
     }
-    const result = payload(await client.call(tool.name, args));
+    const result = payload(await client.call(submission.tool.name, submission.args));
     const id = taskIdFrom(result);
     if (!id) throw creativeError('Runway did not return a task ID. Check your Runway task history before submitting again.');
     return { id, kind };

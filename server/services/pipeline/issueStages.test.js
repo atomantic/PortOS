@@ -46,10 +46,7 @@ describe('pipeline issues service', () => {
     it('assertStageUnlocked throws ERR_STAGE_LOCKED when stage is locked', () => {
       const issue = { stages: { idea: { locked: true } } };
       expect(() => svc.assertStageUnlocked(issue, 'idea')).toThrow(/locked/);
-      try { svc.assertStageUnlocked(issue, 'idea'); } catch (err) {
-        expect(err.code).toBe(svc.ERR_STAGE_LOCKED);
-        expect(err.status).toBe(400);
-      }
+      expect(() => svc.assertStageUnlocked(issue, 'idea')).toThrow(expect.objectContaining({ code: svc.ERR_STAGE_LOCKED, status: 400 }));
     });
 
     it('assertStageUnlocked is a no-op when stage is unlocked or missing', () => {

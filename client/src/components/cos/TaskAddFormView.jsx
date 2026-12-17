@@ -116,7 +116,8 @@ function TaskTemplates({ form }) {
                   <button
                     type="button"
                     onClick={() => requestDelete(template.id)}
-                    className="flex [@media(hover:hover)]:md:opacity-0 [@media(hover:hover)]:md:pointer-events-none md:group-hover:opacity-100 md:group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto transition-opacity absolute -top-3 -right-3 w-11 h-11 items-center justify-center"
+                    disabled={state.deletingTemplates.includes(template.id)}
+                    className="flex [@media(hover:hover)]:md:opacity-0 [@media(hover:hover)]:md:pointer-events-none md:group-hover:opacity-100 md:group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto disabled:opacity-50 transition-opacity absolute -top-3 -right-3 w-11 h-11 items-center justify-center"
                     aria-label={`Delete template ${template.name}`}
                   >
                     <span className="flex w-4 h-4 bg-port-error rounded-full items-center justify-center">
@@ -670,13 +671,20 @@ function TaskTemplateFields({ form, compact }) {
             type="text"
             value={state.templateNameInput}
             onChange={(event) => setField('templateNameInput', event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && saveAsTemplate()}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              // A held Enter on Save Template repeats into this freshly focused field.
+              if (!event.repeat && !event.nativeEvent.isComposing) saveAsTemplate();
+            }}
+            readOnly={state.savingTemplate}
+            autoFocus
             placeholder="Template name..."
             aria-label="Template name"
-            className="flex-1 px-3 py-1.5 bg-port-bg border border-port-border rounded-lg text-white text-sm min-h-[44px] autoFocus"
+            className="flex-1 px-3 py-1.5 bg-port-bg border border-port-border rounded-lg text-white text-sm min-h-[44px]"
           />
-          <button onClick={saveAsTemplate} type="button" className="px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm min-h-[44px]">Save</button>
-          <button onClick={() => { setField('showTemplateSave', false); setField('templateNameInput', ''); }} type="button" className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-gray-400 rounded-lg text-sm min-h-[44px]">Cancel</button>
+          <button onClick={saveAsTemplate} type="button" disabled={state.savingTemplate} className="px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm min-h-[44px] disabled:opacity-50">{state.savingTemplate ? 'Saving…' : 'Save'}</button>
+          <button onClick={() => { setField('showTemplateSave', false); setField('templateNameInput', ''); }} type="button" disabled={state.savingTemplate} className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-gray-400 rounded-lg text-sm min-h-[44px] disabled:opacity-50">Cancel</button>
         </div>
       )}
       {!compact && (
@@ -694,7 +702,7 @@ function TaskTemplateFields({ form, compact }) {
             </button>
           </div>
           {quickTemplatesEnabled && (
-            <button onClick={saveAsTemplate} type="button" className="flex items-center gap-1 px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-gray-400 hover:text-white rounded-lg text-sm transition-colors min-h-[44px]" title="Save current form as a reusable template">
+            <button onClick={saveAsTemplate} type="button" disabled={state.savingTemplate} className="flex items-center gap-1 px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-gray-400 hover:text-white rounded-lg text-sm transition-colors min-h-[44px] disabled:opacity-50" title="Save current form as a reusable template">
               <Bookmark size={14} aria-hidden="true" />
               <span className="@max-sm:sr-only">Save Template</span>
             </button>

@@ -115,6 +115,32 @@ it('redacts prompt/output and enforces 0o600/0o700 permissions when persistConte
     }
   });
 
+it('deleteRun aborts an active API run and its finalizer never recreates the run directory (#23966)', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const provider = { id: 'example', type: 'api', endpoint: 'https://api.example.com/v1', defaultModel: 'example-model' };
+    const runner = createRunnerService({ dataDir, providerService: {} });
+    const rejects = [];
+    const reader = {
+      read: () => new Promise((_, reject) => rejects.push(reject)),
+      cancel: async () => { rejects.forEach(reject => reject(new Error('aborted'))); },
+      releaseLock() {},
+    };
+    providerRequest.mockImplementation(async (_url, _init, signal) => {
+      signal?.addEventListener?.('abort', () => rejects.forEach(reject => reject(new Error('aborted'))));
+      return { ok: true, body: { getReader: () => reader } };
+    });
+    const { runId, runDir } = await runner.createRun({ providerId: provider.id, provider, prompt: 'hello', source: 'devtools' });
+    const settled = Promise.withResolvers();
+    runner.executeApiRun({ runId, provider, prompt: 'hello', onSettled: settled.resolve });
+    await vi.waitFor(async () => expect(await runner.isRunActive(runId)).toBe(true));
+
+    expect(await runner.deleteRun(runId)).toBe(true);
+    expect(await runner.isRunActive(runId)).toBe(false);
+    await settled.promise;
+    await expect(stat(runDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
 it('deleteRunsBySource removes matching runs and evicts cached history while keeping other sources', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);

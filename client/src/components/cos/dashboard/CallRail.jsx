@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import '../../voice/satphone.css';
 import { Link } from '../../../lib/router/index.js';
 import { ChevronRight, PhoneOff, Radio, Settings2 } from '../../icons';
@@ -40,7 +40,8 @@ function StandbyPortrait({ channel, dimmed }) {
  * and drops the portrait on short viewports, so a landscape phone keeps the
  * dashboard in view. Standby shows the active channel's portrait; Start call hosts
  * the voice console here, which loads the voice model and the avatar runtime,
- * so opening the dashboard never does. Hanging up ends the call; leaving the
+ * so opening the dashboard never does. A call started elsewhere on the page
+ * docks here too. Hang up (here or on the handset) ends the call; leaving the
  * dashboard keeps it live in the floating handset, and coming back docks it here.
  */
 export default function CallRail() {
@@ -48,19 +49,29 @@ export default function CallRail() {
   // A call that carried on while the user was on another page docks again here.
   const callLive = useVoiceCallLive();
   const [onCall, setOnCall] = useState(callLive);
-  const hangUp = () => {
-    window.dispatchEvent(new Event(END_CALL_EVENT));
-    setOnCall(false);
-  };
-  const live = enabled && onCall;
-  const { data: library } = useAvatarLibrary(enabled && !live);
+  const [wasLive, setWasLive] = useState(callLive);
+  // Dock on the rising edge only: `callLive` also falls between push-to-talk
+  // turns, and undocking then would take the console away mid-conversation.
+  if (wasLive !== callLive) {
+    setWasLive(callLive);
+    if (callLive) setOnCall(true);
+  }
+  useEffect(() => {
+    const onEndCall = () => setOnCall(false);
+    window.addEventListener(END_CALL_EVENT, onEndCall);
+    return () => window.removeEventListener(END_CALL_EVENT, onEndCall);
+  }, []);
+  const hangUp = () => window.dispatchEvent(new Event(END_CALL_EVENT));
+  const docked = enabled && onCall;
+  const live = enabled && callLive;
+  const { data: library } = useAvatarLibrary(enabled && !docked);
   const channel = activeChannelOf(library);
 
   return (
     <aside
       aria-labelledby="cos-call-rail-title"
       className={`flex min-h-0 min-w-0 flex-col gap-3 border-b border-port-border bg-gradient-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:h-full cos-wide:border-b-0 cos-wide:border-r cos-wide:px-4 cos-wide:py-4 ${
-        live ? 'max-h-[60vh] overflow-y-auto cos-wide:max-h-none [&_.satphone-log-well]:max-h-72 cos-wide:[&_.satphone-log-well]:max-h-none' : 'max-h-[40vh] overflow-y-auto cos-wide:max-h-none'
+        docked ? 'max-h-[60vh] overflow-y-auto cos-wide:max-h-none [&_.satphone-log-well]:max-h-72 cos-wide:[&_.satphone-log-well]:max-h-none' : 'max-h-[40vh] overflow-y-auto cos-wide:max-h-none'
       }`}
     >
       <header className="flex min-h-11 shrink-0 items-center gap-2">
@@ -69,7 +80,7 @@ export default function CallRail() {
         <span className="sr-only">{live ? 'live' : enabled ? 'standby' : 'voice off'}</span>
         <SchematicLabel module="T1" prefix="COS" status={live ? 'LIVE' : enabled ? 'STANDBY' : 'OFF'} state={live ? 'active' : 'idle'} className="min-w-0 overflow-hidden whitespace-nowrap" />
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {live && (
+          {docked && (
             <button
               type="button"
               onClick={hangUp}
@@ -89,7 +100,7 @@ export default function CallRail() {
         </div>
       </header>
 
-      {live ? <DockedConsole /> : (
+      {docked ? <DockedConsole /> : (
         <div className="flex items-start gap-3 cos-wide:flex-col">
           <StandbyPortrait channel={channel} dimmed={!enabled} />
           <div className="flex min-w-0 flex-1 flex-col gap-2 cos-wide:w-full">

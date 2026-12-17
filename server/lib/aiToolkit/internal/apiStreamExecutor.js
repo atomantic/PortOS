@@ -35,7 +35,7 @@ async function releaseReader(reader, signal) {
 
 export function createApiStreamExecutor({
   runsPath, screenshotsDir, patchRunMetadata, activeRuns, activeStopRequests,
-  hooks, providerStatusService, handleProviderError, withAssetPublication, consumeActiveStop,
+  hooks, providerStatusService, handleProviderError, withAssetPublication, consumeActiveStop, consumeRunDeleted,
 }) {
   function getMimeType(filepath) {
     const ext = extname(filepath).toLowerCase();
@@ -136,6 +136,7 @@ export function createApiStreamExecutor({
       safeJsonParse,
       safeSettle,
       consumeActiveStop,
+      consumeRunDeleted,
     });
     lifecycle.start();
 

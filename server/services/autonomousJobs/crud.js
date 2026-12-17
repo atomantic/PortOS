@@ -459,6 +459,7 @@ export {
   createJob,
   updateJob,
   deleteJob,
+  clearTransientJobStatus,
   recordJobExecution,
   recordJobGateSkip,
   recordJobBlockedConfig,

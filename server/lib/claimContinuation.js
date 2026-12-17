@@ -287,6 +287,11 @@ export function ownsClaimBranch(agent, branchName) {
   return registeredClaimBranch(agent) === branchName || ownershipList(agent, 'claimBranches').includes(branchName);
 }
 
+/** Running or paused runs that may belong to `sourceWorkspace` (unreadable repository counts). Pure. */
+export function liveAgentsInRepository(agents, sourceWorkspace) {
+  return agents.filter((agent) => agent && isLiveAgent(agent) && inRepository(agent, sourceWorkspace));
+}
+
 /**
  * Claim branches live runs in `sourceWorkspace` own: registered pinned targets
  * plus bound branches, minus released ones. A pinned run holds its target
@@ -296,8 +301,7 @@ export function ownsClaimBranch(agent, branchName) {
  */
 export function liveClaimBranches(agents, sourceWorkspace) {
   const branches = new Set();
-  for (const agent of agents) {
-    if (!agent || !isLiveAgent(agent) || !inRepository(agent, sourceWorkspace)) continue;
+  for (const agent of liveAgentsInRepository(agents, sourceWorkspace)) {
     for (const branch of [registeredClaimBranch(agent), ...ownershipList(agent, 'claimBranches')]) {
       if (typeof branch === 'string' && ownsClaimBranch(agent, branch)) branches.add(branch);
     }

@@ -44,6 +44,14 @@ describe('isHostControlRoute (#16018)', () => {
     }
   });
 
+  it('gates the Quota Burn reads, which can scrape provider TUIs (#24002)', () => {
+    for (const path of ['/api/quota-burn', '/api/quota-burn/catalog']) {
+      expect(READ_ACCESS_BY_MOUNT[readAccessMountFor(path)], path).toBe('operator');
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+    }
+  });
+
   it('gates a new read under an operator mount with no further edit (#23660)', () => {
     for (const path of ['/api/github/example-new-read', '/api/jira/example/new/read', '/API/Notes/Example-New-Read//']) {
       expect(hostControlGetRouteFor('GET', path), path).toBeNull();
@@ -195,6 +203,7 @@ describe('isHostControlRoute (#16018)', () => {
     ['/api/memory', '/api/memory'],
     ['/api/memory/example-id/runs', '/api/memory'],
     ['/api/meatspace/post/sessions/example-id', '/api/meatspace'],
+    ['/api/mortalloom/status', '/api/mortalloom'],
   ])('gates private operator read %s by its operator mount (#23349)', (path, mount) => {
     expect(readAccessMountFor(path)).toBe(mount);
     expect(isHostControlRoute('GET', path)).toBe(true);

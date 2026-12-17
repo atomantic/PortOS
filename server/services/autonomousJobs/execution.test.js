@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
-import { saveJobs } from './store.js'
+import { loadJobs, saveJobs } from './store.js'
 import { cosEvents } from '../cos/cosEvents.js'
 import { maintenance } from '../../lib/maintenanceAdmission.js'
 
@@ -26,7 +26,12 @@ vi.mock('./store.js', () => ({
   saveJobs: vi.fn(async () => {}),
 }))
 vi.mock('../cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() } }))
-vi.mock('./crud.js', () => ({ recordJobExecution: vi.fn(async () => {}) }))
+vi.mock('./crud.js', async (importOriginal) => ({
+  clearTransientJobStatus: (await importOriginal()).clearTransientJobStatus,
+  recordJobExecution: vi.fn(async () => {}),
+}))
+const resolveJobIncidentsMock = vi.fn(async () => [])
+vi.mock('./incidents.js', () => ({ resolveJobIncidents: (...args) => resolveJobIncidentsMock(...args) }))
 
 const { executeShellJob } = await import('./execution.js')
 
@@ -85,5 +90,56 @@ describe('executeShellJob — pre-spawn error handling', () => {
     })
     expect(cosEvents.emit).toHaveBeenCalledExactlyOnceWith('jobs:ran', { id: 'job-enoent', origin: null })
     expect(maintenance.operations().filter(op => op.kind === 'shell-job' && op.resource === 'job-enoent')).toEqual([])
+  })
+})
+
+describe('executeShellJob — success and failure recovery state', () => {
+  const stale = () => ({
+    id: 'job-blocked',
+    name: 'Blocked Shell',
+    lastStatus: 'blocked_config',
+    lastStatusReason: 'missing config',
+    lastStatusCode: 'EXAMPLE_CODE',
+    unreachableRetryStep: 2,
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const run = async (exitCode, options) => {
+    const data = { jobs: [stale()] }
+    loadJobs.mockResolvedValueOnce(data)
+    const child = new EventEmitter()
+    child.stdout = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.exitCode = null
+    child.pid = 1234
+    spawnMock.mockImplementationOnce(() => {
+      queueMicrotask(() => queueMicrotask(() => child.emit('close', exitCode, null)))
+      return child
+    })
+    await executeShellJob({ id: 'job-blocked', name: 'Blocked Shell', command: 'pm2 jlist' }, options).catch(() => {})
+    return data.jobs[0]
+  }
+
+  it.each([
+    ['manual', { manual: true }],
+    ['scheduled', undefined],
+  ])('a successful %s run clears stale status, resolving incidents only when manual', async (_, options) => {
+    const job = await run(0, options)
+
+    expect(job).not.toHaveProperty('lastStatus')
+    expect(job).not.toHaveProperty('lastStatusReason')
+    expect(job).not.toHaveProperty('lastStatusCode')
+    expect(job).not.toHaveProperty('unreachableRetryStep')
+    expect(resolveJobIncidentsMock.mock.calls).toEqual(options ? [['job-blocked']] : [])
+  })
+
+  it('a failed manual run keeps the stale status and open incidents', async () => {
+    const job = await run(1, { manual: true })
+
+    expect(job).toMatchObject({ lastStatus: 'blocked_config', unreachableRetryStep: 2 })
+    expect(resolveJobIncidentsMock).not.toHaveBeenCalled()
   })
 })

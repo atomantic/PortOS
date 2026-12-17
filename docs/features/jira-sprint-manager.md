@@ -4,14 +4,14 @@ Task that triages and implements JIRA tickets for apps with JIRA integration ena
 
 ## Overview
 
-The JIRA Sprint Manager is an on-demand task in the Schedule system (defined in `server/services/taskScheduleRegistry.js`). A manual run first triages all sprint tickets across JIRA-enabled apps, then implements the highest-priority ready ticket. Users can select a daily schedule when they want unattended runs.
+The JIRA Sprint Manager is an on-demand task in the Schedule system. A manual run first triages all sprint tickets across JIRA-enabled apps, then implements the highest-priority ready ticket. Users can select a daily schedule when they want unattended runs.
 
 ## How It Works
 
 ### Phase 1 — Triage
 
 1. **Discovery**: Scans all registered apps for JIRA integration (`jira.enabled === true`)
-2. **Ticket Retrieval**: Fetches sprint tickets via `GET /api/jira/instances/:instanceId/my-sprint-tickets/:projectKey`
+2. **Ticket Retrieval**: Fetches your sprint tickets for each app's project
 3. **Evaluation**: Each ticket is assessed for quality and readiness:
 
 | Ticket State | Action |
@@ -56,19 +56,11 @@ For each app to be monitored, enable JIRA integration in the app settings:
 }
 ```
 
-## API Endpoints Used
-
-- `GET /api/apps` — List all registered apps
-- `GET /api/jira/instances/:instanceId/my-sprint-tickets/:projectKey` — Get sprint tickets
-- `POST /api/review/todo` — Record triage questions or blockers
-- `POST /api/jira/instances/:instanceId/tickets/:ticketKey/comments` — Link the implementation PR
-- `GET /api/jira/instances/:instanceId/tickets/:ticketKey/transitions` — Get transitions
-- `POST /api/jira/instances/:instanceId/tickets/:ticketKey/transition` — Transition ticket
-- `POST /api/cos/tasks` — Create CoS task
-
 ## Skill Template
 
 In Chief of Staff → Schedule (`/cos/schedule`), open JIRA Sprint Manager and edit its Task Prompt under Prompt & dependencies.
+
+The JIRA, Review Hub and task endpoints the job uses are searchable in the [API Explorer](../API.md).
 
 ## Related Features
 

@@ -457,6 +457,18 @@ describe('Review queue-card actions', () => {
     ));
   });
 
+  it('shows a snoozed item again on the same view once the server returns it', async () => {
+    getReviewQueue.mockResolvedValueOnce({ items: [TRIAGE_RECOMMENDATION], sources: {}, partial: false });
+    render(<Review />);
+    const snooze = await screen.findByRole('combobox', { name: 'Snooze Optional answer ready' });
+    fireEvent.change(snooze, { target: { value: String(60 * 60 * 1000) } });
+    await waitFor(() => expect(screen.queryByText(TRIAGE_RECOMMENDATION.title)).not.toBeInTheDocument());
+
+    getReviewQueue.mockResolvedValueOnce({ items: [TRIAGE_RECOMMENDATION], sources: {}, partial: false });
+    await act(async () => socketHandler('review:queue:changed')?.());
+    expect(await screen.findByText(TRIAGE_RECOMMENDATION.title)).toBeInTheDocument();
+  });
+
   it('persists dismissal only for an optional recommendation', async () => {
     getReviewQueue.mockResolvedValueOnce({ items: [TRIAGE_RECOMMENDATION], sources: {}, partial: false });
 

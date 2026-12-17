@@ -94,6 +94,26 @@ describe('Film', () => {
     expect(await screen.findByText('/media/image • EXT. HARBOUR - DAY Long lens. A boat drifts.')).toBeInTheDocument();
   });
 
+  it.each([NaN, Infinity])('syncs a take whose duration is %s and keeps narration through an empty pick', async duration => {
+    getWritersRoomWork.mockResolvedValue(draft);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:narration', revokeObjectURL: () => {} }));
+    open('/film/example');
+    fireEvent.change(await screen.findByLabelText('Take'), { target: { value: '1' } });
+    const video = screen.getByLabelText('Motion');
+    const seek = vi.fn(value => { if (!Number.isFinite(value)) throw new TypeError('The provided double value is non-finite'); });
+    Object.defineProperties(video, {
+      readyState: { value: 1 }, duration: { value: duration }, pause: { value: vi.fn() },
+      currentTime: { get: () => 3, set: seek },
+    });
+    fireEvent.loadedMetadata(video);
+    expect(seek).toHaveBeenLastCalledWith(0);
+    const narration = screen.getByLabelText('Try narration');
+    fireEvent.change(narration, { target: { files: [new File(['a'], 'voice.webm', { type: 'audio/webm' })] } });
+    fireEvent.change(narration, { target: { files: [] } });
+    expect(screen.getByRole('button', { name: 'Remove voice.webm' })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
   it('offers the start on a stale link and does not show another shot as the selection', async () => {
     getWritersRoomWork.mockResolvedValue(draft);
     open('/film/example/shot/removed');

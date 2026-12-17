@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import useMounted from '../../hooks/useMounted';
 import { shortClaudeModelName } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import {
@@ -183,6 +184,8 @@ export function createTaskAddFormState({ initialDraft, defaultApp = '', apps, qu
     configurationOpen: false,
     templateNameInput: '',
     showTemplateSave: false,
+    savingTemplate: false,
+    deletingTemplates: [],
     isSubmitting: false,
     slashdoCommand: '',
     orchestrationMode: 'direct',
@@ -246,6 +249,9 @@ export default function useTaskAddForm({
     selection,
   ]);
   const submittingRef = useRef(false);
+  const savingTemplateRef = useRef(false);
+  const deletingTemplatesRef = useRef(new Set());
+  const mountedRef = useMounted();
   const descriptionRef = useRef(null);
   const templateAppChangeRef = useRef(false);
   const showTemplatesInitialized = useRef(false);
@@ -603,6 +609,7 @@ export default function useTaskAddForm({
   };
 
   const saveAsTemplate = async () => {
+    if (savingTemplateRef.current) return;
     if (!state.newTask.description.trim()) {
       toast.error('Enter a task description first');
       return;
@@ -616,6 +623,8 @@ export default function useTaskAddForm({
       toast.error('Template name is required');
       return;
     }
+    savingTemplateRef.current = true;
+    setField('savingTemplate', true);
     const result = await createCosTaskTemplate({
       name: state.templateNameInput.trim(),
       description: state.newTask.description,
@@ -637,21 +646,33 @@ export default function useTaskAddForm({
       toast.error(error.message);
       return null;
     });
+    savingTemplateRef.current = false;
+    if (!mountedRef.current) return;
+    setField('savingTemplate', false);
     if (result?.success) {
       toast.success('Template saved');
       setField('showTemplateSave', false);
       setField('templateNameInput', '');
       getCosPopularTemplates(8, { silent: true })
-        .then((data) => dispatch({ type: 'patch', patch: { templates: data?.templates || [] } }))
+        .then((data) => {
+          if (mountedRef.current) dispatch({ type: 'patch', patch: { templates: data?.templates || [] } });
+        })
         .catch((error) => console.warn(`⚠️ Template refresh failed: ${error?.message || error}`));
     }
   };
 
   const deleteTemplate = async (templateId) => {
+    const inFlight = deletingTemplatesRef.current;
+    if (inFlight.has(templateId)) return;
+    inFlight.add(templateId);
+    setField('deletingTemplates', [...inFlight]);
     const result = await deleteCosTaskTemplate(templateId, { silent: true }).catch((error) => {
       toast.error(error.message);
       return null;
     });
+    inFlight.delete(templateId);
+    if (!mountedRef.current) return;
+    setField('deletingTemplates', [...inFlight]);
     if (result?.success) {
       dispatch({ type: 'patch', patch: (current) => ({ templates: current.templates.filter((template) => template.id !== templateId) }) });
     }

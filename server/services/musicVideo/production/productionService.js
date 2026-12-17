@@ -44,12 +44,11 @@ import {
   stopProductionOnProject,
 } from './production.js';
 import { assertPoolEligible, poolPricing } from './productionPool.js';
-import { advanceProduction, AUTO_REVIEW_MAX_GENERATIONS } from './productionAdvance.js';
+import { advanceProduction, advanceProductionSafely, AUTO_REVIEW_MAX_GENERATIONS } from './productionAdvance.js';
 import {
   mutateProjectRecord,
   track,
   short,
-  halt,
   publish,
   deps,
   response,
@@ -57,6 +56,9 @@ import {
   cancelOwnedJobs,
   runningHere,
   present,
+  ownedReviewIds,
+  logReviewStopFailure,
+  stopOwnedReviews,
 } from './productionRunContext.js';
 import { armJobListeners } from './productionEvents.js';
 
@@ -89,12 +91,7 @@ export async function chargeProductionReview(projectId, runId, input) {
 
 function advanceInBackground(projectId, runId) {
   armJobListeners();
-  return track(advanceProduction(projectId, runId).catch(async (err) => {
-    console.error(`❌ Music Video production ${short(runId)} step failed: ${err.message}`);
-    await halt(projectId, runId, { status: 'stopped', reason: `A step failed: ${err.message}`, error: err.message })
-      .then((out) => publish(projectId, out.project, out.run, { type: 'idle' }))
-      .catch((haltErr) => console.error(`❌ Music Video production ${short(runId)} could not halt project ${projectId} after the step failure: ${haltErr.message}`));
-  }));
+  return track(advanceProductionSafely(projectId, runId));
 }
 
 // ---- director actions -----------------------------------------------------------
@@ -166,7 +163,7 @@ export async function resumeProduction(projectId, runId, { limits, acceptBasis =
     const oldReview = before.autoReviews?.find((entry) => entry.id === priorReviewId);
     if (oldReview && ['running', 'stopped', 'limit-reached'].includes(oldReview.status)) await (await deps.autoReview()).cancelAutoReview(projectId, priorReviewId);
   }
-  const owned = new Set([out.run.reviewRunId, ...(out.run.pilot?.scenes || []).map((p) => p.reviewRunId)]);
+  const owned = ownedReviewIds(out.run);
   for (const review of (out.project.autoReviews || []).filter((r) => owned.has(r.id)
     && ['running', 'stopped', 'limit-reached'].includes(r.status))) {
     const { resumeAutoReview } = await deps.autoReview();
@@ -184,21 +181,11 @@ export async function resumeProduction(projectId, runId, { limits, acceptBasis =
   return response(fresh, findProductionRun(fresh, runId));
 }
 
-// 404/409 = the review is gone or already closed; anything else leaves it running, so say so.
-function logReviewStopFailure(verb, projectId, reviewId, err) {
-  if (err?.status === 404 || err?.status === 409) return;
-  console.error(`❌ Music video production could not ${verb} auto-review ${reviewId} (project ${projectId}): ${err?.message || err}`);
-}
-
 /** Stop: nothing new is dispatched and queued owned jobs are cancelled; running ones land. */
 export async function stopProduction(projectId, runId) {
   const out = await mutateProjectRecord(projectId, (current) => stopProductionOnProject(current, runId));
   await cancelOwnedJobs(runId);
-  const owned = new Set([out.run.reviewRunId, ...(out.run.pilot?.scenes || []).map((p) => p.reviewRunId)]);
-  for (const review of (out.project.autoReviews || []).filter((r) => owned.has(r.id) && r.status === 'running')) {
-    const { stopAutoReview } = await deps.autoReview();
-    await stopAutoReview(projectId, review.id).catch((err) => logReviewStopFailure('stop', projectId, review.id, err));
-  }
+  await stopOwnedReviews(projectId, out.project, out.run);
   const fresh = await requireProject(projectId);
   const run = findProductionRun(fresh, runId);
   publish(projectId, fresh, run, { type: 'idle' });
@@ -210,7 +197,7 @@ export async function cancelProduction(projectId, runId) {
   const out = await mutateProjectRecord(projectId, (current) => cancelProductionOnProject(current, runId));
   await cancelOwnedJobs(runId, { includeRunning: true });
   if (out.run.finalRender?.jobId) (await deps.render()).cancelRender(out.run.finalRender.jobId);
-  const owned = new Set([out.run.reviewRunId, ...(out.run.pilot?.scenes || []).map((p) => p.reviewRunId)]);
+  const owned = ownedReviewIds(out.run);
   for (const review of (out.project.autoReviews || []).filter((r) => owned.has(r.id) && ['running', 'stopped', 'limit-reached'].includes(r.status))) {
     const { cancelAutoReview } = await deps.autoReview();
     await cancelAutoReview(projectId, review.id).catch((err) => logReviewStopFailure('cancel', projectId, review.id, err));

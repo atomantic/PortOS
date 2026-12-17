@@ -35,6 +35,7 @@ import { fetchPublicResponse } from '../../lib/safeUrlFetch.js';
 import { resolveSubjectId } from './privacySubjects.js';
 import { encryptValue, decryptValue, ensureVaultKey } from '../../lib/vaultCrypto.js';
 import { toPgJson } from '../../lib/pgJson.js';
+import { registerDbRestoreCacheReset } from '../backup/dbRestoreCacheResets.js';
 
 // Cap on each registry fetch so a hung broker source can't stall a
 // user-triggered refresh indefinitely (both fetchers run under Promise.all).
@@ -295,6 +296,7 @@ export async function ensureSeeded() {
 export function resetBrokerSeedCache() {
   seedPromise = null;
 }
+registerDbRestoreCacheReset(resetBrokerSeedCache);
 
 export const resetEnsureSeededForTests = resetBrokerSeedCache;
 

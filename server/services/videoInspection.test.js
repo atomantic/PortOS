@@ -220,15 +220,9 @@ describe.skipIf(!hasFfmpeg)('inspectDownloadedVideo (real ffmpeg synthetic clips
     const corruptPath = join(PATHS.videos, 'downloaded-corrupt.mp4');
     writeFileSync(corruptPath, 'not a real mp4 file');
 
-    await expect(inspectDownloadedVideo(corruptPath)).rejects.toMatchObject({
-      status: 422,
-      code: 'VIDEO_UNREADABLE',
-    });
-    try {
-      await inspectDownloadedVideo(corruptPath);
-    } catch (err) {
-      expect(err.message).not.toContain(corruptPath);
-      expect(err.message).not.toContain(PATHS.videos);
-    }
+    const error = await inspectDownloadedVideo(corruptPath).catch((err) => err);
+    expect(error).toMatchObject({ status: 422, code: 'VIDEO_UNREADABLE' });
+    expect(error.message).not.toContain(corruptPath);
+    expect(error.message).not.toContain(PATHS.videos);
   });
 });

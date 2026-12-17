@@ -36,6 +36,7 @@ import {
   liveJobs,
   short,
   publish,
+  stopOwnedReviews,
   LIMIT_CODES,
 } from './productionRunContext.js';
 import { dispatchSlot } from './productionSlotDispatch.js';
@@ -347,4 +348,33 @@ export function advanceProduction(projectId, runId) {
   })();
   advancing.set(runId, entry);
   return entry.promise;
+}
+
+// One failed advance can be shared by every caller coalesced onto it; halt once.
+const haltedFailures = new WeakSet();
+
+/**
+ * Advance from a background continuation (a director action's tail or a
+ * completion event). Nothing at boot advances a run again, so an unexpected
+ * step throw stops the run — resumable — instead of leaving it `running` with
+ * nothing in flight. Never rejects.
+ */
+export function advanceProductionSafely(projectId, runId) {
+  return advanceProduction(projectId, runId).catch(async (err) => {
+    if (err && typeof err === 'object') {
+      if (haltedFailures.has(err)) return null;
+      haltedFailures.add(err);
+    }
+    const message = err?.message || String(err);
+    console.error(`❌ Music Video production ${short(runId)} step failed: ${message}`);
+    try {
+      const out = await halt(projectId, runId, { status: 'stopped', reason: `A step failed: ${message}`, error: message });
+      publish(projectId, out.project, out.run, { type: 'idle' });
+      // Like a director Stop: a review left running would hand its sections to a stopped run.
+      await stopOwnedReviews(projectId, out.project, out.run);
+    } catch (haltErr) {
+      console.error(`❌ Music Video production ${short(runId)} could not halt project ${projectId} after the step failure: ${haltErr.message}`);
+    }
+    return null;
+  });
 }

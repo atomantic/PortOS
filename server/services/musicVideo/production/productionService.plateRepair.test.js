@@ -10,7 +10,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../..
 
 vi.mock('../../../lib/paths.js', async (load) => makePathsProxy(await load(), { dataRoot: () => lazyTempDataRoot('portos-plate-repair-') }));
 
-const h = vi.hoisted(() => ({ store: new Map(), jobs: [], tail: Promise.resolve(), afterWrite: null }));
+const h = vi.hoisted(() => ({ store: new Map(), jobs: [], tail: Promise.resolve(), afterWrite: null, listFault: null }));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 vi.mock('../projects.js', () => {
@@ -35,7 +35,13 @@ vi.mock('../projects.js', () => {
 });
 vi.mock('../../mediaJobQueue/index.js', async () => ({
   mediaJobEvents: new (await import('events')).EventEmitter(),
-  listJobs: ({ kind } = {}) => h.jobs.filter((job) => !kind || job.kind === kind),
+  listJobs: ({ kind } = {}) => {
+    // One unreadable queue read: a transient fault inside a step (#23970).
+    const fault = h.listFault;
+    h.listFault = null;
+    if (fault) throw fault;
+    return h.jobs.filter((job) => !kind || job.kind === kind);
+  },
   cancelJob: async () => {},
 }));
 // The encoder's contract: a draft row appears on the project; nothing encodes here.
@@ -71,6 +77,7 @@ const { recordAttemptReview } = await import('../autoReview.js');
 const { mutateProjectRecord, appendSceneTakes } = await import('../projects.js');
 const { captureMusicVideoEvidence } = await import('../../../lib/musicVideo/musicVideoDependencies.js');
 const { plateRequirements, plateReviewEvidence } = await import('../../../lib/musicVideo/musicVideoPlateEvidence.js');
+const { chooseProductionRoute } = await import('./productionPool.js');
 
 registerAutoReviewCompletionListeners();
 
@@ -78,6 +85,8 @@ const PROJECT = 'mv-example';
 const dispatch = vi.fn();
 const reviewPlate = vi.fn();
 const failingPlates = new Set();
+// A route choice that throws once, mid hand-out (#23970).
+let routeFault = null;
 // A plate whose review parks until released, so another event can arrive mid-dispatch.
 let heldPlate = null;
 const holdPlate = (assetId) => {
@@ -152,6 +161,8 @@ beforeEach(() => {
   h.afterWrite = null;
   heldPlate = null;
   failingPlates.clear();
+  routeFault = null;
+  h.listFault = null;
   vi.clearAllMocks();
   dispatch.mockImplementation(async ({ stepKind, tag }) => {
     const job = { id: `job-${h.jobs.length + 1}`, kind: stepKind === 'frame' ? 'image' : 'video', status: 'queued', queuedAt: new Date().toISOString(), params: { musicVideo: tag } };
@@ -166,6 +177,12 @@ beforeEach(() => {
   });
   production.__setProductionDepsForTests({
     dispatch, reviewPlate,
+    chooseRoute: (...args) => {
+      const fault = routeFault;
+      routeFault = null;
+      if (fault) throw fault;
+      return chooseProductionRoute(...args);
+    },
     reviewPlateStrip: async ({ strip, beforeExecute }) => {
       await beforeExecute();
       return { findings: strip.slice(1).map((scene) => ({ sceneId: scene.sceneId, verdict: 'pass', note: 'Matches' })), providerId: 'reviewer-example', model: 'vision-example' };
@@ -255,6 +272,43 @@ describe('review revision diverted into a plate repair (#20709)', () => {
     await settle();
 
     expect(kinds()).toEqual(['clip:mvs-a', 'clip:mvs-a', 'clip:mvs-b']);
+  });
+
+  // Uniquely catches a thrown hand-out leaving both runs running with their sections claimed:
+  // nothing advances them again, so only a Resume could, and it would find nothing to hand out.
+  it('stops both runs and releases every section when a hand-out throws, so a Resume hands them out again (#23970)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    routeFault = new Error('route catalog unreadable');
+    await reviseDraft([shot('mvs-a', 0), shot('mvs-b', 1)], [1, 5]);
+    errors.mockRestore();
+
+    expect(productionRun()).toMatchObject({ status: 'stopped', stopReason: 'A step failed: route catalog unreadable' });
+    expect(reviewRun().status).toBe('stopped');
+    expect(kinds()).toEqual([]);
+
+    await production.resumeProduction(PROJECT, productionRun().id);
+    await settle();
+
+    expect(kinds()).toEqual(['clip:mvs-a', 'clip:mvs-b']);
+    expect(productionRun().status).toBe('running');
+  });
+
+  // Uniquely catches a thrown advance after a failed repair skipping the review's wake-up.
+  it('stops the run and still wakes its review when the advance after a failed repair throws (#23970)', async () => {
+    failingPlates.add('mvs-a.png');
+    await reviseDraft([shot('mvs-a', 0)]);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const woken = vi.spyOn(autoReview, 'onAutoReviewPlateRepairEnded');
+
+    h.listFault = new Error('queue unreadable');
+    h.jobs[0].status = 'failed';
+    mediaJobEvents.emit('failed', h.jobs[0]);
+    await settle();
+    errors.mockRestore();
+
+    expect(productionRun()).toMatchObject({ status: 'stopped', stopReason: 'A step failed: queue unreadable' });
+    expect(woken).toHaveBeenCalledExactlyOnceWith({ projectId: PROJECT, runId: reviewRun().id });
+    expect(reviewRun().status).toBe('stopped');
   });
 
   it('dispatches a hand-out even when another take event arrives while it is being claimed', async () => {

@@ -613,4 +613,52 @@ describe('native composition playback', () => {
     expect(play).not.toHaveBeenCalled();
   });
 
+  it('settles preparing instead of wedging when native preparation aborts on a socket disconnect', async () => {
+    installNative({ prepare: false });
+    const { play } = media();
+    render(<CompositionPreviewPlayer project={project} audioUrl='/song.mp3' />);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Play' })));
+    expect(playbackMessages('prepare')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    socket.connected = false;
+    await act(async () => vi.advanceTimersByTimeAsync(10000));
+    expect(play).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+  });
+
+  it('keeps playing through a duration/fps metadata update instead of silently pausing the audio', async () => {
+    const native = installNative();
+    const { pause, raf } = media({ holdClock: true });
+    const { container } = render(<CompositionPreviewPlayer project={project} audioUrl='/song.mp3' />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Play' })));
+    const audio = container.querySelector('audio');
+    pause.mockClear();
+    await act(async () => receive('opened', { ...native.session(), durationSec: 12, fps: 24, playback: { version: 1 } }));
+    expect(screen.getByText(/\/ 12\.0s/)).toBeInTheDocument();
+    expect(pause).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    for (let i = 1; i <= 12; i += 1) {
+      audio.currentTime = i / 100;
+      native.advance(10);
+      act(() => raf.mock.calls.at(-1)[0]());
+    }
+    expect(playbackMessages('play')).toHaveLength(1);
+    expect(pause).not.toHaveBeenCalled();
+  });
+
+  it('restarts from zero when Play is pressed after the song ended', async () => {
+    installNative({ prepare: false });
+    media();
+    vi.spyOn(HTMLMediaElement.prototype, 'ended', 'get').mockReturnValue(true);
+    const { container } = render(<CompositionPreviewPlayer project={project} audioUrl='/song.mp3' />);
+    const audio = container.querySelector('audio');
+    audio.currentTime = 10;
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(playbackMessages('prepare')).toHaveLength(1));
+    expect(playbackMessages('prepare')[0].t).toBe(0);
+    expect(audio.currentTime).toBe(0);
+  });
+
 });

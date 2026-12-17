@@ -1385,6 +1385,36 @@ describe('local render failure delivery', () => {
   });
 });
 
+describe('local render output cleanup (#24011)', () => {
+  afterEach(() => { admissionFault.error = null; });
+
+  it.each([
+    ['failed exit', { code: 1 }],
+    ['cancel', { code: null, cancels: true }],
+    ['refused backup publication', { code: 0, refused: true }],
+  ])('leaves no PNG in the gallery after a %s', async (_label, { code, cancels, refused }) => {
+    mockResolveFlux2Python.mockReturnValue('/fake/venv-flux2/bin/python3');
+    mockIsFlux2VenvHealthy.mockResolvedValue(true);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = vi.fn();
+    mockSpawn.mockReturnValue(child);
+    const { imageGenEvents } = await import('../imageGenEvents.js');
+    const { cancel } = await import('./local.js');
+    const failed = new Promise((resolve) => imageGenEvents.once('failed', resolve));
+    const { jobId, filename } = await generateImage({ modelId: 'qwen-image-2.1', prompt: 'a fox' });
+    writeFileSync(join(PATHS.images, filename), 'partial');
+
+    if (cancels) cancel(jobId);
+    if (refused) admissionFault.error = new Error('backup publication refused');
+    child.emit('close', code);
+    await failed;
+
+    expect((await listGallery()).map((item) => item.filename)).not.toContain(filename);
+  });
+});
+
 // Regression (#8905): proc.on('close', async …) had no outer try/catch, so a
 // throw from the post-render work (rejectDegenerateFrame, autoCleanGeneratedImage,
 // …) escaped as an unhandled rejection instead of settling the job — leaving it
