@@ -49,6 +49,7 @@ export const SIMPLE_BRIDGES = [
   { emitter: settingsEvents, event: 'usage:provider-classes-updated', channel: 'usage:provider-classes-updated', payload: noPayload },
   { emitter: updateEvents, event: 'update:available', channel: 'portos:update:available' },
   { emitter: updateEvents, event: 'update:checked', channel: 'portos:update:checked' },
+  { emitter: updateEvents, event: 'update:install-state', channel: 'portos:update:install-state' },
   // Importer analyze-phase stage progress; each frame carries a `runId` so the
   // client ignores stragglers from a prior run.
   { emitter: importerEvents, event: 'progress', channel: 'importer:progress' },

@@ -37,17 +37,20 @@ vi.mock('../lib/gitRemote.js', () => ({
 // Keep getUpdateStatus unit tests hermetic — install-sync detection has its own
 // suite (installState.test.js); here it must not spawn real git/fs.
 vi.mock('./installState.js', () => ({
-  getInstallState: vi.fn().mockResolvedValue(null)
+  getInstallState: vi.fn().mockResolvedValue(null),
+  getCachedInstallState: vi.fn().mockReturnValue(null)
 }));
 
 import { readJSONFile, ensureDir, atomicWrite } from '../lib/fileUtils.js';
 import { readFile, unlink } from 'fs/promises';
 import { execGh } from './github/github.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
+import { getInstallState, getCachedInstallState } from './installState.js';
 import {
   compareSemver,
   getCurrentVersion,
   getUpdateStatus,
+  getShellUpdateStatus,
   ignoreVersion,
   clearIgnored,
   checkForUpdate,
@@ -1044,5 +1047,25 @@ describe('startUpdateScheduler', () => {
       vi.clearAllTimers();
       vi.useRealTimers();
     }
+  });
+});
+
+describe('getShellUpdateStatus install state', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValue({ ignoredVersions: [], latestRelease: null });
+    readFile.mockResolvedValue(JSON.stringify({ version: '1.0.0' }));
+  });
+
+  it('serves the remembered install state without a fresh read', async () => {
+    getCachedInstallState.mockReturnValue({ outOfSync: true, currentCommit: 'abc', staleDeps: { stale: true } });
+    const status = await getShellUpdateStatus();
+    expect(status.installState).toEqual({ outOfSync: true, currentCommit: 'abc' });
+    expect(getInstallState).not.toHaveBeenCalled();
+  });
+
+  it('reports a null install state before the first read finishes', async () => {
+    getCachedInstallState.mockReturnValue(null);
+    expect((await getShellUpdateStatus()).installState).toBeNull();
   });
 });

@@ -222,6 +222,17 @@ describe('UpdateBanners', () => {
     expect(screen.queryByText(/Update available/)).toBeNull();
   });
 
+  it('raises out-of-sync from the pushed refresh when bootstrap had no install state, and clears it', async () => {
+    getUpdateStatus.mockResolvedValue({ installState: null });
+    renderBanners();
+    await flush();
+    expect(screen.queryByText(/Install out of sync/)).toBeNull();
+    act(() => handlers.get('portos:update:install-state')({ outOfSync: true, currentCommit: 'abc123' }));
+    expect(await screen.findByText(/Install out of sync/)).toBeTruthy();
+    act(() => handlers.get('portos:update:install-state')({ outOfSync: false, currentCommit: 'abc123' }));
+    await waitFor(() => expect(screen.queryByText(/Install out of sync/)).toBeNull());
+  });
+
   it('re-raises out-of-sync after a later pull moves the commit', async () => {
     localStorage.setItem(__internal.OUT_OF_SYNC_DISMISS_KEY, 'abc123');
     getUpdateStatus.mockResolvedValue({
