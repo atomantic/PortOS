@@ -29,6 +29,44 @@ import { readResponseJson } from './readResponseJson.js';
 import { describeTransportError, fetchWithPreHeaderRetry, isReplaySafeLocalRequest } from './aiToolkit/internal/preHeaderRetry.js';
 
 /**
+ * Deliver a stats record to the caller's listener. Guarded because a broken
+ * listener must not take down a live generation.
+ */
+function emitUsageSafely(onStats, label, stats) {
+  if (typeof onStats !== 'function') return;
+  try { onStats(stats); }
+  catch (err) { console.error(`❌ ${label}: usage listener failed: ${err.message}`); }
+}
+
+/**
+ * Yield the newline-delimited lines of a streamed body. Always flushes the
+ * decoder at EOF (a multibyte character split across the last chunk would
+ * otherwise be dropped) and always cancels the reader on every exit path:
+ * normal end, consumer `break`, or a throw mid-read.
+ *
+ * `shouldStop` is checked before and after each read; a stop still flushes any
+ * partial trailing line, matching the natural-EOF path.
+ */
+async function* readDecodedLines(reader, { shouldStop = () => false } = {}) {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (!shouldStop()) {
+      const { done, value } = await reader.read();
+      if (done || shouldStop()) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) yield line;
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) yield buffer;
+  } finally {
+    await reader.cancel?.().catch(() => {});
+  }
+}
+
+/**
  * Parse one OpenAI-style SSE `data:` line into its content/reasoning delta and,
  * when the daemon sent one, its `usage` block.
  *
@@ -358,45 +396,48 @@ export async function* iterateOpenAiChat({
   }).catch((err) => ({ ok: false, status: 0, error: describeTransportError(err) }));
 
   try {
-    let response = await post(includeUsage, credentialSession?.apiKey ?? null);
+    let sentUsage = includeUsage;
+    let response = await post(sentUsage, credentialSession?.apiKey ?? null);
     // `stream_options` is standard OpenAI, but a stricter daemon (or an older
     // build) can reject an unknown body key outright. Token counts are a
-    // nice-to-have; the generation is not — so drop the ask and retry once rather
+    // nice-to-have; the generation is not — so drop the ask and retry rather
     // than failing a run over a metric. Narrowed to the two codes that actually
     // mean "I did not like this body": a 401 (key-gated vLLM), a 404, a 5xx, or a
     // transport error all say nothing about `stream_options`, and retrying them
     // would double every real failure.
+    //
+    // The check runs on every pass so a rotated credential whose endpoint
+    // rejects `stream_options` falls back too, rather than that rejection being
+    // blamed on the key. A key-specific failure otherwise rotates within the
+    // service's pool before it becomes the run's failure; the session answers
+    // false once no other key is ready, and the last failure is thrown below.
     let responseErrorBody = '';
-    const mayRejectUsage = !response.ok
-      && includeUsage
-      && (response.status === 400 || response.status === 422)
-      && !requestSignal?.aborted;
-    if (mayRejectUsage) {
-      // A bad model or request can also be a 400/422. Inspect the body before
-      // caching endpoint capability, otherwise one unrelated failure disables
-      // exact usage collection for every later sample on this daemon.
-      responseErrorBody = typeof response.clone === 'function'
-        ? await response.clone().text().catch(() => '')
-        : (response.text ? await response.text().catch(() => '') : response.error || '');
-      if (noteUsageOptionRejection(url, response.status, responseErrorBody)) {
-        console.log(`⚠️  Local LLM: ${model} rejected stream_options (${response.status}) — retrying without usage reporting`);
-        // Drain the rejected response so its socket is released before the retry.
-        await response.body?.cancel?.().catch(() => {});
-        responseErrorBody = '';
-        response = await post(false, credentialSession?.apiKey ?? null);
+    while (!response.ok && !requestSignal?.aborted) {
+      if (sentUsage && (response.status === 400 || response.status === 422)) {
+        // A bad model or request can also be a 400/422. Inspect the body before
+        // caching endpoint capability, otherwise one unrelated failure disables
+        // exact usage collection for every later sample on this daemon.
+        responseErrorBody = typeof response.clone === 'function'
+          ? await response.clone().text().catch(() => '')
+          : (response.text ? await response.text().catch(() => '') : response.error || '');
+        if (noteUsageOptionRejection(url, response.status, responseErrorBody)) {
+          console.log(`⚠️  Local LLM: ${model} rejected stream_options (${response.status}) — retrying without usage reporting`);
+          // Drain the rejected response so its socket is released before the retry.
+          await response.body?.cancel?.().catch(() => {});
+          responseErrorBody = '';
+          sentUsage = false;
+          response = await post(false, credentialSession?.apiKey ?? null);
+          continue;
+        }
       }
-    }
-
-    // A key-specific failure rotates within the service's pool before it
-    // becomes the run's failure; the session answers false once no other key is
-    // ready, and the last failure is thrown below exactly as a lone one was.
-    while (!response.ok && credentialSession && !requestSignal?.aborted) {
+      if (!credentialSession) break;
       const failureBody = responseErrorBody || (response.text ? await response.text().catch(() => '') : response.error || '');
       const retry = await credentialSession.onFailure({ status: response.status || 0, body: failureBody, headers: response.headers }, { signal: requestSignal });
       responseErrorBody = failureBody;
       if (!retry) break;
       responseErrorBody = '';
-      response = await post(includeUsage && usageOptionSupported(url), credentialSession.apiKey);
+      sentUsage = includeUsage && usageOptionSupported(url);
+      response = await post(sentUsage, credentialSession.apiKey);
     }
     if (response.ok) credentialSession?.onSuccess();
 
@@ -409,11 +450,7 @@ export async function* iterateOpenAiChat({
     // — a timed-out run still measured real tokens up to the cut, and dropping
     // them would report "not measured" for a sample that was in fact measured.
     // Guarded because a broken listener must not take down a live generation.
-    const emitStats = (stats) => {
-      if (typeof onStats !== 'function') return;
-      try { onStats(stats); }
-      catch (err) { console.error(`❌ Local LLM: usage listener failed: ${err.message}`); }
-    };
+    const emitStats = (stats) => emitUsageSafely(onStats, 'Local LLM', stats);
 
     if (!response.body?.getReader) {
       // A non-streaming 200 (some daemons ignore `stream: true`). Read it whole
@@ -432,8 +469,6 @@ export async function* iterateOpenAiChat({
     }
 
     const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let output = '';
     let reasoning = '';
     // Token counts as the daemon reported them, plus the streamed-frame fallback.
@@ -481,27 +516,12 @@ export async function* iterateOpenAiChat({
     // throw, surface the tokens already streamed (attached to the error) instead
     // of discarding them.
     try {
-      let terminal = false;
-      while (!terminal && (!stopOnAbort || !signal?.aborted)) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (stopOnAbort && signal?.aborted) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-          const consumed = consumeLine(line);
-          for (const chunk of consumed.chunks) yield chunk;
-          if (consumed.terminal) {
-            terminal = true;
-            break;
-          }
-        }
-      }
-      buffer += decoder.decode();
-      if (!terminal && buffer.trim()) {
-        const consumed = consumeLine(buffer);
+      // Breaking at the terminal marker closes the line reader, which cancels
+      // the reader even when the provider keeps the socket open.
+      for await (const line of readDecodedLines(reader, { shouldStop: () => stopOnAbort && signal?.aborted })) {
+        const consumed = consumeLine(line);
         for (const chunk of consumed.chunks) yield chunk;
+        if (consumed.terminal) break;
       }
     } catch (err) {
       err.partialOutput = resolvePartialOutput({ output, reasoning });
@@ -521,7 +541,6 @@ export async function* iterateOpenAiChat({
           ...(runtime.completionMs !== undefined ? { completionMs: runtime.completionMs } : {}),
           estimated: runtime.completionTokens === undefined && contentFrames > 0,
         });
-      await reader.cancel().catch(() => {});
     }
   } catch (err) {
     // The iterator is the quiet cancellation seam used by Ask. The convenience
@@ -617,7 +636,7 @@ export async function streamOllamaChat({
     ...(Number.isFinite(Number(temperature)) ? { temperature: Number(temperature) } : {}),
     ...(Number.isFinite(Number(maxTokens)) && Number(maxTokens) > 0 ? { num_predict: Number(maxTokens) } : {}),
   };
-  const response = await fetch(url, {
+  const response = await fetchWithPreHeaderRetry(() => fetch(url, {
     method: 'POST',
     headers,
     signal,
@@ -628,18 +647,17 @@ export async function streamOllamaChat({
       ...(Object.keys(options).length ? { options } : {}),
       ...(typeof think === 'boolean' ? { think } : {}),
     }),
-  }).catch((err) => ({ ok: false, status: 0, error: err.message }));
+  }), {
+    signal,
+    allowReplay: isReplaySafeLocalRequest({ endpoint, apiKey }),
+  }).catch((err) => ({ ok: false, status: 0, error: describeTransportError(err) }));
 
   if (!response.ok) {
     const body = response.text ? await response.text().catch(() => '') : response.error || '';
     throw new Error(`Ollama returned ${response.status || 0}: ${body || response.error || response.statusText || 'request failed'}`);
   }
 
-  const emitStats = (stats) => {
-    if (typeof onStats !== 'function') return;
-    try { onStats(stats); }
-    catch (err) { console.error(`❌ Local LLM: Ollama usage listener failed: ${err.message}`); }
-  };
+  const emitStats = (stats) => emitUsageSafely(onStats, 'Local LLM: Ollama', stats);
 
   let output = '';
   let reasoning = '';
@@ -647,7 +665,6 @@ export async function streamOllamaChat({
   let contentFrames = 0;
   let promptMs = null;
   let completionMs = null;
-  let reader = null;
 
   const consumeLine = async (rawLine) => {
     const frame = parseOllamaStreamFrame(rawLine);
@@ -675,18 +692,7 @@ export async function streamOllamaChat({
       const body = await response.text?.() || '';
       for (const line of body.split(/\r?\n/)) await consumeLine(line);
     } else {
-      reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) await consumeLine(line);
-      }
-      if (buffer.trim()) await consumeLine(buffer);
+      for await (const line of readDecodedLines(response.body.getReader())) await consumeLine(line);
     }
   } catch (err) {
     err.partialOutput = resolvePartialOutput({ output, reasoning });
@@ -703,7 +709,6 @@ export async function streamOllamaChat({
       estimated: reported.completionTokens === null && contentFrames > 0,
       ...(reported.completionTokens === null && contentFrames > 0 ? { completionTokens: contentFrames } : {}),
     });
-    await reader?.cancel?.().catch(() => {});
   }
 
   return resolvePartialOutput({ output, reasoning });
