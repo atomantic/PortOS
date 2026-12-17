@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { execFile, spawn } from '../lib/childProcess.js';
 import { atomicWrite } from '../lib/fileCore.js';
 import { PATHS } from '../lib/paths.js';
+import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits, streamResumableDownload } from '../lib/downloadPreflight.js';
 
 export const OMLX_VERSION = '0.8.5';
@@ -73,10 +74,21 @@ export async function removeOmlxReleases(root = omlxRoot()) {
 }
 
 async function downloadBundle({ url, archive, sha256, signal }) {
-  return streamResumableDownload({
-    url, destPath: archive, expectedSha256: sha256, idleStallTimeoutMs: 60_000,
-    signal: AbortSignal.any([AbortSignal.timeout(20 * 60_000), ...(signal ? [signal] : [])]),
-  });
+  const idle = new AbortController();
+  try {
+    return await streamResumableDownload({
+      url, destPath: archive, expectedSha256: sha256, idleStallTimeoutMs: 60_000,
+      signal: AbortSignal.any([AbortSignal.timeout(20 * 60_000), idle.signal, ...(signal ? [signal] : [])]),
+      onIdleStall: () => idle.abort(new ServerError(
+        'The oMLX release download stalled for one minute. Retry Install or Update to resume.',
+        { status: 504, code: 'OMLX_DOWNLOAD_STALLED' },
+      )),
+    });
+  } catch (err) {
+    // The stream pipeline can reject with a generic AbortError instead of the signal's reason.
+    if (idle.signal.aborted) throw idle.signal.reason;
+    throw err;
+  }
 }
 
 const probePort = () => new Promise((resolve, reject) => {

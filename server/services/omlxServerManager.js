@@ -48,7 +48,7 @@ export async function probeOmlxEndpoint(pid, request = fetch) {
   }).then((response) => response.ok ? response.json() : null).catch(() => null);
   return health?.status === 'healthy' && health.pid === pid;
 }
-export async function getOmlxRuntimeStatus() {
+export async function getOmlxRuntimeStatus({ includeLogs = false } = {}) {
   if (!usesInstallSidecars()) return { supported: false, state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
   if (!await omlxRelease()) return { supported: false, state: 'unsupported', reason: OMLX_UNSUPPORTED_REASON };
   const version = await readInstalledOmlxVersion();
@@ -59,6 +59,11 @@ export async function getOmlxRuntimeStatus() {
   const occupied = !managed && await daemon.hasListener();
   const nameAvailable = status.owned || status.app?.status === 'not_found';
   const operation = daemon.operation();
+  // An owned PM2 entry that is not active has exited; PortOS Stop deletes the
+  // entry, so errored/stopped here means a crash, not a user stop.
+  const crashed = status.owned && !managed && ['errored', 'stopped'].includes(status.app?.status);
+  const state = !status.app ? 'unknown' : managed ? (online ? 'running' : 'starting')
+    : occupied ? 'external' : crashed ? 'error' : version ? 'stopped' : 'missing';
   return {
     supported: true, installed: version != null, version, targetVersion: OMLX_VERSION,
     updateAvailable: version != null && version !== OMLX_VERSION,
@@ -66,8 +71,8 @@ export async function getOmlxRuntimeStatus() {
     canInstall: nameAvailable, canStart: nameAvailable,
     managed, installing: operation === 'install',
     operation, endpoint: `${ENDPOINT}/v1`,
-    state: !status.app ? 'unknown' : managed ? (online ? 'running' : 'starting')
-      : occupied ? 'external' : version ? 'stopped' : 'missing',
+    state, recentLogs: includeLogs ? await daemon.recentLogs(status) : [],
+    ...(state === 'error' ? { reason: 'oMLX exited unexpectedly. Check the recent logs, then use Start to retry or Install to repair.' } : {}),
   };
 }
 
