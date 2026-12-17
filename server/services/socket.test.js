@@ -218,7 +218,7 @@ describe('socket.js — initSocket', () => {
     }
   });
 
-  it('isolates peer sockets from operator cos events and global operator broadcasts', () => {
+  it('isolates peer sockets from operator cos events and global operator broadcasts', async () => {
     const operator = makeSocket('operator');
     const peer = makeSocket('peer');
     peer.data.portosAuthMethod = 'peer';
@@ -233,10 +233,12 @@ describe('socket.js — initSocket', () => {
     const emitCos = (name, payload) =>
       queueListeners.cos.filter(([event]) => event === name).forEach(([, handler]) => handler(payload));
     emitCos('memory:created', { id: 'example-memory' });
+    emitCos('agent:spawned', { id: 'example-agent', metadata: {} });
     emitCos('agent:output', { agentId: 'example-agent', line: 'x' });
+    await Promise.resolve();
     expect(operator.emitted.map(([n]) => n)).toEqual(expect.arrayContaining(['cos:memory:created', 'cos:agent:output']));
     expect(peer.emitted.map(([n]) => n).filter((n) => n.startsWith('cos:') && !n.endsWith(':subscribed')))
-      .toEqual(['cos:agent:output']);
+      .toEqual(['cos:agent:spawned', 'cos:agent:output']);
     queueListeners.brain.filter(([event]) => event === 'classified').forEach(([, handler]) => handler({ entryId: 'example' }));
     expect(io.emitted).toContainEqual(['brain:classified', { entryId: 'example' }]);
     expect(io.excepted).toContainEqual(['brain:classified', 'peer-sockets']);
@@ -2300,7 +2302,9 @@ describe('command and CoS stream authorization (#19353, #23138)', () => {
       for (const [event, handler] of queueListeners.cos) if (event === name) handler(payload);
     };
     emitCos('memory:created', { id: 'example-memory' });
+    emitCos('agent:spawned', { id: 'example-agent', metadata: {} });
     emitCos('agent:output', { agentId: 'example-agent', line: 'example' });
+    await Promise.resolve();
 
     expect(Boolean(allowed.mock.calls.length)).toBe(agentOutput);
     if (!agentOutput) {
