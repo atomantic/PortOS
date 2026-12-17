@@ -5,7 +5,6 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { moodBoardItemSrc } from '../../../client/src/lib/moodBoardItemSrc.js';
 import {
   buildBoardRecord,
   applyBoardPatch,
@@ -18,7 +17,6 @@ import {
   imageUrlToAppAsset,
   MAX_ITEMS_PER_BOARD,
   summarizeBoard,
-  hasItemDisplaySource,
   SUMMARY_PREVIEW_ITEMS,
   applyPinterestLink,
   healPinterestFeedRecord,
@@ -743,23 +741,5 @@ describe('board-card summaries', () => {
       hasTaste: false, hasStyle: true, itemCounts: { total: 0 }, analysis: { analyzed: 0, media: 0 }, visualCount: 0, previewItems: [],
     });
     expect(summarizeBoard({ id: 'mb-3', name: 'No items column', items: null }).itemCounts.total).toBe(0);
-  });
-
-  // The card filters the previews it receives with moodBoardItemSrc, so the server's notion of a
-  // visual item must match it exactly or "+N" and the cover would drift from the old full-board view.
-  it.each([
-    [{ type: 'image', imageUrl: 'https://example.com/a.png' }],
-    [{ type: 'image', mediaKey: 'image:a.png' }],
-    [{ type: 'image', mediaKey: 'video:job-7' }],
-    [{ type: 'video', mediaKey: 'video:clip.mp4' }],
-    [{ type: 'video', mediaKey: 'video:.mp4' }],
-    [{ type: 'video', mediaKey: 'video:clip' }],
-    [{ type: 'video', mediaKey: 'image:thumb.png' }],
-    [{ type: 'video' }],
-    [{ type: 'text', text: 'note' }],
-    [{ type: 'image', imageUrl: '' }],
-    [{ type: 'image', mediaKey: 42 }],
-  ])('treats %j as a display source exactly when moodBoardItemSrc resolves one', (item) => {
-    expect(hasItemDisplaySource(item)).toBe(Boolean(moodBoardItemSrc(item)));
   });
 });

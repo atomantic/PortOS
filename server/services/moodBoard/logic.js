@@ -19,6 +19,7 @@ import { localImageFilename, assetBasename } from '../../lib/localImageFilename.
 import { isVideoItemMediaKey } from '../../lib/moodBoardValidation.js';
 import { isStr } from '../../lib/textUtils.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
+import { hasItemDisplaySource } from '../../lib/mediaItemKey.js';
 
 // Bound the inline items[] so a single board row's JSONB can't grow without
 // limit (a board is loaded/serialized whole on every read/write). Far above any
@@ -649,19 +650,6 @@ export function frameSampleTimes(durationSec, count) {
 
 /** Thumbnails a card can show: the cover plus four strip tiles. */
 export const SUMMARY_PREVIEW_ITEMS = 5;
-
-/**
- * True when an item resolves to a display image: an explicit `imageUrl`, a pinned
- * `image:<file>` key, or a `video:<file>` key whose derived thumbnail has a name.
- * Mirrors `moodBoardItemSrc` in client/src/lib/moodBoardItemSrc.js — the card
- * filters the previews it receives with that function, so the two must agree.
- */
-export function hasItemDisplaySource(item) {
-  if (item?.imageUrl) return true;
-  const key = typeof item?.mediaKey === 'string' ? item.mediaKey : '';
-  if (key.startsWith('image:')) return true;
-  return item?.type === 'video' && key.startsWith('video:') && key.slice('video:'.length).replace(/\.[a-z0-9]+$/i, '') !== '';
-}
 
 /**
  * Fold one `listBoardSummaries` row into the card shape: counts by type, how many

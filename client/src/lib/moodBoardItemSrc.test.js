@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { hasItemDisplaySource } from '../../../server/lib/mediaItemKey.js';
 import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource, moodBoardPosterSrc } from './moodBoardItemSrc';
 
 describe('moodBoardItemSrc', () => {
@@ -96,3 +97,23 @@ describe('moodBoardPosterSrc', () => {
   });
 });
 // @vitest-environment node
+
+// The mood-board summary route picks its preview items with the server's hasItemDisplaySource; the card
+// then filters them with moodBoardItemSrc, so the two must agree or "+N" and the cover would drift.
+describe('server display-source parity', () => {
+  it.each([
+    [{ type: 'image', imageUrl: 'https://example.com/a.png' }],
+    [{ type: 'image', mediaKey: 'image:a.png' }],
+    [{ type: 'image', mediaKey: 'video:job-7' }],
+    [{ type: 'video', mediaKey: 'video:clip.mp4' }],
+    [{ type: 'video', mediaKey: 'video:.mp4' }],
+    [{ type: 'video', mediaKey: 'video:clip' }],
+    [{ type: 'video', mediaKey: 'image:thumb.png' }],
+    [{ type: 'video' }],
+    [{ type: 'text', text: 'note' }],
+    [{ type: 'image', imageUrl: '' }],
+    [{ type: 'image', mediaKey: 42 }],
+  ])('treats %j as visual exactly when moodBoardItemSrc resolves a source', (item) => {
+    expect(hasItemDisplaySource(item)).toBe(Boolean(moodBoardItemSrc(item)));
+  });
+});
