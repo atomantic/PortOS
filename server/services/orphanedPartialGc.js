@@ -16,7 +16,9 @@ import { dirname } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
 import { isAnyDownloadInFlight, sweepOrphanedPartials, ORPHANED_PARTIAL_MAX_AGE_MS } from '../lib/downloadPreflight.js';
 import { SPEC_DECODE_PRESETS, SPEC_MODEL_ROLES, resolveSpecModelPath } from '../lib/specDecodePresets.js';
-import './specDecodeModels.js';
+import { hubPresetFile } from './specDecodeModels.js';
+import { mkserveCheckpointsDir } from './mkserveRuntimeInstall.js';
+import { splashRoot } from './splashManagedRuntime.js';
 import { getModelsDir as getOllamaModelsDir } from './ollamaManager.js';
 import { getModelsDir as getLmStudioModelsDir } from './lmStudioManager.js';
 import { slotstreamCacheDir } from '../lib/slotstreamModels.js';
@@ -46,6 +48,9 @@ export async function collectPartialSweepDirs() {
     for (const role of SPEC_MODEL_ROLES) {
       const path = preset[role]?.path;
       if (path) dirs.add(dirname(resolveSpecModelPath(path)));
+      // Shipped presets write into PortOS's own hub-cache snapshot instead.
+      // Name only that snapshot so unrelated Hugging Face downloads stay alone.
+      if (preset[role]?.repo) dirs.add(dirname(hubPresetFile(preset[role].repo, 'placeholder')));
     }
   }
   dirs.add(getOllamaModelsDir());
@@ -56,6 +61,10 @@ export async function collectPartialSweepDirs() {
   dirs.add(slotstreamCacheDir());
   // Only PortOS's pinned MOSS snapshot; do not sweep unrelated Hugging Face downloads.
   dirs.add(mossSnapshot());
+  // mkserve's ~20 GB checkpoint outlives Uninstall, and Splash's release
+  // archive resumes from a `.partial`; both can be abandoned mid-transfer.
+  dirs.add(mkserveCheckpointsDir());
+  dirs.add(splashRoot());
   return [...dirs];
 }
 
