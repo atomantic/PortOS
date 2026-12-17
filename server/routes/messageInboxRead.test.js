@@ -127,7 +127,8 @@ describe('inbox summary reads through the production HTTP/service boundary', () 
     expect((await first).messages[0].evaluation).toEqual({ action: 'keep', priority: 'high' });
     expect(await joined).toEqual(await first);
     expect((await inbox()).body.messages[0].evaluation).toEqual({ action: 'keep', priority: 'high' });
-    expect(tryReadFile).toHaveBeenCalledTimes(3);
+    // Summary read plus the post-evaluation inbox read; the evaluation's own strict read bypasses tryReadFile.
+    expect(tryReadFile).toHaveBeenCalledTimes(2);
   });
 
   it('rejects repeated query fields as a validation error before reading any cache', async () => {
