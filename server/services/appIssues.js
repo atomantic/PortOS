@@ -640,8 +640,7 @@ export const scrubForgeIssueText = (value) => {
  * shape every filer already returns on refusal. GitLab has no equivalently
  * cheap reachability probe (`ensureForgeReachable` is gh-specific), so a
  * non-`gh` cli is always reported reachable. One definition instead of the
- * two near-duplicate inline blocks `persistentMindIssueCapability.js` and
- * `goalFidelityFollowUp.js` each carried (#7687). `forgeFiler.js`'s callers
+ * inline block `persistentMindIssueCapability.js` carried (#7687). `forgeFiler.js`'s callers
  * don't currently resolve a hostname to pass in, so this doesn't by itself
  * close that filer's reachability gap — tracked in #7695.
  */
@@ -702,11 +701,10 @@ export async function ensureForgeIssueLabels({ cli, exec, cwd, env, repo = null,
  * (the Layered Intelligence loop) never resolved either shape — it only ever
  * had `cli`/`cwd`/`env` and its own injectable `exec` — so this accepts what
  * every caller already has instead of forcing one caller's resolution shape
- * onto the other two. `persistentMindIssueCapability.js` and
- * `goalFidelityFollowUp.js` keep their own early reachability probe (via the
- * same `probeForgeReachability` this uses) ahead of their pre-file duplicate
- * check — an unreachable forge should short-circuit before that read, not
- * after — so they omit `hostname` here to avoid probing twice.
+ * onto the other two. `persistentMindIssueCapability.js` keeps its own early
+ * reachability probe (via the same `probeForgeReachability` this uses) ahead of
+ * its pre-file duplicate check — an unreachable forge should short-circuit
+ * before that read, not after — so it omits `hostname` here to avoid probing twice.
  *
  * @param {object} args
  * @param {'gh'|'glab'} args.cli

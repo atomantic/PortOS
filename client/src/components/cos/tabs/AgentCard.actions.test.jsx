@@ -438,7 +438,7 @@ describe('AgentCard goal fidelity', () => {
     expect(screen.getByText('no tests were run')).toBeInTheDocument();
   });
 
-  it('shows an overturned verdict with its context gap and hides the investigation action', () => {
+  it('shows an overturned verdict recorded on an older run with its context gap, and still offers the investigation action', () => {
     render(
       <MemoryRouter>
         <AgentCard agent={withReview({
@@ -455,12 +455,10 @@ describe('AgentCard goal fidelity', () => {
 
     expect(screen.getByText('Goal fidelity:', { exact: false })).toHaveTextContent('Overturned');
     expect(screen.getByText(/context gap: work-outside-diff/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Investigate findings' })).toBeInTheDocument();
   });
 
-  // #7690: the automatic follow-up — the finding's durable half. What it did
-  // belongs beside the verdict, or a filed issue is unreachable from the card
-  // that reported the problem.
+  // Runs recorded before the automatic follow-up was removed still carry what it did.
   it('links the issue the follow-up filed and the task it queued', () => {
     render(
       <MemoryRouter>
@@ -526,9 +524,6 @@ describe('AgentCard goal fidelity', () => {
       </MemoryRouter>
     );
     expect(screen.getByRole('link', { name: 'Follow-up task awaiting your approval' })).toBeInTheDocument();
-    // Still no manual button: the answer is to approve the task that exists,
-    // not to queue an unheld duplicate beside it.
-    expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
   });
 
   it('names a folded duplicate task as folded, not freshly queued', () => {
@@ -543,20 +538,12 @@ describe('AgentCard goal fidelity', () => {
     expect(screen.getByRole('link', { name: 'Folded into the follow-up task already open' })).toBeInTheDocument();
   });
 
-  // Offering the manual button after the automation already queued a task would
-  // put two agents on one finding.
-  it('withdraws the manual button once the follow-up queued a task, and keeps it otherwise', () => {
-    const { unmount } = render(
-      <MemoryRouter>
-        <AgentCard agent={withReview({ verdict: 'rethink', followUp: { taskId: 'cos-9' } })} completed />
-      </MemoryRouter>
-    );
-    expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
-    unmount();
-
+  // Nothing queues a task automatically any more, so the button shows for every
+  // fix-first/rethink verdict, including runs recorded with an older follow-up.
+  it('offers the manual button for every finding, even on a run with a recorded follow-up task', () => {
     render(
       <MemoryRouter>
-        <AgentCard agent={withReview({ verdict: 'rethink', followUp: { issue: { number: 42, url: 'u' } } })} completed />
+        <AgentCard agent={withReview({ verdict: 'rethink', followUp: { taskId: 'cos-9' } })} completed />
       </MemoryRouter>
     );
     expect(screen.getByRole('button', { name: 'Investigate findings' })).toBeInTheDocument();

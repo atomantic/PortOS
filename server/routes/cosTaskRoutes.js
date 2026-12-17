@@ -9,7 +9,6 @@ import {
   updateCosTaskSchema,
   challengeTaskSchema,
   resolveChallengeSchema,
-  goalFidelityFalsePositiveSchema,
   cosTaskDeleteQuerySchema,
   cosTaskReorderBodySchema,
   cosTaskSpawnBodySchema,
@@ -38,7 +37,6 @@ import { NON_PM2_TYPES } from '../services/appProcessTypes.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
 import { recordUserAction } from '../services/userActions.js';
 import { fileInvestigationTask } from '../services/investigationTaskProducer.js';
-import { reportGoalFidelityFalsePositive } from '../services/goalFidelityCalibration.js';
 import { projectPreflightSource, projectPreflightTask } from '../services/preflightActivity.js';
 import { CLIENT_INVESTIGATION_DELIVERY, clientInvestigationFingerprint } from '../lib/investigationTasks.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -642,18 +640,6 @@ router.post('/tasks/:id/challenge/resolve', asyncHandler(async (req, res) => {
       : result.code === 'RECHECK_FAILED' ? 502 : 400;
     throw new ServerError(result.error, { status, code: result.code || 'RESOLVE_FAILED' });
   }
-  res.json(result);
-}));
-
-// POST /api/cos/goal-fidelity/false-positive - A follow-up investigator reports that
-// a goal-fidelity finding was WRONG: the objective was delivered and the reviewer
-// misjudged it. Stamps `overturned` (gap, time) on the judged run(s), live or
-// archived, and queues nothing (#21612). Never 4xx on a report it cannot act on —
-// the refusal reason rides in the body, because the reporting agent's job is to
-// say what it found, not to retry a decision it does not own.
-router.post('/goal-fidelity/false-positive', asyncHandler(async (req, res) => {
-  const report = validateRequest(goalFidelityFalsePositiveSchema, req.body);
-  const result = await reportGoalFidelityFalsePositive(report);
   res.json(result);
 }));
 

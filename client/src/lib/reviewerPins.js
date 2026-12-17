@@ -39,13 +39,6 @@ export {
   reviewerEffortLevels,
 } from '../../../server/lib/reviewerVocabulary.js';
 
-// Which goal-fidelity verdicts fire the follow-up actions (file an issue /
-// queue a fix). Mirror of GOAL_FIDELITY_FOLLOW_UP_TRIGGERS in
-// server/lib/goalFidelityFollowUp.js — the settings schema is a `z.enum` over
-// it, so a value offered here but absent there 400s the whole settings save.
-export const GOAL_FIDELITY_FOLLOW_UP_TRIGGERS = Object.freeze(['rethink', 'any-finding']);
-export const DEFAULT_GOAL_FIDELITY_FOLLOW_UP_TRIGGER = 'rethink';
-
 // Strip slashdo token delimiters as the user types, while preserving spaces in model ids.
 const reviewerModelDelimiters = new RegExp(REVIEWER_MODEL_FORBIDDEN_RE, 'g');
 export const sanitizeReviewerModelInput = (raw) =>

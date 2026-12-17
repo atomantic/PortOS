@@ -14,7 +14,7 @@ import { resolveTaskHookType } from '../taskTypeHooks.js';
 import { extractFinalSummary } from './agentSummaryExtraction.js';
 import { permitsNoChangeCompletion } from '../../lib/noChangeCompletion.js';
 import { PR_OBSERVATION, PR_OBSERVATION_POLICY, prObservation, prVerdictFromObservation, observePrClaim } from './agentPrVerification.js';
-import { followUpAgentGoalFidelity, reviewGoalFidelity } from './agentGoalFidelity.js';
+import { reviewGoalFidelity } from './agentGoalFidelity.js';
 
 /**
  * Branch-jack check (#3680): did this WORKTREE agent commit to the primary
@@ -439,7 +439,6 @@ export async function resolveForgeOutcome(ctx) {
   });
   // The review is a note (#21612): the judged verdict is the delivered one.
   const judgedVerdict = deliveredVerdict;
-  await followUpAgentGoalFidelity({ agentId, task, fidelity });
 
   return {
     reportedTaskOutcome: reported.reportedTaskOutcome,
