@@ -774,3 +774,14 @@ describe('documentation indexes', () => {
     expect(broken.map(({ target }) => target)).toEqual([]);
   });
 });
+
+describe('intra-repo Markdown anchors', () => {
+  const brokenAnchors = (files) => files.flatMap((file) => indexLinks(file)
+    .filter(({ path, anchor }) => anchor && path && TRACKED_SET.has(path) && path.endsWith('.md')
+      && !markdownAnchors(readDoc(path)).has(anchor.toLowerCase()))
+    .map(({ target }) => `${file} -> ${target}`));
+
+  it('every #anchor link in documentation and instruction files resolves to a heading', () => {
+    expect(brokenAnchors([...LINK_LABEL_DOCS].filter((file) => TRACKED_SET.has(file)))).toEqual([]);
+  });
+});
