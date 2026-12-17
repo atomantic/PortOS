@@ -51,6 +51,17 @@ export { ENVIRONMENTAL_ERROR_CATEGORIES };
  * first write — they already had: the task-type initializer relied on `|| 0` for the
  * success-only fields while the execution one seeded them.
  */
+// A run's own completion time as an ISO string. An absent, unparseable or future
+// (clock-skewed) stamp falls back to now, so live completions are unchanged.
+function resolveCompletedAt(value) {
+  const ms = typeof value === 'string' || typeof value === 'number' ? new Date(value).getTime() : NaN;
+  return Number.isFinite(ms) && ms <= Date.now() ? new Date(ms).toISOString() : new Date().toISOString();
+}
+
+// Keep "last occurred" stamps monotonic: replaying an older archived run must not
+// move them backwards. ISO-8601 UTC strings order lexically.
+const laterIso = (current, candidate) => (typeof current === 'string' && current > candidate ? current : candidate);
+
 const emptyDurationBucket = () => ({
   completed: 0,
   succeeded: 0,
@@ -87,7 +98,7 @@ function foldDurationOutcome(metrics, { success, duration = 0, at } = {}) {
   }
   metrics.totalDurationMs += duration;
   Object.assign(metrics, calculateDurationETA(metrics));
-  metrics.lastCompleted = at || new Date().toISOString();
+  metrics.lastCompleted = laterIso(metrics.lastCompleted, at || new Date().toISOString());
   metrics.successRate = Math.round((metrics.succeeded / metrics.completed) * 100);
   return metrics;
 }
@@ -109,7 +120,7 @@ function recordExecutionDuration(data, { key, success, duration = 0, at } = {}) 
   return data;
 }
 
-export function recordEnvironmentalFailure(data, { category, taskType } = {}) {
+export function recordEnvironmentalFailure(data, { category, taskType, at } = {}) {
   if (!category) return data;
   if (!data.environmentalFailures) data.environmentalFailures = {};
   if (!data.environmentalFailures[category]) {
@@ -117,7 +128,7 @@ export function recordEnvironmentalFailure(data, { category, taskType } = {}) {
   }
   const bucket = data.environmentalFailures[category];
   bucket.count++;
-  bucket.lastOccurred = new Date().toISOString();
+  bucket.lastOccurred = laterIso(bucket.lastOccurred, at || new Date().toISOString());
   bucket.taskTypes[taskType] = (bucket.taskTypes[taskType] || 0) + 1;
   return data;
 }
@@ -315,7 +326,7 @@ export function buildTaskTelemetryContext(agent, task) {
  * learning.json that predates the `failureSignatures` key. No-op on success or
  * when the failure carries no category.
  */
-export function recordFailureSignature(data, context) {
+export function recordFailureSignature(data, context, { at } = {}) {
   const sig = context?.failureSignature;
   if (!sig || !sig.category) return data;
 
@@ -325,9 +336,9 @@ export function recordFailureSignature(data, context) {
   }
 
   const bucket = data.failureSignatures[sig.category];
-  const recordedAt = new Date().toISOString();
+  const recordedAt = at || new Date().toISOString();
   bucket.count++;
-  bucket.lastOccurred = recordedAt;
+  bucket.lastOccurred = laterIso(bucket.lastOccurred, recordedAt);
   bucket.recent.push({
     messageSnippet: sig.messageSnippet,
     failurePosition: sig.failurePosition,
@@ -444,7 +455,7 @@ function isRoutablePredictionTier(modelTier) {
  * execution-scoped duration bucket, the model-tier bucket, and the
  * taskType × modelTier routing-accuracy cell. Mutates `data`.
  */
-function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, outcomeSuccess, duration }) {
+function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, outcomeSuccess, duration, at }) {
   // Bounded recency ring (issue #2460) — feeds the windowed rate LI reads.
   if (!data.byTaskType[taskType]) data.byTaskType[taskType] = { ...emptyDurationBucket(), recentOutcomes: [] };
   if (!data.byModelTier[modelTier]) {
@@ -458,7 +469,7 @@ function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, o
     };
   }
 
-  const typeMetrics = foldDurationOutcome(data.byTaskType[taskType], { success: outcomeSuccess, duration });
+  const typeMetrics = foldDurationOutcome(data.byTaskType[taskType], { success: outcomeSuccess, duration, at });
   // The lifetime counters above never decay; the ring lets LI read a
   // recency-windowed rate so a since-resolved failure burst ages out. Prefer the
   // runner's measured duration; fall back to the wall split so a coordinator that
@@ -469,12 +480,12 @@ function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, o
     : telemetry.latency?.executionMs;
   appendRecentOutcome(typeMetrics, {
     success: outcomeSuccess,
-    at: typeMetrics.lastCompleted,
+    at,
     durationMs: Number.isFinite(durationMs) ? durationMs : null
   });
 
   // Execution-scoped bucket (issue #8001): task type × the provider/model/effort
-  // this run executed on, stamped with the task-type bucket's `lastCompleted` so
+  // this run executed on, stamped with this run's completion time so
   // the prune sweep sees one clock. `?? null` on effort: a provider with no effort
   // control is genuinely absent, and the key builder maps that to its own sentinel.
   recordExecutionDuration(data, {
@@ -486,7 +497,7 @@ function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, o
     }),
     success: outcomeSuccess,
     duration,
-    at: typeMetrics.lastCompleted
+    at
   });
 
   const tierMetrics = data.byModelTier[modelTier];
@@ -508,7 +519,7 @@ function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, o
   const routing = data.routingAccuracy[taskType][modelTier];
   if (outcomeSuccess) routing.succeeded++;
   else routing.failed++;
-  routing.lastAttempt = new Date().toISOString();
+  routing.lastAttempt = laterIso(routing.lastAttempt, at);
 }
 
 /**
@@ -516,13 +527,13 @@ function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, o
  * `unknown` category also keeps a bounded sample (the last 20) so missing
  * ERROR_PATTERNS entries stay diagnosable. Mutates `data`.
  */
-function recordErrorPattern(data, { agent, taskType, errorCategory }) {
+function recordErrorPattern(data, { agent, taskType, errorCategory, at }) {
   if (!data.errorPatterns[errorCategory]) {
     data.errorPatterns[errorCategory] = { count: 0, taskTypes: {}, lastOccurred: null };
   }
   const pattern = data.errorPatterns[errorCategory];
   pattern.count++;
-  pattern.lastOccurred = new Date().toISOString();
+  pattern.lastOccurred = laterIso(pattern.lastOccurred, at);
   if (!pattern.taskTypes[taskType]) pattern.taskTypes[taskType] = 0;
   pattern.taskTypes[taskType]++;
 
@@ -534,7 +545,7 @@ function recordErrorPattern(data, { agent, taskType, errorCategory }) {
     message: (errorAnalysis.message || '').substring(0, 200),
     details: (errorAnalysis.details || '').substring(0, 500),
     agentId: agent.agentId || agent.id,
-    recordedAt: new Date().toISOString()
+    recordedAt: at
   });
   if (data.recentUnknownErrors.length > 20) data.recentUnknownErrors = data.recentUnknownErrors.slice(-20);
 }
@@ -672,6 +683,9 @@ export async function recordTaskCompletion(agent, task) {
   // `success` (so legacy completions/tests are unchanged).
   const outcomeSuccess = telemetry.outcomeSuccess;
   const duration = agent.result?.duration || 0;
+  // Stamp every window/recency field with the run's own completion time, so a
+  // backfill of archived runs keeps months-old failures outside the 30-day windows.
+  const completedAt = resolveCompletedAt(agent?.completedAt);
   // failureSignature is null on a successful outcome, so a category means this run
   // failed by the validation-authoritative verdict: a commit-found run is never
   // logged as an error, and a criterion-miss is.
@@ -715,12 +729,12 @@ export async function recordTaskCompletion(agent, task) {
     // bucket the routing/skip/approval decisions read. Deliberately skips even
     // bucket *initialization* so a task type whose only history is an outage
     // never grows an empty aggregate entry.
-    recordEnvironmentalFailure(data, { category: errorCategory, taskType });
+    recordEnvironmentalFailure(data, { category: errorCategory, taskType, at: completedAt });
   } else {
-    foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, outcomeSuccess, duration });
+    foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, outcomeSuccess, duration, at: completedAt });
   }
 
-  if (errorCategory) recordErrorPattern(data, { agent, taskType, errorCategory });
+  if (errorCategory) recordErrorPattern(data, { agent, taskType, errorCategory, at: completedAt });
 
   // Correlation-quality window (issue #2344): pair the pre-mutation prediction
   // snapshot with the actual outcome, using the same `outcomeSuccess` the
@@ -728,13 +742,13 @@ export async function recordTaskCompletion(agent, task) {
   // disagree about a run. Environmental failures are excluded (issue #2618): an
   // outage-shaped `bad` sample would grade the predictor on something it can't predict.
   if (correlationPredictedRisk !== null && !isEnvironmentalFailure) {
-    recordCorrelationSample(data, { taskType, tier: modelTier, predictedRisk: correlationPredictedRisk, bad: !outcomeSuccess });
+    recordCorrelationSample(data, { taskType, tier: modelTier, predictedRisk: correlationPredictedRisk, bad: !outcomeSuccess, at: completedAt });
   }
 
   // Aggregate the enriched failure signature (category + snippet + position +
   // execution context + latency) — a no-op on success (issue #2329). It runs
   // before the recurrence insight, which reads the updated failureSignatures.
-  recordFailureSignature(data, telemetry);
+  recordFailureSignature(data, telemetry, { at: completedAt });
 
   if (errorCategory) recordRecurrenceInsight(data, { agent, taskType, errorCategory });
 
