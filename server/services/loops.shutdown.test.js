@@ -11,7 +11,10 @@ vi.mock('../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn(),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
   PATHS: { data: '/fake/data', root: '/fake/root' },
-  readJSONFile: vi.fn()
+  readJSONFile: vi.fn(async (path, defaultValue) => {
+    const raw = await tryReadFile(path);
+    return raw === null || raw === undefined ? defaultValue : JSON.parse(raw);
+  })
 }));
 
 vi.mock('./runner.js', () => ({ createRun: vi.fn(), stopRun: vi.fn().mockResolvedValue(undefined) }));
