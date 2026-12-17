@@ -142,6 +142,12 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   }, [activeType, cancelEdit]);
   const [showAdd, setShowAdd] = useState(false);
   const [addForm, setAddForm] = useState({});
+  const pendingDoneIds = useRef(new Set());
+  // Add-form fields are type-specific; never carry them across type tabs.
+  useEffect(() => {
+    setShowAdd(false);
+    setAddForm({});
+  }, [activeType]);
   const [statusFilter, setStatusFilter] = useState('');
   const currentStatusFilter = useRef(statusFilter);
   currentStatusFilter.current = statusFilter;
@@ -352,8 +358,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     if (pendingAdd.current || !canCreate(activeType, addForm)) return;
     pendingAdd.current = true;
     setSavingAdd(true);
+    const targetType = activeType;
     let result;
-    switch (activeType) {
+    switch (targetType) {
       case 'people':
         result = await createBrainPerson(withCommaList(addForm, 'followUpsInput', 'followUps'), { silent: true }).catch(err => {
           toast.error(err.message);
@@ -391,9 +398,11 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     if (mounted.current) setSavingAdd(false);
     if (result) {
       toast.success('Created');
-      setShowAdd(false);
-      setAddForm({});
-      paged.refreshFirst();
+      if (mounted.current && currentType.current === targetType) {
+        setShowAdd(false);
+        setAddForm({});
+        paged.refreshFirst();
+      }
       onRefresh?.();
     }
   };
@@ -446,9 +455,13 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   };
 
   const handleMarkDone = async (record) => {
+    const targetType = activeType;
+    const key = `${targetType}:${record.id}`;
+    if (pendingDoneIds.current.has(key)) return;
+    pendingDoneIds.current.add(key);
     let result;
     const update = { status: 'done' };
-    switch (activeType) {
+    switch (targetType) {
       case 'projects':
         result = await updateBrainProject(record.id, update, { silent: true }).catch(err => {
           toast.error(err.message);
@@ -468,9 +481,10 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
         });
         break;
     }
+    pendingDoneIds.current.delete(key);
     if (result) {
       toast.success('Marked as done');
-      paged.refreshFirst();
+      if (mounted.current && currentType.current === targetType) paged.refreshFirst();
       onRefresh?.();
     }
   };
@@ -971,7 +985,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
           return (
             <button
               key={tab.id}
-              onClick={() => { closeReader(); setActiveType(tab.id); setStatusFilter(''); setSearchQuery(''); }}
+              onClick={() => { navigate(`${basePath}/${tab.id}${location.search}`); setActiveType(tab.id); setStatusFilter(''); setSearchQuery(''); }}
               className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors ${
                 isActive
                   ? `${destInfo.color}`

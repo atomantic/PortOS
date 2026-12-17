@@ -7,7 +7,7 @@ import socket from '../../../services/socket';
 const api = vi.hoisted(() => ({
   getBrainMemories: vi.fn(), getBrainMemory: vi.fn(), updateBrainMemory: vi.fn(),
   getBrainPeople: vi.fn(), updateBrainPerson: vi.fn(), createBrainPerson: vi.fn(),
-  getBrainProjects: vi.fn(), updateBrainProject: vi.fn(),
+  getBrainProjects: vi.fn(), updateBrainProject: vi.fn(), createBrainProject: vi.fn(),
   getMemoryBackendStatus: vi.fn(),
 }));
 vi.mock('../../../services/apiBrain.js', () => ({
@@ -19,6 +19,7 @@ vi.mock('../../../services/apiBrain.js', () => ({
   createBrainPerson: api.createBrainPerson,
   getBrainProjects: api.getBrainProjects,
   updateBrainProject: api.updateBrainProject,
+  createBrainProject: api.createBrainProject,
 }));
 vi.mock('../../../services/apiMemory.js', () => ({ getMemoryBackendStatus: api.getMemoryBackendStatus }));
 vi.mock('../../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
@@ -210,5 +211,50 @@ describe('Brain record editor ownership', () => {
     expect(api.createBrainPerson).toHaveBeenCalledTimes(1);
     expect(api.createBrainPerson.mock.calls[0][0]).toEqual({ name: 'Example person', followUps: ['Send book', 'call back'] });
     await act(async () => { created.resolve({ id: 'p1', name: '' }); });
+  });
+
+  it('closes and clears the Add form when switching type tabs', async () => {
+    api.getBrainPeople.mockResolvedValue([]);
+    api.getBrainProjects.mockResolvedValue({ items: [], total: 0, nextCursor: null });
+    await mount([memory('a')]);
+    fireEvent.click(screen.getByRole('button', { name: /^People/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Example person' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Projects/ })); });
+    expect(screen.queryByRole('button', { name: 'Create' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add', exact: true }));
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('');
+  });
+
+  it('keeps a newer tab\'s Add form when an older create finishes', async () => {
+    const created = deferred();
+    api.createBrainPerson.mockReturnValue(created.promise);
+    api.getBrainPeople.mockResolvedValue([]);
+    api.getBrainProjects.mockResolvedValue({ items: [], total: 0, nextCursor: null });
+    await mount([memory('a')]);
+    fireEvent.click(screen.getByRole('button', { name: /^People/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Example person' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Projects/ })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Add', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Project name' }), { target: { value: 'Example project' } });
+    const calls = api.getBrainProjects.mock.calls.length;
+    await act(async () => { created.resolve({ id: 'p1', name: 'Example person' }); });
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Example project');
+    expect(api.getBrainProjects.mock.calls.length).toBe(calls);
+  });
+
+  it('sends one mark-done request for a double click', async () => {
+    const done = deferred();
+    api.getBrainProjects.mockResolvedValue({ items: [{ id: 'p1', name: 'Example project', status: 'active' }], total: 1, nextCursor: null });
+    api.updateBrainProject.mockReturnValue(done.promise);
+    await mount([memory('a')]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Projects/ })); });
+    const mark = await screen.findByRole('button', { name: 'Mark done' });
+    fireEvent.click(mark);
+    fireEvent.click(mark);
+    expect(api.updateBrainProject).toHaveBeenCalledTimes(1);
+    await act(async () => { done.resolve({ id: 'p1', status: 'done' }); });
   });
 });
