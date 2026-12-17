@@ -22,30 +22,47 @@
  * available in READ mode too, because recording a take mutates the draft.
  */
 
+import { Suspense, useCallback } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import { ArrowLeft, BookOpen, Eye, Music, Pencil, Save } from '../components/icons';
 import useRoundDraft from '../hooks/useRoundDraft.js';
 import useRoundPartners from '../hooks/useRoundPartners.js';
 import useRoundRows from '../hooks/useRoundRows.js';
 import useRoundViewParams from '../hooks/useRoundViewParams.js';
-import ReferenceAnalysis from '../components/songs/ReferenceAnalysis';
 import RoundEditForm from '../components/songs/RoundEditForm';
 import RoundReadView from '../components/songs/RoundReadView';
 import { TEMP_ID_RE } from '../lib/roundDraft.js';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import InlineConfirmRow from '../components/ui/InlineConfirmRow';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
+
+// The analysis workbench is only needed once ?analyze= opens, so keep it out of the editor chunk.
+const ReferenceAnalysis = lazyWithReload(() => import('../components/songs/ReferenceAnalysis'));
 
 export default function RoundEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { editing, setMode, stackOpen, setStack, analyzeId, setAnalyze } = useRoundViewParams();
   const {
-    song, setSong, loading, loadError, reload, baseDirty,
+    song, setSong, loading, loadError, reload, baseDirty, dirty, discard,
     setField, save, saving, refreshTemplate, refreshing, applyGenerated,
   } = useRoundDraft({ id, analyzeId, setAnalyze });
   const rows = useRoundRows({ song, setSong });
   const { partnerSongs, otherSongs, togglePartner } = useRoundPartners({ id, song, setSong });
+
+  // Takes and training progress live only in the draft until Save, so every exit
+  // (sidebar, Back, partner links between rounds, tab close) is parked while it
+  // differs from the server song. No scopePath: partner links change the id.
+  const routeGuard = useUnsavedChangesGuard(dirty);
+  // Discard drops the draft back to the server copy; the blocker then proceeds.
+  const discardAndLeave = useCallback(() => {
+    discard();
+    routeGuard.proceed();
+  }, [discard, routeGuard]);
+  const saveAndLeave = useCallback(() => { save(); }, [save]);
 
   if (loading) {
     return (
@@ -137,12 +154,37 @@ export default function RoundEditor() {
         )}
       />
 
+      {routeGuard.blocked && !saving && (
+        <InlineConfirmRow
+          className="shrink-0"
+          variant="separator"
+          tone="warning"
+          question="Save your unsaved changes to this round before leaving?"
+          confirmText="Discard"
+          onConfirm={discardAndLeave}
+          alternateAction={(
+            <button
+              type="button"
+              onClick={saveAndLeave}
+              className="min-w-0 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs rounded bg-port-accent text-white hover:bg-port-accent/90"
+            >
+              Save
+            </button>
+          )}
+          cancelText="Stay"
+          onCancel={routeGuard.reset}
+          autoFocus
+          aria-label={`Unsaved changes to ${song.title || 'this round'}`}
+        />
+      )}
+
       {/* Scrollable body */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
         {/* Reference-audio analysis workbench (#2106) — replaces the reading/
             editing surface while ?analyze=<refId> is set, like ?stack does.
             Renders its own fallbacks for a stale id or a no-audio reference. */}
         {analyzeId && (
+          <Suspense fallback={<PageSkeleton header="none" label="Loading analysis" cards={1} sidebar={false} />}>
           <ReferenceAnalysis
             reference={(song.references || []).find((r) => r.id === analyzeId) || null}
             // Only stable-id layers are offered as segment targets — a blank
@@ -157,6 +199,7 @@ export default function RoundEditor() {
             onApplyPart={rows.applyProposedPart}
             onClose={() => setAnalyze(null)}
           />
+          </Suspense>
         )}
 
         {!analyzeId && !editing && (

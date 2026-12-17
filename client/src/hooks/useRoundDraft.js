@@ -38,10 +38,13 @@ export default function useRoundDraft({ id, analyzeId, setAnalyze }) {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const reload = useCallback(() => setLoadAttempt((n) => n + 1), []);
   const [savedBase, setSavedBase] = useState({ score: '', key: '' });
+  // The last canonical server song — the whole-draft dirty comparison baseline.
+  const [serverSong, setServerSongState] = useState(null);
 
   // Adopt a server-canonical song: set the draft AND snapshot its saved base.
   const setServerSong = useCallback((s) => {
     setSong(s);
+    setServerSongState(s);
     setSavedBase({ score: s?.score || '', key: s?.key || '' });
   }, []);
 
@@ -54,6 +57,7 @@ export default function useRoundDraft({ id, analyzeId, setAnalyze }) {
     // hides the editor (and its Save button) until the new song arrives.
     setLoading(true);
     setSong(null);
+    setServerSongState(null);
     setLoadError(null);
     getRound(id, { silent: true })
       .then((data) => { if (!cancelled) setServerSong(data?.round || null); })
@@ -127,8 +131,21 @@ export default function useRoundDraft({ id, analyzeId, setAnalyze }) {
     [song?.score, song?.key, savedBase],
   );
 
+  // True while ANY draft field differs from the last server song (a recorded
+  // take, training progress, an edit). Comparing against the canonical server
+  // object also settles after Save, which swaps temp reference ids for
+  // server-assigned ones in the same setServerSong call.
+  const dirty = useMemo(
+    () => !!song && !!serverSong && JSON.stringify(song) !== JSON.stringify(serverSong),
+    [song, serverSong],
+  );
+
+  // Drop every unsaved edit back to the last server song (no refetch).
+  const discard = useCallback(() => setSong(serverSong), [serverSong]);
+
   return {
-    song, setSong, loading, loadError, reload, savedBase, baseDirty,
+    discard,
+    song, setSong, loading, loadError, reload, savedBase, baseDirty, dirty,
     setField, save, saving, refreshTemplate, refreshing, applyGenerated,
   };
 }

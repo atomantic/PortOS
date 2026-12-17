@@ -8,7 +8,7 @@ import SongRecordings from './SongRecordings';
 import SongScoreEditor from './SongScoreEditor';
 import SongScoreParts from './SongScoreParts';
 import SongTraining from './SongTraining';
-import { ReferenceAudioAttach } from './ReferenceAnalysis';
+import ReferenceAudioAttach from './ReferenceAudioAttach';
 import { RHYTHM_SHAPES, rhythmShapeLabel } from '../../lib/songCraft';
 import { PARTNERS_MAX, TEMPO_MAX, TEMPO_MIN, clampTempo, parseTempo } from '../../lib/roundDraft.js';
 import { isHttpUrl, tiktokVideoId } from '../../lib/urlNormalize';
