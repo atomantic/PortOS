@@ -3,7 +3,7 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { footageManifestSchema, footageSearchSchema, footageShotIdSchema, footageSyncSchema } from '../lib/footageArchive/validation.js';
-import { exportFootageManifest, localFootagePath, readFootage, replaceFootageManifest, searchFootage } from '../services/footageArchive/catalog.js';
+import { exportFootageManifest, footageAssetFile, localFootagePath, readFootage, replaceFootageManifest, searchFootage } from '../services/footageArchive/catalog.js';
 
 import { assertFootageSyncIdle, cancelFootageSync, getFootageSync, startFootageSync } from '../services/footageArchive/sync.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
@@ -38,14 +38,14 @@ router.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 router.get('/:id/video', asyncHandler(async (req, res, next) => {
-  const file = await localFootagePath(validateRequest(footageShotIdSchema, req.params.id));
+  const file = await footageAssetFile(validateRequest(footageShotIdSchema, req.params.id));
   res.type('mp4').set('X-Content-Type-Options', 'nosniff').sendFile(file, error => {
     if (error) next(error);
   });
 }));
 
 router.get('/:id/poster', asyncHandler(async (req, res, next) => {
-  const file = await localFootagePath(validateRequest(footageShotIdSchema, req.params.id), 'poster');
+  const file = await footageAssetFile(validateRequest(footageShotIdSchema, req.params.id), 'poster');
   res.type('jpeg').set('X-Content-Type-Options', 'nosniff').sendFile(file, error => {
     if (error) next(error);
   });

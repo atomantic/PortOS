@@ -16,11 +16,11 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from '../lib/router/index.js';
 
 const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
-const primaryApi = vi.hoisted(() => ({ listMediaCollections: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
+const primaryApi = vi.hoisted(() => ({ listMediaCollectionSummaries: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
 const deleteApi = vi.hoisted(() => ({ deleteVideoHistoryItem: vi.fn(), cancelVideoPendingDelete: vi.fn(), cancelImagePendingDelete: vi.fn(), getInstances: vi.fn() }));
 vi.mock('../services/apiImageVideo', () => ({
   listMediaGalleryPage: fetchPage,
-  listMediaCollections: primaryApi.listMediaCollections,
+  listMediaCollectionSummaries: primaryApi.listMediaCollectionSummaries,
   getGalleryImages,
   getVideoHistoryItem,
   listImageVariants,
@@ -49,7 +49,7 @@ let rows;
 beforeEach(() => {
   vi.resetAllMocks();
   jobsApi.getMediaJob.mockResolvedValue({ status: 'queued' });
-  primaryApi.listMediaCollections.mockResolvedValue([{ id: 'col-1', name: 'Test Collection' }]);
+  primaryApi.listMediaCollectionSummaries.mockResolvedValue([{ id: 'col-1', name: 'Test Collection' }]);
   localStorage.clear();
   saveAnnotation.mockResolvedValue({ ok: true });
   rows = Array.from({ length: 61 }, (_, n) => ({ kind: 'image', data: { filename: `${n}.png`, prompt: `Picture ${n}`, createdAt: '2026-01-01' } }));

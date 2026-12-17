@@ -184,3 +184,15 @@ it('discovers new unique IDs from the random browse feed and stops when it match
     vi.unstubAllGlobals();
   }
 });
+
+it('serves stored posters and clips without reading the manifest; empty files and malformed ids are refused', async () => {
+  await writeFile(join(PATHS.data, 'footage-archive', 'public-footage.json'), '{not json');
+  await writeFile(join(media(), `${shot.id}.mp4`), Buffer.from('0123456789'));
+  await writeFile(join(media(), `${shot.id}.jpg`), Buffer.from('jpeg'));
+  await writeFile(join(media(), 'empty-1.mp4'), '');
+  expect((await request(app).get(`${base}/${shot.id}/video`)).status).toBe(200);
+  expect((await request(app).get(`${base}/${shot.id}/poster`)).status).toBe(200);
+  expect((await request(app).get(`${base}/empty-1/video`)).status).toBe(404);
+  expect((await request(app).get(`${base}/Bad.Id/video`)).status).toBe(400);
+  expect((await request(app).get(`${base}/..%2Fsecret/poster`)).status).toBe(400);
+});
