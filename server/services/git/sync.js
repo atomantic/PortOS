@@ -123,7 +123,7 @@ export async function createBranch(dir, branchName) {
 }
 
 async function createBranchAdmitted(dir, branchName) {
-  await execGit(['checkout', '-b', branchName], dir);
+  await execGit(['checkout', '-b', assertSafeRef(branchName)], dir);
   return { success: true, branch: branchName };
 }
 
