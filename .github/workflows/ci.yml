@@ -533,6 +533,7 @@ jobs:
         uses: ./.github/actions/db-tools
         with:
           pg-major: ${{ needs.impact.outputs.db_major }}
+          save-cache: 'true'
 
       # A real pg_dump from the service's pinned image, checked by
       # inspectDatabaseDump, prepared by prepareDatabaseReplay and replayed into
@@ -631,6 +632,7 @@ jobs:
         uses: ./.github/actions/db-tools
         with:
           include-postgres: 'false'
+          save-cache: ${{ matrix.shard == 1 }}
 
       - name: Recheck browser suites after audio setup
         id: browser-recheck

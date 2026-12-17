@@ -1346,6 +1346,9 @@ describe('planTestMemo and recordTestMemo', () => {
       // Local pregate measured the serial splits separately (#23430).
       'scripts/lib/testMemo.disk.test.js': 14.31,
       'scripts/lib/testMemoRunner.test.js': 20.02,
+      // Local estimate (no hosted timing yet): both spawn a Python boundary check (#23764).
+      'scripts/ml/align_lyrics_ctc.test.js': 4,
+      'scripts/ml/avatarforcing/avatarforcing.test.js': 4,
       'scripts/ml/generate_ltx2.mlxCache.test.js': 10.08,
       'scripts/pregate.test.js': 22.25,
       'scripts/run-ci-tests.selection.test.js': 10.45,

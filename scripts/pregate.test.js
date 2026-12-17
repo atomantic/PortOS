@@ -359,7 +359,7 @@ describe('pregate hidden-content invocation', () => {
     const before = snapshot();
     const result = run('--skip-lint');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('Pregate passed: hidden-content scan, repository hygiene.');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
     expect(snapshot()).toEqual(before);
   });
 
@@ -401,7 +401,7 @@ describe('pregate hidden-content invocation', () => {
     expect(result.status, result.stderr).toBe(0);
     const head = git('rev-parse', 'HEAD').slice(0, 9);
     expect(result.stdout).toContain(`Planning against ${fixture.base} (${fixture.base.slice(0, 9)}).`);
-    expect(result.stdout).toContain('Pregate passed: hidden-content scan, repository hygiene.');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
     expect(result.stdout).not.toContain('Receipt:');
     expect(existsSync(join(fixture.root, '.cache/pregate'))).toBe(false);
 

@@ -73,6 +73,10 @@ export const SERVER_HEAVY_SHARD_OWNERS = {
   'server/scripts/run-local-code-review.test.js': 2,
   'server/services/updateExecutor.deferred.test.js': 2,
   'server/test/guards/runtime.guard.test.js': 2,
+  // Both provision the CTC numpy venv; one shard owns them so a single job
+  // saves the ctc-venv cache instead of racing another shard for the key.
+  'scripts/ml/align_lyrics_ctc.test.js': 3,
+  'scripts/ml/avatarforcing/avatarforcing.test.js': 3,
   'scripts/run-ci-tests.launcherIntegration.test.js': 3,
   'scripts/run-ci-tests.shardIntegration.test.js': 3,
   'scripts/setup-voice.ps1.test.js': 3,

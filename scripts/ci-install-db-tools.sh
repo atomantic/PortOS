@@ -302,9 +302,10 @@ sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
   -o Dpkg::Options::=--force-unsafe-io "${APT_INSTALL_OPTS[@]}" --no-download "${PACKAGES[@]}" ||
   fail "Downloaded packages did not install."
 echo "⏱ APT packages installed in $((SECONDS - install_started))s"
-# Pull requests only restore the cache. Copying 80+ archives back on those
-# runners delays the next step and cannot refresh the shared cache.
-if [[ -n "${APT_PACKAGE_CACHE:-}" && "${GITHUB_EVENT_NAME:-}" != pull_request ]]; then
+# Only the designated cache writer (APT_STAGE_CACHE=true) stages archives.
+# Pull requests and the other shards skip copying 80+ archives that nothing
+# would upload, and parallel writers would race on the same cache key.
+if [[ -n "${APT_PACKAGE_CACHE:-}" && "${APT_STAGE_CACHE:-}" == true && "${GITHUB_EVENT_NAME:-}" != pull_request ]]; then
   stage_started=$SECONDS
   archives=()
   for archive in "$ARCHIVES/"*.deb; do
