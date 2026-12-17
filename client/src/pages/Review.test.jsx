@@ -632,7 +632,7 @@ describe.each([
     await act(async () => mutation.resolve({}));
 
     expect(getReviewQueue).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(action.title)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(action.title)).not.toBeInTheDocument());
     expect(routerState.navigate).not.toHaveBeenCalled();
     expect(drawer.getByLabelText('Notes')).toHaveValue('Unsaved notes');
   });
@@ -664,6 +664,40 @@ describe.each([
     expect(getReviewQueue).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog', { name: action.title })).not.toBeInTheDocument();
     expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
+  });
+});
+
+describe('Review queue keyboard focus (#24035)', () => {
+  const rows = ['first', 'second', 'third'].map(name => ({
+    ...TRIAGE_RECOMMENDATION, id: `ask:${name}`, title: `${name} recommendation`,
+  }));
+  const wrapperOf = title => screen.getByRole('button', { name: `Open action ${title}` }).closest('[tabindex="-1"]');
+  const dismiss = title => {
+    const button = within(wrapperOf(title)).getByRole('button', { name: 'Dismiss this recommendation' });
+    button.focus();
+    fireEvent.click(button);
+  };
+
+  it('moves focus to the next, previous, then list container as focused rows leave', async () => {
+    // Each re-read already lacks the dismissed rows, so only the exit keeps them mounted.
+    getReviewQueue
+      .mockResolvedValueOnce({ items: rows, sources: {}, partial: false })
+      .mockResolvedValueOnce({ items: [rows[0], rows[2]], sources: {}, partial: false })
+      .mockResolvedValueOnce({ items: [rows[0]], sources: {}, partial: false })
+      .mockResolvedValueOnce({ items: [], sources: {}, partial: false });
+    render(<Review />);
+    await screen.findByRole('button', { name: `Open action ${rows[0].title}` });
+    const list = screen.getByRole('group', { name: 'Action list' });
+
+    for (const [leaving, destination] of [
+      [rows[1], () => wrapperOf(rows[2].title)],
+      [rows[2], () => wrapperOf(rows[0].title)],
+      [rows[0], () => list],
+    ]) {
+      dismiss(leaving.title);
+      await waitFor(() => expect(screen.queryByText(leaving.title)).not.toBeInTheDocument());
+      expect(document.activeElement).toBe(destination());
+    }
   });
 });
 
