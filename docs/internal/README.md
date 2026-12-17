@@ -19,6 +19,7 @@ Engineering workflows for PortOS contributors and agents. See the [documentation
 
 ## Auditing the repo
 
+- [Audit method](../../.agents/skills/portos-audit/SKILL.md) gives the order for a whole-repo audit, the recurring defect classes and the false-positive traps.
 - [Audit ledger](AUDIT_LEDGER.md) records structural proposals that were measured and declined, with what would re-open each.
 - `npm run audit:health` checks repository structure, including large files, module sprawl, boot paths, hygiene, bundles, and docs.
 - `npm run audit:fixes -- --days 10` uses the current checkout’s Git history to rank fix-heavy areas and files and find recurring file pairs. It folds tests with a matching source file into that file and counts feature commits that changed a Registry, Manifest, or Catalog file.

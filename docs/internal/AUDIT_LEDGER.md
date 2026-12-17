@@ -48,6 +48,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Move FableLoom batch, export and fal runners onto Music Video project job runner | 2026-12-11 | That runner addresses jobs by stream job id, which these do not use | - |
 | Fix PM2 status read timeouts | 2026-12-11: 31 in six weeks, each during one-minute load averages of 100–900 on 18 cores due to other workloads | Not a PortOS defect | Re-open when one occurs at normal load |
 | Log provider content-safety refusals below stderr | 2026-12-11: about 32 in six weeks; no classifier distinguishes refusal from failure | No reliable classification signal | Re-open when a provider reports refusals with a code |
+| Move the Qwen3 and Piper speech processes onto `bufferedSpawn` (`server/services/voice/qwen3TtsRuntime.js`, `server/services/voice/tts-piper.js`) | 2026-12-16: both spawn their process directly; Piper loads its helper on demand deliberately | The change would remove few lines and would not touch the lazy load | A second fix lands in either process wrapper |
 
 ## Process
 
