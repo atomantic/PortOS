@@ -34,6 +34,7 @@ import { PATHS, isTopLevelEntryName } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/videoTimelineFades.js';
+import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
 import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/videoTimelineConstraints.js';
 export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/videoTimelineConstraints.js';
 
@@ -137,7 +138,10 @@ const assetFields = (raw, allowedKinds, label) => {
 
 const validateClipSegment = (raw, label) => {
   const clipId = String(raw.clipId || '').trim();
-  if (!/^[a-f0-9-]{36}$/i.test(clipId)) throw bad(`${label}: invalid clipId`);
+  // Same history-id contract as the route schema (uploads and Runway Creative
+  // imports are `upload-<hex8>`, not UUIDs), so a peer-authored or v1 payload
+  // that skips the HTTP edge is held to the identical rule.
+  if (!isValidVideoHistoryId(clipId)) throw bad(`${label}: invalid clipId`);
   const inSec = num(raw.inSec, NaN);
   const outSec = num(raw.outSec, NaN);
   if (!Number.isFinite(inSec) || !Number.isFinite(outSec) || inSec < 0 || outSec <= inSec) {

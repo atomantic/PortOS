@@ -119,11 +119,12 @@ describe('videoTimeline routes', () => {
       expect(svc.updateProject).toHaveBeenCalledWith('p1', { clips }, undefined);
     });
 
-    it('rejects non-uuid clipId', async () => {
+    it('rejects a path-like clipId', async () => {
       const r = await request(app).patch('/api/video-timeline/projects/p1').send({
-        clips: [{ clipId: 'not-a-uuid', inSec: 0, outSec: 1 }],
+        clips: [{ clipId: '../video-projects', inSec: 0, outSec: 1 }],
       });
       expect(r.status).toBe(400);
+      expect(svc.updateProject).not.toHaveBeenCalled();
     });
 
     it('rejects outSec <= inSec', async () => {
