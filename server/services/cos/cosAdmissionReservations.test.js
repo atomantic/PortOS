@@ -26,6 +26,15 @@ describe('shared CoS admission reservations', () => {
     first.release();
   });
 
+  it('excludes reservations already counted by the in-flight spawn set', () => {
+    const spawn = acquireCosGlobalSlot({ agents: {}, limit: 3, reservationId: 'task-1' });
+    const mind = acquireCosGlobalSlot({ agents: {}, limit: 3, reservationId: 'persistent-mind:t' });
+    expect(pendingCosGlobalReservations({})).toBe(2);
+    expect(pendingCosGlobalReservations({}, ['task-1'])).toBe(1);
+    spawn.release();
+    mind.release();
+  });
+
   it('atomically reserves the final daily action', () => {
     const budget = { maxActionsPerDay: 1, maxMinutesPerDay: null };
     const usage = { actions: 0, ms: 0 };

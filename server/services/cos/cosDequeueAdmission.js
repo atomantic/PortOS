@@ -16,6 +16,7 @@
 
 import { hasActiveTaskOwner } from '../agent/agentState.js';
 import { emitLog } from './cosEvents.js';
+import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
 
 /**
  * Per-cycle spawn-capacity tracker. Owns the running `spawned` count and the
@@ -79,9 +80,8 @@ export function createDequeueCapacity(state, {
   resolveLocalEndpoint = () => null,
   onLocalEndpointHold = null,
 } = {}) {
-  const runningAgents = Object.values(state.agents).filter(a => a.status === 'running').length;
   const inFlight = new Set(inFlightTaskIds);
-  const availableSlots = state.config.maxConcurrentAgents - runningAgents - countUnregisteredInFlight(inFlight, state.agents);
+  const availableSlots = countAvailableGlobalSlots(state, inFlight);
   const perProjectLimit = state.config.maxConcurrentAgentsPerProject || state.config.maxConcurrentAgents;
   // A caller passing 0/NaN would wedge every local-endpoint task forever; floor
   // at 1 so the cap degrades to "serialize", never to "never dispatch".
@@ -158,6 +158,20 @@ export function countUnregisteredInFlight(inFlightTaskIds, agents = {}) {
   let count = 0;
   for (const id of inFlightTaskIds) if (!running.has(id)) count++;
   return count;
+}
+
+/**
+ * Free global CoS slots: running agents, in-flight spawns not yet registered,
+ * and direct autonomous turns (persistent Mind) holding an
+ * `acquireCosGlobalSlot` reservation. Reservations owned by an in-flight spawn
+ * are excluded from the reservation count so they are not subtracted twice.
+ */
+export function countAvailableGlobalSlots(state, inFlightTaskIds = []) {
+  const agents = state.agents || {};
+  const running = Object.values(agents).filter(a => a.status === 'running').length;
+  return state.config.maxConcurrentAgents - running
+    - countUnregisteredInFlight(inFlightTaskIds, agents)
+    - pendingCosGlobalReservations(agents, inFlightTaskIds);
 }
 
 /**
