@@ -213,6 +213,13 @@ describe('local-tier management', () => {
     expect(saved.body).toEqual({ externalDirs: [external], curator });
     expect((await request(buildApp()).get('/api/skills/config')).body).toEqual({ externalDirs: [external], curator });
   });
+
+  it('refuses a remote password-free caller the external directory config, which lists host paths (#23950)', async () => {
+    const remote = await request(buildApp('192.0.2.10')).get('/api/skills/config');
+    expect(remote.status).toBe(403);
+    expect(remote.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect(JSON.stringify(remote.body)).not.toContain(external);
+  });
 });
 
 describe('teach a skill from a CoS run', () => {

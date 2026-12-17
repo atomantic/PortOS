@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { formatCount, plural } from '../../lib/formatters.js';
 import { getCosConfig, getPersistentMindMaintainer, previewPersistentMindMaintenance, updateCosConfig } from '../../services/apiAgents.js';
 
@@ -13,19 +14,37 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
   const [rehearsing, setRehearsing] = useState(false);
   const [rehearsal, setRehearsal] = useState(null);
   const [previewError, setPreviewError] = useState(null);
+  const [refreshWarning, setRefreshWarning] = useState(null);
+  const dirtyRef = useRef(false);
+  const loadVersion = useRef(0);
+  const load = useCallback(({ adoptDraft }) => {
+    const version = ++loadVersion.current;
+    return getPersistentMindMaintainer({ silent: true }).then(next => {
+      if (version !== loadVersion.current) return;
+      setData(next);
+      if (adoptDraft) setDraft(next.role);
+      setRefreshWarning(null);
+    }).catch(err => {
+      if (version === loadVersion.current) throw err;
+    });
+  }, []);
   useEffect(() => {
     let active = true;
-    getPersistentMindMaintainer({ silent: true }).then(next => {
-      if (active) { setData(next); setDraft(next.role); }
-    }).catch(err => { if (active) setError(err?.message || 'Could not load maintainer settings'); });
-    return () => { active = false; };
-  }, []);
+    load({ adoptDraft: true }).catch(err => { if (active) setError(err?.message || 'Could not load maintainer settings'); });
+    // Reload on external config changes, but never over unsaved edits.
+    const stop = subscribeSocketEvent('cos:config:changed', () => {
+      if (dirtyRef.current) return;
+      load({ adoptDraft: true }).catch(err => { if (active) setRefreshWarning(err?.message || 'Could not refresh maintainer settings'); });
+    });
+    return () => { active = false; stop(); };
+  }, [load]);
   const change = patch => { setDraft(current => ({ ...current, ...patch })); setSaved(false); setRehearsal(null); setPreviewError(null); };
   const available = (data?.availableApps || []).filter(app => app.available);
   const selected = available.filter(app => draft?.appIds.includes(app.id));
   const allCovered = selected.length === available.length && draft?.appIds.length === available.length
     && selected.every(app => app.granted || pendingGrants.includes(app.id));
   const dirty = pendingGrants.length > 0 || (draft && JSON.stringify(draft) !== JSON.stringify(data?.role));
+  dirtyRef.current = Boolean(dirty) || saving;
   const selectAll = () => {
     change({ appIds: available.map(app => app.id) });
     setPendingGrants(available.filter(app => !app.granted).map(app => app.id));
@@ -37,7 +56,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
   const save = async event => {
     event.preventDefault();
     if (saving || !dirty) return;
-    setSaving(true); setError(null); setSaved(false);
+    setSaving(true); setError(null); setSaved(false); setRefreshWarning(null);
     try {
       const patch = { persistentMindMaintainer: draft };
       if (pendingGrants.length) {
@@ -55,11 +74,17 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
       const config = await updateCosConfig(patch, { silent: true });
       const role = config.persistentMindMaintainer;
       setDraft(role);
-      setData(current => ({ ...current, role }));
+      const granted = new Set(pendingGrants);
+      setData(current => ({
+        ...current,
+        role,
+        availableApps: (current?.availableApps || []).map(app => granted.has(app.id) ? { ...app, granted: true } : app),
+      }));
       setPendingGrants([]);
       setSaved(true);
       onAccessSaved?.(config.persistentMindCapabilities);
-      setData(await getPersistentMindMaintainer({ silent: true }));
+      // The save has landed; a failed re-read is only a stale-view warning.
+      await load({ adoptDraft: false }).catch(err => setRefreshWarning(err?.message || 'Could not refresh maintainer settings'));
     } catch (err) {
       setError(err?.message || 'Could not save maintainer settings');
     } finally {
@@ -127,6 +152,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={saving || rehearsing || !dirty || !Number.isInteger(draft.intervalMinutes) || draft.intervalMinutes < 5 || draft.intervalMinutes > 10080} className="rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save maintainer settings'}</button>
           {saved && <p role="status" className="text-xs text-port-success">Maintainer settings saved.</p>}
+          {refreshWarning && <p role="status" className="text-xs text-port-warning">Settings are saved, but the latest status could not be refreshed: {refreshWarning}</p>}
         </div>
         <div className="text-xs text-port-text-muted">
           <p>Saved role: {data.role.enabled ? 'Enabled' : 'Disabled'}. Prerequisites below reflect saved settings.</p>

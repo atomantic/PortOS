@@ -445,8 +445,8 @@ export async function resetPerpetualForManualRun(taskType, appId = null) {
  * got in: the engines could not tell a human "Run Now" from the perpetual drain
  * re-issuing itself through the same queue, so they cleared the drain's park,
  * convergence signature, and dispatch budget on every automated hop. There are
- * THREE consumers of that queue (cos.dequeueNextTask, cosTaskGenerator's
- * spawnPriority0OnDemand, and the idle-review path), so "remember to check origin
+ * two consumers of that queue (dequeueNextTask's on-demand drain and the
+ * idle-review path), so "remember to check origin
  * at each call site" is not a durable invariant — calling this instead is.
  *
  * @param {{taskType:string, origin?:string}} request - the queued on-demand record

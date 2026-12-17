@@ -1,33 +1,22 @@
 import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 /**
- * On-demand request drain — the ONE loop body both Priority 0 engines run.
+ * On-demand request drain — the Priority 0 loop body of `dequeueNextTask`
+ * (`cosDequeue.js#spawnDequeuePriority0OnDemand`).
  *
- * PortOS has two on-demand engines draining the SAME queue: the periodic
- * `evaluateTasks` engine (`cosTaskGenerator.js#spawnPriority0OnDemand`) and the
- * event-driven `dequeueNextTask` engine (`cos.js#spawnDequeuePriority0OnDemand`).
- * Which one drains a given request is a race — `quotaBurnAcceptance.js` states
- * that contract plainly — so any behavior either engine has, the other must have
- * too. They used to be hand-mirrored line-for-line, and the registry-failure fix
- * in #3294 landed on ONLY the generator: a request drained by the cos.js copy
- * while `getActiveApps()` was failing had its user-initiated "Run Now" silently
- * destroyed (issue #6618).
- *
- * The loop lives here now, so there is nothing left to mirror. Each engine
- * supplies an `adapter` for engine-specific capacity and dispatch behavior:
+ * Concurrent dequeue cycles race for the SAME queue — `quotaBurnAcceptance.js`
+ * states that contract plainly — so each request is acquired atomically before
+ * preparation. The caller supplies an `adapter` for capacity and dispatch:
  *
  *   - `capacityExhausted()` / `projectCapacityExhausted(appId)` /
- *     `canSpawn(task)` — the generator fills a `tasksToSpawn` array against
- *     `availableSlots`; the dequeue engine runs the `cosDequeue.js` capacity
- *     tracker and admits via `canSpawnCommitted`. The per-project precheck keeps
- *     requests queued before preparation when their app is already full.
- *   - `emitSpawn(task)` — push-to-array + `trackSpawn` vs
- *     `cosEvents.emit('task:ready', …)` + `capacity.trackSpawn`.
- *   - `addTaskOptions` — the `{ ignoreTaskId }` only the dequeue engine forwards.
+ *     `canSpawn(task)` — the `cosDequeue.js` capacity tracker, admitting via
+ *     `canSpawnCommitted`. The per-project precheck keeps requests queued
+ *     before preparation when their app is already full.
+ *   - `emitSpawn(task)` — `cosEvents.emit('task:ready', …)` + `capacity.trackSpawn`.
+ *   - `addTaskOptions` — `{ ignoreTaskId }` for a completion continuation.
  *
- * The generator's registry read is canonical and both engines now get it: ONE
- * `getActiveApps()` per cycle, outside the loop, with `null` meaning the read
- * FAILED (distinct from "no active apps") so a failure DEFERS the requests
- * instead of clearing them.
+ * ONE `getActiveApps()` per cycle, outside the loop, with `null` meaning the
+ * read FAILED (distinct from "no active apps") so a failure DEFERS the requests
+ * instead of clearing them (#3294, #6618).
  */
 
 import { emitLog } from './cos/cosEvents.js';
@@ -164,18 +153,10 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
   return { outcome: 'duplicate' };
 }
 
-async function handOffTask(spawnTask, cardId, activity, dispatch) {
-  const { emitSpawn, deferPreflightDispatch } = dispatch;
+async function handOffTask(spawnTask, cardId, activity, { emitSpawn }) {
   activity.handoffAttempted = true;
   emitSpawn(spawnTask);
-  if (cardId && deferPreflightDispatch) {
-    deferPreflightDispatch(spawnTask.id, {
-      cardId, resultTaskId: activity.acceptedTaskId, endPreflight: activity.endPreflight, persisted: true,
-    });
-    activity.preflightTransferred = true;
-  } else {
-    await finishPreflightDispatch(cardId, activity.acceptedTaskId);
-  }
+  await finishPreflightDispatch(cardId, activity.acceptedTaskId);
 }
 
 async function processClaimedRequest(request, claim, activity, {
@@ -237,8 +218,8 @@ async function processClaimedRequest(request, claim, activity, {
     // Report why an explicit Run produced nothing. Automated refills converge quietly.
     await emitOnDemandEmpty({ taskScheduleMod, request, targetApp, taskConfig: schedule.tasks[request.taskType], preflightCardId: cardId, skip });
   }
-  // Specific outcomes above survive this idempotent close. Deferred dispatch now owns its card.
-  if (!activity.preflightTransferred) await finishPreflightDispatch(cardId);
+  // Specific outcomes above survive this idempotent close.
+  await finishPreflightDispatch(cardId);
   if (userInitiated) {
     const preparationMs = Math.round(performance.now() - preparationStartedAt);
     emitLog('info', `On-demand preparation finished: ${request.taskType} (${request.id}) — queue wait ${queueWaitMs ?? 'unknown'}ms, preparation ${preparationMs}ms, ${task ? 'task generated' : 'no task generated'}`, {
@@ -284,7 +265,6 @@ export async function drainOnDemandRequests(ctx, adapter) {
     projectCapacityExhausted = () => false,
     canSpawn,
     emitSpawn,
-    deferPreflightDispatch = null,
     addTaskOptions = {},
   } = adapter;
 
@@ -321,7 +301,7 @@ export async function drainOnDemandRequests(ctx, adapter) {
 
   const requestContext = {
     apps, state, schedule, reviewStartedApps, taskScheduleMod, improvementTasks,
-    dispatch: { canSpawn, emitSpawn, deferPreflightDispatch, addTaskOptions },
+    dispatch: { canSpawn, emitSpawn, addTaskOptions },
   };
   for (const queuedRequest of onDemandRequests) {
     // Share card eligibility with the idle-review drain. A null id lets card
@@ -390,7 +370,6 @@ export async function drainOnDemandRequests(ctx, adapter) {
       endPreflight: beginPreflightActivity(queuedCardId),
       acceptedTaskId: null,
       handoffAttempted: false,
-      preflightTransferred: false,
       refusalReason: null,
     };
     let claim = null;
@@ -408,7 +387,7 @@ export async function drainOnDemandRequests(ctx, adapter) {
       });
       throw error;
     } finally {
-      if (!activity.preflightTransferred) activity.endPreflight();
+      activity.endPreflight();
       if (claim) await settleClaim(claim, request, activity, preparationFailed, taskScheduleMod);
     }
   }

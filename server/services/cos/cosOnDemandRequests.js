@@ -58,8 +58,8 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
     }
 
     // CLAIM the request, and only run if this drain is the one that took it.
-    // The two engines are independent and each drains its own snapshot, so both
-    // can hold the same request; `clearOnDemandRequest` is a serialized
+    // Concurrent dequeue cycles are independent and each drains its own
+    // snapshot, so both can hold the same request; `clearOnDemandRequest` is a serialized
     // read-modify-write that returns the record only to the caller that removed
     // it, and returns null to the loser. Without this check one "Run Now" would
     // spend two describe/render batches and toast twice. Agent preparation

@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
+
+vi.mock('../services/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  isAuthEnabled: vi.fn(async () => false),
+}));
 
 // Stub the service surface — route tests assert wiring (status codes,
 // validation, body forwarding), not the service layer (which has its own
@@ -165,6 +171,23 @@ describe('reference repos routes', () => {
       const r = await request(app).post('/api/apps/app-1/reference-repos/r1/reviewed').send({ sha });
       expect(r.status).toBe(200);
       expect(svc.markReferenceRepoReviewed).toHaveBeenCalledWith('app-1', 'r1', sha);
+    });
+  });
+
+  describe('host-control gate (#23950)', () => {
+    it('refuses the list, which carries host clone paths, to a remote password-free caller', async () => {
+      const app = await hostControlApp(REMOTE_ADDRESS, [['/api/apps/:appId/reference-repos', referenceReposRoutes]]);
+      const r = await request(app).get('/api/apps/app-1/reference-repos');
+      expect(r.status).toBe(403);
+      expect(r.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+      expect(svc.listReferenceRepos).not.toHaveBeenCalled();
+    });
+
+    it('keeps the list readable for a local password-free operator', async () => {
+      const app = await hostControlApp('127.0.0.1', [['/api/apps/:appId/reference-repos', referenceReposRoutes]]);
+      const r = await request(app).get('/api/apps/app-1/reference-repos');
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ referenceRepos: [{ id: 'r1', name: 'phosphene' }] });
     });
   });
 });
