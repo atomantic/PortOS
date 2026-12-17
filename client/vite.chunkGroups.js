@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+import { parseIconBarrel, VIRTUAL_ICON_PREFIX } from './vite.splitIcons.js';
 
 // Vendor chunk groups for rolldown's `output.codeSplitting.groups` (Vite 8).
 //
@@ -31,8 +34,9 @@ const buildGroupTest = (packages, suffix = '') =>
 // as an unsigned 32-bit number, so never use a negative one: it wraps near 2^32
 // and outranks every other group, which left the path-matched vendor groups
 // empty behind `app-initial` (#20751).
-const VENDOR_PRIORITY = 2;
-const APP_INITIAL_PRIORITY = 1;
+const VENDOR_PRIORITY = 3;
+const APP_INITIAL_PRIORITY = 2;
+const NAV_ICONS_PRIORITY = 1;
 const LAZY_ICONS_PRIORITY = 0;
 
 const VENDOR_CHUNK_GROUPS = [
@@ -81,12 +85,42 @@ const isAppModule = (id) =>
   id.startsWith('\0portos-icon:')
   || (APP_MODULE.test(id) && IN_REPO.test(id) && !/[\\/]node_modules[\\/]/.test(id) && !id.startsWith('\0'));
 
+// Virtual icon ids the lazy sidebar/tab icon map (src/lib/navItemIconMap.js)
+// re-exports. Throws when the map's export list no longer parses, so the group
+// can never silently match nothing.
+export const navItemIconIds = (
+  mapSource = readFileSync(resolve(import.meta.dirname, 'src/lib/navItemIconMap.js'), 'utf8'),
+  barrelSource = readFileSync(resolve(import.meta.dirname, 'src/components/icons/index.js'), 'utf8'),
+) => {
+  const list = mapSource.match(/^export \{([^}]+)\} from '\.\.\/components\/icons';$/m);
+  if (!list) throw new Error('chunkGroups: navItemIconMap.js must re-export icons as one export { ... } from list');
+  const barrel = parseIconBarrel(barrelSource);
+  return new Set(list[1].split(',').map((name) => name.trim()).filter(Boolean).map((name) => {
+    const nodeKey = barrel.get(name);
+    if (!nodeKey) throw new Error(`chunkGroups: navItemIconMap.js re-exports unknown icon ${name}`);
+    return `${VIRTUAL_ICON_PREFIX}${nodeKey}`;
+  }));
+};
+
+const NAV_ICON_IDS = navItemIconIds();
+
 const APP_CHUNK_GROUPS = [
   {
     name: 'app-initial',
     test: isAppModule,
     tags: ['$initial'],
     priority: APP_INITIAL_PRIORITY,
+    minSize: 0,
+    includeDependenciesRecursively: false,
+  },
+  // Sidebar/tab item icons. The shell requests navItemIconMap.js at idle on
+  // every page (#23765), so these ship in one chunk of their own that the nav
+  // loads, rather than inflating `icons-lazy`, which every lazy route
+  // downloads (#23924). `app-initial` still wins any the shell renders at boot.
+  {
+    name: 'icons-nav',
+    test: (id) => NAV_ICON_IDS.has(id),
+    priority: NAV_ICONS_PRIORITY,
     minSize: 0,
     includeDependenciesRecursively: false,
   },
