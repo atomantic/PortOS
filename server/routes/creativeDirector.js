@@ -17,6 +17,7 @@ import { creativeDirectorCompositionGenerateSchema, creativeDirectorCompositionV
 import {
   listProjects,
   listProjectSummaries,
+  listProjectPage,
   getProjectsByIds,
   getProject,
   createProject,
@@ -40,7 +41,7 @@ import { advanceAfterPlanStepSettled } from '../services/creativeDirector/planAd
 import { getCreativeAutonomyMode } from '../lib/domainAutonomy.js';
 import { getDomainBudgetStatus } from '../services/domainUsage.js';
 import { loadState } from '../services/cos/cosState.js';
-import { emptyQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, paginateArray, parsePagination } from '../lib/queryValidation.js';
 const router = Router();
 
 function assertVideoDispatchAvailable(project) {
@@ -64,13 +65,15 @@ function assertVideoDispatchAvailable(project) {
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(creativeDirectorProjectQuerySchema, req.query);
   const { ids, view } = query;
+  const paginated = isPaginationRequested(query);
+  if (paginated && !ids) {
+    // No id filter: slice in storage so only this page's projects are hydrated.
+    return res.json(await listProjectPage({ ...parsePagination(query, { defaultLimit: 50, maxLimit: 500 }), summary: view === 'summary' }));
+  }
   const projects = view === 'summary'
     ? await listProjectSummaries(ids)
     : await (ids ? getProjectsByIds(ids) : listProjects());
-  if (!isPaginationRequested(query)) {
-    return res.json(projects);
-  }
-  res.json(paginateArray(projects, query, { defaultLimit: 50, maxLimit: 500 }));
+  res.json(paginated ? paginateArray(projects, query, { defaultLimit: 50, maxLimit: 500 }) : projects);
 }));
 
 // Creative tool catalog (CDO Phase 4, #2186) — the studio Plan board + directive

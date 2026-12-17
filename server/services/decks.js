@@ -173,16 +173,13 @@ async function reconcileMissingCardRenders(deckId, cards) {
   return loadCards({ query }, deckId);
 }
 
-export async function listDecks({ includeDeleted = false } = {}) {
-  await ensureSchema();
-  const { rows } = await query(
-    `SELECT * FROM decks ${includeDeleted ? '' : 'WHERE deleted IS NOT TRUE'} ORDER BY updated_at DESC, id`,
-  );
-  // Completion reads three card fields; project just those instead of every
-  // card's prompt/history so the index page doesn't pull the whole deck.
-  // Scoped to the decks actually being returned — a tombstone keeps its roster
-  // until the GC sweep, so an unscoped scan drags every pending-deletion deck's
-  // cards through this query for a `byDeck` entry nothing ever looks up.
+// Attach `completion` to deck rows. Completion reads three card fields; project
+// just those instead of every card's prompt/history so the index page doesn't
+// pull the whole deck. Scoped to the decks actually being returned — a tombstone
+// keeps its roster until the GC sweep, so an unscoped scan drags every
+// pending-deletion deck's cards through this query for a `byDeck` entry nothing
+// ever looks up.
+async function projectDecksWithCompletion(rows) {
   const { rows: cardRows } = await query(`SELECT deck_id, jsonb_build_object(
       'prompt', left(definition->>'prompt', 1), 'imageRefs', COALESCE(definition->'imageRefs', '[]'::jsonb), 'render', definition->'render'
     ) AS definition FROM deck_cards WHERE deck_id = ANY($1::uuid[])`, [rows.map((r) => r.id)]);
@@ -191,6 +188,34 @@ export async function listDecks({ includeDeleted = false } = {}) {
     ...projectDeck(row),
     completion: deckCompletion((byDeck.get(row.id) || []).map((r) => r.definition)),
   }));
+}
+
+export async function listDecks({ includeDeleted = false } = {}) {
+  await ensureSchema();
+  const { rows } = await query(
+    `SELECT * FROM decks ${includeDeleted ? '' : 'WHERE deleted IS NOT TRUE'} ORDER BY updated_at DESC, id`,
+  );
+  return projectDecksWithCompletion(rows);
+}
+
+/**
+ * One page of the deck index, sliced in SQL so only the returned decks' rows
+ * (and their cards' completion fields) are read. Same ordering and row shape as
+ * `listDecks`; `total` counts every matching deck.
+ */
+export async function listDeckPage({ limit, offset = 0, includeDeleted = false } = {}) {
+  await ensureSchema();
+  const where = includeDeleted ? '' : 'WHERE deleted IS NOT TRUE';
+  const { rows } = await query(
+    `SELECT *, COUNT(*) OVER()::int AS total_count FROM decks ${where} ORDER BY updated_at DESC, id LIMIT $1 OFFSET $2`,
+    [limit, offset],
+  );
+  let total = rows[0]?.total_count;
+  // An offset past the end returns no rows, so the window count is unavailable.
+  if (total === undefined) {
+    ({ rows: [{ total }] } = await query(`SELECT COUNT(*)::int AS total FROM decks ${where}`));
+  }
+  return { items: await projectDecksWithCompletion(rows), total, limit, offset };
 }
 
 export async function getDeck(id, { includeDeleted = false, reconcileRenders = true } = {}) {

@@ -16,7 +16,7 @@ import { recordEvents } from './sharing/recordEvents.js';
 import { sanitizeRecordForWire } from '../lib/syncWire.js';
 import { contentHashForRecord, flushBaseHashes, __resetBaseHashCacheForTests } from '../lib/conflictJournal.js';
 import {
-  DECK_KIND, createDeck, getDeck, updateDeck, updateCard, deleteDeck,
+  DECK_KIND, listDecks, listDeckPage, createDeck, getDeck, updateDeck, updateCard, deleteDeck,
   getDeckForSync, listDecksForSync, listDecksForIntegrity, listDeckIdsForSync,
   markCardsRenderQueued, markCardRenderTerminal, attachCardRender,
   mergeDecksFromSync, pruneTombstonedDecks, restoreDeck,
@@ -334,5 +334,24 @@ describe.skipIf(!ready)('deck federation', () => {
     }]);
     expect((await getDeck(deck.id)).cards.find((c) => c.key === card.key).approvedImageRef).toBeNull();
     expect(sanitizeRecordForWire(DECK_KIND, await getDeckForSync(deck.id)).cards.find((c) => c.key === card.key).approvedImageRef).toBeNull();
+  });
+});
+
+describe.skipIf(!ready)('deck index page', () => {
+  it('slices in SQL with the same order, rows and total as the full list', async () => {
+    const decks = [await make('Page A'), await make('Page B'), await make('Page C')];
+    const full = await listDecks();
+    const page = await listDeckPage({ limit: 2, offset: 1 });
+    expect(page).toEqual({ items: full.slice(1, 3), total: full.length, limit: 2, offset: 1 });
+    expect(full.map((d) => d.id)).toEqual(expect.arrayContaining(decks.map((d) => d.id)));
+    const past = await listDeckPage({ limit: 5, offset: full.length + 10 });
+    expect(past).toEqual({ items: [], total: full.length, limit: 5, offset: full.length + 10 });
+  });
+
+  it('excludes tombstones from the total', async () => {
+    const deck = await make('Page gone');
+    const before = (await listDeckPage({ limit: 1 })).total;
+    await deleteDeck(deck.id);
+    expect((await listDeckPage({ limit: 1 })).total).toBe(before - 1);
   });
 });
