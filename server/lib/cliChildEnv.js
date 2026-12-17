@@ -98,6 +98,19 @@ function claudeLocalEnvDefaults(provider) {
   };
 }
 
+const SPLASH_CLAUDE_MODEL_ENV_KEYS = [
+  'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+  'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL',
+];
+
+// Splash serves one model, but the preset's static env pins every Claude model
+// slot to the default. Point them all at the model actually chosen.
+function splashClaudeModelEnv(provider, model) {
+  const target = splashHarnessTarget(provider, model || provider?.defaultModel);
+  if (target?.kind !== 'claude') return {};
+  return Object.fromEntries(SPLASH_CLAUDE_MODEL_ENV_KEYS.map((key) => [key, target.model]));
+}
+
 function claudeContextOverride(provider, model, splashClaudeMaxTokens) {
   const value = provider?.harnessContext;
   const pinnedContext = !value?.model && Number.isSafeInteger(value?.tokens) && provider?.command && isClaudeCommand(provider.command)
@@ -162,6 +175,7 @@ export function composeProviderEnv({ before = null, provider = null, model = nul
     ...claudeLocalEnvDefaults(provider),
     ...codexOllamaEnvDefaults(provider, before, extra),
     ...(provider?.envVars || {}),
+    ...splashClaudeModelEnv(provider, model),
     ...claudeContextOverride(provider, model, splashClaudeMaxTokens),
     // Rebuilds OPENCODE_CONFIG_CONTENT with a declared models map so the injected
     // namespaced `--model` is accepted; lands after provider.envVars to override

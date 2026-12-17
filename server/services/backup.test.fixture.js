@@ -281,12 +281,6 @@ function restoreDbAnswer({ feed = [], sessions = 0, receipt = null } = {}) {
 }
 
 vi.mock('./cos/cosState.js', () => ({ withLiveCosRestore: vi.fn(fn => fn()), invalidateCosStateAfterDbRestore: vi.fn(async () => {}) }));
-// Live-restore cache resets for DB-backed in-memory state (#23951); the real modules pull in the full service graph.
-vi.mock('./privacy/privacyBrokers.js', () => ({ resetBrokerSeedCache: vi.fn() }));
-vi.mock('./tribe/outreachCache.js', () => ({ invalidateUnansweredThreadsCache: vi.fn() }));
-vi.mock('./mediaUsage.js', () => ({ invalidateMediaUsageCache: vi.fn() }));
-vi.mock('./dataIntrospection.js', () => ({ resetIntrospectionCache: vi.fn() }));
-vi.mock('./systemResources.js', () => ({ resetSystemResourceReportCache: vi.fn() }));
 vi.mock('../lib/mediaModels.js', () => ({ withLiveMediaModelsRestore: vi.fn(fn => fn()) }));
 
 const scheduleStoreBoundary = vi.hoisted(() => ({ restore: null }));

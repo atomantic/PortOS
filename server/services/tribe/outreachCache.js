@@ -1,5 +1,5 @@
 /**
- * The cached unanswered-thread detection pass of Tribe outreach, a leaf with no imports so a write path can drop it without loading the detector.
+ * The cached unanswered-thread detection pass of Tribe outreach, a leaf (its only import is the leaf `dbRestoreCacheResets.js`) so a write path can drop it without loading the detector.
  *
  * The scan (`tribeOutreach.js`) reads up to MAX_EVENT_PAGES pages of EVENT_PAGE_SIZE
  * rows per scope and direction across the timeline's largest table, and its verdict changes only when new
@@ -16,6 +16,8 @@
  * accounts and provider modules (#23059).
  */
 
+import { registerDbRestoreCacheReset } from '../backup/dbRestoreCacheResets.js';
+
 export const DETECTION_CACHE_TTL_MS = 120000;
 let detectionCache = null; // { key, expiresAt, promise }
 
@@ -23,6 +25,7 @@ let detectionCache = null; // { key, expiresAt, promise }
 export function invalidateUnansweredThreadsCache() {
   detectionCache = null;
 }
+registerDbRestoreCacheReset(invalidateUnansweredThreadsCache);
 
 /**
  * The live cache entry for `key`, starting `detect()` as a new entry when there
