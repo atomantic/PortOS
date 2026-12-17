@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { ResearchRunsScope } from '../../hooks/useMusicVideoResearchRuns.js';
 import { Bookmark } from '../icons';
 import PageSkeleton from '../ui/PageSkeleton';
 import { MakingOfCaptureContext, findCapturedMakingOfItem } from './MakingOfCaptureContext.js';
@@ -334,6 +335,7 @@ export default function ProjectWorkspace({
   );
 
   return (
+    <ResearchRunsScope.Provider value={selectedId}>
     <MakingOfCaptureContext.Provider value={makingOfContextValue}>
       {preview && (
         <Suspense fallback={null}>
@@ -413,5 +415,6 @@ export default function ProjectWorkspace({
         </MusicVideoLayout>
       </CanvasLensReportProvider>
     </MakingOfCaptureContext.Provider>
+    </ResearchRunsScope.Provider>
   );
 }
