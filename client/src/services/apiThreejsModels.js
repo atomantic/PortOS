@@ -30,6 +30,14 @@ export const generateThreejsModel = (id, input, options) =>
     ...options,
   });
 
+// Abort the active generation's provider request; an idle model answers 404.
+export const cancelThreejsModel = (id, options) =>
+  request(`/threejs-models/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+    ...options,
+  });
+
 export const deleteThreejsModel = (id, options) =>
   request(`/threejs-models/${encodeURIComponent(id)}`, {
     method: 'DELETE',

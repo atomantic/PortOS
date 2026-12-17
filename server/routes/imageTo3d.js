@@ -3,6 +3,7 @@ import { Router, raw } from '../lib/http/index.js';
 import { createReadStream } from 'node:fs';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { streamAttachment } from '../lib/streamAttachment.js';
+import { assertCancelResult } from '../lib/cancelResponse.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { BOUNDED_PAGE_DEFAULT_LIMIT, boundedPaginationQuerySchema, isPaginationRequested, pageEnvelope } from '../lib/queryValidation.js';
 import {
@@ -21,6 +22,7 @@ import {
   createModel,
   startGeneration,
   deleteModel,
+  cancelModelGeneration,
   getModelAsset,
   getModelFullMesh,
   getModelUsdz,
@@ -373,6 +375,10 @@ router.post('/models/:id/generate', asyncHandler(async (req, res) => {
   const options = validateRequest(renderOptionsSchema, req.body ?? {});
   const model = await startGeneration(req.params.id, { options });
   res.status(202).json(withRenderSupport(model));
+}));
+
+router.post('/models/:id/cancel', asyncHandler(async (req, res) => {
+  res.json(assertCancelResult(await cancelModelGeneration(req.params.id), { notFoundMessage: 'Image-to-3D render not found' }));
 }));
 
 router.delete('/models/:id', asyncHandler(async (req, res) => {

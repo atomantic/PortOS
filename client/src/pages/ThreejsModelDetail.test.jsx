@@ -15,6 +15,7 @@ import ThreejsModelDetail from './ThreejsModelDetail';
 vi.mock('../services/apiThreejsModels.js', () => ({
   getThreejsProductSheet: vi.fn(async () => ({ sheet: null })),
   deleteThreejsModel: vi.fn(),
+  cancelThreejsModel: vi.fn(),
   generateThreejsModel: vi.fn(),
   getThreejsModel: vi.fn(),
   getThreejsModelSource: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock('../components/threejsModels/ThreejsModelPreview', () => ({
   default: ({ family, seekToken }) => <div data-testid="preview" data-seek-token={seekToken}>Model preview {family?.id || 'no family'}</div>,
 }));
 
-import { generateThreejsModel, getThreejsModel, listThreejsModelFamilies } from '../services/apiThreejsModels.js';
+import { cancelThreejsModel, generateThreejsModel, getThreejsModel, listThreejsModelFamilies } from '../services/apiThreejsModels.js';
 
 const baseRecord = {
   id: 'threejs-example',
@@ -103,6 +104,17 @@ const deferred = () => {
 describe('ThreejsModelDetail request lifecycle', () => {
   beforeEach(() => { resetMocks(); getThreejsModel.mockReset(); });
   afterEach(() => { vi.useRealTimers(); });
+
+  it('stops a running generation from the progress banner and drops Stop once it settles', async () => {
+    getThreejsModel.mockResolvedValue({ ...baseRecord, status: 'generating' });
+    cancelThreejsModel.mockResolvedValue({ ok: true });
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    expect(cancelThreejsModel).toHaveBeenCalledWith(baseRecord.id, { silent: true });
+    getThreejsModel.mockResolvedValue({ ...baseRecord, status: 'ready' });
+    await emitModel('threejs-model:changed', { id: baseRecord.id });
+    expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull();
+  });
 
   it('renders matching events without polling and reconciles reconnect and tab show once', async () => {
     getThreejsModel.mockResolvedValue({ ...baseRecord, status: 'generating' });

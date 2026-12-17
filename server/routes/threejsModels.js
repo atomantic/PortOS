@@ -1,6 +1,7 @@
 import { createSchema, generateSchema, productSheetQuerySchema } from '../lib/threejs/threejsModelsValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { assertCancelResult } from '../lib/cancelResponse.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { THREEJS_MODEL_FAMILY_OPTIONS } from '../lib/threejs/threejsModelFamilies.js';
 import {
@@ -9,6 +10,7 @@ import {
   createModel,
   startGeneration,
   deleteModel,
+  cancelModelGeneration,
   getModelSource,
 } from '../services/threejsModels/index.js';
 import { findProductSheetForImage } from '../services/threejsModels/productSheet.js';
@@ -56,6 +58,10 @@ router.post('/:id/generate', asyncHandler(async (req, res) => {
   const input = validateRequest(generateSchema, req.body ?? {});
   const model = await startGeneration(req.params.id, input);
   res.status(202).json(model);
+}));
+
+router.post('/:id/cancel', asyncHandler(async (req, res) => {
+  res.json(assertCancelResult(await cancelModelGeneration(req.params.id), { notFoundMessage: 'Three.js model generation not found' }));
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
