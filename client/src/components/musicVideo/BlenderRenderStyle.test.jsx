@@ -5,7 +5,7 @@ import '@testing-library/jest-dom/vitest';
 
 vi.mock('../../services/apiMusicVideo.js', () => ({ getMusicVideoShotRenders: vi.fn(), updateMusicVideoProject: vi.fn() }));
 // The panels themselves have their own suites; this one pins which of them a render style mounts.
-vi.mock('./BlenderFilmPanel.jsx', () => ({ default: () => <div data-testid="blender-film" />, FILM_LOOK_ANCHOR: 'mv-film-look' }));
+vi.mock('./BlenderFilmPanel.jsx', () => ({ default: () => <div data-testid="blender-film" />, }));
 vi.mock('./FilmLookPanel.jsx', () => ({ default: () => <div data-testid="film-look" /> }));
 vi.mock('./TypographyPanel.jsx', () => ({ default: () => <div data-testid="typography" /> }));
 
@@ -33,9 +33,10 @@ describe('Blender film render style', () => {
     expect(onRenderStyle).toHaveBeenCalledWith('blender');
   });
 
-  it('leads the composition with the film panel, keeps Film look, and drops typography and the draft-excerpt hint', () => {
+  it('leads the composition with the film panel, keeps Film look, and drops typography and the draft-excerpt hint', async () => {
     const view = render(<CompositionPanel board={board(blenderFilmProject())} />);
-    expect(screen.getByTestId('blender-film')).toBeInTheDocument();
+    // The film panel is a lazy chunk, fetched only for this render style.
+    expect(await screen.findByTestId('blender-film')).toBeInTheDocument();
     // The finishing pass still runs over a Blender film's final render, and the panel links here.
     expect(document.getElementById('mv-film-look')).toContainElement(screen.getByTestId('film-look'));
     expect(screen.queryByTestId('typography')).toBeNull();

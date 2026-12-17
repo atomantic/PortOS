@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Box, RefreshCw } from '../../icons';
 import toast from '../../ui/Toast';
-import { listImageTo3dModels } from '../../../services/apiImageTo3d.js';
-import { listThreejsModels } from '../../../services/apiThreejsModels.js';
+import { listImageTo3dModelSummaries } from '../../../services/apiImageTo3d.js';
+import { listThreejsModelSummaries } from '../../../services/apiThreejsModels.js';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { buttonCls } from './blenderStyles.js';
 
@@ -31,12 +31,12 @@ export default function BlenderModelsPanel({ projectId, onChanged }) {
     if (!picking) return undefined;
     let active = true;
     setLibrary({ state: 'loading', items: [] });
-    Promise.all([listImageTo3dModels({ silent: true }), listThreejsModels({ silent: true })])
+    Promise.all([listImageTo3dModelSummaries({ silent: true }), listThreejsModelSummaries({ silent: true })])
       .then(([meshes, scenes]) => {
         if (!active) return;
         const items = [
           ...asList(meshes).filter((model) => model.status === 'ready').map((model) => ({ kind: 'image-to-3d', id: model.id, name: model.name, detail: model.retarget?.status === 'ready' ? 'animated GLB' : model.rig?.status === 'ready' ? 'rigged GLB' : 'mesh GLB' })),
-          ...asList(scenes).filter((model) => model.spec).map((model) => ({ kind: 'threejs', id: model.id, name: model.name, detail: 'Three.js module' })),
+          ...asList(scenes).filter((model) => model.hasSpec).map((model) => ({ kind: 'threejs', id: model.id, name: model.name, detail: 'Three.js module' })),
         ];
         setLibrary({ state: 'ready', items });
       })

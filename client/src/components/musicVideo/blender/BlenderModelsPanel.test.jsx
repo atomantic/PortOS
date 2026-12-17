@@ -6,10 +6,10 @@ import { FilmApiContext } from './FilmApiContext.jsx';
 
 vi.mock('../../ui/Toast');
 vi.mock('../../../services/apiImageTo3d.js', () => ({
-  listImageTo3dModels: vi.fn(async () => [{ id: 'a', name: 'Robot Dog', status: 'ready' }, { id: 'b', name: 'Draft', status: 'draft' }]),
+  listImageTo3dModelSummaries: vi.fn(async () => [{ id: 'a', name: 'Robot Dog', status: 'ready' }, { id: 'b', name: 'Draft', status: 'draft' }]),
 }));
 vi.mock('../../../services/apiThreejsModels.js', () => ({
-  listThreejsModels: vi.fn(async () => [{ id: 't', name: 'Lamp', spec: {} }]),
+  listThreejsModelSummaries: vi.fn(async () => [{ id: 't', name: 'Lamp', hasSpec: true }]),
 }));
 
 const renderPanel = (api, onChanged = vi.fn()) => {

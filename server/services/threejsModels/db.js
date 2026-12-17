@@ -14,7 +14,13 @@ import { query } from '../../lib/db.js';
 import { GENERAL_FAMILY_ID } from '../../lib/threejs/threejsModelFamilies.js';
 import { createJsonRowStore, failedAttemptPatch, rowToModel } from '../modelStore.js';
 
-const store = createJsonRowStore({ table: 'threejs_models', label: 'Three.js model', changedEvent: 'threejs-model:changed' });
+const store = createJsonRowStore({
+  table: 'threejs_models',
+  label: 'Three.js model',
+  changedEvent: 'threejs-model:changed',
+  // What the library cards and the Blender film picker read; `hasSpec` stands in for the spec itself.
+  summary: { keys: ['sourceImage', 'providerId', 'model', 'family', 'createdAt', 'updatedAt', 'error'], flags: { hasSpec: 'spec' } },
+});
 export const { listModels, getModel, mutateModel, deleteModel } = store;
 
 export async function createModel(input) {

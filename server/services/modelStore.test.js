@@ -40,6 +40,34 @@ describe.each([
   });
 });
 
+describe('summary projection', () => {
+  const summary = { keys: ['sourceImage', 'updatedAt'], nested: { rig: ['status'] }, flags: { hasSpec: 'spec' } };
+
+  it('selects the projection instead of the whole record, for the list and the page', async () => {
+    const store = createJsonRowStore({ table: 'threejs_models', label: 'x', changedEvent: 'e', summary });
+    const { query } = await import('../lib/db.js');
+    query.mockResolvedValue({ rows: [{ data: { id: 'm1' } }] });
+    query.mockClear();
+    expect(await store.listModels({ summary: true })).toEqual([{ id: 'm1' }]);
+    await store.listModelsPage({ limit: 5, offset: 0, summary: true });
+    await store.listModels();
+    const [list, page, , full] = query.mock.calls.map(([sql]) => sql);
+    for (const sql of [list, page]) {
+      expect(sql).toContain("jsonb_build_object('id', id, 'name', name, 'status', status, 'sourceImage', data->'sourceImage'");
+      expect(sql).toContain("'hasSpec', (data->'spec' IS NOT NULL");
+      expect(sql).toContain("jsonb_typeof(data->'rig') = 'object' THEN jsonb_build_object('status', data->'rig'->'status')");
+      expect(sql).not.toMatch(/SELECT data\b/);
+    }
+    expect(full).toMatch(/^SELECT data FROM threejs_models/);
+  });
+
+  it('refuses a summary request from a store without a projection, and unsafe keys', async () => {
+    const plain = createJsonRowStore({ table: 'threejs_models', label: 'Plain', changedEvent: 'e' });
+    await expect(plain.listModels({ summary: true })).rejects.toThrow(/no summary projection/);
+    expect(() => createJsonRowStore({ table: 'threejs_models', label: 'x', changedEvent: 'e', summary: { keys: ["a'; DROP"] } })).toThrow(/Invalid summary key/);
+  });
+});
+
 it('refuses an unknown table', () => {
   expect(() => createJsonRowStore({ table: 'users; DROP', label: 'x', changedEvent: 'e' })).toThrow(/Unknown model table/);
 });
