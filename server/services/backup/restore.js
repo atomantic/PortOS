@@ -680,7 +680,7 @@ async function migrationLedgerGap(srcDir) {
   return { count: names.length, names };
 }
 
-const COS_RESTORE_SCOPES = ['cos', 'cos/config.json', 'cos/state.json', 'cos/agents'];
+const COS_RESTORE_SCOPES = ['cos', 'cos/config.json', 'cos/state.json', 'cos/agents', 'cos/persistent-mind-journal.json'];
 const MEATSPACE_HEALTH_RESTORE_PATHS = ['blood-tests.json', 'epigenetic-tests.json', 'eyes.json', 'health-metrics.json', 'workouts.json']
   .map(name => `meatspace/${name}`);
 
