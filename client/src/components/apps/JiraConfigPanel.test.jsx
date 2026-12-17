@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JiraConfigPanel from './JiraConfigPanel';
 
 const api = vi.hoisted(() => ({
@@ -29,6 +29,10 @@ const app = { id: 'app-1', jira: { enabled: true } };
 const renderPanel = () => render(<MemoryRouter><JiraConfigPanel app={app} onSaved={() => {}} /></MemoryRouter>);
 
 describe('JiraConfigPanel', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     api.getJiraProjects.mockResolvedValue([]);
@@ -164,6 +168,7 @@ describe('JiraConfigPanel', () => {
     });
 
     it('selects a Project by mouse click and handles blur/refocus without timer races', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
       const user = userEvent.setup();
       api.getJiraProjects.mockResolvedValue([
         { key: 'ALPHA', name: 'Alpha Platform' },
@@ -180,7 +185,7 @@ describe('JiraConfigPanel', () => {
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       await user.click(projectInput);
       expect(screen.getByRole('listbox', { name: 'JIRA project options' })).toBeInTheDocument();
-      await new Promise(resolve => setTimeout(resolve, 200));
+      await vi.advanceTimersByTimeAsync(250);
       expect(screen.getByRole('listbox', { name: 'JIRA project options' })).toBeInTheDocument();
 
       await user.click(screen.getByRole('option', { name: /BETA/ }));
@@ -196,6 +201,7 @@ describe('JiraConfigPanel', () => {
     });
 
     it('supports keyboard and mouse selection on the Epic combobox without blur races', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
       const user = userEvent.setup();
       api.getJiraProjects.mockResolvedValue([{ key: 'PROJ', name: 'Project' }]);
       api.searchJiraEpics.mockResolvedValue([
@@ -224,7 +230,7 @@ describe('JiraConfigPanel', () => {
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       await user.click(epicInput);
       expect(screen.getByRole('listbox', { name: 'JIRA epic options' })).toBeInTheDocument();
-      await new Promise(resolve => setTimeout(resolve, 200));
+      await vi.advanceTimersByTimeAsync(250);
       expect(screen.getByRole('listbox', { name: 'JIRA epic options' })).toBeInTheDocument();
 
       // Escape closes, ArrowDown reopens, ArrowDown + Enter selects without submitting.
