@@ -1,14 +1,27 @@
 import { broadcastToSet, createDemandObserver, createJsonSignature } from '../lib/demandObserver.js';
-import { browserEvents, getFullStatus } from './browserService.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 
 // CDP, PM2 and completed downloads can change outside PortOS without callbacks.
 // Only mounted Browser consumers pay for this shared, read-only observation.
 export const BROWSER_OBSERVE_MS = 5000;
 
+// browserService.js (CDP, PM2, downloads) loads on the first probe so sockets that never
+// subscribe do not pay for it at boot. Its invalidation listeners attach in the same tick
+// the module resolves: a cached sample can only exist after a probe, which loads it first.
+let serviceLoad = null;
+const loadBrowserService = () => (serviceLoad ??= import('./browserService.js').then((service) => {
+  for (const event of ['config:changed', 'status:changed', 'pages:changed', 'downloads:changed']) {
+    service.browserEvents.on(event, () => observer.invalidate());
+  }
+  return service;
+}, (error) => {
+  serviceLoad = null;
+  throw error;
+}));
+
 const observer = createDemandObserver({
   intervalMs: BROWSER_OBSERVE_MS,
-  probe: () => getFullStatus({ strict: true }),
+  probe: async () => (await loadBrowserService()).getFullStatus({ strict: true }),
   signature: createJsonSignature([]),
   errorSignature: (err) => `error:${err.message}`,
   emitInitial: true,
@@ -28,10 +41,6 @@ const observer = createDemandObserver({
 });
 
 export const getBrowserStatusSnapshot = (opts) => observer.read(opts);
-
-for (const event of ['config:changed', 'status:changed', 'pages:changed', 'downloads:changed']) {
-  browserEvents.on(event, () => observer.invalidate());
-}
 
 export function registerBrowserStatusSocket(socket) {
   const release = () => observer.unsubscribe(socket);

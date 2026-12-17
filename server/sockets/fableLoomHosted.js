@@ -56,15 +56,17 @@ export function getHostedNamespace() {
   return hostedNsInstance;
 }
 
-export function registerFableLoomHostedNamespace(io) {
-  if (!io || typeof io.of !== 'function') return null;
-
-  const ns = io.of('/fableloom-hosted');
+/**
+ * Build the namespace's handshake gate and connection handler without attaching them,
+ * so `services/socket.js` can mount the namespace eagerly and load this module on the
+ * first guest handshake.
+ */
+export function createFableLoomHostedHandlers(io, ns) {
   hostedNsInstance = ns;
 
   // `io.use(socketAuthGate)` only covers the default namespace, so every role
   // here must authenticate with this session's join token.
-  ns.use(async (socket, next) => {
+  const authenticate = async (socket, next) => {
     try {
       const auth = socket.handshake.auth || {};
       const query = socket.handshake.query || {};
@@ -103,7 +105,7 @@ export function registerFableLoomHostedNamespace(io) {
     } catch (err) {
       return next(new Error(`AUTH_ERROR: ${err?.message || err}`));
     }
-  });
+  };
 
   const attachHostedConnection = (socket, hostedSession) => {
     const { hostedSessionId: sessionId, hostedRole: role } = socket;
@@ -369,7 +371,7 @@ export function registerFableLoomHostedNamespace(io) {
     });
   };
 
-  ns.on('connection', (socket) => {
+  const onConnection = (socket) => {
     // Handshake middleware populates `hostedSessionMod` before connection fires;
     // keep the fast path synchronous so listeners attach before client frames
     // arrive, with an async fallback for callers invoking connection directly.
@@ -383,8 +385,17 @@ export function registerFableLoomHostedNamespace(io) {
         console.error(`❌ Failed to load FableLoom hosted session service: ${err?.message || err}`);
         socket.disconnect?.(true);
       });
-  });
+  };
 
+  return { authenticate, onConnection };
+}
+
+export function registerFableLoomHostedNamespace(io) {
+  if (!io || typeof io.of !== 'function') return null;
+  const ns = io.of('/fableloom-hosted');
+  const { authenticate, onConnection } = createFableLoomHostedHandlers(io, ns);
+  ns.use(authenticate);
+  ns.on('connection', onConnection);
   return ns;
 }
 

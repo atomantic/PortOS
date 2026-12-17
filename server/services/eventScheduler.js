@@ -15,6 +15,7 @@ import { isValidCronField, CRON_FIELD_BOUNDS, CRON_FIELD_NAMES } from '../lib/cr
 // Field MATCHING is shared with the quality-schedule planner, so an hour the
 // planner reads as free is exactly an hour this walker will not fire in.
 import { matchesCronField } from '../lib/cronFields.js'
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js'
 
 // Maximum safe setTimeout value (2^31 - 1 ms, ~24.8 days)
 const MAX_TIMEOUT = 2147483647
@@ -967,6 +968,11 @@ function quiesce() {
 function drain() {
   return Promise.allSettled([...activeRuns.values()])
 }
+
+// Shutdown reaches the scheduler through the registry, so it is only quiesced and drained
+// in a process that loaded it.
+registerShutdownHook('scheduledEvents:quiesce', quiesce)
+registerShutdownHook('scheduledEvents:drain', drain)
 
 /**
  * Trigger an event immediately (for testing or manual runs). A trigger that

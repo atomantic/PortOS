@@ -16,6 +16,7 @@ import { getLocalParts, todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { isTestRunner } from '../../lib/runtimeEnv.js';
 import { bumpChangeToken } from '../changeToken.js';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 
 import { adjustCounts, cacheActivityDay, datedUsageDay, DAY_KEY_RE, deepSumInto, findEarliestActivityDay, getEmptyUsage, rebuildDayTotals, rollupOldDailyActivity } from '../../lib/usageBuckets.js';
 import { correctUsageDraft } from './usageCorrections.js';
@@ -143,6 +144,9 @@ export async function flushPendingUsageWrites() {
   const failure = outcomes.find((outcome) => outcome.status === 'rejected');
   if (failure) throw failure.reason;
 }
+
+// Shutdown flushes through the registry, so it only runs in a process that loaded the ledger.
+registerShutdownHook('usage:flush', flushPendingUsageWrites);
 
 // All ledger writers share one queue and roll back the in-memory copy on failure.
 function mutateUsage(draft, args) {
