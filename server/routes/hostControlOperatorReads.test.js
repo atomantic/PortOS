@@ -7,7 +7,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-operator-reads-authority-') }));
 afterAll(cleanupTempDataRoots);
 
-// Private reads on operator mounts (#23850 family): a remote password-free caller is refused
+// Private reads on operator mounts (#23783): a remote password-free caller is refused
 // before the service runs, while a local operator and a delegated agent session still read.
 // The first service boundary of each router is doubled.
 const auth = vi.hoisted(() => ({ enabled: false }));
@@ -48,7 +48,7 @@ beforeEach(() => {
   auth.enabled = false;
 });
 
-describe('operator-mounted private reads behind the host-control gate (#23850 family)', () => {
+describe('operator-mounted private reads behind the host-control gate (#23783)', () => {
   for (const workflow of [dailyDriver, userActions, humanActions, sharingBuckets]) {
     it(`refuses a remote password-free read of ${workflow[1]} before it runs`, async () => {
       await expectRemoteRefusal(mounts, workflow);
