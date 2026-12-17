@@ -548,7 +548,7 @@ export async function cancelJob(jobId) {
       // its completed event reaches the queue. Refusal must not turn a later
       // finalization failure into a cancellation or leave retry markers set.
       restoreCancellationIntent(runningJob, previousIntent);
-      if (isRemoteMediaJob(runningJob)) await persist();
+      if (isRemoteMediaJob(runningJob) || isTopazUpscale(runningJob)) await persist();
       return { ok: false, code: 'ALREADY_TERMINAL', status: runningJob.status, error: 'Job is already finishing' };
     }
     if (runningJob.params?.videoProduction && CLOUD_VIDEO_GEN_MODES.includes(runningJob.params.mode)) {
