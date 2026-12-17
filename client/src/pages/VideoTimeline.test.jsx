@@ -62,9 +62,9 @@ describe('VideoTimeline page', () => {
     expect(getVideoHistoryByIds).toHaveBeenCalledExactlyOnceWith(['first', 'legacy'], { silent: true });
     const imageFor = name => screen.getByRole('link', { name: `Open ${name}` }).querySelector('img');
     expect(screen.getByText('0:06')).toBeInTheDocument();
-    expect(imageFor('Example project')).toHaveAttribute('src', '/data/video-thumbnails/first.jpg');
-    expect(imageFor('Legacy project')).toHaveAttribute('src', '/data/video-thumbnails/legacy.jpg');
-    expect(imageFor('Still project')).toHaveAttribute('src', '/data/images/still.png');
+    expect(imageFor('Example project')).toHaveAttribute('src', '/data/video-poster-thumbnails/first.webp');
+    expect(imageFor('Legacy project')).toHaveAttribute('src', '/data/video-poster-thumbnails/legacy.webp');
+    expect(imageFor('Still project')).toHaveAttribute('src', '/data/image-thumbnails/still.webp');
   });
 
   it('lets the user retry a failed thumbnail lookup while keeping the project cards', async () => {
@@ -79,7 +79,7 @@ describe('VideoTimeline page', () => {
     const cover = screen.getByRole('link', { name: 'Open Example project' });
     expect(cover.querySelector('img')).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
-    expect(cover.querySelector('img')).toHaveAttribute('src', '/data/video-thumbnails/first.jpg');
+    expect(cover.querySelector('img')).toHaveAttribute('src', '/data/video-poster-thumbnails/first.webp');
   });
 
   it('deletes a project only after confirmation', async () => {

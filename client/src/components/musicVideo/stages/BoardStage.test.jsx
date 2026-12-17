@@ -210,7 +210,7 @@ describe('BoardStage scene cards', () => {
     expect(verse).toHaveAccessibleDescription(/Takes to review/);
     const code = screen.getByRole('button', { name: 'Open Shot 3 · Code' });
     expect(document.getElementById('scene-media-s3').textContent).toBe('Code');
-    expect(code.querySelector('img').getAttribute('src')).toBe('/data/video-thumbnails/upload-1.jpg');
+    expect(code.querySelector('img').getAttribute('src')).toBe('/data/video-poster-thumbnails/upload-1.webp');
     expect(code.textContent).not.toContain('No frame');
   });
 });

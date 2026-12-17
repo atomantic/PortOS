@@ -14,7 +14,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
@@ -58,6 +58,10 @@ beforeAll(async () => {
   writeFileSync(join(tempRoot, 'images', 'tile.png'), await sharp({
     create: { width: 1024, height: 1024, channels: 3, background: '#123456' },
   }).png().toBuffer());
+  mkdirSync(join(tempRoot, 'video-thumbnails'), { recursive: true });
+  writeFileSync(join(tempRoot, 'video-thumbnails', 'poster.jpg'), await sharp({
+    create: { width: 1920, height: 1080, channels: 3, background: '#123456' },
+  }).jpeg().toBuffer());
   const drafts = join(tempRoot, 'writers-room', 'works', 'wr-work-1');
   mkdirSync(join(drafts, 'drafts'), { recursive: true });
   writeFileSync(join(drafts, 'drafts', 'd1.md'), '# body');
@@ -226,6 +230,32 @@ describe('the server-owned namespace terminators', () => {
       .toMatchObject({ format: 'webp', width: 512, height: 512 });
     for (const path of ['missing.webp', 'tile.png', 'nested/tile.webp', '..%2Ftile.webp']) {
       expect((await request(app).get(`/data/image-thumbnails/${path}`)).status).toBe(404);
+    }
+  });
+
+  it('serves a small WebP of a video poster, regenerates it when the poster is replaced, and 404s without a source', async () => {
+    const target = join(tempRoot, 'video-poster-thumbnails/poster.webp');
+    const res = await request(app).get('/data/video-poster-thumbnails/poster.webp');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('image/webp');
+    // A re-picked frame keeps the poster's name, so tiles revalidate instead of caching for a day.
+    expect(res.headers['cache-control']).not.toContain('86400');
+    expect(await sharp(target).metadata()).toMatchObject({ format: 'webp', width: 910, height: 512 });
+
+    const firstBytes = statSync(target).mtimeMs;
+    expect((await request(app).get('/data/video-poster-thumbnails/poster.webp')).status).toBe(200);
+    expect(statSync(target).mtimeMs).toBe(firstBytes);
+
+    const poster = join(tempRoot, 'video-thumbnails/poster.jpg');
+    writeFileSync(poster, await sharp({ create: { width: 800, height: 800, channels: 3, background: '#abcdef' } }).jpeg().toBuffer());
+    const newer = new Date(firstBytes + 5000);
+    utimesSync(poster, newer, newer);
+    expect((await request(app).get('/data/video-poster-thumbnails/poster.webp')).status).toBe(200);
+    sharp.cache({ files: 0 });
+    expect(await sharp(target).metadata()).toMatchObject({ width: 512, height: 512 });
+
+    for (const path of ['missing.webp', 'poster.jpg', 'nested/poster.webp', '..%2Fposter.webp']) {
+      expect((await request(app).get(`/data/video-poster-thumbnails/${path}`)).status).toBe(404);
     }
   });
 

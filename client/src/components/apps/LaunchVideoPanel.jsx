@@ -2,6 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Download, Images, Upload, X } from '../icons';
+import MediaImage from '../MediaImage';
 import Drawer from '../Drawer';
 import ProviderModelSelector from '../ProviderModelSelector';
 import FilmStylePicker from '../codeAnimation/FilmStylePicker';
@@ -378,7 +379,7 @@ export default function LaunchVideoPanel({ app }) {
         const current = selectedTake[0] === video;
         return <li key={video.id}>
           <button type="button" aria-pressed={current} onClick={() => selectVideo(video.id)} className={`w-full overflow-hidden rounded border text-left ${current ? 'border-port-accent' : 'border-port-border'}`}>
-            <img src={posterUrl(video)} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+            <MediaImage thumbnail src={posterUrl(video)} alt="" loading="lazy" className="aspect-video w-full object-cover" />
             <span className="block truncate p-1 text-xs text-port-text-muted">{formatDateTime(video.createdAt)}{others.length ? ` · ${others.length + 1} formats` : ''}</span>
           </button>
         </li>;

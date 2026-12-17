@@ -10,6 +10,7 @@
 
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
+import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
 import { formatDurationSec } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
@@ -80,7 +81,7 @@ export const TimelineBlock = memo(function TimelineBlock({
         {...listeners}
       >
         {thumbSrc && (
-          <img src={thumbSrc} alt="" draggable={false} className="w-full h-full object-cover rounded-md opacity-80" />
+          <MediaImage thumbnail src={thumbSrc} alt="" draggable={false} className="w-full h-full object-cover rounded-md opacity-80" />
         )}
         <span className="absolute inset-0 rounded-md bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
         <FadeRamp side="in" fadeSec={clip.fadeInSec} duration={dur} />
@@ -208,7 +209,7 @@ export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
     <div className="bg-port-card border border-port-border rounded-md overflow-hidden hover:border-port-accent/50 transition-colors">
       <div className="aspect-video bg-port-bg relative">
         {clip.thumbnail ? (
-          <img src={assetUrl('video-thumbnails', clip.thumbnail)} alt={clip.prompt} className="w-full h-full object-cover" loading="lazy" />
+          <MediaImage thumbnail src={assetUrl('video-thumbnails', clip.thumbnail)} alt={clip.prompt} className="w-full h-full object-cover" loading="lazy" />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-600">
             <Film className="w-6 h-6" />
