@@ -22,7 +22,7 @@ import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js
 import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStatus } from './lib/pregateGitState.js';
 import { installOwnerCancellation, pregateWorkerEnv } from './lib/pregateProcessGroup.js';
 import { createWorkingTreeHasher, finalizePregateVerdict } from './lib/pregateTreeStability.js';
-import { announceUncovered, describeBrowserSelection, describeStageCommand, planPregateStages, runPregateStages } from './lib/pregateStages.js';
+import { announceUncovered, describeBrowserSelection, hygieneAffected, describeStageCommand, planPregateStages, runPregateStages } from './lib/pregateStages.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -157,7 +157,9 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
 
   describeBrowserSelection(plan.browser.files).forEach((line) => { console.log(line); });
 
-  return { plan, guardPlan, downgraded };
+  // Focused runs skip hygiene when the diff touches nothing it scans; --full always runs it.
+  const hygiene = !downgraded || hygieneAffected(changedFiles, presentFiles);
+  return { plan, guardPlan, downgraded, hygiene };
 }
 
 async function main() {
@@ -206,10 +208,10 @@ async function main() {
     }
   }
 
-  const { plan, guardPlan, downgraded } = await resolveInitialPlan({
+  const { plan, guardPlan, downgraded, hygiene } = await resolveInitialPlan({
     options, baseSha, changedFiles, indexFiles, workingTreeFiles,
   });
-  const stagePlanOptions = { options, downgraded, baseSha, guardPlan };
+  const stagePlanOptions = { options, downgraded, baseSha, guardPlan, hygiene };
   if (options.planOnly) {
     // Prerequisites are probed at run time; here every selected suite is a stage.
     const { uncovered, stages } = planPregateStages(plan, stagePlanOptions);

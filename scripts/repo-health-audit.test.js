@@ -78,6 +78,16 @@ describe('repository health audit', () => {
     });
   });
 
+  it('counts literal references from JSON and template sources but not from tests', async () => {
+    write('server/lib/manifest.json', '{ "entry": "jsonLoaded.js" }');
+    write('server/lib/loader.js', 'export const path = `templated.js`;');
+    write('server/lib/loader.test.js', "const name = 'testOnlyNamed.js';");
+    for (const name of ['jsonLoaded.js', 'templated.js', 'testOnlyNamed.js']) write(`server/lib/${name}`);
+    expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
+      unreferenced: ['server/lib/loader.js', 'server/lib/testOnlyNamed.js'],
+    });
+  });
+
   it('follows literal worker, require and test process loads', async () => {
     write('server/index.js', `
       import { createRequire } from 'node:module';

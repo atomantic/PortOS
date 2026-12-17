@@ -39,7 +39,7 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 // Inject a Bash clock and watchdog instead of sleeping against 1–3 second
 // budgets: startup/source rewriting consumed those budgets under load, and
 // macOS does not ship GNU timeout. The real script still computes deadlines.
-function run(mirror, cache, { includePostgres = true, event = 'push', missingTool, ubuntuSources = RUNNER_SOURCES, sourceAppears = false } = {}) {
+function run(mirror, cache, { includePostgres = true, event = 'push', stageCache = true, missingTool, ubuntuSources = RUNNER_SOURCES, sourceAppears = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ci-db-tools-'));
   const bin = join(dir, 'bin');
   const root = join(dir, 'root');
@@ -196,6 +196,7 @@ fi`);
       GITHUB_PATH: githubPath,
       GITHUB_EVENT_NAME: event,
       ...(cache ? { APT_PACKAGE_CACHE: packageCache } : {}),
+      ...(stageCache ? { APT_STAGE_CACHE: 'true' } : {}),
     },
   });
   const read = (file) => readFileSync(file, { encoding: 'utf8', flag: 'a+' });
@@ -389,6 +390,12 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
     expect(warm.pgdg).toContain('[signed-by=');
   });
 
+  it('stages no archives unless this job is the designated cache writer', () => {
+    const result = run('ok', 'cold', { stageCache: false });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stageCalls).toEqual([]);
+  });
+
   it('uses a verified PR cache hit and skips outbound staging on both hits and misses', () => {
     for (const cache of ['cold', 'warm']) {
       const result = run('ok', cache, { includePostgres: false, event: 'pull_request' });
@@ -458,7 +465,8 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
       const body = jobs[id];
       expect(body, id).toContain('uses: ./.github/actions/db-tools');
       const identify = body.split('- name: Identify APT package cache\n')[1].split(/\n {6}- /)[0];
-      const cache = body.split('- name: Cache APT package downloads\n')[1].split(/\n {6}- /)[0];
+      const cache = body.split('- name: Restore APT package downloads\n')[1].split(/\n {6}- /)[0];
+      const save = body.split('- name: Save APT package downloads\n')[1].split(/\n {6}- /)[0];
       const install = body.split('- name: Install the selected tools\n')[1].split(/\n {6}- /)[0];
       for (const step of [identify, install]) {
         if (id === 'database') {
@@ -472,14 +480,20 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
       expect(identify).toContain('prefix="apt-debs-v1-${ID}-${VERSION_ID}-$(dpkg --print-architecture)-${toolset}-"');
       expect(identify).toContain('echo "prefix=$prefix" >> "$GITHUB_OUTPUT"');
       expect(identify).toContain('echo "key=${prefix}$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"');
-      expect(cache).toContain('uses: actions/cache@');
+      expect(cache).toContain('uses: actions/cache/restore@');
+      expect(save).toContain('uses: actions/cache/save@');
+      expect(save).toContain("if: inputs.save-cache == 'true' && github.event_name != 'pull_request'");
+      expect(save).toContain("steps.apt-restore.outputs.cache-hit != 'true'");
       expect(cache).toContain('path: ${{ runner.temp }}/portos-apt-packages/*.deb');
       expect(cache).toContain('key: ${{ steps.apt-cache.outputs.key }}');
       expect(cache).toContain('restore-keys: ${{ steps.apt-cache.outputs.prefix }}');
       expect(install).toContain('APT_PACKAGE_CACHE: ${{ runner.temp }}/portos-apt-packages');
+      // Exactly one writer: the database job, or browser shard 1 (expanded input).
+      expect(install).toContain(`APT_STAGE_CACHE: ${id === 'database' ? "'true'" : '${{ matrix.shard == 1 }}'}`);
       expect(install).toContain('run: bash scripts/ci-install-db-tools.sh');
       expect(install).not.toContain('if:');
-      expect(body.indexOf('- name: Cache APT package downloads')).toBeLessThan(body.indexOf('- name: Install the selected tools'));
+      expect(body.indexOf('- name: Restore APT package downloads')).toBeLessThan(body.indexOf('- name: Install the selected tools'));
+      expect(body.indexOf('- name: Install the selected tools')).toBeLessThan(body.indexOf('- name: Save APT package downloads'));
     }
     expect(jobs.database).toContain('pg-major: ${{ needs.impact.outputs.db_major }}');
     expect(jobs.database).toContain('Provision test database (portos_test)\n        if: fromJSON(steps.db-plan.outputs.remaining) > 0');

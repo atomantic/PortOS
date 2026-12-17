@@ -122,20 +122,56 @@ function boot(graph) {
     unresolvedFrom: [...unresolvedFrom].sort(), largest: ranked(drags, 'files').slice(0, LIMIT) };
 }
 
+// Maps each source path and basename to the sources it names, for literal references.
+function indexReferenceTargets(sources) {
+  const referencedPaths = new Map();
+  for (const target of sources) {
+    for (const key of new Set([target, posix.basename(target)])) {
+      if (!referencedPaths.has(key)) referencedPaths.set(key, []);
+      referencedPaths.get(key).push(target);
+    }
+  }
+  return referencedPaths;
+}
+
+// Marks sources named by a string or template literal in a non-test source, so
+// loaders that spell a path outside an import still count as references.
+function addLiteralReferences(source, path, referencedPaths, production) {
+  const references = new Set();
+  for (const [, doubleQuoted, singleQuoted] of source.matchAll(/"([^"\n]+)"|'([^'\n]+)'/g)) {
+    const literal = doubleQuoted ?? singleQuoted;
+    references.add(literal);
+    if (!literal.includes('/')) references.add(posix.basename(literal));
+  }
+  for (const [, text] of source.matchAll(/`([^`]+)`/g)) {
+    for (const [rawReference] of text.matchAll(/[\w./-]+\.(?:[cm]?js|jsx|tsx?)[,;)]?/g)) {
+      const reference = rawReference.replace(/[,;)]$/, '');
+      references.add(reference);
+      if (!reference.includes('/')) references.add(posix.basename(reference));
+    }
+  }
+  for (const reference of references) {
+    for (const target of referencedPaths.get(reference) ?? []) if (target !== path) production.add(target);
+  }
+}
+
 function scanSources({ root, sources, paths, countLines, findImports }) {
   const production = new Set();
   const tests = new Set();
   const unreadable = [];
   const longFiles = [];
   const known = new Set(sources);
+  const referencedPaths = findImports ? indexReferenceTargets(sources) : null;
   for (const path of paths) {
     try {
       const source = readFileSync(resolve(root, path), 'utf8');
-      if (countLines && !path.startsWith('lib/') && source) {
+      const isModule = MODULE_SOURCE_RE.test(path);
+      if (countLines && isModule && !path.startsWith('lib/') && source) {
         const lines = source.split('\n').length - Number(source.endsWith('\n'));
         if (lines > 800) longFiles.push({ path, lines });
       }
-      if (findImports) {
+      if (findImports && !MODULE_TEST_PATH.test(path)) addLiteralReferences(source, path, referencedPaths, production);
+      if (findImports && isModule) {
         const isTest = isTestSource(path);
         const targets = isTest ? tests : production;
         const { statics, deferred, mocked, computed, assetUrls, requires } = moduleSpecifiers(source, path,
@@ -161,7 +197,8 @@ function scanSources({ root, sources, paths, countLines, findImports }) {
 }
 
 async function scanInParallel(root, sources, countLines, findImports) {
-  const paths = sources.filter((path) => MODULE_SOURCE_RE.test(path));
+  // Hygiene also scans JSON sources for literal references, so they are read here too.
+  const paths = sources.filter((path) => MODULE_SOURCE_RE.test(path) || (findImports && path.endsWith('.json')));
   const workers = Math.min(6, availableParallelism(), Math.ceil(paths.length / 350));
   if (workers < 2) return [scanSources({ root, sources, paths, countLines, findImports })];
   return Promise.all(Array.from({ length: workers }, (_, index) => new Promise((resolve, reject) => {
@@ -195,33 +232,6 @@ function declaredReferences(root, sources, production, declarations) {
 
 function hygiene(root, sources, scans, declarations) {
   const production = new Set(scans.flatMap((scan) => [...scan.production]));
-  const referencedPaths = new Map();
-  for (const target of sources) {
-    for (const key of new Set([target, posix.basename(target)])) {
-      if (!referencedPaths.has(key)) referencedPaths.set(key, []);
-      referencedPaths.get(key).push(target);
-    }
-  }
-  for (const path of sources) {
-    if (MODULE_TEST_PATH.test(path)) continue;
-    const source = readOptional(root, path) ?? '';
-    const references = new Set();
-    for (const [, doubleQuoted, singleQuoted] of source.matchAll(/"([^"\n]+)"|'([^'\n]+)'/g)) {
-      const literal = doubleQuoted ?? singleQuoted;
-      references.add(literal);
-      if (!literal.includes('/')) references.add(posix.basename(literal));
-    }
-    for (const [, text] of source.matchAll(/`([^`]+)`/g)) {
-      for (const [rawReference] of text.matchAll(/[\w./-]+\.(?:[cm]?js|jsx|tsx?)[,;)]?/g)) {
-        const reference = rawReference.replace(/[,;)]$/, '');
-        references.add(reference);
-        if (!reference.includes('/')) references.add(posix.basename(reference));
-      }
-    }
-    for (const reference of references) {
-      for (const target of referencedPaths.get(reference) ?? []) if (target !== path) production.add(target);
-    }
-  }
   const staleDeclarations = declaredReferences(root, sources, production, declarations);
   const tests = new Set(scans.flatMap((scan) => [...scan.tests]));
   const unreadable = new Set(scans.flatMap((scan) => scan.unreadable));

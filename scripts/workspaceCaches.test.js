@@ -42,11 +42,7 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
     // A PR-saved entry is scoped to its merge ref, so nothing reads it again.
     const jobs = readCiJobs();
     const dbTools = readFileSync(new URL('../.github/actions/db-tools/action.yml', import.meta.url), 'utf8');
-    const aptSteps = dbTools.split(/\n\s*- name: /).filter(step => step.startsWith('Cache APT package'));
-    const cachePairs = [
-      ...['client', 'server', 'database', 'browser', 'windows-server', 'macos-native'].map(id => vitestCacheSteps(jobs[id])),
-      aptSteps,
-    ];
+    const cachePairs = ['client', 'server', 'database', 'browser', 'windows-server', 'macos-native'].map(id => vitestCacheSteps(jobs[id]));
     for (const steps of cachePairs) {
       expect(steps).toHaveLength(2);
       const restore = steps.find(step => step.includes('actions/cache/restore@'));
@@ -54,6 +50,18 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
       expect(restore).toContain("github.event_name == 'pull_request'");
       expect(save).toContain("github.event_name != 'pull_request'");
     }
+  });
+
+  it('restores the APT cache everywhere and saves it only from the designated writer outside pull requests', () => {
+    const dbTools = readFileSync(new URL('../.github/actions/db-tools/action.yml', import.meta.url), 'utf8');
+    const [restore, save] = ['Restore', 'Save'].map(verb => dbTools.split(/\n\s*- name: /).find(step => step.startsWith(`${verb} APT package`)));
+    expect(restore).toContain('uses: actions/cache/restore@');
+    expect(restore).not.toContain('if:');
+    expect(save).toContain('uses: actions/cache/save@');
+    expect(save).toContain("inputs.save-cache == 'true' && github.event_name != 'pull_request'");
+    const jobs = readCiJobs();
+    expect(jobs.database).toContain("save-cache: 'true'");
+    expect(jobs.browser).toContain('save-cache: ${{ matrix.shard == 1 }}');
   });
 
   for (const [configName, cacheName] of [['vitest.config.js', 'vitest'], ['vitest.config.db.js', 'vitest-db']]) {

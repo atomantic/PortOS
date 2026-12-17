@@ -10,6 +10,10 @@ inputs:
   include-postgres:
     description: Whether to install the PostgreSQL client alongside ffmpeg.
     default: 'true'
+  save-cache:
+    description: "'true' on the single designated writer per run to save the APT package cache on non-PR runs."
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -35,18 +39,11 @@ runs:
         # Refresh immutable entries daily as signed package indexes evolve.
         echo "key=${prefix}$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
-    # A PR-saved cache is private to its merge ref and never read again, so PRs only restore.
-    - name: Cache APT package downloads (restore only on pull requests)
-      if: github.event_name == 'pull_request'
+    # Every job only restores; one designated writer saves after the install,
+    # so parallel shards never race to upload the same key.
+    - name: Restore APT package downloads
+      id: apt-restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ runner.temp }}/portos-apt-packages/*.deb
-        key: ${{ steps.apt-cache.outputs.key }}
-        restore-keys: ${{ steps.apt-cache.outputs.prefix }}
-
-    - name: Cache APT package downloads
-      if: github.event_name != 'pull_request'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/portos-apt-packages/*.deb
         key: ${{ steps.apt-cache.outputs.key }}
@@ -60,4 +57,12 @@ runs:
         PG_MAJOR: ${{ inputs.pg-major }}
         INCLUDE_POSTGRES: ${{ inputs.include-postgres }}
         APT_PACKAGE_CACHE: ${{ runner.temp }}/portos-apt-packages
+        APT_STAGE_CACHE: ${{ inputs.save-cache }}
       run: bash scripts/ci-install-db-tools.sh
+
+    - name: Save APT package downloads
+      if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.apt-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/portos-apt-packages/*.deb
+        key: ${{ steps.apt-cache.outputs.key }}

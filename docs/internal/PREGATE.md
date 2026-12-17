@@ -14,7 +14,7 @@ See [GitHub Actions](GITHUB_ACTIONS.md).
 | `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks |
 | `npm run pregate -- --full` | Early checks and CI's planned server, client, smoke, build, browser and database stages locally |
 
-The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads.
+The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads. A focused run skips it when every changed file is outside `server/`, `client/src/`, `scripts/`, `autofixer/`, `browser/` and `lib/` or is a test that still exists; `--full` always runs it. On macOS it takes the shared slot described below.
 
 The focused plan selects changed suites, sibling tests, bounded selectors
 within two static, dynamic or mock import hops, and suites that name changed
@@ -61,7 +61,7 @@ Dispatch that job with
 
 In ordinary local pregate, linked worktrees sharing a Git repository queue
 the filesystem-heavy repository and runtime aggregate guards for one shared
-test slot. One stage runs whichever of the two the plan selected, each once;
+test slot, and the repository hygiene scan takes the same slot. One stage runs whichever of the two guards the plan selected, each once;
 a plan that selects neither adds no stage. Each gate runs the rest of its
 selected tests after that stage, using the existing per-workspace worker cap,
 so ordinary suites from different gates can still overlap. The digest search
