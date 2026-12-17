@@ -9,7 +9,6 @@ import { timeAgo } from '../../lib/formatters';
 // keeping them in one component keeps touch targets and busy handling from
 // drifting apart again.
 const TOUCH = 'min-h-[44px] min-w-[44px]';
-const ICON_BTN = `${TOUCH} inline-flex items-center justify-center p-1 transition-colors`;
 const CHIP_BTN = `flex ${TOUCH} items-center justify-center gap-1 px-2 py-1 text-xs rounded border border-port-border transition-colors disabled:opacity-50 disabled:cursor-not-allowed`;
 
 const VARIANTS = {
@@ -47,14 +46,14 @@ function EditArea({ entry, editor, busy }) {
         <button
           onClick={() => editor.onSave(entry.id)}
           disabled={busy}
-          className={`${ICON_BTN} text-port-success hover:bg-port-success/20 rounded disabled:opacity-50`}
+          className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 transition-colors text-port-success hover:bg-port-success/20 rounded disabled:opacity-50`}
           title="Save changes" aria-label="Save changes"
         >
           <Save size={14} />
         </button>
         <button
           onClick={editor.onCancel}
-          className={`${ICON_BTN} text-gray-400 hover:bg-port-border/50 rounded`}
+          className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 transition-colors text-gray-400 hover:bg-port-border/50 rounded`}
           title="Cancel editing" aria-label="Cancel editing"
         >
           <X size={14} />
@@ -196,7 +195,7 @@ export default function InboxEntryCard({
   const deleteButton = (
     <button
       onClick={() => del.setConfirmingId(entry.id)}
-      className={`${ICON_BTN} ${tone.icon} hover:text-port-error`}
+      className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 transition-colors ${tone.icon} hover:text-port-error`}
       title="Delete entry" aria-label="Delete entry"
     >
       <Trash2 size={14} />
@@ -217,7 +216,7 @@ export default function InboxEntryCard({
             <div className="flex gap-2">
               <button
                 onClick={() => editor.onStart(entry)}
-                className={`${ICON_BTN} text-gray-400 hover:text-white`}
+                className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 transition-colors text-gray-400 hover:text-white`}
                 title="Edit text" aria-label="Edit text"
               >
                 <Edit2 size={14} />
@@ -269,7 +268,7 @@ export default function InboxEntryCard({
         </>
       )}
       {variant === 'error' && (
-        <p className="text-xs text-port-error mb-2">{entry.error?.message || 'Unknown error'}</p>
+        <p role="status" className="text-xs text-port-error mb-2">{entry.error?.message || 'Unknown error'}</p>
       )}
 
       {confirming && <DeleteConfirm entry={entry} del={del} className={editable ? undefined : 'mb-2'} />}
