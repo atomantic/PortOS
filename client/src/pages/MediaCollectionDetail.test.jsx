@@ -331,6 +331,31 @@ describe('MediaCollectionDetail — Unsorted view', () => {
 // ── Non-unsorted view: button must NOT appear ─────────────────────────────────
 
 describe('MediaCollectionDetail — regular collection view', () => {
+  const socketHandler = (name) => socket.on.mock.calls.findLast(([event]) => event === name)[1];
+
+  it('rereads for its own collection event only, and keeps the cards mounted', async () => {
+    renderReal();
+    const card = await screen.findByText('a.png');
+    const reads = mockGetMediaCollection.mock.calls.length;
+
+    await act(async () => socketHandler('media-collection:changed')({ id: 'col-other' }));
+    expect(mockGetMediaCollection).toHaveBeenCalledTimes(reads);
+
+    mockGetMediaCollection.mockResolvedValue({ ...REAL_COLLECTION, items: [...REAL_COLLECTION.items, { kind: 'image', ref: IMAGE_B.filename }] });
+    await act(async () => socketHandler('media-collection:changed')({ id: REAL_COLLECTION.id }));
+    expect(await screen.findByText('b.png')).toBeInTheDocument();
+    expect(screen.getByText('a.png')).toBe(card);
+  });
+
+  it('removes the card of an image deleted elsewhere', async () => {
+    renderReal();
+    await screen.findByText('a.png');
+
+    mockListImageGallery.mockResolvedValue([IMAGE_B]);
+    await act(async () => socketHandler('media:history:changed')({ kind: 'image', op: 'delete', ids: [IMAGE_A.filename] }));
+    await waitFor(() => expect(screen.queryByText('a.png')).toBeNull());
+  });
+
   it('refreshes the Copy locally action when a hosted video history row arrives', async () => {
     const item = { kind: 'video', ref: VIDEO_C.id, location: 'missing' };
     mockGetMediaCollection.mockResolvedValue({ ...REAL_COLLECTION, items: [item] });
@@ -653,7 +678,7 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     expect(screen.getByText(/of 3 selected/)).toBeInTheDocument();
   });
 
-  it('retries a failed move whose selected record is beyond the refreshed first page', async () => {
+  it('retries a failed move whose selected record is beyond the first page', async () => {
     const images = Array.from({ length: 62 }, (_, index) => ({ ...IMAGE_A, filename: `paged-${index}.png` }));
     let current = { ...REAL_COLLECTION, items: images.map(image => ({ kind: 'image', ref: image.filename })) };
     mockListImageGallery.mockResolvedValue(images);
@@ -674,7 +699,9 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     await user.click(screen.getByText('paged-61.png'));
     await user.click(screen.getByRole('button', { name: /move…/i }));
     await user.click(screen.getByRole('button', { name: /pick target/i }));
-    await waitFor(() => expect(screen.queryByText('paged-61.png')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('paged-60.png')).toBeNull());
+    // The refresh after the move keeps the rows loaded past the first page.
+    expect(screen.getByText('paged-61.png')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^remove$/i }));
     const confirmation = screen.getByRole('group', { name: 'Remove 1 selected?' });
     await user.click(within(confirmation).getByRole('button', { name: 'Remove' }));
