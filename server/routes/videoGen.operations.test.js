@@ -1212,7 +1212,7 @@ describe('videoGen routes', () => {
     });
 
     it('rejects malformed ids before extracting a frame', async () => {
-      const r = await request(app).post('/api/video-gen/last-frame/not-a-history-id').send({});
+      const r = await request(app).post('/api/video-gen/last-frame/bad..id').send({});
 
       expect(r.status).toBe(400);
       expect(videoGenService.extractLastFrame).not.toHaveBeenCalled();
@@ -1277,8 +1277,8 @@ describe('videoGen routes', () => {
     const validHistoryId = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1';
     const otherValidId = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbb2';
 
-    it('rejects history ids outside known render and upload shapes', async () => {
-      const r = await request(app).post('/api/video-gen/upscale/not-a-uuid').send({});
+    it('rejects history ids that are not filename-safe', async () => {
+      const r = await request(app).post('/api/video-gen/upscale/bad..id').send({});
       expect(r.status).toBe(400);
       expect(videoGenService.upscaleHistoryItem).not.toHaveBeenCalled();
     });
@@ -1434,7 +1434,7 @@ describe('videoGen routes', () => {
     });
 
     it.each([
-      ['history ID', '/api/video-gen/upscale/invalid/topaz/quote', {}],
+      ['history ID', '/api/video-gen/upscale/bad..id/topaz/quote', {}],
       ['model', quotePath, { model: 'unknown' }],
     ])('rejects an invalid quote %s before calling services', async (_label, path, body) => {
       const response = await request(app).post(path).send(body);
@@ -1518,8 +1518,8 @@ describe('videoGen routes', () => {
   describe('GET /upscale/:id/plan', () => {
     const validHistoryId = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1';
 
-    it('rejects history ids outside known render and upload shapes', async () => {
-      const r = await request(app).get('/api/video-gen/upscale/not-a-uuid/plan');
+    it('rejects history ids that are not filename-safe', async () => {
+      const r = await request(app).get('/api/video-gen/upscale/bad..id/plan');
       expect(r.status).toBe(400);
       expect(videoGenService.planUpscaleHistoryItem).not.toHaveBeenCalled();
     });
