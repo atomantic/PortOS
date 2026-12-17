@@ -24,6 +24,8 @@ import { SHARING_SCHEMA_VERSION } from './version.js';
 import { universeCollectionNameFor, seriesCollectionNameFor } from '../mediaCollections.js';
 import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { isStr } from '../../lib/textUtils.js';
+import { isTopLevelEntryName } from '../../lib/pathSafety.js';
+import { readBucketJson } from './bucketRead.js';
 
 export const MANIFEST_KIND = Object.freeze(['series', 'universe', 'media', 'media-annotations']);
 
@@ -320,7 +322,8 @@ export async function writeManifest(bucketPath, manifest) {
 export async function readManifest(bucketPath, filename) {
   // Input-only transport document: unreadable manifests are skipped/deferred,
   // never merged back here. Exports rebuild manifests from authoritative records.
-  return readJSONFile(join(bucketPath, 'manifests', filename), null, { logError: false });
+  if (!isTopLevelEntryName(filename)) return null;
+  return readBucketJson(bucketPath, join(bucketPath, 'manifests', filename));
 }
 
 /**

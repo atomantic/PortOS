@@ -5,7 +5,7 @@ import { isStr } from '../../lib/textUtils.js';
 import { bucketRecordsDir, bucketRecordPath } from './buckets.js';
 import { existsSync } from 'fs';
 import { isSafeRecordId } from '../../lib/zodCompat.js';
-import { readJSONFile } from '../../lib/fileUtils.js';
+import { readBucketJson } from './bucketRead.js';
 import { importArchivedJobs } from '../mediaJobQueue/index.js';
 
 // A bundled media-job record is re-render metadata, never work to resume here:
@@ -37,7 +37,7 @@ export async function mergeMediaJobRecords(bucketPath, recordIds) {
     const recordPath = bucketRecordPath(bucketPath, 'media', id);
     if (!existsSync(recordPath)) return null;
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-    return importableMediaJob(await readJSONFile(recordPath, null, { logError: false }), id);
+    return importableMediaJob(await readBucketJson(bucketPath, recordPath), id);
   }));
   const records = incoming.filter(Boolean);
   if (records.length) await importArchivedJobs(records);
@@ -61,7 +61,7 @@ export async function missingDeclaredReviews(bucketPath, manifest) {
   const refs = (Array.isArray(manifest.reviewRefs) ? manifest.reviewRefs : []).filter(isSafeRecordId);
   const checks = await Promise.all(refs.map(async (sid) => {
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-    const r = await readJSONFile(bucketRecordPath(bucketPath, 'reviews', sid), null, { logError: false });
+    const r = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, 'reviews', sid));
     return r == null ? sid : null;
   }));
   return checks.filter(Boolean);
@@ -76,7 +76,7 @@ export async function missingDeclaredOutlines(bucketPath, manifest) {
   const refs = (Array.isArray(manifest.outlineRefs) ? manifest.outlineRefs : []).filter(isSafeRecordId);
   const checks = await Promise.all(refs.map(async (sid) => {
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-    const r = await readJSONFile(bucketRecordPath(bucketPath, 'outlines', sid), null, { logError: false });
+    const r = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, 'outlines', sid));
     return r == null ? sid : null;
   }));
   return checks.filter(Boolean);
@@ -89,12 +89,12 @@ export async function readReferencedRecords(bucketPath, manifest) {
     if (!isSafeRecordId(id)) return { kind: 'missing', id };
     if (id.startsWith('ser-')) {
       // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-      const r = await readJSONFile(bucketRecordPath(bucketPath, 'series', id), null, { logError: false });
+      const r = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, 'series', id));
       return r ? { kind: 'series', record: r } : { kind: 'missing', id };
     }
     if (id.startsWith('iss-')) {
       // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-      const r = await readJSONFile(bucketRecordPath(bucketPath, 'issues', id), null, { logError: false });
+      const r = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, 'issues', id));
       return r ? { kind: 'issues', record: r } : { kind: 'missing', id };
     }
     if (id.startsWith('chr-') || id.startsWith('set-') || id.startsWith('obj-')) {
@@ -103,10 +103,10 @@ export async function readReferencedRecords(bucketPath, manifest) {
     }
     // UUID-only — could be a universe or a media job. Try both.
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-    const uni = await readJSONFile(bucketRecordPath(bucketPath, 'universes', id), null, { logError: false });
+    const uni = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, 'universes', id));
     if (uni) return { kind: 'universes', record: uni };
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
-    const med = await readJSONFile(bucketRecordPath(bucketPath, 'media', id), null, { logError: false });
+    const med = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, 'media', id));
     if (med) return { kind: 'media', record: med };
     return { kind: 'missing', id };
   };
