@@ -15,6 +15,7 @@ const socketStub = vi.hoisted(() => {
   };
 });
 vi.mock('../../services/socket', () => ({ default: socketStub }));
+vi.mock('../../lib/router/index.js', () => ({ Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a> }));
 
 beforeEach(() => {
   getFeatureAgentRuns.mockReset();
@@ -40,9 +41,9 @@ describe('feature agent RunsTab', () => {
   it('clears expanded rows on agent switches and ignores a superseded read', async () => {
     const pending = Promise.withResolvers();
     getFeatureAgentRuns
-      .mockResolvedValueOnce([{ id: 'r1', summary: 'First run', learnings: 'First details' }])
+      .mockResolvedValueOnce([{ id: 'r1', summary: 'First run', branchName: 'First details' }])
       .mockReturnValueOnce(pending.promise)
-      .mockResolvedValueOnce([{ id: 'r3', summary: 'Third run', learnings: 'Third details' }]);
+      .mockResolvedValueOnce([{ id: 'r3', summary: 'Third run', branchName: 'Third details' }]);
     const { rerender } = render(<RunsTab agent={{ id: 'first' }} />);
     fireEvent.click(await screen.findByRole('button', { name: /First run/ }));
     expect(screen.getByText('First details')).toBeInTheDocument();
@@ -62,14 +63,14 @@ describe('feature agent RunsTab', () => {
   });
 
   it('re-reads on this agent\'s run-complete event only and keeps the list when the re-read fails', async () => {
-    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r1', summary: 'First run', learnings: 'First details' }]);
+    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r1', summary: 'First run', branchName: 'First details' }]);
     render(<RunsTab agent={{ id: 'first' }} />);
     expect(await screen.findByRole('button', { name: /First run/ })).toBeInTheDocument();
 
     await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'other', runId: 'x' }));
     expect(getFeatureAgentRuns).toHaveBeenCalledTimes(1);
 
-    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r2', summary: 'Second run', learnings: 'Second details' }, { id: 'r1', summary: 'First run', learnings: 'First details' }]);
+    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r2', summary: 'Second run', branchName: 'Second details' }, { id: 'r1', summary: 'First run', branchName: 'First details' }]);
     await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'first', runId: 'r2' }));
     expect(await screen.findByRole('button', { name: /Second run/ })).toBeInTheDocument();
     expect(getFeatureAgentRuns).toHaveBeenCalledTimes(2);
@@ -77,9 +78,9 @@ describe('feature agent RunsTab', () => {
     // An expanded row stays on its own run when a newer run lands above it.
     fireEvent.click(screen.getByRole('button', { name: /First run/ }));
     getFeatureAgentRuns.mockResolvedValueOnce([
-      { id: 'r3', summary: 'Third run', learnings: 'Third details' },
-      { id: 'r2', summary: 'Second run', learnings: 'Second details' },
-      { id: 'r1', summary: 'First run', learnings: 'First details' },
+      { id: 'r3', summary: 'Third run', branchName: 'Third details' },
+      { id: 'r2', summary: 'Second run', branchName: 'Second details' },
+      { id: 'r1', summary: 'First run', branchName: 'First details' },
     ]);
     await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'first', runId: 'r3' }));
     expect(await screen.findByRole('button', { name: /Third run/ })).toBeInTheDocument();
@@ -92,5 +93,19 @@ describe('feature agent RunsTab', () => {
     expect(screen.getByRole('button', { name: /Second run/ })).toBeInTheDocument();
     expect(screen.queryByText('No Runs Yet')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('links a run to its agent transcript and leaves older runs without a link', async () => {
+    getFeatureAgentRuns.mockResolvedValueOnce([
+      { id: 'r2', summary: 'Opened PR #1 for X', outcome: 'completed', agentId: 'agent-r2' },
+      { id: 'r1', summary: 'Feature agent run completed' },
+    ]);
+    render(<RunsTab agent={{ id: 'first' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Opened PR #1 for X/ }));
+    expect(screen.getByText('Outcome: completed')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View agent transcript' }).getAttribute('href')).toContain('agent-r2');
+
+    fireEvent.click(screen.getByRole('button', { name: /Feature agent run completed/ }));
+    expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 });

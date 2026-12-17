@@ -35,7 +35,7 @@ vi.mock('./apps.js', () => ({
 import { addTask, getTaskById } from './cos/cosTaskStore.js';
 import { forceSpawnTask } from './cos/cos.js';
 import { getAppById } from './apps.js';
-const { generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgentRuns, queueFeatureAgentTask, startFeatureAgentSchedule, stopFeatureAgentSchedule, triggerFeatureAgent, stopFeatureAgent, updateFeatureAgent } = await import('./featureAgents.js');
+const { buildFeatureAgentPrompt, getFeatureAgentOutput, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgentRuns, queueFeatureAgentTask, startFeatureAgentSchedule, stopFeatureAgentSchedule, triggerFeatureAgent, stopFeatureAgent, updateFeatureAgent } = await import('./featureAgents.js');
 import { cosEvents } from './cos/cosEvents.js';
 
 const agent = {
@@ -71,6 +71,38 @@ beforeEach(() => {
 });
 
 afterAll(() => rmSync(tempRoot, { recursive: true, force: true }));
+
+describe('run history', () => {
+  const complete = async (data) => {
+    const result = await triggerFeatureAgent(agent.id);
+    const recorded = new Promise(resolve => cosEvents.once('feature-agent:run-complete', resolve));
+    cosEvents.emit('agent:completed', { id: 'agent-real', taskId: result.taskId, metadata: runMetadata, ...data });
+    await recorded;
+  };
+
+  it('stores the agent id and reported outcome, and lists the summary in the next prompt', async () => {
+    await complete({ result: { success: true, taskOutcome: { status: 'completed', reason: 'Opened PR #1 for X' } } });
+    const [run] = await getFeatureAgentRuns(agent.id);
+    expect(run).toMatchObject({ status: 'completed', agentId: 'agent-real', outcome: 'completed', summary: 'Opened PR #1 for X' });
+    expect(run.taskId).toBeTruthy();
+    expect(await buildFeatureAgentPrompt(agent)).toContain('completed - Opened PR #1 for X');
+  });
+
+  it('falls back to the error, then the fixed text, when no outcome reason was reported', async () => {
+    await complete({ result: { success: false, error: 'Spawn failed' } });
+    expect((await getFeatureAgentRuns(agent.id))[0]).toMatchObject({ status: 'error', summary: 'Spawn failed' });
+    expect((await getFeatureAgentRuns(agent.id))[0]).not.toHaveProperty('outcome');
+  });
+
+  it('keeps the newest run transcript readable once the run has ended', async () => {
+    const agentDir = join(tempRoot, 'cos', 'agents', 'agent-real');
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(join(agentDir, 'output.txt'), 'final line\n');
+    await expect(getFeatureAgentOutput(agent.id)).resolves.toBeNull();
+    await complete({ result: { success: true } });
+    await expect(getFeatureAgentOutput(agent.id)).resolves.toEqual({ agentId: 'agent-real', output: 'final line' });
+  });
+});
 
 describe('triggerFeatureAgent', () => {
   it('queues and immediately force-spawns a manual run', async () => {
