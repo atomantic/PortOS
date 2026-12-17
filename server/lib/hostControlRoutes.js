@@ -174,7 +174,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/model-personality': 'open',
   '/api/models/performance/task-benchmark': 'open',
   '/api/mood-boards': 'open',
-  '/api/mortalloom': 'open',
+  // Host iCloud paths and health counts; status can also start a download (#24001).
+  '/api/mortalloom': 'operator',
   '/api/music': 'open',
   '/api/music-video': 'open',
   '/api/music-video/character-styles': 'open',

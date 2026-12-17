@@ -195,6 +195,7 @@ describe('isHostControlRoute (#16018)', () => {
     ['/api/memory', '/api/memory'],
     ['/api/memory/example-id/runs', '/api/memory'],
     ['/api/meatspace/post/sessions/example-id', '/api/meatspace'],
+    ['/api/mortalloom/status', '/api/mortalloom'],
   ])('gates private operator read %s by its operator mount (#23349)', (path, mount) => {
     expect(readAccessMountFor(path)).toBe(mount);
     expect(isHostControlRoute('GET', path)).toBe(true);
