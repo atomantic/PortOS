@@ -695,6 +695,16 @@ describe('music video production run (#9066)', () => {
     expect(theRun().usage.generations).toBe(2);
   });
 
+  it('refuses a reservation with a clean 409 when the shot was deleted mid-production', async () => {
+    seedProject();
+    await start();
+    const project = current();
+    delete project.productionRuns[0].pilot;
+    expect(() => reserveProductionStep(project, theRun().id, {
+      kind: 'frame', sceneId: 'mvs-deleted', route: theRun().steps[0].route, processId: theRun().processId,
+    })).toThrow(expect.objectContaining({ status: 409, code: 'PRODUCTION_SCENE_MISSING' }));
+  });
+
   it('continues a run blocked on its video model once Resume swaps that model, refusing a text-only one like Start', async () => {
     seedProject();
     await start();
