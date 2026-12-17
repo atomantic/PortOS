@@ -50,7 +50,7 @@ export async function forgeExecOptionsOrSkip(label, repoPath, forgeAccount = nul
   return resolveForgeExecOptions(repoPath, { forgeAccount })
     .then(({ cwd, env }) => ({ cwd, env }))
     .catch((err) => {
-      console.warn(`⚠️ ${label}: skipping, the repo's GitHub account is unavailable: ${err.message}`);
+      console.warn(`⚠️ Forge account unavailable, skipping ${label}: ${err.message}`);
       return null;
     });
 }
