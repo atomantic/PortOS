@@ -24,7 +24,7 @@ import {
   openCdpSession, getCdpVersion, DEFAULT_DOWNLOAD_DIR, HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
 } from './browser/cdpClient.js';
 
-// The CDP base layer lives in browser/cdpClient.js; re-exported so importers keep one address.
+// The CDP base layer lives in the browser/ submodule (cdpClient); re-exported so importers keep one address.
 export {
   browserEvents, effectiveBrowserEndpoints, loadConfig, saveConfig, getConfig, updateConfig,
   cdpRequest, listCdpPages, openCdpSession, getCdpVersion,

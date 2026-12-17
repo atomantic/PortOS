@@ -28,6 +28,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `data/` | Structured static data used by shared server modules, including the local model catalog. |
 | `acp/` | Agent Client Protocol message parsing and session-event helpers. |
 | `agent/` | Agent request schemas, execution profiles, run-event helpers, and completion contracts. Orchestration lives in `server/services/agent/`. |
+| `browser/` | Pure SSRF hop and peer-address verification for PortOS Browser pinned navigation. Orchestration lives in `server/services/browser/`. |
 | `catalog/` | Catalog ingredient types, validation, identity, and projections. Catalog services live in `server/services/catalog/`, `catalogDB/`, and `catalogIdentity/`. |
 | `codeAnimation/` | Code Animation benchmark task ids, creative-provider cost classes, and the policy a run must enforce. Orchestration lives in `server/services/codeAnimation/`. |
 | `conceptExplorer/` | Concept Explorer vocabulary, lineage tags, tree indexing, and request schemas. Orchestration lives in `server/services/conceptExplorer/`. |

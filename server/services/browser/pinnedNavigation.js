@@ -1,7 +1,7 @@
 /**
  * CDP pinned navigation orchestration: opens a blank / disposable tab, drives
  * Page.navigate while capturing Network events, and gates the read on the pure
- * SSRF verification in lib/browser/pinnedNavigation.js. Re-exported from
+ * SSRF verification in the lib/browser module. Re-exported from
  * browserService.js.
  */
 import { safeJSONParse } from '../../lib/fileUtils.js';
