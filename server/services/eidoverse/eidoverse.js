@@ -7,17 +7,16 @@ import { bufferedSpawnOrThrow } from '../../lib/bufferedSpawn.js';
 import { commandOutput } from '../../lib/commandExists.js';
 import { withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { execGit } from '../../lib/execGit.js';
-import { atomicWrite, ensureDir, pathExists, PATHS } from '../../lib/fileUtils.js';
-import { parseGitHubUrl } from '../../lib/repoUrl.js';
+import { atomicWrite, ensureDir, pathExists } from '../../lib/fileUtils.js';
 import { cloneRepo } from '../repoCloner.js';
 import { createApp, getAllApps, notifyAppsChanged, updateApp } from '../apps.js';
 import { getAppStatusStrict } from '../pm2.js';
 import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { eidoverseStartCommand } from '../../lib/eidoverse/eidoverseStartCommand.js';
-import { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo } from '../../lib/eidoverse/eidoverseWorldsRepo.js';
+import { DEFAULT_EIDOVERSE_WORLDS_REPO, getEidoversePaths, normalizeEidoverseWorldsRepo } from '../../lib/eidoverse/eidoverseWorldsRepo.js';
 import { compareSemver } from '../../lib/versionUtils.js';
 
-export { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo };
+export { DEFAULT_EIDOVERSE_WORLDS_REPO, getEidoversePaths, normalizeEidoverseWorldsRepo };
 export const EIDOVERSE_VIDEO_REPO = 'https://github.com/anima-research/eidoverse-video';
 export { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME };
 // The loaded world and asset runtime exceeds the generic command-app 500M cap.
@@ -106,18 +105,6 @@ async function installPinnedBun(command, env, { platform = process.platform, arc
   } finally {
     await rm(work, { recursive: true, force: true });
   }
-}
-
-export function getEidoversePaths(worldsRepoUrl = DEFAULT_EIDOVERSE_WORLDS_REPO) {
-  const normalizedRepoUrl = normalizeEidoverseWorldsRepo(worldsRepoUrl);
-  const { owner, repo } = parseGitHubUrl(normalizedRepoUrl);
-  const worlds = join(PATHS.repos, owner, repo);
-  return Object.freeze({
-    worlds,
-    video: join(PATHS.repos, 'anima-research', 'eidoverse-video'),
-    worldData: join(PATHS.data, 'eidoverse', 'worlds'),
-    envFile: join(worlds, '.env.portos'),
-  });
 }
 
 const managedAppFields = (paths, bunCommand) => ({

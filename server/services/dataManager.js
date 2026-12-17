@@ -14,7 +14,7 @@ import { awaitWithAbort, withAbortTimeout } from '../lib/abortTimeout.js';
 import { dashboardEvents } from '../lib/dashboardEvents.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { ARCHIVE_FILENAME, CATEGORIES, dataCacheEntry } from './dataManagerCategories.js';
-import { getEidoversePaths } from './eidoverse/eidoverse.js';
+import { getEidoversePaths } from '../lib/eidoverse/eidoverseWorldsRepo.js';
 import { getAllApps } from './apps.js';
 import { withUpdateControlLock } from './updateControlActivity.js';
 
