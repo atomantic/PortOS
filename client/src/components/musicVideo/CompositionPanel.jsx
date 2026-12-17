@@ -2,12 +2,18 @@ import { RenderFailure } from './RenderStatusPanel.jsx';
 import GradePanel from './GradePanel.jsx';
 import FilmLookPanel from './FilmLookPanel.jsx';
 import TypographyPanel from './TypographyPanel.jsx';
-import EidoverseVideoPanel from './EidoverseVideoPanel.jsx';
-import CodeVideoPanel from './CodeVideoPanel.jsx';
-import DocumentCompositionPanel from './document/DocumentCompositionPanel.jsx';
-import BlenderFilmPanel, { FILM_LOOK_ANCHOR } from './BlenderFilmPanel.jsx';
-import { renderStyleLabel } from './compositionDraft.js';
+import { Suspense } from 'react';
+import { lazyWithReload } from '../../lib/lazyWithReload';
+import { FILM_LOOK_ANCHOR, renderStyleLabel } from './compositionDraft.js';
 import { MUSIC_VIDEO_MEDIA_MODE_LABELS, musicVideoMediaMode } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
+
+// Render styles are mutually exclusive, so only the chosen style's panel is fetched.
+const EidoverseVideoPanel = lazyWithReload(() => import('./EidoverseVideoPanel.jsx'));
+const CodeVideoPanel = lazyWithReload(() => import('./CodeVideoPanel.jsx'));
+const DocumentCompositionPanel = lazyWithReload(() => import('./document/DocumentCompositionPanel.jsx'));
+const BlenderFilmPanel = lazyWithReload(() => import('./BlenderFilmPanel.jsx'));
+
+const PanelFallback = () => <p className="text-xs text-port-text-muted" role="status">Loading panel…</p>;
 
 /**
  * The composition half of Make: how the final render is put together — grade,
@@ -31,7 +37,7 @@ export default function CompositionPanel({ board }) {
     <>
       {blender && <fieldset disabled={locked} className="min-w-0">{failure}</fieldset>}
       {/* Outside the save lock: nothing in the film panel writes through the project record. */}
-      {blender && <BlenderFilmPanel board={board} />}
+      {blender && <Suspense fallback={<PanelFallback />}><BlenderFilmPanel board={board} /></Suspense>}
       <fieldset disabled={locked} className="min-w-0">
         {!blender && failure}
         <div className="space-y-2 rounded-lg border border-port-border bg-port-card p-3">
@@ -51,19 +57,21 @@ export default function CompositionPanel({ board }) {
           <GradePanel project={project} onSave={board.saveCompositionGrade} />
           {blender ? <div id={FILM_LOOK_ANCHOR} tabIndex={-1} className="focus:outline-none">{filmLook}</div> : filmLook}
           {mode !== 'eidoverse' && !blender && <TypographyPanel project={project} onEditLocal={board.editProjectLocal} onSave={board.saveProjectFields} />}
-          {mode === 'eidoverse' && <EidoverseVideoPanel key={project.id} project={project} onProject={board.replaceProject} />}
-          {mode === 'code' && (
-            <CodeVideoPanel project={project} audioUrl={audioUrl} onProject={board.replaceProject} productionReadiness={board.productionReadiness} />
-          )}
-          {mode === 'document' && (
-            <DocumentCompositionPanel
-              key={`document-${project.id}`}
-              project={project}
-              audioUrl={audioUrl}
-              onProject={board.replaceProject}
-              onSave={board.saveProjectFields}
-            />
-          )}
+          <Suspense fallback={<PanelFallback />}>
+            {mode === 'eidoverse' && <EidoverseVideoPanel key={project.id} project={project} onProject={board.replaceProject} />}
+            {mode === 'code' && (
+              <CodeVideoPanel project={project} audioUrl={audioUrl} onProject={board.replaceProject} productionReadiness={board.productionReadiness} />
+            )}
+            {mode === 'document' && (
+              <DocumentCompositionPanel
+                key={`document-${project.id}`}
+                project={project}
+                audioUrl={audioUrl}
+                onProject={board.replaceProject}
+                onSave={board.saveProjectFields}
+              />
+            )}
+          </Suspense>
         </div>
       </fieldset>
     </>

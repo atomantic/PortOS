@@ -2,6 +2,7 @@ import { installTestHooks, renderRuntimes } from './LocalLlmRuntimesView.testFix
 import { describe, it, expect, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { clickStartDownload } from '../../test/downloadPreflightConfirm.js';
+import socket from '../../services/socket';
 
 installTestHooks();
 
@@ -251,6 +252,95 @@ describe('LocalLlmRuntimesView llama-server management', () => {
     expect(toast.error).not.toHaveBeenCalled();
     // Mount + the catch's check + the finally's refresh.
     await waitFor(() => expect(getLlamaServerStatus).toHaveBeenCalledTimes(3));
+  });
+
+  // The download runs server-side and can finish while this page is not waiting
+  // on its HTTP response (reload, second tab, proxy timeout). The socket
+  // `complete` frame carries the resolved hub path, which must land in the form
+  // so Start does not stay blocked on the stale `models/<file>` placeholder.
+  const emitDownloadFrame = (frame) => {
+    const handler = socket.on.mock.calls.findLast(([event]) => event === 'llamaServer:download')?.[1];
+    expect(handler).toBeTypeOf('function');
+    act(() => handler(frame));
+  };
+  const HUB_BASE = '/hub/models--unsloth--Qwen3.8-27B-GGUF/snapshots/abc/Qwen3.8-27B-Instruct-Q4_K_M.gguf';
+  const HUB_DRAFTER = '/hub/models--magnitudedev--Qwen3.8-27B-DSpark-GGUF/snapshots/abc/Qwen3.8-27B-DSpark-bf16.gguf';
+  const HUB_PROJECTOR = '/hub/models--example-org--Example-Vision-27B-GGUF/snapshots/abc/Example-Vision-27B-mmproj-Q8_0.gguf';
+
+  it('adopts the hub path for a base model from a socket complete frame', async () => {
+    const { getLlamaServerStatus } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockResolvedValue(llamaReady({ presets: specPresets({ baseExists: false }) }));
+
+    await renderRuntimes();
+    expect(await screen.findByText('Download the base model to enable Start')).toBeInTheDocument();
+
+    emitDownloadFrame({ presetId: 'qwen3.8-27b-dspark', role: 'model', event: 'complete', path: HUB_BASE });
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Target Base Model (GGUF Path)' })).toHaveValue(HUB_BASE));
+    expect(screen.getByRole('button', { name: /Start Speculative Server/ })).toBeEnabled();
+  });
+
+  it('adopts the hub path for a drafter model from a socket complete frame', async () => {
+    const { getLlamaServerStatus } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockResolvedValue(llamaReady({ presets: specPresets({ draftExists: false }) }));
+
+    await renderRuntimes();
+    expect(await screen.findByText('Download the drafter, or clear the field to run without it')).toBeInTheDocument();
+
+    emitDownloadFrame({ presetId: 'qwen3.8-27b-dspark', role: 'draftModel', event: 'complete', path: HUB_DRAFTER });
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Draft Model (Optional)' })).toHaveValue(HUB_DRAFTER));
+    expect(screen.getByRole('button', { name: /Start Speculative Server/ })).toBeEnabled();
+  });
+
+  it('adopts the hub path for a vision projector from a socket complete frame', async () => {
+    const { getLlamaServerStatus } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockResolvedValue(llamaReady({ presets: specPresets() }));
+
+    await renderRuntimes();
+    await screen.findByText(/Launch Speculative Decoding Server/);
+    fireEvent.change(screen.getByLabelText('Preset'), { target: { value: 'vision-preset' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Advanced options/ }));
+    expect(screen.getByLabelText(/Vision Projector/)).toHaveValue('');
+
+    emitDownloadFrame({ presetId: 'vision-preset', role: 'projector', event: 'complete', path: HUB_PROJECTOR });
+
+    await waitFor(() => expect(screen.getByLabelText(/Vision Projector/)).toHaveValue(HUB_PROJECTOR));
+  });
+
+  it('keeps a hand-entered custom path when a socket complete frame arrives', async () => {
+    const { getLlamaServerStatus } = await import('../../services/apiLocalLlm.js');
+    getLlamaServerStatus.mockResolvedValue(llamaReady({ presets: specPresets({ baseExists: false }) }));
+
+    await renderRuntimes();
+    const field = await screen.findByRole('textbox', { name: 'Target Base Model (GGUF Path)' });
+    fireEvent.change(field, { target: { value: '/custom/my-base.gguf' } });
+
+    emitDownloadFrame({ presetId: 'qwen3.8-27b-dspark', role: 'model', event: 'complete', path: HUB_BASE });
+
+    await waitFor(() => expect(getLlamaServerStatus).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('textbox', { name: 'Target Base Model (GGUF Path)' })).toHaveValue('/custom/my-base.gguf');
+  });
+
+  // A refresh that reports the weight on disk at its resolved path replaces a
+  // stale placeholder for the active preset, even when no frame carried the path.
+  it('reconciles a stale models/ placeholder from a status refresh once the weight exists', async () => {
+    const { getLlamaServerStatus } = await import('../../services/apiLocalLlm.js');
+    let baseOnDisk = false;
+    getLlamaServerStatus.mockImplementation(async () => {
+      const presets = specPresets({ baseExists: baseOnDisk });
+      if (baseOnDisk) presets[0].model.path = HUB_BASE;
+      return llamaReady({ presets });
+    });
+
+    await renderRuntimes();
+    expect(await screen.findByRole('textbox', { name: 'Target Base Model (GGUF Path)' }))
+      .toHaveValue('models/Qwen3.8-27B-Instruct-Q4_K_M.gguf');
+
+    baseOnDisk = true;
+    emitDownloadFrame({ presetId: 'qwen3.8-27b-dspark', role: 'model', event: 'complete' });
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Target Base Model (GGUF Path)' })).toHaveValue(HUB_BASE));
   });
 
   it('offers Cancel for a running preset download and calls the cancel endpoint', async () => {

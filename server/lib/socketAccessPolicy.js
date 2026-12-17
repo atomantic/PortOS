@@ -30,8 +30,10 @@ const optionalString = (value) => (typeof value === 'string' ? value : undefined
 // `iterm:*` event is included by prefix, as is every `generated-preview:*`
 // event except `close` (open launches a headless browser/ffmpeg; command can
 // record into the gallery). Command, log, process, codex-account,
-// voice-readiness, and fleet-host subscriptions stream host output or arm host
-// probes, and the operator CoS subscription streams private activity. `error:recover` queues a recovery agent that runs shell commands
+// voice-readiness, fleet-host, browser and Eidoverse travel subscriptions
+// stream host output or arm host CDP/PM2 probes and peer fan-out, and the
+// operator CoS, loop, notification, instance and error subscriptions stream
+// private activity. `error:recover` queues a recovery agent that runs shell commands
 // (#8716). Detection can bootstrap a PM2 daemon while inspecting an
 // app-specific home. Voice turns, image attachments, host slots, realtime
 // calls, dictation, and proactive output require operator authority.
@@ -51,6 +53,12 @@ export const HOST_CONTROL_SOCKET_EVENTS = new Set([
   'codex-account:subscribe',
   'voice-readiness:subscribe',
   'fleet-host:subscribe',
+  'browser:subscribe',
+  'eidoverse-travel:subscribe',
+  'loops:subscribe',
+  'notifications:subscribe',
+  'instances:subscribe',
+  'errors:subscribe',
   'voice:call:attach',
   'voice:call:audio',
   'voice:call:hangup',

@@ -1,8 +1,9 @@
 /** Verify and publish asset bytes referenced by shared manifests. */
 
 import { isStr } from '../../lib/textUtils.js';
-import { basename, join, resolve, relative, sep, dirname } from 'path';
-import { isHexHash, bucketBlobPath, bucketBlobSidecarPath, imageSidecarName } from './buckets.js';
+import { join, resolve, relative, sep, dirname } from 'path';
+import { isHexHash, bucketBlobPath, bucketBlobSidecarPath, imageSidecarName, sanitizeAssetFilename } from './buckets.js';
+import { isTransferMediaFilename } from './peerSyncAssetMetadata.js';
 import { PATHS, atomicWrite, unlinkGuarded, ensureDir } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { realpath, lstat, open, link } from 'fs/promises';
@@ -19,14 +20,21 @@ import { logFailureWithStack } from '../../lib/failureLogging.js';
 // peers that only emitted 'image' / 'video'.
 const KNOWN_ASSET_KINDS = new Set(['video', 'image', 'image-ref']);
 
+// Peer-supplied refs become file names under data/{images,videos,image-refs}:
+// reject traversal, dotfiles and non-media extensions (incl. `.metadata.json`).
+function safeAssetRef(kind, ref) {
+  const filename = sanitizeAssetFilename(ref);
+  return filename && isTransferMediaFilename(kind, filename) ? filename : null;
+}
+
 export function manifestAssetRefs(manifest) {
   const refs = [];
   const seen = new Set();
   const push = (raw) => {
     if (!raw || !isStr(raw.ref)) return;
     const kind = KNOWN_ASSET_KINDS.has(raw.kind) ? raw.kind : 'image';
-    const filename = basename(raw.ref);
-    if (!filename || filename !== raw.ref) return;
+    const filename = safeAssetRef(kind, raw.ref);
+    if (!filename) return;
     const key = `${kind}:${filename}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -163,8 +171,12 @@ async function copyAssetsLocallyAdmitted(bucketPath, assetRefs) {
   // Buffers remain live through publication; do not read an entire manifest at once.
   await mapWithConcurrency(assetRefs || [], 2, async (ref) => {
     if (!ref || !isStr(ref.ref)) return;
-    const filename = basename(ref.ref);
     const kind = ref.kind;
+    const filename = safeAssetRef(kind, ref.ref);
+    if (!filename) {
+      console.warn(`⚠️ sharing.importer: refused unsafe asset ref for kind ${kind}`);
+      return;
+    }
     const targetDir = LOCAL_TARGET_DIRS[kind] || PATHS.images;
     const targetPath = join(targetDir, filename);
     const { blobPath, sidecarPath } = resolveBucketAssetPaths(bucketPath, ref);

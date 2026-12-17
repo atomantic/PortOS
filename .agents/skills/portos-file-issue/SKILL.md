@@ -26,7 +26,7 @@ description: PortOS conventions for filing GitHub issues and capturing deferred 
     node --input-type=module -e "import { MANDATORY_DISPATCH_HINT_GUIDANCE } from './server/lib/dispatchLabels.js'; console.log(MANDATORY_DISPATCH_HINT_GUIDANCE)"
     ```
     This is the source of truth for the mandatory dispatch axes and the lazy label-creation rule. `help wanted` and hardware labels (below) are not in the runtime contract; this skill owns them. Do not maintain a second vocabulary here.
-  - **`help wanted` and hardware labels** (moved here verbatim from the runtime contract, #16814):
+  - **`help wanted` and hardware labels** (owned by this skill, not the runtime contract):
     - Apply `help wanted` (color 008672) only when testing or validation requires specific hardware, or input from multiple real users would materially enrich development. Name the required hardware or the user perspectives sought and how they improve validation or design in the issue body. A well-scoped task, complexity, or a desire for extra hands alone does not qualify.
     - Hardware-bound `help wanted` needs actual labels: `windows`, `macos`, `linux`, `cuda`, `apple-silicon` (0366D6); reuse/create tracker labels. Body: hardware/runtime/assets and unblock evidence.
     - Labels mean AND, never incidental mentions. CUDA need not mean Windows; MLX needs `macos` + `apple-silicon`. For OR, label only shared requirements.

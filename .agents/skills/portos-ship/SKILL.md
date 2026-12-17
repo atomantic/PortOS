@@ -5,7 +5,7 @@ description: PortOS shipping procedure — pushing, PR model attribution label, 
 
 # Shipping PortOS changes
 
-Moved from the root `AGENTS.md` Git Workflow section (#16087). The hard prohibitions (no `--delete-branch`, no bypass of repository protections, no `--force` server-side sync) stay in root as well, because they guard destructive actions.
+The hard prohibitions (no `--delete-branch`, no bypass of repository protections, no `--force` server-side sync) stay in root `AGENTS.md`, because they guard destructive actions.
 
 ## Branches and releases
 
@@ -22,7 +22,7 @@ Check branch, upstream and working-tree state, preserve unrelated changes, and c
 
 ## PR attribution labels
 
-- **Best-effort, never verified.** Nothing reads the `implementer:` label back (#16571), so attribution is one label call at PR creation with no read-back, repair or failure report; a failed label never blocks a PR.
+- **Best-effort, never verified.** Nothing reads the `implementer:` label back, so attribution is one label call at PR creation with no read-back, repair or failure report; a failed label never blocks a PR.
 - **Opener**: `implementer:<model>` (`implementer::<model>` on GitLab) from the run's **PR Model Attribution** section, else the model your host's execution context verifies (`normalizePlannerId` in `server/lib/dispatchLabels.js`); omit it rather than guess from the provider, reviewer, issue labels or self-identification. A delegated opener uses its own model; a resumed PR keeps its original label.
 
 ## Reviews

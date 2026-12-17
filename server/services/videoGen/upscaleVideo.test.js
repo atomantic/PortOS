@@ -168,7 +168,7 @@ describe('upscaleHistoryItem — method selection', () => {
   });
 
 it('keeps the missing-id, missing-row and missing-file statuses', async () => {
-    await expect(upscaleHistoryItem('not-a-uuid')).rejects.toMatchObject({ status: 400 });
+    await expect(upscaleHistoryItem('bad..id')).rejects.toMatchObject({ status: 400 });
     state.history = [];
     await expect(upscaleHistoryItem(SOURCE_ID)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
     state.history = [sourceRow({ filename: 'never-written.mp4' })];
@@ -356,7 +356,7 @@ describe('planUpscaleHistoryItem', () => {
   it('rejects an unknown method and the same bad-id statuses as the action', async () => {
     await expect(planUpscaleHistoryItem(SOURCE_ID, { method: 'bogus' }))
       .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
-    await expect(planUpscaleHistoryItem('not-a-uuid')).rejects.toMatchObject({ status: 400 });
+    await expect(planUpscaleHistoryItem('bad..id')).rejects.toMatchObject({ status: 400 });
     state.history = [];
     await expect(planUpscaleHistoryItem(SOURCE_ID)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
   });

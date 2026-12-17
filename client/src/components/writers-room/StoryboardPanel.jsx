@@ -15,9 +15,8 @@ import { listImageModels, listImageStylePresets } from '../../services/apiImageV
 import { deriveAvailableBackends } from '../../lib/imageGenBackends';
 import useListResource from '../../hooks/useListResource';
 import useMounted from '../../hooks/useMounted';
-import Drawer from '../Drawer';
+import MediaSettingsDrawer from '../settings/MediaSettingsDrawer';
 import TabPills, { TabPanel } from '../ui/TabPills';
-import { ImageGenTab } from '../settings/ImageGenTab';
 import StoryboardBibleTab from './StoryboardBibleTab';
 import StoryboardScenesTab from './StoryboardScenesTab';
 import StoryboardBoardsTab from './StoryboardBoardsTab';
@@ -457,9 +456,7 @@ function StoryboardPanel({
         )}
       </TabPanel>
 
-      <Drawer open={settingsOpen} onClose={closeImageGenSettings} title="Image Gen Settings" size="lg">
-        <ImageGenTab />
-      </Drawer>
+      <MediaSettingsDrawer open={settingsOpen} onClose={closeImageGenSettings} title="Image Gen Settings" />
     </div>
   );
 }

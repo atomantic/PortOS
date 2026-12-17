@@ -19,23 +19,23 @@ const getImageTo3dTargets = vi.fn();
 const createImageTo3dModel = vi.fn();
 const getImageTo3dModel = vi.fn();
 const cancelImageTo3dModel = vi.fn();
-const listImageTo3dModels = vi.fn();
+const listImageTo3dModelSummaries = vi.fn();
 const getHfTokenStatus = vi.fn();
 vi.mock('../services/apiImageTo3d.js', () => ({
   getImageTo3dTargets: (...a) => getImageTo3dTargets(...a),
   createImageTo3dModel: (...a) => createImageTo3dModel(...a),
   getImageTo3dModel: (...a) => getImageTo3dModel(...a),
   cancelImageTo3dModel: (...a) => cancelImageTo3dModel(...a),
-  listImageTo3dModels: (...a) => listImageTo3dModels(...a),
+  listImageTo3dModelSummaries: (...a) => listImageTo3dModelSummaries(...a),
 }));
-const listBlenderModels = vi.fn();
+const listBlenderModelSummaries = vi.fn();
 const createBlenderModel = vi.fn();
 vi.mock('../services/apiBlenderModels.js', () => ({
-  listBlenderModels: (...a) => listBlenderModels(...a),
+  listBlenderModelSummaries: (...a) => listBlenderModelSummaries(...a),
   createBlenderModel: (...a) => createBlenderModel(...a),
 }));
 const READY = { ready: true, reason: null, executionMode: 'trusted-local', version: '5.3.0' };
-beforeEach(() => { listBlenderModels.mockReset().mockResolvedValue({ models: [], tool: READY }); });
+beforeEach(() => { listBlenderModelSummaries.mockReset().mockResolvedValue({ models: [], tool: READY }); });
 vi.mock('../services/apiImageVideo.js', () => ({
   getHfTokenStatus: (...a) => getHfTokenStatus(...a),
 }));
@@ -84,7 +84,7 @@ describe('Media3D — runtime state', () => {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }));
-    listImageTo3dModels.mockResolvedValue([]);
+    listImageTo3dModelSummaries.mockResolvedValue([]);
     getHfTokenStatus.mockResolvedValue({ hfTokenPresent: false, source: 'none' });
   });
 
@@ -134,7 +134,7 @@ describe('Media3D — generation workspace', () => {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }));
-    listImageTo3dModels.mockResolvedValue([]);
+    listImageTo3dModelSummaries.mockResolvedValue([]);
     getImageTo3dTargets.mockResolvedValue({ targets: [target({ installed: true })] });
     getHfTokenStatus.mockResolvedValue({ hfTokenPresent: false, source: 'none' });
   });
@@ -354,7 +354,7 @@ describe('Media3D — generation workspace', () => {
 
   it('distinguishes a pending or failed library from empty and lets users recover and select an image', async () => {
     let rejectList;
-    listImageTo3dModels.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectList = reject; }));
+    listImageTo3dModelSummaries.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectList = reject; }));
     renderAt();
     expect(screen.getByText('Loading your 3D models…')).toBeInTheDocument();
     expect(screen.queryByText('No 3D models yet')).not.toBeInTheDocument();
@@ -362,7 +362,7 @@ describe('Media3D — generation workspace', () => {
     expect(await screen.findByText('Could not load your 3D models')).toBeInTheDocument();
     expect(screen.queryByText('No 3D models yet')).not.toBeInTheDocument();
 
-    listImageTo3dModels.mockResolvedValueOnce([]);
+    listImageTo3dModelSummaries.mockResolvedValueOnce([]);
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading models' }));
     expect(await screen.findByText('No 3D models yet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Select a source image' }));
@@ -370,7 +370,7 @@ describe('Media3D — generation workspace', () => {
   });
 
   it('lists existing 3D records as deep links to their detail route', async () => {
-    listImageTo3dModels.mockResolvedValue([
+    listImageTo3dModelSummaries.mockResolvedValue([
       { id: 'image3d-abc', name: 'Example Beacon', status: 'ready', updatedAt: new Date(0).toISOString(), sourceImage: { path: '/data/images/beacon.png' } },
     ]);
     renderAt();
@@ -382,17 +382,17 @@ describe('Media3D — generation workspace', () => {
 describe('Media3D — Blender models', () => {
   beforeEach(() => {
     window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-    listImageTo3dModels.mockResolvedValue([]);
+    listImageTo3dModelSummaries.mockResolvedValue([]);
     getImageTo3dTargets.mockResolvedValue({ targets: [] });
     getHfTokenStatus.mockResolvedValue({ hfTokenPresent: false, source: 'none' });
   });
 
   it('waits for Blender before showing the library and keeps image models after a Blender failure', async () => {
     const blenderRead = Promise.withResolvers();
-    listBlenderModels.mockReturnValue(blenderRead.promise);
-    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready' }]);
+    listBlenderModelSummaries.mockReturnValue(blenderRead.promise);
+    listImageTo3dModelSummaries.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready' }]);
     renderAt();
-    await waitFor(() => expect(listBlenderModels).toHaveBeenCalled());
+    await waitFor(() => expect(listBlenderModelSummaries).toHaveBeenCalled());
     expect(screen.getByText('Loading your 3D models…')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Example mesh/ })).toBeNull();
 
@@ -402,20 +402,20 @@ describe('Media3D — Blender models', () => {
   });
 
   it('updates a render tile in place when its completion event arrives, without reloading the list', async () => {
-    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' }]);
+    listImageTo3dModelSummaries.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' }]);
     getImageTo3dModel.mockResolvedValue({ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-03T00:00:00.000Z' });
     renderAt();
     expect(await screen.findByRole('link', { name: /Example mesh/ })).toHaveTextContent('Rendering on-device');
-    listImageTo3dModels.mockClear();
+    listImageTo3dModelSummaries.mockClear();
     await emitModel('image-to-3d:changed', { id: 'm1' });
     await waitFor(() => expect(screen.getByRole('link', { name: /Example mesh/ })).toHaveTextContent('Ready'));
     expect(getImageTo3dModel).toHaveBeenCalledTimes(1);
     expect(getImageTo3dModel).toHaveBeenCalledWith('m1', { silent: true });
-    expect(listImageTo3dModels).not.toHaveBeenCalled();
+    expect(listImageTo3dModelSummaries).not.toHaveBeenCalled();
   });
 
   it('offers Stop on a rendering library tile only, without navigating into the record', async () => {
-    listImageTo3dModels.mockResolvedValue([
+    listImageTo3dModelSummaries.mockResolvedValue([
       { id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' },
       { id: 'm2', name: 'Finished mesh', status: 'ready', updatedAt: '2026-11-02T00:00:00.000Z' },
     ]);
@@ -429,7 +429,7 @@ describe('Media3D — Blender models', () => {
   });
 
   it('coalesces a burst of progress events into one in-flight read plus one trailing read', async () => {
-    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' }]);
+    listImageTo3dModelSummaries.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' }]);
     getImageTo3dModel.mockResolvedValue({ id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' });
     renderAt();
     await screen.findByRole('link', { name: /Example mesh/ });
@@ -446,7 +446,7 @@ describe('Media3D — Blender models', () => {
   });
 
   it('removes a row whose record was deleted elsewhere', async () => {
-    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-01T00:00:00.000Z' }]);
+    listImageTo3dModelSummaries.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-01T00:00:00.000Z' }]);
     getImageTo3dModel.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
     renderAt();
     await screen.findByRole('link', { name: /Example mesh/ });
@@ -455,8 +455,8 @@ describe('Media3D — Blender models', () => {
   });
 
   it('lists them in the same library with a tag, newest first, and updates on a socket event', async () => {
-    listImageTo3dModels.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-01T00:00:00.000Z' }]);
-    listBlenderModels.mockResolvedValue({ models: [{ id: 'bmodel-1', name: 'Example lamp', status: 'building', updatedAt: '2026-11-02T00:00:00.000Z' }], tool: READY });
+    listImageTo3dModelSummaries.mockResolvedValue([{ id: 'm1', name: 'Example mesh', status: 'ready', updatedAt: '2026-11-01T00:00:00.000Z' }]);
+    listBlenderModelSummaries.mockResolvedValue({ models: [{ id: 'bmodel-1', name: 'Example lamp', status: 'building', updatedAt: '2026-11-02T00:00:00.000Z' }], tool: READY });
     renderAt();
     const lamp = await screen.findByRole('link', { name: /Example lamp/ });
     expect(lamp).toHaveAttribute('href', '/3d/blender/bmodel-1');
@@ -464,13 +464,13 @@ describe('Media3D — Blender models', () => {
     expect(lamp).toHaveTextContent('Building…');
     const mesh = await screen.findByRole('link', { name: /Example mesh/ });
     expect(lamp.compareDocumentPosition(mesh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    listBlenderModels.mockResolvedValue({ models: [{ id: 'bmodel-1', name: 'Example lamp', status: 'published', updatedAt: '2026-11-02T00:00:00.000Z' }], tool: READY });
+    listBlenderModelSummaries.mockResolvedValue({ models: [{ id: 'bmodel-1', name: 'Example lamp', status: 'published', updatedAt: '2026-11-02T00:00:00.000Z' }], tool: READY });
     await emitModel('blender-model:changed', { id: 'bmodel-1' });
     expect(screen.getByRole('link', { name: /Example lamp/ })).toHaveTextContent('Published');
   });
 
   it('names what is missing on the create form, creates the model and opens it', async () => {
-    listBlenderModels.mockResolvedValue({ models: [], tool: { ready: false, reason: 'Blender: Not configured.', executionMode: 'contained' } });
+    listBlenderModelSummaries.mockResolvedValue({ models: [], tool: { ready: false, reason: 'Blender: Not configured.', executionMode: 'contained' } });
     createBlenderModel.mockResolvedValue({ id: 'bmodel-2' });
     function PathProbe() { return <output aria-label="Current path">{useLocation().pathname}</output>; }
     renderAt('/3d', <PathProbe />);
@@ -484,7 +484,7 @@ describe('Media3D — Blender models', () => {
   });
 
   it('never shows a failed Blender list as an empty library', async () => {
-    listBlenderModels.mockRejectedValue(new Error('boom'));
+    listBlenderModelSummaries.mockRejectedValue(new Error('boom'));
     renderAt();
     expect(await screen.findByText(/Could not load your Blender models/)).toBeInTheDocument();
     expect(screen.queryByText('No 3D models yet')).toBeNull();

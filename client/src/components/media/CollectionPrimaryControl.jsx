@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { getMediaCollectionPrimary, setMediaCollectionPrimary } from '../../services/apiImageVideo.js';
+import { cancelMediaCollectionPrimary, getMediaCollectionPrimary, setMediaCollectionPrimary } from '../../services/apiImageVideo.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { formatCount } from '../../lib/formatters';
@@ -40,6 +40,9 @@ export default function CollectionPrimaryControl({ collectionId, oneShot = false
     setConfirming(false);
     await reload();
   }, { errorMessage: copy ? `Could not consolidate ${copy.name}` : 'Could not set the primary machine' });
+  const [cancel, cancelRequested] = useAsyncAction(async () => {
+    await cancelMediaCollectionPrimary(collectionId, status?.run?.runId, { silent: true });
+  }, { errorMessage: 'Could not cancel consolidation' });
   const busy = saving || status?.run?.running;
   const destination = status?.machines.find((machine) => machine.instanceId === chosen);
   const run = status?.run;
@@ -67,6 +70,16 @@ export default function CollectionPrimaryControl({ collectionId, oneShot = false
         >
           {busy ? 'Consolidating…' : copy ? `Consolidate ${copy.name}` : chosen && chosen === status?.instanceId ? 'Consolidate again' : 'Set primary and consolidate'}
         </button>
+        {status?.run?.running && (
+          <button
+            type="button"
+            onClick={cancel}
+            disabled={cancelRequested || status.run.cancelling}
+            className="rounded border border-port-border px-2.5 py-1.5 text-sm hover:bg-port-border disabled:opacity-40"
+          >
+            {cancelRequested || status.run.cancelling ? 'Canceling…' : 'Cancel consolidation'}
+          </button>
+        )}
       </div>
       <p className="text-xs text-gray-400">
         {copy

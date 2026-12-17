@@ -324,8 +324,9 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     await put(join('dir-to-file', 'old'), 'old child');
     await put('file-to-dir', 'old file');
     await native.symlink('mode', join(source(), 'link'));
-    // Keep the untouched file outside the reference window's clock slack.
-    await new Promise(resolve => setTimeout(resolve, 2100));
+    // Anchor the reference window just after the untouched file's ctime (its window starts 2s before the run), so only later changes fall inside it.
+    const settledCtime = Math.ceil((await native.lstat(join(source(), 'mode'))).ctimeMs);
+    vi.setSystemTime(settledCtime + 2001);
     const first = await runBackup(dest, null, { excludePaths: excludes });
     const reference = name => stored(dest, first.snapshotId, name);
     const referenceInode = await inode(reference('mode'));

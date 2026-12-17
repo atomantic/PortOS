@@ -47,7 +47,9 @@ import { useSseProgress } from '../hooks/useSseProgress';
 import { DECK_KIND_LABELS, cardInFlightJobId, composeCardRenderPrompt, deckCompletion } from '../lib/decks';
 import {
   deleteDeck,
+  cancelDeckPrompts,
   generateDeckPrompts,
+  getDeckPromptStatus,
   getDeck,
   removeDeckSample,
   renderDeckCard,
@@ -91,7 +93,13 @@ function DeckEditor({ id }) {
   // generate call. The server reserves the channel on POST arrival and retains
   // each frame until attach, so starting the POST before React's EventSource
   // effect runs cannot drop progress.
-  const { frames: promptFrames } = useSseProgress(promptProgressUrl, { enabled: !!promptProgressUrl });
+  const { frames: promptFrames, closed: promptStreamClosed } = useSseProgress(promptProgressUrl, { enabled: !!promptProgressUrl });
+  // A run found on mount was started elsewhere (another tab, before a reload): no POST here will
+  // settle it, so the progress stream closing is what ends it.
+  const [attachedRunId, setAttachedRunId] = useState(null);
+  const [cancelingPrompts, setCancelingPrompts] = useState(false);
+  const localRunStarted = useRef(false);
+  const runId = [...promptFrames].reverse().find((f) => f?.runId)?.runId ?? attachedRunId;
   const loadSeqRef = useRef(0);
   // Resolved once for the page: the render bar names these options, the grid's
   // per-card re-render button renders on them, and both stand down together on
@@ -212,7 +220,38 @@ function DeckEditor({ id }) {
     toast.success(`${result.jobs.length} card render${result.jobs.length === 1 ? '' : 's'} queued`);
   };
 
+  // Reattach to a prompt run this page did not start (reload, second tab) so it shows progress and can be canceled.
+  useEffect(() => {
+    let active = true;
+    getDeckPromptStatus(id, { silent: true }).then((result) => {
+      const run = result?.run;
+      if (!active || !mountedRef.current || !run || localRunStarted.current) return;
+      lastChunkSeen.current = 0;
+      setAttachedRunId(run.runId);
+      setCancelingPrompts(run.status === 'cancelling');
+      setGenerating(true);
+      if (typeof EventSource !== 'undefined') setPromptProgressUrl(deckPromptsProgressUrl(id));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [id, mountedRef]);
+
+  useEffect(() => {
+    if (!attachedRunId || !promptStreamClosed) return;
+    setAttachedRunId(null);
+    setCancelingPrompts(false);
+    setPromptProgressUrl(null);
+    setGenerating(false);
+    readInBackground();
+  }, [attachedRunId, promptStreamClosed, readInBackground]);
+
+  const cancelPrompts = async () => {
+    setCancelingPrompts(true);
+    // A failed request toasts; the run is still live, so Cancel becomes available again.
+    await cancelDeckPrompts(id, runId).catch(() => { if (mountedRef.current) setCancelingPrompts(false); });
+  };
+
   const generatePrompts = async ({ overwrite }) => {
+    localRunStarted.current = true;
     setGenerating(true);
     lastChunkSeen.current = 0;
     // Start the advisory progress stream alongside the POST. The server
@@ -220,10 +259,13 @@ function DeckEditor({ id }) {
     setPromptProgressUrl(null);
     if (typeof EventSource !== 'undefined') setPromptProgressUrl(deckPromptsProgressUrl(id));
     const result = await generateDeckPrompts(id, { overwrite }, { silent: true }).catch((err) => {
-      toast.error(`Prompt generation failed: ${err.message}`);
+      if (err.code === 'DECK_PROMPT_GENERATION_CANCELED') toast.success(`Prompt generation canceled${err.context?.written ? `; ${err.context.written} prompts were kept` : ''}`);
+      else toast.error(`Prompt generation failed: ${err.message}`);
       return null;
     });
+    localRunStarted.current = false;
     if (!mountedRef.current) return;
+    setCancelingPrompts(false);
     // Close the stream once the POST has settled — frames stay rendered until
     // the next run, when the chunk counter is reset above.
     setPromptProgressUrl(null);
@@ -437,6 +479,9 @@ function DeckEditor({ id }) {
         onRenderAll={() => renderBatch({}, 'Render whole deck')}
         generating={generating}
         generatingStatus={generatingStatus}
+        onCancelPrompts={cancelPrompts}
+        cancelingPrompts={cancelingPrompts}
+        canCancelPrompts={!!runId}
         rendering={rendering}
       />
 

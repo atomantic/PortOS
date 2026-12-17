@@ -1,5 +1,6 @@
 import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
+import { isValidVideoHistoryId } from '../lib/videoHistoryReadValidation.js';
 /**
  * Reverse-engineer an image-gen and/or video-gen prompt from a still or clip.
  *
@@ -39,10 +40,6 @@ const MAX_PROMPT_LEN = 8000;
 const MAX_REASON_LEN = 1200;
 const MAX_FRAMES = 5;
 const VISION_TIMEOUT_MS = 180000;
-// Render jobs use UUID history ids, while gallery uploads deliberately use an
-// `upload-<uuid8>` stem for their id, video filename, and thumbnail. Both are
-// gallery history records, so prompt-from-media must resolve either form.
-const VIDEO_ID_RE = /^(?:[a-f0-9-]{36}|upload-[a-f0-9]{8})$/i;
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp)$/i;
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|mkv)$/i;
 
@@ -226,7 +223,7 @@ async function sampleVideoFrames(videoPath, extractId) {
 }
 
 async function resolveVideoSource(videoId, expectedFilename) {
-  if (!VIDEO_ID_RE.test(videoId)) {
+  if (!isValidVideoHistoryId(videoId)) {
     throw new ServerError('Invalid video id', { status: 400, code: 'VALIDATION_ERROR' });
   }
   const history = await loadHistory();

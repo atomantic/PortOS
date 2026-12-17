@@ -5,7 +5,7 @@ import { getNavPageForPath } from '../lib/navManifest.js';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../lib/localProviderRuntime.js';
 import { tuningSpecsFor } from '../lib/localModelTuning.js';
 import {
-  llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked, stopLlamaServer,
+  llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked, stopLlamaServerUnlocked,
   relaunchWithConfig, waitForPortRelease, readLlamaServerStatusRetrying,
 } from './llamaServerLifecycle.js';
 
@@ -129,7 +129,7 @@ export async function restoreLlamaServerConfigUnlocked(config) {
   if (status.running) {
     const differs = Object.keys(CLEARED_TUNING).some((id) => asLaunched(status.config?.[id]) !== asLaunched(config[id]));
     if (!differs) return { restored: true, reason: null };
-    await stopLlamaServer();
+    await stopLlamaServerUnlocked();
   }
   await waitForPortRelease(config.port ?? PORTS.LLAMA_SERVER);
 

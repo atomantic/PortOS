@@ -51,4 +51,13 @@ describe('OrganizePanel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('closes on Escape even when focus has left the panel', () => {
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Organize' });
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

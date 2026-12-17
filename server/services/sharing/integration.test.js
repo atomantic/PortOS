@@ -193,7 +193,7 @@ describe('sharing round-trip', () => {
     it(`defers ${scenario} without publishing unverified bytes`, async () => {
       const bucket = await buckets.createBucket({ name: 'Untrusted assets', path: tempBucket, mode: 'auto-merge' });
       const kind = scenario === 'video playlist' ? 'video' : scenario === 'reference non-image' ? 'image-ref' : 'image';
-      const ref = { kind, ref: 'untrusted.png' };
+      const ref = { kind, ref: kind === 'video' ? 'untrusted.mp4' : 'untrusted.png' };
       const good = pngBytes('verified');
       const hash = sha256Hex(good);
       const legacy = scenario === 'legacy symlink';

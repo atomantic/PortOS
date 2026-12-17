@@ -6,9 +6,6 @@ import { PATHS, sleep } from '../../lib/fileUtils.js';
 import { PORTS } from '../../lib/ports.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
-import { findManagedApp } from './eidoverse.js';
-import { getAllApps } from '../apps.js';
-import { listProcessesStrict } from '../pm2.js';
 import {
   handleGatedEidoverseHttp,
   handleGatedEidoverseUpgrade,
@@ -27,7 +24,13 @@ export { EIDOVERSE_HOST_PATH_PREFIX };
 const CONFLICT_PROBE_HOST = '127.0.0.1';
 const CONFLICT_PROBE_TIMEOUT_MS = 300;
 
+// Loaded on first call: the apps/pm2/eidoverse closure is only needed for the 5s start-up fallback.
 async function readManagedRuntime() {
+  const [{ findManagedApp }, { getAllApps }, { listProcessesStrict }] = await Promise.all([
+    import('./eidoverse.js'),
+    import('../apps.js'),
+    import('../pm2.js'),
+  ]);
   const app = findManagedApp(await getAllApps());
   if (!app) return null;
   const processes = await listProcessesStrict(app.pm2Home);

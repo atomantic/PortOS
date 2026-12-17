@@ -6,7 +6,8 @@ import { discardUnpublishedVideo } from './generateVideoHelpers.js';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { PATHS, UUID_RE, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
+import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
+import { PATHS, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   safeUnder, generateThumbnail, upscaleVideo2x,
@@ -32,7 +33,6 @@ import { resolveFalApiKey } from '../falQueue.js';
 
 export * from './upscalePlan.js';
 
-const UPLOADED_HISTORY_ID_RE = /^upload-[a-f0-9]{8}$/i;
 
 // Normalize the options bag. Every pre-#6509 caller passes a bare id, so an
 // absent bag and an absent `method` both mean Lanczos — the historical
@@ -55,7 +55,7 @@ const resolveMethod = (options) => {
 // happens to contain a record with a malformed id, and it short-circuits the
 // loadHistory I/O for obviously-bogus requests.
 export const resolveHistoryItem = async (historyId) => {
-  if (typeof historyId !== 'string' || (!UUID_RE.test(historyId) && !UPLOADED_HISTORY_ID_RE.test(historyId))) {
+  if (!isValidVideoHistoryId(historyId)) {
     throw new ServerError('Invalid history id', { status: 400, code: 'VALIDATION_ERROR' });
   }
   const history = await loadHistory();

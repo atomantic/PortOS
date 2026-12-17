@@ -98,6 +98,25 @@ describe('API route graph scanner', () => {
     expect(catalog.stats).toEqual({ mounts: 2, operations: 6, declarations: 3, sourceFiles: 2 });
   });
 
+  it('discovers routes behind lazy mounts, including a one-line build factory', () => {
+    const root = makeRoot();
+    write(root, 'server/index.js', `
+      const plainRoutes = createLazyRouter(() => import('./routes/plain.js'), { featureId: 'plain' });
+      const builtRoutes = createLazyRouter(() => import('./routes/built.js'), { build: (module) => module.createBuilt(toolkit, { sync }) });
+      app.use('/api/plain', plainRoutes);
+      app.use('/api/built', builtRoutes);
+    `);
+    for (const [name, verb] of [['plain', 'get'], ['built', 'post']]) {
+      write(root, `server/routes/${name}.js`, `
+        const router = Router();
+        router.${verb}('/item', handler);
+        export default router;
+      `);
+    }
+    const { routes } = buildApiRouteCatalog({ repoRoot: root });
+    expect(routes.map(({ method, path }) => `${method} ${path}`)).toEqual(['POST /api/built/item', 'GET /api/plain/item']);
+  });
+
   it('deduplicates the same operation while retaining every declaration source', () => {
     const root = makeRoot();
     write(root, 'server/index.js', `

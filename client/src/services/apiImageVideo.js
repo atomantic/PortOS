@@ -599,6 +599,12 @@ export const setMediaCollectionPrimary = (id, instanceId, options = {}) => reque
   body: JSON.stringify({ instanceId }),
   ...options,
 });
+// Stop consolidation after the file in flight settles; `runId` targets that run.
+export const cancelMediaCollectionPrimary = (id, runId, options = {}) => request(`/media/collections/${encodeURIComponent(id)}/primary/cancel`, {
+  method: 'POST',
+  body: JSON.stringify(runId ? { runId } : {}),
+  ...options,
+});
 // Copy a collection's peer-hosted items onto this machine (all, or just `keys`).
 // The pulls run server-side; each landed file arrives as `peerSync:asset-arrived`.
 export const localizeMediaCollection = (id, keys, options = {}) => request(`/media/collections/${encodeURIComponent(id)}/localize`, {

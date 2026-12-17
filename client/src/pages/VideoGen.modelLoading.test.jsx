@@ -74,7 +74,7 @@ describe('VideoGen model picker vs the /status python probe', () => {
     expect(screen.queryByText(/Install missing Python packages/)).toBeNull();
 
     await resolveStatus(statusPayload({ connected: true, pythonVersion: '3.12.1' }));
-    await waitFor(() => expect(screen.getByText('Python 3.12.1')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Ready — Python 3.12.1')).toBeInTheDocument());
   });
 
   it('shows the host chip and OS with the Python runtime status', async () => {
@@ -86,7 +86,7 @@ describe('VideoGen model picker vs the /status python probe', () => {
     await renderVideoGenPage();
 
     const runtimeStatus = within(await screen.findByRole('group', { name: 'Local runtime status' }));
-    expect(await runtimeStatus.findByText('Python 3.12.1')).toBeInTheDocument();
+    expect(await runtimeStatus.findByText('Ready — Python 3.12.1')).toBeInTheDocument();
     expect(runtimeStatus.getByText('Apple M-series · Darwin 27.2.0')).toBeInTheDocument();
   });
 

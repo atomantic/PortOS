@@ -3,6 +3,7 @@
  * gating, and live session revocation.
  */
 import { PEER_INSTANCE_HEADER } from '../../lib/peerHttpClient.js';
+import { OPERATOR_SOCKET_ROOM, PEER_SOCKET_ROOM } from '../../lib/socketAudience.js';
 import {
   isHostControlSocketEvent,
   resolveSocketErrorChannel,
@@ -52,6 +53,11 @@ const hostControlRefusal = (event, payload) => {
 };
 
 export function registerAuthHandlers(socket, _io) {
+  // Broadcast audience, fixed at the handshake: socketAuthGate marks operator
+  // authority, and an auth-state change disconnects every socket (below), so
+  // membership never outlives the grant it was derived from.
+  if (isPeerSocket(socket)) socket.join?.(PEER_SOCKET_ROOM);
+  else if (socket.data?.portosOperator === true) socket.join?.(OPERATOR_SOCKET_ROOM);
   // Per-event auth re-check: the handshake gate only runs once at connection
   // time, so every inbound event re-verifies an enabled session. With auth
   // off, host-control events still need a local connection.

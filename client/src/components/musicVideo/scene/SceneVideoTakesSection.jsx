@@ -21,7 +21,6 @@ import SceneCameraControls from './SceneCameraControls.jsx';
 import SceneClipLength from './SceneClipLength.jsx';
 import SceneClipPreview from './SceneClipPreview.jsx';
 import VideoGifExport from '../../media/VideoGifExport.jsx';
-import SceneClipRefinement from './SceneClipRefinement.jsx';
 import SceneClipReferences from './SceneClipReferences.jsx';
 import SceneClipTiming from './SceneClipTiming.jsx';
 import SceneFinalApproval from './SceneFinalApproval.jsx';
@@ -33,6 +32,7 @@ import SceneRenderInputs from './SceneRenderInputs.jsx';
 import SceneRenderTarget from './SceneRenderTarget.jsx';
 import SceneSequenceCoverage from './SceneSequenceCoverage.jsx';
 import SceneStoryboardClip from './SceneStoryboardClip.jsx';
+// Eager on purpose: lazy-loading it broke the shared song-clock audition in SceneCard.browser.test.js.
 import SceneTakeCompareModal from './SceneTakeCompareModal.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 import SceneTimingPlan from './SceneTimingPlan.jsx';
@@ -43,6 +43,7 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
 
 const VideoEraseDrawer = lazyWithReload(() => import('../../media/VideoEraseDrawer.jsx'));
 const VideoUpscaleDrawer = lazyWithReload(() => import('../../media/VideoUpscaleDrawer.jsx'));
+const SceneClipRefinement = lazyWithReload(() => import('./SceneClipRefinement.jsx'));
 
 function SceneClipMediaPreview({
   scene, project, layer, posterSrc, index, aspect, sourceWindow,
@@ -496,8 +497,8 @@ export default function SceneVideoTakesSection({
           {scene.videoHistoryId && <VideoGifExport key={scene.videoHistoryId} videoId={scene.videoHistoryId} title="Make a GIF from the selected source clip" />}
           {upscale.drawer}
           {erase.drawer}
-          {refineClipId && <SceneClipRefinement key={JSON.stringify([project.id, scene.sceneId, refineClipId])}
-            projectId={project.id} sceneId={scene.sceneId} sourceId={refineClipId} onClose={() => setRefineTarget((current) => current === refineTarget ? null : current)} />}
+          {refineClipId && <Suspense fallback={null}><SceneClipRefinement key={JSON.stringify([project.id, scene.sceneId, refineClipId])}
+            projectId={project.id} sceneId={scene.sceneId} sourceId={refineClipId} onClose={() => setRefineTarget((current) => current === refineTarget ? null : current)} /></Suspense>}
         </>
       )}
     </section>

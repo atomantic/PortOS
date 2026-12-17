@@ -29,6 +29,12 @@ export const startMusicVideoSceneResearch = (id, sceneId, body, options = {}) =>
 export const startMusicVideoCameoResearch = (id, cameoId, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/cameos/${encodeURIComponent(cameoId)}/research-seed`, {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
+// Active research runs `{ runs: [{ runId, sceneId?, cameoId?, status }] }`, for reattaching after a reload.
+export const getMusicVideoResearchRuns = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/research`, options);
+// 202 when requested; `runId` is required (409) when several runs are active.
+export const cancelMusicVideoResearch = (id, runId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/research/cancel`, {
+  method: 'POST', body: JSON.stringify(runId ? { runId } : {}), ...options,
+});
 export const applyMusicVideoStory = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/story/apply`, {
   method: 'POST', body: JSON.stringify(body), ...options,
 });

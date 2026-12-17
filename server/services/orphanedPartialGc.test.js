@@ -12,7 +12,12 @@ vi.mock('fs', async (importOriginal) => {
 
 const realFs = await vi.importActual('fs');
 
-const { sweepOrphanedDownloadPartials } = await import('./orphanedPartialGc.js');
+const { sweepOrphanedDownloadPartials, collectPartialSweepDirs } = await import('./orphanedPartialGc.js');
+const { createDownloadSlot } = await import('../lib/downloadPreflight.js');
+const { hubPresetFile } = await import('./specDecodeModels.js');
+const { mkserveCheckpointsDir, mkserveInstallPaths } = await import('./mkserveRuntimeInstall.js');
+const { splashRoot } = await import('./splashManagedRuntime.js');
+const { SPEC_DECODE_PRESETS } = await import('../lib/specDecodePresets.js');
 const { downloadSlotstreamModel, _resetSlotstreamDownloadsForTests } = await import('./slotstreamModelManager.js');
 
 const REPO = 'mlx-community/Qwen3-30B-A3B-4bit';
@@ -110,5 +115,56 @@ describe('sweepOrphanedDownloadPartials', () => {
       release();
       await download;
     }
+  });
+});
+
+describe('collectPartialSweepDirs', () => {
+  it('names the PortOS hub snapshot, mkserve checkpoints and Splash cache', async () => {
+    const dirs = await collectPartialSweepDirs();
+    const shipped = SPEC_DECODE_PRESETS.flatMap((p) => ['model', 'draft'].map((r) => p[r]?.repo)).find(Boolean);
+    expect(dirs).toContain(dirname(hubPresetFile(shipped, 'placeholder')));
+    expect(dirs).toContain(mkserveCheckpointsDir());
+    expect(dirs).toContain(splashRoot());
+    // The sweep names the portos snapshot only, never the whole hub cache.
+    expect(dirs.filter((d) => d.endsWith(join('snapshots', 'portos'))).length).toBeGreaterThan(0);
+    expect(mkserveInstallPaths('a'.repeat(40), 'b'.repeat(40)).weights.startsWith(mkserveCheckpointsDir())).toBe(true);
+  });
+});
+
+describe('protecting a destination outside the claim key', () => {
+  it('reaps an aged hub-cache partial but spares the one a live claim protects', async () => {
+    const slots = createDownloadSlot({ codePrefix: 'TEST' });
+    const live = join(sweepDir, 'snapshots', 'portos', 'live.gguf');
+    const dead = join(sweepDir, 'snapshots', 'portos', 'dead.gguf');
+    for (const dest of [live, dead]) {
+      await writeAgedPartial(`${dest}.partial`);
+      await writeFile(`${dest}.partial.etag`, 'etag');
+    }
+    const claim = slots.claim(join('models', 'live.gguf'));
+    claim.protect(live);
+    try {
+      expect(await sweepOrphanedDownloadPartials({ dirs: [sweepDir] }))
+        .toMatchObject({ deleted: 1, keptProtected: 1 });
+      expect((await readdir(join(sweepDir, 'snapshots', 'portos'))).sort())
+        .toEqual(['live.gguf.partial', 'live.gguf.partial.etag']);
+    } finally {
+      claim.release();
+      slots.reset();
+    }
+    expect(await sweepOrphanedDownloadPartials({ dirs: [sweepDir] })).toMatchObject({ deleted: 1 });
+  });
+
+  it('protects every partial under a claimed directory key (mkserve checkpoints)', async () => {
+    const slots = createDownloadSlot({ codePrefix: 'TEST' });
+    const weights = join(sweepDir, 'checkpoints', 'rev');
+    await writeAgedPartial(join(weights, 'model.safetensors.partial'));
+    const claim = slots.claim(weights);
+    try {
+      expect(await sweepOrphanedDownloadPartials({ dirs: [sweepDir] })).toMatchObject({ deleted: 0, keptProtected: 1 });
+    } finally {
+      claim.release();
+      slots.reset();
+    }
+    expect(await sweepOrphanedDownloadPartials({ dirs: [sweepDir] })).toMatchObject({ deleted: 1 });
   });
 });

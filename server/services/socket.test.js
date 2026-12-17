@@ -17,7 +17,7 @@ import { layaMlxEvents } from './layaMlxEvents.js';
 import { guardCandidateEvents } from './modelAbuseGuardCandidateEvents.js';
 import { providerQuotaEvents } from './provider/providerQuotaEvents.js';
 import { codeAnimationEvents, emitCodeAnimationFilm } from './codeAnimation/events.js';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 
 // Preserve installed once-only listeners across Vitest's per-test mock-call
 // clearing, just as the process-wide event buses retain their subscriptions.
@@ -104,6 +104,7 @@ vi.mock('./appDeployer.js', () => ({ hasDeployScript: vi.fn(), deployApp: vi.fn(
 vi.mock('../sockets/voice.js', () => ({ registerVoiceHandlers: vi.fn() }));
 
 import { broadcastToCommandSubscribers, initSocket } from './socket.js';
+import { lazySocketRegistrars } from './socket/lazySocketRegistrars.js';
 import { spawnPm2 } from './pm2.js';
 import { streamDetection } from './streamingDetect.js';
 import { getAppById, notifyAppsChanged } from './apps.js';
@@ -137,35 +138,37 @@ function makeSocket(id = 'sock-1') {
     setMaxListeners: vi.fn(),
     join(room) { this.rooms.add(room); },
     rooms: new Set(),
-    data: {},
+    // A local operator socket as socketAuthGate marks it.
+    data: { portosOperator: true },
     handshake: { headers: {} }
   };
 }
 
-// Build a minimal fake io that captures the connection handler
+// Build a minimal fake io that captures the connection handler. Broadcasts
+// honor `to`/`except` room selection like Socket.IO.
 function makeIo({ deliverBroadcasts = false } = {}) {
   let connectionHandler = null;
   const emitted = [];
-  const excepted = [];
+  const targeted = [];
   const sockets = [];
-  const broadcast = (event, args, excluded = []) => {
-    emitted.push([event, ...args]);
-    for (const socket of sockets) {
-      if (!excluded.some(room => socket.rooms.has(room))) socket.emit(event, ...args);
-    }
-  };
-  const excluding = (...rooms) => ({
-    except: (room) => excluding(...rooms, room),
+  const select = (rooms, excluded) => ({
+    to: (room) => select([...rooms, room], excluded),
+    except: (room) => select(rooms, [...excluded, room]),
     emit(event, ...args) {
-      for (const room of rooms) excepted.push([event, room]);
-      broadcast(event, args, rooms);
+      for (const room of rooms) targeted.push([event, room]);
+      emitted.push([event, ...args]);
+      for (const socket of sockets) {
+        const included = rooms.length === 0 || rooms.some(room => socket.rooms.has(room));
+        if (included && !excluded.some(room => socket.rooms.has(room))) socket.emit(event, ...args);
+      }
     },
   });
   return {
     connectionHandler: () => connectionHandler,
-    emit(event, ...args) { broadcast(event, args); },
-    except: excluding,
-    excepted,
+    emit: (event, ...args) => select([], []).emit(event, ...args),
+    to: (room) => select([room], []),
+    except: (room) => select([], [room]),
+    targeted,
     emitted,
     on(event, fn) {
       if (event === 'connection') connectionHandler = fn;
@@ -179,6 +182,10 @@ function makeIo({ deliverBroadcasts = false } = {}) {
 
 describe('socket.js — initSocket', () => {
   let io;
+
+  // These suites drive the per-feature handlers directly on a fake socket, so load the lazy registrars once;
+  // lazySocketRegistrars.test.js covers the first-event path.
+  beforeAll(() => Promise.all(lazySocketRegistrars.map((registrar) => registrar.preload())));
   const createdSockets = [];
 
   afterEach(() => {
@@ -228,6 +235,8 @@ describe('socket.js — initSocket', () => {
     operator.handlers['cos:subscribe']();
     peer.handlers['cos:subscribe']();
     expect(peer.rooms).toContain('peer-sockets');
+    expect(peer.rooms).not.toContain('operator-sockets');
+    expect(operator.rooms).toContain('operator-sockets');
     expect(operator.rooms).not.toContain('peer-sockets');
     io.emitted.length = 0;
     const emitCos = (name, payload) =>
@@ -241,7 +250,7 @@ describe('socket.js — initSocket', () => {
       .toEqual(['cos:agent:spawned', 'cos:agent:output']);
     queueListeners.brain.filter(([event]) => event === 'classified').forEach(([, handler]) => handler({ entryId: 'example' }));
     expect(io.emitted).toContainEqual(['brain:classified', { entryId: 'example' }]);
-    expect(io.excepted).toContainEqual(['brain:classified', 'peer-sockets']);
+    expect(io.targeted).toContainEqual(['brain:classified', 'operator-sockets']);
   });
 
   it('delivers error recovery requests to operators while excluding paired peers', async () => {
@@ -481,7 +490,7 @@ describe('socket.js — initSocket', () => {
     const memoryClassifier = { providerId: 'ollama', model: 'qwen3:8b' };
     settingsEvents.emit('settings:updated', { memoryClassifier, privateContent: 'Example settings' });
     expect(io.emitted).toEqual([['memory:models:changed', {}], ['backup:changed', {}], ['jev:policy', {}]]);
-    expect(io.excepted).toContainEqual(['memory:models:changed', 'peer-sockets']);
+    expect(io.targeted).toContainEqual(['memory:models:changed', 'operator-sockets']);
     io.emitted.length = 0;
     settingsEvents.emit('settings:updated', { memoryClassifier, privateContent: 'Unrelated settings edit' });
     expect(io.emitted).toEqual([['backup:changed', {}], ['jev:policy', {}]]);
@@ -546,6 +555,25 @@ describe('socket.js — initSocket', () => {
       type: 'meta',
       scheduleStatus: { lastDailyDigest: null, lastWeeklyReview: null, lastDailyDigestError, lastWeeklyReviewError: null },
     }]);
+  });
+
+  it('keeps Brain thread, classification and Review Hub bodies behind their HTTP reads (#23736)', () => {
+    const dispatch = (listeners, event, payload) => listeners.find(([name]) => name === event)[1](payload);
+    io.emitted.length = 0;
+    dispatch(queueListeners.brain, 'threads:upserted', { id: 'example-thread', record: { id: 'example-thread', title: 'Private thread' } });
+    dispatch(queueListeners.brain, 'threads:deleted', { id: 'example-thread' });
+    dispatch(queueListeners.brain, 'classified', { entryId: 'example-entry', status: 'filed', destination: 'ideas', title: 'Private capture title' });
+    for (const event of ['item:created', 'item:updated', 'item:deleted']) {
+      dispatch(queueListeners.review, event, { id: 'example-item', title: 'Private finding', metadata: { privateSecurity: false } });
+    }
+    expect(io.emitted).toEqual([
+      ['brain:threads:changed', { id: 'example-thread' }],
+      ['brain:threads:changed', { id: 'example-thread' }],
+      ['brain:classified', { entryId: 'example-entry', status: 'filed', destination: 'ideas' }],
+      ['review:item:created', { id: 'example-item' }],
+      ['review:item:updated', { id: 'example-item' }],
+      ['review:item:deleted', { id: 'example-item' }],
+    ]);
   });
 
   beforeEach(() => {

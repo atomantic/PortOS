@@ -63,7 +63,7 @@ const fileStat = async (path) => {
 /** Revision directory PortOS writes when it downloads a preset GGUF itself. */
 const PORTOS_SNAPSHOT = 'portos';
 
-const hubPresetFile = (repo, filename) => join(
+export const hubPresetFile = (repo, filename) => join(
   getHfCacheRoot(),
   repoToDirName(repo),
   'snapshots',
@@ -341,6 +341,9 @@ export async function downloadSpecDecodeModel({ presetId, role, onProgress = () 
       ? plan.preflight
       : await assessDownloadPreflight({ destPath: writePath, expectedBytes: plan.meta.bytes });
     assertDownloadFits(preflight);
+    // The slot is keyed by the configured path; the hub-cache file it writes is
+    // a different path the orphaned-partial GC would otherwise reap mid-transfer.
+    slot.protect(writePath);
     const storedPath = writePath === slotKey ? source.path : writePath;
     console.log(`⬇️  Downloading speculative-decoding weights ${source.repo}/${plan.file}${writePath === slotKey ? ` → ${source.path}` : ' into the hub cache'}`);
     const { bytes } = await stream({

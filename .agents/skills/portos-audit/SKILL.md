@@ -8,11 +8,12 @@ description: How to run a whole-repository audit in PortOS - read the ledger and
 Run the steps in order. Each one narrows the work for the next.
 
 1. **Read first.** Read the [audit ledger](../../../docs/internal/AUDIT_LEDGER.md) so declined proposals are not measured again. List open work with `gh issue list --state open` and `gh pr list --state open`. Skip anything already claimed, assigned or in an open PR.
-2. **Run the probes.** All four run locally with no model or network calls and accept `--json`:
+2. **Run the probes.** The first four run locally with no model or network calls and accept `--json`:
    - `npm run audit:health` checks structure, large files, boot paths, hygiene, bundles and docs.
    - `npm run audit:fixes -- --days 10` ranks fix-heavy areas and recurring file pairs from Git history.
    - `npm run audit:runs -- --days 7` summarizes completed CoS runs by task type and outcome.
    - `npm run audit:logs -- --days 3` summarizes stderr entries in the PM2 logs and attributes them to source.
+   - `npm run audit:pages` and `npm run audit:endpoints` walk the running install's pages and GET endpoints. They need a live install and Chrome; see [docs/internal/README.md](../../../docs/internal/README.md).
 3. **Group recent fixes by root cause.** Three or more fixes with one cause suggest a structural problem. Check the ledger before proposing a structural change.
 4. **Trace each chosen area** from the component to its route, service and storage, then back through the change event that should refresh the view. Most defects sit at one of those seams.
 5. **Verify, then file.** Reproduce the claim, or re-read the code on freshly fetched `main`, before filing. File each confirmed finding as you go with [portos-file-issue](../portos-file-issue/SKILL.md). Record each measured-and-declined proposal as a ledger row.
