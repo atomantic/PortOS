@@ -1,5 +1,5 @@
 import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Code2, Download, Loader2, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import toast from '../ui/Toast';
@@ -87,9 +87,14 @@ export function useCodeWriter({ mountedRef, briefOverLimit, codeOverLimit, brief
   const { instructions, originalError } = score;
   const [downloadableSource, setDownloadableSource] = useState(null);
   const [recovering, setRecovering] = useState(false);
+  // Synchronous single-flight guard: `writing` state is not updated until the next render, so a
+  // rapid double-click would otherwise start two billable LLM calls.
+  const writingRef = useRef(false);
   const write = async (mode) => {
     if (briefOverLimit || (mode === 'revise' && codeOverLimit)) return;
     if (!brief) { toast.error('Write the musical description first'); return; }
+    if (writingRef.current) return;
+    writingRef.current = true;
     setWriteError('');
     setWriting(mode);
     const res = await writeMusicCode({
@@ -110,6 +115,7 @@ export function useCodeWriter({ mountedRef, briefOverLimit, codeOverLimit, brief
       return null;
     });
     if (!mountedRef.current) return;
+    writingRef.current = false;
     setWriting(null);
     if (!res) return;
     if (typeof res.code !== 'string' || !res.code.trim()) {

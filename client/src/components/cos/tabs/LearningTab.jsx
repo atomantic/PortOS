@@ -93,7 +93,8 @@ export default function LearningTab() {
       },
     );
   }, [beginVerdictLoad]);
-  useSocketSubscription('cos', { onResubscribe: refreshVerdicts });
+  // A reconnect can miss `cos:learning:changed` events, so re-read the whole dashboard too.
+  useSocketSubscription('cos', { onResubscribe: () => { refreshVerdicts(); loadData(); } });
   useSocketEvent('cos:reviewer-verdict:recorded', refreshVerdicts);
   useSocketEvent('cos:agents:changed', refreshVerdicts);
   // Learning data persisted elsewhere (outcomes, resets, backfills) re-reads the whole dashboard.

@@ -38,7 +38,7 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
                   : 'border-port-error/40 bg-port-error/10 text-port-error'
             }`}>
               {status.ready ? (
-                <><span className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || CONNECTED_MODE_LABELS[status.value.mode] || 'external SD API'}</>
+                <><span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || CONNECTED_MODE_LABELS[status.value.mode] || 'external SD API'}</>
               ) : (
                 <>
                   <AlertTriangle aria-hidden="true" className="w-3 h-3 shrink-0" />
@@ -79,7 +79,7 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
           <button
             type="button"
             onClick={actions.onOpenSettings}
-            className="flex items-center gap-1.5 px-2 py-1 text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50"
+            className="flex items-center gap-1.5 px-2 py-1 pointer-coarse:min-h-11 text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50"
             title="Image Gen settings"
           >
             <SettingsIcon className="w-3.5 h-3.5" /> Settings
