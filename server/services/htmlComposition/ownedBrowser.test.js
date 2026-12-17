@@ -335,6 +335,8 @@ describe('owned composition capture browser lifecycle', () => {
       expect(args).toContain('--unshare-net');
       expect(args).toContain('--remote-debugging-pipe');
       expect(args).toContain('--no-sandbox');
+      expect(args).toContain('--use-gl=angle');
+      expect(args).toContain('--use-angle=swiftshader');
       expect(args.some((arg) => String(arg).includes('127.0.0.1:9'))).toBe(true);
       expect(args.join('\n')).not.toContain('proxy-bypass');
       expect(args).not.toContain('--remote-debugging-port=0');
@@ -344,6 +346,24 @@ describe('owned composition capture browser lifecycle', () => {
       expect(options.detached).toBe(true);
       await owner.close();
       expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM');
+    } finally {
+      restorePlatform();
+    }
+  });
+
+  it('omits Linux test WebGL flags for a non-Vitest jailed launch', async () => {
+    const restorePlatform = pinPlatform('linux');
+    vi.stubEnv('VITEST', undefined);
+    try {
+      answerHandshake();
+      const owner = await launchCompositionBrowser({
+        isolation: 'required',
+        support: { platform: 'linux', seatbeltAvailable: false, bubblewrapAvailable: true },
+      });
+      const [, args] = launch.spawn.mock.calls[0];
+      expect(args).not.toContain('--use-gl=angle');
+      expect(args).not.toContain('--use-angle=swiftshader');
+      await owner.close();
     } finally {
       restorePlatform();
     }

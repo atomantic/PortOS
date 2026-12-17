@@ -46,10 +46,11 @@ export const PREVIEW_PAGE_CSP = [
  * Seatbelt or bubblewrap and the renderer then crashes. The outer jail is the
  * egress boundary.
  */
-export function _previewChromeArgs(profileDir, { denyNetwork = true, dropSandbox = false } = {}) {
+export function _previewChromeArgs(profileDir, { denyNetwork = true, dropSandbox = false, extraArgs = [] } = {}) {
   return [
     '--headless=new',
     ...(dropSandbox ? ['--no-sandbox'] : []),
+    ...extraArgs,
     '--remote-debugging-pipe',
     ...(denyNetwork ? [
       '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
@@ -149,9 +150,10 @@ export function previewIsolationPlan({
   dropSandbox = false,
   isolation = 'required',
   hostResolverSockets = [],
+  extraChromeArgs = [],
 }) {
   const denyNetwork = isolation !== 'off' && isolation !== 'os';
-  const chromeArgs = _previewChromeArgs(profileDir, { denyNetwork, dropSandbox });
+  const chromeArgs = _previewChromeArgs(profileDir, { denyNetwork, dropSandbox, extraArgs: extraChromeArgs });
   if (isolation === 'off') {
     return { supported: true, mechanism: 'none', command: executable, args: chromeArgs, reason: null };
   }
