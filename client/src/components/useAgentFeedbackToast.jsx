@@ -13,7 +13,7 @@ import { lazyWithReload } from '../lib/lazyWithReload';
 import { isAgentFeedbackEligible } from '../lib/cosAgentFeedback';
 
 // The toast body loads on demand once a completion event arrives; the subscription stays eager.
-const AgentFeedbackToast = lazyWithReload(() => import('./AgentFeedbackToast.jsx'));
+const AgentFeedbackToast = lazyWithReload(() => import('./RatingToastBody.jsx'));
 
 export const AUTO_DISMISS_MS = 15000;
 
