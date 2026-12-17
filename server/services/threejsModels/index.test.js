@@ -157,6 +157,35 @@ describe('Three.js model generation orchestration', () => {
     expect(runPromptThroughProvider).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a refined model ready with its spec when the refinement fails', async () => {
+    let current = {
+      id: 'threejs-refine',
+      name: 'Example Beacon',
+      sourceImage: { filename: 'example.png' },
+      providerId: 'text-tui',
+      status: 'ready',
+      spec: { name: 'Example Beacon' },
+      runs: [],
+    };
+    getProviderById.mockResolvedValue({ id: 'text-tui', type: 'tui', enabled: true });
+    store.getModel.mockResolvedValue(current);
+    store.mutateModel.mockImplementation(async (_id, mutate) => {
+      current = mutate(current) ?? current;
+      return current;
+    });
+    runPromptThroughProvider.mockRejectedValueOnce(new Error('provider exploded'));
+
+    await startGeneration(current.id, { providerId: 'text-tui' });
+
+    await vi.waitFor(() => expect(current.runs.at(-1)).toMatchObject({ status: 'failed' }));
+    expect(current).toMatchObject({
+      status: 'ready',
+      error: expect.stringContaining('provider exploded'),
+      generationOperationId: null,
+      spec: { name: 'Example Beacon' },
+    });
+  });
+
   it('attaches the image for API providers and persists validated output', async () => {
     let current = {
       id: 'threejs-example',
@@ -1072,7 +1101,9 @@ describe('Three.js model clip inventory', () => {
     await vi.waitFor(() => expect(failOnRunCreated).toBeTypeOf('function'));
     failOnRunCreated('run-failed', { providerId: 'fallback-tui', model: 'fallback-model' });
     failRun(new Error('TUI run timed out'));
-    await vi.waitFor(() => expect(current.status).toBe('failed'));
+    // The model already holds a generated scene, so the failed refinement keeps it ready.
+    await vi.waitFor(() => expect(current.error).toContain('TUI run timed out'));
+    expect(current.status).toBe('ready');
     expect(current.runs.at(-1)).toMatchObject({
       status: 'failed',
       runId: 'run-failed',

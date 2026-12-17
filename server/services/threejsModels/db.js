@@ -12,7 +12,7 @@
 import { randomUUID } from 'crypto';
 import { query } from '../../lib/db.js';
 import { GENERAL_FAMILY_ID } from '../../lib/threejs/threejsModelFamilies.js';
-import { createJsonRowStore, rowToModel } from '../modelStore.js';
+import { createJsonRowStore, failedAttemptPatch, rowToModel } from '../modelStore.js';
 
 const store = createJsonRowStore({ table: 'threejs_models', label: 'Three.js model', changedEvent: 'threejs-model:changed' });
 export const { listModels, getModel, mutateModel, deleteModel } = store;
@@ -99,14 +99,17 @@ export async function createModel(input) {
  */
 export async function recoverInterruptedModels() {
   const result = await query(
-    `SELECT data FROM threejs_models WHERE deleted = FALSE AND status = 'generating'`,
+    `SELECT data FROM threejs_models WHERE deleted = FALSE AND (status = 'generating'
+       OR (status = 'failed' AND data->'spec' IS NOT NULL AND data->'spec' != 'null'::jsonb))`,
   );
   let recovered = 0;
   for (const row of result.rows) {
     const current = rowToModel(row);
     await mutateModel(current.id, (fresh) => {
-      if (fresh.status !== 'generating') return null;
+      const repair = fresh.status === 'failed' && Boolean(fresh.spec);
+      if (fresh.status !== 'generating' && !repair) return null;
       recovered += 1;
+      if (repair) return { ...fresh, status: 'ready' };
       const runs = Array.isArray(fresh.runs) ? [...fresh.runs] : [];
       const activeIndex = runs.findLastIndex((run) => run.status === 'running');
       if (activeIndex !== -1) {
@@ -119,9 +122,10 @@ export async function recoverInterruptedModels() {
       }
       return {
         ...fresh,
-        status: 'failed',
-        error: 'Generation was interrupted by a server restart. Generate again to retry.',
-        generationOperationId: null,
+        ...failedAttemptPatch(Boolean(fresh.spec), {
+          error: 'Generation was interrupted by a server restart. Generate again to retry.',
+          generationOperationId: null,
+        }),
         runs,
       };
     });

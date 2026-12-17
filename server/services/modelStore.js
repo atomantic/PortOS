@@ -28,6 +28,20 @@ export function updateRun(runs, operationId, patch) {
   )));
 }
 
+/**
+ * The fields a failed or interrupted attempt writes onto its stage. `attempt` holds
+ * what describes the attempt (error, reason, timing) and is always applied;
+ * `failureOnly` holds fields that would otherwise overwrite the published artifact's
+ * own description (a retarget's clip and mode) and applies only when nothing was
+ * published, so the published fields (`assetPath`, `rigId`, clip file, metrics)
+ * survive untouched.
+ */
+export function failedAttemptPatch(published, attempt, failureOnly = {}) {
+  return published
+    ? { status: 'ready', ...attempt }
+    : { status: 'failed', ...attempt, ...failureOnly };
+}
+
 export function createJsonRowStore({ table, label, changedEvent, emitter = modelLifecycleEvents, deriveStatus, orderBy = 'updated_at DESC' }) {
   if (!ALLOWED_TABLES.has(table)) throw new Error(`Unknown model table: ${table}`);
 

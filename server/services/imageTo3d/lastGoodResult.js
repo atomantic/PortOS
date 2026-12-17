@@ -10,6 +10,7 @@
 import { access } from 'node:fs/promises';
 import { join, normalize, sep } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
+import { failedAttemptPatch } from '../modelStore.js';
 
 const ASSET_URL_PREFIX = '/data/image-to-3d/';
 
@@ -24,16 +25,4 @@ export async function isPublishedOnDisk(assetPath) {
   return access(join(PATHS.imageTo3d, relative)).then(() => true, () => false);
 }
 
-/**
- * The fields a failed or interrupted attempt writes onto its stage. `attempt` holds
- * what describes the attempt (error, reason, timing) and is always applied;
- * `failureOnly` holds fields that would otherwise overwrite the published artifact's
- * own description (a retarget's clip and mode) and applies only when nothing was
- * published, so the published fields (`assetPath`, `rigId`, clip file, metrics)
- * survive untouched.
- */
-export function failedAttemptPatch(published, attempt, failureOnly = {}) {
-  return published
-    ? { status: 'ready', ...attempt }
-    : { status: 'failed', ...attempt, ...failureOnly };
-}
+export { failedAttemptPatch };
