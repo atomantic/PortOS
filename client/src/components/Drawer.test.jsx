@@ -316,13 +316,42 @@ describe('Drawer', () => {
 
     it('portals straight into <body> with no wrapper element', () => {
       renderInGlassCard();
-      // Backdrop and panel are direct children of <body> — matching the shared
-      // Modal's portal shape.
-      expect(screen.getByRole('dialog').parentElement).toBe(document.body);
+      // One fixed layer under <body> holds backdrop and panel, like Modal.
+      const layer = screen.getByRole('dialog').parentElement;
+      expect(layer.parentElement).toBe(document.body);
       const backdrop = screen.getByRole('dialog').previousElementSibling;
-      expect(backdrop.parentElement).toBe(document.body);
+      expect(backdrop.parentElement).toBe(layer);
       expect(backdrop).toHaveAttribute('aria-hidden', 'true');
       expect(backdrop).not.toHaveAttribute('inert');
+    });
+  });
+
+  describe('nesting and async tabs (#23830)', () => {
+    it('paints a nested drawer layer in one z-50 container and contains events', () => {
+      const parentClick = vi.fn();
+      const parentKey = vi.fn();
+      const onClose = vi.fn();
+      render(
+        <div onClick={parentClick} onKeyDown={parentKey}>
+          <Drawer open onClose={onClose} title="Inner" closeOnBackdrop={false}>b</Drawer>
+        </div>
+      );
+      const dialog = screen.getByRole('dialog');
+      expect(dialog.parentElement.className).toContain('z-50');
+      fireEvent.click(dialog.previousElementSibling);
+      fireEvent.click(dialog);
+      fireEvent.keyDown(dialog, { key: 'a' });
+      expect(parentClick).not.toHaveBeenCalled();
+      expect(parentKey).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('selects the first tab when tabs arrive after mount', () => {
+      const { rerender } = render(<Drawer open onClose={() => {}} title="X" tabs={null}>b</Drawer>);
+      rerender(<Drawer open onClose={() => {}} title="X" tabs={TABS}>b</Drawer>);
+      const panel = screen.getByRole('tabpanel');
+      expect(panel.id).not.toContain('undefined');
+      expect(panel.getAttribute('aria-labelledby')).not.toContain('undefined');
     });
   });
 });

@@ -4,7 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from './icons';
 import { useScrollLock } from '../hooks/useScrollLock';
-import useFocusTrap, { FocusTrapParent, useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
+import useFocusTrap, { FocusTrapParent } from '../hooks/useFocusTrap.js';
 import TabPills, { tabButtonId, tabPanelId } from './ui/TabPills';
 import { useEscLayer } from './ui/Modal';
 
@@ -78,15 +78,20 @@ export default function Drawer({
   // trigger on close (WCAG 2.4.3 / 2.1.2).
   const panelRef = useRef(null);
   useFocusTrap(open, panelRef, { isolateBackground: true });
-  const backdropRef = useFocusTrapPortalRef(panelRef);
 
   const tabList = Array.isArray(tabs) ? tabs.filter(Boolean) : null;
   const hasTabs = !!(tabList && tabList.length);
 
   // Support both controlled (activeTab + onTabChange) and uncontrolled tabs, so a
   // caller that doesn't care about deep-linking still gets working tab switching.
-  const [internalTab, setInternalTab] = useState(hasTabs ? tabList[0].id : undefined);
-  const currentTab = hasTabs ? (activeTab ?? internalTab) : undefined;
+  // `tabs` may arrive asynchronously, so the initial selection is derived rather
+  // than captured at mount: an absent or stale id falls back to the first tab.
+  const [internalTab, setInternalTab] = useState(undefined);
+  const tabIds = hasTabs ? tabList.map(t => t.id) : [];
+  const currentTab = !hasTabs ? undefined
+    : tabIds.includes(activeTab) ? activeTab
+    : tabIds.includes(internalTab) ? internalTab
+    : tabIds[0];
   const changeTab = onTabChange || setInternalTab;
 
   // Esc goes through Modal's shared stack rather than a private window
@@ -105,11 +110,14 @@ export default function Drawer({
   const bodyClasses = `flex-1 overflow-y-auto p-4 ${bodyClassName}`.trim();
 
   const overlay = (
-    <>
+    // One fixed z-50 layer (like Modal) so a nested drawer's backdrop paints
+    // above a parent drawer/modal instead of beneath its z-50 panel.
+    <div className="fixed inset-0 z-50">
       <div
-        ref={backdropRef}
-        className="fixed inset-0 z-40 bg-black/60"
-        onClick={closeOnBackdrop ? onClose : undefined}
+        className="absolute inset-0 bg-black/60"
+        // Stop propagation even when dismissal is disabled so the click cannot
+        // reach a parent overlay through the React portal tree.
+        onClick={(e) => { e.stopPropagation(); if (closeOnBackdrop) onClose(); }}
         aria-hidden="true"
       />
       <aside
@@ -117,7 +125,10 @@ export default function Drawer({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`port-opaque-surface fixed z-50 ${placementClasses} bg-port-card border-port-border shadow-2xl flex flex-col`}
+        onClick={(e) => e.stopPropagation()}
+        // Escape and Tab stay reachable for the stack-aware document listeners.
+        onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); }}
+        className={`port-opaque-surface absolute ${placementClasses} bg-port-card border-port-border shadow-2xl flex flex-col`}
       >
         {showHeader && (
         <header className="flex items-center justify-between px-4 py-3 border-b border-port-border">
@@ -166,7 +177,7 @@ export default function Drawer({
         </div>
         {footer && <footer className="shrink-0 border-t border-port-border p-4">{footer}</footer>}
       </aside>
-    </>
+    </div>
   );
 
   // SSR / non-DOM render falls back to rendering in place — there is no <body>
