@@ -33,6 +33,9 @@ const reads = vi.hoisted(() => ({
   revealCaseEvidence: vi.fn(async () => ({ evidence: { matched_name: 'Example Person' } })),
   getOptOutDigest: vi.fn(async () => ({ items: [{ searchUrl: 'https://example.com/search' }] })),
   getAgentRecordingDownload: vi.fn(),
+  getHistory: vi.fn(async () => ({ entries: [] })),
+  getHistoryStats: vi.fn(async () => ({})),
+  getActionTypes: vi.fn(async () => []),
 }));
 
 const dataRoot = () => lazyTempDataRoot('portos-private-read-authority-');
@@ -84,6 +87,11 @@ vi.mock('../services/privacy/privacyChanges.js', () => ({
   getChange: reads.getChange,
 }));
 vi.mock('../services/dataManager.js', () => ({}));
+vi.mock('../services/history.js', () => ({
+  getHistory: reads.getHistory,
+  getHistoryStats: reads.getHistoryStats,
+  getActionTypes: reads.getActionTypes,
+}));
 
 vi.mock('../services/browserService.js', () => ({}));
 vi.mock('../services/browserStatus.js', () => ({}));
@@ -92,6 +100,7 @@ const mounts = [
   ['/api/browser', (await import('./browser.js')).default],
   ['/api/privacy', (await import('./privacy.js')).default],
   ['/api/data', (await import('./dataManager.js')).default],
+  ['/api/history', (await import('./history.js')).default],
 ];
 const recordId = 'c0ffee00-0000-4000-8000-000000000001';
 const routes = [
@@ -110,6 +119,9 @@ const routes = [
   [`/api/privacy/broker-cases/${recordId}/evidence`, reads.revealCaseEvidence],
   ['/api/privacy/optout/digest', reads.getOptOutDigest],
   ['/api/data/cos/storage/recording/2020-01-02/example-agent', reads.getAgentRecordingDownload],
+  ['/api/history', reads.getHistory],
+  ['/api/history/stats', reads.getHistoryStats],
+  ['/api/history/actions', reads.getActionTypes],
 ];
 
 beforeAll(async () => {
