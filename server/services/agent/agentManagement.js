@@ -30,6 +30,7 @@ import { REQUEUED_AT_KEY, LAST_SPAWNED_AT_KEY } from '../../lib/taskRequeue.js';
 import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { flushRunnerOutputBatcher } from './agentRunnerOutputBatchers.js';
 import { appendRunEvent } from './agentRunEventLog.js';
+import { completeAgentRun } from './agentRunTracking.js';
 import { confirmWindowsProcessTreeExit, killProcessTree } from '../../lib/bufferedSpawn.js';
 import * as shellService from '../shell.js';
 import { closePausedRun } from './agentOrphanRecovery.js';
@@ -51,6 +52,8 @@ function runnerFailureError(result, fallbackMessage, failCode) {
   });
 }
 
+const elapsedMs = agent => (agent?.startedAt ? Date.now() - agent.startedAt : 0);
+
 /**
  * Runner-mode kill path for killAgent. Calls runnerFn, marks the task
  * blocked, and cleans up. Returns the runner result shape
@@ -67,9 +70,16 @@ async function terminateRunnerAgent(agentId, runnerFn, errorMessage, blockedReas
     // doesn't leak if the runner never emits a later completion event.
     // flushRunnerOutputBatcher is a no-op if no batcher exists.
     await flushRunnerOutputBatcher(agentId);
+    // Finalize the durable run first: the runner's later `agent:completed`
+    // sees the agent already completed and returns early, so without this the
+    // run metadata stays open forever. completeAgentRun is idempotent on endTime.
+    await completeAgentRun(agentInfo?.runId, '', 137, elapsedMs(agentInfo), { category: 'user-terminated', message: errorMessage }, false);
     await completeAgent(agentId, { success: false, error: errorMessage });
     await releaseAgentReservation(agentId);
-    const task = agentInfo?.task;
+    const spawnTask = agentInfo?.task;
+    // Merge into the live task: metadata written while the agent ran (prUrl,
+    // branch, dispatch stamps) must survive; the spawn-time copy is stale.
+    const task = spawnTask && (await getTaskById(spawnTask.id).catch(() => null) ?? spawnTask);
     if (task) {
       await updateTask(task.id, {
         status: 'blocked',
@@ -849,6 +859,16 @@ export async function killAgent(agentId) {
   // doesn't land after completion (the close handler also drains; idempotent).
   await agent.flushOutput?.();
 
+  if (agent.killTimer) {
+    clearTimeout(agent.killTimer);
+    agent.killTimer = null;
+  }
+
+  // Finalize the durable run now, with the real elapsed time: the close/teardown
+  // handlers read `activeAgents` (deleted below) and would otherwise compute a
+  // zero duration, or never run at all. completeAgentRun is idempotent.
+  await completeAgentRun(agent.runId, '', 137, elapsedMs(agent), { category: 'user-terminated', message: 'Agent force killed by user (SIGKILL)' }, false);
+
   // Mark agent as completed immediately with kill status
   await completeAgent(agentId, { success: false, error: 'Agent force killed by user (SIGKILL)' });
 
@@ -872,6 +892,9 @@ export async function killAgent(agentId) {
   // bootstrap wrapper needs the process-group signal to reach its harness too.
   if (!treeExit) killProcessTree(agent.process, 'SIGKILL', { processGroup: agent.processGroup });
 
+  if (agent.tuiSessionId) shellService.killSession(agent.tuiSessionId);
+  await releaseAgentReservation(agentId);
+  agent.releaseOllamaWork?.();
   unregisterSpawnedAgent(agent.pid);
   activeAgents.delete(agentId);
 

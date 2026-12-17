@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   activeAgents,
   addTask,
+  completeAgentRun,
   appendRunEvent,
   ChildProcess,
   consumePausedAgentExit,
@@ -593,6 +594,46 @@ describe('lifecycle ledger — pause and interruption', () => {
     expect(flushed).toHaveBeenCalledOnce();
     expect(markAgentComplete).toHaveBeenCalledWith(agentId, expect.objectContaining({ success: false }));
     expect(flushed.mock.invocationCallOrder[0]).toBeLessThan(markAgentComplete.mock.invocationCallOrder[0]);
+  });
+
+  it('finalizes the runner run record and merges into LIVE task metadata on kill', async () => {
+    const startedAt = Date.now() - 5000;
+    runnerAgents.set('runner-live', {
+      taskId: 'task-1', runId: 'run-live', startedAt,
+      task: { id: 'task-1', taskType: 'user', metadata: { stale: true } }
+    });
+    getTaskById.mockResolvedValue({ id: 'task-1', taskType: 'user', metadata: { prUrl: 'https://example.test/pr/1' } });
+    killAgentViaRunner.mockResolvedValue({ success: true });
+
+    await killAgent('runner-live');
+
+    expect(completeAgentRun).toHaveBeenCalledWith('run-live', '', 137, expect.any(Number),
+      expect.objectContaining({ category: 'user-terminated' }), false);
+    expect(completeAgentRun.mock.calls[0][3]).toBeGreaterThanOrEqual(5000);
+    expect(completeAgentRun.mock.invocationCallOrder[0]).toBeLessThan(markAgentComplete.mock.invocationCallOrder[0]);
+    const patch = updateTask.mock.calls.at(-1)[1];
+    expect(patch.metadata).toMatchObject({ prUrl: 'https://example.test/pr/1', blockedCategory: 'user-terminated' });
+    expect(patch.metadata.stale).toBeUndefined();
+  });
+
+  it('direct/TUI kill finalizes the run with real duration and releases every hold', async () => {
+    const releaseOllamaWork = vi.fn();
+    const killTimer = setTimeout(() => {}, 60_000);
+    activeAgents.set('agent-tui', {
+      process: fakeChildProcess(), taskId: 'task-1', runId: 'run-tui', pid: 321,
+      startedAt: Date.now() - 4000, killTimer, releaseOllamaWork, tuiSessionId: 'sess-1'
+    });
+
+    await killAgent('agent-tui');
+
+    expect(completeAgentRun).toHaveBeenCalledWith('run-tui', '', 137, expect.any(Number),
+      expect.objectContaining({ category: 'user-terminated' }), false);
+    expect(completeAgentRun.mock.calls[0][3]).toBeGreaterThanOrEqual(4000);
+    expect(maintenance.finishResource).toHaveBeenCalledWith('agent', 'agent-tui');
+    expect(releaseOllamaWork).toHaveBeenCalledTimes(1);
+    expect(shellService.killSession).toHaveBeenCalledWith('sess-1');
+    expect(activeAgents.has('agent-tui')).toBe(false);
+    clearTimeout(killTimer);
   });
 
   it('writes nothing for a kill aimed at an agent that is already gone', async () => {
