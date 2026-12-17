@@ -19,6 +19,14 @@ import {
   syncSpotifyPlaylists,
 } from '../../../services/apiTimeline.js';
 
+const PREVIEW_TRACK_LIMIT = 8;
+const MATCHING_TRACK_LIMIT = 25;
+
+// `needle` is already trimmed and lower-cased. One rule decides both which
+// playlists are listed and which of their tracks are shown.
+const trackMatchesQuery = (track, needle) => String(track.name || '').toLowerCase().includes(needle)
+  || Boolean(track.artists?.some((artist) => String(artist.name || '').toLowerCase().includes(needle)));
+
 // Brain → Spotify (#2152). Opt-in, machine-local ingestion of Spotify
 // listening history (recently-played) into the activity timeline. OFF by
 // default — requires a user-created Spotify developer app + OAuth connection.
@@ -189,8 +197,7 @@ export function SpotifyTab() {
     const query = playlistQuery.trim().toLowerCase();
     if (!query) return storedPlaylists;
     return storedPlaylists.filter((playlist) => String(playlist.name || '').toLowerCase().includes(query)
-      || playlist.tracks?.some((track) => String(track.name || '').toLowerCase().includes(query)
-        || track.artists?.some((artist) => String(artist.name || '').toLowerCase().includes(query))));
+      || playlist.tracks?.some((track) => trackMatchesQuery(track, query)));
   }, [playlistQuery, storedPlaylists]);
   const playlistTrackCount = storedPlaylists.reduce((total, playlist) => total + (playlist.tracks?.length || 0), 0);
 
@@ -482,9 +489,14 @@ export function SpotifyTab() {
 }
 
 function PlaylistCard({ playlist, query }) {
-  const matchingTracks = playlist.tracks || [];
-  const visibleTracks = query.trim() ? matchingTracks : matchingTracks.slice(0, 8);
-  const remaining = Math.max(0, matchingTracks.length - visibleTracks.length);
+  const tracks = playlist.tracks || [];
+  const needle = query.trim().toLowerCase();
+  const matches = needle ? tracks.filter((track) => trackMatchesQuery(track, needle)) : [];
+  // A playlist listed for its name alone keeps the ordinary preview.
+  const isMatchList = matches.length > 0;
+  const candidates = isMatchList ? matches : tracks;
+  const visibleTracks = candidates.slice(0, isMatchList ? MATCHING_TRACK_LIMIT : PREVIEW_TRACK_LIMIT);
+  const remaining = candidates.length - visibleTracks.length;
   const image = playlist.images?.[0];
   return (
     <section className="min-w-0 rounded border border-port-border bg-port-bg/40 p-3">
@@ -516,7 +528,7 @@ function PlaylistCard({ playlist, query }) {
               </div>
             </div>
           ))}
-          {remaining > 0 && <div className="pt-2 text-center text-xs text-gray-500">+ {remaining} more track(s)</div>}
+          {remaining > 0 && <div className="pt-2 text-center text-xs text-gray-500">+ {remaining} more {isMatchList ? 'matching ' : ''}track(s)</div>}
         </div>
       )}
       <div className="mt-3 text-[10px] uppercase tracking-wide text-gray-600">Spotify reference</div>
