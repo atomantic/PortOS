@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSocketEvent } from '../hooks/useSocketEvent.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
 import useMounted from '../hooks/useMounted';
 import { Link, useSearchParams } from '../lib/router/index.js';
@@ -198,6 +199,12 @@ export default function LocalLlmPlayground() {
   }, [mountedRef]);
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
+
+  // A runtime starting, stopping or finishing an install changes which models answer. Both events are
+  // pushed, so the sidebar follows without a reload; only the terminal progress frame matters (the
+  // per-chunk download frames carry no new inventory).
+  useSocketEvent('providers:changed', () => { loadStatus(); });
+  useSocketEvent('localLlm:progress', (frame) => { if (frame?.event === 'complete') loadStatus(); });
 
   const loadedResource = useSocketResource(
     () => getLoadedLlmModels({ silent: true }),
