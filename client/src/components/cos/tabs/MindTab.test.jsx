@@ -1272,6 +1272,25 @@ describe('MindTab', () => {
     expect(await screen.findByText(/the mind retries on its own/)).toBeInTheDocument();
   });
 
+  it('names a stopped local runtime and links where to start it while a wake is held', async () => {
+    const pauseReason = 'Waiting for the local model runtime: Splash is not serving its model catalog. Start Splash to continue.';
+    api.getPersistentMind.mockResolvedValue(response({
+      state: {
+        enabled: true,
+        started: true,
+        status: 'paused',
+        pauseReason,
+        localRuntimeWait: { runtime: 'Splash', manageUrl: '/models/llms-runtimes/splash' },
+        activeTurnId: null,
+      },
+    }));
+    renderTab();
+
+    const actions = await screen.findByTestId('mind-local-runtime-wait-actions');
+    expect(within(actions).getByRole('link', { name: 'Start Splash' })).toHaveAttribute('href', '/models/llms-runtimes/splash');
+    expect(screen.getByText(pauseReason)).toBeInTheDocument();
+  });
+
   it('never renders raw provider reasoning in the live progress readout', async () => {
     api.getPersistentMind.mockResolvedValue(response({
       state: { enabled: true, started: true, status: 'thinking', pauseReason: null, activeTurnId: 'mind-turn-1' },

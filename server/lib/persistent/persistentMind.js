@@ -31,6 +31,7 @@ import {
   normalizePersistentMindToolActivation,
 } from './persistentMindToolActivation.js';
 import { trimTo } from '../textUtils.js';
+import { isLocalRuntimeWaitPauseReason, normalizeLocalRuntimeWait } from './persistentMindLocalRuntimeWait.js';
 
 export const PERSISTENT_MIND_SCHEMA_VERSION = 8;
 
@@ -363,6 +364,9 @@ export function createDefaultPersistentMindState() {
     nextEligibleWakeAt: null,
     failureCount: 0,
     lastError: null,
+    // The stopped-local-runtime hold (persistentMindLocalRuntimeWait.js); null
+    // unless the mind is paused under that typed reason.
+    localRuntimeWait: null,
   };
 }
 
@@ -451,6 +455,7 @@ export function normalizePersistentMindState(raw) {
       ? { ...entry, outcome: 'interrupted' } : entry);
   }
 
+  const pauseReason = trimTo(source.pauseReason, PERSISTENT_MIND_LIMITS.MAX_REASON_CHARS) || null;
   return {
     ...defaults,
     schemaVersion: PERSISTENT_MIND_SCHEMA_VERSION,
@@ -458,7 +463,7 @@ export function normalizePersistentMindState(raw) {
     enabled,
     started,
     status,
-    pauseReason: trimTo(source.pauseReason, PERSISTENT_MIND_LIMITS.MAX_REASON_CHARS) || null,
+    pauseReason,
     queuedMessages,
     pendingAttachments,
     selfWake,
@@ -473,6 +478,11 @@ export function normalizePersistentMindState(raw) {
     nextEligibleWakeAt: asIso(source.nextEligibleWakeAt),
     failureCount: asCount(source.failureCount),
     lastError: trimTo(source.lastError, PERSISTENT_MIND_LIMITS.MAX_REASON_CHARS) || null,
+    // Any transition that replaces the wait reason (user pause, resume, stop,
+    // a new message) ends the hold, so it can never resume another pause.
+    localRuntimeWait: status === 'paused' && isLocalRuntimeWaitPauseReason(pauseReason)
+      ? normalizeLocalRuntimeWait(source.localRuntimeWait)
+      : null,
   };
 }
 

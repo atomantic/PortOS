@@ -5,6 +5,7 @@ const providers = vi.hoisted(() => ({ listProviders: vi.fn(), refreshProviderMod
 vi.mock('./provider/providers.js', () => providers);
 
 import { syncRuntimeProviderModels } from './localRuntimeProviderSync.js';
+import { localRuntimeReadyEvents } from './localRuntimeReadyEvents.js';
 
 const mtplxApi = (id, extra = {}) => ({ id, type: 'api', name: id, enabled: true, endpoint: 'http://127.0.0.1:8000/v1', models: [], ...extra });
 const mtplxOpencode = (id, baseURL, extra = {}) => ({
@@ -55,6 +56,20 @@ describe('syncRuntimeProviderModels', () => {
     expect(providers.listProviders).not.toHaveBeenCalled();
     expect(providers.refreshProviderModelsBatch).not.toHaveBeenCalled();
     expect(io.emit).not.toHaveBeenCalled();
+  });
+
+  it('announces the runtime ready only after it answered, even when nothing fronts it', async () => {
+    const ready = vi.fn();
+    localRuntimeReadyEvents.on('ready', ready);
+    try {
+      await syncRuntimeProviderModels({ kind: 'mtplx', io, waitForReady: async () => ({ ready: false, reason: 'still loading' }) });
+      expect(ready).not.toHaveBeenCalled();
+      await syncRuntimeProviderModels({ kind: 'mtplx', io, waitForReady: async () => ({ ready: true }) });
+      await syncRuntimeProviderModels({ kind: 'slotstream', io });
+      expect(ready.mock.calls).toEqual([[{ kind: 'mtplx' }], [{ kind: 'slotstream' }]]);
+    } finally {
+      localRuntimeReadyEvents.off('ready', ready);
+    }
   });
 
   it('refreshes once the runtime reports ready', async () => {

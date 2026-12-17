@@ -11,6 +11,7 @@
 import { nextPersistentMindWakeAt } from './persistentMind.js';
 import { normalizePersistentMindThinkingSelection } from './persistentMindThinkingPresets.js';
 import { isUsageLimitPauseReason } from './persistentMindUsageLimit.js';
+import { activeLocalRuntimeWait } from './persistentMindLocalRuntimeWait.js';
 import {
   isContextBudgetPauseReason,
   publicContextBudgetReason,
@@ -120,6 +121,11 @@ const publicActiveThinkingSession = (activeTurn) => {
   };
 };
 
+const publicLocalRuntimeWait = (state) => {
+  const wait = activeLocalRuntimeWait(state);
+  return wait ? { runtime: wait.runtimeLabel || wait.runtimeKind, manageUrl: wait.manageUrl } : null;
+};
+
 export function publicPersistentMindState(state = {}) {
   const nextWakeAt = nextPersistentMindWakeAt(state);
   const activeTurn = state.activeTurn || null;
@@ -137,6 +143,9 @@ export function publicPersistentMindState(state = {}) {
     // provider outage, and must not imply an automatic retry is coming.
     contextBudgetBlocked: isContextBudgetPauseReason(state.pauseReason)
       || isContextBudgetPauseReason(state.lastError),
+    // A wake held until a stopped local runtime is started again: which runtime
+    // and where to start it. The hold resumes on its own once it answers.
+    localRuntimeWait: publicLocalRuntimeWait(state),
     queuedMessageCount: queuedMessages.length,
     // How many of those queued messages will spend a borrowed (possibly
     // account-backed) route, so the page can say that a pause is holding paid

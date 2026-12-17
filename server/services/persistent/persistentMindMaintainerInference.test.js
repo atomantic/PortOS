@@ -24,6 +24,17 @@ it('validates the installed local route and fails closed for missing catalog, mo
   await expect(inspect({ probe: smallWindow, promptChars: 30000, promptBytes: 30000 })).resolves.toMatchObject({ ok: false });
 });
 
+it('types a stopped local catalog as transient and names the runtime to start', async () => {
+  const offline = async () => ({ reachable: false, models: null });
+  await expect(inspect({ probe: offline })).resolves.toMatchObject({
+    ok: false, code: 'local-catalog-unavailable', runtime: { kind: 'ollama', label: expect.any(String) },
+    reason: expect.stringContaining('start'),
+  });
+  // A missing model is a policy refusal, never the transient wait.
+  const missing = await inspect({ model: 'missing' });
+  expect(missing.code).toBeUndefined();
+});
+
 it('runs any human-chosen route, counts listed paid presets as escalation and refuses remote self-thinking', async () => {
   const remote = { ...provider, endpoint: 'https://example.com/v1' };
   await expect(inspect({ provider: remote })).resolves.toMatchObject({ ok: true, lane: 'selected-route' });

@@ -11,6 +11,7 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { refreshProviderModelsBatch, listProviders } from './provider/providers.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
+import { announceLocalRuntimeReady } from './localRuntimeReadyEvents.js';
 
 // kind -> { running, again }. Single-flight with a trailing run: a notification arriving mid-refresh may follow a change
 // (a removal after a download) the running refresh already read past, so it schedules one more pass instead of joining it.
@@ -59,6 +60,15 @@ async function syncOnce({ kind, io, waitForReady }) {
       return false;
     }
   }
+  // Announced after the refresh so a listener resolving a provider sees the catalog this runtime now serves.
+  try {
+    return await refreshKind({ kind, io });
+  } finally {
+    announceLocalRuntimeReady(kind);
+  }
+}
+
+async function refreshKind({ kind, io }) {
   // Writers read the unfiltered list: the entitlement-narrowed variants would persist a truncated catalog.
   const targets = (await listProviders())
     .filter((p) => p.enabled !== false && localRuntimeForProvider(p)?.kind === kind)

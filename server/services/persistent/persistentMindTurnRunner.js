@@ -42,6 +42,8 @@ import {
 import { markProviderUsageLimit } from '../provider/providerStatus.js';
 import { scrubSecretTokens } from '../../lib/secretText.js';
 import { trackInFlightCall } from './persistentMindRecoveryProbes.js';
+import { persistentMindLocalRuntimeWaitFingerprint } from './persistentMindLocalRuntimeRecovery.js';
+import { LOCAL_CATALOG_UNAVAILABLE, localRuntimeWaitPauseReason } from '../../lib/persistent/persistentMindLocalRuntimeWait.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 
 const errorMessage = (error) => String(error?.message || error || 'Persistent mind turn failed')
@@ -136,6 +138,23 @@ function classifyPersistentMindTurnFailure(error, { signal, runStartedAt, profil
       status: 'paused',
       armUsageLimitProbe: true,
       logMessage: `Persistent mind autopaused on provider usage limit: ${detail}`,
+    };
+  }
+  // The pinned local runtime is stopped (an on-demand runtime PortOS never
+  // starts by itself): hold the wake visibly until that runtime answers again.
+  // Only the home profile waits; a temporary session keeps its refusal.
+  const runtime = error?.localRuntime;
+  if (denied && error.unavailableReason === LOCAL_CATALOG_UNAVAILABLE && error.requiresResubmission !== true
+      && profile?.ok && !profile.temporary && profile.provider?.id && profile.model && runtime?.kind) {
+    return {
+      ...base,
+      message: localRuntimeWaitPauseReason(runtime.label),
+      status: 'paused',
+      localRuntimeWait: {
+        runtimeKind: runtime.kind, runtimeLabel: runtime.label || null, manageUrl: runtime.manageUrl || null,
+        providerId: profile.provider.id, model: profile.model,
+      },
+      logMessage: `Persistent mind is waiting for ${runtime.label || runtime.kind} to start: ${detail}`,
     };
   }
   if (denied && error.unavailableReason === 'rate-limit' && error.requiresResubmission !== true) {
@@ -234,6 +253,7 @@ function openTurnCallBoundary({ mindId, turnId, route, config, signal }) {
 
 export function createPersistentMindTurnRunner({
   runtime, getPersistentMindState, mutateMindState, emitMindStatus, cancelWake, scheduleUsageLimitProbe,
+  scheduleLocalRuntimeProbe,
 }) {
   /**
    * Return a claimed turn to the queue with a visible reason.
@@ -243,7 +263,7 @@ export function createPersistentMindTurnRunner({
    * before that point normally requeues. A revoked or unverified selection is
    * retired too: changing a preset back later must not resurrect refused work.
    */
-  async function parkActiveTurn(turnId, reason, status = 'waiting', { retryAt = null, consumedAttempt = false, retireWake = false } = {}) {
+  async function parkActiveTurn(turnId, reason, status = 'waiting', { retryAt = null, consumedAttempt = false, retireWake = false, localRuntimeWait = null } = {}) {
     const paused = status === 'paused';
     if (status === 'degraded' && PROFILE_SETUP_REASONS.has(reason)) {
       // An incomplete profile is a setup state.
@@ -252,7 +272,7 @@ export function createPersistentMindTurnRunner({
       console.warn(`⚠️ Persistent mind turn degraded: ${scrubSecretTokens(String(reason)).slice(0, 300)}`);
     }
     const endedAt = nowIso();
-    const result = await mutateMindState((mind) => {
+    const result = await mutateMindState((mind, root) => {
       if (mind.activeTurn?.id !== turnId) return { mind, value: null };
       const startedAt = mind.activeTurn.startedAt;
       // Transport/slot waits may retry; a revoked route or uncertain inference
@@ -276,6 +296,11 @@ export function createPersistentMindTurnRunner({
           nextEligibleWakeAt: paused
             ? null
             : (retryAt || new Date(Date.now() + persistentMindBackoffMs(failureCount)).toISOString()),
+          // Fingerprinted under the same lock, so recovery can prove it resumes
+          // on the route, role and grants this wake was refused under.
+          localRuntimeWait: paused && localRuntimeWait
+            ? { ...localRuntimeWait, fingerprint: persistentMindLocalRuntimeWaitFingerprint(root?.config), since: endedAt }
+            : null,
         },
         value: { held, startedAt },
       };
@@ -827,7 +852,9 @@ export function createPersistentMindTurnRunner({
           consumedAttempt: failure.consumedAttempt,
           retireWake: failure.retireWake,
           retryAt: failure.retryAt,
+          localRuntimeWait: failure.localRuntimeWait || null,
         });
+        if (failure.localRuntimeWait) scheduleLocalRuntimeProbe(0);
         if (failure.markUsageLimit) {
           const providerId = profile?.provider?.id;
           if (typeof providerId === 'string' && providerId) {
