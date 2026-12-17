@@ -114,6 +114,17 @@ describe('describeLocalPersistentMindSetup', () => {
     expect(listManagedBackendModels).not.toHaveBeenCalled();
   });
 
+  it('says Splash is serving another model instead of claiming it is stopped', async () => {
+    detectSystemCapabilities.mockResolvedValue(apple64);
+    readInstalledSplashVersion.mockResolvedValue('1.7.2');
+    probeSplashEndpoint.mockResolvedValue({ state: 'external', model: 'qwen4-35b-a3b' });
+    getProviderById.mockResolvedValue(splashProvider);
+    const status = await describeLocalPersistentMindSetup();
+    const detail = status.steps.find(step => step.id === 'splash-running').detail;
+    expect(detail).toMatch(/running Qwen4-35B-A3B/);
+    expect(detail).not.toMatch(/already installed/);
+  });
+
   it('recommends Inkling on Apple Silicon and prefers installed MLX over an alias', async () => {
     detectSystemCapabilities.mockResolvedValue(apple64);
     listModels.mockResolvedValue([{ id: 'inkling-2-mini:latest' }, { id: 'inkling-2-mini:26b-a5b-nvfp4' }]);

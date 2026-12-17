@@ -39,13 +39,15 @@ export const SPLASH_MODELS = Object.freeze([
 /** The reviewed Splash model with this served id, or null for anything unlisted. */
 export const splashModelById = (id) => SPLASH_MODELS.find((model) => model.id === id) ?? null;
 
-/** Display one choice for the stock Splash pair. Leave alias-only catalogs and existing selected values usable. */
+/** Display one choice per reviewed model. Leave alias-only catalogs and existing selected values usable. */
 export function collapseSplashModelAliases(models, selectedModel) {
   const idOf = model => typeof model === 'string' ? model : model?.id;
-  const ids = models.map(idOf);
-  return ids.includes(SPLASH_MODEL) && ids.includes(SPLASH_INKLING_ALIAS)
-    ? models.filter(model => idOf(model) !== (selectedModel === SPLASH_INKLING_ALIAS ? SPLASH_MODEL : SPLASH_INKLING_ALIAS))
-    : models;
+  const ids = new Set(models.map(idOf));
+  const hidden = new Set();
+  for (const { id, repo } of SPLASH_MODELS) {
+    if (ids.has(id) && ids.has(repo)) hidden.add(selectedModel === repo ? id : repo);
+  }
+  return hidden.size ? models.filter(model => !hidden.has(idOf(model))) : models;
 }
 export const SPLASH_CONTEXT = 65536;
 
