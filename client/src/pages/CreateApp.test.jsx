@@ -166,6 +166,32 @@ describe('CreateApp — standardization when the socket drops', () => {
   });
 });
 
+describe('CreateApp — detection when the socket drops', () => {
+  beforeEach(() => {
+    emit.mockClear();
+    for (const key of Object.keys(handlers)) delete handlers[key];
+  });
+
+  it('clears Detecting and asks for a re-run when the socket disconnects mid-detection', async () => {
+    render(<MemoryRouter><CreateApp /></MemoryRouter>);
+    await act(async () => {});
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    expect(screen.getByRole('button', { name: 'Detecting...' })).toBeDisabled();
+
+    await act(async () => { handlers.disconnect('transport close'); });
+
+    expect(screen.getByText('Connection lost during detection. Run Import again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled();
+  });
+
+  it('does not raise the message for a disconnect when no detection is running', async () => {
+    await detectApp();
+    await act(async () => { handlers.disconnect('transport close'); });
+    expect(screen.queryByText(/Connection lost during detection/)).toBeNull();
+  });
+});
+
 describe('CreateApp — description submission', () => {
   beforeEach(() => {
     for (const key of Object.keys(handlers)) delete handlers[key];
