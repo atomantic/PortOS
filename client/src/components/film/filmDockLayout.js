@@ -2,11 +2,11 @@
 
 import { createDockPane, createDockSplit } from '../../lib/dockLayout.js';
 
-export const FILM_PANEL_IDS = ['shots', 'stage', 'script', 'timeline', 'takes', 'cast', 'guide'];
+export const FILM_PANEL_IDS = ['shots', 'stage', 'script', 'timeline', 'takes', 'cast', 'guide', 'soundtrack'];
 
 /** Balanced 3-column production studio: Shots left, Stage + Timeline center, Takes/Prompt + Cast right. */
 export const FILM_STUDIO_LAYOUT = createDockSplit('root', 'row', [
-  createDockPane('left-shots', ['shots'], 'shots'),
+  createDockPane('left-shots', ['shots', 'soundtrack'], 'shots'),
   createDockSplit('center-col', 'col', [
     createDockPane('center-stage', ['stage', 'script'], 'stage'),
     createDockPane('center-timeline', ['timeline'], 'timeline'),
@@ -22,13 +22,13 @@ export const FILM_SCRIPT_LAYOUT = createDockSplit('root', 'row', [
   createDockPane('script-main', ['script', 'guide'], 'script'),
   createDockSplit('script-side', 'col', [
     createDockPane('script-stage', ['stage', 'takes', 'cast'], 'stage'),
-    createDockPane('script-timeline', ['timeline', 'shots'], 'timeline'),
+    createDockPane('script-timeline', ['timeline', 'shots', 'soundtrack'], 'timeline'),
   ], [0.58, 0.42]),
 ], [0.56, 0.44]);
 
 /** Cinema review layout: maximized Stage + Timeline with side rails collapsed for inspection. */
 export const FILM_REVIEW_LAYOUT = createDockSplit('root', 'row', [
-  createDockPane('review-shots', ['shots', 'takes'], 'shots', { collapsed: 'left' }),
+  createDockPane('review-shots', ['shots', 'takes', 'soundtrack'], 'shots', { collapsed: 'left' }),
   createDockSplit('review-center', 'col', [
     createDockPane('review-stage', ['stage', 'script'], 'stage'),
     createDockPane('review-timeline', ['timeline'], 'timeline'),

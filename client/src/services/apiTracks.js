@@ -63,6 +63,13 @@ export const trackLyricExportUrl = (id, format, renderId) => `/api/tracks/${enco
 // attach an existing track without re-uploading.
 export const listMusicLibrary = (options = {}) => request('/tracks/library', options);
 
+// Store a local audio file in the shared library without creating a Track.
+export const uploadMusicLibraryFile = (file, options = {}) => {
+  const body = new FormData();
+  body.append('track', file, file.name);
+  return request('/tracks/library/upload', { method: 'POST', body, ...options });
+};
+
 // --- YouTube import (#1945) — download + extract a track's audio via yt-dlp,
 // land it in the shared library, and create a Track. Kickoff returns { jobId };
 // progress streams over SSE (subscribe with useSseProgress).

@@ -1,0 +1,156 @@
+// Attach, mix and remove the screenplay's saved soundtrack tracks.
+
+import { useState } from 'react';
+import useMounted from '../../hooks/useMounted';
+import { listMusicLibrary } from '../../services/apiTracks';
+import DraftNumber from '../ui/DraftNumber';
+import FilePickerButton from '../ui/FilePickerButton';
+import toast from '../ui/Toast';
+
+export const SOUNDTRACK_ROLES = [
+  { role: 'master', label: 'Master' },
+  { role: 'score', label: 'Score' },
+  { role: 'effects', label: 'Effects' },
+  { role: 'dialogue', label: 'Dialogue' },
+];
+
+// A full-length master stands in for the score and effects stems.
+function blockedReason(role, bound) {
+  if (role === 'master' && (bound.has('score') || bound.has('effects'))) return 'Remove Score and Effects to use a master.';
+  if ((role === 'score' || role === 'effects') && bound.has('master')) return 'The master carries this. Remove it to use stems.';
+  return '';
+}
+
+function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary }) {
+  return (
+    <li className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <h4 className="text-xs font-semibold text-port-text">{label}</h4>
+        {track && (
+          <button type="button" className="port-studio-btn" aria-label={`Remove ${label} track`} onClick={() => soundtrack.remove(role)}>
+            Remove
+          </button>
+        )}
+      </div>
+      {track ? (
+        <>
+          <p className="break-all text-[11px] text-port-text-muted">{track.label || track.filename}</p>
+          {missing && (
+            <p role="alert" className="text-[11px] text-port-error">
+              {label} audio is missing or unreadable on this machine. Replace or remove it.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-port-text-muted">
+            <label className="flex items-center gap-1">
+              Start (s)
+              <DraftNumber value={track.offsetSec} min={0} max={36000} onCommit={(offsetSec) => soundtrack.patch(role, { offsetSec })}>
+                {(field) => (
+                  <input
+                    type="number"
+                    step="0.1"
+                    aria-label={`${label} start in seconds`}
+                    className="min-h-7 w-20 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+                    {...field}
+                  />
+                )}
+              </DraftNumber>
+            </label>
+            <label className="flex min-w-0 flex-1 items-center gap-1">
+              Level
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                aria-label={`${label} level`}
+                className="min-w-0 flex-1"
+                value={track.gain}
+                onChange={(event) => soundtrack.patch(role, { gain: Number(event.target.value) })}
+              />
+            </label>
+            <label className="flex min-h-7 items-center gap-1 pointer-coarse:min-h-11">
+              <input
+                type="checkbox"
+                aria-label={`Mute ${label}`}
+                checked={track.muted}
+                onChange={(event) => soundtrack.patch(role, { muted: event.target.checked })}
+              />
+              Mute
+            </label>
+          </div>
+        </>
+      ) : blocked ? (
+        <p className="text-[11px] text-port-text-subtle">{blocked}</p>
+      ) : null}
+      {!blocked && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <FilePickerButton
+            className="port-studio-btn"
+            accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
+            ariaLabel={`Upload ${label} audio`}
+            disabled={soundtrack.uploading}
+            onChange={(event) => {
+              const file = event.target.files[0];
+              return file ? soundtrack.upload(role, file) : undefined;
+            }}
+          >
+            Upload
+          </FilePickerButton>
+          <select
+            aria-label={`${label} from audio library`}
+            className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+            value=""
+            onFocus={loadLibrary}
+            onPointerDown={loadLibrary}
+            onChange={(event) => {
+              const item = library.find((entry) => entry.filename === event.target.value);
+              if (item) soundtrack.bind(role, item.filename, item.title || item.label || item.filename);
+            }}
+          >
+            <option value="">{library ? 'From audio library…' : 'Audio library…'}</option>
+            {library?.map((item) => <option key={item.filename} value={item.filename}>{item.title || item.label}</option>)}
+          </select>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export default function FilmSoundtrackPanel({ soundtrack, missing }) {
+  const [library, setLibrary] = useState(null);
+  const mounted = useMounted();
+  if (!soundtrack.available) {
+    return <p className="text-xs text-port-text-muted">Save this draft to attach a soundtrack.</p>;
+  }
+  const loadLibrary = async () => {
+    if (library) return;
+    const result = await listMusicLibrary({ silent: true }).catch((err) => {
+      toast.error(`Audio library unavailable: ${err.message}`);
+      return null;
+    });
+    if (result && mounted.current) setLibrary(result.tracks);
+  };
+  const bound = new Set(soundtrack.tracks.map((track) => track.role));
+  return (
+    <div className="space-y-2">
+      <p role="status" className="text-[11px] text-port-text-muted">
+        {soundtrack.uploading ? 'Importing audio…' : soundtrack.busy ? 'Saving soundtrack…' : 'Tracks save with this draft version and play on the picture clock.'}
+      </p>
+      <ul className="space-y-2">
+        {SOUNDTRACK_ROLES.map(({ role, label }) => (
+          <TrackRow
+            key={role}
+            role={role}
+            label={label}
+            track={soundtrack.tracks.find((track) => track.role === role)}
+            missing={missing[role]}
+            blocked={bound.has(role) ? '' : blockedReason(role, bound)}
+            soundtrack={soundtrack}
+            library={library}
+            loadLibrary={loadLibrary}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}

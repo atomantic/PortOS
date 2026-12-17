@@ -16,12 +16,12 @@ import {
   writersRoomCdBridgeSuggestSchema, writersRoomCdBridgeSendSchema, writersRoomCharacterCreateSchema,
   writersRoomCharacterUpdateSchema, writersRoomPlaceCreateSchema, writersRoomPlaceUpdateSchema,
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
-  writersRoomSceneImageBodySchema
+  writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema
 } from '../lib/pipelineValidation.js';
 import {
   listFolders, createFolder, deleteFolder,
   listWorks, listWorksPage, getWorkWithBody, createWork, updateWork, deleteWork,
-  saveDraftBody, snapshotDraft, setActiveDraft,
+  saveDraftBody, snapshotDraft, saveDraftSoundtrack, setActiveDraft,
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
 } from '../services/writersRoom/local.js';
 import {
@@ -152,6 +152,11 @@ router.patch('/works/:id/versions/:draftId', asyncHandler(async (req, res) => {
   await setActiveDraft(req.params.id, req.params.draftId);
   const { manifest, body } = await getWorkWithBody(req.params.id);
   res.json({ ...manifest, activeDraftBody: body });
+}));
+
+router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {
+  const data = validateRequest(writersRoomSoundtrackSchema, req.body ?? {});
+  res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data));
 }));
 
 // ---------- exercises ----------
