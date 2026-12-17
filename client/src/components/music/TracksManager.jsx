@@ -14,7 +14,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import { Plus, Loader2, Trash2, Save, Upload, Music2, Library, Sparkles, FileMusic } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
@@ -24,6 +24,8 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import Field from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useCoalescedRead from '../../hooks/useCoalescedRead';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { formatBytes, formatTimecode } from '../../lib/formatters';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
 import ArtistPicker from './ArtistPicker';
@@ -185,6 +187,20 @@ export default function TracksManager() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [loadAttempt]);
+
+  // A track or album changed elsewhere: refresh both lists in place. The editor form hydrates once
+  // per selection, so unsaved edits stay.
+  const rereadLists = useCallback(async () => {
+    const lists = await Promise.all([listTracks({ silent: true }), listAlbums({ silent: true })]).catch(() => null);
+    // A failed background read keeps the lists already shown.
+    if (!lists) return;
+    const [first, second] = lists;
+    if (Array.isArray(first)) setTracks(first);
+    if (Array.isArray(second)) setAlbums(second);
+  }, []);
+  const refreshLists = useCoalescedRead(rereadLists);
+  useSocketEvent('track:changed', refreshLists, { reconcile: refreshLists });
+  useSocketEvent('album:changed', refreshLists);
 
   const isCreate = id === 'new';
   const selected = useMemo(

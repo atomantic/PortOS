@@ -11,15 +11,25 @@
 
 import { EventEmitter } from 'events';
 import { currentWriteOrigin } from '../../lib/writeOrigin.js';
+import { isKnownRecordKind } from './clientRecordChannels.js';
 
 export const recordEvents = new EventEmitter();
 // Many subscriptions per record + the subscriptions listener itself can
 // add up past the default 10-listener warning threshold under load.
 recordEvents.setMaxListeners(100);
 
+// Under tests an unregistered kind throws, so a new kind cannot ship without
+// choosing a client channel or a NO_CLIENT_CHANNEL reason (clientRecordChannels.js).
+function assertKnownKind(recordKind) {
+  if (process.env.NODE_ENV === 'test' && !isKnownRecordKind(recordKind)) {
+    throw new Error(`Unknown record kind "${recordKind}": add it to CHANNELED_RECORD_KINDS (with its channel in domainBridges.js) or NO_CLIENT_CHANNEL in clientRecordChannels.js`);
+  }
+}
+
 /** Fire-and-forget — listeners' failures shouldn't poison the caller. */
 export function emitRecordUpdated(recordKind, recordId) {
   if (!recordKind || !recordId) return;
+  assertKnownKind(recordKind);
   const origin = currentWriteOrigin();
   recordEvents.emit('updated', { recordKind, recordId, ...(origin ? { origin } : {}) });
 }
@@ -27,12 +37,14 @@ export function emitRecordUpdated(recordKind, recordId) {
 /** UI-only invalidation after persistence; does not enqueue a federation push. */
 export function emitRecordInvalidated(recordKind, recordId) {
   if (!recordKind || !recordId) return;
+  assertKnownKind(recordKind);
   recordEvents.emit('invalidated', { recordKind, recordId });
 }
 
 /** Local deletion of a subscribed record auto-unsubscribes via the listener. */
 export function emitRecordDeleted(recordKind, recordId) {
   if (!recordKind || !recordId) return;
+  assertKnownKind(recordKind);
   recordEvents.emit('deleted', { recordKind, recordId });
 }
 

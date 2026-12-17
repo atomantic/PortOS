@@ -9,6 +9,8 @@ import Field from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import useListResource from '../../hooks/useListResource';
+import useCoalescedRead from '../../hooks/useCoalescedRead';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { countWords } from '../../lib/textUtils';
@@ -18,7 +20,7 @@ const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
 export default function PersonaMasterDetail({
   basePath, selectedId, title, titleIcon: TitleIcon, intro, singular, plural, fields,
   listSecondaryKey, portrait, listRecords, createRecord, updateRecord, deleteRecord, generateImage,
-  hideTitle = false, sections = NO_SECTIONS, detailActions = null,
+  hideTitle = false, sections = NO_SECTIONS, detailActions = null, changeEvent,
 }) {
   const navigate = useNavigate();
   // Collapsible groups after the portrait; their keys share one form and one save.
@@ -34,6 +36,14 @@ export default function PersonaMasterDetail({
     return list;
   }, [listRecords, plural]);
   const { items: records, setItems: setRecords, state: listState, error: listError, retry: retryList } = useListResource(fetchRecords, { retainOnRetry: true });
+  // A record changed elsewhere (another tab, an agent, a peer sync) re-reads the list in place;
+  // the open form is hydrated once per selection, so unsaved typing is kept.
+  const rereadRecords = useCallback(async () => {
+    const list = await listRecords({ silent: true }).catch(() => null);
+    if (Array.isArray(list)) setRecords(list);
+  }, [listRecords, setRecords]);
+  const refreshRecords = useCoalescedRead(rereadRecords);
+  useSocketEvent(changeEvent, refreshRecords, { reconcile: refreshRecords });
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const { isConfirming: isConfirmingDelete, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();

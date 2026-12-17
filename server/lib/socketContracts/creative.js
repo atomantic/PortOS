@@ -116,6 +116,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     summary: 'A creative commission changed after persistence.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   }),
+  'storyboard:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A storyboard changed or was deleted after persistence; refetch the referenced storyboard.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
   'pipeline-audio:attached': Object.freeze({
     direction: 'server-to-client',
     summary: 'A queued music render was attached to a Pipeline issue after persistence.',
@@ -129,6 +134,41 @@ export const CREATIVE_SOCKET_CONTRACTS = {
   'universe:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'A universe was created, changed or deleted after persistence; refetch the names list or the referenced universe.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'deck:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A deck, its cards or a card render changed, was synced or deleted after persistence; refetch the deck list or the referenced deck.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'media-collection:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A media collection changed or was deleted after persistence; refetch the referenced collection.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'mood-board:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A mood board changed or was deleted after persistence; refetch the referenced board.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'track:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A music track changed or was deleted after persistence; refetch the referenced track.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'album:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A music album changed or was deleted after persistence; refetch the referenced album.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'artist:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A music artist changed or was deleted after persistence; refetch the referenced artist.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'author:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'An author changed or was deleted after persistence; refetch the referenced author.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   }),
   'html-page-run:changed': {
