@@ -335,6 +335,23 @@ describe('GET /api/code-review/reviewer-identities (#13115)', () => {
     expect(res.body.identities[0]).toMatchObject({ status: 'missing' })
   })
 
+  it('rejects a host that is not a hostname, including a leading-hyphen option, before any lookup', async () => {
+    configure({ usernames: ['someone'] })
+    for (const host of ['-oProxyCommand=evil', 'bad_host', 'a..b', 'x'.repeat(254)]) {
+      const res = await request(makeApp()).get(`/api/code-review/reviewer-identities?host=${encodeURIComponent(host)}`)
+      expect(res.status, host).toBe(400)
+    }
+    expect(execGhMock).not.toHaveBeenCalled()
+  })
+
+  it('accepts a dotted hostname and passes it to the lookup', async () => {
+    configure({ usernames: ['someone'] })
+    execGhMock.mockResolvedValue('{}')
+    const res = await request(makeApp()).get('/api/code-review/reviewer-identities?host=ghe.example.com')
+    expect(res.status).toBe(200)
+    expect(execGhMock.mock.calls[0][0]).toEqual(['api', '--hostname', 'ghe.example.com', 'users/someone'])
+  })
+
   it('skips lookups for a GitLab target and caches GitHub answers', async () => {
     configure({ usernames: ['someone'] })
     const gitlab = await request(makeApp()).get('/api/code-review/reviewer-identities?forge=gitlab')

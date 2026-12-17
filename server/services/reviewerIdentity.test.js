@@ -3,6 +3,8 @@ import {
   verifyReviewerIdentities,
   IDENTITY_STATUS,
   __resetReviewerIdentityCache,
+  __reviewerIdentityCacheSize,
+  REVIEWER_IDENTITY_CACHE_MAX,
 } from './reviewerIdentity.js';
 
 describe('reviewerIdentity (#15603)', () => {
@@ -70,5 +72,20 @@ describe('reviewerIdentity (#15603)', () => {
       reason: 'network down',
     });
     expect(ghApiFirstTimeout).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds the cache by evicting the oldest entry, so a caller-chosen host cannot grow it without limit (#23947)', async () => {
+    const ghApi = vi.fn().mockResolvedValue('{}');
+    const hosts = REVIEWER_IDENTITY_CACHE_MAX + 5;
+    for (let i = 0; i < hosts; i++) {
+      await verifyReviewerIdentities(['someone'], { ghApi, host: `host${i}.example` });
+    }
+    expect(__reviewerIdentityCacheSize()).toBe(REVIEWER_IDENTITY_CACHE_MAX);
+    // The most recent host is still cached; the first one was evicted and is looked up again.
+    ghApi.mockClear();
+    await verifyReviewerIdentities(['someone'], { ghApi, host: `host${hosts - 1}.example` });
+    expect(ghApi).not.toHaveBeenCalled();
+    await verifyReviewerIdentities(['someone'], { ghApi, host: 'host0.example' });
+    expect(ghApi).toHaveBeenCalledTimes(1);
   });
 });

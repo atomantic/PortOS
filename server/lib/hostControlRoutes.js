@@ -84,7 +84,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/character': 'open',
   '/api/code-animation': 'open',
   '/api/code-animation/execution': 'open',
-  '/api/code-review': 'open',
+  // Reviewer identity and defaults reads probe forge hosts and local CLIs (#23947).
+  '/api/code-review': 'operator',
   '/api/commands': 'open',
   '/api/conflict-journal': 'open',
   '/api/contacts': 'operator',
