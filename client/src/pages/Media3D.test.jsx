@@ -18,12 +18,14 @@ import Media3D from './Media3D';
 const getImageTo3dTargets = vi.fn();
 const createImageTo3dModel = vi.fn();
 const getImageTo3dModel = vi.fn();
+const cancelImageTo3dModel = vi.fn();
 const listImageTo3dModels = vi.fn();
 const getHfTokenStatus = vi.fn();
 vi.mock('../services/apiImageTo3d.js', () => ({
   getImageTo3dTargets: (...a) => getImageTo3dTargets(...a),
   createImageTo3dModel: (...a) => createImageTo3dModel(...a),
   getImageTo3dModel: (...a) => getImageTo3dModel(...a),
+  cancelImageTo3dModel: (...a) => cancelImageTo3dModel(...a),
   listImageTo3dModels: (...a) => listImageTo3dModels(...a),
 }));
 const listBlenderModels = vi.fn();
@@ -410,6 +412,20 @@ describe('Media3D — Blender models', () => {
     expect(getImageTo3dModel).toHaveBeenCalledTimes(1);
     expect(getImageTo3dModel).toHaveBeenCalledWith('m1', { silent: true });
     expect(listImageTo3dModels).not.toHaveBeenCalled();
+  });
+
+  it('offers Stop on a rendering library tile only, without navigating into the record', async () => {
+    listImageTo3dModels.mockResolvedValue([
+      { id: 'm1', name: 'Example mesh', status: 'generating', updatedAt: '2026-11-01T00:00:00.000Z' },
+      { id: 'm2', name: 'Finished mesh', status: 'ready', updatedAt: '2026-11-02T00:00:00.000Z' },
+    ]);
+    cancelImageTo3dModel.mockResolvedValue({ ok: true });
+    renderAt();
+    await screen.findByRole('link', { name: /Example mesh/ });
+    const stops = screen.getAllByRole('button', { name: 'Stop' });
+    expect(stops).toHaveLength(1);
+    fireEvent.click(stops[0]);
+    expect(cancelImageTo3dModel).toHaveBeenCalledWith('m1', { silent: true });
   });
 
   it('coalesces a burst of progress events into one in-flight read plus one trailing read', async () => {

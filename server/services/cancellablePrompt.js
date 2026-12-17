@@ -23,11 +23,15 @@ export async function runCancellablePrompt(runPrompt, args, signal, stopRun = st
           signal.throwIfAborted();
         }
       },
-      onRunCreated: (runId) => {
+      onRunCreated: (runId, ...rest) => {
         if (signal.aborted) stop(runId);
         else active.add(runId);
+        args.onRunCreated?.(runId, ...rest);
       },
-      onRunSettled: (runId) => active.delete(runId),
+      onRunSettled: (runId, ...rest) => {
+        active.delete(runId);
+        args.onRunSettled?.(runId, ...rest);
+      },
     });
     signal.throwIfAborted();
     return result;

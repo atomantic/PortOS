@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
+import { runCancellablePrompt } from '../cancellablePrompt.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { buildThreejsFactorySource, threejsSculptSpecSchema } from '../../lib/threejs/threejsModel.js';
 import { buildThreejsAnimationFeedback, summarizeThreejsAnimation } from '../../lib/threejs/threejsModelAnimation.js';
@@ -33,6 +34,10 @@ const activeOperations = admittedRenderMap('threejs-model', {
   link: (_operationId, modelId) => `/3d/threejs/${encodeURIComponent(modelId)}`,
 });
 
+// operationId → the AbortController of an in-flight generation, so Stop and
+// Delete can end the provider run instead of leaving it burning the provider.
+const activeControllers = new Map();
+
 const cleanError = (error) => String(error?.message || error || 'Generation failed').slice(0, 2_000);
 const isReferenceImageUnavailable = (value) => value?.error === REFERENCE_IMAGE_UNAVAILABLE && Object.keys(value).length === 1;
 const isGenerationResponse = (value) => isReferenceImageUnavailable(value) || threejsSculptSpecSchema.safeParse(value).success;
@@ -51,27 +56,50 @@ async function resolveProvider(providerId) {
   return provider;
 }
 
+// Every write a run makes goes through its own operation: a deleted record or a
+// newer operation makes the write a quiet no-op rather than a NOT_FOUND to log.
+const mutateOwnedRun = (id, operationId, build) => store.mutateModel(id, (current) => {
+  if (current.deleted || current.generationOperationId !== operationId) return null;
+  return build(current);
+}, { includeDeleted: true });
+
 async function failGeneration(id, operationId, error, runMeta = null) {
   const message = cleanError(error);
-  await store.mutateModel(id, (current) => {
-    if (current.generationOperationId !== operationId) return null;
-    return {
-      ...current,
+  await mutateOwnedRun(id, operationId, (current) => ({
+    ...current,
+    status: 'failed',
+    error: message,
+    generationOperationId: null,
+    runs: updateRun(current.runs, operationId, {
       status: 'failed',
+      ...(runMeta?.runId ? { runId: runMeta.runId } : {}),
+      ...(runMeta?.providerId ? { providerId: runMeta.providerId } : {}),
+      ...(runMeta?.model !== undefined ? { model: runMeta.model } : {}),
       error: message,
-      generationOperationId: null,
-      runs: updateRun(current.runs, operationId, {
-        status: 'failed',
-        ...(runMeta?.runId ? { runId: runMeta.runId } : {}),
-        ...(runMeta?.providerId ? { providerId: runMeta.providerId } : {}),
-        ...(runMeta?.model !== undefined ? { model: runMeta.model } : {}),
-        error: message,
-        completedAt: new Date().toISOString(),
-      }),
-    };
-  }).catch((persistError) => {
-    if (persistError?.status !== 404) activeOperations.markUnsettled(operationId);
+      completedAt: new Date().toISOString(),
+    }),
+  })).catch((persistError) => {
+    activeOperations.markUnsettled(operationId);
     console.error(`❌ Three.js model ${id} failure could not be persisted: ${persistError.message}`);
+  });
+}
+
+// A stopped attempt is not a failure: it is recorded as canceled, and a model that
+// already holds a generated scene returns to `ready` with that scene untouched.
+async function recordCancellation(id, operationId, runMeta = null) {
+  await mutateOwnedRun(id, operationId, (current) => ({
+    ...current,
+    status: current.spec ? 'ready' : 'canceled',
+    error: null,
+    generationOperationId: null,
+    runs: updateRun(current.runs, operationId, {
+      status: 'canceled',
+      ...(runMeta?.runId ? { runId: runMeta.runId } : {}),
+      completedAt: new Date().toISOString(),
+    }),
+  })).catch((persistError) => {
+    activeOperations.markUnsettled(operationId);
+    console.error(`❌ Three.js model ${id} cancellation could not be persisted: ${persistError.message}`);
   });
 }
 
@@ -86,18 +114,6 @@ function resolveReferenceImages(referenceImages) {
   });
 }
 
-// A provider that declares an image cap (`maxImages`) refuses an oversized set up
-// front; nothing is ever dropped to fit.
-function assertImageLimit(provider, count) {
-  const limit = Number(provider.maxImages);
-  if (Number.isFinite(limit) && limit > 0 && count > limit) {
-    throw new ServerError(`This run sends ${count} images but ${provider.name || provider.id} accepts at most ${limit}`, {
-      status: 400,
-      code: 'IMAGE_LIMIT_EXCEEDED',
-    });
-  }
-}
-
 async function executeGeneration({
   id,
   operationId,
@@ -107,11 +123,12 @@ async function executeGeneration({
   imagePaths,
   prompt,
   family,
+  signal,
 }) {
   let lastRunMeta = null;
   let runMetaWrite = Promise.resolve();
   try {
-    const result = await runPromptThroughProvider({
+    const result = await runCancellablePrompt(runPromptThroughProvider, {
       provider,
       model: requestedModel || undefined,
       // No-op for API providers and for CLI/TUI providers with no effort
@@ -140,8 +157,8 @@ async function executeGeneration({
           model: meta?.model ?? requestedModel ?? provider.defaultModel ?? null,
         };
         lastRunMeta = nextRunMeta;
-        runMetaWrite = runMetaWrite.then(() => store.mutateModel(id, (current) => {
-          if (current.generationOperationId !== operationId || lastRunMeta !== nextRunMeta) return null;
+        runMetaWrite = runMetaWrite.then(() => mutateOwnedRun(id, operationId, (current) => {
+          if (lastRunMeta !== nextRunMeta) return null;
           return {
             ...current,
             providerId: nextRunMeta.providerId,
@@ -152,7 +169,7 @@ async function executeGeneration({
           console.error(`❌ Three.js model ${id} active run could not be persisted: ${persistError.message}`);
         });
       },
-    });
+    }, signal);
     await runMetaWrite;
     const extracted = extractJson(result.text, {
       skipInnerFence: true,
@@ -197,8 +214,7 @@ async function executeGeneration({
     const effectiveProvider = result.provider?.id || result.fallbackProvider?.id || provider.id;
     const effectiveModel = result.model || requestedModel || provider.defaultModel || null;
 
-    await store.mutateModel(id, (current) => {
-      if (current.generationOperationId !== operationId) return null;
+    await mutateOwnedRun(id, operationId, (current) => {
       return {
         ...current,
         providerId: effectiveProvider,
@@ -254,16 +270,46 @@ async function executeGeneration({
     }
   } catch (error) {
     await runMetaWrite;
-    console.error(`❌ Three.js model generation failed for ${id}: ${cleanError(error)}`);
-    await failGeneration(id, operationId, error, lastRunMeta);
+    // Stop and Delete abort the signal; a deleted record ends the run the same way.
+    // Neither is a failure worth stderr.
+    const stopped = signal.aborted || (await store.getModel(id, { includeDeleted: true }).catch(() => null))?.deleted;
+    if (stopped) {
+      console.log(`🛑 Three.js model generation stopped for ${id}`);
+      await recordCancellation(id, operationId, lastRunMeta);
+    } else {
+      console.error(`❌ Three.js model generation failed for ${id}: ${cleanError(error)}`);
+      await failGeneration(id, operationId, error, lastRunMeta);
+    }
   } finally {
+    activeControllers.delete(operationId);
     activeOperations.delete(operationId);
   }
 }
 
 export const listModels = store.listModels;
 export const getModel = store.getModel;
-export const deleteModel = store.deleteModel;
+
+/** Abort an active run's provider request; false when no run holds that operation. */
+function abortOperation(operationId) {
+  const controller = operationId ? activeControllers.get(operationId) : null;
+  if (!controller) return false;
+  controller.abort();
+  return true;
+}
+
+/** Stop the model's active generation. `{ ok: false }` when none is running. */
+export async function cancelModelGeneration(id) {
+  const current = await store.getModel(id);
+  return { ok: abortOperation(current?.status === 'generating' ? current.generationOperationId : null) };
+}
+
+// Deleting aborts the active run first so the provider stops working for a record
+// that no longer exists.
+export async function deleteModel(id) {
+  const current = await store.getModel(id, { includeDeleted: true });
+  abortOperation(current?.generationOperationId);
+  return store.deleteModel(id);
+}
 
 export async function createModel(input) {
   const sourcePath = resolveGalleryImage(input.filename);
@@ -311,7 +357,6 @@ export async function startGeneration(id, {
     : referenceImages;
   const references = resolveReferenceImages(effectiveReferences);
   const imagePaths = [sourcePath, ...references.map((ref) => ref.path)];
-  assertImageLimit(provider, imagePaths.length);
 
   const operationId = randomUUID();
   const startedAt = new Date().toISOString();
@@ -357,6 +402,8 @@ export async function startGeneration(id, {
     family: effectiveFamily,
   });
   activeOperations.set(operationId, id);
+  const controller = new AbortController();
+  activeControllers.set(operationId, controller);
   let next;
   try {
     next = await store.mutateModel(id, (fresh) => {
@@ -394,6 +441,7 @@ export async function startGeneration(id, {
       };
     });
   } catch (error) {
+    activeControllers.delete(operationId);
     activeOperations.delete(operationId);
     throw error;
   }
@@ -408,6 +456,7 @@ export async function startGeneration(id, {
       imagePaths,
       prompt: generationPrompt,
       family: effectiveFamily,
+      signal: controller.signal,
     }));
   });
   return next;

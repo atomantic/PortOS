@@ -62,6 +62,7 @@ vi.mock('../services/imageTo3d/models.js', () => ({
   createModel: vi.fn(),
   startGeneration: vi.fn(),
   deleteModel: vi.fn(),
+  cancelModelGeneration: vi.fn(),
   getModelAsset: vi.fn(),
   getModelFullMesh: vi.fn(),
   getModelUsdz: vi.fn(),
@@ -475,6 +476,17 @@ describe('image-to-3d model records', () => {
     const res = await request(makeApp()).delete('/api/image-to-3d/models/image3d-1');
     expect(res.status).toBe(200);
     expect(models.deleteModel.mock.calls[0][0]).toBe('image3d-1');
+  });
+
+  it('POST /models/:id/cancel stops a render and 404s an idle model', async () => {
+    models.cancelModelGeneration.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false });
+    const stopped = await request(makeApp()).post('/api/image-to-3d/models/image3d-1/cancel').send({});
+    expect(stopped.status).toBe(200);
+    expect(stopped.body).toEqual({ ok: true });
+    expect(models.cancelModelGeneration).toHaveBeenCalledWith('image3d-1');
+    const idle = await request(makeApp()).post('/api/image-to-3d/models/image3d-1/cancel').send({});
+    expect(idle.status).toBe(404);
+    expect(idle.body.code).toBe('NOT_FOUND');
   });
 
   it('GET /models/:id/asset streams the GLB with a download filename', async () => {

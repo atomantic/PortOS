@@ -5,6 +5,7 @@ import {
   getImageTo3dModel,
   generateImageTo3dModel,
   deleteImageTo3dModel,
+  cancelImageTo3dModel,
   imageTo3dAssetUrl,
   imageTo3dFullMeshUrl,
 } from '../services/apiImageTo3d.js';
@@ -17,6 +18,7 @@ import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import ImageTo3dRenderOptions from '../components/media/ImageTo3dRenderOptions';
 import RigPanel from '../components/media/RigPanel';
 import ArExportPanel from '../components/media/ArExportPanel';
+import StopRunButton from '../components/media/StopRunButton';
 import {
   fieldsFromRun, renderOptionsBody, runWantsTransparency, SUBJECT_SCALE_DEFAULT,
 } from '../lib/imageTo3dRenderOptions';
@@ -299,6 +301,7 @@ export default function Media3DDetail() {
               {isGenerating ? (
                 <span className="inline-flex items-center gap-2 text-port-accent">
                   <Loader2 className="h-4 w-4 animate-spin" /> Rendering{percent !== null ? ` ${percent}%` : '…'}
+                  <StopRunButton onStop={() => cancelImageTo3dModel(id, { silent: true })} />
                 </span>
               ) : (
                 'No mesh yet — run a render to generate one.'

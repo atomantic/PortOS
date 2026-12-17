@@ -3,13 +3,14 @@ import { Link } from '../lib/router/index.js';
 import { Boxes, CheckCircle2, AlertTriangle, Loader2, ImagePlus, Sparkles, Settings2, ChevronDown, Plus } from '../components/icons';
 import EmptyState from '../components/EmptyState';
 import BrailleSpinner from '../components/BrailleSpinner';
-import { createImageTo3dModel, getImageTo3dModel, listImageTo3dModels } from '../services/apiImageTo3d.js';
+import { cancelImageTo3dModel, createImageTo3dModel, getImageTo3dModel, listImageTo3dModels } from '../services/apiImageTo3d.js';
 import useLiveModelList from '../hooks/useLiveModelList';
 import { listBlenderModels } from '../services/apiBlenderModels.js';
 import { blenderModelStatusMeta } from '../lib/blenderModels.js';
 import NewBlenderModelForm from '../components/blenderModels/NewBlenderModelForm.jsx';
 import ListLoadError from '../components/ui/ListLoadError';
 import Pill from '../components/ui/Pill';
+import StopRunButton from '../components/media/StopRunButton';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import { useImageTo3dTargets } from '../hooks/useImageTo3dTargets';
@@ -197,7 +198,7 @@ export default function Media3D() {
   const library = useMemo(() => [
     ...records.map((record) => ({
       key: record.id, to: `/3d/${record.id}`, name: record.name, updatedAt: record.updatedAt, status: imageTo3dStatusMeta(record.status),
-      image: record.sourceImage?.path || null, ready: record.status === 'ready',
+      image: record.sourceImage?.path || null, ready: record.status === 'ready', generating: record.status === 'generating',
     })),
     ...(blender.data?.models || []).map((model) => ({
       key: model.id, to: `/3d/blender/${model.id}`, name: model.name, updatedAt: model.updatedAt, status: blenderModelStatusMeta(model.status),
@@ -390,36 +391,43 @@ export default function Media3D() {
               {recordsError && <ListLoadError className="mb-2" what="your image-to-3D models" onRetry={loadRecords} />}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
                 {library.map((item) => (
-                  <Link
-                    key={item.key}
-                    to={item.to}
-                    className="group overflow-hidden rounded-lg border border-port-border bg-port-card hover:border-port-accent"
-                  >
-                    <div className="relative flex aspect-square items-center justify-center bg-port-bg">
-                      {item.image && (
-                        <MediaImage
-                          thumbnail
-                          src={item.image}
-                          alt={item.name || 'Source image'}
-                          className="h-full w-full object-cover opacity-90 group-hover:opacity-100"
-                        />
-                      )}
-                      {item.blender && <Boxes className="h-10 w-10 text-gray-600" aria-hidden="true" />}
-                      {item.blender && <Pill size="xs" tone="accent" className="absolute left-1.5 top-1.5">Blender</Pill>}
-                      {item.ready && (
-                        <span className="port-media-overlay-strong absolute right-1.5 top-1.5 rounded p-1 text-port-success">
-                          <Boxes className="h-3.5 w-3.5" />
-                        </span>
-                      )}
-                    </div>
-                    <div className="p-2">
-                      <p className="truncate text-xs font-medium text-white" title={item.name}>{item.name || 'Untitled'}</p>
-                      <div className="mt-0.5 flex items-center justify-between gap-1">
-                        <span className={`text-[11px] ${item.status.className}`}>{item.status.label}</span>
-                        <span className="text-[11px] text-gray-500">{timeAgo(item.updatedAt)}</span>
+                  <div key={item.key} className="relative">
+                    <Link
+                      to={item.to}
+                      className="group block overflow-hidden rounded-lg border border-port-border bg-port-card hover:border-port-accent"
+                    >
+                      <div className="relative flex aspect-square items-center justify-center bg-port-bg">
+                        {item.image && (
+                          <MediaImage
+                            thumbnail
+                            src={item.image}
+                            alt={item.name || 'Source image'}
+                            className="h-full w-full object-cover opacity-90 group-hover:opacity-100"
+                          />
+                        )}
+                        {item.blender && <Boxes className="h-10 w-10 text-gray-600" aria-hidden="true" />}
+                        {item.blender && <Pill size="xs" tone="accent" className="absolute left-1.5 top-1.5">Blender</Pill>}
+                        {item.ready && (
+                          <span className="port-media-overlay-strong absolute right-1.5 top-1.5 rounded p-1 text-port-success">
+                            <Boxes className="h-3.5 w-3.5" />
+                          </span>
+                        )}
                       </div>
-                    </div>
-                  </Link>
+                      <div className="p-2">
+                        <p className="truncate text-xs font-medium text-white" title={item.name}>{item.name || 'Untitled'}</p>
+                        <div className="mt-0.5 flex items-center justify-between gap-1">
+                          <span className={`text-[11px] ${item.status.className}`}>{item.status.label}</span>
+                          <span className="text-[11px] text-gray-500">{timeAgo(item.updatedAt)}</span>
+                        </div>
+                      </div>
+                    </Link>
+                    {item.generating && (
+                      <StopRunButton
+                        onStop={() => cancelImageTo3dModel(item.key, { silent: true })}
+                        className="port-media-overlay-strong absolute bottom-12 right-1.5"
+                      />
+                    )}
+                  </div>
                 ))}
               </div>
               </>

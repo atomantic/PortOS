@@ -54,6 +54,14 @@ import { activeOperations } from './operations.js';
 // spawns (executeRender) and drained in its `finally`.
 const activeRenders = new Map();
 
+// operationIds whose render the user stopped or deleted. The runner's rejection after a
+// kill is the ordinary end of that action, not a failure to log or record.
+const stoppedOperations = new Set();
+const stopRender = (operationId) => {
+  stoppedOperations.add(operationId);
+  activeRenders.get(operationId)?.();
+};
+
 export { getActiveModelOperationCount } from './operations.js';
 
 /** Injectable existence probe — `access` resolves/rejects rather than returning. */
@@ -188,6 +196,27 @@ async function failGeneration(id, operationId, error) {
   if (updated && !updated.deleted && updated.runs?.some((run) => run.operationId === operationId && run.status === 'failed')) noteImageTo3d('failure');
 }
 
+// A stopped render is recorded as canceled, not failed. A record that already holds a
+// published mesh returns to `ready` with that mesh untouched (#23656's rule).
+async function recordCancellation(id, operationId) {
+  const published = await isPublishedOnDisk((await store.getModel(id, { includeDeleted: true }).catch(() => null))?.assetPath);
+  const updated = await store.mutateModel(id, (current) => {
+    if (current.deleted || current.generationOperationId !== operationId) return null;
+    return {
+      ...current,
+      status: published && current.assetPath ? 'ready' : 'canceled',
+      error: null,
+      generationOperationId: null,
+      runs: updateRun(current.runs, operationId, { status: 'canceled', completedAt: new Date().toISOString() }),
+    };
+  }, { includeDeleted: true }).catch((persistError) => {
+    maintenance.markCurrentUnsettled();
+    console.error(`❌ Image-to-3D model ${id} cancellation could not be persisted: ${persistError.message}`);
+    return null;
+  });
+  if (updated && !updated.deleted && updated.status !== 'generating') noteImageTo3d('cancellation');
+}
+
 async function executeRender({ id, operationId, adapter, sourcePath, caps, options }) {
   const outputPath = assetDiskPath(id);
   // keyBackground and subjectScale are consumed here (they preprocess the SOURCE,
@@ -197,6 +226,10 @@ async function executeRender({ id, operationId, adapter, sourcePath, caps, optio
   const { keyBackground, subjectScale, ...samplerOptions } = options;
   let lastPersistedPercent = -1;
   let heavyClaim = null;
+  // A stop that lands before the runner spawns has no handle to kill: end the run at the next step.
+  const assertNotStopped = () => {
+    if (stoppedOperations.has(operationId)) throw new ServerError('Render stopped', { status: 409, code: 'RENDER_STOPPED' });
+  };
   try {
     await ensureDir(recordDir(id));
     // Preprocess the source (into THIS record's render dir — the shared gallery file
@@ -225,10 +258,12 @@ async function executeRender({ id, operationId, adapter, sourcePath, caps, optio
       sourceKeyed: Boolean(prepared?.keyed),
       sourceFramed: Boolean(prepared?.framed),
     });
+    assertNotStopped();
     heavyClaim = await claimHeavyLocalJob({ kind: 'image-to-3D generation', id: operationId });
     if (!heavyClaim.ok) {
       throw new ServerError(heavyClaim.message, { status: 409, code: 'HEAVY_LOCAL_JOB_BUSY', context: { holder: heavyClaim.holder } });
     }
+    assertNotStopped();
     const memoryReport = await prepareLocalMemory();
     // A GPU tenant the unload path cannot evict (today: the vLLM Qwen container)
     // makes this render unwinnable — refuse before the model load rather than
@@ -241,7 +276,9 @@ async function executeRender({ id, operationId, adapter, sourcePath, caps, optio
     // TRELLIS.2 resolves the stored Hugging Face token) — omitted for a target
     // with nothing to resolve. Resolving HERE (an async caller) keeps `run`
     // synchronous so its { promise, kill } contract holds.
+    assertNotStopped();
     const env = adapter.resolveEnv ? await adapter.resolveEnv() : undefined;
+    assertNotStopped();
     // The runner returns a { promise, kill } pair (see runTrellis2Generate) — retain
     // the kill handle so deleteModel can SIGTERM this render if the record is deleted
     // mid-flight.
@@ -274,8 +311,10 @@ async function executeRender({ id, operationId, adapter, sourcePath, caps, optio
     // lookup found no handle yet and took its dir-cleanup branch), terminate the
     // render we just spawned so it doesn't run to completion on a deleted record.
     const preDeleted = await store.getModel(id, { includeDeleted: true }).catch(() => null);
-    if (preDeleted?.deleted) kill();
+    if (preDeleted?.deleted) stoppedOperations.add(operationId);
+    if (stoppedOperations.has(operationId)) kill();
     await promise;
+    assertNotStopped();
 
     const completedAt = new Date().toISOString();
     // includeDeleted + `deleted` guard: if the user deleted the record while the
@@ -313,9 +352,17 @@ async function executeRender({ id, operationId, adapter, sourcePath, caps, optio
       .catch((err) => console.error(`❌ Image-to-3D stale USDZ cleanup failed for ${id}: ${err.message}`));
     console.log(`🧊 Image-to-3D mesh ready: ${id}`);
   } catch (error) {
-    console.error(`❌ Image-to-3D render failed for ${id}: ${cleanError(error)}`);
-    await failGeneration(id, operationId, error);
+    // A deleted record ends its run the same way a Stop does: nothing here is a failure.
+    const deleted = (await store.getModel(id, { includeDeleted: true }).catch(() => null))?.deleted;
+    if (stoppedOperations.has(operationId) || deleted) {
+      console.log(`🛑 Image-to-3D render stopped for ${id}`);
+      await recordCancellation(id, operationId);
+    } else {
+      console.error(`❌ Image-to-3D render failed for ${id}: ${cleanError(error)}`);
+      await failGeneration(id, operationId, error);
+    }
   } finally {
+    stoppedOperations.delete(operationId);
     await heavyClaim?.release().catch((err) => console.error(`❌ Image-to-3D claim release failed: ${err.message}`));
     activeRenders.delete(operationId);
     activeOperations.delete(operationId);
@@ -349,14 +396,25 @@ export async function deleteModel(id) {
   cancelRiggingForModel(id);
   if (current?.status === 'generating') noteImageTo3d('cancellation');
   if (current?.status === 'generating' && current.generationOperationId) {
-    const kill = activeRenders.get(current.generationOperationId);
-    if (kill) {
-      kill();
+    if (activeRenders.has(current.generationOperationId)) {
+      stopRender(current.generationOperationId);
     } else {
       await cleanupRenderDir(id);
     }
   }
   return result;
+}
+
+/**
+ * Stop the model's in-flight render: SIGTERM the runner, whose settlement releases the
+ * accelerator claim and records the run as canceled. `{ ok: false }` when none is running.
+ */
+export async function cancelModelGeneration(id) {
+  const current = await store.getModel(id);
+  const operationId = current?.status === 'generating' ? current.generationOperationId : null;
+  if (!operationId || !activeOperations.has(operationId)) return { ok: false };
+  stopRender(operationId);
+  return { ok: true };
 }
 
 // `detectHostCapabilities` is async (its CUDA half shells to nvidia-smi), so it

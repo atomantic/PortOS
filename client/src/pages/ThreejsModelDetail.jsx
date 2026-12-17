@@ -6,12 +6,13 @@ import ModelReferencePanel from '../components/threejsModels/ModelReferencePanel
 import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import ReferenceImagesEditor from '../components/threejsModels/ReferenceImagesEditor';
 import SubjectFamilySelect from '../components/threejsModels/SubjectFamilySelect';
+import StopRunButton from '../components/media/StopRunButton';
 import ThreejsModelPreview from '../components/threejsModels/ThreejsModelPreview';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import { GENERAL_FAMILY_ID, resolveFamilyId } from '../hooks/useThreejsModelFamilies';
-import { getThreejsModel, threejsModelSourceUrl } from '../services/apiThreejsModels.js';
+import { cancelThreejsModel, getThreejsModel, threejsModelSourceUrl } from '../services/apiThreejsModels.js';
 import toast from '../components/ui/Toast';
 import { timeAgo } from '../lib/formatters';
 import ModelReviewPanels from '../components/threejsModels/ModelReviewPanels';
@@ -142,6 +143,7 @@ export default function ThreejsModelDetail() {
             <div className="port-media-overlay absolute inset-x-0 top-0 flex items-center justify-center gap-2 border-b border-port-border px-3 py-2 text-xs">
               <LoaderCircle className="h-4 w-4 animate-spin text-port-accent" />
               Inspecting the reference and building procedural geometry…
+              {record.status === 'generating' && <StopRunButton onStop={() => cancelThreejsModel(id, { silent: true })} />}
             </div>
           )}
         </div>

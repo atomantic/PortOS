@@ -42,6 +42,15 @@ export const generateImageTo3dModel = (id, input = {}, options) =>
     ...options,
   });
 
+// Stop the in-flight render. The record settles to canceled (or back to ready on its earlier
+// mesh) and arrives through the model-change event; an idle model answers 404.
+export const cancelImageTo3dModel = (id, options) =>
+  request(`/image-to-3d/models/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+    ...options,
+  });
+
 export const deleteImageTo3dModel = (id, options) =>
   request(`/image-to-3d/models/${encodeURIComponent(id)}`, {
     method: 'DELETE',

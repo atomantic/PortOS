@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { posixPath } from '../../lib/testHelper.js';
 
 const { rm, writeFile } = vi.hoisted(() => ({
@@ -83,7 +83,7 @@ import { isPublishedOnDisk } from './lastGoodResult.js';
 import { drainActivityNotesForTests } from '../systemActivityNotify.js';
 import {
   createModel, startGeneration, getModelAsset, getModelFullMesh, getModelUsdz, saveModelUsdz,
-  USDZ_MAX_BYTES, recoverInterruptedModels, deleteModel,
+  USDZ_MAX_BYTES, recoverInterruptedModels, deleteModel, cancelModelGeneration,
 } from './models.js';
 
 const draftRecord = () => ({
@@ -304,6 +304,96 @@ describe('image-to-3D model orchestration', () => {
       const [target, opts] = rm.mock.calls.at(-1);
       expect(posixPath(target)).toBe('/mock/data/image-to-3d/image3d-example');
       expect(opts).toMatchObject({ recursive: true, force: true });
+    });
+  });
+
+  describe('stopping a render', () => {
+    let current;
+    let killSpy;
+    let rejectRender;
+    let errorSpy;
+    const wire = (record) => {
+      current = record;
+      killSpy = vi.fn(() => rejectRender(Object.assign(new Error('killed'), { code: 'TRELLIS2_GENERATE_FAILED' })));
+      runTrellis2Generate.mockReturnValue({
+        promise: new Promise((_, reject) => { rejectRender = reject; }),
+        kill: killSpy,
+      });
+      store.createModel.mockImplementation(async () => current);
+      store.getModel.mockImplementation(async () => current);
+      store.mutateModel.mockImplementation(async (_id, mutate) => {
+        const next = mutate(current);
+        if (next) current = next;
+        return current;
+      });
+      store.deleteModel.mockImplementation(async () => {
+        current = { ...current, status: current.status === 'generating' ? 'canceled' : current.status, deleted: true };
+        return { ok: true };
+      });
+    };
+    beforeEach(() => { errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+    afterEach(() => errorSpy.mockRestore());
+
+    it('kills the child, releases the accelerator claim and records the run as canceled', async () => {
+      wire(draftRecord());
+      await createModel({ name: 'Beacon', filename: 'example.png' });
+      await vi.waitFor(() => expect(runTrellis2Generate).toHaveBeenCalled());
+
+      expect(await cancelModelGeneration('image3d-example')).toEqual({ ok: true });
+      await vi.waitFor(() => expect(current.generationOperationId).toBeNull());
+
+      expect(killSpy).toHaveBeenCalled();
+      expect(claimRelease).toHaveBeenCalled();
+      expect(current).toMatchObject({ status: 'canceled', error: null });
+      expect(current.runs.at(-1)).toMatchObject({ status: 'canceled' });
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(drainActivityNotesForTests().map((note) => note.phase)).toEqual(['start', 'cancellation', 'drained']);
+    });
+
+    it('returns to ready on the earlier mesh when a re-render is canceled', async () => {
+      wire({
+        ...draftRecord(), status: 'ready', assetPath: '/data/image-to-3d/image3d-example/model.glb',
+        generatedAt: '2026-01-01T00:00:00Z',
+      });
+      isPublishedOnDisk.mockResolvedValue(true);
+      await startGeneration('image3d-example');
+      await vi.waitFor(() => expect(runTrellis2Generate).toHaveBeenCalled());
+      await cancelModelGeneration('image3d-example');
+      await vi.waitFor(() => expect(current.generationOperationId).toBeNull());
+      expect(current).toMatchObject({
+        status: 'ready', assetPath: '/data/image-to-3d/image3d-example/model.glb', error: null,
+      });
+      expect(current.runs.at(-1)).toMatchObject({ status: 'canceled' });
+    });
+
+    it('ends a stop that lands before the runner spawned without ever spawning it', async () => {
+      wire(draftRecord());
+      let releaseEnsureDir;
+      ensureDir.mockImplementationOnce(() => new Promise((resolve) => { releaseEnsureDir = resolve; }));
+      await createModel({ name: 'Beacon', filename: 'example.png' });
+      await vi.waitFor(() => expect(ensureDir).toHaveBeenCalled());
+      expect(await cancelModelGeneration('image3d-example')).toEqual({ ok: true });
+      releaseEnsureDir();
+      await vi.waitFor(() => expect(current.generationOperationId).toBeNull());
+      expect(runTrellis2Generate).not.toHaveBeenCalled();
+      expect(current.status).toBe('canceled');
+    });
+
+    it('reports nothing to stop for an idle or unknown model', async () => {
+      wire(draftRecord());
+      expect(await cancelModelGeneration('image3d-example')).toEqual({ ok: false });
+      store.getModel.mockResolvedValue(null);
+      expect(await cancelModelGeneration('image3d-gone')).toEqual({ ok: false });
+    });
+
+    it('logs nothing to stderr when the record is deleted mid-render', async () => {
+      wire(draftRecord());
+      await createModel({ name: 'Beacon', filename: 'example.png' });
+      await vi.waitFor(() => expect(runTrellis2Generate).toHaveBeenCalled());
+      await deleteModel('image3d-example');
+      await vi.waitFor(() => expect(rm).toHaveBeenCalled());
+      expect(killSpy).toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
     });
   });
 
