@@ -1,8 +1,9 @@
 /**
  * The card and lightbox actions of a media library page (Media History, Gallery, a collection) over
- * its `useGalleryPage({ media: true })` window: preview handoffs, hide, upscale, make vertical,
- * delete, prompt and poster edits, and derived copies (clean, watermark removal, film look, upscale)
- * spliced into the grid without a reload.
+ * its `useGalleryPage({ media: true })` window.
+ *
+ * Covers preview handoffs, hide, upscale, make vertical, delete, prompt and poster edits, and derived
+ * copies (clean, watermark removal, film look, upscale) spliced into the grid without a reload.
  *
  * Use when: A page renders `MediaLibraryGrid` plus `MediaPreview` over gallery rows.
  */
