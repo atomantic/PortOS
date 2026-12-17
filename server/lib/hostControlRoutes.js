@@ -56,7 +56,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/agent-context': 'open',
   // Host processes with full command lines and agent prompts (#19170).
   '/api/agents': 'operator',
-  '/api/agents/activity': 'open',
+  // Run-event stats, projections and run detail from private agent runs (#23946).
+  '/api/agents/activity': 'operator',
   '/api/albums': 'open',
   '/api/api-docs': 'open',
   '/api/apps': 'open',
@@ -303,6 +304,19 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
   'GET /api/cos/agents/:id',
   'GET /api/cos/agents/:id/prompt',
+  // Archived and pending-feedback runs, live process stats, job prompts and commands, and
+  // task, incident and branch detail (#23946).
+  'GET /api/cos/agents/completed',
+  'GET /api/cos/agents/feedback/pending',
+  'GET /api/cos/agents/:id/stats',
+  'GET /api/apps/:id/agents',
+  'GET /api/cos/jobs',
+  'GET /api/cos/jobs/:id',
+  'GET /api/cos/actionable-insights',
+  'GET /api/cos/recent-tasks',
+  'GET /api/cos/activity/today',
+  'GET /api/cos/activity/while-away',
+  'GET /api/cos/claude-changelog',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',

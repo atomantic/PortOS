@@ -14,6 +14,7 @@ import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonito
 import * as agentOrchestrator from '../services/agent/agentOrchestrator.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { toAgentListItems } from '../lib/cos/cosAgentListProjection.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { isFederatableCosAgent } from '../lib/cos/cosFederationPolicy.js';
 import { isDeliveryCleanupHeld, retryHoldOwnerId } from '../lib/taskRetryHold.js';
 import { getDeliveryActivity } from '../services/agent/agentDeliveryActivity.js';
@@ -123,14 +124,15 @@ function sweepDeadAgentsInBackground() {
 // Output arrays and over-long task descriptions are stripped from every listing
 // here — both are loaded on demand via GET /agents/:id. See cosAgentListProjection.js.
 router.get('/agents', asyncHandler(async (req, res) => {
-  sweepDeadAgentsInBackground();
+  const hostControl = requestHasHostControl(req);
+  if (hostControl) sweepDeadAgentsInBackground();
   const { active } = validateRequest(cosAgentListQuerySchema, req.query);
   const [agents, taskView] = await Promise.all([
     getAgents(),
     active ? getTaskView({ kind: 'queue' }) : null,
   ]);
-  // A paired peer never sees private-security, machine-local or Privacy-Vault runs.
-  const forPeer = list => req.portosAuthContext?.method === 'peer' ? list.filter(isFederatableCosAgent) : list;
+  // A paired peer or password-free remote caller never sees private-security, machine-local or Privacy-Vault runs.
+  const forPeer = list => hostControl ? list : list.filter(isFederatableCosAgent);
   if (!active) return res.json(toAgentListItems(forPeer(agents)));
 
   const resident = new Map(agents.map(agent => [agent.id, agent]));
