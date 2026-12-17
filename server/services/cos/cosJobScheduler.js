@@ -110,7 +110,7 @@ function armJobTimer(jobId, delayMs, description, handler = () => executeSchedul
         await handler();
       } catch (err) {
         // Recompute from the stored lastRun instead of re-running: the throw may have come after the job's work.
-        armJobTimer(jobId, JOB_DEFER_MS, 'Autonomous job: schedule recovery', () => registerSingleJobSchedule(jobId));
+        if (isDaemonRunning()) armJobTimer(jobId, JOB_DEFER_MS, 'Autonomous job: schedule recovery', () => registerSingleJobSchedule(jobId));
         throw err;
       }
     },
@@ -123,6 +123,7 @@ function armJobTimer(jobId, delayMs, description, handler = () => executeSchedul
  * After execution, re-registers for the next fire time.
  */
 export async function registerSingleJobSchedule(jobId) {
+  if (!isDaemonRunning()) return;
   const job = await getJob(jobId);
   if (!job || !job.enabled) {
     cancelEvent(`job:${jobId}`);
@@ -176,7 +177,7 @@ function addSpawningJob(jobId) {
     registerSingleJobSchedule(jobId).catch(err =>
       console.error(`❌ Failed to re-register job schedule after spawn timeout for ${jobId}: ${err.message}`)
     );
-  }, 5 * 60 * 1000));
+  }, 5 * 60 * 1000).unref?.());
 }
 
 /**
@@ -325,7 +326,7 @@ export async function executeScheduledJob(jobId) {
   const job = await getJob(jobId);
   if (!job || !job.enabled) return;
 
-  const state = await loadState();
+  let state = await loadState();
   if (!state.config.autonomousJobsEnabled) {
     // Check again so it fires when re-enabled; same past-due reason as the pause above.
     armJobTimer(jobId, JOB_DEFER_MS, 'Autonomous job (scheduled jobs off)');
@@ -349,7 +350,7 @@ export async function executeScheduledJob(jobId) {
   // check counts in-flight autonomous runs too (recorded usage lags behind spawn),
   // so concurrent scheduled jobs can't slip past a small cap. Same gate-skip
   // bookkeeping below advances lastRun so re-registration is future-dated.
-  const cosBudget = await getDomainBudgetStatus('cos');
+  let cosBudget = await getDomainBudgetStatus('cos');
   if (cosAutonomyMode !== 'off') {
     let overBudget = false;
     if (cosBudget.exceeded === 'minutes') {
@@ -426,6 +427,12 @@ export async function executeScheduledJob(jobId) {
   // releases it on every non-firing exit path (already-spawning, already-running,
   // capacity-defer, gate-skip, spawn failure). `releaseReservation` is idempotent
   // so the explicit handoff release and the `finally` can both fire harmlessly.
+  //
+  // Preflight and clearJobBlockedConfig awaited since `state`/`cosBudget` were read, so a sibling
+  // may have spawned or recorded usage meanwhile: re-read both with no await before the reserve.
+  if (!isDaemonRunning()) return;
+  state = await loadState();
+  cosBudget = await getDomainBudgetStatus('cos');
   const actionReservation = acquireCosActionReservation({
     budget: cosBudget.budget,
     usage: cosBudget.usage,
@@ -532,7 +539,7 @@ export async function executeScheduledJob(jobId) {
       }
 
       // Check capacity before spawning an agent
-      const runningAgents = Object.values(state.agents).filter(a => a.status === 'running').length;
+      const runningAgents = Object.values(state.agents).filter(a => a.status === 'running').length + spawningJobIds.size;
       if (runningAgents >= state.config.maxConcurrentAgents) {
         emitLog('debug', `Job ${job.name} deferred - no agent slots`, { jobId });
         // Retry in 60s
@@ -582,8 +589,8 @@ export async function executeScheduledJob(jobId) {
           emitLog('info', `Autonomous job withheld: ${job.name} - ${err.message}`, { jobId, category: job.category });
         } else {
           emitLog('error', `Failed to fire autonomous job: ${job.name} - ${err?.message || err}`, { jobId, category: job.category });
+          await reportJobFailure(jobId, err?.message || 'Failed to generate job task');
         }
-        await reportJobFailure(jobId, err?.message || 'Failed to generate job task');
         await recordJobGateSkip(jobId).catch(skipErr =>
           console.error(`❌ Failed to record failure-skip for ${jobId}: ${skipErr.message}`)
         );
@@ -625,6 +632,10 @@ export async function unregisterJobSchedules() {
   for (const job of jobs) {
     cancelEvent(`job:${job.id}`);
   }
+  // Stopped daemon: a pending spawn-timeout must not re-arm schedules later.
+  for (const timeout of spawningJobTimeouts.values()) clearTimeout(timeout);
+  spawningJobTimeouts.clear();
+  spawningJobIds.clear();
 }
 
 // Cap for the "nothing scheduled" fallback delay.

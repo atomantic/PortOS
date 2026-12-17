@@ -105,6 +105,7 @@ vi.mock('../autonomousJobs.js', () => ({
     intervalMs: 86_400_000,
     type: globalThis.__nextJobType || 'agent',
   })),
+  getAllJobs: vi.fn(async () => [{ id: 'job-a' }]),
 }));
 vi.mock('../autonomousJobs/preflight.js', () => ({
   runJobPreflight: (...a) => runJobPreflight(...a),
@@ -126,6 +127,7 @@ import {
   getScheduledActionReservations,
   clearSpawningJob,
   registerSingleJobSchedule,
+  unregisterJobSchedules,
   handleJobSpawnFailed,
   handleJobAgentCompleted,
 } from './cosJobScheduler.js';
@@ -273,6 +275,7 @@ describe('executeScheduledJob — execution failure advances schedule to avoid r
     expect(recordJobGateSkip).toHaveBeenCalledWith('job-fail');
     expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('Autonomous job withheld'), expect.any(Object));
     expect(emitLog.mock.calls.some(([level]) => level === 'error')).toBe(false);
+    expect(recordJobFailureIncident).not.toHaveBeenCalled();
     expect(getScheduledActionReservations()).toBe(0);
   });
 
@@ -301,6 +304,27 @@ describe('executeScheduledJob — execution failure advances schedule to avoid r
 });
 
 describe('registerSingleJobSchedule', () => {
+  it('arms nothing while the daemon is stopped', async () => {
+    scheduleEvent.mockClear();
+    daemonRunning = false;
+    await registerSingleJobSchedule('job-a');
+    expect(scheduleEvent).not.toHaveBeenCalled();
+  });
+
+  it('stopping schedules clears a pending spawn timeout so it cannot re-arm later', async () => {
+    vi.useFakeTimers();
+    try {
+      await executeScheduledJob('job-a'); // admitted: addSpawningJob arms the 5m timeout
+      scheduleEvent.mockClear();
+      await unregisterJobSchedules();
+      daemonRunning = false;
+      await vi.advanceTimersByTimeAsync(6 * 60 * 1000);
+      expect(scheduleEvent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('cancels a disabled job instead of registering a recurring timer', async () => {
     scheduleEvent.mockClear();
     cancelEvent.mockClear();

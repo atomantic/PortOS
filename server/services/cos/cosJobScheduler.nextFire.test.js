@@ -21,7 +21,7 @@ vi.mock('../eventScheduler.js', async (importOriginal) => {
   };
 });
 vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn().mockResolvedValue('America/Los_Angeles') }));
-vi.mock('./cosState.js', () => ({}));
+vi.mock('./cosState.js', () => ({ isDaemonRunning: () => true }));
 vi.mock('./cosTaskStore.js', () => ({}));
 vi.mock('./cosImprovementTasks.js', () => ({}));
 vi.mock('../domainUsage.js', () => ({}));
