@@ -40,6 +40,10 @@ export function createRunnerService(config = {}) {
   // escalated to a tier-4 investigation task — a post-mortem over a human
   // pressing Stop. CLI/TUI runs already avoid that via `externalStopRequests`.
   const activeStopRequests = new Set();
+  // Active API runs deleted mid-flight: their finalizer must settle without
+  // persisting, or atomicWrite would recreate the removed run directory.
+  const deletedActiveRuns = new Set();
+  const consumeRunDeleted = runId => deletedActiveRuns.delete(runId);
   const consumeActiveStop = (runId) => {
     const requested = activeStopRequests.has(runId);
     activeStopRequests.delete(runId);
@@ -121,7 +125,7 @@ export function createRunnerService(config = {}) {
       return cliRunner(opts);
     },
     executeApiRun: createApiStreamExecutor({
-      ...execution, screenshotsDir, activeStopRequests, providerStatusService, consumeActiveStop,
+      ...execution, screenshotsDir, activeStopRequests, providerStatusService, consumeActiveStop, consumeRunDeleted,
     }),
     async stopRun(runId) {
       // Host-spawned runs (CLI/TUI) take precedence — kill the registered handle
@@ -161,9 +165,10 @@ export function createRunnerService(config = {}) {
       });
     },
     async deleteRun(runId) {
-      // Kill an in-flight host-spawned run before removing its dir so deleting a
-      // live run doesn't leave a zombie child process behind.
-      if (externalRuns.has(runId)) {
+      // Stop an in-flight run (host-spawned or API stream) before removing its
+      // dir so deleting a live run leaves no zombie process or burning stream.
+      if (activeRuns.has(runId)) deletedActiveRuns.add(runId);
+      if (externalRuns.has(runId) || activeRuns.has(runId)) {
         await service.stopRun(runId);
       }
       return store.removeRun(runId);
