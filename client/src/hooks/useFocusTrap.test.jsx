@@ -385,4 +385,62 @@ describe('useFocusTrap', () => {
     expect(container).toHaveAttribute('tabindex', '-1');
     expect(document.activeElement).toBe(container);
   });
+
+  it('skips controls inside inert subtrees when wrapping Tab', () => {
+    function InertDialog() {
+      const ref = useRef(null);
+      useFocusTrap(true, ref);
+      return (
+        <div ref={ref}>
+          <div inert>
+            <button>inert-first</button>
+          </div>
+          <button>real-first</button>
+          <button>real-last</button>
+          <div inert>
+            <button>inert-last</button>
+          </div>
+        </div>
+      );
+    }
+    render(<InertDialog />);
+    expect(document.activeElement).toBe(screen.getByText('real-first'));
+    screen.getByText('real-last').focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(screen.getByText('real-first'));
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(screen.getByText('real-last'));
+  });
+
+  describe('named radio groups', () => {
+    function RadioDialog({ checked }) {
+      const ref = useRef(null);
+      useFocusTrap(true, ref);
+      return (
+        <form ref={ref}>
+          <input type="radio" name="g" aria-label="r1" defaultChecked={checked === 1} />
+          <input type="radio" name="g" aria-label="r2" defaultChecked={checked === 2} />
+          <input type="radio" name="g" aria-label="r3" defaultChecked={checked === 3} />
+          <button>after</button>
+        </form>
+      );
+    }
+
+    it('treats the checked middle radio as the group boundary for Shift+Tab and initial focus', () => {
+      render(<RadioDialog checked={2} />);
+      const r2 = screen.getByLabelText('r2');
+      expect(document.activeElement).toBe(r2);
+      fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+      expect(document.activeElement).toBe(screen.getByText('after'));
+      fireEvent.keyDown(document, { key: 'Tab' });
+      expect(document.activeElement).toBe(r2);
+    });
+
+    it('keeps every radio when none is checked', () => {
+      render(<RadioDialog checked={0} />);
+      expect(document.activeElement).toBe(screen.getByLabelText('r1'));
+      fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+      expect(document.activeElement).toBe(screen.getByText('after'));
+    });
+  });
 });
