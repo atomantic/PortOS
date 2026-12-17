@@ -21,7 +21,7 @@ Keep the mind free and local. Do **not** point coding agents at a CPU-bound 27B/
 
 PortOS surfaces a **Free local Persistent Mind** card when the host fits this path (CPU-only / no usable NVIDIA GPU, or low RAM / modest Apple Silicon without a curated 48 GB+ coding preset):
 
-- **AI Providers** (`/ai`)
+- **AI Providers** (`/ai/presets`)
 - **Models → Runtimes** (`/models/llms-runtimes`)
 - **Chief of Staff → Persistent Mind → Settings** (AI profile drawer)
 
@@ -34,19 +34,12 @@ The card:
 
 Copy on the card states that this is the default for **Grok-box / CPU-only / no-GPU** hosts, and warns against 27B / vLLM presets.
 
-### API
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/local-llm/persistent-mind-setup` | Checklist + recommendation (or `applicable: false`) |
-| `POST` | `/api/local-llm/persistent-mind-setup/apply` | Enable `ollama` + pin model; optional `{ setMindProfile: true }` |
-
-Apply never downloads weights. Install / start / pull stay on `/api/local-llm/install-backend`, `/ollama-service`, and `/install`.
+Applying the card never downloads weights; installing, starting and pulling are separate buttons. The endpoints are searchable under `/api/local-llm` in the [API Explorer](../API.md).
 
 ## Guardrails
 
 - **No GPU / low RAM:** the recommendation includes explicit warnings; expect slower CPU inference.
-- **Heavy presets suppressed:** hosts on this path should not be steered to Qwen3.8-27B, vLLM, or SGLang as the default. Curated GPU coding hosts keep [Hardware LLM recommendation](../../client/src/components/settings/HardwareLlmRecommendation.jsx) instead and do not get this card.
+- **Heavy presets suppressed:** hosts on this path should not be steered to Qwen3.8-27B, vLLM, or SGLang as the default. Curated GPU coding hosts keep the Hardware LLM recommendation card instead and do not get this card.
 - Hardware gates on catalog entries (e.g. 27B `minMemoryGb: 32`, vLLM `requiresNvidiaGpu`) still hide unavailable options in the library.
 
 ## Related

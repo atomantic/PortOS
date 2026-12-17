@@ -15,10 +15,6 @@ labels (`code-simplification`, `reliability-error-handling`, `api-contract`, …
 backlog filterable without encoding metadata in titles. PLAN.md keeps its
 existing slugged checklist IDs.
 
-Registry: `server/lib/auditCatalog.js` (what each lane is and how it files),
-`server/services/taskScheduleRegistry.js` (cadence and posture),
-`server/services/taskPromptDefaults/prompts.js` (the mission bodies).
-
 ## Audit priorities
 
 Scheduled quality audits use feature priorities to focus on the areas that
@@ -174,11 +170,6 @@ from synthetic fixtures and use separate test databases through
 `scripts/rehearsal-scratch-db.js`. Report the PostgreSQL steps as uncovered when
 the sandbox cannot create scratch databases. Keep live data out of rehearsals.
 
-## Slashdo scope alignment
-
-`DO_BETTER_SCOPE_COVERAGE` maps the bundled slashdo audit scopes to their PortOS
-scheduled domains. Its tests verify that every bundled scope has an owner.
-
 ## Filing and mode
 
 `fileIssues` decides the deliverable, and the banner injected at
@@ -187,8 +178,8 @@ body. In file-issues mode the dispatch also stamps `noCodeOutput`, so a run that
 produces no diff is not scored as a failure. The banners also own the rules
 every lane shares — redact before publishing (`AUDIT_REDACTION_RULE`), read the
 repository's `AGENTS.md` first, and, in do-work mode only, resolve every
-accepted finding — so a mission body never restates them; `auditCatalog.test.js`
-fails on a restatement (#12080).
+accepted finding — so individual audit prompts never restate
+them.
 
 Findings go to whichever tracker the app resolves to — a `PLAN.md` checklist
 item, a GitHub or GitLab issue, or a JIRA ticket — via `{trackerInstructions}`.
@@ -214,9 +205,7 @@ modes, so a scheduled audit and a terminal run draw the same line:
 The extreme bar is written for the strongest available model at maximum
 reasoning effort; it tells the agent to say so at the top of its report when it
 is running on a budget provider, rather than quietly lowering the bar. Pin the
-model and effort on the same Schedule card. The server-side vocabulary is
-`DEPFREE_MODES` in `server/lib/auditCatalog.js`, beside the block text in
-`applyDepfreeMode`; `server/lib/cos/cosValidation.js` re-exports the vocabulary.
+model and effort on the same Schedule card.
 
 ## Reachability check and the app's deployment model
 
