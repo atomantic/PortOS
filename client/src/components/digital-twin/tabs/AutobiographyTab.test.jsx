@@ -13,6 +13,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getAutobiographyPrompt: vi.fn(),
   saveAutobiographyStory: vi.fn(),
   deleteAutobiographyStory: vi.fn(),
+  updateAutobiographyStory: vi.fn(),
   generateAutobiographyFollowUps: vi.fn(),
   evaluateAutobiographyStory: vi.fn(),
   weaveAutobiographyNarrative: vi.fn(),
@@ -38,6 +39,9 @@ import {
   getAutobiographyStories,
   getAutobiographyThemes,
   getAutobiographySuggestions,
+  getAutobiographyPrompt,
+  deleteAutobiographyStory,
+  updateAutobiographyStory,
   generateAutobiographyFollowUps,
   evaluateAutobiographyStory,
   weaveAutobiographyNarrative,
@@ -174,5 +178,107 @@ describe('AutobiographyTab model pick and peer sync', () => {
     expect(getAutobiographyStats).toHaveBeenCalledTimes(1);
     expect(getAutobiographyConfig).not.toHaveBeenCalled();
     expect(getAutobiographySuggestions).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AutobiographyTab draft guards and story actions', () => {
+  const PROMPT = { id: 'p1', themeId: 'childhood', themeLabel: 'Childhood', text: 'Tell me about home' };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    getAutobiographyStats.mockResolvedValue({ totalStories: 1, totalWords: 4, byTheme: {} });
+    getAutobiographyConfig.mockResolvedValue(null);
+    getAutobiographyStories.mockResolvedValue([STORY]);
+    getAutobiographyThemes.mockResolvedValue([THEME]);
+    getAutobiographySuggestions.mockResolvedValue([]);
+    getAutobiographyPrompt.mockResolvedValue(PROMPT);
+  });
+
+  const startDraft = async (user) => {
+    renderTab();
+    await user.click(await screen.findByRole('button', { name: /Write a Story/ }));
+    const box = await screen.findByLabelText('Your story');
+    await user.type(box, 'half a thought');
+    return box;
+  };
+
+  it('asks before Close discards a non-empty draft, and keeps it on cancel', async () => {
+    const user = userEvent.setup();
+    const box = await startDraft(user);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText('Discard unsaved draft?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep writing' }));
+    expect(box).toHaveValue('half a thought');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByLabelText('Your story')).toBeNull();
+  });
+
+  it('closes an empty draft without asking', async () => {
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole('button', { name: /Write a Story/ }));
+    await screen.findByLabelText('Your story');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Discard unsaved draft?')).toBeNull();
+    expect(screen.queryByLabelText('Your story')).toBeNull();
+  });
+
+  it('asks before Skip swaps the prompt over a draft', async () => {
+    const user = userEvent.setup();
+    const box = await startDraft(user);
+    getAutobiographyPrompt.mockResolvedValue({ ...PROMPT, id: 'p2', text: 'Another one' });
+    await user.click(screen.getByRole('button', { name: /Skip/ }));
+    expect(await screen.findByText('Discard unsaved draft?')).toBeInTheDocument();
+    expect(box).toHaveValue('half a thought');
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Another one')).toBeInTheDocument();
+    expect(screen.getByLabelText('Your story')).toHaveValue('');
+  });
+
+  it('asks before cancelling a modified edit', async () => {
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByText('A question?'));
+    await user.click(screen.getByRole('button', { name: /Edit/ }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Edit story')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /Edit/ }));
+    await user.type(screen.getByLabelText('Edit story'), ' more');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Discard unsaved draft?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Edit story')).toHaveValue('Once upon a time more');
+  });
+
+  it('single-flights the edit save', async () => {
+    let resolve;
+    updateAutobiographyStory.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByText('A question?'));
+    await user.click(screen.getByRole('button', { name: /Edit/ }));
+    await user.type(screen.getByLabelText('Edit story'), '!');
+    const save = screen.getByRole('button', { name: 'Save' });
+    await user.click(save);
+    await user.click(save);
+    expect(updateAutobiographyStory).toHaveBeenCalledTimes(1);
+    expect(save).toBeDisabled();
+    await act(async () => { resolve({ ...STORY, content: 'Once upon a time!' }); });
+    expect(await screen.findByText('Once upon a time!')).toBeInTheDocument();
+  });
+
+  it('clears expanded and edit state for a deleted story and sizes action buttons for touch', async () => {
+    deleteAutobiographyStory.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByText('A question?'));
+    const edit = screen.getByRole('button', { name: /Edit/ });
+    expect(edit).toHaveAttribute('type', 'button');
+    expect(edit.className).toContain('pointer-coarse:min-h-11');
+    await user.click(screen.getByRole('button', { name: /Delete/ }));
+    await user.click(screen.getByTitle('Confirm delete'));
+    expect(await screen.findByText('No stories yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit/ })).toBeNull();
   });
 });

@@ -79,6 +79,8 @@ export default function AutobiographyTab({ onRefresh }) {
   const [writing, setWriting] = useState(false);
   const [storyContent, setStoryContent] = useState('');
   const [saving, setSaving] = useState(false);
+  // A navigation that would wipe a non-empty draft waits here for confirmation.
+  const [pendingDiscard, setPendingDiscard] = useState(null); // { run }
 
   // Story ideas — the same menu the daily prompt notification offers
   const { items: suggestions, state: suggestionsState, error: suggestionsError, retry: refreshSuggestions } = useListResource(fetchSuggestions, { retainOnRetry: true });
@@ -95,6 +97,8 @@ export default function AutobiographyTab({ onRefresh }) {
   // Edit state
   const [editingStory, setEditingStory] = useState(null);
   const [editContent, setEditContent] = useState('');
+  const [updatingStoryId, setUpdatingStoryId] = useState(null);
+  const [confirmingEditCancel, setConfirmingEditCancel] = useState(false);
 
   // Expanded story
   const [expandedStory, setExpandedStory] = useState(null);
@@ -156,16 +160,32 @@ export default function AutobiographyTab({ onRefresh }) {
   // can't drift between them — which it already had: two of the five reset
   // `parentStoryId` and the other two didn't, leaving a fresh bank prompt
   // saved as a follow-up of whatever was last open.
+  // Runs `run` now, or after the user confirms when it would silently drop a
+  // non-empty prose draft.
+  const guardDraft = (run) => {
+    if (writing && storyContent.trim().length > 0) setPendingDiscard({ run });
+    else run();
+  };
+
+  const closeWriting = () => {
+    setPendingDiscard(null);
+    setWriting(false);
+    setCurrentPrompt(null);
+    setStoryContent('');
+    setParentStoryId(null);
+  };
+
   const beginWriting = (prompt, { parentStoryId: parent = null } = {}) => {
     setCurrentPrompt(prompt);
     setParentStoryId(parent);
     setWriting(true);
     setStoryContent('');
+    setPendingDiscard(null);
   };
 
   const loadPromptById = async (promptId) => {
     const prompt = await getAutobiographyPromptById(promptId).catch(() => null);
-    if (prompt) beginWriting(prompt);
+    if (prompt) guardDraft(() => beginWriting(prompt));
   };
 
   const startWriting = async () => {
@@ -173,7 +193,7 @@ export default function AutobiographyTab({ onRefresh }) {
       toast.error(err.message);
       return null;
     });
-    if (prompt) beginWriting(prompt);
+    if (prompt) guardDraft(() => beginWriting(prompt));
   };
 
   // Write against a question the user typed themselves. The story still answers
@@ -184,21 +204,26 @@ export default function AutobiographyTab({ onRefresh }) {
       toast.error('Write a question first');
       return;
     }
-    beginWriting({
-      id: CUSTOM_PROMPT_ID,
-      themeId: CUSTOM_PROMPT_ID,
-      themeLabel: 'Your Own Question',
-      text: question
+    guardDraft(() => {
+      beginWriting({
+        id: CUSTOM_PROMPT_ID,
+        themeId: CUSTOM_PROMPT_ID,
+        themeLabel: 'Your Own Question',
+        text: question
+      });
+      setOwnQuestion('');
     });
-    setOwnQuestion('');
   };
 
   const skipPrompt = async () => {
     const prompt = await getAutobiographyPrompt(currentPrompt?.id).catch(() => undefined);
     if (prompt === undefined) return;
     if (prompt && prompt.id !== currentPrompt?.id) {
-      setCurrentPrompt(prompt);
-      setStoryContent('');
+      guardDraft(() => {
+        setCurrentPrompt(prompt);
+        setStoryContent('');
+        setPendingDiscard(null);
+      });
     } else {
       toast('No more prompts available right now', { icon: 'ℹ️' });
     }
@@ -220,10 +245,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
     if (result) {
       toast.success(`Story saved (${result.wordCount} words)`);
-      setWriting(false);
-      setCurrentPrompt(null);
-      setStoryContent('');
-      setParentStoryId(null);
+      closeWriting();
       // Show follow-ups from the saved story if it already has them, otherwise offer to generate
       setFollowUps({ storyId: result.id, prompts: result.followUpPrompts || null });
       setExpandedStory(result.id);
@@ -281,21 +303,26 @@ export default function AutobiographyTab({ onRefresh }) {
   ), [stories]);
 
   const startFollowUp = (parentId, questionText, themeId, themeLabel) => {
-    beginWriting(
-      { id: `followup-${parentId}`, themeId, themeLabel, text: questionText },
-      { parentStoryId: parentId }
-    );
-    setFollowUps(null);
+    guardDraft(() => {
+      beginWriting(
+        { id: `followup-${parentId}`, themeId, themeLabel, text: questionText },
+        { parentStoryId: parentId }
+      );
+      setFollowUps(null);
+    });
   };
 
   const handleUpdateStory = async (storyId) => {
-    if (!editContent.trim()) return;
+    if (!editContent.trim() || updatingStoryId) return;
+    setUpdatingStoryId(storyId);
     const result = await updateAutobiographyStory(storyId, editContent.trim(), { silent: true })
       .catch((err) => { toast.error(err.message); return null; });
+    setUpdatingStoryId(null);
     if (result) {
       toast.success('Story updated');
       setEditingStory(null);
       setEditContent('');
+      setConfirmingEditCancel(false);
       setStories(prev => prev.map(s => (s.id === storyId ? { ...s, ...result } : s)));
       refreshStats();
     }
@@ -307,6 +334,14 @@ export default function AutobiographyTab({ onRefresh }) {
     if (result) {
       toast.success('Story deleted');
       setStories(prev => prev.filter(s => s.id !== storyId));
+      if (editingStory === storyId) {
+        setEditingStory(null);
+        setEditContent('');
+        setConfirmingEditCancel(false);
+      }
+      setExpandedStory(prev => (prev === storyId ? null : prev));
+      setFollowUps(prev => (prev?.storyId === storyId ? null : prev));
+      setNarrative(prev => (prev?.storyId === storyId ? null : prev));
       refreshStats();
     }
   };
@@ -474,7 +509,7 @@ export default function AutobiographyTab({ onRefresh }) {
               {suggestions.map((prompt) => (
                 <button
                   key={prompt.id}
-                  onClick={() => beginWriting(prompt)}
+                  onClick={() => guardDraft(() => beginWriting(prompt))}
                   className="w-full text-left p-3 rounded-lg bg-port-bg border border-port-border hover:border-port-accent/50 transition-colors group"
                 >
                   <div className="flex items-start gap-2">
@@ -593,7 +628,8 @@ export default function AutobiographyTab({ onRefresh }) {
               <p className="text-white text-lg mt-1">{currentPrompt.text}</p>
             </div>
             <button
-              onClick={() => { setWriting(false); setCurrentPrompt(null); setStoryContent(''); setParentStoryId(null); }}
+              type="button"
+              onClick={() => guardDraft(closeWriting)}
               aria-label="Close"
               className="p-1 text-gray-500 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center"
             >
@@ -621,6 +657,7 @@ export default function AutobiographyTab({ onRefresh }) {
                   follow-up or a question the user wrote themselves. */}
               {!parentStoryId && currentPrompt.id !== CUSTOM_PROMPT_ID && (
                 <button
+                  type="button"
                   onClick={skipPrompt}
                   className="flex items-center gap-1 px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors"
                   title="Get a different prompt"
@@ -630,6 +667,7 @@ export default function AutobiographyTab({ onRefresh }) {
                 </button>
               )}
               <button
+                type="button"
                 onClick={saveStory}
                 disabled={saving || !storyContent.trim()}
                 className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded text-sm font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -639,6 +677,19 @@ export default function AutobiographyTab({ onRefresh }) {
               </button>
             </div>
           </div>
+          {pendingDiscard && (
+            <InlineConfirmRow
+              question="Discard unsaved draft?"
+              confirmText="Discard"
+              confirmTitle="Discard draft"
+              cancelText="Keep writing"
+              cancelTitle="Keep writing"
+              autoFocus
+              dismissOnEscape
+              onConfirm={() => pendingDiscard.run()}
+              onCancel={() => setPendingDiscard(null)}
+            />
+          )}
         </div>
       )}
 
@@ -743,19 +794,37 @@ export default function AutobiographyTab({ onRefresh }) {
                     />
                     <div className="flex items-center gap-2 justify-end">
                       <button
-                        onClick={() => { setEditingStory(null); setEditContent(''); }}
-                        className="px-3 py-1.5 text-sm text-gray-400 hover:text-white"
+                        type="button"
+                        onClick={() => {
+                          if (editContent !== story.content) setConfirmingEditCancel(true);
+                          else { setEditingStory(null); setEditContent(''); }
+                        }}
+                        className="min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 text-sm text-gray-400 hover:text-white"
                       >
                         Cancel
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleUpdateStory(story.id)}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-port-accent text-white rounded text-sm hover:bg-port-accent/80"
+                        disabled={updatingStoryId !== null}
+                        className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 bg-port-accent text-white rounded text-sm hover:bg-port-accent/80 disabled:opacity-50"
                       >
-                        <Save size={12} />
+                        {updatingStoryId === story.id ? <BrailleSpinner /> : <Save size={12} />}
                         Save
                       </button>
                     </div>
+                    {confirmingEditCancel && (
+                      <InlineConfirmRow
+                        question="Discard unsaved draft?"
+                        confirmText="Discard"
+                        confirmTitle="Discard edits"
+                        cancelText="Keep editing"
+                        cancelTitle="Keep editing"
+                        dismissOnEscape
+                        onConfirm={() => { setConfirmingEditCancel(false); setEditingStory(null); setEditContent(''); }}
+                        onCancel={() => setConfirmingEditCancel(false)}
+                      />
+                    )}
                   </>
                 ) : (
                   <>
@@ -821,9 +890,10 @@ export default function AutobiographyTab({ onRefresh }) {
                     <div className="flex flex-wrap items-center gap-2 justify-end pt-2 border-t border-port-border/50">
                       <DefaultModelRunsOn className="mr-auto" />
                       <button
+                        type="button"
                         onClick={() => handleEvaluateStory(story.id)}
                         disabled={evaluatingStoryId === story.id}
-                        className="flex items-center gap-1 px-2 py-1 text-xs text-emerald-400/70 hover:text-emerald-400 transition-colors disabled:opacity-50"
+                        className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-emerald-400/70 hover:text-emerald-400 transition-colors disabled:opacity-50"
                         title="Score this story against the seven storytelling moves and CART"
                       >
                         {evaluatingStoryId === story.id ? <BrailleSpinner /> : <Gauge size={12} />}
@@ -831,9 +901,10 @@ export default function AutobiographyTab({ onRefresh }) {
                       </button>
                       {isChainable(story) && (
                         <button
+                          type="button"
                           onClick={() => handleWeaveNarrative(story.id)}
                           disabled={weavingStoryId === story.id}
-                          className="flex items-center gap-1 px-2 py-1 text-xs text-amber-400/70 hover:text-amber-400 transition-colors disabled:opacity-50"
+                          className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-amber-400/70 hover:text-amber-400 transition-colors disabled:opacity-50"
                           title="Weave this chain of stories into one cohesive narrative"
                         >
                           {weavingStoryId === story.id ? <BrailleSpinner /> : <ScrollText size={12} />}
@@ -842,24 +913,27 @@ export default function AutobiographyTab({ onRefresh }) {
                       )}
                       {!story.followUpPrompts && (
                         <button
+                          type="button"
                           onClick={() => handleGenerateFollowUps(story.id)}
                           disabled={generatingFollowUps}
-                          className="flex items-center gap-1 px-2 py-1 text-xs text-amber-400/70 hover:text-amber-400 transition-colors disabled:opacity-50"
+                          className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-amber-400/70 hover:text-amber-400 transition-colors disabled:opacity-50"
                         >
                           {generatingFollowUps ? <BrailleSpinner /> : <Sparkles size={12} />}
                           Follow-ups
                         </button>
                       )}
                       <button
-                        onClick={() => { setEditingStory(story.id); setEditContent(story.content); }}
-                        className="flex items-center gap-1 px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors"
+                        type="button"
+                        onClick={() => { setEditingStory(story.id); setEditContent(story.content); setConfirmingEditCancel(false); }}
+                        className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors"
                       >
                         <PenLine size={12} />
                         Edit
                       </button>
                       <button
+                        type="button"
                         onClick={() => requestDelete(story.id)}
-                        className="flex items-center gap-1 px-2 py-1 text-xs text-gray-400 hover:text-red-400 transition-colors"
+                        className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-gray-400 hover:text-red-400 transition-colors"
                       >
                         <Trash2 size={12} />
                         Delete
