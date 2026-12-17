@@ -8,7 +8,7 @@ import {
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import { createTrack, getTrack, listMusicLibrary, listTracks, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
-import { renderSuperCollider } from '../../../services/apiMusic.js';
+import { previewMusicCode, renderSuperCollider, writeMusicCode } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
 
@@ -27,7 +27,13 @@ vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   getTrack: vi.fn(), listTracks: vi.fn(async () => []), listTrackSummaries: vi.fn(async () => []), listMusicLibrary: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
   createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(), TRACK_PROMPT_MAX: 8000,
 }));
+vi.mock('../../../hooks/useDefaultModel', () => ({
+  default: () => ({}),
+  defaultModelSelection: () => ({ providerId: 'picked', model: 'model', effort: 'medium' }),
+}));
+vi.mock('../../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>Runs on default</span> }));
 vi.mock('../../../services/apiMusic.js', () => ({
+  writeMusicCode: vi.fn(), previewMusicCode: vi.fn(async () => ({})),
   renderSuperCollider: vi.fn(), cancelSuperColliderRender: vi.fn(async () => ({})),
   superColliderRenderEventsUrl: (jobId) => `/api/music/supercollider/renders/${jobId}/events`,
 }));
@@ -202,15 +208,18 @@ describe('<DawStudio>', () => {
   it('sends a failed pending edit when the session unmounts without a running autosave timer', async () => {
     getDawSession.mockResolvedValue(session());
     patchDawSession.mockRejectedValueOnce(new Error('Server unavailable'));
-    const { unmount } = renderAt(`/music/daw/${SESSION_ID}`);
+    // Let the initial session and its input synchronization settle before editing.
+    let view;
+    await act(async () => { view = renderAt(`/music/daw/${SESSION_ID}`); });
     expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
 
     const bpm = screen.getByLabelText('BPM');
     fireEvent.change(bpm, { target: { value: '96' } });
     fireEvent.blur(bpm);
+    expect(bpm).toHaveValue(96);
     expect(await screen.findByText('Save failed', {}, { timeout: 2000 })).toBeInTheDocument();
 
-    unmount();
+    view.unmount();
     await waitFor(() => expect(patchDawSession).toHaveBeenCalledTimes(2));
     expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true });
   });
@@ -393,6 +402,65 @@ describe('<DawStudio>', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
+  });
+
+  it('revises a Synth lane, applies only on request, and undoes it as one edit', async () => {
+    getDawSession.mockResolvedValue(session());
+    const proposed = 'export default song({ bpm: 120, bars: 2 }, { lead: note("a4") });';
+    writeMusicCode.mockResolvedValueOnce({ code: proposed });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'PortOS Synth' }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Synth lane' }));
+    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
+    const source = within(inspector).getByLabelText('PortOS Synth source');
+    const original = source.value;
+    fireEvent.click(within(inspector).getByRole('button', { name: 'AI code editor' }));
+    fireEvent.change(within(inspector).getByLabelText('Describe the lane or an edit'), { target: { value: 'Keep only a lead' } });
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Revise code' }));
+    expect(await within(inspector).findByLabelText('Proposed lane source')).toHaveValue(proposed);
+    expect(writeMusicCode).toHaveBeenCalledTimes(1);
+    expect(writeMusicCode).toHaveBeenCalledWith(expect.objectContaining({
+      language: 'synth', current: original, description: 'Keep only a lead', providerId: 'picked', model: 'model',
+      effort: 'medium', guidance: expect.stringContaining('120 BPM in 4/4'),
+    }), { silent: true });
+    expect(source).toHaveValue(original);
+    const toggle = within(inspector).getByRole('button', { name: 'AI code editor' });
+    fireEvent.click(toggle);
+    expect(within(inspector).getByLabelText('Proposed lane source')).not.toBeVisible();
+    fireEvent.click(toggle);
+    expect(within(inspector).getByLabelText('Proposed lane source')).toHaveValue(proposed);
+    await waitFor(() => expect(previewMusicCode).toHaveBeenCalledWith(expect.objectContaining({ current: original }), expect.anything()));
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Apply to lane' }));
+    expect(source).toHaveValue(proposed);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(source).toHaveValue(original);
+  });
+
+  it('keeps a SuperCollider proposal without applying it after the lane source changes', async () => {
+    getDawSession.mockResolvedValue(session());
+    let finish;
+    writeMusicCode.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'SuperCollider' }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add SuperCollider lane' }));
+    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
+    fireEvent.change(within(inspector).getByLabelText('Length (s)'), { target: { value: '8' } });
+    const source = within(inspector).getByLabelText('SuperCollider code');
+    const original = source.value;
+    fireEvent.click(within(inspector).getByRole('button', { name: 'AI code editor' }));
+    fireEvent.change(within(inspector).getByLabelText('Describe the lane or an edit'), { target: { value: 'Higher notes' } });
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Revise code' }));
+    expect(writeMusicCode).toHaveBeenCalledWith(expect.objectContaining({ language: 'supercollider', current: original, durationSec: 8 }), { silent: true });
+    fireEvent.change(source, { target: { value: 'Pbind()' } });
+    fireEvent.blur(source);
+    await act(async () => { finish({ code: 'Pbind(1)' }); });
+    expect(await within(inspector).findByLabelText('Proposed lane source')).toHaveValue('Pbind(1)');
+    expect(within(inspector).getByRole('button', { name: 'Apply to lane' })).toBeDisabled();
+    expect(within(inspector).getByRole('button', { name: 'Download proposal' })).toBeEnabled();
+    expect(source).toHaveValue('Pbind()');
+    expect(renderSuperCollider).not.toHaveBeenCalled();
   });
 
   it('renders a SuperCollider lane at the session tempo and places the take on that lane', async () => {

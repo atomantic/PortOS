@@ -43,6 +43,7 @@ import { DawIntelScope } from './DawIntelProvider';
 import DawIntelTimeline from './DawIntelTimeline';
 import { intelTargetOf } from './dawIntel.js';
 import DawSynthStudio from './DawSynthStudio';
+import DawLaneCodeWriter from './DawLaneCodeWriter';
 import useDawEngine from './useDawEngine';
 import useDawSession from './useDawSession';
 import useDawSynthCompiler from './useDawSynthCompiler';
@@ -123,7 +124,7 @@ function LiveStatus({ lane, live }) {
   return null;
 }
 
-function SynthLaneEditor({ lane, live, studio, onChange }) {
+function SynthLaneEditor({ session, lane, live, studio, onChange, onApplySource }) {
   return (
     <div className="space-y-1.5">
       <CommitTextarea
@@ -141,6 +142,8 @@ function SynthLaneEditor({ lane, live, studio, onChange }) {
       <p className="text-[11px] text-port-text-subtle">
         Plays live on the session clock; leave the editor or press ⌘/Ctrl+Enter to apply.
       </p>
+      <DawLaneCodeWriter language="synth" source={lane.synthSource ?? ''} bpm={session.bpm} meter={session.timeSignature}
+        maxLength={DAW_SYNTH_SOURCE_MAX} onApply={onApplySource} />
       <DawSynthStudio lane={lane} live={live} maxLength={DAW_SYNTH_SOURCE_MAX} onChange={(synthSource) => onChange({ synthSource })} {...studio} />
     </div>
   );
@@ -149,6 +152,13 @@ function SynthLaneEditor({ lane, live, studio, onChange }) {
 function LaneInspector({ session, lane, live, studio, onEdit, onPlaceTake }) {
   const { lanes } = session;
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
+  const applySource = (code, expectedSource) => onEdit((current) => {
+    const target = current.lanes.find((item) => item.id === lane.id);
+    if (!target || target.kind !== lane.kind) return current;
+    const field = target.kind === 'synth' ? 'synthSource' : 'scSource';
+    if ((target[field] ?? '') !== expectedSource || code === expectedSource) return current;
+    return mapLane(current, lane.id, () => ({ [field]: code }));
+  });
   const band = (key, label) => (
     <CommitSlider
       label={`${lane.name} ${label}`}
@@ -204,9 +214,9 @@ function LaneInspector({ session, lane, live, studio, onEdit, onPlaceTake }) {
         )}
       </div>
       {lane.kind === 'synth' && !lane.clips.length && (
-        <SynthLaneEditor lane={lane} live={live} studio={studio} onChange={change} />
+        <SynthLaneEditor key={lane.id} session={session} lane={lane} live={live} studio={studio} onChange={change} onApplySource={applySource} />
       )}
-      {lane.kind === 'supercollider' && <SuperColliderLanePanel key={lane.id} session={session} lane={lane} onChange={change} onPlaceTake={onPlaceTake} />}
+      {lane.kind === 'supercollider' && <SuperColliderLanePanel key={lane.id} session={session} lane={lane} onChange={change} onApplySource={applySource} onPlaceTake={onPlaceTake} />}
       {lane.kind === 'ai' && <AiLanePanel key={lane.id} session={session} lane={lane} onPlaceTake={onPlaceTake} />}
     </section>
   );
