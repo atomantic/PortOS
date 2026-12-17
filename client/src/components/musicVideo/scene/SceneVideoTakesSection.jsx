@@ -21,7 +21,6 @@ import SceneCameraControls from './SceneCameraControls.jsx';
 import SceneClipLength from './SceneClipLength.jsx';
 import SceneClipPreview from './SceneClipPreview.jsx';
 import VideoGifExport from '../../media/VideoGifExport.jsx';
-import SceneClipRefinement from './SceneClipRefinement.jsx';
 import SceneClipReferences from './SceneClipReferences.jsx';
 import SceneClipTiming from './SceneClipTiming.jsx';
 import SceneFinalApproval from './SceneFinalApproval.jsx';
@@ -33,7 +32,6 @@ import SceneRenderInputs from './SceneRenderInputs.jsx';
 import SceneRenderTarget from './SceneRenderTarget.jsx';
 import SceneSequenceCoverage from './SceneSequenceCoverage.jsx';
 import SceneStoryboardClip from './SceneStoryboardClip.jsx';
-import SceneTakeCompareModal from './SceneTakeCompareModal.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 import SceneTimingPlan from './SceneTimingPlan.jsx';
 import SharedTakeOffers from '../SharedTakeOffers.jsx';
@@ -43,6 +41,8 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
 
 const VideoEraseDrawer = lazyWithReload(() => import('../../media/VideoEraseDrawer.jsx'));
 const VideoUpscaleDrawer = lazyWithReload(() => import('../../media/VideoUpscaleDrawer.jsx'));
+const SceneTakeCompareModal = lazyWithReload(() => import('./SceneTakeCompareModal.jsx'));
+const SceneClipRefinement = lazyWithReload(() => import('./SceneClipRefinement.jsx'));
 
 function SceneClipMediaPreview({
   scene, project, layer, posterSrc, index, aspect, sourceWindow,
@@ -448,10 +448,10 @@ export default function SceneVideoTakesSection({
       )}
       {canCompare && <button type="button" className={SECONDARY_BUTTON} onClick={() => setComparing(true)}>Compare takes</button>}
       {canCompare && comparing && (
-        <SceneTakeCompareModal key={JSON.stringify([project?.id, scene.sceneId, songUrl, project?.audioRevision])}
+        <Suspense fallback={null}><SceneTakeCompareModal key={JSON.stringify([project?.id, scene.sceneId, songUrl, project?.audioRevision])}
           scene={scene} videoTakes={videoTakes} songUrl={songUrl} preMusic={preMusic} aspect={composition.aspect} onClose={() => setComparing(false)}
           onSelect={!locked && actions.onSelectTake ? (take) => actions.onSelectTake(scene, take) : null}
-          busy={takes.busy || takes.pending?.size > 0 || shotSaves > 0 || shotMoves > 0} />
+          busy={takes.busy || takes.pending?.size > 0 || shotSaves > 0 || shotMoves > 0} /></Suspense>
       )}
       {stillPicture ? (
         <ScenePicturePreview scene={previewScene} projectId={project?.id} beats={project?.audioAnalysis?.beats} fps={photoFps} cameras={project?.cameras} />
@@ -496,8 +496,8 @@ export default function SceneVideoTakesSection({
           {scene.videoHistoryId && <VideoGifExport key={scene.videoHistoryId} videoId={scene.videoHistoryId} title="Make a GIF from the selected source clip" />}
           {upscale.drawer}
           {erase.drawer}
-          {refineClipId && <SceneClipRefinement key={JSON.stringify([project.id, scene.sceneId, refineClipId])}
-            projectId={project.id} sceneId={scene.sceneId} sourceId={refineClipId} onClose={() => setRefineTarget((current) => current === refineTarget ? null : current)} />}
+          {refineClipId && <Suspense fallback={null}><SceneClipRefinement key={JSON.stringify([project.id, scene.sceneId, refineClipId])}
+            projectId={project.id} sceneId={scene.sceneId} sourceId={refineClipId} onClose={() => setRefineTarget((current) => current === refineTarget ? null : current)} /></Suspense>}
         </>
       )}
     </section>
