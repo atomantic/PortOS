@@ -130,8 +130,8 @@ under `server/lib/` run directly with `npx vitest run <file>`.
    someone reviews it. A GET is open unless it is listed in
    `HOST_CONTROL_GET_ROUTES` in `server/lib/hostControlRoutes.js`. The same guard
    requires the private operator-domain and personal-data GET prefixes to be
-   gated. Reads under a prefix the guard does not name are not checked yet
-   (#23660).
+   gated. It also requires every mount that serves a GET to declare its read
+   access in `READ_ACCESS_BY_MOUNT`, and fails on a stale entry.
 2. **Feature area.** Every nav page resolves to an area in
    `server/lib/featureAreas.js`, and every instance feature belongs to exactly one
    area or an explicit exception. Guard:
@@ -157,8 +157,8 @@ under `server/lib/` run directly with `npx vitest run <file>`.
    test "surfaces 100% of SOCKET_EVENT_CONTRACTS as modeled".
 6. **Client change channel.** Each server-to-client contract event must be named
    by client source. Guard: `server/test/guards/repo/socketEventClientListeners.test.js`.
-   A new record kind does not yet require its own change event; that rule is
-   tracked in #23667.
+   A new record kind needs its own change-event channel. Guard:
+   `server/test/guards/runtime/recordKindChannels.test.js`.
 7. **Request validation.** A handler that reads `req.body` or `req.query` must
    validate it. Guard: `server/test/guards/runtime/routeValidationConventions.test.js`.
 8. **Route test.** Every mounted route module must be imported by a tracked test.

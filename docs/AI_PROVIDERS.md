@@ -1,6 +1,6 @@
 # AI Providers — harnesses, services, presets
 
-**Models → Providers** (`/ai`) is where PortOS decides how an AI run is composed. A run is five independent choices, and the page is three views over them (epic #7561, page reshape #7567):
+**Models → Providers** (`/ai`) is where PortOS decides how an AI run is composed. A run is five independent choices, and the page is three views over them:
 
 ```
 Harness  ×  Method  ×  Service  ×  Model  ×  Effort
@@ -8,13 +8,13 @@ Harness  ×  Method  ×  Service  ×  Model  ×  Effort
 
 | Axis | What it is | Where it lives |
 |---|---|---|
-| **Harness** | The program that drives a model: Claude Code, OpenCode, Codex, Antigravity, Cursor, Grok, Kimi, Pi, … and `direct` — PortOS's own HTTP runner. | `PROVIDER_HARNESSES` (`server/lib/provider/providerHarnesses.js`); per-install enablement in `settings.harnesses` |
-| **Method** | How the harness is driven: `cli` (headless), `tui` (a PTY the agent runner attaches to), or `api` (the `direct` harness's only method). | Declared per harness (`modes`) |
-| **Service** | The backend a harness is pointed at — a hosted API you hold a key for, a local runtime daemon, a subscription the harness signs into, or a fleet peer's gateway. An **instance** is a definition plus the **plan** you declared (`free` / `paid` / `subscription` / `local`), a credential, and the model catalog it last listed. | Definitions in `server/lib/serviceDefinitions.js`; instances are `ai_connections` rows (`docs/STORAGE.md`) |
+| **Harness** | The program that drives a model: Claude Code, OpenCode, Codex, Antigravity, Cursor, Grok, Kimi, Pi, … and `direct` — PortOS's own HTTP runner. | Enabled per install on the Harnesses view |
+| **Method** | How the harness is driven: `cli` (headless), `tui` (a PTY the agent runner attaches to), or `api` (the `direct` harness's only method). | Declared per harness |
+| **Service** | The backend a harness is pointed at — a hosted API you hold a key for, a local runtime daemon, a subscription the harness signs into, or a fleet peer's gateway. An **instance** is a definition plus the **plan** you declared (`free` / `paid` / `subscription` / `local`), a credential, and the model catalog it last listed. | Service definitions ship with PortOS; instances are stored on this machine |
 | **Model** | One entry of the service's catalog, narrowed by its plan. | The instance's `catalog` |
-| **Effort** | The reasoning budget, on the harness's ladder (and per model where a model narrows it). | `effortLevels` / `effortLevelsByModel` in the catalog |
+| **Effort** | The reasoning budget, on the harness's ladder (and per model where a model narrows it). | The model catalog |
 
-Any **compatible** combination of enabled parts is runnable without a stored record: `pi.tui@nvidia-nim-free`, `direct.api@ollama`, `claude.cli@anthropic+corp-auth`. The grammar, the resolver, and which surfaces accept a composite id are in [Provider composition](#provider-composition). A **preset** is a *named* combination — the stored `data/providers.json` record every `{ providerId, model, effort }` picker has always selected — and every picker stays one dropdown of presets with a "Custom…" step that opens the compose flow.
+Any **compatible** combination of enabled parts is runnable without a stored record: `pi.tui@nvidia-nim-free`, `direct.api@ollama`, `claude.cli@anthropic+corp-auth`. The grammar, the resolver, and which surfaces accept a composite id are in [Provider composition](#provider-composition). A **preset** is a *named* combination — the stored provider record every provider, model and effort picker selects — and every picker stays one dropdown of presets with a "Custom…" step that opens the compose flow.
 
 ## The three views
 
@@ -22,11 +22,11 @@ Any **compatible** combination of enabled parts is runnable without a stored rec
 
 The stored records, **grouped by harness** and ordered within a group by readiness (what can run first, what you switched on but cannot run yet second, what is switched off last). Readiness is still on every card as its color and badge; it no longer decides which section a card lands in. A record this machine's hardware cannot run is parked in a collapsed *Unavailable on this machine* section — kept, because the file is shared with your other machines.
 
-- **Compatibility matrix** — harness rows × service columns, each cell the server's verdict on that pair (`GET /api/providers/catalog`, nothing recomputed in the browser): **offered** (click for a prefilled "New preset"), **blocked** with its reason (a side switched off, a missing key or endpoint), or **unreachable**.
-- **Add Preset** — the shared compose flow (harness → method → service → optional model, effort, and credential bootstrap), saved through `POST /api/providers/presets`. Choosing it does not contact a provider; the catalog already knows which enabled pairs are compatible. On success the preset editor opens so the preset-owned fields can be set without retyping the service connection.
+- **Compatibility matrix** — harness rows × service columns, each cell the server's verdict on that pair (computed by the server): **offered** (click for a prefilled "New preset"), **blocked** with its reason (a side switched off, a missing key or endpoint), or **unreachable**.
+- **Add Preset** — the shared compose flow (harness → method → service → optional model, effort, and credential bootstrap). Choosing it does not contact a provider; the catalog already knows which enabled pairs are compatible. On success the preset editor opens so the preset-owned fields can be set without retyping the service connection.
 - **Add standalone preset** (overflow menu, and a second control when the list is empty) — the hand-written legacy record, for a backend no definition describes. `/ai/presets/new` is still that form.
 - The preset editor (`/ai/presets/:presetId`; `/ai/edit/:providerId` is a kept alias) shows a **derived** preset's connection-owned fields — type, command, endpoint, key, inline bootstrap — as *Derived from service …* with a link to the service, because the server re-materializes them from that service on every save and refuses an edit that would move one. Name, arguments, timeouts, model pins, effort and generation settings stay the preset's own. A **legacy** preset is fully hand-editable, as before, and offers *Convert to derived preset* when re-deriving it would change nothing about how it runs.
-- A harness with both CLI and TUI modes has one shared provider configuration: catalog, access policy, model and tier pins, effort, fallback, hardware requirements, and generation settings. The mode records remain addressable by their existing ids so saved tasks and peers keep working. When legacy records conflict on a shared setting, the CLI value takes precedence; if CLI is unset, a configured TUI value is retained. Their model catalogs and known context windows are merged. Arguments, headless-only arguments, timeouts, TUI timing, and CLI transport consent remain mode-specific because they control how each mode launches.
+- A harness with both CLI and TUI modes has one shared provider configuration: catalog, access policy, model and tier pins, effort, fallback, hardware requirements, and generation settings. Saved tasks and peers keep working. When older records conflict on a shared setting, the CLI value takes precedence; if CLI is unset, a configured TUI value is retained. Their model catalogs and known context windows are merged. Arguments, headless-only arguments, timeouts, TUI timing, and CLI transport consent remain mode-specific because they control how each mode launches.
 - **Tiers** (Light / Medium / Heavy / Ultra, [Model tiers](#model-tiers)) are pins on a preset, so a `model: "heavy"` selection resolves on whichever preset the task names.
 
 ### Mixture of Agents presets
@@ -45,7 +45,7 @@ One card per registry harness: the **enable switch** (the user's word; a harness
 
 **Antigravity (`agy`) and Google's terms.** Clause 6 of the [Antigravity terms](https://antigravity.google/terms) allows running the unmodified harness through its supported interfaces, including calling it as a tool or subagent from another harness and headless CLI use, which is how PortOS launches `agy`. It forbids using Antigravity OAuth tokens or entitlements directly inside third-party software, modifying the runtime or using it as a raw model proxy, and sharing or pooling an entitlement across users. Never add code that reads or forwards agy's stored credentials. The [Antigravity FAQ](https://antigravity.google/docs/faq#can-i-use-antigravity-cli-headless-mode-from-another-harness-or-share-accounts) confirms that another harness may invoke the unmodified `agy -p` as a tool or subagent. This does not change plan limits or sign-in requirements.
 
-**Never use for code review.** Any preset's Connection tab has this switch (`codeReviewDisabled`, shared by a CLI/TUI pair). Every review run drops that preset's `provider:<id>` token from its resolved reviewer list, and drops a bare reviewer slug (`antigravity`, `codex`, …) once every preset fronting it has the switch on. A tier that ends up empty falls through to the next fallback tier. Direct `POST /api/code-review/local` calls are refused with `REVIEWER_DISABLED`. Saved reviewer lists are left alone, and pickers label the reviewer **review off**.
+**Never use for code review.** Any preset's Connection tab has this switch (shared by a CLI/TUI pair). Every review run drops that preset's `provider:<id>` token from its resolved reviewer list, and drops a bare reviewer slug (`antigravity`, `codex`, …) once every preset fronting it has the switch on. A tier that ends up empty falls through to the next fallback tier. Direct local code-review requests for it are refused. Saved reviewer lists are left alone, and pickers label the reviewer **review off**.
 
 ### Services (`/ai/services`)
 
@@ -64,13 +64,13 @@ The instance plan pill (`free`, `paid`, `subscription`, `local`) stays on the ca
 
 **Create preset** on a card opens the same compose flow as Add Preset, with that service selected once a compatible harness and method are chosen. The button stays visible but disabled — and says why — when the service is switched off, not ready, or has no definition. Opening the composer does not refresh a catalog or contact a provider. A ready derived preset still owns only its name, arguments, timeouts, model pins, effort, and generation settings; the service keeps the command, endpoint, credential, backend environment, and catalog.
 
-Each card also shows readiness (*Ready*, *Needs a credential*, *Needs an endpoint*, *Switched off*), where its credential comes from (stored here, the environment, the install `.env`, the harness's own sign-in, or a bootstrap wrapper) with a *Get a key* link for a keyed vendor still waiting on one, its endpoints, and its catalog state. **Refresh catalog** is the one action on this page that contacts a provider, and it is never run on mount, on toggle, on display, or on opening compose (root `AGENTS.md`, AI Provider Usage Policy) — it lists the instance's models through its definition's strategy (probe the endpoint, ask the daemon, ask the program that signs in, or the declared list) and filters them to the plan, then re-derives every preset on the instance.
+Each card also shows readiness (*Ready*, *Needs a credential*, *Needs an endpoint*, *Switched off*), where its credential comes from (stored here, the environment, the install `.env`, the harness's own sign-in, or a bootstrap wrapper) with a *Get a key* link for a keyed vendor still waiting on one, its endpoints, and its catalog state. **Refresh catalog** is the one action on this page that contacts a provider, and it is never run on mount, on toggle, on display, or on opening compose (see the AI Provider Usage Policy in `AGENTS.md`) — it lists the instance's models through its definition's strategy (probe the endpoint, ask the daemon, ask the program that signs in, or the declared list) and filters them to the plan, then re-derives every preset on the instance.
 
 **Add Service** walks definition → plan → credential / endpoint. A subscription needs neither (the harness signs in); a hosted API takes a key you store, a conventional environment variable, or a bootstrap wrapper; a local runtime needs the endpoint this install reaches it at. A service still named by a preset cannot be deleted.
 
 #### Credential pools
 
-A hosted-API service that runs on a key (stored or env) can hold more than one (#17384). The card's **Credential pool** section lists the primary key, keys added to the pool, and numbered env siblings of the definition's variable (`OPENROUTER_API_KEY_2`, `_3`, … up to the first gap), each with a masked fingerprint and its status. Before a request fails over to another provider, it rotates within the pool:
+A hosted-API service that runs on a key (stored or env) can hold more than one key. The card's **Credential pool** section lists the primary key, keys added to the pool, and numbered env siblings of the definition's variable (`OPENROUTER_API_KEY_2`, `_3`, … up to the first gap), each with a masked fingerprint and its status. Before a request fails over to another provider, it rotates within the pool:
 
 | Failure | What cools | Default window |
 |---|---|---|
@@ -81,17 +81,17 @@ A hosted-API service that runs on a key (stored or env) can hold more than one (
 
 Once every key is cooling, the last failure reaches the existing provider bench and fallback chain unchanged. Strategy is **Fill first** (default: the top healthy key, so a provider prompt cache stays warm, and the next request returns to it once its cooldown ends), **Round robin**, or **Least used**. Rotation runs only for a preset or composite that names the service (`serviceId`) and still runs under its primary key, with at least two keys usable for that endpoint.
 
-Pool keys are stored in `credentials.credentialPool` on the `ai_connections` row. An env entry stores only the variable's name, which must be the definition's own variable or a numbered sibling of it, and is read from the process at request time. A stored pool key is bound to the endpoint origin it was added under: once the service's endpoint moves to another origin, the key is withheld until you **Re-bind** it. Env siblings are used only on the definition's shipped host. Cooldowns are kept in memory and clear on restart. The status read never rotates or benches a key, and no response carries a key value. API: `GET|PATCH /api/providers/services/:slug/credential-pool`, `POST …/keys`, `PATCH|DELETE …/keys/:credentialId`, `POST …/reset`.
+An env entry stores only the variable's name, which must be the definition's own variable or a numbered sibling of it, and is read from the process at request time. A stored pool key is bound to the endpoint origin it was added under: once the service's endpoint moves to another origin, the key is withheld until you **Re-bind** it. Env siblings are used only on the definition's shipped host. Cooldowns are kept in memory and clear on restart. The status read never rotates or benches a key, and no response carries a key value.
 
-This view is what the Backend Connections drawer (#6369) used to be — a connection *is* a service instance, addressed by the same UUID or slug, so `/ai/connections/:id` redirects here. What it no longer offers is binding link/unlink and per-route rows: a preset names its service outright (`serviceId`), and a preset's own settings live on its editor.
+This view replaces the old Backend Connections drawer: a connection is a service instance, and `/ai/connections/:id` redirects here. A preset names its service outright, and a preset's own settings live on its editor.
 
 ## Reaching the views
 
-Every view and every open card is a URL — `/ai/harnesses/:harnessId`, `/ai/services/:serviceSlug`, `/ai/presets/:presetId` — reachable from ⌘K and voice ("AI presets", "AI harnesses", "AI services"; `server/lib/navManifest.js`). `/ai`, `/ai/new`, `/ai/connections[/:id]` and `/ai/harnesses/:id/connections[/:id]` redirect to their current homes.
+Every view and every open card is a URL — `/ai/harnesses/:harnessId`, `/ai/services/:serviceSlug`, `/ai/presets/:presetId` — reachable from ⌘K and voice ("AI presets", "AI harnesses", "AI services"). `/ai`, `/ai/new`, `/ai/connections[/:id]` and `/ai/harnesses/:id/connections[/:id]` redirect to their current homes.
 
 ## What federates
 
-Nothing on this page. Harness enablement, bootstrap apps, service instances (endpoints, credentials, catalogs) and presets are machine-local: an `ai_connections` row carries this host's execution environment and credential material (ADR [privacy records machine-local](./decisions/2026-08-08-privacy-records-machine-local.md)), and `settings.harnesses` / `settings.credentialBootstraps` describe binaries on this host. A CoS task's `metadata.provider` crosses to a peer verbatim; a peer with no preset or service under that id reports it unresolved rather than substituting another.
+Nothing on this page. Harness enablement, bootstrap apps, service instances (endpoints, credentials, catalogs) and presets are machine-local: a service instance carries this host's execution environment and credential material (ADR [privacy records machine-local](./decisions/2026-08-08-privacy-records-machine-local.md)), and harness settings describe binaries on this host. A CoS task's provider selection crosses to a peer verbatim; a peer with no preset or service under that id reports it unresolved rather than substituting another.
 
 ## Provider composition
 
@@ -122,7 +122,7 @@ the run's effective tier evidence before treating a request as confirmed.
 
 ## Model tiers
 Tiers are active routing configuration, not display-only labels. Each **preset**
-(a stored provider record — see [Presets](#presets-ai-presets)) maps
+(a stored provider record — see [Presets](#presets-aipresets)) maps
 Light (mechanical work), Medium (routine work), Heavy (complex work), and Ultra
 (exceptional frontier reasoning) to its own model. Tiers live on presets, not on
 harnesses or services: configure them in Models → Providers → Presets, on the
@@ -179,8 +179,7 @@ PortOS cannot detect it. It is declared instead, per provider, in
 
 On startup, PortOS adds shipped model IDs to matching installed providers.
 The update keeps custom IDs, order, defaults and tier selections. Removing an
-ID in the Models editor records it in the provider's `removedModels` list in
-`data/providers.json`. Adding the ID back in the editor clears that opt-out.
+ID in the Models editor records that opt-out for the provider. Adding the ID back in the editor clears that opt-out.
 Existing records without an opt-out list receive missing shipped IDs on the
 first reconciliation. Service-backed presets with an explicit model allowlist
 keep that allowlist.
@@ -200,7 +199,7 @@ and task pickers, pipeline stage pickers, reviewer model selection — and to th
 the models your providers can dispatch.
 
 One provider is deliberately out of scope: the Codex ChatGPT-subscription
-catalog (`GET /api/providers/codex/models`) asks the Codex app-server what the
+catalog asks the Codex app-server what the
 signed-in account may actually run, so it already answers with the account's real
 entitlement. A policy on a codex record does not narrow it further.
 
@@ -230,7 +229,7 @@ nvidia/llama-3.1-nemotron-70b-instruct     # an exact pin
 ## What it never does
 
 - **The stored catalog is never narrowed.** Scoping happens on the way out to a
-  reader; `providers.json` keeps the real list. Switching back to "All models"
+  reader; the stored provider keeps the real list. Switching back to "All models"
   restores it with no re-probe, and a refresh always re-learns the full catalog.
 - **A configured model is never hidden.** A model pinned as the provider's
   default, a Light/Medium/Heavy/Ultra tier, or a fallback stays selectable even
@@ -257,23 +256,3 @@ exactly as it already inherits the gateway's API key. Set the policy once on
 A wrapper that declares its own policy keeps it. A CLI/TUI pair (`<stem>` /
 `<stem>-tui`) shares one policy the way it already shares `models`: it is one
 program on one backend.
-
-## Where it lives
-
-| Concern | File |
-|---------|------|
-| Policy rules (normalize, match, scope) | `server/lib/aiToolkit/internal/modelAccess.js` |
-| Storage + gateway inheritance | `server/lib/aiToolkit/providers.js` (`withGatewayModelAccess`) |
-| Schema | `server/lib/aiToolkit/validation.js` (`providerSchema.modelAccess`) |
-| The selecting-vs-executing seam | `server/services/provider/providers.js` (`getSelectableProviders` / `listSelectableProviders`) |
-| Applied to provider payloads | `server/routes/providers/presenter.js` (`presentProvider`) and `server/lib/aiToolkit/routes/providers.js` |
-| Applied to provider discovery and PortOS benchmark runs | `server/routes/modelPerformanceBenchmarks.js` |
-| Editor | `client/src/components/providers/ProviderModelAccess.jsx` |
-| Browser-side rules | `client/src/lib/providers/providerModelAccess.js` |
-
-The payload a client receives carries `models` (scoped), `modelCatalog` (the full
-advertised list, present only when something was hidden), `modelAccess` (the
-record's own policy), `modelAccessEffective` / `modelAccessSource` (the resolved
-one and where it came from) and `modelAccessHiddenCount`. **An editor that saves a
-model list must seed it from `modelCatalog`**, or an ordinary save persists the
-narrowed list over the real one.
