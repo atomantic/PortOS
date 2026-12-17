@@ -4,6 +4,7 @@ import { Boxes, CheckCircle2, AlertTriangle, Loader2, ImagePlus, Sparkles, Setti
 import EmptyState from '../components/EmptyState';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { createImageTo3dModel, getImageTo3dModel, listImageTo3dModels } from '../services/apiImageTo3d.js';
+import useLiveModelList from '../hooks/useLiveModelList';
 import { listBlenderModels } from '../services/apiBlenderModels.js';
 import { blenderModelStatusMeta } from '../lib/blenderModels.js';
 import NewBlenderModelForm from '../components/blenderModels/NewBlenderModelForm.jsx';
@@ -29,6 +30,11 @@ import { isTargetReady, unavailableReasonLabel } from '../lib/imageTo3dReasons';
 import { getNavPageForPath } from '../../../server/lib/navManifest.js';
 
 const BLENDER_EVENTS = ['blender-model:changed'];
+const fetchImageTo3dRecords = async () => {
+  const data = await listImageTo3dModels({ silent: true });
+  if (!Array.isArray(data)) throw new Error('Invalid model list');
+  return data;
+};
 
 export default function Media3D() {
   const [searchParams, updateParams] = useUrlParams();
@@ -63,38 +69,23 @@ export default function Media3D() {
   const [optionsOpen, setOptionsOpen] = useState(() => (
     window.matchMedia?.('(min-width: 1024px)').matches ?? false
   ));
-  // Existing image-to-3D records (newest-first) so the page doubles as a library:
-  // each links to its `/3d/:id` detail view.
-  const [records, setRecords] = useState([]);
-  const [recordsLoading, setRecordsLoading] = useState(true);
-  const [recordsError, setRecordsError] = useState(false);
+  // Existing image-to-3D records so the page doubles as a library; each links to its
+  // `/3d/:id` detail view. Kept live: one read per `image-to-3d:changed` row.
+  const imageLibrary = useLiveModelList({ list: fetchImageTo3dRecords, read: getImageTo3dModel, event: 'image-to-3d:changed' });
+  const records = imageLibrary.items;
+  const recordsLoading = imageLibrary.state === 'loading' && records.length === 0;
+  const recordsError = imageLibrary.state === 'error';
+  const loadRecords = imageLibrary.retry;
   // Central HF-token status (stored / env / cli) for the gated-model notice. `present`
   // is tri-state — see useHfTokenStatus; `null` means unknown, not absent.
   const { present: hfTokenPresent, source: hfTokenSource, refresh: refreshHfToken } = useHfTokenStatus();
   const mountedRef = useMounted(); // gate setState after the create awaits
 
-  const loadRecords = useCallback(() => {
-    setRecordsLoading(true);
-    setRecordsError(false);
-    listImageTo3dModels({ silent: true })
-      .then((data) => {
-        if (!Array.isArray(data)) throw new Error('Invalid model list');
-        if (mountedRef.current) setRecords(data);
-      })
-      .catch(() => { if (mountedRef.current) setRecordsError(true); })
-      .finally(() => { if (mountedRef.current) setRecordsLoading(false); });
-  }, [mountedRef]);
-
-  // Reactively fold a created/updated record into the library instead of
-  // re-fetching the whole list (we already hold the fresh row).
+  // Fold a created/updated record into the library (we already hold the fresh row).
   const patchRecord = useCallback((record) => {
-    if (!record?.id || !mountedRef.current) return;
-    setRecords((prev) => (prev.some((r) => r.id === record.id)
-      ? prev.map((r) => (r.id === record.id ? { ...r, ...record } : r))
-      : [record, ...prev]));
-  }, [mountedRef]);
-
-  useEffect(() => { loadRecords(); }, [loadRecords]);
+    if (!mountedRef.current) return;
+    imageLibrary.upsert(record);
+  }, [mountedRef, imageLibrary.upsert]);
 
   useEffect(() => {
     const desktopOptions = window.matchMedia?.('(min-width: 1024px)');
