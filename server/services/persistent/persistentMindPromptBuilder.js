@@ -29,6 +29,7 @@ import {
   buildPersistentMindVisibilityPrompt,
   readPersistentMindVisibility,
 } from './persistentMindVisibility.js';
+import { projectReportsNextResult, reportsNextStub } from './persistentMindReportsResult.js';
 import { readPersistentMindUserActionsPrompt } from './persistentMindUserActions.js';
 import { readPersistentMindVisitContinuationPrompt } from './persistentMindVisitContinuation.js';
 import { readPersistentMindWakeSignalsPrompt } from './persistentMindWakeSignals.js';
@@ -65,6 +66,10 @@ export const boundedToolResult = (result, toolName) => {
     }
     return bounded;
   }
+  // Reserved receipts, evidence state and the cursor outrank transcript prose.
+  if (isToolNamed({ name: toolName }, 'reports.next') && Array.isArray(result?.jobs)) {
+    return projectReportsNextResult(result, MAX_TOOL_RESULT_CHARS);
+  }
   // Delegated artifacts need their full source; the context-window fitting
   // below still compacts them explicitly when the selected mind cannot fit it.
   const limit = ['sandbox.delegate', 'sandbox_delegate'].includes(toolName) ? 100_000 : MAX_TOOL_RESULT_CHARS;
@@ -74,9 +79,13 @@ export const boundedToolResult = (result, toolName) => {
     : { truncated: true, preview: serialized.slice(0, limit) };
 };
 
+const isReportsNextReceipt = toolResult => isToolNamed(toolResult, 'reports.next') && Array.isArray(toolResult.result?.jobs);
+
 const compactToolResult = (toolResult, cap) => {
   const compacted = { ...toolResult };
-  if (toolResult.result !== undefined) {
+  if (isReportsNextReceipt(toolResult)) {
+    compacted.result = projectReportsNextResult(toolResult.result, cap);
+  } else if (toolResult.result !== undefined) {
     const serialized = JSON.stringify(toolResult.result);
     if (serialized.length > cap) compacted.result = { truncated: true, preview: serialized.slice(0, cap) };
   }
@@ -95,13 +104,16 @@ const compactToolResult = (toolResult, cap) => {
  * @param {number} maxChars
  * @returns {Array<object>}
  */
-function compactToolResultsToFit(results, maxChars) {
+export function compactToolResultsToFit(results, maxChars) {
   if (JSON.stringify(results).length <= maxChars) return results;
   for (const cap of TOOL_RESULT_COMPACTION_CAPS) {
     const compacted = results.map((toolResult) => compactToolResult(toolResult, cap));
     if (JSON.stringify(compacted).length <= maxChars) return compacted;
   }
-  const stubs = results.map(({ requestId, name, state }) => ({ requestId, name, state, compacted: true }));
+  const stubs = results.map((toolResult) => ({
+    requestId: toolResult.requestId, name: toolResult.name, state: toolResult.state, compacted: true,
+    ...(isReportsNextReceipt(toolResult) ? reportsNextStub(toolResult.result) : {}),
+  }));
   if (JSON.stringify(stubs).length <= maxChars) return stubs;
   // Long productive wakes can outgrow even the stubs. Keep recent receipts
   // within the actual context window; the executor still knows every attempt.
