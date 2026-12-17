@@ -166,6 +166,37 @@ it('keeps mobile history out of the accessibility tree until opened', async () =
   expect(showHistory).toHaveFocus();
 });
 
+it('traps focus in the mobile history dialog, inerts the editor and closes on Escape', async () => {
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+    matches: query !== '(min-width: 48rem)',
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  await renderTab();
+  const showHistory = screen.getByRole('button', { name: 'Show history' });
+  fireEvent.click(showHistory);
+
+  const dialog = screen.getByRole('dialog', { name: 'Daily log history' });
+  expect(dialog).toHaveAttribute('aria-modal', 'true');
+  expect(editor().closest('[inert]')).not.toBeNull();
+  const settings = screen.getByRole('button', { name: 'Daily log settings' });
+  expect(settings).toHaveAttribute('aria-expanded', 'false');
+  expect(settings).toHaveAttribute('type', 'button');
+
+  const closeHistory = screen.getByTitle('Close history');
+  expect(closeHistory).toHaveFocus();
+  fireEvent.keyDown(closeHistory, { key: 'Tab' });
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).not.toBe(closeHistory);
+  fireEvent.keyDown(document.activeElement, { key: 'Tab', shiftKey: true });
+  expect(dialog.contains(document.activeElement)).toBe(true);
+
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Daily log history' })).toBeNull();
+  expect(editor().closest('[inert]')).toBeNull();
+  expect(showHistory).toHaveFocus();
+});
+
 const backgroundTab = async () => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   await act(async () => {
