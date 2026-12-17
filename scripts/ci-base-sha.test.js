@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -386,6 +386,27 @@ describe('ci.yml node_modules restore/save separation', () => {
     expect(saveCacheSetting(raw['windows-server'], 'setup-server')).toBe("'true'");
     expect(saveCacheSetting(raw['windows-server'], 'setup-client')).toBe("'true'");
     expect(saveCacheSetting(raw['macos-native'], 'setup-server')).toBe("'true'");
+  });
+});
+
+describe('setup-node cache discipline', () => {
+  const github = join(dirname(fileURLToPath(import.meta.url)), '..', '.github');
+  const files = [
+    ...readdirSync(join(github, 'workflows')).filter(name => /\.ya?ml$/.test(name)).map(name => join('workflows', name)),
+    ...readdirSync(join(github, 'actions')).map(name => join('actions', name, 'action.yml'))
+      .filter(file => existsSync(join(github, file))),
+  ];
+
+  // setup-node v7 defaults package-manager-cache to true, so silence means an
+  // implicit npm cache restore and post-job save.
+  it('makes every setup-node step choose its npm caching explicitly', () => {
+    const steps = files.flatMap(file => readFileSync(join(github, file), 'utf8')
+      .split(/^(?= *- )/m)
+      .filter(step => /^ *(?:- )?uses: actions\/setup-node@/m.test(step))
+      .map(step => ({ file, step })));
+    expect(steps.length).toBeGreaterThan(0);
+    const implicit = steps.filter(({ step }) => !/^ +(?:cache: *\S|package-manager-cache: false\s*$)/m.test(step));
+    expect(implicit.map(({ file }) => file)).toEqual([]);
   });
 });
 
