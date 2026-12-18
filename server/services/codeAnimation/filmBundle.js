@@ -24,6 +24,7 @@ import { HISTORY_UNCHANGED, mutateVideoHistory, readHistorySnapshot } from '../v
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { emitCodeAnimationChanged } from './events.js';
 import { requireFilmProject, codeAnimationFilmOwner } from './films.js';
+import { createImportedFilmRecord } from './projectStore.js';
 import { validateProductionFilmBundle } from './filmBundleManifest.js';
 
 const bad = message => new ServerError(message, { status: 400, code: 'PRODUCTION_FILM_BUNDLE_INVALID' });
@@ -259,7 +260,7 @@ export async function importProductionFilmBundle(path, { signal } = {}) {
         const data = { kind: 'film', title: project.title, film, ...(acceptedOutput ? { acceptedOutput } : {}),
           bundleImport: { archiveSha256: archiveHash, instanceId: instance, sourceProject: project, sourceCatalog: manifest.catalog,
             sourceVideoHistory: manifest.videoHistory, catalogReport, notes, media: [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(keyOf(asset.area, asset.filename)).filename })) } };
-        await client.query('INSERT INTO code_animation_projects (id, title, data) VALUES ($1, $2, $3)', [id, project.title, data]);
+        await createImportedFilmRecord(client, id, project.title, data);
         return { project: { ...data, id, title: project.title }, report: { reusedImport: false, catalog: catalogReport, notes } };
       }));
       emitCodeAnimationChanged(id);
