@@ -30,7 +30,7 @@ vi.mock('../services/writersRoom/filmBundleCatalogCommit.js', async original => 
 });
 vi.mock('../lib/staticImportGraph.js', async original => ({ ...await original(), staticImportSpecifiersFromSource: vi.fn(() => []) }));
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
-vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => fixture.instance, UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../services/codeAnimation/execution.js', async original => ({ ...await original(), getCodeAnimationExecution: async () => ({ executionMode: 'contained', lanes: { blender: { ready: false } }, tools: { blender: {} } }) }));
 const { checkHealth, close, ensureSchema, query } = await import('../lib/db.js');

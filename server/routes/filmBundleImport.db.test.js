@@ -27,7 +27,7 @@ vi.mock('../lib/paths.js', async original => {
   return { ...actual, PATHS: dynamic };
 });
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
-vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'film-bundle-test', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../lib/pgFileFacade.js', async original => ({ ...await original(), isFileBackend: () => !fixture.importPg }));
 vi.mock('../services/writersRoom/db.js', async original => {

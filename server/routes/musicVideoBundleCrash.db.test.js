@@ -49,7 +49,7 @@ vi.mock('../services/musicVideo/projects/projectsDB.js', async original => {
   } };
 });
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
-vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'fictional-music-video-crash-install', UNKNOWN_INSTANCE_ID: 'unknown' }));
 const { checkHealth, close, ensureSchema, query } = await import('../lib/db.js');
 const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));

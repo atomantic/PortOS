@@ -32,7 +32,7 @@ vi.mock('../lib/paths.js', async original => {
   return { ...actual, PATHS: new Proxy({}, { get: (_target, key) => wrapped.PATHS[key] }) };
 });
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
-vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'fictional-production-crash-install', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../services/codeAnimation/projectStore.js', async original => {
   const actual = await original();

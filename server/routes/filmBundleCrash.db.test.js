@@ -35,7 +35,7 @@ const proxy = actual => {
 };
 vi.mock('../lib/paths.js', async original => proxy(await original()));
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
-vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'fictional-film-crash-install', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../lib/pgFileFacade.js', async original => ({ ...await original(), isFileBackend: () => !fixture.importPg }));
 vi.mock('../services/writersRoom/db.js', async original => {

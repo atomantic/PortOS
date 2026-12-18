@@ -24,7 +24,7 @@ const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-db
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../lib/paths.js', async original => makeProxy(await original()));
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
-vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'daw-bundle-test', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({
   enqueueJob: async job => { fixture.jobs.push(job); return { jobId: 'fictional-job' }; },

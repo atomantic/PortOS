@@ -21,7 +21,7 @@ vi.mock('../lib/pgFileFacade.js', async original => {
   return { ...actual, isFileBackend: () => false, createRecordStoreBackendSelector: options => actual.createRecordStoreBackendSelector({ ...options, isTestMode: () => false }) };
 });
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
-vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => fixture.instance, UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../services/musicVideo/projects/projectsDB.js', async original => {
   const actual = await original();
