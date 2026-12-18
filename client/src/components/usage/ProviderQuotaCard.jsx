@@ -40,25 +40,23 @@ export default function ProviderQuotaCard({ quota, resetTimeZone, onRefresh, ref
 
   return (
     <div className="min-w-0 bg-port-card border border-port-border rounded-lg p-2 sm:rounded-xl sm:p-4">
-      <div className="flex items-center justify-between gap-1 sm:gap-2 mb-1 sm:mb-2">
-        {/* min-w-0 so the provider name shrinks with the card instead of being
-            crushed to nothing by the fixed-width controls beside it. */}
-        <div className="flex min-w-0 items-center gap-2">
-          {quotaRings.length > 0 && (
-            <div className="hidden sm:block shrink-0">
-              <GreebleRings
-                rings={quotaRings}
-                tone={quotaRingTone}
-                width={32}
-                height={32}
-                className="rounded"
-                title={measuredLimits.slice(0, 4).map((l) => `${l.label}: ${l.percentUsed}% used`).join(' · ')}
-                decorative
-              />
-            </div>
-          )}
-          <h3 className="min-w-0 text-sm sm:text-base font-semibold text-white truncate">{quota.label}</h3>
-        </div>
+      <div className="flex items-center gap-1.5 sm:gap-2 mb-1 sm:mb-2">
+        {quotaRings.length > 0 && (
+          <span className="hidden sm:inline-flex shrink-0">
+            <GreebleRings
+              rings={quotaRings}
+              tone={quotaRingTone}
+              width={32}
+              height={32}
+              className="rounded"
+              title={measuredLimits.slice(0, 4).map((l) => `${l.label}: ${l.percentUsed}% used`).join(' · ')}
+              decorative
+            />
+          </span>
+        )}
+        {/* min-w-0 flex-1 keeps the heading a direct child of the header row so
+            it shrinks beside fixed-width controls without adding a wrapper div. */}
+        <h3 className="min-w-0 flex-1 text-sm sm:text-base font-semibold text-white truncate">{quota.label}</h3>
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {quota.plan && quota.plan !== 'unknown' && (
             <Pill tone="context" size="xs" className="hidden sm:inline-flex">{quota.plan}</Pill>
