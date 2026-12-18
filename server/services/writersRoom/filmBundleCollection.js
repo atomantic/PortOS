@@ -1,9 +1,10 @@
 /** Publish an image-only imported Film collection without replacing a record. */
 import { isDeepStrictEqual } from 'node:util';
-import { mkdir } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterTransactionCommit } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { syncDirectory } from '../../lib/fileUtils.js';
 import { announceNewCollection, mediaCollectionStore, sanitizeCollection } from '../mediaCollections/collectionStore.js';
 
 export async function publishFilmCollection(source, id, published, client) {
@@ -26,16 +27,32 @@ export async function publishFilmCollection(source, id, published, client) {
     if (current) {
       if (!isDeepStrictEqual(current, candidate)) throw new ServerError('Film collection identity conflicts with an existing collection', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     } else {
-      // loadOne returns null for both absent and corrupt records. Claim the
-      // directory exclusively before using the store's replacing writer, so a
-      // corrupt or unrecognized existing record can never be overwritten.
+      // A crash can leave an empty claimed directory. Resume it without ever
+      // replacing an index: link a complete synced file into place exclusively.
       await mkdir(store.dir, { recursive: true });
-      try { await mkdir(join(store.dir, id)); }
+      const directory = join(store.dir, id);
+      try { await mkdir(directory); }
       catch (error) {
-        if (error.code === 'EEXIST') throw new ServerError('Film collection directory already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
-        throw error;
+        if (error.code !== 'EEXIST') throw error;
+        const info = await lstat(directory);
+        if (!info.isDirectory() || (await readdir(directory)).length) {
+          throw new ServerError('Film collection directory already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+        }
       }
-      await store.saveOneNow(id, candidate);
+      const scratch = await mkdtemp(join(store.dir, '.film-collection-'));
+      try {
+        const staged = join(scratch, 'index.json');
+        const file = await open(staged, 'wx', 0o600);
+        try { await file.writeFile(JSON.stringify(candidate, null, 2)); await file.sync(); } finally { await file.close(); }
+        try { await link(staged, join(directory, 'index.json')); }
+        catch (error) {
+          if (error.code === 'EEXIST') throw new ServerError('Film collection record already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+          throw error;
+        }
+        await syncDirectory(directory);
+        await syncDirectory(store.dir);
+        store.invalidateBulkReadCache();
+      } finally { await rm(scratch, { recursive: true, force: true }); }
     }
   });
   if (client) afterTransactionCommit(client, () => announceNewCollection(id));
