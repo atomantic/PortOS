@@ -21,7 +21,7 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS } from './designerStyles';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack } from '../../services/apiTracks.js';
 import { loadSavedCodeSong, savedCodeSongPath } from './studio/savedCodeSong.js';
-import { activeRenderId, dawTakePath } from './daw/dawArrangement.js';
+import { activeRenderId, dawTrackProjectPath } from './daw/dawArrangement.js';
 import DawTrackPicker from './daw/DawTrackPicker';
 import DawProjectLoader from './daw/DawProjectLoader';
 import OpenCodeInDaw, { DAW_CODE_LANGUAGES } from './daw/OpenCodeInDaw';
@@ -136,10 +136,10 @@ export default function MusicCodeStudio() {
             <button type="button" className={GHOST_BTN} onClick={() => copyToClipboard(new URL(songPath, window.location.origin).href, 'Track link copied')}>
               Copy track link
             </button>
-            <Link className={GHOST_BTN} to={dawTakePath(linkedTrackId, linkedRenderId)}>Arrange saved take</Link>
+            <Link className={GHOST_BTN} to={dawTrackProjectPath(linkedTrackId)}>Open project</Link>
           </>
         )}
-        codeActions={({ code, language: editorLanguage, hasCode, locked }) => DAW_CODE_LANGUAGES.includes(editorLanguage) && hasCode && (
+        codeActions={({ code, language: editorLanguage, hasCode, locked }) => !alreadyOpen && DAW_CODE_LANGUAGES.includes(editorLanguage) && hasCode && (
           <OpenCodeInDaw code={code} language={editorLanguage} title={songTitle.trim() || codeSongTitle(brief)} disabled={locked} />
         )}
         starter={scoreStarter(state?.synthStarter)}

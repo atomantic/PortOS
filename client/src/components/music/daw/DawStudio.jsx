@@ -13,18 +13,19 @@ import { AudioWaveform, Loader2, Plus, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { timeAgo } from '../../../lib/formatters';
-import { createDawSession, deleteDawSession, importDawBundle, importDawTrack } from '../../../services/apiDaw.js';
+import { createDawSession, deleteDawSession, importDawBundle, importDawTrack, openDawTrackProject } from '../../../services/apiDaw.js';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { getTrack } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import DawTrackPicker from './DawTrackPicker';
+import DawProjectLoader from './DawProjectLoader';
 import { dawSessionPath, useDawSessionList } from './useDawSessionList.js';
 
 const MusicCodeStudio = lazyWithReload(() => import('../MusicCodeStudio'));
 const DawWorkspace = lazyWithReload(() => import('./DawWorkspace'));
 
-function NewSessionForm({ defaultTitle = 'Untitled session', busyLabel = 'Creating…', submitLabel = 'New session', onCreate }) {
+function NewSessionForm({ defaultTitle = 'Untitled project', busyLabel = 'Creating…', submitLabel = 'New project', onCreate }) {
   const [title, setTitle] = useState(defaultTitle);
   const [bpm, setBpm] = useState(120);
   const [busy, setBusy] = useState(false);
@@ -35,11 +36,11 @@ function NewSessionForm({ defaultTitle = 'Untitled session', busyLabel = 'Creati
     if (busy || !title.trim()) return;
     setBusy(true);
     setError('');
-    await onCreate({ title: title.trim(), bpm: Number(bpm) || 120 }).catch((err) => setError(err?.message || 'Could not create the session'));
+    await onCreate({ title: title.trim(), bpm: Number(bpm) || 120 }).catch((err) => setError(err?.message || 'Could not create the project'));
     setBusy(false);
   };
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-2" aria-label="New DAW session">
+    <form onSubmit={submit} className="flex flex-wrap items-end gap-2" aria-label="New DAW project">
       <div className="min-w-48 flex-1">
         <label htmlFor="daw-new-title" className={LABEL_CLASS}>Title</label>
         <input id="daw-new-title" className={FIELD_CLASS} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} />
@@ -86,11 +87,12 @@ function SessionList() {
       {/* Glass cards create stacking contexts; raise the search card, not just its dropdown. */}
       <section className="relative focus-within:z-30 rounded-lg border border-port-border bg-port-card p-4">
         <h2 className="mb-1 text-sm font-semibold text-white">Music workspace</h2>
-        <p className="mb-3 text-xs text-gray-400">Open an existing take, or write, revise and render a track with PortOS Synth, SuperCollider, Tone.js or Strudel.</p>
+        <p className="mb-3 text-xs text-gray-400">Open an existing music project, or write, revise and render a track with PortOS Synth, SuperCollider, Tone.js or Strudel.</p>
         <DawTrackPicker />
+        <div className="mt-2"><DawProjectLoader showManage={false} /></div>
       </section>
       <section className="rounded-lg border border-port-border bg-port-card p-4">
-        <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white"><AudioWaveform className="h-4 w-4" /> DAW sessions</h2>
+        <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white"><AudioWaveform className="h-4 w-4" /> DAW projects</h2>
         <p className="mb-3 text-xs text-gray-400">
           Arrange audio takes, PortOS Synth and SuperCollider parts on one timeline, mix them, and bounce the result to a track.
         </p>
@@ -103,11 +105,11 @@ function SessionList() {
         {bundleError && <p role="alert" className="mt-2 text-xs text-port-error">{bundleError}</p>}
       </details>
       {list.status === 'error' ? (
-        <LoadFailedState title="Could not load DAW sessions" hint={list.error} onRetry={list.reload} />
+        <LoadFailedState title="Could not load DAW projects" hint={list.error} onRetry={list.reload} />
       ) : list.status === 'loading' && !list.sessions.length ? (
-        <p className="text-xs text-gray-500">Loading sessions…</p>
+        <p className="text-xs text-gray-500">Loading projects…</p>
       ) : !list.sessions.length ? (
-        <p className="text-xs text-gray-500">No sessions yet. Create one above, or use “Open in DAW” on a track take.</p>
+        <p className="text-xs text-gray-500">No projects yet. Create one above, or use “Open in DAW” on a track take.</p>
       ) : (
         <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
           {list.sessions.map((session) => (
@@ -178,7 +180,7 @@ function NewSession() {
     setError('');
     await importDawTrack(id, take, { silent: true })
       .then(() => navigate(dawSessionPath(id), { replace: true }))
-      .catch((err) => setError(err?.message || 'Could not add the take to that session'));
+      .catch((err) => setError(err?.message || 'Could not add the take to that project'));
     setAppending(null);
   };
 
@@ -187,18 +189,18 @@ function NewSession() {
     <div className="mx-auto max-w-3xl space-y-4">
       <section className="rounded-lg border border-port-border bg-port-card p-4">
         <h2 className="mb-3 text-sm font-semibold text-white">
-          {take ? `Open “${sourceTitle || '…'}” in a new session` : 'New DAW session'}
+          {take ? `Open “${sourceTitle || '…'}” in a new project` : 'New DAW project'}
         </h2>
         {track.status === 'loading' ? <p className="text-xs text-gray-500">Loading track…</p> : (
-          <NewSessionForm defaultTitle={sourceTitle || 'Untitled session'} submitLabel={take ? 'Create with this take' : 'New session'} onCreate={create} />
+          <NewSessionForm defaultTitle={sourceTitle || 'Untitled project'} submitLabel={take ? 'Create with this take' : 'New project'} onCreate={create} />
         )}
       </section>
       {take && (
         <section className="rounded-lg border border-port-border bg-port-card p-4">
-          <h2 className="mb-2 text-sm font-semibold text-white">…or add it to an existing session</h2>
+          <h2 className="mb-2 text-sm font-semibold text-white">…or add it to an existing project</h2>
           {error && <p role="alert" className="mb-2 text-xs text-port-error">{error}</p>}
-          {list.status === 'error' ? <LoadFailedState title="Could not load DAW sessions" hint={list.error} onRetry={list.reload} />
-            : !list.sessions.length ? <p className="text-xs text-gray-500">{list.status === 'loading' ? 'Loading sessions…' : 'No sessions yet.'}</p> : (
+          {list.status === 'error' ? <LoadFailedState title="Could not load DAW projects" hint={list.error} onRetry={list.reload} />
+            : !list.sessions.length ? <p className="text-xs text-gray-500">{list.status === 'loading' ? 'Loading projects…' : 'No projects yet.'}</p> : (
               <ul className="space-y-1">
                 {list.sessions.map((session) => (
                   <li key={session.id} className="flex items-center justify-between gap-2">
@@ -216,9 +218,27 @@ function NewSession() {
   );
 }
 
+function TrackProject({ trackId }) {
+  const navigate = useNavigate();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError('');
+    openDawTrackProject(trackId, { silent: true })
+      .then(({ id }) => { if (live) navigate(dawSessionPath(id), { replace: true }); })
+      .catch((err) => { if (live) setError(err?.message || 'Could not open the project'); });
+    return () => { live = false; };
+  }, [attempt, navigate, trackId]);
+  return error
+    ? <LoadFailedState title="Could not open the DAW project" hint={error} onRetry={() => setAttempt((n) => n + 1)} />
+    : <p role="status" className="p-4 text-sm text-port-text-muted">Opening music project…</p>;
+}
+
 export default function DawStudio() {
-  const { id, language } = useParams();
+  const { id, language, trackId } = useParams();
   if (id === 'code' || language) return <div className="min-h-0 flex-1 overflow-auto"><MusicCodeStudio /></div>;
+  if (trackId) return <TrackProject key={trackId} trackId={trackId} />;
   if (!id) return <div className="min-h-0 flex-1 overflow-auto p-4"><SessionList /></div>;
   if (id === 'new') return <div className="min-h-0 flex-1 overflow-auto p-4"><NewSession /></div>;
   return <DawWorkspace key={id} sessionId={id} />;

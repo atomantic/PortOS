@@ -497,7 +497,7 @@ export default function DawWorkspace({ sessionId }) {
       {/* Compact single-row DAW studio bar */}
       <header className="port-studio-bar flex shrink-0 flex-wrap items-end gap-x-2 gap-y-1 border-b border-port-border bg-port-card/70 px-2.5 py-1.5">
         <DawProjectLoader sessionId={session.id} />
-        <CommitText id={`${prefix}-title`} label="Session" value={session.title} maxLength={200} onCommit={(title) => setField({ title })} className="min-w-36 flex-1 max-w-xs" />
+        <CommitText id={`${prefix}-title`} label="Project" value={session.title} maxLength={200} onCommit={(title) => setField({ title })} className="min-w-36 flex-1 max-w-xs" />
         <CommitNumber id={`${prefix}-bpm`} label="BPM" value={session.bpm} min={30} max={300} onCommit={(bpm) => setField({ bpm })} className="w-16" />
         <div className="flex items-end gap-0.5">
           <CommitNumber id={`${prefix}-beats`} label="Meter" integer value={session.timeSignature[0]} min={1} max={32}

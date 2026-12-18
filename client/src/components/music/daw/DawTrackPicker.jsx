@@ -8,7 +8,7 @@ import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import CodeSongLibrary from '../studio/CodeSongLibrary';
 import { LANGUAGE_LABELS } from '../codePanelLanguages.js';
 import { savedCodeSongPath } from '../studio/savedCodeSong.js';
-import { dawTakePath } from './dawArrangement.js';
+import { dawTakePath, dawTrackProjectPath } from './dawArrangement.js';
 import { isLibraryAudioName } from './dawWav.js';
 
 function TakeAction({ track, renderId, onImport, busy }) {
@@ -118,7 +118,10 @@ function TrackTakes({ selected, onImport, busy, onClose }) {
     <section className="rounded border border-port-border p-2" aria-label={`Takes for ${selected.title}`}>
       <div className="mb-1 flex items-center justify-between gap-2">
         <h3 className="truncate text-sm font-medium text-white">{selected.title}</h3>
-        <button type="button" className={GHOST_BTN} onClick={onClose}>Close takes</button>
+        <div className="flex flex-wrap justify-end gap-1">
+          {!onImport && <Link className={GHOST_BTN} to={dawTrackProjectPath(selected.trackId)}>Open project</Link>}
+          <button type="button" className={GHOST_BTN} onClick={onClose}>Close takes</button>
+        </div>
       </div>
       {state.status === 'error' ? <LoadFailedState title="Could not load takes" hint={state.error} onRetry={() => setAttempt((n) => n + 1)} />
         : state.status === 'loading' ? <p role="status" className="text-xs text-gray-500">Loading takes…</p>

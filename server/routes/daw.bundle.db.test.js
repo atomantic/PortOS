@@ -56,21 +56,22 @@ const title = `Fictional DAW transaction ${randomUUID()}`;
 const largeTitle = `Fictional large DAW ${randomUUID()}`;
 const bounceTitle = `Fictional DAW bounce ${randomUUID()}`;
 const linkedTitle = `Fictional linked DAW ${randomUUID()}`;
+const legacyTitle = `Fictional legacy DAW ${randomUUID()}`;
 const { PATHS } = await import('../lib/fileUtils.js');
 const { dawBounceJobSchema } = await import('../lib/daw/dawValidation.js');
-const { createTrack } = await import('../services/tracks/index.js');
+const { createTrack, buildRenderAppend, mutateTrackRenders } = await import('../services/tracks/index.js');
 const { getTrack } = await import('../services/tracks/index.js');
 const { createArtist } = await import('../services/artists/index.js');
 const { createAlbum, getAlbum, updateAlbum } = await import('../services/albums/index.js');
 const { bounceDaw } = await import('../services/dawSessions/bounce.js');
-const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
+const { findFfmpeg, findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
 const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./daw.js');
 
 afterAll(async () => {
   if (ready) {
-    const titles = [title, largeTitle, bounceTitle, linkedTitle];
+    const titles = [title, largeTitle, bounceTitle, linkedTitle, legacyTitle];
     const records = await query('SELECT id FROM daw_sessions WHERE title = ANY($1) UNION ALL SELECT id FROM tracks WHERE title = ANY($1)', [titles]);
     await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [records.rows.map(row => row.id)]);
     await query('DELETE FROM daw_sessions WHERE title = ANY($1)', [titles]);
@@ -82,6 +83,45 @@ afterAll(async () => {
     await close();
   }
   cleanup();
+});
+
+it.skipIf(!ready)('initializes a legacy project once in PostgreSQL and preserves later edits', async () => {
+  const beforeJobs = fixture.jobs.length;
+  const ffmpeg = await findFfmpeg();
+  expect(ffmpeg).toBeTruthy();
+  const audioFilename = `old-${randomUUID()}.wav`;
+  await mkdir(PATHS.music, { recursive: true });
+  expect((await runFfmpegProcess({ bin: ffmpeg, args: ['-f', 'lavfi', '-i',
+    'sine=frequency=440:sample_rate=48000:duration=1', join(PATHS.music, audioFilename)] })).ok).toBe(true);
+  const track = await createTrack({ title: legacyTitle });
+  await mutateTrackRenders(track.id, (current) => buildRenderAppend(current, {
+    audioFilename, engine: 'tonejs', source: 'code-render', durationSec: 1,
+    codeProvenance: { language: 'tonejs', source: '// fictional legacy score' },
+  }));
+  const app = express();
+  app.use(express.json());
+  app.use('/api/daw', routes);
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  const send = (path, method, body) => fetch(base + path, {
+    method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  try {
+    const responses = await Promise.all(Array.from({ length: 4 }, () => send('/projects/open-track', 'POST', { trackId: track.id })));
+    expect(responses.map(res => res.status)).toEqual([200, 200, 200, 200]);
+    const projects = await Promise.all(responses.map(res => res.json()));
+    expect(new Set(projects.map(({ id }) => id)).size).toBe(1);
+    const path = `/sessions/${projects[0].id}`;
+    expect((await send(path, 'PATCH', { bpm: 92 })).status).toBe(200);
+    const reopened = await send('/projects/open-track', 'POST', { trackId: track.id });
+    expect(await reopened.json()).toMatchObject({ id: projects[0].id, bpm: 92, trackId: track.id });
+    const rows = await query('SELECT id FROM daw_sessions WHERE title = $1', [legacyTitle]);
+    expect(rows.rows).toEqual([{ id: projects[0].id }]);
+    expect(fixture.jobs).toHaveLength(beforeJobs);
+  } finally {
+    await closeLoopbackServer(server);
+  }
 });
 
 it.skipIf(!ready)('retains matching artist and album links and refuses a conflicting album', async () => {

@@ -31,7 +31,7 @@ vi.mock('../../hooks/useDefaultModel', () => ({
   defaultModelSelection: () => ({ providerId: 'provider-1', model: 'model-1', effort: 'medium' }),
 }));
 vi.mock('../../services/apiTracks.js', () => ({ createTrack: vi.fn(), getTrack: vi.fn() }));
-vi.mock('../../services/apiDaw.js', () => ({ createDawSession: vi.fn(), listDawSessions: vi.fn(async () => []) }));
+vi.mock('../../services/apiDaw.js', () => ({ createDawSession: vi.fn(), listDawProjects: vi.fn(async () => ({ sessions: [], library: [] })) }));
 
 function LocationDisplay() {
   const location = useLocation();
@@ -105,7 +105,7 @@ describe('<MusicCodeStudio>', () => {
       { id: 'mix-1', audioFilename: 'mix.wav', codeProvenance: { language: 'tonejs' } },
     ] }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/code/tonejs/track-3/mix-1'));
-    expect(screen.getByRole('link', { name: 'Arrange saved take' })).toHaveAttribute('href', '/music/daw/new?trackId=track-3&renderId=mix-1');
+    expect(screen.getByRole('link', { name: 'Open project' })).toHaveAttribute('href', '/music/daw/track/track-3');
     expect(getTrack).not.toHaveBeenCalled();
     expect(createDawSession).not.toHaveBeenCalled();
   });

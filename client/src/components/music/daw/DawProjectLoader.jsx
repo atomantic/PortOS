@@ -1,9 +1,11 @@
 import { useNavigate } from '../../../lib/router/index.js';
+import { LANGUAGE_LABELS } from '../codePanelLanguages';
+import { dawTrackProjectPath } from './dawArrangement.js';
 import { dawSessionPath, useDawSessionList } from './useDawSessionList.js';
 
-export default function DawProjectLoader({ sessionId }) {
+export default function DawProjectLoader({ sessionId, showManage = true }) {
   const navigate = useNavigate();
-  const { sessions, status } = useDawSessionList();
+  const { sessions, library, status } = useDawSessionList({ includeLibrary: true });
   const prompt = status === 'loading' ? 'Loading projects…' : status === 'error' ? 'Projects unavailable' : 'Open project…';
 
   return (
@@ -13,12 +15,15 @@ export default function DawProjectLoader({ sessionId }) {
       value=""
       onChange={(event) => {
         const id = event.currentTarget.value;
-        if (id) navigate(id === 'manage' ? '/music/daw' : dawSessionPath(id));
+        if (id) navigate(id === 'manage' ? '/music/daw' : id.startsWith('track-') ? dawTrackProjectPath(id) : dawSessionPath(id));
       }}
     >
       <option value="" disabled>{prompt}</option>
       {sessions.filter(({ id }) => id !== sessionId).map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
-      <option value="manage">Manage projects…</option>
+      {library.length > 0 && <optgroup label="Existing code tracks">
+        {library.map(({ trackId, title, language }) => <option key={trackId} value={trackId}>{title} · {LANGUAGE_LABELS[language] || language}</option>)}
+      </optgroup>}
+      {showManage && <option value="manage">Manage projects…</option>}
     </select>
   );
 }

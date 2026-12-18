@@ -144,6 +144,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
                       h(Route, { path: '/film/:workId/shot/:shotId', element: h(Film) }),
                       h(Route, { path: '/film/:workId/script/:shotId?', element: h(Film, { script: true }) }),
                       h(Route, { path: '/music/daw/:id?', element: h(DawStudio) }),
+                      h(Route, { path: '/music/daw/track/:trackId', element: h(DawStudio) }),
                       h(Route, {
                         path: '/dashboard-dock',
                         element: h('div', { className: 'flex h-full flex-col p-2' },
@@ -186,10 +187,13 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     await page.route('**/api/**', (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname.startsWith('/api/writers-room/works/')) return route.fulfill({ json: SYNTHETIC_WORK });
-      if (pathname === '/api/daw/sessions') return route.fulfill({ json: [
+      if (pathname === '/api/daw/projects') return route.fulfill({ json: { sessions: [
         { id: 'daw-demo', title: SYNTHETIC_DAW.title, bpm: 120, timeSignature: [4, 4], laneCount: 1 },
         { id: 'daw-next', title: 'Second session', bpm: 120, timeSignature: [4, 4], laneCount: 1 },
-      ] });
+      ], library: [{ trackId: 'track-example', title: 'Existing coded song', language: 'synth' }] } });
+      if (pathname === '/api/daw/sessions') return route.fulfill({ json: [] });
+      if (pathname === '/api/daw/projects/open-track') return route.fulfill({ json: { id: 'daw-library' } });
+      if (pathname === '/api/daw/sessions/daw-library') return route.fulfill({ json: { ...SYNTHETIC_DAW, id: 'daw-library', title: 'Existing coded song' } });
       if (pathname === '/api/daw/sessions/daw-next') return route.fulfill({ json: { ...SYNTHETIC_DAW, id: 'daw-next', title: 'Second session' } });
       if (pathname.startsWith('/api/daw/sessions/')) return route.fulfill({ json: SYNTHETIC_DAW });
       if (pathname === '/api/tracks') {
@@ -319,7 +323,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await wireRoutes(page);
       await page.goto(`${fixture.origin}dock-test?route=/music/daw&theme=lumen-glass-day`);
       await page.getByRole('combobox', { name: 'Search tracks' }).fill('Fictional tape');
-      const form = await page.getByRole('form', { name: 'New DAW session' }).boundingBox();
+      const form = await page.getByRole('form', { name: 'New DAW project' }).boundingBox();
       const options = page.getByRole('option', { name: /^Fictional tape/ });
       await options.first().waitFor();
       let chosen;
@@ -336,7 +340,10 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await page.getByRole('region', { name: `Takes for ${title}` }).waitFor();
       await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=lumen-glass-day`);
       await page.getByRole('combobox', { name: 'Open DAW project' }).selectOption('daw-next');
-      await expect.poll(() => page.getByRole('textbox', { name: 'Session', exact: true }).inputValue()).toBe('Second session');
+      await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue()).toBe('Second session');
+      await page.getByRole('combobox', { name: 'Open DAW project' }).selectOption('track-example');
+      await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue()).toBe('Existing coded song');
+      expect(await page.getByRole('form', { name: 'New DAW project' }).count()).toBe(0);
     } finally {
       await page.close();
     }

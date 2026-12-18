@@ -32,7 +32,7 @@ vi.mock('../services/mediaJobQueue/index.js', () => ({
 }));
 
 const { PATHS } = await import('../lib/fileUtils.js');
-const { createTrack } = await import('../services/tracks/index.js');
+const { createTrack, getTrack, buildRenderAppend, mutateTrackRenders } = await import('../services/tracks/index.js');
 const { default: routes } = await import('./daw.js');
 const app = express();
 // The production body limit: a compiled song can be several hundred KiB.
@@ -106,6 +106,49 @@ it.skipIf(!ffmpeg || !ffprobe)('seeds from the active take and appends aligned s
   expect((await api('post', '/sessions', { title: 'Missing', source: { libraryFilename: 'missing.wav' } })).status).toBe(404);
   expect((await api('post', `${base}/import-track`, { libraryFilename: '../fixture.wav' })).status).toBe(400);
   expect((await api('get', '/sessions')).body.map((item) => item.id)).toEqual(before);
+});
+
+it.skipIf(!ffmpeg || !ffprobe)('opens legacy code tracks as editable projects once, without changing the saved takes', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const audioFilename = 'legacy-code.wav';
+  const tone = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-f', 'lavfi', '-i',
+    'sine=frequency=440:sample_rate=48000:duration=1', join(PATHS.music, audioFilename)] });
+  expect(tone.ok).toBe(true);
+  const candidates = await Promise.all(['walzer', 'supercollider', 'tonejs', 'strudel'].map(async language => {
+    const track = await createTrack({ title: `Legacy ${language}` });
+    const source = `// stored ${language} source`;
+    await mutateTrackRenders(track.id, (current) => buildRenderAppend(current, {
+      audioFilename, source: 'code-render', engine: language, durationSec: 1,
+      codeProvenance: { source, language, settings: { tempoBpm: 99 } },
+    }));
+    return { language, track: await getTrack(track.id), source };
+  }));
+  const ids = candidates.map(({ track }) => track.id);
+  const before = (await api('get', '/projects')).body;
+  expect(before.library.filter(({ trackId }) => ids.includes(trackId))).toHaveLength(4);
+  expect(before.sessions.some(({ trackId }) => ids.includes(trackId))).toBe(false);
+  const jobCount = jobs.size;
+  for (const { language, track, source } of candidates) {
+    const results = await Promise.all(Array.from({ length: 3 }, () => api('post', '/projects/open-track', { trackId: track.id })));
+    expect(results.map(({ status }) => status)).toEqual([200, 200, 200]);
+    expect(new Set(results.map(({ body }) => body.id)).size).toBe(1);
+    const project = results[0].body;
+    const lane = project.lanes[0];
+    expect(lane.clips[0]).toMatchObject({ audioFilename, sourceTrackId: track.id, sourceRenderId: track.renders[0].id });
+    if (language === 'walzer') expect(lane).toMatchObject({ kind: 'synth', synthSource: source });
+    else if (language === 'supercollider') expect(lane).toMatchObject({ kind: 'supercollider', scSource: source });
+    else expect(lane.kind).toBe('audio');
+    await api('patch', `/sessions/${project.id}`, { title: 'Edited project', bpm: 111 });
+    expect((await api('post', '/projects/open-track', { trackId: track.id })).body).toMatchObject({ id: project.id, title: 'Edited project', bpm: 111 });
+    expect(await getTrack(track.id)).toEqual(track);
+  }
+  expect(jobs.size).toBe(jobCount);
+  const after = (await api('get', '/projects')).body;
+  expect(after.sessions.filter(({ trackId }) => ids.includes(trackId))).toHaveLength(4);
+  expect(after.library.some(({ trackId }) => ids.includes(trackId))).toBe(false);
+  const first = after.sessions.find(({ trackId }) => trackId === ids[0]);
+  await api('delete', `/sessions/${first.id}`);
+  expect((await api('post', '/projects/open-track', { trackId: ids[0] })).status).toBe(409);
 });
 
 it.skipIf(!ffmpeg || !ffprobe)('places a generated take as the only clip of its own lane', async () => {

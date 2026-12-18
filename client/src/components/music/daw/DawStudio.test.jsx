@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
-  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack, listDawSessions, patchDawSession,
+  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack, listDawSessions, openDawTrackProject, patchDawSession,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import { createTrack, getTrack, listMusicLibrary, searchTrackSummaries, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
@@ -13,7 +13,9 @@ import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthL
 import { validateSynthScore } from '../synthPlayer';
 
 vi.mock('../../../services/apiDaw.js', () => ({
-  listDawSessions: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
+  listDawSessions: vi.fn(async () => []),
+  listDawProjects: vi.fn(async () => ({ sessions: await listDawSessions(), library: [] })),
+  openDawTrackProject: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
   deleteDawSession: vi.fn(), exportDawBundle: vi.fn(), importDawBundle: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
   dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
 }));
@@ -93,6 +95,7 @@ const renderAt = (path) => render(
     <Suspense fallback={<p>loading</p>}>
       <Routes>
         <Route path="/music/:tab" element={<><LocationDisplay /><DawStudio /></>} />
+        <Route path="/music/daw/track/:trackId" element={<><LocationDisplay /><DawStudio /></>} />
         <Route path="/music/:tab/:id" element={<><LocationDisplay /><DawStudio /></>} />
       </Routes>
     </Suspense>
@@ -166,7 +169,7 @@ describe('<DawStudio>', () => {
 
     expect(await screen.findByRole('link', { name: /Night drive/ })).toHaveAttribute('href', `/music/daw/${SESSION_ID}`);
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Sketch' } });
-    fireEvent.click(screen.getByRole('button', { name: 'New session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-99999999'));
     expect(createDawSession).toHaveBeenCalledWith({ title: 'Sketch', bpm: 120 }, { silent: true });
   });
@@ -259,6 +262,16 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(patchDawSession).toHaveBeenCalledTimes(2);
     expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true });
+  });
+
+  it('opens a library track as a project without a creation form', async () => {
+    openDawTrackProject.mockResolvedValue(session());
+    getDawSession.mockResolvedValue(session());
+    renderAt('/music/daw/track/track-fixture');
+    expect(await screen.findByDisplayValue('Night drive')).toBeInTheDocument();
+    expect(openDawTrackProject).toHaveBeenCalledWith('track-fixture', { silent: true });
+    expect(createDawSession).not.toHaveBeenCalled();
+    expect(screen.queryByRole('form', { name: 'New DAW project' })).not.toBeInTheDocument();
   });
 
   it('opens another saved project directly from the editor', async () => {
