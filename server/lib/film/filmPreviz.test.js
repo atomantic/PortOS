@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, keyFilmBlocking, keyFilmCamera,
-  pruneFilmPrevizShots, sampleFilmBlocking, sampleFilmCamera,
+  pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera,
 } from './filmPreviz.js';
+import { filmScript } from './filmScript.js';
 import { filmPrevizStoredSchema, writersRoomPrevizSchema } from './filmPrevizValidation.js';
 
 // A song-free draft: five timed shots as client/src/lib/filmScript.js projects them.
@@ -179,15 +180,50 @@ describe('Film previz survives script edits', () => {
 
   // Catches a rebuild overwriting manual blocking when a new shot is filled.
   it('fills a new shot without touching blocked ones, and surfaces removed and provisional IDs', () => {
-    const withNew = [...scenes.filter((scene) => scene.sceneId !== 'reverse'), { sceneId: 'auto-6', startSec: 16, endSec: 24, action: 'Bo waits.', dialogue: [], estimated: true }];
+    const withNew = [...scenes.filter((scene) => scene.sceneId !== 'reverse'), { sceneId: 'auto-6', startSec: 16, endSec: 24, action: 'Bo waits.', dialogue: [], estimated: true }, ...timed(['new-cut'], [2])];
     const { previz: built, added } = buildFilmPreviz(previz, withNew, catalog);
-    expect(added).toEqual(['auto-6']);
+    expect(added).toEqual(['new-cut']);
     for (const id of SHOTS) expect(built.shots[id]).toEqual(previz.shots[id]);
-    expect(built.shots['auto-6'].blocking.map((track) => track.instanceId)).toEqual(['i-bo']);
+    expect(built.shots).not.toHaveProperty('auto-6');
     const problems = filmPrevizProblems(built, withNew, catalog);
     expect(problems.removedShotIds).toEqual(['reverse']);
     expect(problems.provisionalShotIds).toEqual(['auto-6']);
     expect(Object.keys(pruneFilmPrevizShots(built, withNew).shots)).not.toContain('reverse');
+  });
+
+  it('keeps old provisional blocking off a newly inserted scene until deliberately relinked', () => {
+    const sidewalk = 'EXT. SIDEWALK\n\nAna waits.\n\n';
+    const dock = 'EXT. DOCK\n[[SHOT dock 8s]]\n\nBo arrives.';
+    const stairs = 'EXT. STAIRS\n\nAna climbs.\n\n';
+    const original = filmScript(sidewalk + dock).scenes;
+    const { previz: built } = buildFilmPreviz(null, original, catalog);
+    const legacy = { ...previz.glance, camera: [{ at: 0, position: [10, 2, 3], target: [4, 1, 0], focalLengthMm: 57 }] };
+    const stored = { ...built, cast: previz.cast, shots: { ...built.shots, 'auto-1': legacy } };
+    const inserted = filmScript(stairs + sidewalk + dock).scenes;
+    expect(inserted[0]).toMatchObject({ sceneId: 'auto-1', heading: 'EXT. STAIRS' });
+    const model = filmPrevizProject(stored, inserted, catalog);
+    expect(filmPrevizFrameAt(model, 1, 24)).toBeNull();
+    expect(model.project.previz.cuts.map((cut) => cut.sceneId)).toEqual(['dock']);
+    expect(filmPrevizProblems(stored, inserted, catalog).unresolvedShotIds).toEqual(['auto-1']);
+    expect(buildFilmPreviz(stored, inserted, catalog).previz.shots['auto-1']).toEqual(legacy);
+
+    const withId = filmScript(stairs + sidewalk.replace('Ana waits.', '[[SHOT sidewalk 8s]]\nAna waits.') + dock).scenes;
+    expect(relinkFilmPrevizShot(stored, withId, 'auto-1', 'dock')).toBe(stored);
+    expect(relinkFilmPrevizShot(stored, withId, 'auto-1', 'auto-1')).toBe(stored);
+    const relinked = relinkFilmPrevizShot(stored, withId, 'auto-1', 'sidewalk');
+    expect(relinked.shots.sidewalk).toEqual(legacy);
+    expect(relinked.shots).not.toHaveProperty('auto-1');
+    expect(stored.shots['auto-1']).toEqual(legacy);
+    expect(filmPrevizFrameAt(filmPrevizProject(relinked, withId, catalog), 9, 24).camera.focalLengthMm).toBe(57);
+  });
+
+  it('does not bind duplicate explicit IDs or an explicit note using a legacy auto ID', () => {
+    const plan = filmScript('[[SHOT A 8s]]\nAna waits.\n[[SHOT A 8s]]\nBo waits.\n[[SHOT auto-1 8s]]\nThey leave.');
+    const stored = { cast: previz.cast, shots: { A: previz.glance, 'auto-1': previz.reverse } };
+    expect(plan.issues).toHaveLength(1);
+    expect(buildFilmPreviz(null, plan.scenes, catalog).added).toEqual([]);
+    expect(filmPrevizProject(stored, plan.scenes, catalog).project.previz.cuts).toEqual([]);
+    expect(filmPrevizProblems(stored, plan.scenes, catalog).unresolvedShotIds).toEqual(['A', 'auto-1']);
   });
 
   // Catches an unlinked Catalog character silently drawing as a resolved cast member.

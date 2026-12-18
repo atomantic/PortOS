@@ -82,6 +82,40 @@ describe('Film previz per draft version', () => {
     expect(active(await read()).previz).toEqual(firstSave.body);
   });
 
+  it('rejects new or edited unresolved blocking but lets it be kept or relinked', async () => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Blocking identity fixture', kind: 'screenplay' })).body;
+    const url = `/api/writers-room/works/${work.id}`;
+    const draftId = work.activeDraftVersionId;
+    const read = async () => (await request(app).get(url)).body.drafts.find((draft) => draft.id === draftId);
+    const writeScript = (body) => request(app).put(`${url}/draft`).send({ body });
+    const save = async (next) => {
+      const draft = await read();
+      return request(app).put(`${url}/versions/${draftId}/previz`).send({
+        baseRevision: draft.previz?.revision ?? null, baseContentHash: draft.contentHash, previz: next,
+      });
+    };
+    const shot = previz.shots.A1;
+    await writeScript('EXT. SIDEWALK\nAna waits.\nEXT. DOCK\n[[SHOT A1 8s]]\nAna arrives.');
+    const refused = await save({ ...previz, shots: { 'auto-1': shot } });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('PREVIZ_SHOT_ID_REQUIRED');
+    expect((await read()).previz).toBeUndefined();
+    expect((await save(previz)).status).toBe(200);
+
+    await writeScript('[[SHOT A1 8s]]\nAna waits.\n[[SHOT A1 8s]]\nAna arrives.\n[[SHOT B2 8s]]\nAna sits.');
+    const changed = await save({ ...previz, shots: { A1: { ...shot, aimId: 'i-ana-2' } } });
+    expect(changed.status).toBe(409);
+    expect(changed.body.code).toBe('PREVIZ_SHOT_ID_REQUIRED');
+    expect((await read()).previz.shots.A1).toEqual(shot);
+    expect((await save(previz)).status).toBe(200);
+
+    await writeScript('EXT. STAIRS\nAna climbs.\nEXT. DOCK\n[[SHOT B2 8s]]\nAna arrives.');
+    const moved = await save({ ...previz, shots: { B2: shot } });
+    expect(moved.status).toBe(200);
+    expect((await read()).previz).toMatchObject({ cast: previz.cast, shots: { B2: shot } });
+    expect((await read()).previz.shots).not.toHaveProperty('A1');
+  });
+
   it('404s an unknown version', async () => {
     const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Short', kind: 'screenplay' })).body;
     const response = await request(app).put(`/api/writers-room/works/${work.id}/versions/wr-draft-missing/previz`)

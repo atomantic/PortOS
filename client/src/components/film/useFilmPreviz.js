@@ -10,7 +10,7 @@ export default function useFilmPreviz({ work, onChange, onConflict }) {
   const draftId = work.activeDraftVersionId;
   const draft = work.drafts?.find((item) => item.id === draftId);
   const stored = draft?.previz;
-  // Read at send time: a script save between an edit and its flush must not stale the blocking.
+  // Bind each edit to the screenplay it was authored against, including queued saves.
   const contentHash = useRef(null);
   contentHash.current = draft?.contentHash ?? null;
   const [pending, setPending] = useState(null);
@@ -30,7 +30,7 @@ export default function useFilmPreviz({ work, onChange, onConflict }) {
       const result = await saveWritersRoomPreviz(
         work.id,
         next.draftId,
-        { previz: next.previz, baseRevision, baseContentHash: contentHash.current },
+        { previz: next.previz, baseRevision, baseContentHash: next.baseContentHash },
         { silent: true },
       ).catch((err) => {
         if (mounted.current) toast.error(`Blocking save failed: ${err.message}`);
@@ -63,7 +63,7 @@ export default function useFilmPreviz({ work, onChange, onConflict }) {
     if (!next || next === base) return;
     const body = { cast: next.cast, shots: next.shots };
     desired.current = body;
-    queued.current = { draftId, previz: body, baseRevision: stored?.revision ?? null };
+    queued.current = { draftId, previz: body, baseRevision: stored?.revision ?? null, baseContentHash: contentHash.current };
     setPending(body);
     if (!running.current) flushRef.current();
   }, [draftId, stored]);

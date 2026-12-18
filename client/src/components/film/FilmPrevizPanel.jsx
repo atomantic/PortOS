@@ -6,7 +6,7 @@ import { PREVIZ_PAWN_COLORS } from '../../../../server/lib/musicVideo/musicVideo
 import { FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../../../server/lib/film/filmPrevizVocabulary.js';
 import {
   FILM_PREVIZ_BUILTIN_SETS, buildFilmPreviz, defaultFilmPrevizShot, filmPrevizInstanceNames, filmPrevizSet, keyFilmBlocking, keyFilmCamera,
-  newFilmPrevizInstanceId, pruneFilmPrevizShots, sampleFilmBlocking, sampleFilmCamera,
+  newFilmPrevizInstanceId, pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera,
 } from '../../../../server/lib/film/filmPreviz.js';
 
 const field = 'min-h-7 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11';
@@ -65,7 +65,10 @@ function Problems({ problems, catalog, scenes, commit }) {
     );
   }
   if (problems.provisionalShotIds.length) {
-    lines.push(<li key="provisional">Give {problems.provisionalShotIds.join(', ')} a [[SHOT]] note so their blocking keeps its ID when the script changes.</li>);
+    lines.push(<li key="provisional">Before blocking these shots, add a unique note such as <code>[[SHOT sidewalk 8s]]</code> in Script: {problems.provisionalShotIds.join(', ')}.</li>);
+  }
+  if (problems.unresolvedShotIds.length) {
+    lines.push(<li key="unresolved">Saved blocking is kept off the Stage until you relink it to an unblocked shot: {problems.unresolvedShotIds.join(', ')}.</li>);
   }
   for (const set of problems.missingSets) {
     lines.push(<li key={`set-${set.shotId}`}>Shot {set.shotId}: {set.name} {set.status === 'unlinked' ? 'is not linked in Cast' : set.status === 'missing' ? 'could not be found' : 'has no greybox'}; the neutral floor stands in.</li>);
@@ -86,7 +89,7 @@ function Problems({ problems, catalog, scenes, commit }) {
   return <ul aria-label="Blocking repairs" className="space-y-1 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-[11px] text-port-warning">{lines}</ul>;
 }
 
-function CastList({ cast, names, catalog, commit }) {
+function CastList({ cast, names, catalog, commit, retainedCastIds }) {
   const [pick, setPick] = useState('');
   const [name, setName] = useState('');
   const add = () => {
@@ -117,7 +120,7 @@ function CastList({ cast, names, catalog, commit }) {
               {PREVIZ_PAWN_COLORS.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}
             </select>
             <NumberField id={`film-cast-scale-${instance.id}`} text="Scale" value={instance.scale ?? 1} min={FILM_PREVIZ_LIMITS.scale.min} max={FILM_PREVIZ_LIMITS.scale.max} onCommit={(scale) => patch(instance.id, { scale })} />
-            <button type="button" className="port-studio-btn" onClick={() => remove(instance.id)}>{`Remove ${names[instance.id]}`}</button>
+            <button type="button" className="port-studio-btn" disabled={retainedCastIds.has(instance.id)} title={retainedCastIds.has(instance.id) ? 'Relink this actor’s saved blocking before removing them.' : undefined} onClick={() => remove(instance.id)}>{`Remove ${names[instance.id]}`}</button>
           </li>
         ))}
       </ul>
@@ -286,30 +289,56 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
  * shot; every edit keys there. `frameCamera` is the camera the 3D view draws now, the start
  * point for a new camera key.
  */
-export default function FilmPrevizPanel({ scenes, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, loop, onToggleLoop }) {
+function RelinkBlocking({ ids, onRelink }) {
+  const [source, setSource] = useState('');
+  const selected = ids.includes(source) ? source : '';
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <label className={label} htmlFor="film-previz-relink">Saved blocking</label>
+      <select id="film-previz-relink" className={field} value={selected} onChange={(event) => setSource(event.target.value)}>
+        <option value="">Choose a saved shot</option>
+        {ids.map((id) => <option key={id} value={id}>{id}</option>)}
+      </select>
+      <button type="button" className="port-studio-btn" disabled={!selected} onClick={() => onRelink(selected)}>Relink to this shot</button>
+    </div>
+  );
+}
+
+export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, loop, onToggleLoop }) {
   if (!available) return <p className="text-xs text-port-text-muted">Save the screenplay to block its shots in 3D.</p>;
-  const blockedCount = scenes.filter((item) => previz.shots[item.sceneId]).length;
+  const blockedCount = [...stableIds].filter((id) => Object.hasOwn(previz.shots, id)).length;
   const names = filmPrevizInstanceNames(previz.cast);
-  const shot = scene ? previz.shots[scene.sceneId] : null;
+  const stable = scene && stableIds.has(scene.sceneId);
+  const shot = stable ? previz.shots[scene.sceneId] : null;
+  const retainedCastIds = new Set(problems.unresolvedShotIds.flatMap((id) => {
+    const entry = previz.shots[id];
+    return [entry.holderId, entry.aimId, ...(entry.visibleIds || []), ...(entry.blocking || []).map(({ instanceId }) => instanceId)];
+  }));
   const build = () => commit((current) => buildFilmPreviz(current, scenes, catalog).previz);
   return (
     <div className="space-y-3" aria-busy={busy || undefined}>
       <div className="flex flex-wrap items-center gap-1.5">
         <span role="status" className="text-[11px] tabular-nums text-port-text-muted">{blockedCount} of {plural(scenes.length, 'shot')} blocked</span>
-        <button type="button" className="port-studio-btn" disabled={blockedCount === scenes.length && previz.cast.length > 0} onClick={build}>Build all cuts</button>
+        <button type="button" className="port-studio-btn" disabled={!stableIds.size || (blockedCount === stableIds.size && previz.cast.length > 0)} onClick={build}>Build all cuts</button>
         <button type="button" className={`port-studio-btn ${loop ? 'port-studio-btn-primary' : ''}`} aria-pressed={loop} onClick={onToggleLoop}>Loop shot</button>
         {catalog.status === 'loading' && <span className={label}>Reading the linked cast…</span>}
       </div>
       <Problems problems={problems} catalog={catalog} scenes={scenes} commit={commit} />
-      <CastList cast={previz.cast} names={names} catalog={catalog} commit={commit} />
+      <CastList cast={previz.cast} names={names} catalog={catalog} commit={commit} retainedCastIds={retainedCastIds} />
       {scene && (
         <div className="space-y-2 border-t border-port-border/60 pt-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <h4 className="text-xs font-semibold text-port-text">Shot {scene.sceneId} · {Math.round(at * 100)}% through</h4>
-            <button type="button" className="port-studio-btn" onClick={() => commit((current) => ({ ...current, shots: { ...current.shots, [scene.sceneId]: defaultFilmPrevizShot(scene, current.cast) } }))}>
-              {shot ? 'Reset shot' : 'Block this shot'}
-            </button>
+            {stable && (
+              <button type="button" className="port-studio-btn" onClick={() => commit((current) => ({ ...current, shots: { ...current.shots, [scene.sceneId]: defaultFilmPrevizShot(scene, current.cast) } }))}>
+                {shot ? 'Reset shot' : 'Block this shot'}
+              </button>
+            )}
           </div>
+          {stable && !shot && problems.unresolvedShotIds.length > 0 && (
+            <RelinkBlocking key={scene.sceneId} ids={problems.unresolvedShotIds}
+              onRelink={(from) => commit((current) => relinkFilmPrevizShot(current, scenes, from, scene.sceneId))} />
+          )}
           {shot && <ShotEditor scene={scene} shot={shot} previz={previz} names={names} catalog={catalog} at={at} frameCamera={frameCamera} commit={commit} />}
         </div>
       )}
