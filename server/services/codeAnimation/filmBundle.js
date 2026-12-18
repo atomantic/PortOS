@@ -227,7 +227,10 @@ export async function importProductionFilmBundle(path, { signal } = {}) {
       const instance = await getInstanceId();
       if (!instance || instance === UNKNOWN_INSTANCE_ID) throw conflict('Installation identity is unavailable');
       const stableId = (kind, source = '') => {
-        const value = createHash('sha256').update(JSON.stringify(['portos-production-film-v1', instance, archiveHash, kind, source])).digest('hex').slice(0, 32);
+        const digest = createHash('sha256').update(JSON.stringify(['portos-production-film-v1', instance, archiveHash, kind, source])).digest().subarray(0, 16);
+        digest[6] = (digest[6] & 0x0f) | 0x50;
+        digest[8] = (digest[8] & 0x3f) | 0x80;
+        const value = digest.toString('hex');
         return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
       };
       const id = stableId('project');

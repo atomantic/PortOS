@@ -32,7 +32,7 @@ vi.mock('../lib/staticImportGraph.js', async original => ({ ...await original(),
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
 vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => fixture.instance, UNKNOWN_INSTANCE_ID: 'unknown' }));
-vi.mock('../services/codeAnimation/execution.js', () => ({ getCodeAnimationExecution: async () => ({ executionMode: 'contained', lanes: { blender: { ready: false } }, tools: { blender: {} } }) }));
+vi.mock('../services/codeAnimation/execution.js', async original => ({ ...await original(), getCodeAnimationExecution: async () => ({ executionMode: 'contained', lanes: { blender: { ready: false } }, tools: { blender: {} } }) }));
 const { checkHealth, close, ensureSchema, query } = await import('../lib/db.js');
 const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('Production Film bundle', health.connected, health.error);
@@ -47,6 +47,8 @@ const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.j
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
 const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./codeAnimationFilms.js');
+const { default: codeRoutes } = await import('./codeAnimation.js');
+const { default: catalogRoutes } = await import('./catalogIngredients.js');
 const { withTemporaryStoredZip64 } = await import('../lib/seekableStoredZip64.js');
 const { streamStoredZip } = await import('../lib/streamingZip.js');
 const projectIds = [], catalogIds = [], mergeIds = [], roots = [];
@@ -102,7 +104,7 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
   await createIngredient({ id: oldId, type: 'character', name: 'Fictional Original', payload: {}, tags: [] });
   await query('INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES ($1,$2,$3,$4)', [oldId, 'production-film', source.id, 'cast']);
   await query('INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, metadata) VALUES ($1,$2,$3,$4::jsonb)', [oldId, 'old-reference.png', 'reference', '{}']);
-  const app = express(); app.use(express.json()); app.use('/api/code-animation/films', routes);
+  const app = express(); app.use(express.json()); app.use('/api/code-animation', codeRoutes); app.use('/api/catalog', catalogRoutes);
   app.use('/data', (req, res, next) => express.static(fixture.root)(req, res, next)); app.use(errorMiddleware);
   const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/code-animation/films`;
   try {
@@ -168,6 +170,12 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
     expect((await query("SELECT ingredient_id, role FROM catalog_ingredient_refs WHERE ref_kind = 'production-film' AND ref_id = $1 AND deleted = false", [result.project.id])).rows)
       .toEqual([{ ingredient_id: canonicalId, role: 'cast' }]);
     expect((await requireFilmProject(result.project.id)).film.importedCodeInert).toBe(true);
+    const openedProject = await fetch(`http://127.0.0.1:${server.address().port}/api/code-animation/projects/${result.project.id}`);
+    expect(openedProject.status).toBe(200);
+    expect((await openedProject.json()).film.importedCodeInert).toBe(true);
+    const catalogResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/catalog/refs/production-film/${result.project.id}/ingredients`);
+    expect(catalogResponse.status).toBe(200);
+    expect(await catalogResponse.json()).toEqual([expect.objectContaining({ ingredient: expect.objectContaining({ id: canonicalId, name: 'Fictional Renamed' }), role: 'cast' })]);
     const state = await fetch(`${base}/${result.project.id}/blender`);
     expect(state.status).toBe(200);
     const stateBody = await state.json();
@@ -227,6 +235,9 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
     expect(cleanResponse.status, JSON.stringify(clean)).toBe(201);
     projectIds.push(clean.project.id);
     expect(clean.project.film.importedCodeInert).toBe(true);
+    expect((await fetch(`http://127.0.0.1:${server.address().port}/api/code-animation/projects/${clean.project.id}`)).status).toBe(200);
+    const cleanLinks = await (await fetch(`http://127.0.0.1:${server.address().port}/api/catalog/refs/production-film/${clean.project.id}/ingredients`)).json();
+    expect(cleanLinks).toEqual([expect.objectContaining({ ingredient: expect.objectContaining({ id: oldId }), role: 'cast' })]);
     expect(clean.report.catalog).toEqual([expect.objectContaining({ sourceId: oldId, targetId: oldId, action: 'create' })]);
     expect((await query('SELECT id FROM catalog_ingredients WHERE id = $1', [oldId])).rows).toEqual([{ id: oldId }]);
     expect((await query("SELECT ingredient_id, role FROM catalog_ingredient_refs WHERE ref_kind = 'production-film' AND ref_id = $1 AND deleted = false", [clean.project.id])).rows)
@@ -242,6 +253,7 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
     const reimport = await reimportResponse.json();
     expect(reimportResponse.status, JSON.stringify(reimport)).toBe(201); projectIds.push(reimport.project.id);
     expect(reimport.project.film.importedCodeInert).toBe(true);
+    expect((await fetch(`http://127.0.0.1:${server.address().port}/api/code-animation/projects/${reimport.project.id}`)).status).toBe(200);
     expect(reimport.report.catalog).toEqual([expect.objectContaining({ targetId: canonicalId, action: 'reuse' })]);
     const retained = reimport.project.bundleImport.media.find(item => item.sha256 === result.project.bundleImport.media.find(value => value.filename === 'old-reference.png').sha256);
     expect(await readFile(join(PATHS.images, retained.localFilename))).toEqual(png);
