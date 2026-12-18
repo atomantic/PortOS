@@ -1,5 +1,5 @@
 {
-  "/": "padded",
+  "/": "full",
   "/3d": "full",
   "/3d/threejs": "full",
   "/3d/threejs/:id": "full",

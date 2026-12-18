@@ -8,6 +8,8 @@ const widgets = [
   { id: 'health', label: 'System Health' },
 ];
 
+const grid = widgets.map(({ id }, index) => ({ id, x: index * 4, w: 4, order: index, h: 3 }));
+
 describe('DashboardDockView', () => {
   afterEach(() => {
     cleanup();
@@ -18,6 +20,7 @@ describe('DashboardDockView', () => {
     render(
       <DashboardDockView
         layoutId="default"
+        grid={grid}
         visibleWidgets={widgets}
         renderWidget={({ id }) => <div>Widget body: {id}</div>}
       />,

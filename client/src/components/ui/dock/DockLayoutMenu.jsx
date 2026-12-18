@@ -25,7 +25,7 @@ export default function DockLayoutMenu({
     const rect = triggerRef.current.getBoundingClientRect();
     const width = 224;
     setPos({
-      top: Math.min(window.innerHeight - 280, rect.bottom + 4),
+      top: Math.max(8, Math.min(window.innerHeight - 280, rect.bottom + 4)),
       left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)),
     });
   }, [open]);
@@ -97,8 +97,8 @@ export default function DockLayoutMenu({
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKeyDown}
-          className="port-opaque-surface fixed z-[9980] w-56 max-w-[calc(100vw-1rem)] rounded-lg border border-port-border p-1.5 shadow-xl"
-          style={{ top: pos.top, left: pos.left }}
+          className="port-opaque-surface fixed z-[9980] w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border p-1.5 shadow-xl"
+          style={{ top: pos.top, left: pos.left, maxHeight: `calc(100dvh - ${pos.top + 8}px)` }}
         >
           {presets.length > 0 && (
             <div className="mb-1 border-b border-port-border/60 pb-1">
