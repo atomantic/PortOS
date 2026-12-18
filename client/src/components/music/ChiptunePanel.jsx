@@ -6,8 +6,8 @@
  * into the track's history as an OGG loop, and publishes into a managed app's
  * repo (default `game/assets/music/`) as game-ready assets.
  *
- * Sibling of MusicGenPanel (the diffusion engines) — TracksManager toggles
- * between the two. Provider/model + publish prefs persist in
+ * Sibling of MusicGenPanel (the diffusion engines) — hosted inside the DAW
+ * Track panel. Provider/model + publish prefs persist in
  * `settings.music.chiptune` so the next session starts where this one left off.
  */
 

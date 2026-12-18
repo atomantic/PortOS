@@ -16,7 +16,13 @@ export const SNAP_MODES = [
   { id: 'sixteenth', label: '1/4 beat' },
   { id: 'off', label: 'Off' },
 ];
-export const LANE_KIND_LABELS = { audio: 'Audio', synth: 'Synth', supercollider: 'SuperCollider', ai: 'AI Gen', midi: 'MIDI', lyrics: 'Lyrics' };
+export const LANE_KIND_LABELS = {
+  audio: 'Audio', synth: 'Synth', supercollider: 'SuperCollider', tonejs: 'Tone.js', strudel: 'Strudel', ai: 'AI Gen', midi: 'MIDI', lyrics: 'Lyrics',
+};
+export const CODE_LANE_KINDS = ['synth', 'supercollider', 'tonejs', 'strudel'];
+export const isCodeLane = (lane) => Boolean(lane && CODE_LANE_KINDS.includes(lane.kind));
+export const laneCodeField = (kind) => (kind === 'synth' ? 'synthSource' : kind === 'supercollider' ? 'scSource' : 'codeSource');
+export const laneCodeSource = (lane) => (lane ? (lane[laneCodeField(lane.kind)] ?? '') : '');
 
 export const newDawId = (prefix) => `${prefix}-${uuidv4()}`;
 
@@ -36,8 +42,8 @@ export const barSeconds = (session) => beatSeconds(session) * session.timeSignat
 export function arrangementSeconds(session, synthSeconds = {}) {
   let end = session.bars * barSeconds(session);
   for (const lane of session.lanes) {
+    if (synthSeconds[lane.id]) end = Math.max(end, synthSeconds[lane.id]);
     for (const clip of lane.clips) end = Math.max(end, clip.startSec + clip.durationSec);
-    if (!lane.clips.length && synthSeconds[lane.id]) end = Math.max(end, synthSeconds[lane.id]);
   }
   return end;
 }
@@ -148,11 +154,53 @@ export const mapClip = (session, laneId, clipId, change) => mapLane(session, lan
 /** The lanes that sound, by the same rules as the server bounce (`selectDawLanes`). */
 export function audibleLaneIds({ lanes, groups }) {
   const byId = new Map(groups.map((group) => [group.id, group]));
-  const anySolo = lanes.some((lane) => lane.solo) || groups.some((group) => group.solo);
+  const anySolo = lanes.some((lane) => lane.solo || lane.synthMix?.solo?.length > 0) || groups.some((group) => group.solo);
   return new Set(lanes.filter((lane) => {
     const group = byId.get(lane.groupId);
-    return !lane.muted && !group?.muted && (!anySolo || lane.solo || group?.solo);
+    const laneSolo = lane.solo || lane.synthMix?.solo?.length > 0;
+    return !lane.muted && !group?.muted && (!anySolo || laneSolo || group?.solo);
   }).map((lane) => lane.id));
+}
+
+/** Normalize a Synth lane's per-track mix overrides. */
+export function synthTrackMixOf(lane) {
+  const mix = lane?.synthMix;
+  return {
+    intensity: typeof mix?.intensity === 'number' ? mix.intensity : 1,
+    levels: mix?.levels ?? {},
+    muted: Array.isArray(mix?.muted) ? mix.muted : [],
+    solo: Array.isArray(mix?.solo) ? mix.solo : [],
+  };
+}
+
+/** Track names silenced by a Synth lane's per-track mute and solo switches. */
+export function synthTrackSilentNames(lane, trackNames = []) {
+  const { muted, solo } = synthTrackMixOf(lane);
+  const mutedSet = new Set(muted);
+  const soloSet = new Set(solo);
+  const anySolo = soloSet.size > 0;
+  return trackNames.filter((name) => mutedSet.has(name) || (anySolo && !soloSet.has(name)));
+}
+
+/** Apply an undoable change to a Synth lane's per-track mix, omitting default values. */
+export function updateSynthTrackMix(session, laneId, change) {
+  return mapLane(session, laneId, (lane) => {
+    const prev = synthTrackMixOf(lane);
+    const raw = typeof change === 'function' ? change(prev) : { ...prev, ...change };
+    const levels = Object.fromEntries(
+      Object.entries(raw.levels ?? {}).filter(([, val]) => typeof val === 'number' && Number.isFinite(val) && Math.abs(val - 1) > 0.001),
+    );
+    const muted = [...new Set(raw.muted ?? [])];
+    const solo = [...new Set(raw.solo ?? [])];
+    const intensity = typeof raw.intensity === 'number' && Number.isFinite(raw.intensity) ? Math.min(1, Math.max(0, raw.intensity)) : 1;
+    const next = {
+      ...(intensity < 0.999 ? { intensity } : {}),
+      ...(Object.keys(levels).length ? { levels } : {}),
+      ...(muted.length ? { muted } : {}),
+      ...(solo.length ? { solo } : {}),
+    };
+    return { synthMix: Object.keys(next).length ? next : undefined };
+  });
 }
 
 /**

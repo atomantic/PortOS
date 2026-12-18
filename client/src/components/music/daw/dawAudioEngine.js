@@ -21,7 +21,7 @@
  */
 
 import { acquireAudioSession, resumeAudioContext } from '../../../lib/audioContext.js';
-import { arrangementSeconds, audibleLaneIds, clipEnvelope, clipPlaySeconds, dbToGain } from './dawArrangement.js';
+import { arrangementSeconds, audibleLaneIds, clipEnvelope, clipPlaySeconds, dbToGain, synthTrackMixOf, synthTrackSilentNames } from './dawArrangement.js';
 
 const START_LEAD_SEC = 0.03;
 // The next loop pass is scheduled this long before it starts, on the audio clock.
@@ -196,12 +196,27 @@ export function createDawEngine({
       const strip = strips.get(lane.id);
       applyStrip(strip, lane, audible.has(lane.id));
       route(strip, groups.get(lane.groupId)?.input ?? master.trim);
+      applySynthMix(lane);
     }
+  };
+
+  /** Push a Synth lane's per-track faders, mutes, solos and intensity into its live worklet. */
+  const applySynthMix = (lane) => {
+    const entry = lane.kind === 'synth' ? live.get(lane.id) : null;
+    if (!entry?.ready) return;
+    const mix = synthTrackMixOf(lane);
+    const names = entry.trackNames ?? [];
+    entry.session.setIntensity?.(mix.intensity);
+    for (const name of names) {
+      const level = Object.hasOwn(mix.levels, name) ? mix.levels[name] : 1;
+      entry.session.setTrackLevel?.(name, level);
+    }
+    entry.session.setSilent?.(synthTrackSilentNames(lane, names));
   };
 
   /** The live Synth session a lane plays through, once its score is loaded. */
   const liveFor = (lane) => {
-    const entry = lane.kind === 'synth' && !lane.clips.length ? live.get(lane.id) : null;
+    const entry = lane.kind === 'synth' ? live.get(lane.id) : null;
     return entry?.ready ? entry : null;
   };
 
@@ -390,11 +405,20 @@ export function createDawEngine({
       await entry.session.prepare(validated);
       if (live.get(laneId) !== entry || disposed) return false;
       entry.seconds = validated.engineScore.seconds;
+      entry.trackNames = (validated.engineScore.tracks ?? []).map((track) => track.name);
       entry.ready = true;
+      const lane = session?.lanes.find((candidate) => candidate.id === laneId);
+      if (lane) applySynthMix(lane);
       if (state === 'playing' && before !== entry.seconds) void playFrom(position());
       return true;
     },
     liveSynth: (laneId) => (live.get(laneId)?.ready ? live.get(laneId).session : null),
+    synthTrackPeak: (laneId, trackIndex) => {
+      const entry = live.get(laneId);
+      if (!entry?.ready) return 0;
+      const peaks = entry.session.trackPeaks?.();
+      return typeof peaks?.[trackIndex] === 'number' ? peaks[trackIndex] : 0;
+    },
     hasBuffer: (bufferKey) => buffers.has(bufferKey),
     bufferSeconds: (bufferKey) => buffers.get(bufferKey)?.duration ?? null,
     decode: async (bytes) => {

@@ -42,7 +42,7 @@ async function notify(trackId) {
     title: 'Daily Synth Sketch is ready',
     description: 'Open the Music draft to listen to the rendered take.',
     priority: PRIORITY_LEVELS.MEDIUM,
-    link: `/music/tracks/${encodeURIComponent(trackId)}`,
+    link: `/music/daw/track/${encodeURIComponent(trackId)}`,
     metadata: { renderId: `synth:${trackId}`, trackId },
   });
 }

@@ -81,7 +81,7 @@ export const SONG_FORMATS = ['chordpro', 'tab', 'plain', 'drum'];
 // constants.test.js.
 export const SONG_LINK_TYPES = [
   { id: 'round', label: 'Round', path: '/rounds' },
-  { id: 'track', label: 'Track', path: '/music/daw/library' },
+  { id: 'track', label: 'Track', path: '/music/daw/track' },
 ];
 
 // Display label for a stored link type. A type this client doesn't know (a song

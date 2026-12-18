@@ -15,7 +15,7 @@ import { emptyHistory, pushHistory, redoHistory, sessionPatch, undoHistory } fro
 export const AUTOSAVE_DELAY_MS = 700;
 
 export default function useDawSession(id) {
-  const [load, setLoad] = useState({ id: null, status: 'loading', error: '' });
+  const [load, setLoad] = useState({ id: id ?? null, status: id ? 'loading' : 'idle', error: '' });
   const [history, setHistory] = useState(null);
   const [save, setSave] = useState({ status: 'saved', error: '' });
   const pendingRef = useRef(null);
@@ -26,6 +26,12 @@ export default function useDawSession(id) {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!id) {
+      setLoad({ id: null, status: 'idle', error: '' });
+      setHistory(null);
+      setSave({ status: 'saved', error: '' });
+      return undefined;
+    }
     let live = true;
     setLoad({ id, status: 'loading', error: '' });
     setHistory(null);

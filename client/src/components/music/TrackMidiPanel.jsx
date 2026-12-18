@@ -19,7 +19,7 @@ import { cancelTrackMidiTranscription, getTrackMidi, trackMidiEventsUrl, transcr
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { GHOST_BTN } from './designerStyles';
 
-export default function TrackMidiPanel({ trackId, title }) {
+export default function TrackMidiPanel({ trackId, title, onOpenInSynth = null }) {
   const navigate = useNavigate();
   // undefined: not read yet; null: no transcription for this take.
   const [midi, setMidi] = useState(undefined);
@@ -43,7 +43,13 @@ export default function TrackMidiPanel({ trackId, title }) {
     return () => { live = false; };
   }, [trackId]);
 
-  const openInSynth = () => navigate('/music/daw/code/synth', { state: { midiTrack: { trackId, title: title || '' } } });
+  const openInSynth = () => {
+    if (onOpenInSynth) {
+      onOpenInSynth({ trackId, title: title || '', midi });
+      return;
+    }
+    navigate('/music/daw/code/synth', { state: { midiTrack: { trackId, title: title || '' } } });
+  };
 
   return (
     <div className="space-y-1">

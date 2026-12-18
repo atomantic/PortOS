@@ -134,10 +134,17 @@ it.skipIf(!ffmpeg || !ffprobe)('opens legacy code tracks as editable projects on
     expect(new Set(results.map(({ body }) => body.id)).size).toBe(1);
     const project = results[0].body;
     const lane = project.lanes[0];
-    expect(lane.clips[0]).toMatchObject({ audioFilename, sourceTrackId: track.id, sourceRenderId: track.renders[0].id });
-    if (language === 'walzer') expect(lane).toMatchObject({ kind: 'synth', synthSource: source });
-    else if (language === 'supercollider') expect(lane).toMatchObject({ kind: 'supercollider', scSource: source });
-    else expect(lane.kind).toBe('audio');
+    if (language === 'walzer') {
+      // PortOS Synth tracks open live (no baked audio clip) so the DAW compiles and expands every sub-track.
+      expect(lane).toMatchObject({ kind: 'synth', synthSource: source, clips: [] });
+    } else if (language === 'supercollider') {
+      expect(lane).toMatchObject({ kind: 'supercollider', scSource: source });
+      expect(lane.clips[0]).toMatchObject({ audioFilename, sourceTrackId: track.id, sourceRenderId: track.renders[0].id });
+    } else {
+      // Tone.js and Strudel preserve their source code alongside the rendered clip.
+      expect(lane).toMatchObject({ kind: language, codeSource: source });
+      expect(lane.clips[0]).toMatchObject({ audioFilename, sourceTrackId: track.id, sourceRenderId: track.renders[0].id });
+    }
     await api('patch', `/sessions/${project.id}`, { title: 'Edited project', bpm: 111 });
     expect((await api('post', '/projects/open-track', { trackId: track.id })).body).toMatchObject({ id: project.id, title: 'Edited project', bpm: 111 });
     expect(await getTrack(track.id)).toEqual(track);
@@ -145,10 +152,77 @@ it.skipIf(!ffmpeg || !ffprobe)('opens legacy code tracks as editable projects on
   expect(jobs.size).toBe(jobCount);
   const after = (await api('get', '/projects')).body;
   expect(after.sessions.filter(({ trackId }) => ids.includes(trackId))).toHaveLength(4);
+  expect(after.sessions.find(({ trackId }) => trackId === ids[0]).kinds).toEqual(['synth']);
   expect(after.library.some(({ trackId }) => ids.includes(trackId))).toBe(false);
   const first = after.sessions.find(({ trackId }) => trackId === ids[0]);
   await api('delete', `/sessions/${first.id}`);
   expect((await api('post', '/projects/open-track', { trackId: ids[0] })).status).toBe(409);
+});
+
+it.skipIf(!ffmpeg || !ffprobe)('upgrades legacy single-clip synth and tonejs track sessions on reopen', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const audioFilename = 'upgrade-code.wav';
+  const tone = await runFfmpegProcess({
+    bin: ffmpeg,
+    args: ['-y', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=1', join(PATHS.music, audioFilename)],
+  });
+  expect(tone.ok).toBe(true);
+
+  const synthTrack = await createTrack({ title: 'Legacy baked synth' });
+  const synthSource = 'import { note, song } from "portos-synth"; export default song({ bpm: 118, bars: 8 }, { kick: note("c2"), lead: note("c4") });';
+  await mutateTrackRenders(synthTrack.id, (current) => buildRenderAppend(current, {
+    audioFilename, source: 'code-render', engine: 'synth', durationSec: 1,
+    codeProvenance: { source: synthSource, language: 'synth', settings: { tempoBpm: 118 } },
+  }));
+  const loadedSynth = await getTrack(synthTrack.id);
+  const initialSynth = await api('post', '/projects/open-track', { trackId: synthTrack.id });
+  expect(initialSynth.status).toBe(200);
+  // Simulate the legacy codex session shape where the single rendered WAV clip was attached to the synth lane.
+  await api('patch', `/sessions/${initialSynth.body.id}`, {
+    lanes: [{
+      id: 'lane-legacy-synth', name: 'Legacy baked synth', kind: 'synth', synthSource,
+      clips: [{ id: 'clip-1', label: 'Legacy baked synth', audioFilename, sourceTrackId: synthTrack.id, sourceRenderId: loadedSynth.renders[0].id, startSec: 0, durationSec: 1, outSec: 1 }],
+    }],
+  });
+
+  const upgradedSynth = await api('post', '/projects/open-track', { trackId: synthTrack.id });
+  expect(upgradedSynth.status).toBe(200);
+  expect(upgradedSynth.body.id).toBe(initialSynth.body.id);
+  expect(upgradedSynth.body.lanes[0]).toMatchObject({ kind: 'synth', synthSource, clips: [] });
+
+  const toneTrack = await createTrack({ title: 'Legacy audio tonejs' });
+  const toneSource = 'const synth = new Tone.Synth().toDestination(); synth.triggerAttackRelease("C4", "8n");';
+  await mutateTrackRenders(toneTrack.id, (current) => buildRenderAppend(current, {
+    audioFilename, source: 'code-render', engine: 'tonejs', durationSec: 1,
+    codeProvenance: { source: toneSource, language: 'tonejs', settings: { tempoBpm: 120 } },
+  }));
+  const loadedTone = await getTrack(toneTrack.id);
+  const initialTone = await api('post', '/projects/open-track', { trackId: toneTrack.id });
+  expect(initialTone.status).toBe(200);
+  // Simulate the legacy codex session shape where Tone.js was imported as plain kind: 'audio' with no codeSource.
+  await api('patch', `/sessions/${initialTone.body.id}`, {
+    lanes: [{
+      id: 'lane-legacy-tone', name: 'Legacy audio tonejs', kind: 'audio',
+      clips: [{ id: 'clip-2', label: 'Legacy audio tonejs', audioFilename, sourceTrackId: toneTrack.id, sourceRenderId: loadedTone.renders[0].id, startSec: 0, durationSec: 1, outSec: 1 }],
+    }],
+  });
+
+  const upgradedTone = await api('post', '/projects/open-track', { trackId: toneTrack.id });
+  expect(upgradedTone.status).toBe(200);
+  expect(upgradedTone.body.id).toBe(initialTone.body.id);
+  expect(upgradedTone.body.lanes[0]).toMatchObject({ kind: 'tonejs', codeSource: toneSource });
+  expect(upgradedTone.body.lanes[0].clips).toHaveLength(1);
+});
+
+it('lists draft tracks with no audio in /projects and opens them directly as linked projects', async () => {
+  const draft = await createTrack({ title: 'Empty Draft Idea', artist: 'Test Artist' });
+  const listed = (await api('get', '/projects')).body;
+  expect(listed.library).toContainEqual(expect.objectContaining({
+    trackId: draft.id, title: 'Empty Draft Idea', artist: 'Test Artist',
+  }));
+  const opened = await api('post', '/projects/open-track', { trackId: draft.id });
+  expect(opened.status).toBe(200);
+  expect(opened.body).toMatchObject({ trackId: draft.id, title: 'Empty Draft Idea', lanes: [] });
 });
 
 it.skipIf(!ffmpeg || !ffprobe)('places a generated take as the only clip of its own lane', async () => {
@@ -236,6 +310,20 @@ describe.skipIf(!limiterFfmpeg)('bouncing Synth lanes from the score the browser
     const [rendered, bounced] = await Promise.all([sketch, runQueued(queued.body.jobId)]);
     expect(rendered.durationSeconds).toBe(8);
     expect(await probeVideoDuration(join(PATHS.music, bounced.audioFilename))).toBeCloseTo(4, 3);
+  }, 60_000);
+
+  it('applies per-track synthMix mute, solo, levels, and intensity during bounce', async () => {
+    const song = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 2 }, { kick: note("c2"), lead: note("c4 e4 g4 c5") });';
+    const lane = {
+      ...synthLane('multi', song),
+      synthMix: { intensity: 0.75, levels: { kick: 0.6, lead: 1.2 }, muted: ['kick'], solo: ['lead'] },
+    };
+    const { id } = await create({ title: 'Multi-track mix', lanes: [lane] });
+    const queued = await api('post', `/sessions/${id}/bounce`, { format: 'wav', synthScores: { multi: browserScore(song) } });
+    expect(queued.status).toBe(202);
+    const result = await runQueued(queued.body.jobId);
+    expect(result.durationSec).toBeCloseTo(4, 2);
+    expect(await probeVideoDuration(join(PATHS.music, result.audioFilename))).toBeCloseTo(4, 2);
   }, 60_000);
 });
 

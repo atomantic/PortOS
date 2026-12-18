@@ -103,7 +103,7 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
   const signal = job.controller.signal;
   const lanes = selectDawLanes(session, options.laneIds);
   if (!lanes.length) throw new ServerError('No audible DAW lanes selected', { status: 422, code: 'DAW_NO_AUDIO' });
-  const synthScores = new Map(dawBounceSynthLanes(session, options).map(({ lane, score }) => [lane.id, score]));
+  const synthScores = new Map(dawBounceSynthLanes(session, options).map(({ lane, score, levels, intensity }) => [lane.id, { score, levels, intensity }]));
   if (options.saveToTrackId) await requireTrack(options.saveToTrackId);
   const bin = await (session.master.limiterTruePeak ? findFfmpegWithLimiterLatency() : findFfmpeg());
   if (!bin) throw new Error('Install FFmpeg with audio limiter latency support to bounce a DAW session');
@@ -130,13 +130,15 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
       signal.throwIfAborted();
       progress(jobId, 0.65 * index / lanes.length, `Rendering lane ${index + 1} of ${lanes.length}`);
       let clips = lane.clips;
-      const synthPath = clips.length ? null : `synth${index}.wav`;
+      const synthEntry = synthScores.get(lane.id);
+      const synthPath = synthEntry ? `synth${index}.wav` : null;
       if (synthPath) {
         // The browser's compiled score, never source the server would run. A
         // range ends the render a second past its end, so the render's closing
         // fade stays outside the export.
         const { durationSeconds } = await renderDawSynthScore({
-          score: synthScores.get(lane.id), source: lane.synthSource,
+          score: synthEntry.score, source: lane.synthSource,
+          levels: synthEntry.levels, intensity: synthEntry.intensity,
           maxSeconds: options.range ? options.range.endSec + 1 : undefined, outputPath: join(scratch, synthPath),
         }, { signal, onProgress: () => audioGenEvents.emit('activity', { generationId: jobId }) }).catch((error) => {
           if (signal.aborted) throw error;

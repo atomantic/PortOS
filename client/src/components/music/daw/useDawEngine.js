@@ -26,14 +26,14 @@ const without = (map, key) => {
   return rest;
 };
 
-/** One pass's waveform as interleaved min/max pairs: the per-track peaks summed, within full scale. */
+/** One pass's waveform: per-track peaks (one Float32Array per Synth track) and their clamped sum. */
 export async function synthLanePeaks(engineScore, buckets = CLIP_PEAK_BUCKETS) {
   const { renderSynthPeaks } = await loadSynthPlayer();
-  const tracks = await renderSynthPeaks(engineScore, buckets);
+  const trackPeaks = await renderSynthPeaks(engineScore, buckets);
   const peaks = new Float32Array(buckets * 2);
-  for (const track of tracks) for (let i = 0; i < peaks.length; i += 1) peaks[i] += track[i];
+  for (const track of trackPeaks) for (let i = 0; i < peaks.length; i += 1) peaks[i] += track[i];
   for (let i = 0; i < peaks.length; i += 1) peaks[i] = Math.max(-1, Math.min(1, peaks[i]));
-  return peaks;
+  return { peaks, trackPeaks };
 }
 
 export default function useDawEngine(session, {
@@ -108,8 +108,8 @@ export default function useDawEngine(session, {
   }, [filenames, loadSource]);
 
   const synthLanes = useMemo(() => (session?.lanes ?? [])
-    .filter((lane) => lane.kind === 'synth' && !lane.clips.length)
-    .map((lane) => ({ id: lane.id, source: lane.synthSource?.trim() ? lane.synthSource : '' })), [session]);
+    .filter((lane) => lane.kind === 'synth' && lane.synthSource?.trim())
+    .map((lane) => ({ id: lane.id, source: lane.synthSource })), [session]);
   const synthKey = JSON.stringify(synthLanes);
 
   /**
@@ -127,9 +127,13 @@ export default function useDawEngine(session, {
       if (!latest()) return;
       compiled = { validated, raw, source };
       const seconds = validated.engineScore.seconds;
-      setSources((prev) => ({ ...prev, [key]: { status: 'ready', seconds, peaks: null } }));
-      synthPeaks(validated.engineScore).then((peaks) => {
-        if (latest()) setSources((prev) => ({ ...prev, [key]: { status: 'ready', seconds, peaks } }));
+      setSources((prev) => ({ ...prev, [key]: { status: 'ready', seconds, peaks: null, trackPeaks: null } }));
+      synthPeaks(validated.engineScore).then((rendered) => {
+        if (!latest()) return;
+        const normalized = rendered && typeof rendered === 'object' && 'peaks' in rendered
+          ? rendered
+          : { peaks: rendered, trackPeaks: null };
+        setSources((prev) => ({ ...prev, [key]: { status: 'ready', seconds, peaks: normalized.peaks, trackPeaks: normalized.trackPeaks } }));
       }).catch(() => {}); // The lane still plays and bounces without its picture.
       playerRef.current ??= await loadSynthPlayer();
       if (!latest()) return;

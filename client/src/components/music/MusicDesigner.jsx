@@ -114,7 +114,6 @@ export default function MusicDesigner() {
   const [describeSent, setDescribeSent] = useState(null);
   const [lyricsSent, setLyricsSent] = useState(null);
   const [title, setTitle] = useState('');
-  const [openInDaw, setOpenInDaw] = useState(false);
   const [trackId, setTrackId] = useState('');
   const [draftLoading, setDraftLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -382,8 +381,8 @@ export default function MusicDesigner() {
     setLyricsSent(typeof res.sentPrompt === 'string' ? { sentPrompt: res.sentPrompt, additions: res.promptAdditions || [] } : null);
   };
 
-  // A finished take opens its track, or the DAW with it when the user chose that.
-  const openTrack = (track) => navigate(openInDaw ? dawTrackProjectPath(track.id) : `/music/daw/library/${encodeURIComponent(track.id)}`);
+  // A finished take opens straight in the DAW.
+  const openTrack = (track) => navigate(dawTrackProjectPath(track.id));
 
   const busy = describing || writing;
   const draftReady = !draftLoading && !loadError;
@@ -715,12 +714,6 @@ export default function MusicDesigner() {
               className={FIELD_CLASS}
             />
           </label>
-          {renderEngine !== 'suno' && (
-            <label className="flex min-h-9 items-center gap-2 text-sm text-gray-300">
-              <input type="checkbox" checked={openInDaw} onChange={(event) => setOpenInDaw(event.target.checked)} />
-              Open the take in the DAW when it is ready
-            </label>
-          )}
           {renderEngine === 'suno' && (
             <SunoMcpPanel key={sessionRef.current} title={title} prompt={description} lyrics={lyrics} disabled={busy || !draftReady} />
           )}

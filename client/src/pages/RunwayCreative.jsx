@@ -181,7 +181,7 @@ export default function RunwayCreative() {
                 );
               })}
               {task.status === 'ready' && task.kind === 'audio' && Object.keys(task.savedAudio ?? {}).length > 0 &&
-                <Link className="underline" to="/music/daw/library">Open DAW track library</Link>}
+                <Link className="underline" to="/music/daw">Open Music DAW</Link>}
               {task.status === 'ready' && task.kind !== 'audio' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
                 const { key } = await runwayCreativeImport({ id: task.id, kind: task.kind, prompt: task.prompt }, OPTIONS);
                 applyTask({ id: task.id, kind: task.kind, key, status: 'imported' });

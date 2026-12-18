@@ -23,7 +23,7 @@ import { saveLyricCues } from './lyricCuesStore.js';
 
 const active = trackedRenderMap('track-lyric-align', {
   noun: 'track lyric alignment',
-  link: () => '/music/tracks',
+  link: () => '/music/daw',
 });
 
 const runner = createProjectJobRunner({

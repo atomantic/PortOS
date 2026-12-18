@@ -12,8 +12,9 @@ export function bounceSynthScores(session, live = {}, laneIds = null) {
   const audible = audibleLaneIds(session);
   const selected = laneIds && new Set(laneIds);
   const synthScores = {};
+  if (session.importedCodeInert) return { synthScores, problem: '' };
   for (const lane of session.lanes) {
-    if (lane.kind !== 'synth' || lane.clips.length || !lane.synthSource?.trim()) continue;
+    if (lane.kind !== 'synth' || !lane.synthSource?.trim()) continue;
     if (!audible.has(lane.id) || (selected && !selected.has(lane.id))) continue;
     const entry = live[lane.id];
     if (entry?.raw && entry.source === lane.synthSource) {

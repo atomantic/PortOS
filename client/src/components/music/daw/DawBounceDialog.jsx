@@ -34,7 +34,7 @@ export function bounceRequest({ scope, range, loopRange, format, destination, tr
   };
 }
 
-export default function DawBounceDialog({ open, onClose, session, live, flush, onSavedToTrack }) {
+export default function DawBounceDialog({ open, onClose, session, live, flush, onSavedToTrack, onOpenTrack }) {
   const [options, setOptions] = useState({ scope: 'mix', range: 'full', format: 'wav', destination: 'new', trackTitle: session.title, trackId: session.trackId ?? '' });
   const [tracks, setTracks] = useState(null);
   const [job, setJob] = useState(null); // { jobId }
@@ -56,8 +56,10 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
   const running = !!job && !result && !error;
   const { latest, closed } = useSseProgress(job ? dawBounceEventsUrl(job.jobId) : null, { enabled: running });
   useEffect(() => {
-    if (!latest || handledRef.current === latest) return;
-    handledRef.current = latest;
+    if (!latest) return;
+    const key = job?.jobId && isTerminalSseFrame(latest) ? `${job.jobId}:${latest.type}` : latest;
+    if (handledRef.current === key) return;
+    handledRef.current = key;
     if (latest.type === 'complete') {
       setResult(latest.result);
       // The track a bounce was saved to becomes the session's output track.
@@ -65,7 +67,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
     }
     else if (latest.type === 'canceled') setError('Bounce canceled');
     else if (latest.type === 'error') setError(String(latest.error || 'The bounce failed'));
-  }, [latest]);
+  }, [job?.jobId, latest]);
   useEffect(() => {
     if (running && closed && !isTerminalSseFrame(latest)) setError('The bounce stopped before it finished. Try again.');
   }, [running, closed, latest]);
@@ -168,7 +170,11 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
         <div className="mt-3 space-y-2 rounded border border-port-success/40 p-2 text-sm" role="status">
           <p className="text-port-success">
             Bounced {formatTimecode(result.durationSec)}{result.loudness ? ` · ${formatLoudness(result.loudness)}` : ''}.
-            {result.trackId && <> Saved to <Link className="text-port-accent hover:underline" to={`/music/daw/library/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>}
+            {result.trackId && (
+              onOpenTrack
+                ? <> Saved to <button type="button" className="text-port-accent hover:underline" onClick={() => { close(); onOpenTrack(result.trackId); }}>the track</button>.</>
+                : <> Saved to <Link className="text-port-accent hover:underline" to={`/music/daw/track/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>
+            )}
           </p>
           <ul className="space-y-1">
             {files.map((file) => (

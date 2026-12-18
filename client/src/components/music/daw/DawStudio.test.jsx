@@ -4,10 +4,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
-  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack, listDawSessions, openDawTrackProject, patchDawSession,
+  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack,
+  listDawProjects, listDawSessions, openDawTrackProject, patchDawSession,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
-import { createTrack, getTrack, listMusicLibrary, searchTrackSummaries, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
+import {
+  createTrack, getTrack, listMusicLibrary, saveSuperColliderTake, updateTrack, uploadTrackAudio,
+} from '../../../services/apiTracks.js';
 import { previewMusicCode, renderSuperCollider, writeMusicCode } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
@@ -24,11 +27,25 @@ vi.mock('../../../hooks/useSseProgress', () => ({
   useSseProgress: vi.fn(() => ({ latest: null, closed: false })),
   isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
 }));
-vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
-  // The audio-intelligence panel reads the rest of the module only for a clip from a library track.
+vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
+vi.mock('../../../services/apiAlbums.js', () => ({ listAlbums: vi.fn(async () => []) }));
+vi.mock('../../../services/apiArtists.js', () => ({ listArtists: vi.fn(async () => []) }));
+vi.mock('../../../services/apiMusicVideo.js', () => ({ listMusicVideoMidiSources: vi.fn(async () => ({ sources: [] })) }));
+vi.mock('../../../services/apiTrackMidi.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  getTrack: vi.fn(), searchTrackSummaries: vi.fn(async () => ({ items: [], total: 0 })), listTrackSummaries: vi.fn(async () => []), listMusicLibrary: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
-  createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(), TRACK_PROMPT_MAX: 8000,
+  getTrackMidi: vi.fn(async () => ({ midiTranscription: null, jobId: null })),
+  fetchTrackMidiBytes: vi.fn(),
+}));
+vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getTrack: vi.fn(),
+  listMusicLibrary: vi.fn(async () => ({ tracks: [] })),
+  trackAudioUrl: (name) => `/data/music/${name}`,
+  createTrack: vi.fn(),
+  updateTrack: vi.fn(async (_id, fields) => ({ id: 'track-9', ...fields })),
+  uploadTrackAudio: vi.fn(),
+  saveSuperColliderTake: vi.fn(),
+  TRACK_PROMPT_MAX: 8000,
 }));
 vi.mock('../../../hooks/useDefaultModel', () => ({
   default: () => ({}),
@@ -40,7 +57,6 @@ vi.mock('../../../services/apiMusic.js', () => ({
   renderSuperCollider: vi.fn(), cancelSuperColliderRender: vi.fn(async () => ({})),
   superColliderRenderEventsUrl: (jobId) => `/api/music/supercollider/renders/${jobId}/events`,
 }));
-// The generator panel has its own suite; here it stands in for a finished generation.
 vi.mock('../MusicGenPanel', () => ({
   default: ({ prompt, onGenerated }) => (
     <button type="button" onClick={() => onGenerated({ id: 'track-ai', audioFilename: 'keys-2.wav', renders: [
@@ -48,8 +64,9 @@ vi.mock('../MusicGenPanel', () => ({
     ] })}>Generate {prompt}</button>
   ),
 }));
+vi.mock('../TrackStems', () => ({ default: () => <div data-testid="track-stems" /> }));
+vi.mock('../TrackSyncedLyricsPanel', () => ({ default: () => <div data-testid="track-lyrics" /> }));
 
-// The sandboxed compile frame never runs in jsdom; each test decides what the browser compile returns.
 const compiler = vi.hoisted(() => ({ compile: null }));
 vi.mock('./useDawSynthCompiler', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -66,7 +83,8 @@ vi.mock('./dawAudioEngine.js', async (importOriginal) => {
         setSession: vi.fn(), setBuffer: vi.fn(), decode: vi.fn(async () => ({ duration: 8, length: 8, numberOfChannels: 1, getChannelData: () => new Float32Array(8) })),
         start: vi.fn(async () => {}), resume: vi.fn(async () => {}), pause: vi.fn(), stop: vi.fn(), seek: vi.fn(),
         position: vi.fn(() => 3), loops: () => 0, analyser: () => null, setTrackLevel: vi.fn(), trackPeaks: () => [0],
-        lanePeak: () => 0, dispose: vi.fn(), setLiveSynth: vi.fn(async () => true), liveSynth: vi.fn(() => ({ setRemix: vi.fn() })),
+        lanePeak: () => 0, synthTrackPeak: () => 0, dispose: vi.fn(),
+        setLiveSynth: vi.fn(async () => true), liveSynth: vi.fn(() => ({ setRemix: vi.fn(), trackPeaks: () => [0] })),
       };
       return engine.current;
     },
@@ -85,6 +103,12 @@ const session = () => ({
   }],
 });
 
+const MULTI_TRACK_SYNTH_SONG = `import { note, song } from "portos-synth";
+const kick = note("c2 ~ c2 ~").sound("kick");
+const bass = note("c2 e2 g2 a2").sound("sawtooth").gain(0.4);
+const lead = note("c4 e4 g4 c5").sound("triangle").gain(0.35);
+export default song({ bpm: 120, bars: 4 }, { kick, bass, lead });`;
+
 function LocationDisplay() {
   const location = useLocation();
   return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
@@ -96,6 +120,7 @@ const renderAt = (path) => render(
       <Routes>
         <Route path="/music/:tab" element={<><LocationDisplay /><DawStudio /></>} />
         <Route path="/music/daw/track/:trackId" element={<><LocationDisplay /><DawStudio /></>} />
+        <Route path="/music/daw/code/:language/:trackId?/:renderId?" element={<><LocationDisplay /><DawStudio /></>} />
         <Route path="/music/:tab/:id" element={<><LocationDisplay /><DawStudio /></>} />
       </Routes>
     </Suspense>
@@ -104,7 +129,9 @@ const renderAt = (path) => render(
 
 describe('<DawStudio>', () => {
   beforeEach(() => {
-    searchTrackSummaries.mockResolvedValue({ items: [], total: 0 });
+    window.localStorage.clear();
+    listDawSessions.mockResolvedValue([]);
+    listDawProjects.mockImplementation(async () => ({ sessions: await listDawSessions(), library: [] }));
     compiler.compile = vi.fn(() => new Promise(() => {}));
     globalThis.fetch = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
     patchDawSession.mockImplementation(async (_id, body) => ({ ...session(), ...body }));
@@ -115,19 +142,158 @@ describe('<DawStudio>', () => {
     useSseProgress.mockImplementation(() => ({ latest: null, closed: false }));
   });
 
-  it('exports and imports a session bundle from the session list', async () => {
-    listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, updatedAt: '2026-12-01T00:00:00.000Z' }]);
+  it('drops straight into the full-screen DAW on /music/daw with embedded project browser, creation, and bundles', async () => {
+    listDawSessions.mockResolvedValue([{
+      id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, kinds: ['audio'], updatedAt: '2026-12-01T00:00:00.000Z',
+    }]);
     importDawBundle.mockResolvedValue(session());
+    createDawSession.mockResolvedValue({ ...session(), id: 'daw-99999999-2222-4333-8444-555555555555' });
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
-    fireEvent.click(await screen.findByText('Export bundle', { selector: 'summary' }));
-    expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
-    fireEvent.click(screen.getByText('Project bundles (preview)', { selector: 'summary' }));
+
+    // Full-screen DAW dock renders immediately with the project browser inside Arrangement.
+    expect(await screen.findByText('Night drive')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Export/ })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
+
+    // Bundles tab imports a DAW zip straight into the workspace.
+    fireEvent.click(screen.getByRole('tab', { name: 'Bundles' }));
     expect(screen.getByText(/External artist portraits and album covers/)).toBeVisible();
     const file = new File(['bundle'], 'test.zip', { type: 'application/zip' });
     fireEvent.change(screen.getByLabelText('Import DAW bundle'), { target: { files: [file] } });
     await waitFor(() => expect(importDawBundle).toHaveBeenCalledWith(file, { silent: true }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
+  });
+
+  it('creates a new project directly from the embedded DAW project browser', async () => {
+    listDawSessions.mockResolvedValue([]);
+    createDawSession.mockResolvedValue({ ...session(), id: 'daw-99999999-2222-4333-8444-555555555555' });
+    getDawSession.mockResolvedValue(session());
+    renderAt('/music/daw');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New project' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Sketch' } });
+    fireEvent.change(screen.getByLabelText('Start with'), { target: { value: 'blank' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-99999999'));
+    expect(createDawSession).toHaveBeenCalledWith({ title: 'Sketch', bpm: 120, lanes: [] }, { silent: true });
+  });
+
+  it('filters library tracks by search and engine, expands takes, and opens them directly in the DAW without leaving pages', async () => {
+    listDawProjects.mockResolvedValue({
+      sessions: [],
+      library: [
+        { trackId: 'song', title: 'Copper Pulse', artist: 'Test Artist', language: 'synth', durationSec: 173, renderCount: 2, audioFilename: 'new.wav' },
+        { trackId: 'field', title: 'Field recording', artist: '', language: null, durationSec: 40, renderCount: 1, audioFilename: 'field.wav' },
+      ],
+    });
+    getTrack.mockResolvedValue({
+      id: 'song', title: 'Copper Pulse', audioFilename: 'new.wav', renders: [
+        { id: 'old', audioFilename: 'old.wav', codeProvenance: { language: 'walzer', source: MULTI_TRACK_SYNTH_SONG } },
+        { id: 'new', audioFilename: 'new.wav', codeProvenance: { language: 'synth', source: MULTI_TRACK_SYNTH_SONG } },
+      ],
+    });
+    openDawTrackProject.mockResolvedValue({
+      ...session(),
+      trackId: 'song',
+      lanes: [{ id: 'lane-synth', name: 'Copper Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }],
+    });
+    getDawSession.mockResolvedValue({
+      ...session(),
+      trackId: 'song',
+      lanes: [{ id: 'lane-synth', name: 'Copper Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }],
+    });
+    renderAt('/music/daw');
+
+    expect(await screen.findByText('Copper Pulse')).toBeInTheDocument();
+    expect(screen.getByText('Field recording')).toBeInTheDocument();
+    // No separate page-leaving Track details / Edit code / Arrange audio buttons on the card.
+    expect(screen.queryByRole('link', { name: /Track details/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Edit code/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Arrange audio/i })).not.toBeInTheDocument();
+
+    const engineGroup = screen.getByRole('group', { name: 'Filter by engine' });
+    fireEvent.click(within(engineGroup).getByRole('button', { name: 'PortOS Synth' }));
+    expect(screen.getByText('Copper Pulse')).toBeInTheDocument();
+    expect(screen.queryByText('Field recording')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Takes' }));
+    const openButtons = await screen.findAllByRole('button', { name: 'Open in DAW' });
+    fireEvent.click(openButtons[1]); // older take 'old'
+    await waitFor(() => expect(openDawTrackProject).toHaveBeenCalledWith('song', { renderId: 'old', silent: true }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
+  });
+
+  it('opens an unattached audio file from the Audio Files browser tab in one request', async () => {
+    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'room tone.wav', label: 'Room tone' }] });
+    createDawSession.mockResolvedValue(session());
+    getDawSession.mockResolvedValue(session());
+    renderAt('/music/daw');
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Audio Files' }));
+    expect(await screen.findByText('Room tone')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open project' }));
+    await waitFor(() => expect(createDawSession).toHaveBeenCalledWith({
+      title: 'room tone.wav', bpm: 120, source: { libraryFilename: 'room tone.wav' },
+    }, { silent: true }));
+    expect(importDawTrack).not.toHaveBeenCalled();
+  });
+
+  it('expands a compiled PortOS Synth project into all its named tracks on the timeline with per-track controls and code viewer', async () => {
+    const synthSession = {
+      ...session(),
+      title: 'Copper Pulse',
+      trackId: 'track-synth',
+      lanes: [{
+        id: 'lane-synth', name: 'Copper Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip,
+        clips: [], synthSource: MULTI_TRACK_SYNTH_SONG,
+      }],
+    };
+    getDawSession.mockResolvedValue(synthSession);
+    compiler.compile = vi.fn(async (source) => {
+      const raw = compileSongSynth(source);
+      return { ...validateSynthScore({ score: raw }, source), raw };
+    });
+    renderAt(`/music/daw/${SESSION_ID}`);
+
+    // All three tracks declared in song(...) appear as individual DAW timeline rows, not one audio clip.
+    expect(await screen.findByRole('button', { name: 'Mute kick' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mute bass' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mute lead' })).toBeInTheDocument();
+    expect(screen.getByText('3 tracks')).toBeInTheDocument();
+
+    // Code dock panel auto-focuses for coded projects and lists track jump chips + syntax-highlighted editor.
+    const codePanel = screen.getByRole('region', { name: 'DAW code viewer' });
+    expect(within(codePanel).getByLabelText('PortOS Synth source')).toHaveValue(MULTI_TRACK_SYNTH_SONG);
+    const chips = within(codePanel).getByRole('group', { name: 'Synth tracks in code' });
+    expect(within(chips).getByRole('button', { name: 'kick' })).toBeInTheDocument();
+    expect(within(chips).getByRole('button', { name: 'bass' })).toBeInTheDocument();
+    expect(within(chips).getByRole('button', { name: 'lead' })).toBeInTheDocument();
+
+    // Muting a single sub-track persists synthMix on the lane.
+    fireEvent.click(screen.getByRole('button', { name: 'Mute bass' }));
+    await waitFor(() => expect(patchDawSession).toHaveBeenCalledWith(SESSION_ID, expect.objectContaining({
+      lanes: [expect.objectContaining({ id: 'lane-synth', synthMix: expect.objectContaining({ muted: ['bass'] }) })],
+    }), { silent: true }), { timeout: 2000 });
+  });
+
+  it('displays Tone.js and Strudel code in the DAW Code panel and keeps imported sessions inert', async () => {
+    const toneCode = 'const synth = new Tone.Synth().toDestination();\nsynth.triggerAttackRelease("C4", "8n");';
+    getDawSession.mockResolvedValue({
+      ...session(),
+      importedCodeInert: true,
+      lanes: [{
+        id: 'lane-tone', name: 'Lead Tone', kind: 'tonejs', gainDb: 0, duckAmount: 0, ...blankStrip,
+        clips: [], codeSource: toneCode,
+      }],
+    });
+    renderAt(`/music/daw/${SESSION_ID}`);
+
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
+    expect(within(codePanel).getByLabelText('Tone.js code')).toHaveValue(toneCode);
+    expect(within(codePanel).getByText(/Imported source is kept as text/)).toBeInTheDocument();
+    expect(within(codePanel).queryByRole('button', { name: /Audition/i })).not.toBeInTheDocument();
+    expect(within(codePanel).queryByRole('button', { name: 'AI code editor' })).not.toBeInTheDocument();
+    expect(document.querySelector('iframe[title*="Tone.js"]')).toBeNull();
   });
 
   it('does not compile imported live Synth source when opening the session', async () => {
@@ -140,81 +306,24 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(engine.current).not.toBeNull());
     await act(async () => {});
     expect(compiler.compile).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Add lane' }));
-    fireEvent.click((await screen.findAllByRole('tab', { name: 'PortOS Synth' }))[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Add Synth lane' }));
-    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
-    expect(within(inspector).getByText(/Imported source is kept as text/)).toBeInTheDocument();
-    expect(within(inspector).queryByRole('button', { name: 'AI code editor' })).not.toBeInTheDocument();
+
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
+    expect(within(codePanel).getByText(/Imported source is kept as text/)).toBeInTheDocument();
+    expect(within(codePanel).queryByRole('button', { name: 'AI code editor' })).not.toBeInTheDocument();
     expect(compiler.compile).not.toHaveBeenCalled();
   });
 
-  it('keeps the new SuperCollider writer and render disabled for imported sessions', async () => {
+  it('keeps the SuperCollider writer and render disabled for imported sessions', async () => {
     getDawSession.mockResolvedValue({ ...session(), importedCodeInert: true });
     renderAt(`/music/daw/${SESSION_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
     fireEvent.click((await screen.findAllByRole('tab', { name: 'SuperCollider' }))[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Add SuperCollider lane' }));
-    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
-    expect(within(inspector).queryByRole('button', { name: 'AI code editor' })).not.toBeInTheDocument();
-    expect(within(inspector).getByRole('button', { name: /render/i })).toBeDisabled();
+
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
+    expect(within(codePanel).queryByRole('button', { name: 'AI code editor' })).not.toBeInTheDocument();
+    expect(within(codePanel).getByRole('button', { name: /render/i })).toBeDisabled();
     expect(renderSuperCollider).not.toHaveBeenCalled();
-  });
-
-  it('lists sessions and opens a newly created one', async () => {
-    listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, updatedAt: '2026-12-01T00:00:00.000Z' }]);
-    createDawSession.mockResolvedValue({ ...session(), id: 'daw-99999999-2222-4333-8444-555555555555' });
-    getDawSession.mockResolvedValue(session());
-    renderAt('/music/daw');
-
-    expect(await screen.findByRole('link', { name: /Night drive/ })).toHaveAttribute('href', `/music/daw/${SESSION_ID}`);
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Sketch' } });
-    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-99999999'));
-    expect(createDawSession).toHaveBeenCalledWith({ title: 'Sketch', bpm: 120 }, { silent: true });
-  });
-
-  it('finds older exact code takes and legacy audio directly from the DAW', async () => {
-    listDawSessions.mockResolvedValue([]);
-    const tracks = [
-      { id: 'song', title: 'Tape score', audioFilename: 'new.wav', renders: [
-        { id: 'old', audioFilename: 'old.wav', codeProvenance: { language: 'walzer', source: 'score' } },
-        ...Array.from({ length: 7 }, (_, i) => ({ id: `new-${i}`, audioFilename: 'new.wav' })),
-      ] },
-      { id: 'field', title: 'Field recording', audioFilename: 'field.wav', renders: [] },
-    ];
-    searchTrackSummaries.mockResolvedValue({ items: tracks.map(({ id, title }) => ({ id, title })), total: 2 });
-    getTrack.mockImplementation(async (id) => tracks.find((row) => row.id === id));
-    renderAt('/music/daw');
-    const search = screen.getByRole('combobox', { name: 'Search tracks' });
-    expect(searchTrackSummaries).not.toHaveBeenCalled();
-    fireEvent.focus(search);
-    fireEvent.change(search, { target: { value: 'Tape score' } });
-    await waitFor(() => expect(searchTrackSummaries).toHaveBeenCalledWith({ q: 'Tape score', limit: 30 }, { silent: true }));
-    fireEvent.keyDown(search, { key: 'Enter' });
-    const codeLink = await screen.findByRole('link', { name: 'Edit code for Tape score take old' });
-    expect(codeLink).toHaveAttribute('href', '/music/daw/code/synth/song/old');
-    expect(screen.getByRole('link', { name: 'Arrange audio for Tape score take old' })).toHaveAttribute('href', '/music/daw/new?trackId=song&renderId=old');
-    fireEvent.focus(search);
-    fireEvent.click(await screen.findByRole('option', { name: 'Field recording' }));
-    expect(await screen.findByRole('link', { name: 'Arrange audio for Field recording' })).toHaveAttribute('href', '/music/daw/new?trackId=field');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(createDawSession).not.toHaveBeenCalled();
-  });
-
-  it('opens an unattached library file and creates its arrangement in one request', async () => {
-    listDawSessions.mockResolvedValue([]);
-    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'room tone.wav', label: 'Room tone' }] });
-    createDawSession.mockResolvedValue(session());
-    getDawSession.mockResolvedValue(session());
-    renderAt('/music/daw');
-    fireEvent.click(await screen.findByRole('button', { name: 'Browse audio files' }));
-    fireEvent.click(await screen.findByRole('link', { name: 'Arrange audio file room tone.wav' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Create with this take' }));
-    await waitFor(() => expect(createDawSession).toHaveBeenCalledWith({
-      title: 'room tone.wav', bpm: 120, source: { libraryFilename: 'room tone.wav' },
-    }, { silent: true }));
-    expect(importDawTrack).not.toHaveBeenCalled();
   });
 
   it('loads the session onto the engine, autosaves an edit, and undoes it', async () => {
@@ -254,7 +363,8 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(true);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Open DAW project' }), { target: { value: 'manage' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close project' }));
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`);
 
@@ -274,15 +384,18 @@ describe('<DawStudio>', () => {
     expect(screen.queryByRole('form', { name: 'New DAW project' })).not.toBeInTheDocument();
   });
 
-  it('opens another saved project directly from the editor', async () => {
+  it('switches to another saved project directly from the DAW header browser', async () => {
     const nextId = 'daw-99999999-2222-4333-8444-555555555555';
-    listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive' }, { id: nextId, title: 'Morning edit' }]);
-    getDawSession.mockImplementation(async (id) => id === nextId ? { ...session(), id, title: 'Morning edit' } : session());
+    listDawSessions.mockResolvedValue([
+      { id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, updatedAt: '2026-12-01T00:00:00.000Z' },
+      { id: nextId, title: 'Morning edit', bpm: 110, timeSignature: [4, 4], laneCount: 2, updatedAt: '2026-12-02T00:00:00.000Z' },
+    ]);
+    getDawSession.mockImplementation(async (id) => (id === nextId ? { ...session(), id, title: 'Morning edit' } : session()));
     renderAt(`/music/daw/${SESSION_ID}`);
-    const loader = await screen.findByRole('combobox', { name: 'Open DAW project' });
-    expect(await screen.findByRole('option', { name: 'Morning edit' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Night drive' })).not.toBeInTheDocument();
-    fireEvent.change(loader, { target: { value: nextId } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open DAW project' }));
+    const dialog = await screen.findByRole('dialog', { name: 'DAW projects and tracks' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^Morning edit/ }));
     expect(await screen.findByDisplayValue('Morning edit')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${nextId}`);
   });
@@ -290,7 +403,6 @@ describe('<DawStudio>', () => {
   it('sends a failed pending edit when the session unmounts without a running autosave timer', async () => {
     getDawSession.mockResolvedValue(session());
     patchDawSession.mockRejectedValueOnce(new Error('Server unavailable'));
-    // Let the initial session and its input synchronization settle before editing.
     let view;
     await act(async () => { view = renderAt(`/music/daw/${SESSION_ID}`); });
     expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
@@ -315,7 +427,8 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(saved);
     expect(saved.defaultPrevented).toBe(false);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Open DAW project' }), { target: { value: 'manage' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close project' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
   });
@@ -328,7 +441,6 @@ describe('<DawStudio>', () => {
     fireEvent.pointerUp(clip, { clientX: 100, pointerId: 1 });
     expect(await screen.findByRole('region', { name: 'Clip inspector' })).toBeInTheDocument();
 
-    // The fake playhead sits at 3 s, one second into the clip.
     act(() => { fireEvent.keyDown(window, { key: 's' }); });
     await waitFor(() => {
       const lanes = patchDawSession.mock.calls.at(-1)?.[1].lanes;
@@ -339,24 +451,39 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[0].clips).toHaveLength(3), { timeout: 2000 });
   });
 
-  it('hands a track take to an existing session as a new lane', async () => {
+  it('opens a /music/daw/new take handoff straight into a DAW session without an intermediate form', async () => {
     getTrack.mockResolvedValue({ id: 'track-1', title: 'Hook demo' });
-    listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, updatedAt: '2026-12-01T00:00:00.000Z' }]);
-    importDawTrack.mockResolvedValue(session());
+    createDawSession.mockResolvedValue(session());
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw/new?trackId=track-1&renderId=render-2');
 
-    expect(await screen.findByRole('heading', { name: /Hook demo/ })).toBeInTheDocument();
-    const row = (await screen.findByText('Night drive')).closest('li');
-    fireEvent.click(within(row).getByRole('button', { name: /Add lane/ }));
+    await waitFor(() => expect(createDawSession).toHaveBeenCalledWith({
+      title: 'Hook demo', bpm: 120, source: { trackId: 'track-1', renderId: 'render-2' },
+    }, { silent: true }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
-    expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-1', renderId: 'render-2' }, { silent: true });
+  });
+
+  it('opens /music/daw/code/tonejs directly into the DAW with a Tone.js code lane', async () => {
+    const toneSession = {
+      ...session(),
+      id: 'daw-tone',
+      lanes: [{ id: 'lane-tone', name: 'Tone.js', kind: 'tonejs', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], codeSource: '// tone' }],
+    };
+    createDawSession.mockResolvedValue(toneSession);
+    getDawSession.mockResolvedValue(toneSession);
+    renderAt('/music/daw/code/tonejs');
+
+    await waitFor(() => expect(createDawSession).toHaveBeenCalledWith(expect.objectContaining({
+      lanes: [expect.objectContaining({ kind: 'tonejs' })],
+    }), { silent: true }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-tone'));
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
+    expect(within(codePanel).getByLabelText('Tone.js code')).toHaveValue('// tone');
   });
 
   it('adds a Synth lane, plays its browser compile live and bounces that compiled score', async () => {
     getDawSession.mockResolvedValue(session());
     bounceDawSession.mockResolvedValue({ jobId: 'job-synth' });
-    // What useDawSynthCompiler resolves: the page's validated score plus the frame's plain score.
     compiler.compile = vi.fn(async (source) => {
       const raw = compileSongSynth(source);
       return { ...validateSynthScore({ score: raw }, source), raw };
@@ -373,8 +500,6 @@ describe('<DawStudio>', () => {
     const synthLane = patchDawSession.mock.calls.at(-1)[1].lanes[1];
     expect(synthLane.synthSource).toContain('bpm: 120');
     await waitFor(() => expect(engine.current.setLiveSynth).toHaveBeenCalledWith(synthLane.id, expect.objectContaining({ ok: true })));
-    expect(await screen.findByText(/One 8\.0 s pass from bar 1/)).toBeInTheDocument();
-    // Nothing is rendered on the server just to hear or draw the lane.
     expect(engine.current.setBuffer).not.toHaveBeenCalledWith(`synth:${synthLane.id}`, expect.anything());
 
     useSseProgress.mockImplementation((url) => (url
@@ -388,12 +513,11 @@ describe('<DawStudio>', () => {
     }), { silent: true }));
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Done' }));
 
-    // A blurred edit is one undoable change and one new compile; a failure keeps the last version and holds the bounce.
-    const editor = screen.getByLabelText('PortOS Synth source');
+    const codePanel = screen.getByRole('region', { name: 'DAW code viewer' });
+    const editor = within(codePanel).getByLabelText('PortOS Synth source');
     fireEvent.change(editor, { target: { value: 'export default 1;' } });
     fireEvent.blur(editor);
-    const inspector = screen.getByRole('region', { name: 'Lane inspector' });
-    const alert = await within(inspector).findByRole('alert', {}, { timeout: 2000 });
+    const alert = await within(codePanel).findByRole('alert', {}, { timeout: 2000 });
     expect(alert).toHaveTextContent('The last version keeps playing.');
     expect(compiler.compile).toHaveBeenLastCalledWith('export default 1;');
     fireEvent.click(screen.getByRole('button', { name: 'Bounce' }));
@@ -418,8 +542,9 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].groups).toEqual([]), { timeout: 2000 });
   });
 
-  it('saves pending edits, bounces stems of the loop range and lists the files', async () => {
+  it('saves pending edits, bounces stems of the loop range, and opens the Track details panel inside the DAW', async () => {
     getDawSession.mockResolvedValue({ ...session(), loopRange: { startSec: 2, endSec: 6 } });
+    getTrack.mockResolvedValue({ id: 'track-9', title: 'Bounced Track', artist: 'Test Artist', prompt: 'Warm keys', lyrics: '', audioFilename: 'mix.flac', renders: [] });
     bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
     useSseProgress.mockImplementation((url) => (url ? {
       latest: { type: 'complete', result: { audioFilename: 'mix.flac', durationSec: 4, trackId: 'track-9', stems: [{ id: 'lane-vox', kind: 'lane', audioFilename: 'vox.flac' }] } },
@@ -438,12 +563,18 @@ describe('<DawStudio>', () => {
     }, { silent: true }));
     expect(useSseProgress).toHaveBeenCalledWith('/api/daw/bounces/job-1/events', { enabled: true });
     const done = await within(dialog).findByText(/Bounced 0:04/);
-    expect(within(done.closest('div')).getByRole('link', { name: 'the track' })).toHaveAttribute('href', '/music/daw/library/track-9');
     const downloads = within(dialog).getAllByRole('link', { name: /Download/ }).map((link) => link.getAttribute('href'));
     expect(downloads).toEqual(['/data/music/mix.flac', '/data/music/vox.flac']);
     expect(within(dialog).getByText('Lane Vocal')).toBeInTheDocument();
-    // The track the bounce was saved to becomes the session's output track.
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].trackId).toBe('track-9'), { timeout: 2000 });
+
+    // Opening the saved track focuses the in-DAW Track panel instead of navigating away.
+    fireEvent.click(within(done.closest('div')).getByRole('button', { name: 'the track' }));
+    expect(await screen.findByDisplayValue('Bounced Track')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`);
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Bounced Track v2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save track' }));
+    await waitFor(() => expect(updateTrack).toHaveBeenCalledWith('track-9', expect.objectContaining({ title: 'Bounced Track v2' }), { silent: true }));
   });
 
   it('plays a Synth lane live, edits it from the Synth studio with undo, and compares the output track takes', async () => {
@@ -452,7 +583,6 @@ describe('<DawStudio>', () => {
     compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
     renderAt(`/music/daw/${SESSION_ID}`);
 
-    // The mixer measures the session's output track; with no editor score there is no mix to capture.
     const mixer = await screen.findByRole('region', { name: 'Mixer' });
     expect(within(mixer).getByText('Listen & compare · render analysis')).toBeInTheDocument();
     expect(within(mixer).queryByRole('button', { name: /Measure mix/ })).toBeNull();
@@ -468,16 +598,16 @@ describe('<DawStudio>', () => {
     const original = synthLane.synthSource;
     await waitFor(() => expect(engine.current.setLiveSynth).toHaveBeenCalledWith(synthLane.id, expect.objectContaining({ ok: true })));
     expect(compiler.compile).toHaveBeenCalledWith(original);
-    expect(await screen.findByText(/Playing live/)).toBeInTheDocument();
 
-    const studio = screen.getByRole('region', { name: 'Synth studio' });
+    // Switch the right dock pane to Inspector to open Synth studio on the selected lane.
+    fireEvent.click(screen.getByRole('tab', { name: /Inspector/ }));
+    const studio = await screen.findByRole('region', { name: 'Synth studio' });
     fireEvent.click(within(studio).getByRole('button', { name: /Synth studio/ }));
     expect(within(studio).getByText(/Sections · 4 bars/)).toBeInTheDocument();
     fireEvent.click(within(studio).getByText(/Piano roll · instrument/));
     fireEvent.click(within(studio).getByRole('button', { name: 'Add layer' }));
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).not.toBe(original), { timeout: 2000 });
     const edited = patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource;
-    // The edit recompiles and swaps into the playing lane.
     await waitFor(() => expect(compiler.compile).toHaveBeenLastCalledWith(edited));
     await waitFor(() => expect(engine.current.setLiveSynth).toHaveBeenLastCalledWith(synthLane.id, expect.objectContaining({ ok: true })));
     expect(engine.current.stop).not.toHaveBeenCalled();
@@ -486,7 +616,7 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
   });
 
-  it('revises a Synth lane, applies only on request, and undoes it as one edit', async () => {
+  it('revises a Synth lane from the DAW Code panel, applies only on request, and undoes it as one edit', async () => {
     getDawSession.mockResolvedValue(session());
     const proposed = 'export default song({ bpm: 120, bars: 2 }, { lead: note("a4") });';
     writeMusicCode.mockResolvedValueOnce({ code: proposed });
@@ -494,26 +624,27 @@ describe('<DawStudio>', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
     fireEvent.click((await screen.findAllByRole('tab', { name: 'PortOS Synth' }))[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Add Synth lane' }));
-    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
-    const source = within(inspector).getByLabelText('PortOS Synth source');
+
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
+    const source = within(codePanel).getByLabelText('PortOS Synth source');
     const original = source.value;
-    fireEvent.click(within(inspector).getByRole('button', { name: 'AI code editor' }));
-    fireEvent.change(within(inspector).getByLabelText('Describe the lane or an edit'), { target: { value: 'Keep only a lead' } });
-    fireEvent.click(within(inspector).getByRole('button', { name: 'Revise code' }));
-    expect(await within(inspector).findByLabelText('Proposed lane source')).toHaveValue(proposed);
+    fireEvent.click(within(codePanel).getByRole('button', { name: 'AI code editor' }));
+    fireEvent.change(within(codePanel).getByLabelText('Describe the lane or an edit'), { target: { value: 'Keep only a lead' } });
+    fireEvent.click(within(codePanel).getByRole('button', { name: 'Revise code' }));
+    expect(await within(codePanel).findByLabelText('Proposed lane source')).toHaveValue(proposed);
     expect(writeMusicCode).toHaveBeenCalledTimes(1);
     expect(writeMusicCode).toHaveBeenCalledWith(expect.objectContaining({
       language: 'synth', current: original, description: 'Keep only a lead', providerId: 'picked', model: 'model',
       effort: 'medium', guidance: expect.stringContaining('120 BPM in 4/4'),
     }), { silent: true });
     expect(source).toHaveValue(original);
-    const toggle = within(inspector).getByRole('button', { name: 'AI code editor' });
+    const toggle = within(codePanel).getByRole('button', { name: 'AI code editor' });
     fireEvent.click(toggle);
-    expect(within(inspector).getByLabelText('Proposed lane source')).not.toBeVisible();
+    expect(within(codePanel).getByLabelText('Proposed lane source')).not.toBeVisible();
     fireEvent.click(toggle);
-    expect(within(inspector).getByLabelText('Proposed lane source')).toHaveValue(proposed);
+    expect(within(codePanel).getByLabelText('Proposed lane source')).toHaveValue(proposed);
     await waitFor(() => expect(previewMusicCode).toHaveBeenCalledWith(expect.objectContaining({ current: original }), expect.anything()));
-    fireEvent.click(within(inspector).getByRole('button', { name: 'Apply to lane' }));
+    fireEvent.click(within(codePanel).getByRole('button', { name: 'Apply to lane' }));
     expect(source).toHaveValue(proposed);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(source).toHaveValue(original);
@@ -527,30 +658,31 @@ describe('<DawStudio>', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
     fireEvent.click((await screen.findAllByRole('tab', { name: 'SuperCollider' }))[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Add SuperCollider lane' }));
-    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
-    fireEvent.change(within(inspector).getByLabelText('Length (s)'), { target: { value: '8' } });
-    const source = within(inspector).getByLabelText('SuperCollider code');
+
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
+    fireEvent.change(within(codePanel).getByLabelText('Length (s)'), { target: { value: '8' } });
+    const source = within(codePanel).getByLabelText('SuperCollider code');
     const original = source.value;
-    fireEvent.click(within(inspector).getByRole('button', { name: 'AI code editor' }));
-    fireEvent.change(within(inspector).getByLabelText('Describe the lane or an edit'), { target: { value: 'Higher notes' } });
-    fireEvent.click(within(inspector).getByRole('button', { name: 'Revise code' }));
+    fireEvent.click(within(codePanel).getByRole('button', { name: 'AI code editor' }));
+    fireEvent.change(within(codePanel).getByLabelText('Describe the lane or an edit'), { target: { value: 'Higher notes' } });
+    fireEvent.click(within(codePanel).getByRole('button', { name: 'Revise code' }));
     expect(writeMusicCode).toHaveBeenCalledWith(expect.objectContaining({ language: 'supercollider', current: original, durationSec: 8 }), { silent: true });
     fireEvent.change(source, { target: { value: 'Pbind()' } });
     fireEvent.blur(source);
     await act(async () => { finish({ code: 'Pbind(1)' }); });
-    expect(await within(inspector).findByLabelText('Proposed lane source')).toHaveValue('Pbind(1)');
-    expect(within(inspector).getByRole('button', { name: 'Apply to lane' })).toBeDisabled();
-    expect(within(inspector).getByRole('button', { name: 'Download proposal' })).toBeEnabled();
+    expect(await within(codePanel).findByLabelText('Proposed lane source')).toHaveValue('Pbind(1)');
+    expect(within(codePanel).getByRole('button', { name: 'Apply to lane' })).toBeDisabled();
+    expect(within(codePanel).getByRole('button', { name: 'Download proposal' })).toBeEnabled();
     expect(source).toHaveValue('Pbind()');
     expect(renderSuperCollider).not.toHaveBeenCalled();
   });
 
-  it('renders a SuperCollider lane at the session tempo and places the take on that lane', async () => {
+  it('renders a SuperCollider lane at the session tempo, places the take on that lane, and opens Track details in-DAW', async () => {
     getDawSession.mockResolvedValue(session());
     renderSuperCollider.mockResolvedValue({ jobId: 'sc-job-1' });
     createTrack.mockResolvedValue({ id: 'track-sc' });
     saveSuperColliderTake.mockResolvedValue({ filename: 'sc.wav', track: { id: 'track-sc', renders: [{ id: 'sc-take', audioFilename: 'sc.wav' }] } });
-    getTrack.mockResolvedValue({ id: 'track-sc', renders: [{ id: 'sc-take', audioFilename: 'sc.wav', engine: 'supercollider', createdAt: '2026-12-01T00:00:00.000Z' }] });
+    getTrack.mockResolvedValue({ id: 'track-sc', title: 'SC Track', renders: [{ id: 'sc-take', audioFilename: 'sc.wav', engine: 'supercollider', createdAt: '2026-12-01T00:00:00.000Z' }] });
     importDawTrack.mockImplementation(async (_id, { laneId }) => {
       const current = patchDawSession.mock.calls.at(-1)[1];
       return { ...session(), lanes: current.lanes.map((lane) => (lane.id === laneId ? { ...lane, clips: [{
@@ -564,18 +696,20 @@ describe('<DawStudio>', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
     fireEvent.click((await screen.findAllByRole('tab', { name: 'SuperCollider' }))[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Add SuperCollider lane' }));
-    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
+
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[1]?.kind).toBe('supercollider'), { timeout: 2000 });
     const laneId = patchDawSession.mock.calls.at(-1)[1].lanes[1].id;
 
-    fireEvent.change(within(inspector).getByLabelText('Length (s)'), { target: { value: '8' } });
-    fireEvent.click(within(inspector).getByRole('button', { name: 'Render' }));
+    fireEvent.change(within(codePanel).getByLabelText('Length (s)'), { target: { value: '8' } });
+    fireEvent.click(within(codePanel).getByRole('button', { name: 'Render' }));
     await waitFor(() => expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-sc', renderId: 'sc-take', laneId }, { silent: true }));
     expect(renderSuperCollider).toHaveBeenCalledWith({ code: expect.stringContaining('SynthDef'), durationSec: 8, tempoBpm: 120 }, { silent: true });
     expect(createTrack).toHaveBeenCalledWith({ title: 'Night drive · SuperCollider' }, { silent: true });
     expect(saveSuperColliderTake).toHaveBeenCalledWith('track-sc', { jobId: 'sc-job-1', title: 'SuperCollider' }, { silent: true });
-    expect(await within(inspector).findByText('On the lane')).toBeInTheDocument();
-    expect(within(inspector).getByRole('link', { name: 'Open track' })).toHaveAttribute('href', '/music/daw/library/track-sc');
+    expect(await within(codePanel).findByText('On the lane')).toBeInTheDocument();
+    expect(within(codePanel).getByRole('button', { name: 'Track details' })).toBeInTheDocument();
+    expect(within(codePanel).queryByRole('link', { name: 'Open track' })).not.toBeInTheDocument();
   });
 
   it('places each AI generation on its lane and swaps an earlier take back in', async () => {

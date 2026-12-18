@@ -6,18 +6,20 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Link } from '../../../lib/router/index.js';
-import { Loader2 } from '../../icons';
+import { Loader2, Settings2 } from '../../icons';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ProgressBar from '../../ui/ProgressBar';
 import { formatDateTime } from '../../../lib/formatters';
 import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
-import { cancelSuperColliderRender, renderSuperCollider, superColliderRenderEventsUrl } from '../../../services/apiMusic.js';
+import {
+  cancelSuperColliderRender, getSuperColliderStatus, renderSuperCollider, setupSuperCollider, superColliderRenderEventsUrl,
+} from '../../../services/apiMusic.js';
 import { TRACK_PROMPT_MAX, createTrack, getTrack, saveSuperColliderTake } from '../../../services/apiTracks.js';
 import MusicGenPanel from '../MusicGenPanel';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
+import StudioEditor from '../studio/StudioEditor';
+import { selectErrorLine } from '../CodePanelEditor';
 import { activeRenderId, arrangementSeconds } from './dawArrangement.js';
-import { CommitTextarea } from './DawFields';
 import DawLaneCodeWriter from './DawLaneCodeWriter';
 import { DAW_SUPERCOLLIDER_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 
@@ -33,9 +35,9 @@ export const laneTakeTrackId = (lane) => lane.clips.find((clip) => clip.sourceTr
 
 // One track per lane, created on the first take. A failed first take keeps the
 // created track for the next attempt instead of making another.
-function useLaneTrack(session, lane) {
+export function useLaneTrack(session, lane) {
   const createdRef = useRef(null);
-  const placed = laneTakeTrackId(lane);
+  const placed = laneTakeTrackId(lane) ?? (session.lanes.length === 1 ? session.trackId : null);
   const ensure = async () => {
     if (placed) return placed;
     createdRef.current ??= createTrack({ title: `${session.title} · ${lane.name}`.slice(0, 200) }, { silent: true })
@@ -49,7 +51,7 @@ function useLaneTrack(session, lane) {
   return { trackId: placed, ensure };
 }
 
-function TakeHistory({ trackId, currentRenderId, refreshKey, onUse }) {
+export function TakeHistory({ trackId, currentRenderId, refreshKey, onUse, onOpenTrack }) {
   const [takes, setTakes] = useState(null);
   const [error, setError] = useState('');
   const [using, setUsing] = useState('');
@@ -81,7 +83,11 @@ function TakeHistory({ trackId, currentRenderId, refreshKey, onUse }) {
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
         <span className={LABEL_CLASS}>Takes</span>
-        <Link className="text-xs text-port-accent hover:underline" to={`/music/daw/library/${encodeURIComponent(trackId)}`}>Open track</Link>
+        {onOpenTrack && (
+          <button type="button" className="text-xs text-port-accent hover:underline" onClick={() => onOpenTrack(trackId)}>
+            Track details
+          </button>
+        )}
       </div>
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
       {takes === null && !error && <p className="text-xs text-gray-500">Loading takes…</p>}
@@ -103,22 +109,30 @@ function TakeHistory({ trackId, currentRenderId, refreshKey, onUse }) {
   );
 }
 
-export function SuperColliderLanePanel({ session, lane, onChange, onApplySource, onPlaceTake }) {
+export function SuperColliderLanePanel({ session, lane, onChange, onApplySource, onPlaceTake, onOpenTrack }) {
   const { trackId, ensure } = useLaneTrack(session, lane);
   const [seconds, setSeconds] = useState(() => String(clamp(Math.round(arrangementSeconds(session)), SC_SECONDS)));
   const [job, setJob] = useState(null);
   const [phase, setPhase] = useState(''); // '' | starting | rendering | saving
   const [error, setError] = useState(null); // { message, unavailable? }
+  const [setupLog, setSetupLog] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const source = lane.scSource ?? '';
+  const [draft, setDraft] = useState(source);
+  const editorRef = useRef(null);
   const handledRef = useRef(null);
   // Bumped by each new render and on unmount, so a finished save that a newer
   // render (or leaving the lane) superseded writes no state.
   const generationRef = useRef(0);
   useEffect(() => () => { generationRef.current += 1; }, []);
+  useEffect(() => { setDraft(source); }, [source]);
   const durationSec = Number(seconds);
   const validLength = Number.isInteger(durationSec) && durationSec >= SC_SECONDS.min && durationSec <= SC_SECONDS.max;
-  const source = lane.scSource ?? '';
   const { latest, closed } = useSseProgress(job ? superColliderRenderEventsUrl(job.jobId) : null, { enabled: phase === 'rendering' });
+
+  const commitDraft = () => {
+    if (draft !== source) onChange({ scSource: draft });
+  };
 
   useEffect(() => {
     if (!latest || !job || handledRef.current === latest) return;
@@ -144,7 +158,9 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       setPhase('');
       setJob(null);
     } else if (latest.type === 'error') {
-      setError({ message: String(latest.error || 'The render failed') });
+      const message = String(latest.error || 'The render failed');
+      setError({ message });
+      selectErrorLine(editorRef.current, message);
       setPhase('');
       setJob(null);
     }
@@ -157,11 +173,12 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
   }, [phase, closed, latest]);
 
   const render = async () => {
+    commitDraft();
     generationRef.current += 1;
     setError(null);
     setPhase('starting');
     try {
-      setJob(await renderSuperCollider({ code: source, durationSec, tempoBpm: clamp(session.bpm, SC_TEMPO) }, { silent: true }));
+      setJob(await renderSuperCollider({ code: draft, durationSec, tempoBpm: clamp(session.bpm, SC_TEMPO) }, { silent: true }));
       setPhase('rendering');
     } catch (err) {
       setError({ message: err?.message || 'Could not start the render', unavailable: err?.code === 'SUPERCOLLIDER_UNAVAILABLE' });
@@ -171,10 +188,47 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
   const cancel = () => cancelSuperColliderRender(job.jobId, { silent: true })
     .catch((err) => setError({ message: err?.message || 'Could not cancel the render' }));
 
+  const runSetup = async () => {
+    setSetupLog([]);
+    try {
+      const status = await getSuperColliderStatus({ silent: true }).catch(() => null);
+      const rebuild = status?.state === 'smoke-failed' || status?.state === 'image-stale';
+      await setupSuperCollider({ rebuild }, (frame) => {
+        if (frame.type === 'log') setSetupLog((log) => [...(log || []), frame.message].slice(-120));
+      });
+      setError(null);
+    } catch (err) {
+      setError({ message: err?.message || 'SuperCollider setup failed', unavailable: true });
+    } finally {
+      setSetupLog(null);
+    }
+  };
+
   return (
     <div className="space-y-2">
-      <CommitTextarea id={`daw-lane-${lane.id}-sc`} label="SuperCollider code" value={source} maxLength={DAW_SUPERCOLLIDER_SOURCE_MAX}
-        rows={12} onCommit={(scSource) => onChange({ scSource })} />
+      <div>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <label htmlFor={`daw-lane-${lane.id}-sc`} className={LABEL_CLASS}>SuperCollider code</label>
+          {draft !== source && (
+            <button type="button" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commitDraft}>Apply</button>
+          )}
+        </div>
+        <StudioEditor
+          editorRef={editorRef}
+          id={`daw-lane-${lane.id}-sc`}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commitDraft}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+              event.preventDefault();
+              commitDraft();
+            }
+          }}
+          maxLength={DAW_SUPERCOLLIDER_SOURCE_MAX}
+          disabled={!!phase}
+        />
+      </div>
       {!session.importedCodeInert && <DawLaneCodeWriter language="supercollider" source={source} bpm={clamp(session.bpm, SC_TEMPO)} meter={session.timeSignature}
         durationSec={validLength ? durationSec : undefined} maxLength={DAW_SUPERCOLLIDER_SOURCE_MAX} onApply={onApplySource} disabled={!!phase} />}
       <div className="flex flex-wrap items-end gap-2">
@@ -186,7 +240,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
         {phase === 'rendering' ? (
           <button type="button" className={GHOST_BTN} onClick={cancel}>Cancel render</button>
         ) : (
-          <button type="button" className={PRIMARY_BTN} disabled={session.importedCodeInert || !!phase || !validLength || !source.trim()} onClick={render}>
+          <button type="button" className={PRIMARY_BTN} disabled={session.importedCodeInert || !!phase || !validLength || !draft.trim()} onClick={render}>
             {phase ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {trackId ? 'Render new take' : 'Render'}
           </button>
         )}
@@ -202,18 +256,28 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
         </div>
       )}
       {phase === 'saving' && <p role="status" className="text-xs text-gray-400">Saving the take…</p>}
-      {error && (
-        <p role="alert" className="text-xs text-port-error">
-          {error.message}
-          {error.unavailable && <> <Link className="text-port-accent underline" to="/music/daw/code/supercollider">Set up SuperCollider in the DAW code editor</Link></>}
-        </p>
+      {setupLog !== null && (
+        <pre aria-label="SuperCollider setup log" className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded border border-port-border bg-port-bg p-2 text-[11px] text-gray-400">
+          {setupLog.slice(-24).join('\n') || 'Starting SuperCollider setup…'}
+        </pre>
       )}
-      <TakeHistory trackId={trackId} currentRenderId={lane.clips[0]?.sourceRenderId} refreshKey={refreshKey} onUse={onPlaceTake} />
+      {error && (
+        <div role="alert" className="space-y-1.5 text-xs text-port-error">
+          <p>{error.message}</p>
+          {error.unavailable && !session.importedCodeInert && (
+            <button type="button" className={GHOST_BTN} disabled={setupLog !== null} onClick={runSetup}>
+              {setupLog !== null ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Settings2 className="h-3.5 w-3.5" />}
+              {setupLog !== null ? 'Setting up SuperCollider…' : 'Set up SuperCollider'}
+            </button>
+          )}
+        </div>
+      )}
+      <TakeHistory trackId={trackId} currentRenderId={lane.clips[0]?.sourceRenderId} refreshKey={refreshKey} onUse={onPlaceTake} onOpenTrack={onOpenTrack} />
     </div>
   );
 }
 
-export function AiLanePanel({ session, lane, onPlaceTake }) {
+export function AiLanePanel({ session, lane, onPlaceTake, onOpenTrack }) {
   const { trackId, ensure } = useLaneTrack(session, lane);
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState('');
@@ -233,7 +297,7 @@ export function AiLanePanel({ session, lane, onPlaceTake }) {
         prompt={prompt} onGenerated={placeGenerated} />
       <p className="text-[11px] text-gray-500">Each generation becomes a take on this lane&apos;s track and is placed at bar 1.</p>
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
-      <TakeHistory trackId={trackId} currentRenderId={lane.clips[0]?.sourceRenderId} refreshKey={refreshKey} onUse={onPlaceTake} />
+      <TakeHistory trackId={trackId} currentRenderId={lane.clips[0]?.sourceRenderId} refreshKey={refreshKey} onUse={onPlaceTake} onOpenTrack={onOpenTrack} />
     </div>
   );
 }
