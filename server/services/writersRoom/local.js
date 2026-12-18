@@ -22,6 +22,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { writersRoomWorksQuerySchema } from '../../lib/pipelineValidation.js';
 import { randomUUID, createHash } from 'crypto';
 import { isUtf8 } from 'node:buffer';
+import { isDeepStrictEqual } from 'node:util';
+import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'node:path';
 import { atomicWrite, ensureDir, rmGuarded } from '../../lib/fileUtils.js';
@@ -964,6 +966,20 @@ export function saveDraftPreviz(workId, draftId, { previz, baseRevision, baseCon
     if ((draft.previz?.revision ?? null) !== baseRevision) {
       throw new ServerError('This previz changed elsewhere. Reload the draft to get the latest blocking.', {
         status: 409, code: 'PREVIZ_CONFLICT',
+      });
+    }
+    const body = await readDraftFile(workId, draftId);
+    if (contentHash(body) !== baseContentHash) {
+      throw new ServerError('The saved screenplay and its revision do not match. Reload before saving blocking.', {
+        status: 409, code: 'PREVIZ_DRAFT_CONFLICT',
+      });
+    }
+    const stableIds = stableFilmShotIds(filmScript(body).scenes);
+    const retained = draft.previz?.shots || {};
+    for (const [id, shot] of Object.entries(previz.shots)) {
+      if (stableIds.has(id) || (Object.hasOwn(retained, id) && isDeepStrictEqual(shot, retained[id]))) continue;
+      throw new ServerError(`Shot ${id} needs a unique, explicit [[SHOT]] ID before blocking can be saved.`, {
+        status: 409, code: 'PREVIZ_SHOT_ID_REQUIRED',
       });
     }
     draft.previz = { revision: randomUUID(), cast: previz.cast, shots: previz.shots };

@@ -17,7 +17,7 @@ export const FILM_PREVIZ_LIMITS = Object.freeze({
   head: Object.freeze({ yaw: 170, pitch: 80, roll: 60 }),
 });
 
-// The film shot ID grammar of `[[SHOT id …]]` notes (client/src/lib/filmScript.js).
+// The film shot ID grammar of `[[SHOT id …]]` notes (filmScript.js).
 export const FILM_SHOT_ID_PATTERN = /^[\w-]{1,128}$/;
 // A cast instance; several instances may stand in for one Catalog character (background extras).
 export const FILM_PREVIZ_INSTANCE_ID_PATTERN = /^[A-Za-z][\w-]{0,63}$/;

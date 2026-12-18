@@ -29,6 +29,7 @@ import FilmSoundtrackPanel from './FilmSoundtrackPanel';
 import FilmPrevizPanel from './FilmPrevizPanel.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
+import { stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -514,11 +515,12 @@ export default function FilmWorkspace({
   const previzScenes = ready ? plan.scenes : NO_SCENES;
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
   const previzProblems = useMemo(() => filmPrevizProblems(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
-  const setNotes = useMemo(() => Object.fromEntries(Object.entries(previz.previz.shots).map(([id, entry]) => [id, filmPrevizSet(entry, catalog)])), [previz.previz, catalog]);
-  const blockedShots = useMemo(() => new Set(Object.keys(previz.previz.shots)), [previz.previz]);
+  const stableIds = useMemo(() => stableFilmShotIds(previzScenes), [previzScenes]);
+  const blockedShots = useMemo(() => new Set([...stableIds].filter((id) => Object.hasOwn(previz.previz.shots, id))), [previz.previz, stableIds]);
+  const setNotes = useMemo(() => Object.fromEntries([...blockedShots].map((id) => [id, filmPrevizSet(previz.previz.shots[id], catalog)])), [previz.previz, blockedShots, catalog]);
   const shotFraction = shot ? Math.min(1, Math.max(0, (playback.position.t - shot.startSec) / (shot.endSec - shot.startSec))) : 0;
   const frameCamera = blockingVisible ? filmPrevizFrameAt(previzModel, playback.position.t, plan.duration)?.camera ?? null : null;
-  const buildShot = shot && previz.available && !dirty && !previz.previz.shots[shot.sceneId]
+  const buildShot = shot && stableIds.has(shot.sceneId) && previz.available && !dirty && !blockedShots.has(shot.sceneId)
     ? () => previz.commit((current) => ({ ...current, shots: { ...current.shots, [shot.sceneId]: defaultFilmPrevizShot(shot, current.cast) } }))
     : null;
   const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, model: previzModel, setNotes, onBuildShot: buildShot };
@@ -602,6 +604,7 @@ export default function FilmWorkspace({
         ready && !staleShot ? (
           <FilmPrevizPanel
             scenes={plan.scenes}
+            stableIds={stableIds}
             scene={shot}
             previz={previz.previz}
             catalog={catalog}

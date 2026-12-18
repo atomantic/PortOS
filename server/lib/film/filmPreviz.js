@@ -18,6 +18,7 @@
 import { GREYBOX_STARTERS } from '../greyboxStarters.js';
 import { previzFrameAt, sampleCameraKeys, samplePrevizTrack } from '../musicVideo/musicVideoPreviz.js';
 import { escapeRegExp } from '../textUtils.js';
+import { isProvisionalFilmShotId, stableFilmShotIds } from './filmScript.js';
 import { FILM_PREVIZ_DEFAULT_SET, FILM_PREVIZ_LIMITS, FILM_PREVIZ_SETS } from './filmPrevizVocabulary.js';
 
 const round = (n) => Math.round(n * 1000) / 1000;
@@ -95,7 +96,7 @@ const toTime = (scene, at) => round(scene.startSec + at * (scene.endSec - scene.
 /**
  * The Film draft as the previz evaluator reads it: `{ project, places }`, one cut per blocked,
  * timed shot on its own set, with shot-fraction keys turned into Film seconds. `scenes` are the
- * timed shots (client/src/lib/filmScript.js); `catalog` is `{ placeIds, places }`, the work's
+ * timed shots (filmScript.js); `catalog` is `{ placeIds, places }`, the work's
  * linked Catalog places and their loaded records by ingredient id.
  */
 export function filmPrevizProject(previz, scenes, catalog = {}) {
@@ -107,7 +108,9 @@ export function filmPrevizProject(previz, scenes, catalog = {}) {
     { ingredient: { type: 'place', name: FILM_PREVIZ_BUILTIN_SETS[id].label, payload: { greybox: FILM_PREVIZ_BUILTIN_SETS[id].greybox } }, media: [] }]));
   const cuts = [];
   const tracks = [];
+  const stableIds = stableFilmShotIds(scenes || []);
   for (const scene of scenes || []) {
+    if (!stableIds.has(scene.sceneId)) continue;
     const shot = doc.shots?.[scene.sceneId];
     if (!shot || !(scene.endSec > scene.startSec)) continue;
     const set = filmPrevizSet(shot, catalog);
@@ -198,8 +201,9 @@ export function buildFilmPreviz(previz, scenes, catalog = {}) {
   }
   const shots = { ...(doc.shots || {}) };
   const added = [];
+  const stableIds = stableFilmShotIds(scenes || []);
   for (const scene of scenes || []) {
-    if (shots[scene.sceneId] || Object.keys(shots).length >= FILM_PREVIZ_LIMITS.shots) continue;
+    if (!stableIds.has(scene.sceneId) || Object.hasOwn(shots, scene.sceneId) || Object.keys(shots).length >= FILM_PREVIZ_LIMITS.shots) continue;
     shots[scene.sceneId] = defaultFilmPrevizShot(scene, cast);
     added.push(scene.sceneId);
   }
@@ -216,10 +220,12 @@ export function buildFilmPreviz(previz, scenes, catalog = {}) {
 export function filmPrevizProblems(previz, scenes, catalog = {}) {
   const doc = previz || EMPTY_FILM_PREVIZ;
   const ids = new Set((scenes || []).map((scene) => scene.sceneId));
+  const stableIds = stableFilmShotIds(scenes || []);
   const characterIds = new Set((catalog.characters || []).map((character) => character.id));
   const missingSets = [];
   const missingViews = [];
   for (const scene of scenes || []) {
+    if (!stableIds.has(scene.sceneId)) continue;
     const shot = doc.shots?.[scene.sceneId];
     if (!shot) continue;
     const set = filmPrevizSet(shot, catalog);
@@ -229,9 +235,10 @@ export function filmPrevizProblems(previz, scenes, catalog = {}) {
     }
   }
   return {
-    removedShotIds: Object.keys(doc.shots || {}).filter((id) => !ids.has(id)),
-    provisionalShotIds: (scenes || []).filter((scene) => scene.estimated).map((scene) => scene.sceneId),
-    unblockedShotIds: (scenes || []).filter((scene) => !doc.shots?.[scene.sceneId]).map((scene) => scene.sceneId),
+    removedShotIds: Object.keys(doc.shots || {}).filter((id) => !ids.has(id) && !isProvisionalFilmShotId(id)),
+    unresolvedShotIds: Object.keys(doc.shots || {}).filter((id) => !stableIds.has(id)),
+    provisionalShotIds: [...new Set((scenes || []).filter((scene) => !stableIds.has(scene.sceneId)).map((scene) => scene.sceneId))],
+    unblockedShotIds: [...stableIds].filter((id) => !Object.hasOwn(doc.shots || {}, id)),
     missingSets,
     missingViews,
     unresolvedCast: (doc.cast || []).filter((instance) => instance.ingredientId && !characterIds.has(instance.ingredientId))
@@ -242,7 +249,15 @@ export function filmPrevizProblems(previz, scenes, catalog = {}) {
 /** The previz with blocking for shots the draft no longer has removed. */
 export function pruneFilmPrevizShots(previz, scenes) {
   const ids = new Set((scenes || []).map((scene) => scene.sceneId));
-  return { ...previz, shots: Object.fromEntries(Object.entries(previz.shots || {}).filter(([id]) => ids.has(id))) };
+  return { ...previz, shots: Object.fromEntries(Object.entries(previz.shots || {}).filter(([id]) => ids.has(id) || isProvisionalFilmShotId(id))) };
+}
+
+/** Move saved, unassigned blocking only to a selected, empty, stable shot. */
+export function relinkFilmPrevizShot(previz, scenes, from, to) {
+  const stableIds = stableFilmShotIds(scenes || []);
+  if (stableIds.has(from) || !stableIds.has(to) || !Object.hasOwn(previz.shots, from) || Object.hasOwn(previz.shots, to)) return previz;
+  const { [from]: entry, ...remaining } = previz.shots;
+  return { ...previz, shots: { ...remaining, [to]: entry } };
 }
 
 /** An instance's sampled blocking at shot fraction `at` (`{ position, facingDegrees, head, pose }`), or null. */
