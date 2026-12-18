@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -100,11 +100,28 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [source.title])).rows).toEqual([]);
       expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1', [item.id])).rows).toEqual([]);
       fixture.failWork = false;
+      const worksDir = join(PATHS.data, 'writers-room', 'works');
+      const [partialWork] = await readdir(worksDir);
+      const draftsDir = join(worksDir, partialWork, 'drafts');
+      const [draftFile] = await readdir(draftsDir);
+      await writeFile(join(draftsDir, draftFile), 'unrelated content');
+      expect((await upload()).status).toBe(409);
+      expect(await readFile(join(draftsDir, draftFile), 'utf8')).toBe('unrelated content');
+      expect((await query('SELECT id FROM catalog_ingredients WHERE id = $1', [item.id])).rows).toEqual([]);
+      await writeFile(join(draftsDir, draftFile), '');
       const response = await upload();
       const result = await response.json();
       expect(response.status, JSON.stringify(result)).toBe(201);
+      expect(result.work.id).toBe(partialWork);
       workIds.push(result.work.id);
       expect((await query('SELECT id FROM writers_room_works WHERE id = $1', [result.work.id])).rows).toEqual([{ id: result.work.id }]);
+      expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1 AND deleted = false', [item.id])).rows).toEqual([{ ref_id: result.work.id }]);
+      const retried = await upload();
+      const reused = await retried.json();
+      expect(retried.status, JSON.stringify(reused)).toBe(201);
+      expect(reused.work.id).toBe(result.work.id);
+      expect(reused.report.reusedImport).toBe(true);
+      expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [source.title])).rows).toEqual([{ id: result.work.id }]);
       expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1 AND deleted = false', [item.id])).rows).toEqual([{ ref_id: result.work.id }]);
     } finally {
       fixture.importPg = false;

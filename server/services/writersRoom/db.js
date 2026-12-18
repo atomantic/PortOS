@@ -291,15 +291,16 @@ function rowsToManifest(workRow, draftRows) {
  * only by default; `includeDeleted` surfaces a tombstoned work too (federation
  * reads it to compare `updatedAt` and to push the tombstone to peers).
  */
-export async function readWork(id, { includeDeleted = false } = {}) {
-  const work = await query(
+export async function readWork(id, { includeDeleted = false, client } = {}) {
+  const run = client ? client.query.bind(client) : query;
+  const work = await run(
     includeDeleted
       ? `SELECT data FROM writers_room_works WHERE id = $1`
       : `SELECT data FROM writers_room_works WHERE id = $1 AND deleted = FALSE`,
     [id],
   );
   if (!work.rows[0]) return null;
-  const drafts = await query(
+  const drafts = await run(
     `SELECT data FROM writers_room_draft_versions WHERE work_id = $1 ORDER BY created_at, id`,
     [id],
   );

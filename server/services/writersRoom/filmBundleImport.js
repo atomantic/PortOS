@@ -1,5 +1,5 @@
 /** Import a validated Film bundle without replacing existing records or running source code. */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -16,6 +16,7 @@ import { publishFilmBundleAssets } from './filmBundleAssets.js';
 import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';
 import { filmBundleMediaAreas, remapFilmTakeReferences } from './filmBundleReferences.js';
 import { createImportedFilmWork } from './local.js';
+import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 
 const fail = message => new ServerError(message, { status: 422, code: 'FILM_BUNDLE_UNSUPPORTED' });
 const bibleKinds = [['characters', 'character', 'wr-char-'], ['places', 'place', 'wr-place-'], ['objects', 'object', 'wr-object-']];
@@ -94,38 +95,65 @@ export function validateFilmBundleForRestore(plan) {
 
 /** All archive and record checks happen before the first file or Catalog write. */
 export async function importFilmBundle(zip) {
-  const plan = planFilmBundleImport(zip);
+  return importFilmBundlePlan(planFilmBundleImport(zip), createHash('sha256').update(zip).digest('hex'));
+}
+
+/** `plan` must contain completely verified media and the digest of the complete archive. */
+export async function importFilmBundlePlan(plan, archiveHash) {
+  if (!/^[a-f0-9]{64}$/.test(archiveHash ?? '')) throw fail('Film archive identity is missing');
   const { project, catalog, items, assets, bytesByHash } = plan;
   const sourceWork = project.work;
   const { style, mediaBySource } = validateFilmBundleForRestore(plan);
-  const workId = `wr-work-${randomUUID()}`;
-  const draftIds = new Map(sourceWork.drafts.map(draft => [draft.id, `wr-draft-${randomUUID()}`]));
+  const fileBackend = isFileBackend();
+  const instanceId = fileBackend ? null : await getInstanceId();
+  if (!fileBackend && (!instanceId || instanceId === UNKNOWN_INSTANCE_ID)) throw fail('This installation needs an identity before importing a Film bundle');
+  const stableId = (kind, source = '') => {
+    const value = createHash('sha256').update(JSON.stringify(['portos-film-import-v1', instanceId, archiveHash, kind, source])).digest('hex').slice(0, 32);
+    return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+  };
+  const workId = `wr-work-${fileBackend ? randomUUID() : stableId('work')}`;
+  const draftIds = new Map(sourceWork.drafts.map(draft => [draft.id, `wr-draft-${fileBackend ? randomUUID() : stableId('draft', draft.id)}`]));
   const bodies = new Map(project.drafts.map(draft => [draft.id, draft.body]));
-  const initial = await linkFilmBundleCatalog(workId, items, { dryRun: true });
+  const sourceTime = Date.parse(sourceWork.createdAt);
+  const timestamp = !fileBackend && Number.isFinite(sourceTime) && sourceTime >= 0 && sourceTime < 8e15
+    ? new Date(sourceTime).toISOString() : '2000-01-01T00:00:00.000Z';
   return withBackupAssetPublication(async () => {
-    const published = await publishFilmBundleAssets([...assets.values()], bytesByHash);
     const commit = async client => {
+      if (client) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`portos:film-import:${workId}`]);
+        const { readWork } = await import('./db.js');
+        const previous = await readWork(workId, { client, includeDeleted: true });
+        if (previous) {
+          if (previous.deleted || previous.filmBundle?.archiveSha256 !== archiveHash || previous.filmBundle?.importInstanceId !== instanceId) {
+            throw new ServerError('Film import identity conflicts with an existing work', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+          }
+          return { work: previous, report: { catalog: previous.filmBundle.catalogReport, metadataRetained: previous.filmBundle.notes, reusedImport: true } };
+        }
+      }
+      const initial = await linkFilmBundleCatalog(workId, items, { dryRun: true, client });
+      const published = await publishFilmBundleAssets([...assets.values()], bytesByHash);
       const linked = await linkFilmBundleCatalog(workId, items, { mediaBySource, client });
       const identityMap = new Map(linked.map(item => [item.sourceId, item.targetId]));
       const bibles = Object.fromEntries(bibleKinds.map(([key]) => [key, mapBibleIds(project.bibles[key], identityMap)]));
-      const drafts = sourceWork.drafts.map(source => {
+      const drafts = sourceWork.drafts.map((source, index) => {
         const id = draftIds.get(source.id);
         const body = remapFilmTakeReferences(bodies.get(source.id), published);
-        const soundtrack = source.soundtrack ? { revision: randomUUID(), tracks: source.soundtrack.tracks.map(track => ({
+        const soundtrack = source.soundtrack ? { revision: fileBackend ? randomUUID() : stableId('soundtrack', source.id), tracks: source.soundtrack.tracks.map(track => ({
           ...track, filename: published.get(sourceKey('music', track.filename)).filename,
         })) } : undefined;
-        return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: new Date().toISOString(),
+        return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: fileBackend ? new Date().toISOString() : new Date(Date.parse(timestamp) + index).toISOString(),
           createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
           ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),
           ...(soundtrack ? { soundtrack } : {}), body };
       });
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));
       const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, media, catalogReport: linked,
+        ...(!fileBackend ? { archiveSha256: archiveHash, importInstanceId: instanceId } : {}),
         notes: ['External project links and live-mode settings are retained as source metadata and are not activated.'] };
       const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, style,
-        drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, client });
+        drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, client, ...(client ? { timestamp } : {}) });
       return { work, report: { catalog: linked, metadataRetained: provenance.notes, preflightChanged: !isDeepStrictEqual(initial, linked) } };
     };
-    return isFileBackend() ? commit() : withTransaction(commit);
+    return fileBackend ? commit() : withTransaction(commit);
   });
 }
