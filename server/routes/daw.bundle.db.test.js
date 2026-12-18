@@ -214,7 +214,7 @@ it.skipIf(!ready)('round trips a linked album and its tracks outside the session
       lanes: [{ id: 'lane', name: 'Audio', kind: 'audio', clips: [{ id: 'clip', label: 'Take', audioFilename: files[0], sourceTrackId: tracks[0].id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
     const session = await response.json();
     expect(response.status).toBe(201);
-    const exported = await fetch(`${base}/sessions/${session.id}/bundle`);
+    const exported = await fetch(`${base}/sessions/${session.id}/bundle-stream`);
     expect(exported.status).toBe(200);
     const zip = Buffer.from(await exported.arrayBuffer());
     await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [[...tracks.map(track => track.id), album.id, artist.id]]);
@@ -222,6 +222,12 @@ it.skipIf(!ready)('round trips a linked album and its tracks outside the session
     await query('DELETE FROM albums WHERE id = $1', [album.id]);
     await query('DELETE FROM artists WHERE id = $1', [artist.id]);
     const upload = () => { const form = new FormData(); form.append('file', new Blob([zip]), 'album.zip'); return fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form }); };
+    fixture.failSession = true;
+    expect((await upload()).status).toBe(500);
+    expect((await query('SELECT id FROM artists WHERE id = $1', [artist.id])).rows).toEqual([]);
+    expect((await query('SELECT id FROM albums WHERE id = $1', [album.id])).rows).toEqual([]);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [linkedTitle])).rows).toEqual([]);
+    fixture.failSession = false;
     const imported = await upload();
     const restored = await imported.json();
     expect(imported.status, JSON.stringify(restored)).toBe(201);
@@ -235,7 +241,7 @@ it.skipIf(!ready)('round trips a linked album and its tracks outside the session
       expect(await readFile(join(PATHS.music, track.audioFilename), 'utf8')).toBe(`fictional album track ${index}`);
     }
     expect((await (await upload()).json()).id).toBe(restored.id);
-  } finally { await closeLoopbackServer(server); }
+  } finally { fixture.failSession = false; await closeLoopbackServer(server); }
 });
 
 it.skipIf(!ready)('commits a new bounce and its output track together and bundles their media', async () => {
