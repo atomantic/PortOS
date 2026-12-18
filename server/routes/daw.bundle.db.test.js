@@ -161,6 +161,35 @@ it.skipIf(!ready)('retains matching artist and album links and refuses a conflic
     const tombstoneBundle = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
     expect((await upload(tombstoneBundle)).status).toBe(409);
     expect((await query('SELECT data FROM artists WHERE id = $1', [tombstoneId])).rows).toEqual([{ data: tombstone }]);
+    const newAlbumId = `album-${randomUUID()}`;
+    const sourceTrackId = `track-${randomUUID()}`;
+    manifest.artists[0].id = missingArtistId;
+    manifest.tracks[0].id = sourceTrackId;
+    manifest.tracks[0].artistId = missingArtistId;
+    manifest.tracks[0].albumId = newAlbumId;
+    manifest.session.lanes[0].clips[0].sourceTrackId = sourceTrackId;
+    manifest.albums = [{ ...before, id: newAlbumId, artistId: missingArtistId, trackIds: [sourceTrackId] }];
+    const newAlbumBundle = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    fixture.failSession = true;
+    expect((await upload(newAlbumBundle)).status).toBe(500);
+    expect((await query('SELECT id FROM albums WHERE id = $1', [newAlbumId])).rows).toEqual([]);
+    fixture.failSession = false;
+    const albumResponse = await upload(newAlbumBundle);
+    const albumSession = await albumResponse.json();
+    expect(albumResponse.status, JSON.stringify(albumSession)).toBe(201);
+    const albumTrackId = albumSession.lanes[0].clips[0].sourceTrackId;
+    expect(await getAlbum(newAlbumId)).toEqual({ ...manifest.albums[0], trackIds: [albumTrackId] });
+    expect((await query("SELECT data->>'albumId' AS album_id FROM tracks WHERE id = $1", [albumTrackId])).rows).toEqual([{ album_id: newAlbumId }]);
+    expect((await (await upload(newAlbumBundle)).json()).id).toBe(albumSession.id);
+    const reexported = await fetch(`${base}/sessions/${albumSession.id}/bundle`);
+    expect(reexported.status).toBe(200);
+    expect((await upload(Buffer.from(await reexported.arrayBuffer()))).status).toBe(201);
+    manifest.albums[0].id = `album-${randomUUID()}`;
+    manifest.tracks[0].albumId = manifest.albums[0].id;
+    manifest.albums[0].trackIds.push(`track-${randomUUID()}`);
+    const incompleteAlbum = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    expect((await upload(incompleteAlbum)).status).toBe(422);
+    expect((await query('SELECT id FROM albums WHERE id = $1', [manifest.albums[0].id])).rows).toEqual([]);
   } finally { fixture.failSession = false; await closeLoopbackServer(server); }
 });
 

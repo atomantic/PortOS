@@ -25,7 +25,7 @@ import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { getArtist } from '../artists/index.js';
 import { getAlbum } from '../albums/index.js';
 import { ARTIST_ID_RE, sanitizeArtist } from '../artists/logic.js';
-import { sanitizeAlbum } from '../albums/logic.js';
+import { ALBUM_ID_RE, sanitizeAlbum } from '../albums/logic.js';
 import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 
 export const DAW_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
@@ -120,6 +120,7 @@ export function parseDawBundleManifest(raw) {
     }
   }
   if (artists.some(item => !ARTIST_ID_RE.test(item.id))) throw bad('Invalid artist identity');
+  if (albums.some(item => !ALBUM_ID_RE.test(item.id))) throw bad('Invalid album identity');
   if (artists.some(item => item.portraitImageUrl) || albums.some(item => item.coverImageUrl)) throw bad('Artist portraits or album covers are not yet included', 422);
   if (version >= 3) {
     const artistIds = new Set(artists.map(item => item.id));
@@ -249,6 +250,8 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
     if (previous) return previous;
   }
   const existing = new Map();
+  const missingAlbums = new Set();
+  const trackIds = new Set(tracks.map(track => track.id));
   const checkLinked = async (client, restore = false) => {
     for (const [records, getter, label] of [[artists, getArtist, 'artist'], [albums, getAlbum, 'album']]) {
       for (const source of [...records].sort((a, b) => a.id.localeCompare(b.id))) {
@@ -260,6 +263,14 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
           local = await getter(source.id, { client, includeDeleted: true });
           if (inserted) afterMusicCommit(() => emitRecordInvalidated('artist', source.id));
         }
+        if (!local && label === 'album' && !fileBackend) {
+          if (source.trackIds.some(id => !trackIds.has(id))) throw bad(`Album has tracks outside this bundle: ${source.id}`, 422);
+          missingAlbums.add(source.id);
+          continue;
+        }
+        if (local && label === 'album' && restore && missingAlbums.has(source.id)) {
+          throw new ServerError(`Album appeared during import: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        }
         if (!local) throw bad(`Linked ${label} is not present on this installation: ${source.id}`, 422);
         if (!jsonEqual(local, source)) throw new ServerError(`Linked ${label} conflict: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
       }
@@ -270,7 +281,7 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
   for (const track of tracks) {
     const local = await getTrack(track.id);
     if (local && !jsonEqual(local, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
-    if (!local && track.albumId) throw bad(`Cannot restore ${track.title}: its existing album membership cannot be changed safely`, 422);
+    if (!local && track.albumId && !missingAlbums.has(track.albumId)) throw bad(`Cannot restore ${track.title}: its existing album membership cannot be changed safely`, 422);
     if (!local && track.artistId && !artists.some(artist => artist.id === track.artistId)) throw bad(`Cannot restore ${track.title}: linked artist record is not included`, 422);
     if (local) {
       for (const filename of trackNames(track)) {
@@ -338,6 +349,12 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
         const created = await createTrack(input);
         await updateTrack(created.id, { chiptuneScore: track.chiptuneScore, chiptunePrompt: track.chiptunePrompt, waveSketch: track.waveSketch, waveSketchPrompt: track.waveSketchPrompt });
         existing.set(track.id, created.id);
+      }
+      for (const source of albums.filter(album => missingAlbums.has(album.id))) {
+        const album = { ...source, trackIds: source.trackIds.map(id => existing.get(id)) };
+        const { insertBundleAlbum } = await import('../albums/db.js');
+        if (!await insertBundleAlbum(client, album)) throw new ServerError(`Album appeared during import: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        afterMusicCommit(() => emitRecordInvalidated('album', source.id));
       }
       restored = { ...session, importedCodeInert: true, trackId: session.trackId ? existing.get(session.trackId) : session.trackId,
       lanes: session.lanes.map(lane => ({ ...lane, ...(lane.midiFilename ? { midiFilename: remap(lane.midiFilename) } : {}), clips: lane.clips.map(clip => ({ ...clip, audioFilename: remap(clip.audioFilename),
