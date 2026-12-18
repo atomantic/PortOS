@@ -21,13 +21,28 @@ const galleryImage = z.string().max(200).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:
 const referenceImages = z.array(galleryImage).min(1).max(RUNWAY_IMAGE_REFERENCE_MAX_COUNT)
   .refine(names => new Set(names).size === names.length, 'Choose each reference image once');
 const stillSettings = { ratio: runwayCreativeRatioSchema.optional(), referenceImages: referenceImages.optional() };
+// Video settings are all optional: a request with none keeps the fixed five-second 16:9 text take.
+const videoSettings = {
+  ratio: runwayCreativeRatioSchema.optional(),
+  duration: z.number().int().min(1).max(30).optional(),
+  resolution: z.string().regex(/^[1-9]\d{2,3}p$/).optional(),
+  audio: z.boolean().optional(),
+  startFrame: galleryImage.optional(),
+  endFrame: galleryImage.optional(),
+};
+const framesInOrder = value => !value.endFrame || (!!value.startFrame && value.endFrame !== value.startFrame);
+const FRAME_ORDER_MESSAGE = 'Choose a start frame before an end frame, and use two different stills';
 export const runwayCreativeStartSchema = z.object({ origin }).strict();
 export const runwayCreativeCallbackSchema = z.object({ origin, state: z.string().regex(/^[A-Za-z0-9_-]{32}$/), code: z.string().min(1).max(4096) }).strict();
 export const runwayCreativeGenerateSchema = z.union([
   z.object({ kind: z.literal('image'), model: runwayCreativeModelIdSchema, prompt, ...stillSettings }).strict(),
-  z.object({ kind: z.literal('video'), model: runwayCreativeModelIdSchema, prompt }).strict(),
+  z.object({ kind: z.literal('video'), model: runwayCreativeModelIdSchema, prompt, ...videoSettings }).strict().refine(framesInOrder, FRAME_ORDER_MESSAGE),
   z.object({ kind: z.literal('audio'), model: z.enum(RUNWAY_SEED_AUDIO_MODELS), prompt: audioPrompt, referenceTaskId: id.optional() }).strict(),
 ]);
+/** The same body as a video generate request, checked against the live Creative catalog without starting a generation. */
+export const runwayCreativePreviewSchema = z.object({
+  kind: z.literal('video'), model: runwayCreativeModelIdSchema, prompt, ...videoSettings,
+}).strict().refine(framesInOrder, FRAME_ORDER_MESSAGE);
 export const runwayCreativeUploadGenerateSchema = z.object({
   kind: z.literal('audio'), model: z.literal('seed-audio-1.5'), prompt: audioPrompt,
 }).strict();
@@ -35,7 +50,7 @@ const task = { kind, id };
 export const runwayCreativeTaskSchema = z.object(task).strict();
 export const runwayCreativeImportSchema = z.union([
   z.object({ kind: z.literal('image'), id, prompt: prompt.optional(), model: runwayCreativeModelIdSchema.optional(), ...stillSettings }).strict(),
-  z.object({ kind: z.literal('video'), id, prompt: prompt.optional() }).strict(),
+  z.object({ kind: z.literal('video'), id, prompt: prompt.optional(), model: runwayCreativeModelIdSchema.optional(), ...videoSettings }).strict().refine(framesInOrder, FRAME_ORDER_MESSAGE),
   z.object({
     kind: z.literal('audio'), id, model: z.enum(RUNWAY_SEED_AUDIO_MODELS), prompt: audioPrompt,
     referenceTaskId: id.optional(), uploadedReference: z.boolean().optional(), outputIndex: z.number().int().min(0).max(31).default(0),

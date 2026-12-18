@@ -11,3 +11,4 @@ export const runwayCreativeGenerate = (data, options) => request('/video-gen/run
 });
 export const runwayCreativeTask = (data, options) => request('/video-gen/runway-creative/task', { method: 'POST', body: JSON.stringify(data), ...options });
 export const runwayCreativeImport = (data, options) => request('/video-gen/runway-creative/import', { method: 'POST', body: JSON.stringify(data), ...options });
+export const runwayCreativePreview = (data, options) => request('/video-gen/runway-creative/preview', { method: 'POST', body: JSON.stringify(data), ...options });

@@ -31,10 +31,13 @@ function signedUploadUrl(raw) {
   return url;
 }
 
-function assetReference(raw) {
+const RUNWAY_HOSTS = ['.runwayml.com', '.runway.com'];
+// Some completed image uploads return an HTTPS CloudFront asset URL; it comes from complete_upload only, never from a caller.
+const CLOUDFRONT_HOSTS = ['.cloudfront.net'];
+function assetReference(raw, mimeType) {
   const url = new URL(raw);
   if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash
-    || !['.runwayml.com', '.runway.com'].some(suffix => url.hostname.endsWith(suffix))) {
+    || ![...RUNWAY_HOSTS, ...(mimeType.startsWith('image/') ? CLOUDFRONT_HOSTS : [])].some(suffix => url.hostname.endsWith(suffix))) {
     throw creativeError('Runway did not return a supported reference asset.');
   }
   return url.href;
@@ -85,7 +88,7 @@ async function stageCreativeFile(client, file, mimeType, rationale, readPayload)
   const result = completeSchema.safeParse(readPayload(await client.call('complete_upload', { uploadId, filename, mimeType, parts, rationale })));
   if (!result.success) throw creativeError('Runway could not finish the reference upload. No generation was started.');
   const { assetUrl, assetId } = result.data;
-  return { url: assetReference(assetUrl), ...(assetId ? { assetId } : {}) };
+  return { url: assetReference(assetUrl, mimeType), ...(assetId ? { assetId } : {}) };
 }
 
 export async function uploadCreativeReference(client, file, bounds, readPayload) {

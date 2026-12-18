@@ -70,20 +70,52 @@ export function inspectRunwayCreative() {
   return withClient(discoverCreativeModels);
 }
 
-export async function submitRunwayCreative(request) {
-  const stills = request.referenceImages?.length
-    ? await (await import('./imageReferences.js')).readCreativeImageReferences(request.referenceImages) : [];
+/** Gallery stills the operator chose for this request, in send order (an image's references, or a clip's start then end frame). */
+const stillNames = request => request.kind === 'video'
+  ? [request.startFrame, request.endFrame].filter(Boolean) : request.referenceImages ?? [];
+
+/** The exact paid-call text and settings, as the submit path would send them. Never contacts a paid tool. */
+export async function previewRunwayCreative(request) {
+  const stills = await readStills(request);
   return withClient(async (client) => {
-    const { tool, args, videoReference, imageReference, acceptsArgs } = await verifyCreativeSubmission(client, request);
+    const { args, frames } = await verifyCreativeSubmission(client, request);
+    assertStageable(stills, frames);
+    return {
+      model: request.model, prompt: args.promptText,
+      settings: {
+        duration: args.duration, ratio: args.ratio, ...(args.resolution ? { resolution: args.resolution } : {}),
+        audio: !!request.audio,
+      },
+      frames: [['start', request.startFrame], ['end', request.endFrame]].filter(([, filename]) => filename)
+        .map(([role, filename]) => ({ role, filename })),
+    };
+  });
+}
+
+async function readStills(request) {
+  const names = stillNames(request);
+  return names.length ? (await import('./imageReferences.js')).readCreativeImageReferences(names) : [];
+}
+
+function assertStageable(stills, limits) {
+  const unsupported = limits && stills.find(still => !limits.mimeTypes.includes(still.mimeType));
+  if (!unsupported) return;
+  const accepted = limits.mimeTypes.map(type => type.slice('image/'.length).toUpperCase()).join(', ');
+  throw creativeError(`Runway cannot stage ${unsupported.filename} for this model. Choose a ${accepted} still.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
+}
+
+export async function submitRunwayCreative(request) {
+  const stills = await readStills(request);
+  return withClient(async (client) => {
+    const { tool, args, videoReference, imageReference, frames, frameArg, acceptsArgs } = await verifyCreativeSubmission(client, request);
     if (stills.length) {
-      const unsupported = stills.find(still => !imageReference.mimeTypes.includes(still.mimeType));
-      if (unsupported) {
-        const accepted = imageReference.mimeTypes.map(type => type.slice('image/'.length).toUpperCase()).join(', ');
-        throw creativeError(`Runway cannot stage ${unsupported.filename} for this model. Choose a ${accepted} still.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
-      }
+      assertStageable(stills, imageReference ?? frames);
       const { uploadCreativeImages } = await import('./referenceUpload.js');
       const urls = await uploadCreativeImages(client, stills, payload);
-      args.referenceImages = urls.map(url => ({ [imageReference.key]: url }));
+      if (request.kind === 'video') {
+        args.startFrame = frameArg('startFrame', urls[0]);
+        if (urls[1]) args.endFrame = frameArg('endFrame', urls[1]);
+      } else args.referenceImages = urls.map(url => ({ [imageReference.key]: url }));
       if (!acceptsArgs(args)) throw creativeError('Runway did not accept the uploaded reference shape. No generation was started.');
     }
     if (request.referenceFile) {
@@ -144,7 +176,9 @@ export async function getRunwayCreativeTask({ id, kind }) {
 }
 
 /** The remote result URL is never accepted from a caller, exposed, or sent an OAuth header. */
-export async function importRunwayCreativeTask({ id, kind, prompt, model, outputIndex = 0, referenceTaskId, uploadedReference, ratio, referenceImages }) {
+export async function importRunwayCreativeTask({
+  id, kind, prompt, model, outputIndex = 0, referenceTaskId, uploadedReference, ratio, referenceImages, duration, resolution, audio, startFrame, endFrame,
+}) {
   const result = await withClient((client) => readTask(client, id, kind));
   if (result.status !== 'ready') throw creativeError('The Runway result is not ready to import.', 'RUNWAY_CREATIVE_NOT_READY', 409);
   const output = result.outputs?.find(item => item.index === outputIndex);
@@ -165,7 +199,13 @@ export async function importRunwayCreativeTask({ id, kind, prompt, model, output
   }
   const generationPrompt = result.prompt ?? prompt;
   if (kind === 'video') {
-    const saved = await saveUploadedGalleryVideoBuffer(file.buffer, 'Runway Creative', generationPrompt);
+    // The operator's selections for this take; gallery filenames stay beside the clip so a Film take keeps its source stills.
+    const clip = {
+      ...(model ? { modelId: `runway-creative:${model}` } : {}), ...(ratio ? { aspectRatio: ratio } : {}),
+      ...(duration !== undefined ? { duration } : {}), ...(resolution ? { resolution } : {}), ...(audio ? { generatedAudio: true } : {}),
+      ...(startFrame ? { sourceImageFile: startFrame } : {}), ...(endFrame ? { lastImageFile: endFrame } : {}),
+    };
+    const saved = await saveUploadedGalleryVideoBuffer(file.buffer, 'Runway Creative', generationPrompt, ...(Object.keys(clip).length ? [clip] : []));
     return { key: `video:${saved.id}` };
   }
   // The operator's selections from this tab; gallery filenames only, never paths or provider URLs.

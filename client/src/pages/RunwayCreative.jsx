@@ -5,7 +5,7 @@ import { Link } from '../lib/router/index.js';
 import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
 import {
   runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
-  runwayCreativeModels, runwayCreativeGenerate, runwayCreativeTask, runwayCreativeImport,
+  runwayCreativeModels, runwayCreativeGenerate, runwayCreativePreview, runwayCreativeTask, runwayCreativeImport,
 } from '../services/apiRunwayCreative.js';
 
 const PROMPT_LIMIT = 1000;
@@ -13,10 +13,23 @@ const PROMPT_LIMIT = 1000;
 const REFERENCE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:png|jpe?g|webp)$/i;
 const REFERENCE_MAX_BYTES = 16 * 1024 * 1024;
 
+const CLIP_FIELDS = ['ratio', 'duration', 'resolution', 'audio', 'startFrame', 'endFrame'];
 const OPTIONS = { silent: true };
 const TASK_KEY = 'portos-runway-creative-task';
 const button = 'rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
 const field = 'w-full rounded border border-port-border bg-port-bg px-3 py-2';
+
+function FramePicker({ label, frame, disabled, onChoose, onClear }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="min-w-24 text-sm">{label}</span>
+      {frame?.thumbnailUrl && <img src={frame.thumbnailUrl} alt="" className="h-10 w-10 rounded object-cover" />}
+      {frame ? <span className="min-w-0 flex-1 truncate text-sm">{frame.filename}</span> : <span className="flex-1 text-sm text-port-muted">None (optional)</span>}
+      <button type="button" className={button} disabled={disabled} onClick={onChoose}>{frame ? `Change ${label.toLowerCase()}` : `Choose ${label.toLowerCase()}`}</button>
+      {frame && <button type="button" className={button} onClick={onClear}>Remove {label.toLowerCase()}</button>}
+    </div>
+  );
+}
 
 export default function RunwayCreative() {
   const [connected, setConnected] = useState(null);
@@ -30,6 +43,14 @@ export default function RunwayCreative() {
   const [ratio, setRatio] = useState('');
   const [stills, setStills] = useState([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState('still');
+  const [videoRatio, setVideoRatio] = useState('');
+  const [resolution, setResolution] = useState('');
+  const [duration, setDuration] = useState('');
+  const [audio, setAudio] = useState(false);
+  const [startFrame, setStartFrame] = useState(null);
+  const [endFrame, setEndFrame] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [stillError, setStillError] = useState(null);
   const [task, setTask] = useState(() => safeReadJsonSession(TASK_KEY));
   const [busy, setBusy] = useState(false);
@@ -90,14 +111,42 @@ export default function RunwayCreative() {
   const stillLimits = kind === 'image' ? choice?.references : null;
   const sentStills = stillLimits ? stills.slice(0, stillLimits.max) : [];
   const tooFewStills = sentStills.length > 0 && sentStills.length < stillLimits.min;
+  // Video settings follow the selected model's advertised controls, so a stale choice is never submitted after switching models.
+  const frameLimits = kind === 'video' ? choice?.frames : null;
+  const sentStart = frameLimits ? startFrame : null;
+  const sentEnd = frameLimits?.end && sentStart ? endFrame : null;
+  const clipRatios = kind === 'video' ? sentStart ? frameLimits.ratios : choice?.ratios ?? [] : [];
+  // Frames need a ratio the model lists for image-to-video, so default to 16:9 when offered rather than the text-only default.
+  const sentVideoRatio = clipRatios.includes(videoRatio) ? videoRatio : sentStart ? clipRatios.find(value => value === '16:9') ?? clipRatios[0] ?? '' : '';
+  const clipResolutions = kind === 'video' ? choice?.resolutions ?? [] : [];
+  const sentResolution = clipResolutions.some(item => item.value === resolution) ? resolution : '';
+  const clipDurations = (sentResolution ? clipResolutions.find(item => item.value === sentResolution)?.durations : choice?.durations) ?? [];
+  const sentDuration = clipDurations.includes(Number(duration)) ? Number(duration) : undefined;
+  const sentAudio = kind === 'video' && !!choice?.audio && audio;
+  const input = {
+    kind, model: selected, prompt: prompt.trim(), ...(referenceId ? { referenceTaskId: referenceId } : {}),
+    ...(sentRatio ? { ratio: sentRatio } : {}), ...(sentStills.length ? { referenceImages: sentStills.map(still => still.filename) } : {}),
+    ...(sentVideoRatio ? { ratio: sentVideoRatio } : {}), ...(sentResolution ? { resolution: sentResolution } : {}),
+    ...(sentDuration ? { duration: sentDuration } : {}), ...(sentAudio ? { audio: true } : {}),
+    ...(sentStart ? { startFrame: sentStart.filename } : {}), ...(sentEnd ? { endFrame: sentEnd.filename } : {}),
+  };
+  const requestKey = JSON.stringify(input);
   const addStill = (item) => {
     setStillError(null);
     if (!REFERENCE_NAME.test(item.filename ?? '') || (item.fileSizeBytes ?? 0) > REFERENCE_MAX_BYTES) {
       setStillError('Choose a PNG, JPEG or WebP gallery still up to 16 MiB.');
+      return;
+    }
+    const picked = { filename: item.filename, thumbnailUrl: item.thumbnailUrl };
+    if (pickerTarget === 'start') setStartFrame(picked);
+    else if (pickerTarget === 'end') {
+      if (sentStart?.filename === picked.filename) setStillError('Choose a different still for the end frame.');
+      else setEndFrame(picked);
     } else if (stills.some(still => still.filename === item.filename)) {
       setStillError('That still is already a reference.');
-    } else setStills([...sentStills, { filename: item.filename, thumbnailUrl: item.thumbnailUrl }]);
+    } else setStills([...sentStills, picked]);
   };
+  const openPicker = (target) => { setPickerTarget(target); setPickerOpen(true); };
   const moveStill = (index, offset) => {
     const next = [...sentStills];
     [next[index], next[index + offset]] = [next[index + offset], next[index]];
@@ -118,14 +167,13 @@ export default function RunwayCreative() {
     setCatalogStatus(result.catalog?.status ?? 'unavailable');
     if (result.catalog?.status === 'ready') setModels(result.models);
   });
+  const showPreview = () => act(async () => {
+    setPreview({ key: requestKey, ...await runwayCreativePreview(input, OPTIONS) });
+  });
   const generate = (event) => {
     event.preventDefault();
     if (!canGenerate) return;
     void act(async () => {
-      const input = {
-        kind, model: selected, prompt: prompt.trim(), ...(referenceId ? { referenceTaskId: referenceId } : {}),
-        ...(sentRatio ? { ratio: sentRatio } : {}), ...(sentStills.length ? { referenceImages: sentStills.map(still => still.filename) } : {}),
-      };
       let body = input;
       if (videoFile) {
         body = new FormData();
@@ -158,7 +206,7 @@ export default function RunwayCreative() {
             <form onSubmit={generate} className="flex flex-col gap-3">
               <label className="space-y-1" htmlFor="runway-creative-kind">Output
                 <select id="runway-creative-kind" className={field} value={kind} onChange={(event) => { setKind(event.target.value); setModel(''); }}>
-                  <option value="video">Video (5 seconds, 16:9)</option>
+                  <option value="video">Video</option>
                   <option value="image">Image</option>
                   <option value="audio">Audio (voice or soundtrack)</option>
                 </select>
@@ -205,6 +253,50 @@ export default function RunwayCreative() {
                   ) : <p className="text-sm text-port-muted">{choice.label} does not accept gallery references here. It generates from the prompt only.</p>}
                 </>
               )}
+              {kind === 'video' && choice && (
+                <fieldset className="space-y-2">
+                  <legend>Shot settings</legend>
+                  {frameLimits ? (
+                    <>
+                      <FramePicker label="Start frame" frame={sentStart} onChoose={() => openPicker('start')} onClear={() => setStartFrame(null)} />
+                      {frameLimits.end
+                        ? <FramePicker label="End frame" frame={sentEnd} disabled={!sentStart} onChoose={() => openPicker('end')} onClear={() => setEndFrame(null)} />
+                        : <p className="text-sm text-port-muted">{choice.label} uses a start frame only.</p>}
+                    </>
+                  ) : <p className="text-sm text-port-muted">{choice.label} generates from the prompt only.</p>}
+                  {stillError && <p role="alert" className="text-sm text-port-error">{stillError}</p>}
+                  {clipRatios.length > 0 && (
+                    <label className="space-y-1" htmlFor="runway-creative-video-ratio">Aspect ratio
+                      <select id="runway-creative-video-ratio" className={field} value={sentVideoRatio} onChange={event => setVideoRatio(event.target.value)}>
+                        {!sentStart && <option value="">Default (16:9)</option>}
+                        {clipRatios.map(value => <option key={value} value={value}>{value}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {clipResolutions.length > 0 && (
+                    <label className="space-y-1" htmlFor="runway-creative-resolution">Resolution
+                      <select id="runway-creative-resolution" className={field} value={sentResolution} onChange={event => setResolution(event.target.value)}>
+                        <option value="">Model default</option>
+                        {clipResolutions.map(({ value }) => <option key={value} value={value}>{value}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {clipDurations.length > 0 && (
+                    <label className="space-y-1" htmlFor="runway-creative-duration">Duration
+                      <select id="runway-creative-duration" className={field} value={sentDuration ?? ''} onChange={event => setDuration(event.target.value)}>
+                        <option value="">5 seconds (default)</option>
+                        {clipDurations.map(value => <option key={value} value={value}>{value} seconds</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {choice.audio && (
+                    <label className="flex items-center gap-2" htmlFor="runway-creative-audio">
+                      <input id="runway-creative-audio" type="checkbox" checked={sentAudio} onChange={event => setAudio(event.target.checked)} />
+                      Generate audio
+                    </label>
+                  )}
+                </fieldset>
+              )}
               {reference && (
                 <fieldset className="space-y-2">
                   <legend>Video reference (optional)</legend>
@@ -221,6 +313,20 @@ export default function RunwayCreative() {
               <label className="space-y-1" htmlFor="runway-creative-prompt">{kind === 'audio' ? soundtrack ? 'Soundtrack direction' : 'Script or sound description' : 'Prompt'}
                 <LimitedTextarea id="runway-creative-prompt" rows={4} limit={promptLimit} className={field} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
               </label>
+              {kind === 'video' && (
+                <div className="space-y-2">
+                  <button type="button" className={button} disabled={busy || !canGenerate} onClick={showPreview}>Preview exact request</button>
+                  {preview?.key === requestKey && (
+                    <div className="space-y-1 text-sm" aria-live="polite">
+                      <p className="text-port-muted">Sent to {preview.model} exactly as written:</p>
+                      <pre className="whitespace-pre-wrap rounded border border-port-border p-2">{preview.prompt}</pre>
+                      <p>{preview.settings.duration} seconds, {preview.settings.ratio}{preview.settings.resolution ? `, ${preview.settings.resolution}` : ''}{preview.settings.audio ? ', with generated audio' : ''}</p>
+                      {preview.frames.map(({ role, filename }) => <p key={role}>{role === 'start' ? 'Start' : 'End'} frame: {filename}</p>)}
+                      <p className="text-port-muted">Credits are billed by your Runway workspace; PortOS does not show an estimate before you generate.</p>
+                    </div>
+                  )}
+                </div>
+              )}
               <div><button type="submit" className={button} disabled={busy || !canGenerate}>Generate with Runway credits</button></div>
             </form>
           )}
@@ -250,9 +356,12 @@ export default function RunwayCreative() {
                 <Link className="underline" to="/music/daw">Open Music DAW</Link>}
               {task.status === 'ready' && task.kind !== 'audio' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
                 const { id, kind: taskKind, prompt: sentPrompt, model: sentModel, ratio: sentTaskRatio, referenceImages } = task;
+                // A video take keeps the settings and frame filenames it was generated with, and the stills stay in the gallery.
+                const clip = Object.fromEntries(CLIP_FIELDS.filter(name => task[name] !== undefined).map(name => [name, task[name]]));
                 const { key, width, height } = await runwayCreativeImport({
                   id, kind: taskKind, prompt: sentPrompt,
                   ...(taskKind === 'image' ? { model: sentModel, ...(sentTaskRatio ? { ratio: sentTaskRatio } : {}), ...(referenceImages ? { referenceImages } : {}) } : {}),
+                  ...(taskKind === 'video' ? { model: sentModel, ...clip } : {}),
                 }, OPTIONS);
                 applyTask({ id, kind: taskKind, key, status: 'imported', ...(width && height ? { width, height } : {}) });
               })}>Save to Media History</button>}

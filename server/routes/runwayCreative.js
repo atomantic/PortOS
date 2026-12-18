@@ -6,7 +6,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { isLoopbackHostname, parseBrowserOrigin, requestOriginFrom } from '../lib/oauthOrigin.js';
 import {
-  runwayCreativeStartSchema, runwayCreativeCallbackSchema, runwayCreativeGenerateSchema, runwayCreativeTaskSchema, runwayCreativeImportSchema, runwayCreativeUploadGenerateSchema, RUNWAY_VIDEO_REFERENCE_MAX_BYTES,
+  runwayCreativeStartSchema, runwayCreativeCallbackSchema, runwayCreativeGenerateSchema, runwayCreativeTaskSchema, runwayCreativeImportSchema, runwayCreativePreviewSchema, runwayCreativeUploadGenerateSchema, RUNWAY_VIDEO_REFERENCE_MAX_BYTES,
 } from '../lib/runwayCreativeValidation.js';
 
 const router = Router();
@@ -62,6 +62,13 @@ router.post('/generate', optionalUpload('video', { limits: { fileSize: RUNWAY_VI
   } finally {
     if (req.file) await unlink(req.file.path).catch(() => {});
   }
+}));
+
+// Shows the exact prompt and settings a video generation would send; makes no paid call and starts nothing.
+router.post('/preview', asyncHandler(async (req, res) => {
+  const input = validateRequest(runwayCreativePreviewSchema, req.body);
+  const { previewRunwayCreative } = await import('../services/runwayCreative/media.js');
+  res.json(await previewRunwayCreative(input));
 }));
 
 router.post('/task', asyncHandler(async (req, res) => {
