@@ -131,6 +131,9 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
   });
 
   it('opens the packaged render and links the renamed canonical record on import and retry', async () => {
+    const placeId = `cat-plc-${randomUUID()}`;
+    const objectId = `cat-obj-${randomUUID()}`;
+    ids.push(placeId, objectId);
     const sourceRoot = createTempDataRoot('portos-film-source-');
     const destinationRoot = createTempDataRoot('portos-film-target-');
     roots.push(sourceRoot, destinationRoot);
@@ -152,6 +155,11 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     await query('INSERT INTO catalog_ingredients (id, type, name, payload, origin_instance_id) VALUES ($1,$2,$3,$4::jsonb,$5)',
       [oldId, 'character', 'Fictional Original', JSON.stringify({ description: 'Older look' }), 'film-bundle-test']);
     await query('INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES ($1,$2,$3,$4)', [oldId, 'work', source.id, 'cast']);
+    for (const [id, type, name, role] of [[placeId, 'place', 'Fictional Room', 'environment'], [objectId, 'object', 'Fictional Key', 'object']]) {
+      await query('INSERT INTO catalog_ingredients (id, type, name, payload, origin_instance_id) VALUES ($1,$2,$3,$4::jsonb,$5)',
+        [id, type, name, '{}', 'film-bundle-test']);
+      await query('INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES ($1,$2,$3,$4)', [id, 'work', source.id, role]);
+    }
     await query('INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, metadata) VALUES ($1,$2,$3,$4::jsonb)',
       [oldId, 'reference.png', 'reference', JSON.stringify({ prompt: 'fictional older reference' })]);
     await saveDraftBody(source.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nFirst draft.', { referencedIngredientIds: [oldId] });
@@ -186,9 +194,14 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
         const result = await imported.json();
         expect(imported.status, JSON.stringify(result)).toBe(201);
         workIds.push(result.work.id);
-        expect(result.report.catalog).toMatchObject([{ sourceId: oldId, targetId: canonicalId, action: 'reuse', referenceMismatch: true }]);
+        expect(result.report.catalog).toEqual(expect.arrayContaining([
+          expect.objectContaining({ sourceId: oldId, targetId: canonicalId, action: 'reuse', referenceMismatch: true }),
+          expect.objectContaining({ sourceId: placeId, targetId: placeId, action: 'reuse' }),
+          expect.objectContaining({ sourceId: objectId, targetId: objectId, action: 'reuse' }),
+        ]));
         const opened = await (await fetch(`${base}/api/writers-room/works/${result.work.id}`)).json();
         expect(opened.drafts).toHaveLength(2);
+        expect(opened.drafts[1].createdFromVersionId).toBe(opened.drafts[0].id);
         expect(opened.drafts[1].referencedIngredientIds).toEqual([canonicalId]);
         expect(await (await fetch(`${base}/api/writers-room/works/${result.work.id}/characters`)).json()).toMatchObject([{ name: 'Fictional Pilot', personality: 'Curious', ingredientId: canonicalId }]);
         expect(await (await fetch(`${base}/api/writers-room/works/${result.work.id}/places`)).json()).toMatchObject([{ slugline: 'INT. ROOM', description: 'A small room' }]);
@@ -208,8 +221,8 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
         const repackage = readFilmBundleArchive(Buffer.from(await reexported.arrayBuffer()));
         expect(repackage.manifest.assets.find(item => item.filename === reference.localFilename))
           .toMatchObject({ sha256: reference.sha256, provenance: { prompt: 'fictional older reference' } });
-        expect((await query('SELECT ingredient_id, role FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = $2 AND deleted = false', ['work', result.work.id])).rows)
-          .toEqual([{ ingredient_id: canonicalId, role: 'cast' }]);
+        expect((await query('SELECT ingredient_id, role FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = $2 AND deleted = false ORDER BY role', ['work', result.work.id])).rows)
+          .toEqual([{ ingredient_id: canonicalId, role: 'cast' }, { ingredient_id: placeId, role: 'environment' }, { ingredient_id: objectId, role: 'object' }]);
       }
       expect((await query('SELECT id, name, payload, updated_at FROM catalog_ingredients WHERE id = ANY($1) ORDER BY id', [ids])).rows).toEqual(before);
       expect((await query('SELECT media_key FROM catalog_ingredient_media WHERE ingredient_id = $1 AND deleted = false', [canonicalId])).rows)
