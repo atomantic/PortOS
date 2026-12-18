@@ -82,9 +82,13 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
   await mkdir(PATHS.videoThumbnails, { recursive: true });
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   const python = "raise RuntimeError('never execute imported source')\n";
+  const opaqueBlend = Buffer.from('fictional opaque blend bytes');
+  await mkdir(join(workspace, 'src', 'models'), { recursive: true });
+  await writeFile(join(workspace, 'src', 'models', 'asset.glb'), Buffer.from('fictional embedded dependency'));
+  await writeFile(join(workspace, 'renders', 's010', 'shot.blend'), opaqueBlend);
   await writeFile(join(workspace, 'src', 'film.py'), python);
   await writeFile(join(workspace, 'src', 'film.js'), 'throw new Error("never execute imported code")');
-  await writeFile(join(workspace, 'manifest.json'), JSON.stringify({ title, fps: 24, options: [], shots: [{ id: 's010', label: 'Opening', start: 0, end: 6, renderer: 'code', entry: 'film.js', deps: ['film.py'] }] }));
+  await writeFile(join(workspace, 'manifest.json'), JSON.stringify({ title, fps: 24, options: [], shots: [{ id: 's010', label: 'Opening', start: 0, end: 6, renderer: 'code', entry: 'film.js', deps: ['film.py', 'models'] }] }));
   await writeFile(join(workspace, 'renders', 's010', 'stills', 't000000000.png'), png);
   await writeFile(join(workspace, 'renders', 's010', 'stills', 'stills.json'), JSON.stringify([{ file: 't000000000.png', timeSec: 0, createdAt: '2026-01-01T00:00:00.000Z' }]));
   await writeFile(join(PATHS.images, 'old-reference.png'), png);
@@ -112,6 +116,12 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
     await writeFile(pending, '[]');
     expect((await fetch(`${base}/${source.id}/bundle-stream`)).status).toBe(400);
     await unlink(pending);
+    const indexPath = join(workspace, 'manifest.json'), originalIndex = await readFile(indexPath);
+    const missingIndex = JSON.parse(originalIndex.toString()); missingIndex.shots[0].deps.push('missing.glb');
+    await writeFile(indexPath, JSON.stringify(missingIndex));
+    const missingExport = await fetch(`${base}/${source.id}/bundle-stream`);
+    expect(missingExport.status).toBe(400); expect((await missingExport.json()).error).toContain('unresolved workspace dependency');
+    await writeFile(indexPath, originalIndex);
     const response = await fetch(`${base}/${source.id}/bundle-stream`);
     expect(response.status, await response.clone().text()).toBe(200);
     const zip = Buffer.from(await response.arrayBuffer());
@@ -147,6 +157,25 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
       const chunks = []; for await (const chunk of streamStoredZip(entries)) chunks.push(chunk);
       return Buffer.concat(chunks);
     });
+    const missingDependency = await withTemporaryStoredZip64(join(sourceRoot, 'archive.zip'), async archive => {
+      const manifest = JSON.parse((await archive.readSmall('manifest.json', 4 * 1024 * 1024)).toString());
+      const indexed = manifest.workspace.files.find(file => file.path === 'manifest.json');
+      const oldSha = indexed.sha256;
+      const index = JSON.parse((await readFile(await archive.extract(`assets/${oldSha}`, oldSha))).toString());
+      index.shots[0].deps.push('not-in-workspace.png');
+      const bytes = Buffer.from(JSON.stringify(index));
+      indexed.sha256 = createHash('sha256').update(bytes).digest('hex'); indexed.size = bytes.length;
+      const entries = [{ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) }, { name: `assets/${indexed.sha256}`, data: bytes }];
+      for (const entry of archive.entries.filter(value => value.name.startsWith('assets/') && value.name !== `assets/${oldSha}`)) {
+        entries.push({ name: entry.name, path: await archive.extract(entry.name, entry.name.slice('assets/'.length)) });
+      }
+      const chunks = []; for await (const chunk of streamStoredZip(entries)) chunks.push(chunk);
+      return Buffer.concat(chunks);
+    });
+    const missingForm = new FormData(); missingForm.append('file', new Blob([missingDependency]), 'missing.zip');
+    const missingResponse = await fetch(`${base}/import-bundle`, { method: 'POST', body: missingForm });
+    expect(missingResponse.status).toBe(400);
+    expect((await missingResponse.json()).error).toContain('unresolved workspace dependency');
     const invalidIndexForm = new FormData(); invalidIndexForm.append('file', new Blob([malformedIndex]), 'unsafe.zip');
     expect((await fetch(`${base}/import-bundle`, { method: 'POST', body: invalidIndexForm })).status).toBe(400);
     const unsafeForm = new FormData(); unsafeForm.append('file', new Blob([unsafeZip]), 'unsafe.zip');
@@ -192,6 +221,8 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
     expect(sync.status).toBe(409);
     expect((await sync.json()).code).toBe('FILM_IMPORTED_SOURCE_INERT');
     expect(await readFile(join(PATHS.data, 'code-animation', 'films', result.project.id, 'src', 'film.py'), 'utf8')).toBe(python);
+    expect(await readFile(join(PATHS.data, 'code-animation', 'films', result.project.id, 'renders', 's010', 'shot.blend'))).toEqual(opaqueBlend);
+    expect(await readFile(join(PATHS.data, 'code-animation', 'films', result.project.id, 'src', 'models', 'asset.glb'), 'utf8')).toBe('fictional embedded dependency');
     const still = await fetch(`${base}/${result.project.id}/blender/media?path=s010%2Fstills%2Ft000000000.png`);
     expect(still.status).toBe(200); expect(Buffer.from(await still.arrayBuffer())).toEqual(png);
     const restored = result.project.acceptedOutput;
