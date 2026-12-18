@@ -250,7 +250,7 @@ it.skipIf(!ready)('commits a new bounce and its output track together and bundle
 it.skipIf(!ready)('streams a large ZIP64 DAW import and resumes after an injected failure', async () => {
   await mkdir(PATHS.music, { recursive: true });
   const file = await open(join(PATHS.music, 'large-source.wav'), 'wx');
-  const fixtureMiB = Math.max(65, Math.min(Number(process.env.PORTOS_BUNDLE_TEST_MIB) || 65, 2048));
+  const fixtureMiB = Math.max(65, Math.min(Number(process.env.PORTOS_BUNDLE_TEST_MIB) || 65, 5120));
   try { await file.truncate(fixtureMiB * 1024 * 1024); } finally { await file.close(); }
   const midi = encodeMidiFile({ tracks: [{ name: 'Fictional keys' }], notes: [{ midi: 64, startSec: 0, durationSec: 0.5 }] });
   await writeFile(join(PATHS.music, 'large-part.mid'), midi);

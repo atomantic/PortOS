@@ -93,7 +93,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     { idPrefix: 'wr-char-', preserveTimestamps: true });
     await writeFile(join(PATHS.data, 'writers-room', 'works', source.id, 'characters.json'), JSON.stringify({ characters: [character], updatedAt: character.updatedAt }));
     const file = await open(join(PATHS.videos, 'large.mp4'), 'wx');
-    const fixtureMiB = Math.max(65, Math.min(Number(process.env.PORTOS_BUNDLE_TEST_MIB) || 65, 2048));
+    const fixtureMiB = Math.max(65, Math.min(Number(process.env.PORTOS_BUNDLE_TEST_MIB) || 65, 5120));
     try { await file.truncate(fixtureMiB * 1024 * 1024); } finally { await file.close(); }
     await saveDraftBody(source.id, 'INT. FICTIONAL ROOM\n[[TAKE large.mp4]]');
     const app = express();
