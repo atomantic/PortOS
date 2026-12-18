@@ -1,12 +1,19 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream, openAsBlob } from 'node:fs';
+import { mkdir, open, readdir, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { afterAll, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { readZipArchive } from '../lib/zipArchive.js';
+import { streamStoredZip } from '../lib/streamingZip.js';
 
 const fixture = vi.hoisted(() => ({ failSession: false }));
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-db-' });
@@ -34,17 +41,105 @@ const health = await checkHealth().catch(error => ({ connected: false, error: er
 const ready = requireDbOrSkip('DAW bundle transaction API', health.connected, health.error);
 if (ready) await ensureSchema();
 const title = `Fictional DAW transaction ${randomUUID()}`;
+const largeTitle = `Fictional large DAW ${randomUUID()}`;
 const { PATHS } = await import('../lib/fileUtils.js');
 const { createTrack } = await import('../services/tracks/index.js');
 const { default: routes } = await import('./daw.js');
 
 afterAll(async () => {
   if (ready) {
-    await query('DELETE FROM daw_sessions WHERE title = $1', [title]);
-    await query('DELETE FROM tracks WHERE title = $1', [title]);
+    await query('DELETE FROM daw_sessions WHERE title = ANY($1)', [[title, largeTitle]]);
+    await query('DELETE FROM tracks WHERE title = ANY($1)', [[title, largeTitle]]);
     await close();
   }
   cleanup();
+});
+
+it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an injected failure', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  await writeFile(join(PATHS.music, 'large-source.wav'), 'small fictional audio');
+  const track = await createTrack({ title: largeTitle, audioFilename: 'large-source.wav' });
+  const app = express();
+  app.use(express.json());
+  app.use('/api/daw', routes);
+  app.use('/data', express.static(PATHS.data));
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const sourceResponse = await fetch(`${base}/api/daw/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: largeTitle, lanes: [{ id: 'lane', name: 'Fixture', kind: 'audio', clips: [{ id: 'clip', label: 'Fixture',
+        audioFilename: 'large-source.wav', sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
+    expect(sourceResponse.status).toBe(201);
+    const source = await sourceResponse.json();
+    const exported = await fetch(`${base}/api/daw/sessions/${source.id}/bundle`);
+    expect(exported.status).toBe(200);
+    const manifest = JSON.parse(readZipArchive(Buffer.from(await exported.arrayBuffer())).find(entry => entry.name === 'manifest.json').read().toString());
+    const media = join(PATHS.data, 'large-fictional.wav');
+    const file = await open(media, 'wx');
+    try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(media)) hash.update(chunk);
+    const digest = hash.digest('hex');
+    manifest.assets = [{ filename: 'large-source.wav', sha256: digest, size: 65 * 1024 * 1024 }];
+    const zip = join(PATHS.data, 'large-daw.zip');
+    await pipeline(Readable.from(streamStoredZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, { name: `assets/${digest}`, path: media }])), createWriteStream(zip));
+    await query('DELETE FROM tracks WHERE id = $1', [track.id]);
+    const upload = async () => {
+      const form = new FormData();
+      form.append('file', await openAsBlob(zip, { type: 'application/zip' }), 'daw.zip');
+      return fetch(`${base}/api/daw/sessions/import-bundle`, { method: 'POST', body: form });
+    };
+    fixture.failSession = true;
+    expect((await upload()).status).toBe(500);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [largeTitle])).rows).toEqual([]);
+    expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [largeTitle])).rows).toEqual([{ id: source.id }]);
+    fixture.failSession = false;
+    const imported = await upload();
+    const result = await imported.json();
+    expect(imported.status, JSON.stringify(result)).toBe(201);
+    const audio = result.lanes[0].clips[0].audioFilename;
+    const opened = await fetch(`${base}/data/music/${audio}`, { headers: { range: 'bytes=0-31' } });
+    expect(opened.status).toBe(206);
+    expect(Buffer.from(await opened.arrayBuffer())).toEqual(Buffer.alloc(32));
+    const retry = await upload();
+    expect(retry.status).toBe(201);
+    expect((await retry.json()).id).toBe(result.id);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [largeTitle])).rows).toHaveLength(1);
+    expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [largeTitle])).rows).toHaveLength(2);
+  } finally {
+    fixture.failSession = false;
+    await closeLoopbackServer(server);
+  }
+}, 30000);
+
+it.skipIf(!ready)('removes a cancelled DAW multipart upload', async () => {
+  const suffix = randomUUID().replaceAll('-', '');
+  const app = express();
+  app.use('/api/daw', routes);
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const boundary = `fixture${suffix}`;
+  const request = httpRequest(`http://127.0.0.1:${server.address().port}/api/daw/sessions/import-bundle`, {
+    method: 'POST', headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+  });
+  request.on('error', () => {});
+  try {
+    request.write(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="fixture.${suffix}"\r\nContent-Type: application/zip\r\n\r\n`);
+    request.write(Buffer.alloc(1024 * 1024));
+    let found = [];
+    for (let i = 0; i < 100 && !found.length; i++) {
+      found = (await readdir(tmpdir())).filter(name => name.startsWith('upload-') && name.endsWith(`.${suffix}`));
+      if (!found.length) await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    expect(found).toHaveLength(1);
+    request.destroy();
+    for (let i = 0; i < 100 && found.length; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      found = (await readdir(tmpdir())).filter(name => name.startsWith('upload-') && name.endsWith(`.${suffix}`));
+    }
+    expect(found).toEqual([]);
+  } finally { request.destroy(); await closeLoopbackServer(server); }
 });
 
 it.skipIf(!ready)('rolls back tracks and session together and imports on retry', async () => {
