@@ -120,7 +120,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, onMoveCut, onReorder, effectOptions, onEditShot, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false }) {
   const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
   const durationSec = timelineDurationSec(project, savedShots);
   const { validRange, rangeLimit, rangeMessage } = timelineRange(project, savedShots, range);
@@ -225,7 +225,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   });
   const activeIndex = savedShots.findIndex((shot) => shot.sceneId === activeSceneId);
   const effects = useTimelineEffectSelection({
-    savedShots, shots, onScreenId, onPreview, playing, onEditShot, timeRef, effectOptions, durationSec, loopRef, libraryEl,
+    savedShots, shots, onScreenId, onPreview, playing, onEditShot, timeRef, effectOptions, durationSec, loopRef, libraryEl, onOpenEffects,
   });
   const { effectsShot, selectedFx, fxGlitch, playheadShot, addEffect, preview, selectEffects,
     selectEffect, setEffectsOfId, setSelectedFx, effectLanes } = effects;
@@ -410,7 +410,11 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           onRemove={() => removeLayer(selectedLayer.id)} onClose={() => setAudioLayerId(null)} />
       )}
       {(() => {
-        const picture = (shot) => (shot ? posters?.get(shot.sceneId) ?? scenePosterSrc(shot.scene, project.scenes) : null);
+        const picture = (shot) => {
+          if (!shot) return null;
+          if (playheadPicture && shot.sceneId === onScreenId) return playheadPicture;
+          return posters?.get(shot.sceneId) ?? scenePosterSrc(shot.scene, project.scenes);
+        };
         if (effectsShot) {
           const panel = (
             <TimelineEffectsPanel scene={effectsShot.scene} name={nameOf(effectsShot)} options={effectOptions}

@@ -115,3 +115,39 @@ it('offers no save until the saved looks have been read, so a save never replace
     });
   }
 });
+
+it('samples clip-only shots via clip posters and captures the live playhead video frame when available', async () => {
+  const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,CLIPFRAME');
+  const figure = document.createElement('figure');
+  figure.setAttribute('data-preview-picture', '');
+  const video = document.createElement('video');
+  video.dataset.ready = 'true';
+  Object.defineProperties(video, {
+    readyState: { value: 4, configurable: true },
+    videoWidth: { value: 1280, configurable: true },
+    videoHeight: { value: 720, configurable: true },
+  });
+  figure.append(video);
+  document.body.append(figure);
+  try {
+    const clipProject = {
+      id: 'mv-clips',
+      filmLook: filmLookPreset('kodak-vision3-500t'),
+      scenes: [
+        { sceneId: 'v1', order: 0, startSec: 0, endSec: 5, videoHistoryId: 'clip-1', sectionLabel: 'Chorus' },
+      ],
+    };
+    const noop = () => {};
+    render(<FilmLookPanel project={clipProject} songClock={() => ({ t: 2, playing: false })} onEditLocal={noop} onSave={noop} />);
+    expect(screen.getByTestId('film-look-image')).toHaveAttribute('src', 'data:image/jpeg;base64,CLIPFRAME');
+    const tileBtn = screen.getByRole('button', { name: 'Kodak Vision3 500T' });
+    expect(tileBtn.querySelector('img')).toHaveAttribute('src', 'data:image/jpeg;base64,CLIPFRAME');
+    // Picking the shot explicitly switches to its video clip poster URL.
+    fireEvent.change(screen.getByLabelText('Sample'), { target: { value: 'v1' } });
+    expect(screen.getByTestId('film-look-image')).toHaveAttribute('src', '/data/video-thumbnails/clip-1.jpg');
+    await act(async () => {});
+  } finally {
+    toDataURL.mockRestore();
+    figure.remove();
+  }
+});

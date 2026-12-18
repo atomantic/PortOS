@@ -8,10 +8,10 @@ import { isFilmLookNeutral } from '../../lib/filmLook.js';
 
 /**
  * Film Editor's docked Film Look studio panel: shares presets, photochemical controls,
- * visual thumbnail previews, before/after split compare, and per-shot look overrides
- * with the Music Video editor.
+ * visual thumbnail previews over the live playhead frame or take still, before/after
+ * split compare, and per-shot look overrides with the Music Video editor.
  */
-export default function FilmLookStudioPanel({ project, shot, posters, finishing }) {
+export default function FilmLookStudioPanel({ project, shot, posters, playheadFrameSrc = null, finishing }) {
   const saved = useFilmLookPresets();
   const selectId = useId();
   const [pickedId, setPickedId] = useState(null);
@@ -23,8 +23,13 @@ export default function FilmLookStudioPanel({ project, shot, posters, finishing 
       .filter(({ src }) => Boolean(src)),
     [project.scenes, posters],
   );
-  const sample = sampleShots.find(({ scene }) => scene.sceneId === (pickedId || shot?.sceneId)) || sampleShots[0] || null;
   const activeShotPoster = shot ? posters?.get(shot.sceneId) || null : null;
+  const pickedSample = pickedId ? sampleShots.find(({ scene }) => scene.sceneId === pickedId) || null : null;
+  const livePlayheadSrc = playheadFrameSrc || activeShotPoster || sampleShots[0]?.src || null;
+  const previewSrc = pickedSample ? pickedSample.src : livePlayheadSrc;
+  const previewAlt = pickedSample
+    ? `Shot ${pickedSample.scene.sceneId}`
+    : (shot ? `Playhead · Shot ${shot.sceneId}` : 'Playhead frame');
   const on = !isFilmLookNeutral(finishing.filmLook);
 
   return (
@@ -44,16 +49,17 @@ export default function FilmLookStudioPanel({ project, shot, posters, finishing 
         </p>
       )}
 
-      {sample && (
+      {previewSrc && (
         <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
           <div className="flex items-center gap-2 text-xs">
             <label htmlFor={selectId} className="text-port-text-muted">Sample</label>
             <select
               id={selectId}
-              value={sample.scene.sceneId}
-              onChange={(event) => setPickedId(event.target.value)}
+              value={pickedSample ? pickedSample.scene.sceneId : ''}
+              onChange={(event) => setPickedId(event.target.value || null)}
               className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 pointer-fine:sm:min-h-0"
             >
+              <option value="">Playhead{shot ? ` · Shot ${shot.sceneId}` : ''}</option>
               {sampleShots.map(({ scene, number }) => (
                 <option key={scene.sceneId} value={scene.sceneId}>
                   Shot {number} · {scene.sceneId}
@@ -62,8 +68,8 @@ export default function FilmLookStudioPanel({ project, shot, posters, finishing 
             </select>
           </div>
           <FilmLookPreview
-            src={sample.src}
-            alt={`Shot ${sample.scene.sceneId}`}
+            src={previewSrc}
+            alt={previewAlt}
             look={hovered?.look || finishing.filmLook}
             previewLabel={hovered?.label || null}
             showControls
@@ -81,7 +87,7 @@ export default function FilmLookStudioPanel({ project, shot, posters, finishing 
             project={project}
             scene={shot}
             scopeLabel="Film"
-            sampleSrc={activeShotPoster}
+            sampleSrc={playheadFrameSrc || activeShotPoster}
             fieldId={(field) => `film-shot-${shot.sceneId}-${field}`}
             onChange={(patch) => finishing.patchShot(shot.sceneId, patch)}
           />
@@ -92,7 +98,7 @@ export default function FilmLookStudioPanel({ project, shot, posters, finishing 
         look={finishing.filmLook}
         compact
         saved={saved}
-        previewSrc={sample?.src || activeShotPoster || null}
+        previewSrc={previewSrc}
         onPreview={(previewLook, label) => setHovered(previewLook ? { look: previewLook, label } : null)}
         onChange={finishing.setFilmLookLocal}
         onCommit={finishing.available ? finishing.saveFilmLook : finishing.setFilmLookLocal}

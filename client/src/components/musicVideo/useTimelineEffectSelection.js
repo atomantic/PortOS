@@ -11,7 +11,7 @@ const roundMs = (t) => Math.round(t * 1000) / 1000;
 
 export default function useTimelineEffectSelection({
   savedShots, shots, onScreenId, onPreview, playing, onEditShot, timeRef, effectOptions,
-  durationSec, loopRef, libraryEl,
+  durationSec, loopRef, libraryEl, onOpenEffects = null,
 }) {
   // The shot whose effects are being configured under the timeline, and the in-shot effect selected in it.
   const [effectsOfId, setEffectsOfId] = useState(null);
@@ -33,12 +33,17 @@ export default function useTimelineEffectSelection({
     onEditShot(shot.sceneId, { glitches: [...glitches, { atSec, style }] });
     setEffectsOfId(shot.sceneId);
     setSelectedFx({ sceneId: shot.sceneId, index: glitches.length });
+    onOpenEffects?.();
     cue(shot.startSec + atSec - LOOP_LEAD_SEC);
   };
   const effectLanes = useMemo(() => (effectOptions ? timelineEffectLanes(shots, effectOptions) : null), [shots, effectOptions]);
   const selectEffects = (sceneId, toggle) => {
     setSelectedFx(null);
-    setEffectsOfId((current) => (toggle && current === sceneId ? null : sceneId));
+    setEffectsOfId((current) => {
+      const next = toggle && current === sceneId ? null : sceneId;
+      if (next) onOpenEffects?.();
+      return next;
+    });
   };
   // The selected effect's stretch of the song with a little either side, the loop the preview plays.
   const fxShot = selectedFx ? savedShots.find((shot) => shot.sceneId === selectedFx.sceneId) : null;
@@ -54,6 +59,7 @@ export default function useTimelineEffectSelection({
   const selectEffect = (sceneId, index) => {
     setEffectsOfId(sceneId);
     setSelectedFx({ sceneId, index });
+    onOpenEffects?.();
     const shot = savedShots.find((entry) => entry.sceneId === sceneId);
     const at = shot?.scene.glitches?.[index]?.atSec;
     if (Number.isFinite(at)) cue(shot.startSec + at - LOOP_LEAD_SEC);

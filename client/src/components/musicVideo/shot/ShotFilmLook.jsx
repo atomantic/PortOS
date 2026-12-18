@@ -8,6 +8,7 @@ import TemplateEffectsControls from '../TemplateEffectsControls.jsx';
 import useFilmLookPresets from '../../../hooks/useFilmLookPresets.js';
 import { FILM_LOOK_PRESETS, filmLookPreset, isFilmLookNeutral, normalizeFilmLook, sameFilmLook } from '../../../lib/filmLook.js';
 import { formatCount } from '../../../lib/formatters.js';
+import { scenePosterSrc } from '../../../lib/musicVideoPreview.js';
 import { shotCamera } from '../../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs hover:bg-port-border/40 pointer-fine:sm:min-h-0';
@@ -55,7 +56,7 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeL
   const scopeLower = scopeLabel.toLowerCase();
   const shakeSource = ownLook ? 'This shot\'s look' : cameraLook != null ? 'From this camera\'s look' : `From the ${scopeLower}'s look`;
   const lookValue = ownLook ? (FILM_LOOK_PRESETS.some((p) => p.id === ownLook.preset) ? ownLook.preset : savedMatch ? `saved:${savedMatch.id}` : 'own') : 'video';
-  const resolvedSample = sampleSrc || (scene.referenceImageId ? `/data/images/${scene.referenceImageId}` : null);
+  const resolvedSample = sampleSrc || scenePosterSrc(scene, project?.scenes);
 
   const pickLook = (value) => {
     setTuning(null);

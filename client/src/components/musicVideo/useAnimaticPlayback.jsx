@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { uuidv4 } from '../../lib/uuid.js';
-import { isFilmLookNeutral } from '../../lib/filmLook.js';
+import { hasMusicVideoFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { getMusicVideoLyricOverlayPreview, mixMusicVideoColdOpenAudio, musicVideoColdOpenAudioUrl } from '../../services/apiMusicVideo.js';
 import { coldOpenPlan, songScenes } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { normalizeTitleCard, titleCardSteady, titleCardSteadySupported, titleCardVisible, titleCardWindows } from '../../../../server/lib/musicVideo/musicVideoTitleCard.js';
@@ -293,7 +293,7 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   const nativeDrawing = documentVariant && !!nativeData;
   const [touched, setTouched] = useState(false);
   const documentCamera = useDocumentCamera(project, documentVariant);
-  const lookAvailable = !isFilmLookNeutral(project.filmLook);
+  const lookAvailable = hasMusicVideoFilmLook(project);
   const composite = variant === 'composite';
   const film = composite && project.composition?.mode === 'blender';
   // Keyed to the shots and renders alone: a job's progress replaces the film state many times a second.

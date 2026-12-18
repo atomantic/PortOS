@@ -10,16 +10,23 @@ const FPS = 24;
 const REST_FRAMES = 14;
 
 const paintEffect = createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows });
-// One decode per picture, shared by every thumbnail that shows it.
+// Bounded decode cache shared by every thumbnail that shows a shot or live playhead frame.
+const MAX_CACHED_PICTURES = 32;
 const pictures = new Map();
 const pictureFor = (src) => {
   if (!src) return null;
   let picture = pictures.get(src);
-  if (!picture) {
-    picture = new Image();
-    picture.decoding = 'async';
-    picture.src = src;
+  if (picture) {
+    pictures.delete(src);
     pictures.set(src, picture);
+    return picture;
+  }
+  picture = new Image();
+  picture.decoding = 'async';
+  picture.src = src;
+  pictures.set(src, picture);
+  if (pictures.size > MAX_CACHED_PICTURES) {
+    pictures.delete(pictures.keys().next().value);
   }
   return picture;
 };

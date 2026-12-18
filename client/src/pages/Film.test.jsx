@@ -420,6 +420,42 @@ describe('Film look and start/mid/end shot effects', () => {
       }),
     }), { silent: true }));
   });
+
+  it('captures the live playhead video take frame for Film Look previews and preset tiles on video-only shots', async () => {
+    const videoOnlyDraft = {
+      id: 'video-only',
+      title: 'Night Drive',
+      activeDraftVersionId: 'one',
+      drafts: [{ id: 'one' }],
+      activeDraftBody: `Title: Night Drive
+
+EXT. HIGHWAY - NIGHT
+
+[[SHOT road 5s | Tracking shot.]]
+[[TAKE highway.mp4 | Driving clip]]
+Headlights sweep the asphalt.`,
+    };
+    const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,FILMPLAYHEAD');
+    try {
+      getWritersRoomWork.mockResolvedValue(videoOnlyDraft);
+      open('/film/video-only');
+      const video = await screen.findByLabelText('Driving clip');
+      Object.defineProperties(video, {
+        readyState: { value: 4, configurable: true },
+        videoWidth: { value: 1920, configurable: true },
+        videoHeight: { value: 1080, configurable: true },
+      });
+      fireEvent.loadedData(video);
+
+      fireEvent.click(screen.getByRole('tab', { name: /Film Look/ }));
+      expect(await screen.findByTestId('film-look-image')).toHaveAttribute('src', 'data:image/jpeg;base64,FILMPLAYHEAD');
+      expect(screen.getByLabelText('Sample')).toHaveValue('');
+      const kodakTile = screen.getByRole('button', { name: 'Kodak Vision3 500T' });
+      expect(kodakTile.querySelector('img')).toHaveAttribute('src', 'data:image/jpeg;base64,FILMPLAYHEAD');
+    } finally {
+      toDataURL.mockRestore();
+    }
+  });
 });
 
 describe('Film 3D blocking', () => {

@@ -158,8 +158,9 @@ export default function ProjectWorkspace({
   const [seekRequest, setSeekRequest] = useState(null);
   const [dockCollapsed, setDockCollapsed] = useState(null);
   const [dockExpanded, setDockExpanded] = useState(false);
-  // The preview's reading of the song's clock (`PreviewDock` fills it), which the editor's playhead follows.
+  // The preview's reading of the song's clock (`PreviewDock` fills it), which the editor's playhead and Film Look preview follow.
   const songClockRef = useRef(null);
+  const songClock = useCallback(() => songClockRef.current?.() ?? null, []);
   // The workspace is keyed by project. Keep the range across stage changes in that session.
   const [editorRange, setEditorRange] = useState(null);
   const seekInSong = (t, { play = false, pause = false, songOnly = false } = {}) => {
@@ -312,6 +313,7 @@ export default function ProjectWorkspace({
     openPreview,
     openContactSheet: () => setContactSheetOpen(true),
     seekToScene,
+    songClock,
     onCaptureMakingOf: openMakingOfCapture,
     onMakingOfStorySaved: handleMakingOfStorySaved,
   };
@@ -408,7 +410,7 @@ export default function ProjectWorkspace({
           {storyVisited.current && <div hidden={activeStage !== 'story'}><Suspense fallback={stageFallback}><StoryStage board={board} active={activeStage === 'story'} /><StageReady stage="story" active={activeStage === 'story'} onReady={setReadyStage} /></Suspense></div>}
           {activeStage !== 'story' && (
             <Suspense fallback={stageFallback}>
-              <StageView board={ownDock ? { ...board, previewDock: dock, seekInSong, editorRange, setEditorRange, songClock: () => songClockRef.current?.() ?? null } : board} />
+              <StageView board={ownDock ? { ...board, previewDock: dock, seekInSong, editorRange, setEditorRange } : board} />
               <StageReady key={activeStage} stage={activeStage} active onReady={setReadyStage} />
             </Suspense>
           )}

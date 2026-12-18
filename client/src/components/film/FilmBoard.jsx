@@ -9,6 +9,7 @@ import { findPaneForPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, List, Music, Orbit, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
@@ -102,7 +103,7 @@ function FilmGuidePanel() {
 function FilmStagePanel({
   shot, take, src, scenes, duration, posters, position, read,
   activeLook, lookEnabled, onToggleLook,
-  videoRef, sync, error, setError, onTryFiles, previz3d,
+  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d,
 }) {
   const figureRef = useRef(null);
   const [videoReady, setVideoReady] = useState(false);
@@ -143,61 +144,65 @@ function FilmStagePanel({
 
       {previz3d.on ? (
         <>
-          <FilmPrevizView
-            model={previz3d.model}
-            setNotes={previz3d.setNotes}
-            duration={duration}
-            position={position}
-            read={read}
-            orbit={previz3d.orbit}
-            onBuildShot={previz3d.onBuildShot}
-          />
+          <div ref={stageMediaRef} className="flex min-h-0 flex-1 flex-col">
+            <FilmPrevizView
+              model={previz3d.model}
+              setNotes={previz3d.setNotes}
+              duration={duration}
+              position={position}
+              read={read}
+              orbit={previz3d.orbit}
+              onBuildShot={previz3d.onBuildShot}
+            />
+          </div>
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
             <ScriptLines shot={shot} compact />
           </div>
         </>
       ) : src ? (
         <>
-          <FilmLookFrame
-            look={lookEnabled ? activeLook : null}
-            frame={Math.round(position.t * FILM_FPS)}
-            frameAt={frameAt}
-            playing={position.playing}
-            className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
-          >
-            <figure ref={figureRef} className="relative flex h-full w-full items-center justify-center">
-              {take.video ? (
-                <video
-                  key={src}
-                  ref={videoRef}
-                  src={src}
-                  data-ready={videoReady ? 'true' : undefined}
-                  playsInline
-                  muted
-                  className="h-full w-full object-contain"
-                  aria-label={take.name}
-                  onLoadedMetadata={(e) => sync(e.currentTarget, shot.startSec)}
-                  onLoadedData={() => setVideoReady(true)}
-                  onCanPlay={() => setVideoReady(true)}
-                  onSeeked={() => setVideoReady(true)}
-                  onError={() => setError('This clip could not be opened.')}
-                >
-                  <track kind="captions" />
-                </video>
-              ) : (
-                <img
-                  src={src}
-                  data-shown="true"
-                  className="h-full w-full object-contain"
-                  alt={take.name}
-                  onError={() => setError('This frame could not be opened.')}
-                />
-              )}
-            </figure>
-            <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
-            <WipeOverlay scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
-            <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
-          </FilmLookFrame>
+          <div ref={stageMediaRef} className="flex min-h-0 flex-1 flex-col">
+            <FilmLookFrame
+              look={lookEnabled ? activeLook : null}
+              frame={Math.round(position.t * FILM_FPS)}
+              frameAt={frameAt}
+              playing={position.playing}
+              className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
+            >
+              <figure ref={figureRef} data-preview-picture className="relative flex h-full w-full items-center justify-center">
+                {take.video ? (
+                  <video
+                    key={src}
+                    ref={videoRef}
+                    src={src}
+                    data-ready={videoReady ? 'true' : undefined}
+                    playsInline
+                    muted
+                    className="h-full w-full object-contain"
+                    aria-label={take.name}
+                    onLoadedMetadata={(e) => sync(e.currentTarget, shot.startSec)}
+                    onLoadedData={() => setVideoReady(true)}
+                    onCanPlay={() => setVideoReady(true)}
+                    onSeeked={() => setVideoReady(true)}
+                    onError={() => setError('This clip could not be opened.')}
+                  >
+                    <track kind="captions" />
+                  </video>
+                ) : (
+                  <img
+                    src={src}
+                    data-shown="true"
+                    className="h-full w-full object-contain"
+                    alt={take.name}
+                    onError={() => setError('This frame could not be opened.')}
+                  />
+                )}
+              </figure>
+              <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
+              <WipeOverlay scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
+              <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
+            </FilmLookFrame>
+          </div>
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
             <ScriptLines shot={shot} compact />
           </div>
@@ -400,6 +405,7 @@ export default function FilmWorkspace({
   const [stage3d, setStage3d] = useState(false);
   const [orbit, setOrbit] = useState(false);
   const [loopShot, setLoopShot] = useState(false);
+  const stageMediaRef = useRef(null);
   const internalPlayingShot = useRef(null);
   const playingShot = playingShotRef || internalPlayingShot;
   const ready = !plan.issues.length && !!plan.scenes.length;
@@ -509,6 +515,18 @@ export default function FilmWorkspace({
   const effectsVisible = effectsPane?.activeTab === 'effects';
   const lookVisible = lookPane?.activeTab === 'look';
   const blockingVisible = findPaneForPanel(dockLayout, 'blocking')?.activeTab === 'blocking';
+  const activeTakeFallback = take && !take.video && src ? src : (shot ? posters.get(shot.sceneId) || null : null);
+  const playheadFrameSrc = useFilmPlayheadFrame({
+    container: stageMediaRef,
+    videoRef: !stage3d && take?.video ? playback.video : null,
+    fallbackSrc: activeTakeFallback,
+    time: playback.position.t,
+    playing: playback.position.playing,
+    songClock: playback.read,
+    active: ready && !staleShot && (lookVisible || effectsVisible),
+    captureWhilePlaying: lookVisible,
+    revision: `${shot?.sceneId || ''}:${src || ''}:${stage3d ? '3d' : '2d'}:${orbit ? 'orbit' : 'cam'}`,
+  });
 
   // 3D blocking: the linked Catalog cast is read only once the 3D view or the Blocking panel opens.
   const catalog = useFilmPrevizCatalog(workId, ready && (stage3d || blockingVisible));
@@ -587,6 +605,7 @@ export default function FilmWorkspace({
           lookEnabled={stageLookOn}
           onToggleLook={() => setStageLookOn((on) => !on)}
           videoRef={playback.video}
+          stageMediaRef={stageMediaRef}
           sync={playback.sync}
           error={playback.error}
           setError={playback.setError}
@@ -652,6 +671,7 @@ export default function FilmWorkspace({
             flush
             project={filmProject}
             posters={posters}
+            playheadPicture={playheadFrameSrc}
             sections={plan.sections}
             sectionLabel="Scenes"
             cueTracks={plan.tracks}
@@ -717,6 +737,7 @@ export default function FilmWorkspace({
           project={filmProject}
           shot={shot}
           posters={posters}
+          playheadFrameSrc={playheadFrameSrc}
           finishing={finishing}
         />
       ) : null,
