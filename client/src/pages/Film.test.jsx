@@ -473,6 +473,28 @@ describe('Film 3D blocking', () => {
     expect(await screen.findByTestId('previz-frame')).toHaveTextContent(/^pier: nobody at 10.00 2.00 9.00$/);
   });
 
+  it('discards only the confirmed unassigned entry even when no destination shot exists', async () => {
+    const cast = [{ id: 'i-captain', name: 'Captain' }];
+    const other = { blocking: [] };
+    const shots = { 'auto-1': { holderId: 'i-captain', blocking: [] }, 'auto-2': other };
+    getWritersRoomWork.mockResolvedValue({ ...work, activeDraftBody: 'EXT. STAIRS\n\nA figure climbs.',
+      drafts: [{ id: 'one', contentHash: hash, previz: { revision: 'p9', cast, shots } }] });
+    saveWritersRoomPreviz.mockImplementation(async (_id, _draftId, { previz }) => ({ revision: 'p10', ...previz }));
+    const before = saveWritersRoomPreviz.mock.calls.length;
+    open('/film/example/shot/auto-1');
+    fireEvent.click(await screen.findByRole('tab', { name: /Blocking/ }));
+    expect(screen.getByRole('button', { name: 'Remove Captain' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Relink to this shot' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Unassigned blocking'), { target: { value: 'auto-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard selected blocking' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(saveWritersRoomPreviz.mock.calls).toHaveLength(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard selected blocking' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard blocking' }));
+    await waitFor(() => expect(saved().previz).toEqual({ cast, shots: { 'auto-2': other } }));
+    expect(screen.getByRole('button', { name: 'Remove Captain' })).toBeEnabled();
+  });
+
   it('reloads the draft when a blocking save is refused as stale and offers to remove blocking for shots that left the script', async () => {
     getWritersRoomWork.mockResolvedValue({ ...work, drafts: [{ id: 'one', contentHash: hash, previz: { revision: 'p9', cast: [], shots: { gone: { blocking: [] } } } }] });
     saveWritersRoomPreviz.mockRejectedValueOnce(Object.assign(new Error('Blocking changed elsewhere'), { status: 409 }));

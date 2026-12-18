@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
+import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { PREVIZ_PAWN_COLORS } from '../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
 import { FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../../../server/lib/film/filmPrevizVocabulary.js';
 import {
@@ -54,6 +55,36 @@ function NumberField({ id, text: name, value, onCommit, min, max, step = 0.1 }) 
   );
 }
 
+function DiscardUnassignedBlocking({ ids, onDiscard }) {
+  const [source, setSource] = useState('');
+  const [confirming, setConfirming] = useState(null);
+  const selected = ids.includes(source) ? source : '';
+  const discard = () => {
+    onDiscard(confirming);
+    setConfirming(null);
+    setSource('');
+  };
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <label className={label} htmlFor="film-previz-discard">Unassigned blocking</label>
+        <select id="film-previz-discard" className={field} value={selected} onChange={(event) => {
+          setSource(event.target.value);
+          setConfirming(null);
+        }}>
+          <option value="">Choose a saved shot</option>
+          {ids.map((id) => <option key={id} value={id}>{id}</option>)}
+        </select>
+        <button type="button" className="port-studio-btn" disabled={!selected} onClick={() => setConfirming(selected)}>Discard selected blocking</button>
+      </div>
+      {confirming && ids.includes(confirming) && (
+        <InlineConfirmRow question={`Discard saved blocking for ${confirming}?`} description="Other shots and cast instances are kept."
+          confirmText="Discard blocking" onConfirm={discard} onCancel={() => setConfirming(null)} dismissOnEscape />
+      )}
+    </div>
+  );
+}
+
 function Problems({ problems, catalog, scenes, commit }) {
   const lines = [];
   if (problems.removedShotIds.length) {
@@ -68,7 +99,16 @@ function Problems({ problems, catalog, scenes, commit }) {
     lines.push(<li key="provisional">Before blocking these shots, add a unique note such as <code>[[SHOT sidewalk 8s]]</code> in Script: {problems.provisionalShotIds.join(', ')}.</li>);
   }
   if (problems.unresolvedShotIds.length) {
-    lines.push(<li key="unresolved">Saved blocking is kept off the Stage until you relink it to an unblocked shot: {problems.unresolvedShotIds.join(', ')}.</li>);
+    lines.push(
+      <li key="unresolved" className="space-y-1.5">
+        <p>Saved blocking is kept off the Stage until you relink it to an unblocked shot: {problems.unresolvedShotIds.join(', ')}.</p>
+        <DiscardUnassignedBlocking ids={problems.unresolvedShotIds} onDiscard={(id) => commit((previz) => {
+          if (!Object.hasOwn(previz.shots, id)) return previz;
+          const { [id]: _discarded, ...shots } = previz.shots;
+          return { ...previz, shots };
+        })} />
+      </li>,
+    );
   }
   for (const set of problems.missingSets) {
     lines.push(<li key={`set-${set.shotId}`}>Shot {set.shotId}: {set.name} {set.status === 'unlinked' ? 'is not linked in Cast' : set.status === 'missing' ? 'could not be found' : 'has no greybox'}; the neutral floor stands in.</li>);
