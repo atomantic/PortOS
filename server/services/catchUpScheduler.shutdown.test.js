@@ -32,9 +32,7 @@ vi.mock('../lib/hostShutdown.js', () => ({
   writeHostShutdownMarker: vi.fn(async () => {}),
 }));
 vi.mock('../lib/credentialBootstrap.js', () => ({ signalDetachedGroups: vi.fn() }));
-vi.mock('../lib/lifecycle/shutdownHooks.js', () => ({ hasShutdownHook: () => false, runShutdownHook: vi.fn() }));
 vi.mock('../lib/db.js', () => ({ close: closeDb }));
-vi.mock('./usage/usage.js', () => ({ flushPendingUsageWrites: vi.fn(async () => {}) }));
 vi.mock('./agent/agentState.js', () => ({ activeAgents: new Map(), dispatchingAgentIds: new Set() }));
 
 const BOOT_DELAY_MS = 5 * 60_000;
@@ -53,6 +51,7 @@ const startShutdown = () => {
 let scheduler;
 let backupScheduler;
 let privacyScheduler;
+let registerShutdownHook;
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
@@ -66,6 +65,9 @@ beforeEach(async () => {
   getSettingsWithStatus.mockImplementation(async () => ({ corrupt: false, settings: await getSettings() }));
   runBackup.mockResolvedValue({ success: true });
   runScanPass.mockResolvedValue({});
+  // The real registry: the scheduler registers its own quiesce/drain hooks and shutdown finds them there.
+  ({ registerShutdownHook } = await import('../lib/lifecycle/shutdownHooks.js'));
+  registerShutdownHook('usage:flush', async () => {});
   scheduler = await import('./eventScheduler.js');
   backupScheduler = await import('./backupScheduler.js');
   privacyScheduler = await import('./privacy/privacyRecheckScheduler.js');

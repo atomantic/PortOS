@@ -49,4 +49,11 @@ export const lazyItermSockets = createLazySocketRegistrar({
   events: ['iterm:list', 'iterm:unlist', 'iterm:attach', 'iterm:detach', 'iterm:input'],
 });
 
-export const lazySocketRegistrars = Object.freeze([lazyVoiceSockets, lazyAppSockets, lazyShellSockets, lazyLogSockets, lazyItermSockets]);
+export const lazyProcessSockets = createLazySocketRegistrar({
+  name: 'processes',
+  load: () => import('../../sockets/processes.js'),
+  register: 'registerProcessHandlers',
+  events: ['processes:subscribe', 'processes:unsubscribe'],
+});
+
+export const lazySocketRegistrars = Object.freeze([lazyVoiceSockets, lazyAppSockets, lazyShellSockets, lazyLogSockets, lazyItermSockets, lazyProcessSockets]);

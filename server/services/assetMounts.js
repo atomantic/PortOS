@@ -24,9 +24,7 @@ import { ASSET_ROUTE_PREFIXES, SERVER_OWNED_PREFIXES } from '../lib/assetRoutePr
 import { wrWorksDir, WORK_ID_RE } from './writersRoom/_shared.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { ensureImageThumbnail, ensureVideoPosterThumbnail } from '../lib/imageThumbnail.js';
-import { hostedAssetFallback } from './peer/peerHostedMedia.js';
 import { requireHostControl } from './authGate.js';
-import { authorizePeerPull } from './sharing/peerPullAuthorization.js';
 import { PEER_API_SURFACE } from '../lib/apiAccessPolicy.js';
 
 // `acceptRanges` is set explicitly: the peer-sync receiver (services/sharing/peerSync.js)
@@ -127,8 +125,20 @@ const PEER_DATA_MOUNTS = new Set(PEER_API_SURFACE
   .filter((prefix) => prefix?.startsWith('/data/'))
   .map((prefix) => prefix.replace(/\/$/, '')));
 
+// The peer-hosting and pull-authorization subtrees load on the first request that needs them,
+// keeping them off the boot closure. A failed import rejects the async handler, which the
+// router forwards to the error middleware like any other handler failure.
+const hostedAssetFallback = (mount) => {
+  let handler = null;
+  return async (req, res, next) => {
+    handler ??= (await import('./peer/peerHostedMedia.js')).hostedAssetFallback(mount);
+    return handler(req, res, next);
+  };
+};
+
 const peerPullGate = (route) => async (req, res, next) => {
   if (req.portosAuthContext?.method !== 'peer') return next();
+  const { authorizePeerPull } = await import('./sharing/peerPullAuthorization.js');
   await authorizePeerPull(req, { recordKind: PEER_PULL_KINDS[route] ?? null, route, alwaysEnforce: true }).then(() => next(), next);
 };
 

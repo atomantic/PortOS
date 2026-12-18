@@ -785,6 +785,14 @@ describe('usage.js — summary', () => {
   });
 });
 
+describe('usage.js — shutdown hook', () => {
+  it('registers the ledger flush so shutdown never imports the usage service', async () => {
+    const { hasShutdownHook, runShutdownHook } = await import('../../lib/lifecycle/shutdownHooks.js');
+    expect(hasShutdownHook('usage:flush')).toBe(true);
+    await expect(runShutdownHook('usage:flush')).resolves.toBeUndefined();
+  });
+});
+
 describe('usage.js — rollupOldDailyActivity (bounded growth)', () => {
   const NOW = new Date('2026-07-12T12:00:00.000Z');
 

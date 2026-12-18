@@ -531,6 +531,9 @@ const createServer = () => Object.assign(new EventEmitter(), {
 
 const registerAllTestShutdownHooks = () => {
   registerShutdownHook('mediaJobQueue:quiesce', steps.quiesceMedia);
+  registerShutdownHook('scheduledEvents:quiesce', steps.quiesceScheduled);
+  registerShutdownHook('scheduledEvents:drain', steps.drainScheduled);
+  registerShutdownHook('usage:flush', steps.flushUsage);
   registerShutdownHook('mediaJobQueue:flush', steps.flushMedia);
   registerShutdownHook('usageBackfill:stop', steps.stopUsageBackfill);
   registerShutdownHook('harnessActionRecovery:stop', steps.stopHarnessRecovery);
