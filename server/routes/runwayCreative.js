@@ -51,7 +51,9 @@ router.post('/models', asyncHandler(async (_req, res) => {
 router.post('/generate', optionalUpload('video', { limits: { fileSize: RUNWAY_VIDEO_REFERENCE_MAX_BYTES, parts: 4 } }), asyncHandler(async (req, res) => {
   try {
     const multipart = req.headers['content-type']?.toLowerCase().startsWith('multipart/form-data');
-    const input = validateRequest(multipart ? runwayCreativeUploadGenerateSchema : runwayCreativeGenerateSchema, req.body);
+    const input = multipart
+      ? validateRequest(runwayCreativeUploadGenerateSchema, req.body)
+      : validateRequest(runwayCreativeGenerateSchema, req.body);
     if (multipart && (!req.file?.size || !/\.mp4$/i.test(req.file.originalname))) {
       throw new ServerError('Choose an MP4 for the Runway soundtrack.', { status: 400, code: 'RUNWAY_CREATIVE_REFERENCE' });
     }
