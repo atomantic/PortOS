@@ -142,10 +142,9 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, enqueueJob
             const finished = await finishVisualProfileImage({ result, profile: job.params.visualProfile,
               revision: job.params.visualProfileRevision, applyFilmFinish, signal: controller.signal, onCleanupFailure: () => permit.markUnsettled() });
             controller.signal.throwIfAborted();
-            if (finished.filename) {
-              await verifyCompletedImage(job, finished, enqueueJob, controller.signal);
-              controller.signal.throwIfAborted();
-            }
+            // The finished image is published; an abort during verification only
+            // skips the reroll and must not discard it as a failed finish.
+            if (finished.filename) await verifyCompletedImage(job, finished, enqueueJob, controller.signal);
             await terminate('completed', j => { recordRefs(j); j.result = finished; }, remoteInputsDisposable === true);
           } catch (error) {
             await terminate(job.cancelRequested ? 'canceled' : 'failed', j => {
