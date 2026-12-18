@@ -16,7 +16,7 @@ import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPaths
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { encodeMidiFile, parseMidiFile } from '../lib/midiFile.js';
 
-const fixture = vi.hoisted(() => ({ failSession: false, jobs: [] }));
+const fixture = vi.hoisted(() => ({ failSession: false, failBounce: false, jobs: [] }));
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-db-' });
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../lib/paths.js', async original => makeProxy(await original()));
@@ -38,6 +38,10 @@ vi.mock('../services/dawSessions/db.js', async original => {
     const result = await actual.createImported(...args);
     if (fixture.failSession) throw new Error('injected failure after session insert');
     return result;
+  }, update: async (...args) => {
+    const result = await actual.update(...args);
+    if (fixture.failBounce) throw new Error('injected failure after bounce history update');
+    return result;
   } };
 });
 
@@ -47,19 +51,81 @@ const ready = requireDbOrSkip('DAW bundle transaction API', health.connected, he
 if (ready) await ensureSchema();
 const title = `Fictional DAW transaction ${randomUUID()}`;
 const largeTitle = `Fictional large DAW ${randomUUID()}`;
+const bounceTitle = `Fictional DAW bounce ${randomUUID()}`;
 const { PATHS } = await import('../lib/fileUtils.js');
 const { dawBounceJobSchema } = await import('../lib/daw/dawValidation.js');
 const { createTrack } = await import('../services/tracks/index.js');
+const { bounceDaw } = await import('../services/dawSessions/bounce.js');
+const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
+const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
+const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./daw.js');
 
 afterAll(async () => {
   if (ready) {
-    await query('DELETE FROM daw_sessions WHERE title = ANY($1)', [[title, largeTitle]]);
-    await query('DELETE FROM tracks WHERE title = ANY($1)', [[title, largeTitle]]);
+    const titles = [title, largeTitle, bounceTitle];
+    const records = await query('SELECT id FROM daw_sessions WHERE title = ANY($1) UNION ALL SELECT id FROM tracks WHERE title = ANY($1)', [titles]);
+    await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [records.rows.map(row => row.id)]);
+    await query('DELETE FROM daw_sessions WHERE title = ANY($1)', [titles]);
+    await query('DELETE FROM tracks WHERE title = ANY($1)', [titles]);
     await close();
   }
   cleanup();
 });
+
+it.skipIf(!ready)('commits a new bounce and its output track together and bundles their media', async () => {
+  const bin = await findFfmpegWithLimiterLatency();
+  if (!bin) return;
+  await mkdir(PATHS.music, { recursive: true });
+  const sourceName = `bounce-source-${randomUUID()}.wav`;
+  expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1', join(PATHS.music, sourceName)] })).ok).toBe(true);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/daw', routes);
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  try {
+    const created = await fetch(`${base}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: bounceTitle, lanes: [{ id: 'tone', name: 'Tone', kind: 'audio', clips: [{
+        id: 'clip', label: 'Tone', audioFilename: sourceName, startSec: 0, durationSec: 1, outSec: 1,
+      }] }] }) });
+    expect(created.status).toBe(201);
+    const session = await created.json();
+    const queued = await fetch(`${base}/sessions/${session.id}/bounce`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ format: 'wav', scope: 'stems', createTrackTitle: bounceTitle }) });
+    expect(queued.status).toBe(202);
+    const { jobId } = await queued.json();
+    const params = fixture.jobs.at(-1).params;
+    fixture.failBounce = true;
+    await expect(bounceDaw({ jobId, ...params })).rejects.toThrow('injected failure after bounce history update');
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [bounceTitle])).rows).toEqual([]);
+    expect((await (await fetch(`${base}/sessions/${session.id}`)).json()).bounces).toEqual([]);
+    fixture.failBounce = false;
+    const bounced = await bounceDaw({ jobId, ...params });
+    const saved = await (await fetch(`${base}/sessions/${session.id}`)).json();
+    expect(saved.bounces).toEqual([expect.objectContaining({ id: jobId, trackId: bounced.trackId, audioFilename: bounced.audioFilename })]);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [bounceTitle])).rows).toEqual([{ id: bounced.trackId }]);
+    const exported = await fetch(`${base}/sessions/${session.id}/bundle-stream`);
+    expect(exported.status).toBe(200);
+    const zip = await exported.arrayBuffer();
+    await query("DELETE FROM record_audit WHERE table_name = 'tracks' AND record_id = $1", [bounced.trackId]);
+    await query('DELETE FROM tracks WHERE id = $1', [bounced.trackId]);
+    const form = new FormData();
+    form.append('file', new Blob([zip]), 'bounce.zip');
+    const imported = await fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+    const restored = await imported.json();
+    expect(imported.status, JSON.stringify(restored)).toBe(201);
+    expect(restored.bounces[0]).toMatchObject({ id: jobId, renderId: bounced.renderId });
+    expect(restored.bounces[0].trackId).not.toBe(bounced.trackId);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [bounceTitle])).rows).toEqual([{ id: restored.bounces[0].trackId }]);
+    expect(await probeVideoDuration(join(PATHS.music, restored.bounces[0].audioFilename))).toBeCloseTo(1, 2);
+    expect(await probeVideoDuration(join(PATHS.music, restored.bounces[0].stems[0].audioFilename))).toBeCloseTo(1, 2);
+  } finally {
+    fixture.failBounce = false;
+    await closeLoopbackServer(server);
+  }
+}, 30000);
 
 it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an injected failure', async () => {
   await mkdir(PATHS.music, { recursive: true });

@@ -18,6 +18,8 @@ import { dawAudioInputOptions, resolveDawAudio } from './importTrack.js';
 import { buildRenderAppend, createTrack, mutateTrackRenders } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
 import { dawBounceSynthLanes } from './synthScores.js';
+import { patchDawSession, prepareDawSessionsBackend } from './index.js';
+import { musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
 
 const active = new Map();
 const floatWav = ['-c:a', 'pcm_f32le', '-rf64', 'auto'];
@@ -57,7 +59,7 @@ async function publishTrack(options, audioFilename, durationSec) {
   return {};
 }
 
-async function publishBounce({ scratch, outputs, options, job, durationSec }) {
+async function publishBounce({ scratch, outputs, options, job, jobId, sessionId, durationSec, range, lanes }) {
   for (const output of outputs) await syncAudio(join(scratch, output.path));
   return withBackupAssetPublication(async () => {
     job.controller.signal.throwIfAborted();
@@ -75,13 +77,29 @@ async function publishBounce({ scratch, outputs, options, job, durationSec }) {
       await Promise.all(published.map((path) => rm(path, { force: true })));
       throw error;
     }
-    // Keep the whole files if a track commit fails ambiguously. A committed
-    // row must never point to an audio file that recovery removed.
-    return publishTrack(options, outputs[0].audioFilename, durationSec);
+    // Keep complete files if a commit fails ambiguously: a committed row must
+    // never point to audio removed by recovery. The track and session history
+    // share the music transaction on PostgreSQL.
+    if (sessionId) await prepareDawSessionsBackend();
+    return withMusicMutation(async () => {
+      const trackFields = await publishTrack(options, outputs[0].audioFilename, durationSec);
+      if (sessionId) {
+        const entry = { id: jobId, audioFilename: outputs[0].audioFilename, durationSec, format: options.format, scope: options.scope,
+          range, laneIds: lanes.map(lane => lane.id), createdAt: new Date().toISOString(), ...trackFields,
+          stems: outputs.slice(1).map(({ path: _path, ...stem }) => stem) };
+        await patchDawSession(sessionId, current => {
+          const bounces = current.bounces ?? [];
+          if (bounces.length >= 512) throw new ServerError('This session has reached its bounce history limit', { status: 409, code: 'DAW_BOUNCE_HISTORY_FULL' });
+          if (bounces.some(item => item.id === jobId)) throw new ServerError('DAW bounce already exists', { status: 409, code: 'DAW_BOUNCE_CONFLICT' });
+          return { bounces: [...bounces, entry] };
+        }, { client: musicMutationClient() });
+      }
+      return trackFields;
+    });
   });
 }
 
-async function renderBounce({ jobId, job, session, options }) {
+async function renderBounce({ jobId, job, session, options, sessionId }) {
   const signal = job.controller.signal;
   const lanes = selectDawLanes(session, options.laneIds);
   if (!lanes.length) throw new ServerError('No audible DAW lanes selected', { status: 422, code: 'DAW_NO_AUDIO' });
@@ -164,7 +182,7 @@ async function renderBounce({ jobId, job, session, options }) {
       loudness = await reportMasteredLoudness({ bin, outputPath: outputs[0].path, before, targetLufs, signal, run });
     }
     progress(jobId, 0.97, 'Saving audio to the music library');
-    const trackFields = await publishBounce({ scratch, outputs, options, job, durationSec });
+    const trackFields = await publishBounce({ scratch, outputs, options, job, jobId, sessionId, durationSec, range, lanes });
     return {
       audioFilename: outputs[0].audioFilename, durationSec, ...trackFields,
       ...(needsMastering ? { loudness } : {}),
@@ -177,12 +195,12 @@ async function renderBounce({ jobId, job, session, options }) {
   }
 }
 
-export async function bounceDaw({ jobId, arrangementVersion, arrangement, bounceOptions }) {
+export async function bounceDaw({ jobId, arrangementVersion, arrangement, bounceOptions, sessionId }) {
   const job = { controller: new AbortController(), committing: false };
   active.set(jobId, job);
   try {
-    const { arrangement: session, bounceOptions: options } = validateRequest(dawBounceJobSchema, { arrangementVersion, arrangement, bounceOptions });
-    const result = await renderBounce({ jobId, job, session, options });
+    const { arrangement: session, bounceOptions: options, sessionId: targetSessionId } = validateRequest(dawBounceJobSchema, { arrangementVersion, arrangement, bounceOptions, ...(sessionId ? { sessionId } : {}) });
+    const result = await renderBounce({ jobId, job, session, options, sessionId: targetSessionId });
     audioGenEvents.emit('completed', { generationId: jobId, ...result });
     return result;
   } catch (error) {

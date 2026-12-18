@@ -35,8 +35,9 @@ const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), 
   tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096) });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const namesOf = session => [...session.lanes.flatMap(lane => [...lane.clips.map(clip => clip.audioFilename), ...(lane.midiFilename ? [lane.midiFilename] : [])]), ...session.ingredients.map(item => item.audioFilename)];
-const trackIdsOf = session => [...new Set([session.trackId, ...session.lanes.flatMap(lane => lane.clips.map(clip => clip.sourceTrackId))].filter(Boolean))];
+const namesOf = session => [...session.lanes.flatMap(lane => [...lane.clips.map(clip => clip.audioFilename), ...(lane.midiFilename ? [lane.midiFilename] : [])]),
+  ...session.ingredients.map(item => item.audioFilename), ...session.bounces.flatMap(bounce => [bounce.audioFilename, ...bounce.stems.map(stem => stem.audioFilename)])];
+const trackIdsOf = session => [...new Set([session.trackId, ...session.lanes.flatMap(lane => lane.clips.map(clip => clip.sourceTrackId)), ...session.bounces.map(bounce => bounce.trackId)].filter(Boolean))];
 const trackNames = track => [track.audioFilename, ...track.renders.map(render => render.audioFilename)].filter(Boolean);
 const jsonEqual = (a, b) => isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
 
@@ -75,6 +76,11 @@ function validateReferences(session, tracks, assets) {
   for (const lane of session.lanes) for (const clip of lane.clips) {
     if (clip.sourceRenderId && (!clip.sourceTrackId || !byId.get(clip.sourceTrackId)?.renders.some(render => render.id === clip.sourceRenderId))) {
       throw bad('A clip references a missing source take');
+    }
+  }
+  for (const bounce of session.bounces) {
+    if (bounce.renderId && (!bounce.trackId || !byId.get(bounce.trackId)?.renders.some(render => render.id === bounce.renderId))) {
+      throw bad('A bounce references a missing output take');
     }
   }
   const required = new Set([...namesOf(session), ...tracks.flatMap(trackNames)]);
@@ -282,7 +288,10 @@ export async function importDawBundlePlan({ session, tracks, assets, contents },
       restored = { ...session, importedCodeInert: true, trackId: session.trackId ? existing.get(session.trackId) : session.trackId,
       lanes: session.lanes.map(lane => ({ ...lane, ...(lane.midiFilename ? { midiFilename: remap(lane.midiFilename) } : {}), clips: lane.clips.map(clip => ({ ...clip, audioFilename: remap(clip.audioFilename),
         ...(clip.sourceTrackId ? { sourceTrackId: existing.get(clip.sourceTrackId) } : {}) })) })),
-      ingredients: session.ingredients.map(item => ({ ...item, audioFilename: remap(item.audioFilename) })) };
+      ingredients: session.ingredients.map(item => ({ ...item, audioFilename: remap(item.audioFilename) })),
+      bounces: session.bounces.map(bounce => ({ ...bounce, audioFilename: remap(bounce.audioFilename),
+        ...(bounce.trackId ? { trackId: existing.get(bounce.trackId) } : {}),
+        stems: bounce.stems.map(stem => ({ ...stem, audioFilename: remap(stem.audioFilename) })) })) };
       if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId });
     });
     // The unsupported file backend has no shared crash-atomic transaction.

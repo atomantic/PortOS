@@ -97,15 +97,17 @@ router.post('/sessions/:id/import-track', asyncHandler(async (req, res) => {
 router.post('/sessions/:id/bounce', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const bounceOptions = validateRequest(dawBounceSchema, req.body ?? {});
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, deleted: _deleted, bundleImport: _bundleImport, ...arrangement } =
-    await getDawSession(validateRequest(dawSessionId, req.params.id));
+  const sessionId = validateRequest(dawSessionId, req.params.id);
+  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, deleted: _deleted, bundleImport: _bundleImport, bounces: _bounces, ...arrangement } =
+    await getDawSession(sessionId);
+  if ((_bounces?.length ?? 0) >= 512) throw new ServerError('This session has reached its bounce history limit', { status: 409, code: 'DAW_BOUNCE_HISTORY_FULL' });
   if (bounceOptions.laneIds?.some((id) => !arrangement.lanes.some((lane) => lane.id === id))) {
     throw new ServerError('Requested lane is missing from the session', { status: 400, code: 'VALIDATION_ERROR' });
   }
   // Refuse a missing or unusable Synth score now rather than from the queue.
   dawBounceSynthLanes(arrangement, bounceOptions);
   const { jobId } = await enqueueJob({
-    kind: 'daw-bounce', params: { arrangementVersion: LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions, arrangement, bounceOptions },
+    kind: 'daw-bounce', params: { arrangementVersion: LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions, arrangement, bounceOptions, sessionId },
   });
   res.status(202).json({ jobId });
 }));
