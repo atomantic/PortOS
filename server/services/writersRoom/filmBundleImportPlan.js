@@ -34,9 +34,26 @@ const fail = message => new ServerError(message, { status: 400, code: 'FILM_BUND
 const assetKey = (area, filename) => `${area}\u0000${filename}`;
 const hash = body => createHash('sha256').update(body).digest('hex');
 
+function assertBoundedJson(root) {
+  const pending = [{ value: root, depth: 0 }];
+  let count = 0;
+  while (pending.length) {
+    const { value, depth } = pending.pop();
+    if (++count > 100_000 || depth > 64) throw fail('Film manifest nesting exceeds its limits');
+    if (!value || typeof value !== 'object') continue;
+    const keys = Object.keys(value);
+    if (count + pending.length + keys.length > 100_000) throw fail('Film manifest nesting exceeds its limits');
+    for (const key of keys) {
+      if (key === '__proto__') throw fail('Film manifest contains an unsafe key');
+      pending.push({ value: value[key], depth: depth + 1 });
+    }
+  }
+}
+
 /** Does not publish files or records. Bibles and remaining work fields still need import-specific validation. */
 export function planFilmBundleImport(zip) {
   const { manifest, bytesByHash } = readFilmBundleArchive(zip);
+  assertBoundedJson(manifest);
   const project = validateRequest(projectSchema, manifest.project);
   const catalog = validateRequest(catalogSchema, manifest.catalog);
   if (catalog.ref.id !== project.work.id) throw fail('Catalog slice does not belong to this work');

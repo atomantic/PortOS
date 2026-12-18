@@ -67,6 +67,10 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     const missingIdentity = structuredClone(manifest);
     missingIdentity.project.work.drafts[0].referencedIngredientIds = ['cat-chr-missing'];
     expect(() => planFilmBundleImport(writeFilmBundleArchive(missingIdentity, bytesByHash))).toThrow(/absent Catalog/i);
+    const nested = structuredClone(manifest);
+    let branch = nested.project.work;
+    for (let i = 0; i < 70; i++) { branch.extra = {}; branch = branch.extra; }
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(nested, bytesByHash))).toThrow(/nesting/i);
     await unlink(join(PATHS.images, 'shot.png'));
     expect((await fetch(url)).status).toBe(409);
     await unlink(join(PATHS.images, 'reference.png'));
