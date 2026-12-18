@@ -23,8 +23,8 @@ const withoutInstance = (shot, id) => ({
   blocking: (shot.blocking || []).filter((track) => track.instanceId !== id),
 });
 
-/** A number that commits on blur or Enter, so typing never saves half a value. */
-function NumberField({ id, value, onCommit, min, max, step = 0.1, title }) {
+/** A labeled number that commits on blur or Enter, so typing never saves half a value. */
+function NumberField({ id, text: name, value, onCommit, min, max, step = 0.1 }) {
   const [text, setText] = useState(String(value));
   useEffect(() => { setText(String(value)); }, [value]);
   const commit = () => {
@@ -35,20 +35,22 @@ function NumberField({ id, value, onCommit, min, max, step = 0.1, title }) {
     else setText(String(value));
   };
   return (
-    <input
-      id={id}
-      type="number"
-      inputMode="decimal"
-      title={title}
-      className={`${field} w-16`}
-      value={text}
-      min={min}
-      max={max}
-      step={step}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => { if (event.key === 'Enter') commit(); }}
-    />
+    <span className="inline-flex items-center gap-1">
+      <label className={label} htmlFor={id}>{name}</label>
+      <input
+        id={id}
+        type="number"
+        inputMode="decimal"
+        className={`${field} w-16`}
+        value={text}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => { if (event.key === 'Enter') commit(); }}
+      />
+    </span>
   );
 }
 
@@ -114,8 +116,7 @@ function CastList({ cast, names, catalog, commit }) {
               <option value="">Auto color</option>
               {PREVIZ_PAWN_COLORS.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}
             </select>
-            <label className={label} htmlFor={`film-cast-scale-${instance.id}`}>Scale</label>
-            <NumberField id={`film-cast-scale-${instance.id}`} value={instance.scale ?? 1} min={FILM_PREVIZ_LIMITS.scale.min} max={FILM_PREVIZ_LIMITS.scale.max} onCommit={(scale) => patch(instance.id, { scale })} />
+            <NumberField id={`film-cast-scale-${instance.id}`} text="Scale" value={instance.scale ?? 1} min={FILM_PREVIZ_LIMITS.scale.min} max={FILM_PREVIZ_LIMITS.scale.max} onCommit={(scale) => patch(instance.id, { scale })} />
             <button type="button" className="port-studio-btn" onClick={() => remove(instance.id)}>{`Remove ${names[instance.id]}`}</button>
           </li>
         ))}
@@ -143,11 +144,8 @@ function CastList({ cast, names, catalog, commit }) {
 }
 
 const vectorFields = (prefix, vector, onCommit) => ['x', 'y', 'z'].map((axis, i) => (
-  <span key={axis} className="inline-flex items-center gap-1">
-    <label className={label} htmlFor={`${prefix}-${axis}`}>{axis}</label>
-    <NumberField id={`${prefix}-${axis}`} value={fixed(vector[i])} min={-FILM_PREVIZ_LIMITS.coordinate} max={FILM_PREVIZ_LIMITS.coordinate}
-      onCommit={(value) => onCommit(vector.map((v, j) => (j === i ? value : fixed(v))))} />
-  </span>
+  <NumberField key={axis} id={`${prefix}-${axis}`} text={axis} value={fixed(vector[i])} min={-FILM_PREVIZ_LIMITS.coordinate} max={FILM_PREVIZ_LIMITS.coordinate}
+    onCommit={(value) => onCommit(vector.map((v, j) => (j === i ? value : fixed(v))))} />
 ));
 
 function PersonEditor({ instance, name, track, at, shot, patchShot }) {
@@ -179,8 +177,7 @@ function PersonEditor({ instance, name, track, at, shot, patchShot }) {
       </div>
       <div className="flex flex-wrap items-center gap-1.5">{vectorFields(`${id}-pos`, sample.position, (position) => key({ position }))}</div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <label className={label} htmlFor={`${id}-facing`}>Body facing°</label>
-        <NumberField id={`${id}-facing`} value={fixed(sample.facingDegrees, 1)} min={-720} max={720} step={5} onCommit={(facingDegrees) => key({ facingDegrees })} />
+        <NumberField id={`${id}-facing`} text="Body facing°" value={fixed(sample.facingDegrees, 1)} min={-720} max={720} step={5} onCommit={(facingDegrees) => key({ facingDegrees })} />
         <label className={label} htmlFor={`${id}-pose`}>Pose</label>
         <select id={`${id}-pose`} className={field} value={sample.pose} onChange={(event) => key({ pose: event.target.value })}>
           {FILM_PREVIZ_POSES.map((pose) => <option key={pose} value={pose}>{POSE_LABELS[pose]}</option>)}
@@ -188,11 +185,8 @@ function PersonEditor({ instance, name, track, at, shot, patchShot }) {
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {[['yaw', 'Head turn°'], ['pitch', 'Head tilt°'], ['roll', 'Head roll°']].map(([axis, text]) => (
-          <span key={axis} className="inline-flex items-center gap-1">
-            <label className={label} htmlFor={`${id}-head-${axis}`}>{text}</label>
-            <NumberField id={`${id}-head-${axis}`} value={fixed(head[axis], 1)} min={-FILM_PREVIZ_LIMITS.head[axis]} max={FILM_PREVIZ_LIMITS.head[axis]} step={5}
-              onCommit={(value) => key({ head: { ...head, [axis]: value } })} />
-          </span>
+          <NumberField key={axis} id={`${id}-head-${axis}`} text={text} value={fixed(head[axis], 1)} min={-FILM_PREVIZ_LIMITS.head[axis]} max={FILM_PREVIZ_LIMITS.head[axis]} step={5}
+            onCommit={(value) => key({ head: { ...head, [axis]: value } })} />
         ))}
       </div>
     </li>
@@ -215,8 +209,7 @@ function CameraEditor({ shot, at, frameCamera, patchShot }) {
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Position</span>{vectorFields('film-camera-pos', camera.position, (position) => key({ position }))}</div>
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Aim</span>{vectorFields('film-camera-aim', camera.target, (target) => key({ target }))}</div>
           <div className="flex items-center gap-1.5">
-            <label className={label} htmlFor="film-camera-lens">Focal length mm</label>
-            <NumberField id="film-camera-lens" value={fixed(camera.focalLengthMm, 0)} step={1} min={FILM_PREVIZ_LIMITS.focalLengthMm.min} max={FILM_PREVIZ_LIMITS.focalLengthMm.max} onCommit={(focalLengthMm) => key({ focalLengthMm })} />
+            <NumberField id="film-camera-lens" text="Focal length mm" value={fixed(camera.focalLengthMm, 0)} step={1} min={FILM_PREVIZ_LIMITS.focalLengthMm.min} max={FILM_PREVIZ_LIMITS.focalLengthMm.max} onCommit={(focalLengthMm) => key({ focalLengthMm })} />
           </div>
         </>
       )}
@@ -235,11 +228,14 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
   const byId = new Map(previz.cast.map((instance) => [instance.id, instance]));
   const blocked = (shot.blocking || []).filter((track) => byId.has(track.instanceId));
   const absent = previz.cast.filter((instance) => !blocked.some((track) => track.instanceId === instance.id));
-  const pick = (id, key) => (
-    <select id={id} className={field} value={shot[key] || ''} onChange={(event) => patchShot((current) => ({ ...current, [key]: event.target.value || null }))}>
-      <option value="">None</option>
-      {blocked.map((track) => <option key={track.instanceId} value={track.instanceId}>{names[track.instanceId]}</option>)}
-    </select>
+  const pick = (id, key, text) => (
+    <div className="flex flex-col">
+      <label className={label} htmlFor={id}>{text}</label>
+      <select id={id} className={field} value={shot[key] || ''} onChange={(event) => patchShot((current) => ({ ...current, [key]: event.target.value || null }))}>
+        <option value="">None</option>
+        {blocked.map((track) => <option key={track.instanceId} value={track.instanceId}>{names[track.instanceId]}</option>)}
+      </select>
+    </div>
   );
   return (
     <section aria-label={`Shot ${scene.sceneId} blocking`} className="space-y-2">
@@ -262,14 +258,8 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
             {views.map((view) => <option key={view.id} value={view.id}>{view.label || view.id}</option>)}
           </select>
         </div>
-        <div className="flex flex-col">
-          <label className={label} htmlFor="film-previz-holder">Point of view</label>
-          {pick('film-previz-holder', 'holderId')}
-        </div>
-        <div className="flex flex-col">
-          <label className={label} htmlFor="film-previz-aim">Keep in frame</label>
-          {pick('film-previz-aim', 'aimId')}
-        </div>
+        {pick('film-previz-holder', 'holderId', 'Point of view')}
+        {pick('film-previz-aim', 'aimId', 'Keep in frame')}
       </div>
       <CameraEditor shot={shot} at={at} frameCamera={frameCamera} patchShot={patchShot} />
       <section aria-label="People in this shot" className="space-y-1">
