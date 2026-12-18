@@ -68,6 +68,12 @@ const accountId = randomUUID();
 const handle = `ex${Date.now().toString(36)}`.slice(0, 15);
 const post = (remoteId) => ({ remoteId, authorHandle: 'example_author', body: 'placeholder', remoteCreatedAt: null, sourceUrl: '' });
 const videoPost = { text: 'a short film', video: { variants: [] }, user: { screen_name: 'example_author' }, entities: { urls: [] } };
+const lookupSource = (url) => {
+  const host = new URL(url).hostname;
+  return host === 'api.fxtwitter.com' ? 'fxtwitter' : host === 'api.vxtwitter.com' ? 'vxtwitter' : 'syndication';
+};
+// Each preview read tries syndication first; the FxTwitter and VxTwitter fallbacks follow only when it fails.
+const syndicationReads = () => net.fetchPublicText.mock.calls.filter(([url]) => lookupSource(url) === 'syndication').length;
 
 afterAll(async () => {
   if (dbReady) await query('DELETE FROM x_accounts WHERE id = $1', [accountId]).catch(() => {});
@@ -175,14 +181,15 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
       await xSaved.checkSavedPosts(other);
       browser.executeXBrowserRead.mockResolvedValue({ posts: [post('701')] });
-      net.fetchPublicText.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(JSON.stringify({ ...videoPost, id_str: '701' }));
+      net.fetchPublicText.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(JSON.stringify({ ...videoPost, id_str: '701' }));
 
       await xSaved.checkSavedPosts(other);
       expect((await xSaved.listSavedPosts(other, { remoteId: '701' }))[0].signals).toEqual({});
       expect(mind.wakePersistentMind).not.toHaveBeenCalled();
 
       await xSaved.checkSavedPosts(other);
-      expect(net.fetchPublicText).toHaveBeenCalledTimes(2);
+      expect(syndicationReads()).toBe(2);
       expect((await xSaved.listSavedPosts(other, { remoteId: '701' }))[0].signals).toMatchObject({ readable: true, hasVideo: true });
       const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '701']);
       expect(rows[0].syndication_attempts).toBe(0);
@@ -191,7 +198,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     }
   });
 
-  it('stores an HTTP 404 as definitely unavailable on the first read', async () => {
+  it('stores a post the fallback confirms missing as definitely unavailable on the first read', async () => {
     const other = randomUUID();
     await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example unavailable', $2)", [other, `${handle}u`.slice(0, 15)]);
     try {
@@ -200,8 +207,10 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
       await xSaved.checkSavedPosts(other);
       browser.executeXBrowserRead.mockResolvedValue({ posts: [post('702')] });
-      net.fetchPublicText.mockImplementationOnce(async (_url, options) => {
-        options.acceptResponse({ status: 404 });
+      net.fetchPublicText.mockImplementation(async (url, options) => {
+        const source = lookupSource(url);
+        if (source === 'vxtwitter') return '<!DOCTYPE html><title>Failed to scan your link</title>';
+        options.acceptResponse({ status: source === 'syndication' ? 403 : 404 });
         return null;
       });
 
@@ -213,7 +222,65 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '702']);
       expect(rows[0].syndication_attempts).toBe(0);
       await xSaved.checkSavedPosts(other);
-      expect(net.fetchPublicText).toHaveBeenCalledTimes(1);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(3);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('falls back to FxTwitter, then VxTwitter, when X syndication refuses with 403', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example lookup fallback', $2)", [other, `${handle}k`.slice(0, 15)]);
+    const fxTweet = {
+      id: '706',
+      text: 'A new open-source tool',
+      author: { screen_name: 'Example_Author' },
+      created_at: 'Wed Oct 26 18:45:58 +0000 2022',
+      raw_text: { facets: [{ type: 'url', original: 'https://t.co/a', replacement: 'https://github.com/example-org/example-tool' }] },
+      media: { all: [{ type: 'video' }, { type: 'photo' }] },
+      replying_to: 'parent_author',
+      replying_to_status: '705',
+      quote: { id: '704', text: 'Quoted demo', author: { screen_name: 'quoted_author' } },
+    };
+    const answers = { syndication: { status: 403, raw: null }, fxtwitter: { status: 500, raw: null }, vxtwitter: { status: 200, raw: '<!DOCTYPE html>' } };
+    net.fetchPublicText.mockImplementation(async (url, options) => {
+      const { status, raw } = answers[lookupSource(url)];
+      options.acceptResponse({ status });
+      return raw;
+    });
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'manual' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [{ ...post('706'), authorHandle: '', body: '' }] });
+
+      // A syndication 403 alone is not proof the post is gone: the read stays open for a retry.
+      await xSaved.checkSavedPosts(other);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '706' }))[0].signals).toEqual({});
+
+      answers.fxtwitter = { status: 200, raw: JSON.stringify({ code: 200, message: 'OK', tweet: fxTweet }) };
+      await xSaved.checkSavedPosts(other);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '706' }))[0]).toMatchObject({
+        authorHandle: 'example_author',
+        body: 'A new open-source tool',
+        signals: {
+          readable: true, hasVideo: true, imageCount: 1, software: true,
+          links: [{ url: 'https://github.com/example-org/example-tool', host: 'github.com' }],
+          repos: [{ forge: 'github', slug: 'example-org/example-tool' }],
+          replyParent: { statusId: '705', authorHandle: 'parent_author' },
+          quotedPost: { statusId: '704', authorHandle: 'quoted_author', text: 'Quoted demo' },
+        },
+      });
+      expect(net.fetchPublicText.mock.calls.filter(([url]) => lookupSource(url) === 'vxtwitter')).toHaveLength(1);
+
+      // A FxTwitter post for another id is not this post; VxTwitter supplies the manual refresh.
+      answers.fxtwitter = { status: 200, raw: JSON.stringify({ code: 200, tweet: { ...fxTweet, id: '799' } }) };
+      answers.vxtwitter = { status: 200, raw: JSON.stringify({
+        tweetID: '706', text: 'Edited https://example.com/notes', user_screen_name: 'example_author', media_extended: [{ type: 'image' }],
+      }) };
+      const refreshed = await xSaved.refreshSavedPost(other, '706');
+      expect(refreshed.signals).toMatchObject({ readable: true, hasVideo: false, imageCount: 1, links: [{ url: 'https://example.com/notes' }] });
+      expect(net.fetchPublicText.mock.calls.every(([, options]) => options.blockPrivate === true)).toBe(true);
     } finally {
       await query('DELETE FROM x_accounts WHERE id = $1', [other]);
     }
@@ -254,7 +321,8 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
       const [saved] = await xSaved.listSavedPosts(other, { remoteId: '703' });
       expect(saved.signals).toEqual({ v: X_SAVED_SIGNALS_VERSION, readable: false, reason: 'unreachable' });
-      expect(net.fetchPublicText).toHaveBeenCalledTimes(5);
+      expect(syndicationReads()).toBe(5);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(15);
       const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '703']);
       expect(rows[0].syndication_attempts).toBe(5);
     } finally {
@@ -372,7 +440,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       await xSaved.checkSavedPosts(other);
       await xSaved.checkSavedPosts(other);
 
-      expect(net.fetchPublicText).toHaveBeenCalledTimes(1);
+      expect(syndicationReads()).toBe(1);
       const [oldPreview] = await xSaved.listSavedPosts(other, { remoteId });
       expect(oldPreview).toMatchObject({ signals: earlier, suggestions, state: 'new' });
 
@@ -380,7 +448,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       const refreshed = await xSaved.refreshSavedPost(other, remoteId);
       expect(refreshed.signals).toMatchObject({ v: X_SAVED_SIGNALS_VERSION, hasVideo: true });
       await xSaved.checkSavedPosts(other);
-      expect(net.fetchPublicText).toHaveBeenCalledTimes(2);
+      expect(syndicationReads()).toBe(2);
     } finally {
       await query('DELETE FROM x_accounts WHERE id = $1', [other]);
     }
@@ -648,7 +716,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     }
     await expect(xSaved.refreshSavedPost(randomUUID(), remoteId)).rejects.toMatchObject({ status: 404 });
     await expect(xSaved.refreshSavedPost(accountId, '999')).rejects.toMatchObject({ status: 404 });
-    expect(net.fetchPublicText).toHaveBeenCalledTimes(3);
+    expect(syndicationReads()).toBe(3);
     expect((await request(app).get(`${base}?remoteId=${remoteId}`)).body.posts).toEqual([refreshed]);
 
     browser.executeXBrowserRead.mockResolvedValue({ posts: [post(remoteId)] });
