@@ -19,12 +19,12 @@ export function isPortableFilmWorkspacePath(path) {
 }
 
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'FILM_WORKSPACE_BUNDLE_EXPORT' });
-const sameDirectory = (a, b) => a.isDirectory() && b.isDirectory() && a.dev === b.dev && a.ino === b.ino
-  && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+const sameEntry = (a, b) => a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+const sameDirectory = (a, b) => a.isDirectory() && b.isDirectory() && sameEntry(a, b);
 
 /** Return relative file paths and staged content, including explicit empty directories. */
 export async function snapshotFilmWorkspace(root, snapshot, { signal } = {}) {
-  const files = [], directories = [], names = new Set();
+  const files = [], directories = [], names = new Set(), observed = [];
   let count = 0;
   async function visit(directory, relative, depth) {
     signal?.throwIfAborted();
@@ -52,7 +52,12 @@ export async function snapshotFilmWorkspace(root, snapshot, { signal } = {}) {
         directories.push(path);
         await visit(absolute, path, depth + 1);
       } else if (entry.isFile()) {
+        const beforeFile = await lstat(absolute);
+        if (!beforeFile.isFile()) throw fail('Film workspace changed during export');
         const staged = await snapshot(absolute);
+        const afterFile = await lstat(absolute);
+        if (!afterFile.isFile() || !sameEntry(beforeFile, afterFile)) throw fail('Film workspace changed during export');
+        observed.push({ absolute, info: afterFile });
         files.push({ path, stagedPath: staged.path, size: staged.size, sha256: staged.sha256 });
       } else throw fail('Film workspace contains a symbolic link or unsupported filesystem entry');
     }
@@ -60,5 +65,10 @@ export async function snapshotFilmWorkspace(root, snapshot, { signal } = {}) {
     if (!sameDirectory(before, after)) throw fail('Film workspace changed during export');
   }
   await visit(root, '', 0);
+  for (const { absolute, info } of observed) {
+    signal?.throwIfAborted();
+    const current = await lstat(absolute).catch(error => { if (error.code === 'ENOENT') throw fail('Film workspace changed during export'); throw error; });
+    if (!current.isFile() || !sameEntry(info, current)) throw fail('Film workspace changed during export');
+  }
   return { files, directories };
 }

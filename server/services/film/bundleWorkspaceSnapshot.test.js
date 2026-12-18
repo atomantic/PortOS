@@ -58,3 +58,18 @@ it('refuses filenames that cannot be restored portably', async () => {
     await expect(snapshotFilmWorkspace(root, snapshot)).rejects.toMatchObject({ code: 'FILM_WORKSPACE_BUNDLE_EXPORT' });
   });
 });
+
+
+it('refuses a file changed after its snapshot while another file is staged', async () => {
+  const root = await tree();
+  const first = join(root, 'a.py');
+  await writeFile(first, '# first');
+  await writeFile(join(root, 'b.py'), '# second');
+  await withStagedBundleExport(async ({ snapshot }) => {
+    await expect(snapshotFilmWorkspace(root, async path => {
+      const staged = await snapshot(path);
+      if (path.endsWith('/b.py')) await writeFile(first, '# changed later');
+      return staged;
+    })).rejects.toMatchObject({ code: 'FILM_WORKSPACE_BUNDLE_EXPORT' });
+  });
+});
