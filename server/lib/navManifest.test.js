@@ -716,18 +716,25 @@ function joinRoutePath(segments) {
 // </Route>, corrupting the stack. `malformed`/`stackDepth` make that assumption
 // self-enforcing so it fails loudly instead. Returned (not thrown) so a bad
 // App.jsx surfaces as a focused test failure rather than aborting collection.
-function scanRoutes(appSrc) {
-  const stack = []; // parent path segments of currently-open <Route> containers
+function scanRoutes(appSrc, base = []) {
+  const stack = [...base]; // parent path segments of currently-open <Route> containers
   const required = [];
   const topLevel = [];
   const redirects = []; // { from, to } for every forwarding leaf route
   const malformed = [];
   const all = []; // every hand-written leaf path, param routes included
+  const mounts = []; // lazy domain route modules mounted under a `<prefix>/*` route
   let generatesPreviousPaths = false;
   for (const rawLine of appSrc.split('\n')) {
     const line = rawLine.trim();
     if (line === '</Route>') { stack.pop(); continue; }
     if (!/^<Route\b/.test(line)) continue; // skips <Routes>, comments, JSX text
+    // A domain module's own unmatched-URL fallback, not a destination.
+    if (base.length > 0 && /\bpath="\*"/.test(line)) continue;
+    // `<Route path="x/*" element={<XRoutes />} />` mounts a lazy domain module; its
+    // routes are scanned from the module file (scanAppRoutes), not as a leaf here.
+    const mount = line.match(/\bpath="([^"]+)\/\*" element=\{<(\w+Routes)\s*\/>\}/);
+    if (mount) { mounts.push({ prefix: mount[1], component: mount[2] }); continue; }
     // The one generated route: a redirect per NAV_COMMANDS[].previousPaths entry.
     if (/element=\{<PreviousPathRedirect\b/.test(line)) { generatesPreviousPaths = true; continue; }
 
@@ -751,7 +758,7 @@ function scanRoutes(appSrc) {
     const absolute = routePath === null
       ? joinRoutePath(stack)
       : joinRoutePath([...stack, routePath]);
-    if (stack.length === 0) topLevel.push(absolute);
+    if (stack.length === base.length) topLevel.push(absolute);
     all.push(absolute);
 
     // Redirects are recorded rather than dropped: a moved page's old path has to
@@ -772,14 +779,29 @@ function scanRoutes(appSrc) {
     if (absolute.split('/').some((s) => s.startsWith(':'))) continue; // param route
     required.push(absolute);
   }
-  return { required: [...new Set(required)], topLevel: [...new Set(topLevel)], all: [...new Set(all)], redirects, malformed, generatesPreviousPaths, stackDepth: stack.length };
+  return { required: [...new Set(required)], topLevel: [...new Set(topLevel)], all: [...new Set(all)], redirects, malformed, generatesPreviousPaths, mounts, stackDepth: stack.length - base.length };
+}
+
+// App.jsx plus the lazy domain route modules (client/src/routes/*Routes.jsx) it
+// mounts, merged into one scan so splitting a domain out changes nothing here.
+function scanAppRoutes() {
+  const app = scanRoutes(fs.readFileSync(APP_JSX, 'utf8'));
+  for (const { prefix, component } of app.mounts) {
+    const source = fs.readFileSync(path.join(REPO_ROOT, 'client/src/routes', `${component}.jsx`), 'utf8');
+    const mod = scanRoutes(source, [prefix]);
+    for (const key of ['required', 'topLevel', 'all', 'redirects', 'malformed']) app[key].push(...mod[key]);
+    app.stackDepth += mod.stackDepth;
+  }
+  app.required = [...new Set(app.required)];
+  app.all = [...new Set(app.all)];
+  return app;
 }
 
 describe('nav coverage — every navigable App.jsx route has a manifest entry', () => {
   // Query string / hash on a manifest path (e.g. /media/image?settings=1) is a
   // deep-link variant of a real route; compare on the bare path.
   const navPaths = new Set(NAV_COMMANDS.map((c) => c.path.split(/[?#]/)[0]));
-  const scan = scanRoutes(fs.readFileSync(APP_JSX, 'utf8'));
+  const scan = scanAppRoutes();
   const routePaths = new Set(scan.required);
 
   it('the line scanner saw every <Route> (single-line assumption holds)', () => {
@@ -788,6 +810,12 @@ describe('nav coverage — every navigable App.jsx route has a manifest entry', 
     // line, or upgrade the scanner before trusting the guard.
     expect(scan.malformed).toEqual([]);
     expect(scan.stackDepth).toBe(0);
+  });
+
+  it('follows each lazy domain route module mounted from App.jsx', () => {
+    // Without this the guard would silently stop covering every split-out domain.
+    expect(scan.mounts.length).toBeGreaterThanOrEqual(10);
+    expect(scan.required).toEqual(expect.arrayContaining(['/devtools/dashboard', '/pipeline', '/ai/fleet']));
   });
 
   it('each concrete leaf <Route> resolves to a NAV_COMMANDS path (or an opt-out)', () => {

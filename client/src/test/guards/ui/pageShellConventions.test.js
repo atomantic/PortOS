@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { NAV_COMMANDS } from '../../../../../server/lib/navManifest.js';
+import { readExpandedApp } from '../../appRouteSource.js';
 import { trackedSourceFiles } from '../../trackedFiles.js';
 import { maskComments, stringLiterals } from '../../classNameScan.js';
 import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
@@ -120,7 +121,7 @@ function violations(routes, sourceFor) {
 }
 
 const tracked = new Set(trackedSourceFiles(resolve(root, '..')).map((file) => resolve(root, '..', file)));
-const routes = pageRoutes(readText(resolve(root, 'App.jsx')));
+const routes = pageRoutes(readExpandedApp(root));
 const sourceFor = ({ module }) => {
   const path = resolve(root, module);
   const file = [path, `${path}.jsx`, `${path}.js`].find(existsSync);

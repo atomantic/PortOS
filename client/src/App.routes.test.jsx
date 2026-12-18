@@ -20,7 +20,8 @@ import shellSnapshot from './test/pageShellSnapshot.json';
 vi.mock('./lib/lazyWithReload', async (importOriginal) => {
   const actual = await importOriginal();
   const lazyWithReload = (loader) => {
-    if (String(loader).includes('PreviousPathRedirect')) return actual.lazyWithReload(loader);
+    // Domain route modules hold real routing; only the pages they mount are probed.
+    if (/PreviousPathRedirect|\/routes\/\w+Routes/.test(String(loader))) return actual.lazyWithReload(loader);
     const page = String(loader).match(/pages\/(\w+)/)?.[1] ?? 'unknown';
     if (page === 'Media3DWorkspace') return Outlet;
     return function PageProbe() {

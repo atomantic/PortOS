@@ -54,6 +54,7 @@ import { fileURLToPath } from 'url';
 import { trackedJsxFiles as trackedJsx, trackedSourceFiles as trackedSources } from '../test/trackedFiles.js';
 import { maskComments, } from './a11yScanNames.js';
 import { readText } from '../../../scripts/lib/guardCorpus.js';
+import { expandRouteModules } from './appRouteSource.js';
 
 export const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -110,6 +111,8 @@ export function rawSourceOf(file) {
   let raw = rawSourceByFile.get(file);
   if (raw === undefined) {
     raw = readText(join(CLIENT_ROOT, file));
+    // The route table is split across lazy domain modules; scans see it flat.
+    if (file === 'src/App.jsx') raw = expandRouteModules(raw, join(CLIENT_ROOT, 'src'));
     rawSourceByFile.set(file, raw);
   }
   return raw;
