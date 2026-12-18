@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { parseXPostUrl, buildSyndicationUrl, syndicationToken, extractXPostMedia } from './xPostMedia.js';
+import {
+  parseXPostUrl,
+  buildSyndicationUrl,
+  buildFxTwitterUrl,
+  buildVxTwitterUrl,
+  buildXPostLookupUrls,
+  parseXPostResponse,
+  syndicationToken,
+  extractXPostMedia,
+} from './xPostMedia.js';
 
 describe('parseXPostUrl', () => {
   it('extracts the status id and canonicalizes to /i/status/<id>', () => {
@@ -12,6 +21,13 @@ describe('parseXPostUrl', () => {
   it('accepts twitter.com and www subdomains', () => {
     expect(parseXPostUrl('https://www.twitter.com/someuser/status/42').statusId).toBe('42');
     expect(parseXPostUrl('https://twitter.com/someuser/status/42').statusId).toBe('42');
+  });
+
+  it('accepts /i/web/status/<id> share URLs', () => {
+    expect(parseXPostUrl('https://x.com/i/web/status/1234567890')).toEqual({
+      statusId: '1234567890',
+      canonicalUrl: 'https://x.com/i/status/1234567890',
+    });
   });
 
   it('ignores trailing path segments and query strings', () => {
@@ -73,6 +89,39 @@ describe('syndicationToken / buildSyndicationUrl', () => {
     expect(url).toContain('cdn.syndication.twimg.com/tweet-result');
     expect(url).toContain('id=42');
     expect(url).toMatch(/token=[a-z0-9]+/);
+  });
+
+  it('orders lookup URLs with syndication first and FxTwitter/VxTwitter fallbacks', () => {
+    expect(buildFxTwitterUrl('42')).toBe('https://api.fxtwitter.com/i/status/42');
+    expect(buildVxTwitterUrl('42')).toBe('https://api.vxtwitter.com/i/status/42');
+    expect(buildXPostLookupUrls('42').map((entry) => entry.source)).toEqual([
+      'syndication',
+      'fxtwitter',
+      'vxtwitter',
+    ]);
+  });
+});
+
+describe('parseXPostResponse', () => {
+  it('accepts valid syndication JSON and rejects error/tombstone payloads', () => {
+    expect(parseXPostResponse(JSON.stringify({ id_str: '42', photos: [] }), 'syndication')).toMatchObject({ ok: true });
+    expect(parseXPostResponse(JSON.stringify({ error: 'Forbidden.' }), 'syndication')).toEqual({ ok: false });
+    expect(parseXPostResponse(JSON.stringify({ errors: [{ message: 'nope' }] }), 'syndication')).toEqual({ ok: false });
+    expect(parseXPostResponse(JSON.stringify({ __typename: 'TweetTombstone' }), 'syndication')).toEqual({ ok: false });
+    expect(parseXPostResponse('not json', 'syndication')).toEqual({ ok: false, unparseable: true });
+    expect(parseXPostResponse(null, 'syndication')).toEqual({ ok: false });
+  });
+
+  it('validates FxTwitter envelopes and rejects 404/null-tweet responses', () => {
+    expect(parseXPostResponse(JSON.stringify({ code: 200, tweet: { id: '42' } }), 'fxtwitter')).toMatchObject({ ok: true });
+    expect(parseXPostResponse(JSON.stringify({ code: 404, message: 'NOT_FOUND', tweet: null }), 'fxtwitter')).toEqual({ ok: false });
+    expect(parseXPostResponse(JSON.stringify({ code: 200 }), 'fxtwitter')).toEqual({ ok: false });
+  });
+
+  it('validates VxTwitter envelopes and rejects HTML error pages', () => {
+    expect(parseXPostResponse(JSON.stringify({ tweetID: '42', media_extended: [] }), 'vxtwitter')).toMatchObject({ ok: true });
+    expect(parseXPostResponse('<!DOCTYPE html><html></html>', 'vxtwitter')).toEqual({ ok: false, unparseable: true });
+    expect(parseXPostResponse(JSON.stringify({ error: 'not found' }), 'vxtwitter')).toEqual({ ok: false });
   });
 });
 
@@ -140,5 +189,105 @@ describe('extractXPostMedia', () => {
       video: { variants: [{ type: 'application/x-mpegURL', src: 'https://video.twimg.com/x.m3u8' }] },
     });
     expect(video).toBeNull();
+  });
+
+  it('extracts photos and highest-bitrate video from FxTwitter payloads', () => {
+    const photoRes = extractXPostMedia({
+      code: 200,
+      tweet: {
+        media: {
+          photos: [
+            { type: 'photo', url: 'https://pbs.twimg.com/media/a.jpg?name=orig' },
+            { type: 'photo', url: 'https://pbs.twimg.com/media/b.jpg?name=orig' },
+          ],
+        },
+      },
+    });
+    expect(photoRes).toEqual({
+      images: ['https://pbs.twimg.com/media/a.jpg?name=orig', 'https://pbs.twimg.com/media/b.jpg?name=orig'],
+      video: null,
+    });
+
+    const videoRes = extractXPostMedia({
+      code: 200,
+      tweet: {
+        media: {
+          videos: [{
+            type: 'video',
+            url: 'https://video.twimg.com/amplify_video/1/vid/avc1/480x270/low.mp4',
+            thumbnail_url: 'https://pbs.twimg.com/amplify_video_thumb/1/img/poster.jpg',
+            format: 'video/mp4',
+            variants: [
+              { content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/pl/x.m3u8', bitrate: 0 },
+              { content_type: 'video/mp4', url: 'https://video.twimg.com/amplify_video/1/vid/avc1/480x270/low.mp4', bitrate: 288000 },
+              { content_type: 'video/mp4', url: 'https://video.twimg.com/amplify_video/1/vid/avc1/1920x1080/high.mp4', bitrate: 10368000 },
+            ],
+          }],
+        },
+      },
+    });
+    expect(videoRes).toEqual({
+      images: [],
+      video: {
+        url: 'https://video.twimg.com/amplify_video/1/vid/avc1/1920x1080/high.mp4',
+        poster: 'https://pbs.twimg.com/amplify_video_thumb/1/img/poster.jpg',
+      },
+    });
+  });
+
+  it('extracts GIFs and media.all fallbacks from FxTwitter while rejecting non-twimg URLs', () => {
+    const gifRes = extractXPostMedia({
+      code: 200,
+      tweet: {
+        media: {
+          all: [{
+            type: 'gif',
+            url: 'https://video.twimg.com/tweet_video/abc.mp4',
+            thumbnail_url: 'https://pbs.twimg.com/tweet_video_thumb/abc.jpg',
+          }],
+        },
+      },
+    });
+    expect(gifRes).toEqual({
+      images: [],
+      video: {
+        url: 'https://video.twimg.com/tweet_video/abc.mp4',
+        poster: 'https://pbs.twimg.com/tweet_video_thumb/abc.jpg',
+      },
+    });
+
+    const untrusted = extractXPostMedia({
+      code: 200,
+      tweet: {
+        media: {
+          photos: [
+            { type: 'photo', url: 'http://pbs.twimg.com/insecure.jpg' },
+            { type: 'photo', url: 'https://twimg.com.evil.com/spoof.jpg' },
+            { type: 'photo', url: 'https://192.168.1.1/lan.jpg' },
+          ],
+          videos: [{
+            type: 'video',
+            url: 'https://evil.example/v.mp4',
+            thumbnail_url: 'https://evil.example/p.jpg',
+            format: 'video/mp4',
+          }],
+        },
+      },
+    });
+    expect(untrusted).toEqual({ images: [], video: null });
+  });
+
+  it('extracts photos and videos from VxTwitter payloads while rejecting non-twimg URLs', () => {
+    expect(extractXPostMedia({
+      tweetID: '42',
+      media_extended: [
+        { type: 'image', url: 'https://pbs.twimg.com/media/a.jpg' },
+        { type: 'image', url: 'https://evil.example/a.jpg' },
+        { type: 'video', url: 'https://video.twimg.com/v.mp4', thumbnail_url: 'https://pbs.twimg.com/p.jpg' },
+      ],
+    })).toEqual({
+      images: ['https://pbs.twimg.com/media/a.jpg'],
+      video: { url: 'https://video.twimg.com/v.mp4', poster: 'https://pbs.twimg.com/p.jpg' },
+    });
   });
 });

@@ -204,4 +204,87 @@ describe('importXPost', () => {
     await expect(importXPost('mb-1', { url: POST_URL })).rejects.toMatchObject({ code: 'X_POST_DOWNLOAD_FAILED' });
     expect(unlink).not.toHaveBeenCalled();
   });
+
+  it('falls back to FxTwitter when Twitter syndication returns 403/null', async () => {
+    store.getBoard.mockResolvedValue({ id: 'mb-1', items: [] });
+    net.fetchPublicText
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(JSON.stringify({
+        code: 200,
+        tweet: {
+          media: {
+            videos: [{
+              type: 'video',
+              url: 'https://video.twimg.com/low.mp4',
+              thumbnail_url: 'https://pbs.twimg.com/poster.jpg',
+              format: 'video/mp4',
+              variants: [
+                { content_type: 'video/mp4', url: 'https://video.twimg.com/low.mp4', bitrate: 288000 },
+                { content_type: 'video/mp4', url: 'https://video.twimg.com/high.mp4', bitrate: 2176000 },
+              ],
+            }],
+          },
+        },
+      }));
+    net.fetchPublicBinary.mockImplementation(async (url) => (
+      url === 'https://video.twimg.com/high.mp4'
+        ? { buffer: mp4Bytes(), contentType: 'video/mp4' }
+        : { buffer: JPEG_BYTES, contentType: 'image/jpeg' }
+    ));
+    store.appendImportedItems.mockImplementation(async (_id, imported) => ({ board: { id: 'mb-1' }, added: imported.length }));
+
+    const result = await importXPost('mb-1', { url: POST_URL });
+
+    expect(net.fetchPublicText).toHaveBeenCalledTimes(2);
+    expect(net.fetchPublicText.mock.calls[0][0]).toContain('cdn.syndication.twimg.com/tweet-result');
+    expect(net.fetchPublicText.mock.calls[1][0]).toBe('https://api.fxtwitter.com/i/status/42');
+    expect(net.fetchPublicText.mock.calls[1][1]).toMatchObject({ blockPrivate: true });
+    expect(net.fetchPublicBinary.mock.calls[0][1]).toMatchObject({ blockPrivate: true });
+    expect(result).toMatchObject({ added: 1 });
+  });
+
+  it('falls back to VxTwitter when both syndication and FxTwitter fail', async () => {
+    store.getBoard.mockResolvedValue({ id: 'mb-1', items: [] });
+    net.fetchPublicText
+      .mockResolvedValueOnce(JSON.stringify({ error: 'Forbidden.' }))
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(JSON.stringify({
+        tweetID: '42',
+        media_extended: [{
+          type: 'video',
+          url: 'https://video.twimg.com/vx.mp4',
+          thumbnail_url: 'https://pbs.twimg.com/vx-poster.jpg',
+        }],
+      }));
+    net.fetchPublicBinary.mockImplementation(async (url) => (
+      url === 'https://video.twimg.com/vx.mp4'
+        ? { buffer: mp4Bytes(), contentType: 'video/mp4' }
+        : { buffer: JPEG_BYTES, contentType: 'image/jpeg' }
+    ));
+    store.appendImportedItems.mockImplementation(async (_id, imported) => ({ board: { id: 'mb-1' }, added: imported.length }));
+
+    const result = await importXPost('mb-1', { url: POST_URL });
+
+    expect(net.fetchPublicText).toHaveBeenCalledTimes(3);
+    expect(net.fetchPublicText.mock.calls[2][0]).toBe('https://api.vxtwitter.com/i/status/42');
+    expect(result).toMatchObject({ added: 1 });
+  });
+
+  it('stops at FxTwitter and returns 400 NO_MEDIA_FOUND for a text-only post', async () => {
+    store.getBoard.mockResolvedValue({ id: 'mb-1', items: [] });
+    net.fetchPublicText
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(JSON.stringify({ code: 200, tweet: { id: '42', text: 'just text' } }));
+
+    await expect(importXPost('mb-1', { url: POST_URL })).rejects.toMatchObject({ status: 400, code: 'NO_MEDIA_FOUND' });
+    expect(net.fetchPublicText).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not query fallback endpoints when the board does not exist', async () => {
+    store.getBoard.mockResolvedValue(null);
+    net.fetchPublicText.mockResolvedValue(null);
+
+    await expect(importXPost('mb-x', { url: POST_URL })).rejects.toMatchObject({ status: 404 });
+    expect(net.fetchPublicText).toHaveBeenCalledTimes(1);
+  });
 });
