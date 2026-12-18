@@ -584,3 +584,13 @@ it('plays a lead-in shot before the song and refuses a cold open that is not one
     .toContainEqual(expect.objectContaining({ id: jobId, numFrames: 168, songStartSec: 1, songDurationSec: 6 }));
   expect(applyFilmLookFinish).not.toHaveBeenCalled();
 });
+
+
+it('refuses final and excerpt jobs for inert imported Blender source before starting tools', async () => {
+  await projects.mutateProjectRecord(id, current => ({ project: { ...current, blender: { ...current.blender, importedCodeInert: true } } }));
+  const refusal = { status: 409, code: 'FILM_IMPORTED_SOURCE_INERT' };
+  await expect(renderMusicVideo(id)).rejects.toMatchObject(refusal);
+  await expect(startExcerptRender(id, { startSec: 0, endSec: 1 })).rejects.toMatchObject(refusal);
+  expect(blender.ffmpeg).toEqual([]);
+  expect(blender.fake.control.jobs.filter(job => job.kind === 'render')).toEqual([]);
+});

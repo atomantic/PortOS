@@ -43,6 +43,7 @@ import {
   WRITERS_ROOM_EXERCISE_KIND, mergeExerciseRecord,
 } from './syncLogic.js';
 import { queueWorkWrite, queueFolderWrite, queueExerciseWrite, summarizeWork, WORK_SUMMARY_FIELDS } from './_shared.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
 /**
@@ -290,15 +291,16 @@ function rowsToManifest(workRow, draftRows) {
  * only by default; `includeDeleted` surfaces a tombstoned work too (federation
  * reads it to compare `updatedAt` and to push the tombstone to peers).
  */
-export async function readWork(id, { includeDeleted = false } = {}) {
-  const work = await query(
+export async function readWork(id, { includeDeleted = false, client } = {}) {
+  const run = client ? client.query.bind(client) : query;
+  const work = await run(
     includeDeleted
       ? `SELECT data FROM writers_room_works WHERE id = $1`
       : `SELECT data FROM writers_room_works WHERE id = $1 AND deleted = FALSE`,
     [id],
   );
   if (!work.rows[0]) return null;
-  const drafts = await query(
+  const drafts = await run(
     `SELECT data FROM writers_room_draft_versions WHERE work_id = $1 ORDER BY created_at, id`,
     [id],
   );
@@ -418,7 +420,7 @@ export async function writeWork(manifest) {
  * `manifest.deleted`/`manifest.deletedAt` (default live) so a tombstone merge
  * persists the deletion instead of resurrecting the row.
  */
-async function persistWorkTx(client, manifest) {
+export async function persistWorkTx(client, manifest, { insertOnly = false } = {}) {
   const now = new Date().toISOString();
   const createdAt = mirrorTimestamp(manifest?.createdAt, now);
   // `drafts` absent (not an array) means "don't touch the draft rows" — the
@@ -434,13 +436,13 @@ async function persistWorkTx(client, manifest) {
   // Mirror the tombstone trio INTO the JSONB so readWork(includeDeleted) surfaces
   // it to the sync sanitizer (the columns alone are never read back into data).
   const workData = { ...rest, deleted, deletedAt };
-  await client.query(
+  const result = await client.query(
     `INSERT INTO writers_room_works
        (id, folder_id, title, kind, status, active_draft_version_id,
         pipeline_series_id, pipeline_issue_id, cd_project_id, media_collection_id,
         data, created_at, updated_at, deleted, deleted_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15)
-     ON CONFLICT (id) DO UPDATE SET
+     ON CONFLICT (id) DO ${insertOnly ? 'NOTHING' : `UPDATE SET
        folder_id = EXCLUDED.folder_id,
        title = EXCLUDED.title,
        kind = EXCLUDED.kind,
@@ -453,7 +455,7 @@ async function persistWorkTx(client, manifest) {
        data = EXCLUDED.data,
        updated_at = EXCLUDED.updated_at,
        deleted = EXCLUDED.deleted,
-       deleted_at = EXCLUDED.deleted_at`,
+       deleted_at = EXCLUDED.deleted_at`}`,
     [
       manifest.id,
       typeof manifest?.folderId === 'string' && manifest.folderId ? manifest.folderId : null,
@@ -472,6 +474,7 @@ async function persistWorkTx(client, manifest) {
       deletedAt,
     ],
   );
+  if (insertOnly && result.rowCount !== 1) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
   if (!hasDrafts) return; // tombstone-only persist — leave draft rows untouched
   for (const draft of drafts) {
     if (!draft || typeof draft.id !== 'string') continue;

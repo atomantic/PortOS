@@ -164,6 +164,7 @@ export default function CompositionPreviewPlayer({ project, audioUrl, seekReques
   };
 
   if (!doc) return null;
+  if (!lyrics && project.importedCodeInert) return <p role="status" className="text-xs text-port-warning">Imported document source is inert. Review and trust it before previewing.</p>;
   const unsupported = lyrics ? [] : preview.unsupportedEffects || [];
   const title = lyrics ? 'Lyric timing playthrough' : draft ? 'Composition candidate preview' : documentVersion ? 'Composition revision preview' : 'Composition document preview';
   const aspect = preview.width && preview.height ? `${preview.width} / ${preview.height}` : '16 / 9';

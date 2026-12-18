@@ -4,7 +4,8 @@
  * synced manifest, each shot's renders, cuts, jobs and notes. Reads the
  * project record, the workspace and in-memory jobs; starts no film job. The
  * tool section repeats the Code Animation execution report, whose first read
- * after a restart may re-run an unchanged configuration's own check.
+ * after a restart may re-run an unchanged configuration's own check. Inert
+ * imported source skips that tool check until the user explicitly trusts it.
  */
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -85,11 +86,14 @@ async function cutsState(owner, renders) {
 /** The state of `project`'s Blender film. */
 async function buildBlenderState(owner) {
   const record = normalizeBlenderRecord(await owner.readRecord());
-  const [sources, tool, manifest] = await Promise.all([hashBlenderSources(owner), blenderToolState(), readBlenderManifest(owner)]);
+  // A state read of imported source must not rearm the automatic Blender execution check.
+  const inertTool = { ready: false, reason: 'Imported film source is inert on this installation.', executionMode: null, engine: null, version: null };
+  const [sources, tool, manifest] = await Promise.all([hashBlenderSources(owner), record.importedCodeInert ? inertTool : blenderToolState(), readBlenderManifest(owner)]);
   const exists = (await lstat(blenderWorkspaceDir(owner)).catch(() => null))?.isDirectory() === true;
   // The stored shots (with their `deps`) decide staleness, not the presented ones.
-  const renders = manifest ? await readBlenderRenders(owner, manifest, { settings: record.settings, sources }) : {};
+  const renders = manifest ? await readBlenderRenders(owner, manifest, { settings: record.settings, sources, skipCodeClosures: record.importedCodeInert === true }) : {};
   return {
+    ...(record.importedCodeInert === true ? { importedCodeInert: true } : {}),
     settings: record.settings,
     tool,
     workspace: {

@@ -175,8 +175,8 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
     <div className="space-y-2">
       <CommitTextarea id={`daw-lane-${lane.id}-sc`} label="SuperCollider code" value={source} maxLength={DAW_SUPERCOLLIDER_SOURCE_MAX}
         rows={12} onCommit={(scSource) => onChange({ scSource })} />
-      <DawLaneCodeWriter language="supercollider" source={source} bpm={clamp(session.bpm, SC_TEMPO)} meter={session.timeSignature}
-        durationSec={validLength ? durationSec : undefined} maxLength={DAW_SUPERCOLLIDER_SOURCE_MAX} onApply={onApplySource} disabled={!!phase} />
+      {!session.importedCodeInert && <DawLaneCodeWriter language="supercollider" source={source} bpm={clamp(session.bpm, SC_TEMPO)} meter={session.timeSignature}
+        durationSec={validLength ? durationSec : undefined} maxLength={DAW_SUPERCOLLIDER_SOURCE_MAX} onApply={onApplySource} disabled={!!phase} />}
       <div className="flex flex-wrap items-end gap-2">
         <label className="w-32">
           <span className={LABEL_CLASS}>Length (s)</span>
@@ -186,7 +186,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
         {phase === 'rendering' ? (
           <button type="button" className={GHOST_BTN} onClick={cancel}>Cancel render</button>
         ) : (
-          <button type="button" className={PRIMARY_BTN} disabled={!!phase || !validLength || !source.trim()} onClick={render}>
+          <button type="button" className={PRIMARY_BTN} disabled={session.importedCodeInert || !!phase || !validLength || !source.trim()} onClick={render}>
             {phase ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {trackId ? 'Render new take' : 'Render'}
           </button>
         )}
@@ -194,6 +194,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       <p className="text-[11px] text-gray-500">
         Renders at the session tempo ({clamp(session.bpm, SC_TEMPO)} BPM) in the contained SuperCollider runtime and places the take at bar 1.
       </p>
+      {session.importedCodeInert && <p className="text-xs text-port-warning">Imported source is kept as text and cannot run in this session.</p>}
       {phase === 'rendering' && (
         <div role="status" className="space-y-1">
           <ProgressBar percent={typeof latest?.progress === 'number' ? Math.round(latest.progress * 100) : null} label="SuperCollider render progress" />

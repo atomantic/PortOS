@@ -13,7 +13,7 @@
 import { randomUUID } from 'crypto';
 import { createRecordStoreBackendSelector, POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 import { withMusicMutation, musicMutationClient, afterMusicCommit } from '../musicMembershipMutation.js';
-import { emitRecordUpdated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
+import { emitRecordUpdated, emitRecordInvalidated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { makeRender as makeRenderLogic } from './logic.js';
 import { invalidateProjectCards } from '../musicVideo/projectCardCache.js';
 
@@ -108,23 +108,25 @@ function announceNewTrack(id) {
   autoSubscribeRecordToAllPeers('track', id).catch(() => {});
 }
 
-export async function createTrack(input) {
+export async function createTrack(input, { localOnly = false } = {}) {
   return withMusicMutation(async () => {
     const track = await (await selectBackend()).createTrack(input, { client: musicMutationClient() });
     afterMusicCommit(() => {
       invalidateProjectCards();
-      announceNewTrack(track.id);
+      if (localOnly) emitRecordInvalidated('track', track.id);
+      else announceNewTrack(track.id);
     });
     return track;
   });
 }
 
-export async function updateTrack(id, patch) {
+export async function updateTrack(id, patch, { localOnly = false } = {}) {
   return withMusicMutation(async () => {
     const next = await (await selectBackend()).updateTrack(id, patch, { client: musicMutationClient() });
     afterMusicCommit(() => {
       if (patch.audioFilename !== undefined) invalidateProjectCards();
-      emitRecordUpdated('track', next.id);
+      if (localOnly) emitRecordInvalidated('track', next.id);
+      else emitRecordUpdated('track', next.id);
     });
     return next;
   });

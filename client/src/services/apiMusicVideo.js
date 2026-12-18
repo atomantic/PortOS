@@ -1,6 +1,6 @@
 /** Compatibility exports for apiMusicVideo. */
 
-import { request } from './apiCore.js';
+import { request, uploadBody } from './apiCore.js';
 
 export const inspectMusicVideoReference = (id, filename, options) =>
   request(`/music-video/${encodeURIComponent(id)}/reference-breakdown`, { method: 'POST', body: JSON.stringify({ filename }), ...options });
@@ -346,3 +346,9 @@ export {
   setMusicVideoLibraryArchive,
   deleteMusicVideoProject,
 } from './apiMusicVideoProjects.js';
+
+export const importMusicVideoBundle = (file, options = {}) => request('/music-video/import-bundle', { ...options, method: 'POST', body: uploadBody(file, file.name) });
+
+export const trustImportedMusicVideoSource = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/trust-imported-source`, { ...options, method: 'POST', body: JSON.stringify({ acknowledgeLocalExecution: true }) });
+
+export const trustImportedMusicVideoBlenderSource = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/blender/trust-imported-source`, { ...options, method: 'POST', body: JSON.stringify({ acknowledgeLocalExecution: true }) });

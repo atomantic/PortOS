@@ -1,5 +1,6 @@
-import { useId } from 'react';
-import { musicVideoFilmApi } from '../../services/apiMusicVideo.js';
+import { useId, useState } from 'react';
+import { musicVideoFilmApi, trustImportedMusicVideoBlenderSource } from '../../services/apiMusicVideo.js';
+import toast from '../ui/Toast';
 import { FilmApiContext } from './blender/FilmApiContext.jsx';
 import { Activity, Clapperboard, FileCode, RefreshCw, Scissors, SlidersHorizontal } from '../icons';
 import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
@@ -38,6 +39,8 @@ const TABS = [
  */
 export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabChange, shotId, onShotChange, standalone = false }) {
   const tabPrefix = useId();
+  const [reviewedId, setReviewedId] = useState(null);
+  const [trusting, setTrusting] = useState(false);
   const { project, blender, audioUrl } = board;
   const [queryTab, setQueryTab] = useDrawerTab(BLENDER_TAB_PARAM, 'shots', BLENDER_TAB_IDS);
   const tab = selectedTab ?? queryTab;
@@ -85,6 +88,18 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
           <span className="min-w-0">Could not refresh: {error}. What is shown may be out of date.</span>
           <button type="button" className={buttonCls} onClick={blender.refresh}>Retry</button>
         </p>
+      )}
+      {state?.importedCodeInert && (
+        <div role="status" className="space-y-2 rounded border border-port-warning/30 bg-port-warning/5 p-2 text-xs text-port-warning">
+          <p>Imported film source is available to inspect, but sync and rendering are disabled on this installation.</p>
+          {!standalone && <><label><input type="checkbox" checked={reviewedId === project.id} onChange={event => setReviewedId(event.target.checked ? project.id : null)} /> I reviewed this source and trust it to run locally.</label>{' '}
+            <button type="button" className={buttonCls} disabled={trusting || reviewedId !== project.id} onClick={async () => {
+              setTrusting(true);
+              try { await trustImportedMusicVideoBlenderSource(project.id, { silent: true }); setReviewedId(null); await blender.refresh(); }
+              catch (error) { toast.error(error?.message || 'Could not trust imported Blender source'); }
+              finally { setTrusting(false); }
+            }}>Trust imported Blender source</button></>}
+        </div>
       )}
 
       {state && (

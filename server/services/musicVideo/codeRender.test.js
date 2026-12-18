@@ -73,3 +73,8 @@ describe.skipIf(!ffmpeg)('code render mux (#9076)', () => {
     }
   });
 });
+
+
+it('refuses imported source before building a preview or render document', () => {
+  expect(() => prepareCodeRender({ importedCodeInert: true })).toThrow(expect.objectContaining({ code: 'MUSIC_VIDEO_IMPORTED_SOURCE_INERT', status: 409 }));
+});

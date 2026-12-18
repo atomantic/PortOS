@@ -333,6 +333,7 @@ export function cloneProjectRecord(source, {
     // notes and the renders they are about stay with the source either way.
     ...(source.blender ? { blender: {
       settings: source.blender.settings,
+      ...(blenderFilm && source.blender.importedCodeInert === true ? { importedCodeInert: true } : {}),
       ...(blenderFilm && !videoVariant ? {
         sceneMap: Object.fromEntries(Object.entries(source.blender.sceneMap || {})
           .filter(([, sceneId]) => sceneIdMap.has(sceneId)).map(([shotId, sceneId]) => [shotId, sceneIdMap.get(sceneId)])),
@@ -716,6 +717,15 @@ export function mergeProjectRecord(local, remoteRaw) {
   if (Object.hasOwn(local, 'castAndSets')) remote.castAndSets = local.castAndSets;
   if (Object.hasOwn(local, 'autonomousRun')) remote.autonomousRun = local.autonomousRun;
   if (Object.hasOwn(local, 'renderError')) remote.renderError = local.renderError;
+  // A peer's trust decision never replaces this installation's imported-source boundary.
+  if (local.bundleImport?.requiresCodeTrust === true) {
+    remote.bundleImport = local.bundleImport;
+    if (local.importedCodeInert === true) remote.importedCodeInert = true;
+    else delete remote.importedCodeInert;
+    if (local.composition?.codeVideo) {
+      remote.composition = { ...remote.composition, codeVideo: local.composition.codeVideo };
+    }
+  }
   // Song revisions hold this install's paid-generation recovery checkpoint,
   // candidate files and provenance; an unrelated peer edit must not erase them.
   if (Object.hasOwn(local, 'songRevision')) remote.songRevision = local.songRevision;

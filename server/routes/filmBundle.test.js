@@ -1,0 +1,206 @@
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+
+const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-film-bundle-' });
+vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
+vi.mock('../lib/paths.js', async original => makeProxy(await original()));
+vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
+vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/catalogDB/facets.js', () => ({ exportSliceForRef: vi.fn(async (_kind, id) => ({ version: 1, ref: { kind: 'work', id }, ingredients: [
+  { id: 'cat-chr-example', type: 'character', name: 'Fictional Ada', payload: { description: 'Pilot' }, tags: [], roleForExportedRef: 'cast',
+    media: [{ kind: 'reference', mediaKey: 'reference.png', metadata: { prompt: 'fictional reference' } }] },
+] })) }));
+vi.mock('../services/writersRoom/filmBundleCatalogCommit.js', () => ({ linkFilmBundleCatalog: vi.fn(async (_workId, items) => items.map(item => ({
+  sourceId: item.id, targetId: 'cat-chr-canonical', action: 'reuse', metadataMismatch: true, referenceMismatch: true,
+}))) }));
+const { PATHS } = await import('../lib/fileUtils.js');
+const { sanitizeCharacter } = await import('../lib/storyBible.js');
+const { createWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
+const { createCharacter } = await import('../services/writersRoom/characters.js');
+const { addItem, getCollection, removeItem, updateCollection } = await import('../services/mediaCollections.js');
+const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
+const { planFilmBundleImport } = await import('../services/writersRoom/filmBundleImportPlan.js');
+const { default: routes } = await import('./writersRoom.js');
+const app = express();
+app.use(express.json());
+app.use('/api/writers-room', routes);
+app.use('/data/images', express.static(PATHS.images));
+app.use('/data/image-refs', express.static(PATHS.imageRefs));
+app.use(errorMiddleware);
+afterAll(cleanup);
+
+it('copies an image collection with its cover and source metadata without changing the original', async () => {
+  await mkdir(PATHS.images, { recursive: true });
+  await writeFile(join(PATHS.images, 'collection.png'), 'fictional gallery image');
+  await writeFile(join(PATHS.images, 'reference.png'), 'fictional reference');
+  const work = await createWork({ title: 'Fictional collection film', kind: 'screenplay' });
+  const collection = await ensureWorkMediaCollection(work.id);
+  await addItem(collection.id, { kind: 'image', ref: 'collection.png' });
+  await updateCollection(collection.id, { coverKey: 'image:collection.png' });
+  const before = await getCollection(collection.id);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    expect(exported.status).toBe(200);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()]), 'film.zip');
+    const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+    const result = await imported.json();
+    expect(imported.status, JSON.stringify(result)).toBe(201);
+    expect(result.work.mediaCollectionId).not.toBe(collection.id);
+    const restored = await getCollection(result.work.mediaCollectionId);
+    expect(restored.items).toHaveLength(1);
+    expect(restored.coverKey).toBe(`image:${restored.items[0].ref}`);
+    expect(await readFile(join(PATHS.images, restored.items[0].ref), 'utf8')).toBe('fictional gallery image');
+    expect(result.work.filmBundle.sourceCollection).toEqual(before);
+    expect(await getCollection(collection.id)).toEqual(before);
+    await writeFile(join(PATHS.images, 'same-image.png'), 'fictional gallery image');
+    await addItem(collection.id, { kind: 'image', ref: 'same-image.png' });
+    await updateCollection(collection.id, { coverKey: 'image:same-image.png' });
+    const duplicateExport = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    expect(duplicateExport.status).toBe(200);
+    const duplicateForm = new FormData();
+    duplicateForm.append('file', new Blob([await duplicateExport.arrayBuffer()]), 'film.zip');
+    const duplicateImport = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: duplicateForm });
+    const duplicateResult = await duplicateImport.json();
+    expect(duplicateImport.status, JSON.stringify(duplicateResult)).toBe(201);
+    const duplicateCollection = await getCollection(duplicateResult.work.mediaCollectionId);
+    expect(duplicateCollection.items).toHaveLength(2);
+    expect(new Set(duplicateCollection.items.map(item => item.ref)).size).toBe(2);
+    expect(duplicateCollection.coverKey).toBe(`image:${duplicateCollection.items[1].ref}`);
+    for (const item of duplicateCollection.items) expect(await readFile(join(PATHS.images, item.ref), 'utf8')).toBe('fictional gallery image');
+    expect((await fetch(`${base}/api/writers-room/works/${duplicateResult.work.id}/film-bundle`)).status).toBe(200);
+    await removeItem(collection.id, 'image:same-image.png');
+    await addItem(collection.id, { kind: 'video', ref: 'fictional-video' });
+    expect((await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`)).status).toBe(422);
+  } finally { await closeLoopbackServer(server); }
+});
+
+it('round trips Bible reference images and keeps voice bindings visible for review', async () => {
+  await Promise.all([PATHS.imageRefs, PATHS.images].map(path => mkdir(path, { recursive: true })));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await Promise.all(['portrait.png', 'sheet.png'].map(name => writeFile(join(PATHS.imageRefs, name), png)));
+  await writeFile(join(PATHS.images, 'reference.png'), png);
+  const work = await createWork({ title: 'Fictional Bible film', kind: 'screenplay' });
+  const created = await createCharacter(work.id, { name: 'Fictional voice', voiceId: 'kokoro:af_heart' });
+  const character = sanitizeCharacter({ ...created, imageRefs: ['portrait.png'], primaryImageRef: 'portrait.png',
+    identityPack: { assets: [{ role: 'neutral', imageRef: 'portrait.png', approved: true }], avoid: [] },
+    referenceSheetImageRef: 'sheet.png', referenceSheets: { blueprint: 'sheet.png' },
+    referenceSheetRequests: { standard: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } }, { idPrefix: 'wr-char-', preserveTimestamps: true });
+  const characterPath = join(PATHS.data, 'writers-room', 'works', work.id, 'characters.json');
+  await writeFile(characterPath, JSON.stringify({ characters: [character], updatedAt: character.updatedAt }));
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    expect(exported.status).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    const { manifest } = readFilmBundleArchive(zip);
+    expect(manifest).toMatchObject({ version: 5, portability: { status: 'limited', limitations: expect.arrayContaining([expect.objectContaining({ code: 'voice_assets' }), expect.objectContaining({ code: 'external_links' })]) } });
+    const form = new FormData();
+    form.append('file', new Blob([zip]), 'film.zip');
+    const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+    const result = await imported.json();
+    expect(imported.status, JSON.stringify(result)).toBe(201);
+    expect(result.work.filmBundle.voiceBindings).toEqual([{ characterId: character.id, voiceId: 'kokoro:af_heart' }]);
+    expect(result.work.filmBundle.sourcePortability).toEqual(manifest.portability);
+    expect(result.work.filmBundle.sourceBibles.characters[0].referenceSheetRequests).toEqual(character.referenceSheetRequests);
+    const entries = await (await fetch(`${base}/api/writers-room/works/${result.work.id}/characters`)).json();
+    expect(entries[0]).toMatchObject({ voiceId: 'kokoro:af_heart', referenceSheetRequests: {} });
+    const restored = entries[0];
+    expect(restored.primaryImageRef).toBe(restored.imageRefs[0]);
+    expect(restored.identityPack.assets[0].imageRef).toBe(restored.imageRefs[0]);
+    expect(restored.referenceSheetImageRef).toBe(restored.referenceSheets.blueprint);
+    expect(await readFile(join(PATHS.imageRefs, restored.imageRefs[0]))).toEqual(png);
+    expect(await readFile(join(PATHS.imageRefs, restored.referenceSheetImageRef))).toEqual(png);
+    expect((await fetch(`${base}/data/image-refs/${restored.imageRefs[0]}`)).status).toBe(200);
+  } finally { await closeLoopbackServer(server); }
+});
+
+it('exports draft versions, linked Catalog metadata, soundtrack and exact referenced image bytes at the HTTP boundary', async () => {
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await Promise.all([PATHS.images, PATHS.music].map(path => mkdir(path, { recursive: true })));
+  await writeFile(join(PATHS.images, 'shot.png'), image);
+  await writeFile(join(PATHS.images, 'reference.png'), 'fictional reference image');
+  await writeFile(join(PATHS.images, 'reference.metadata.json'), JSON.stringify({ prompt: 'fictional source prompt' }));
+  await writeFile(join(PATHS.music, 'score.wav'), 'fictional score');
+  const work = await createWork({ title: 'Fictional film', kind: 'screenplay' });
+  await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nFirst draft.');
+  const next = await snapshotDraft(work.id, { label: 'Revision' });
+  await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nSecond draft.');
+  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false }] });
+  const server = await startLoopbackServer(app);
+  const url = `http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/film-bundle`;
+  try {
+    const finishingResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/versions/${next.activeDraftVersionId}/finishing`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevision: null, filmLook: null, shots: { s1: { transitionIn: 'camera-flash' } } }),
+    });
+    expect(finishingResponse.status).toBe(200);
+    const finishing = await finishingResponse.json();
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    const zip = Buffer.from(await response.arrayBuffer());
+    const { manifest, bytesByHash } = readFilmBundleArchive(zip);
+    const plan = planFilmBundleImport(zip);
+    expect(plan.items).toMatchObject([{ id: 'cat-chr-example', roles: ['cast'], media: [{ kind: 'reference', sha256: expect.any(String) }] }]);
+    expect(manifest.project.drafts.map(item => item.body)).toEqual([expect.stringContaining('First draft.'), expect.stringContaining('Second draft.')]);
+    expect(manifest.project.work.drafts[1].soundtrack.tracks[0].filename).toBe('score.wav');
+    expect(manifest.project.work.drafts[1].finishing).toEqual(finishing);
+    const invalidFinishing = structuredClone(manifest); invalidFinishing.project.work.drafts[1].finishing.shots.s1.transitionIn = 'invalid';
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(invalidFinishing, bytesByHash))).toThrow();
+    expect(manifest.catalog.ingredients[0]).toMatchObject({ name: 'Fictional Ada', roleForExportedRef: 'cast' });
+    const reference = manifest.assets.find(asset => asset.filename === 'reference.png');
+    expect(reference.provenance).toEqual({ prompt: 'fictional source prompt' });
+    expect(bytesByHash.get(reference.sha256).toString()).toBe('fictional reference image');
+    expect(bytesByHash.get(manifest.assets.find(asset => asset.filename === 'shot.png').sha256)).toEqual(image);
+    expect(bytesByHash.get(manifest.assets.find(asset => asset.filename === 'score.wav').sha256).toString()).toBe('fictional score');
+    const missingReport = structuredClone(manifest); delete missingReport.portability;
+    expect(() => writeFilmBundleArchive(missingReport, bytesByHash)).toThrow(/portability report/);
+    const corrupted = structuredClone(manifest);
+    corrupted.project.drafts[0].body += 'altered';
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(corrupted, bytesByHash))).toThrow(/draft/i);
+    const cycle = structuredClone(manifest);
+    cycle.project.work.drafts[0].createdFromVersionId = cycle.project.work.drafts[1].id;
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(cycle, bytesByHash))).toThrow(/cyclic/i);
+    const missingIdentity = structuredClone(manifest);
+    missingIdentity.project.work.drafts[0].referencedIngredientIds = ['cat-chr-missing'];
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(missingIdentity, bytesByHash))).toThrow(/absent Catalog/i);
+    const nested = structuredClone(manifest);
+    let branch = nested.project.work;
+    for (let i = 0; i < 70; i++) { branch.extra = {}; branch = branch.extra; }
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(nested, bytesByHash))).toThrow(/nesting/i);
+    await unlink(join(PATHS.images, 'shot.png'));
+    expect((await fetch(url)).status).toBe(409);
+    await unlink(join(PATHS.images, 'reference.png'));
+    await unlink(join(PATHS.music, 'score.wav'));
+    const form = new FormData();
+    form.append('file', new Blob([zip], { type: 'application/zip' }), 'film.zip');
+    const imported = await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+    expect(imported.status).toBe(201);
+    const result = await imported.json();
+    expect(result.report.catalog).toMatchObject([{ targetId: 'cat-chr-canonical', referenceMismatch: true }]);
+    expect(result.work.drafts).toHaveLength(2);
+    const reopened = await (await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${result.work.id}`)).json();
+    expect(reopened.activeDraftBody).toContain('Second draft.');
+    expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).finishing).toEqual(finishing);
+    const rendered = reopened.filmBundle.media.find(asset => asset.filename === 'shot.png');
+    expect(reopened.activeDraftBody).toContain(`[[TAKE ${rendered.localFilename}]]`);
+    const displayed = await fetch(`http://127.0.0.1:${server.address().port}/data/images/${rendered.localFilename}`);
+    expect(displayed.status).toBe(200);
+    expect(Buffer.from(await displayed.arrayBuffer())).toEqual(image);
+    const savedReference = reopened.filmBundle.media.find(asset => asset.filename === 'reference.png');
+    expect(savedReference.provenance).toEqual({ prompt: 'fictional source prompt' });
+    expect((await (await fetch(`http://127.0.0.1:${server.address().port}/data/images/${savedReference.localFilename}`)).text())).toBe('fictional reference image');
+    const { portability: _portability, ...oldManifest } = manifest;
+    const legacy = writeFilmBundleArchive({ ...oldManifest, version: 1 }, bytesByHash);
+    const legacyForm = new FormData();
+    legacyForm.append('file', new Blob([legacy]), 'film-v1.zip');
+    expect((await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: legacyForm })).status).toBe(201);
+  } finally { await closeLoopbackServer(server); }
+});

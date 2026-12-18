@@ -675,13 +675,14 @@ export async function getIngredientCards(ids) {
  * `firstWord`, the name's or alias's first word is compared instead, so
  * "Ada" finds "Ada Example".
  */
-export async function findIngredientsByName(type, names, { firstWord = false } = {}) {
+export async function findIngredientsByName(type, names, { firstWord = false, client } = {}) {
   const keys = [...new Set((names || []).map((n) => String(n || '').trim().toLowerCase()).filter(Boolean))];
   if (!type || !keys.length) return [];
   const key = (column) => (firstWord ? `split_part(lower(btrim(${column})), ' ', 1)` : `lower(btrim(${column}))`);
   const ingredientCols = INGREDIENT_LIGHT_COLS.split(', ').map((column) => `i.${column}`).join(', ');
   const aliasKey = firstWord ? "split_part(lower(btrim(a)), ' ', 1)" : 'lower(btrim(a))';
-  const result = await query(
+  const exec = client ? client.query.bind(client) : query;
+  const result = await exec(
     `SELECT ${ingredientCols} FROM catalog_ingredients i
        WHERE i.deleted = false AND ${survivingIngredientPredicate('i')} AND i.type = $1
          AND (${key('i.name')} = ANY($2)

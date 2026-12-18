@@ -11,8 +11,54 @@ import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importT
 import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSessions/suno.js';
 import { dawBounceSynthLanes } from '../services/dawSessions/synthScores.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
+import { readFile, unlink } from 'node:fs/promises';
+import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/projectBundles/bundleUpload.js';
+import { isFileBackend } from '../lib/pgFileFacade.js';
+import { DAW_BUNDLE_MAX_BYTES } from '../lib/daw/dawLimits.js';
 
 const router = Router();
+
+router.post('/sessions/import-bundle', bundleUpload, asyncHandler(async (req, res) => {
+  if (!req.file) throw new ServerError('Upload a DAW bundle', { status: 400, code: 'VALIDATION_ERROR' });
+  try {
+    validateRequest(emptyQuerySchema, req.query);
+    const { importDawBundle, importDawBundlePlan } = await import('../services/dawSessions/bundle.js');
+    if (await isStoredZip64(req.file.path)) {
+      if (isFileBackend()) throw new ServerError('Large DAW imports require PostgreSQL', { status: 422, code: 'DAW_BUNDLE_UNSUPPORTED' });
+      const { withStagedDawBundleZip64 } = await import('../services/dawSessions/bundleZip64.js');
+      const abort = new AbortController();
+      const onClose = () => { if (!res.writableFinished) abort.abort(); };
+      res.once('close', onClose);
+      try {
+        res.status(201).json(await withStagedDawBundleZip64(req.file.path, (plan, archiveHash) => importDawBundlePlan(plan, archiveHash), { signal: abort.signal }));
+      } finally { res.off('close', onClose); }
+    } else {
+      if (req.file.size > DAW_BUNDLE_MAX_BYTES) throw new ServerError('Unsupported or oversized DAW ZIP', { status: 413, code: 'DAW_BUNDLE_INVALID' });
+      res.status(201).json(await importDawBundle(await readFile(req.file.path)));
+    }
+  } catch (error) { throw bundleSpaceError(error); }
+  finally { await unlink(req.file.path).catch(() => {}); }
+}));
+
+router.get('/sessions/:id/bundle', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { exportDawBundle } = await import('../services/dawSessions/bundle.js');
+  const zip = await exportDawBundle(validateRequest(dawSessionId, req.params.id));
+  res.set('Content-Type', 'application/zip');
+  res.set('Content-Disposition', 'attachment; filename="portos-daw.zip"');
+  res.send(zip);
+}));
+
+router.get('/sessions/:id/bundle-stream', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { streamDawBundle } = await import('../services/dawSessions/bundle.js');
+  const abort = new AbortController();
+  const onClose = () => { if (!res.writableFinished) abort.abort(); };
+  res.once('close', onClose);
+  try { await streamDawBundle(validateRequest(dawSessionId, req.params.id), res, { signal: abort.signal }); }
+  catch (error) { throw bundleSpaceError(error); }
+  finally { res.off('close', onClose); }
+}));
 
 router.get('/sessions', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
@@ -52,15 +98,17 @@ router.post('/sessions/:id/import-track', asyncHandler(async (req, res) => {
 router.post('/sessions/:id/bounce', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const bounceOptions = validateRequest(dawBounceSchema, req.body ?? {});
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, deleted: _deleted, ...arrangement } =
-    await getDawSession(validateRequest(dawSessionId, req.params.id));
+  const sessionId = validateRequest(dawSessionId, req.params.id);
+  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, deleted: _deleted, bundleImport: _bundleImport, bounces: _bounces, ...arrangement } =
+    await getDawSession(sessionId);
+  if ((_bounces?.length ?? 0) >= 512) throw new ServerError('This session has reached its bounce history limit', { status: 409, code: 'DAW_BOUNCE_HISTORY_FULL' });
   if (bounceOptions.laneIds?.some((id) => !arrangement.lanes.some((lane) => lane.id === id))) {
     throw new ServerError('Requested lane is missing from the session', { status: 400, code: 'VALIDATION_ERROR' });
   }
   // Refuse a missing or unusable Synth score now rather than from the queue.
   dawBounceSynthLanes(arrangement, bounceOptions);
   const { jobId } = await enqueueJob({
-    kind: 'daw-bounce', params: { arrangementVersion: LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions, arrangement, bounceOptions },
+    kind: 'daw-bounce', params: { arrangementVersion: LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions, arrangement, bounceOptions, sessionId },
   });
   res.status(202).json({ jobId });
 }));

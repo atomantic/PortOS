@@ -15,10 +15,10 @@ import { blenderRefusal } from './workspace.js';
 
 /** `{ settings, manifest, shots, renders, cutEffects, problems }` for a project; `manifest` is null before the first sync. */
 export async function readBlenderFilm(owner) {
-  const { settings } = normalizeBlenderRecord(await owner.readRecord());
+  const { settings, importedCodeInert } = normalizeBlenderRecord(await owner.readRecord());
   const manifest = await readBlenderManifest(owner);
   const shots = manifest?.shots || [];
-  const renders = shots.length ? await readBlenderRenders(owner, manifest, { settings }) : {};
+  const renders = shots.length ? await readBlenderRenders(owner, manifest, { settings, skipCodeClosures: importedCodeInert === true }) : {};
   const timeline = await owner.timeline();
   const cutEffects = manifest ? (timeline.cutEffects?.(manifest) || []) : [];
   const problems = manifest

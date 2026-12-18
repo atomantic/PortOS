@@ -4,6 +4,7 @@ import { Aperture, BookOpen, ChevronLeft, Clapperboard, FileText, Film as FilmIc
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
+import FilePickerButton from '../components/ui/FilePickerButton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPersistence';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -18,7 +19,7 @@ import useWritingLibrary from '../hooks/useWritingLibrary';
 import useMounted from '../hooks/useMounted';
 import useAsyncAction from '../hooks/useAsyncAction';
 import { useSocketResource } from '../hooks/useSocketResource';
-import { createWritersRoomWork, getWritersRoomWork } from '../services/apiWritersRoom';
+import { createWritersRoomWork, getWritersRoomWork, importFilmBundle } from '../services/apiWritersRoom';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
 import { formatDateTime, plural } from '../lib/formatters';
@@ -44,6 +45,20 @@ function FilmLibrary() {
   const navigate = useNavigate();
   const mounted = useMounted();
   const [title, setTitle] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
+  const importBundle = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file || importing) return;
+    setImporting(true);
+    setImportError('');
+    try {
+      const result = await importFilmBundle(file, { silent: true });
+      if (mounted.current) navigate(`/film/${encodeURIComponent(result.work.id)}`);
+    } catch (error) {
+      if (mounted.current) setImportError(error.message || 'Could not import Film bundle');
+    } finally { if (mounted.current) setImporting(false); }
+  };
   const [create, creating] = useAsyncAction(async () => {
     const work = await createWritersRoomWork({ title: title.trim(), kind: 'screenplay' }, { silent: true });
     if (mounted.current) navigate(`/film/${encodeURIComponent(work.id)}/script`);
@@ -91,6 +106,13 @@ function FilmLibrary() {
             Write screenplay
           </button>
         </form>
+        <div className="flex flex-wrap items-center gap-2">
+          <FilePickerButton className="port-studio-btn" accept=".zip,application/zip" disabled={importing} onChange={importBundle}>
+            {importing ? 'Importing…' : 'Import Film bundle'}
+          </FilePickerButton>
+          <span className="text-xs text-port-text-muted">These bundles cover Writers Room Film drafts. Production Films have their own bundle controls in Production; Footage and code-rendered Music Video projects have separate bundle controls in Music Video; other Music Video modes are not yet supported. ZIP64 imports require PostgreSQL and available disk space.</span>
+          {importError && <p role="alert" className="basis-full text-xs text-port-error">{importError}</p>}
+        </div>
 
         <div className="rounded-lg border border-port-border bg-port-card">
           <div className="border-b border-port-border px-3 py-2">
@@ -279,6 +301,9 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
               >
                 Export .fountain
               </button>
+              <a className="port-studio-btn aria-disabled:opacity-50" aria-disabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
+                href={draft.dirty || busy || soundtrack.busy || finishing.busy ? undefined : `/api/writers-room/works/${encodeURIComponent(workId)}/film-bundle-stream`}
+                download="portos-film.zip">Export bundle (preview)</a>
               <Link to={editPath(workId)} className="port-studio-btn max-lg:hidden" title="Edit in Writers Room">
                 Writers Room
               </Link>
@@ -297,6 +322,31 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
       }
       bodyClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
     >
+      <p className="shrink-0 px-3 py-1 text-xs text-port-warning">Preview, not a full backup. Film bundles do not include voice models or recordings; voice bindings are unverified. External project links and pending generation requests are retained as metadata, not activated. Other external dependencies need separate review.</p>
+      {data.filmBundle?.catalogReport?.some(item => item.referenceMismatch || item.metadataMismatch) && (
+        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
+          Imported reference media is retained. Catalog details or reference images differ or could not be verified; review them before rerendering.
+        </p>
+      )}
+      {data.filmBundle?.voiceBindings?.length > 0 && (
+        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
+          Imported voice bindings have not been verified on this installation. Voice models and recordings are not included; review these before generating speech:{' '}
+          {data.filmBundle.voiceBindings.map(binding => {
+            const character = data.filmBundle.sourceBibles?.characters?.find(item => item.id === binding.characterId);
+            return `${character?.name ? `${character.name}: ` : ''}${binding.voiceId}`;
+          }).join(', ')}.
+        </p>
+      )}
+      {data.filmBundle?.sourceVideoHistory?.length > 0 && (
+        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
+          Collection videos have new local playback entries. Their original history and external links are retained as source metadata.
+        </p>
+      )}
+      {(data.filmBundle?.sourceCollection?.universeId || data.filmBundle?.sourceCollection?.seriesId || data.filmBundle?.sourceCollection?.primaryInstanceId) && (
+        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
+          The source collection’s external owner or machine link was retained as metadata and needs review.
+        </p>
+      )}
       <UnsavedChangesConfirm
         guard={draft.routeGuard}
         when={!busy}

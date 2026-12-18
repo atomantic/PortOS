@@ -45,6 +45,7 @@ import { copyFile, mkdir, rm, writeFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
+import { requireTrustedMusicVideoSource } from './importedSourceTrust.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { selectedPerformanceInstruction } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { resolveSourceTake, scenePlayableClipId } from '../../lib/musicVideo/musicVideoSourceTake.js';
@@ -376,6 +377,7 @@ export function buildDocumentData(project, { media = new Map(), frame, clock, so
  * COMPOSITION_DOCUMENT_MISSING (409) or NO_TIMELINE (422).
  */
 export async function prepareDocumentRender(project, { requireSelectedEffects = true, namespace } = {}) {
+  requireTrustedMusicVideoSource(project);
   const directory = await documentDirectoryForRender(project, { requireSelectedEffects, namespace });
   const songDurationSec = documentSongDuration(project);
   if (!songDurationSec) {
@@ -639,6 +641,7 @@ async function assertLyricsFitSocialBand(page, { startSec, durationSec }) {
 export async function encodeDocumentComposition({
   project, plan, jobId, audioPath, soundBed = null, outputPath, signal, onProgress, windowStart = null, windowEnd = null, fade = false, collectFootageVisibility = false, videoArgs,
 }) {
+  requireTrustedMusicVideoSource(project);
   const { stageMusicVideoComposition } = await import('../htmlComposition/index.js');
   const { openComposition } = await import('../htmlComposition/browser.js');
   const { encodeComposition, encodeCompositionSegments } = await import('../htmlComposition/encode.js');
@@ -859,6 +862,7 @@ export async function sweepDocumentScratch() {
  * isolated preview worker.
  */
 export async function documentNativePlayback(project) {
+  if (project?.importedCodeInert === true) return { native: false, reason: 'imported-source-inert' };
   const dir = await availableDocumentDirectory(project);
   if (!dir) return { native: false, reason: 'no-document' };
   const { shippedLayeredDocument } = await import('./documentPreviewPlayback.js');

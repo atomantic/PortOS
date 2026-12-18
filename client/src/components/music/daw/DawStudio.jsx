@@ -14,7 +14,8 @@ import Modal from '../../ui/Modal';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { timeAgo } from '../../../lib/formatters';
-import { createDawSession, deleteDawSession, importDawTrack, listDawSessions } from '../../../services/apiDaw.js';
+import { createDawSession, deleteDawSession, importDawBundle, importDawTrack, listDawSessions } from '../../../services/apiDaw.js';
+import FilePickerButton from '../../ui/FilePickerButton';
 import { getTrack } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
@@ -75,6 +76,17 @@ function SessionList() {
   const navigate = useNavigate();
   const list = useSessionList();
   const [confirming, setConfirming] = useState(null);
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleError, setBundleError] = useState('');
+  const importBundle = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file || bundleBusy) return;
+    setBundleBusy(true);
+    setBundleError('');
+    try { const session = await importDawBundle(file, { silent: true }); navigate(dawSessionPath(session.id)); }
+    catch (error) { setBundleError(error.message || 'Could not import the bundle'); }
+    finally { setBundleBusy(false); }
+  };
   const create = async (fields) => {
     const session = await createDawSession(fields, { silent: true });
     navigate(dawSessionPath(session.id));
@@ -106,7 +118,13 @@ function SessionList() {
           Arrange audio takes, PortOS Synth and SuperCollider parts on one timeline, mix them, and bounce the result to a track.
         </p>
         <NewSessionForm onCreate={create} />
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <FilePickerButton className={GHOST_BTN} accept=".zip,application/zip" disabled={bundleBusy} onChange={importBundle}>Import DAW bundle</FilePickerButton>
+          <span className="text-xs text-gray-400">ZIP64 bundles require PostgreSQL and available disk space.</span>
+        </div>
+        {bundleError && <p role="alert" className="mt-2 text-xs text-port-error">{bundleError}</p>}
       </section>
+      <p className="text-xs text-port-warning">Preview, not a full backup. Bundles do not include historical bounces without a session association because their owner cannot be established. External artist portraits and album covers are unsupported and will cause export to be refused.</p>
       {list.status === 'error' ? (
         <LoadFailedState title="Could not load DAW sessions" hint={list.error} onRetry={list.reload} />
       ) : list.status === 'loading' && !list.sessions.length ? (
@@ -123,6 +141,9 @@ function SessionList() {
                   {session.bpm} BPM · {session.timeSignature.join('/')} · {session.laneCount} {session.laneCount === 1 ? 'lane' : 'lanes'} · edited {timeAgo(session.updatedAt)}
                 </span>
               </Link>
+              <a className={`${GHOST_BTN} aria-disabled:opacity-50`} aria-disabled={bundleBusy}
+                href={bundleBusy ? undefined : `/api/daw/sessions/${encodeURIComponent(session.id)}/bundle-stream`}
+                download="portos-daw.zip">Export bundle (preview)</a>
               {confirming === session.id ? (
                 <ConfirmButtonPair prompt="Delete?" confirmText="Delete" tone="error" ariaLabel={`Confirm delete ${session.title}`}
                   onConfirm={() => remove(session.id)} onCancel={() => setConfirming(null)} />

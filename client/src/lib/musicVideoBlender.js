@@ -415,6 +415,7 @@ export function blenderShotTiming(shot) {
 export function blenderRenderBlocker(state, { settingsDirty = false, settingsSaving = false, unsavedFiles = [], filesSaving = false } = {}) {
   const blocked = (message, tab = 'settings') => ({ message, tab });
   if (!state) return blocked('Loading the Blender film…');
+  if (state.importedCodeInert) return blocked('Imported film source is inert on this installation and cannot be run.', 'files');
   if (state.tool?.executionMode && state.tool.executionMode !== 'trusted-local') return blocked('Blender film renders need Trusted local execution. Change it in Blender setup under Settings.');
   if (!state.tool?.ready) return blocked(state.tool?.reason || 'Blender is not set up yet. Open Settings to check it.');
   if (settingsSaving) return blocked('Saving the render settings…');

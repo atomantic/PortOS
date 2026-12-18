@@ -19,6 +19,9 @@ export async function getDawSession(id) {
   if (!session) throw new ServerError('DAW session not found', { status: 404, code: 'NOT_FOUND' });
   return session;
 }
-export const createDawSession = async (input) => (await selectBackend()).create(input);
-export const patchDawSession = async (id, patch) => (await selectBackend()).update(id, patch);
+export { selectBackend as prepareDawSessionsBackend };
+export const createDawSession = async (input, options) => (await selectBackend()).create(input, options);
+export const getDawImport = async (id, options) => (await selectBackend()).get(id, { ...options, includeDeleted: true });
+export const createDawImport = async (input, options) => (await selectBackend()).createImported(input, options);
+export const patchDawSession = async (id, patch, options) => (await selectBackend()).update(id, patch, options);
 export const deleteDawSession = async (id) => (await selectBackend()).remove(id);

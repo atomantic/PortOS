@@ -53,6 +53,33 @@ export async function patchFilmProject(id, input) {
   return project;
 }
 
+
+/** Playback entries explicitly owned by this Production Film, newest first. */
+export async function listFilmVideoHistory(id) {
+  await requireFilmProject(id);
+  const [{ readHistorySnapshot }, { isFilmBundleAssetName }] = await Promise.all([
+    import('../videoGen/history.js'), import('../writersRoom/filmBundleArchive.js'),
+  ]);
+  return (await readHistorySnapshot()).filter(row => row?.codeAnimation?.kind === 'film' && row.codeAnimation.projectId === id
+    && isFilmBundleAssetName('videos', row.filename)).map(row => ({ id: row.id, filename: row.filename,
+    path: `/data/videos/${encodeURIComponent(row.filename)}`, createdAt: row.createdAt || null, prompt: typeof row.prompt === 'string' ? row.prompt : '' }))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+/** Explicit user trust changes only the local execution boundary; it starts no job. */
+export async function trustImportedFilmSource(id) {
+  const project = await store.mutateFilmProject(id, current => {
+    if (current.film?.importedCodeInert !== true || !current.bundleImport?.archiveSha256) {
+      throw blenderRefusal('This film has no inert imported source to trust', 'FILM_SOURCE_NOT_INERT', 409);
+    }
+    const { importedCodeInert: _inert, ...film } = current.film;
+    return { film, bundleImport: { ...current.bundleImport, trustedAt: new Date().toISOString() } };
+  });
+  emitCodeAnimationChanged(id);
+  emitCodeAnimationFilm(id, { kind: 'state' });
+  return project;
+}
+
 /** Attaching a track explicitly analyzes it locally before committing the new timeline. */
 export async function attachFilmAudio(id, input) {
   const attachment = validateRequest(filmAudioSchema, input);

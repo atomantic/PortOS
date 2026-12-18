@@ -20,7 +20,7 @@ import { compactSource, recordSearchText } from '../mediaAssetIndex/logic.js';
 import { PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 
-const HISTORY_FILE = join(PATHS.data, 'video-history.json');
+const historyFile = () => join(PATHS.data, 'video-history.json');
 
 /**
  * The stamp a video tombstone must postdate to retire this row: its creation,
@@ -38,20 +38,20 @@ export function videoRowLiveStamp(row) {
 // makes the next completed download persist an empty array over the user's whole
 // render history. The Media History page also counts this list ("Show more (N
 // remaining)"), where a fake 0 reads as fact. Absent stays a real first-run empty.
-export const loadHistory = () => readJSONFile(HISTORY_FILE, [], { strict: true });
+export const loadHistory = () => readJSONFile(historyFile(), [], { strict: true });
 let historySnapshot;
 let snapshotRead;
 let revisionEpoch = 0;
 export async function saveHistory(h) {
-  await atomicWrite(HISTORY_FILE, h);
+  await atomicWrite(historyFile(), h);
   revisionEpoch++;
   historySnapshot = undefined;
 }
 
 export async function historyRevision() {
   try {
-    const info = await stat(HISTORY_FILE, { bigint: true });
-    await access(HISTORY_FILE, constants.R_OK);
+    const info = await stat(historyFile(), { bigint: true });
+    await access(historyFile(), constants.R_OK);
     return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
   } catch (error) {
     if (error.code === 'ENOENT') return null;
@@ -177,7 +177,8 @@ export function withLiveRestore(restore) {
 export function mutateVideoHistory(mutator, { stampOrigin = true } = {}) {
   const run = queueHistoryWrite(async () => {
     const history = await loadHistory();
-    const base = Array.isArray(history) ? history : [];
+    if (!Array.isArray(history)) throw new Error('Video history must contain an array');
+    const base = history;
     // Captured before the mutator, which may edit rows in place.
     const priorOrigins = stampOrigin ? new Map(base.map((r) => [r?.id, r?.originInstanceId])) : null;
     const next = await mutator(base);

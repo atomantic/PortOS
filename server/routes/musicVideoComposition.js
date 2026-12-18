@@ -173,7 +173,8 @@ router.get('/:id/composition/document/file', asyncHandler(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader('Cache-Control', 'private, no-cache');
-  res.type(documentMimeType(path));
+  // JavaScript served as a script can execute despite a CSP on its response.
+  res.type(project.importedCodeInert && /\.(?:m?js|html?)$/i.test(path) ? 'text/plain' : documentMimeType(path));
   res.sendFile(abs, { dotfiles: 'allow' });
 }));
 

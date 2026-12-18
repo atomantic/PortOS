@@ -64,6 +64,12 @@ const ingredient = z.strictObject({
   style: z.string().max(1000).optional(), submissionId: z.string().uuid().optional(),
   songIds: z.array(z.string().uuid()).max(24).optional(),
 });
+const bounce = z.strictObject({
+  id, audioFilename: filename, durationSec: span, format: z.enum(['wav', 'flac', 'mp3']),
+  scope: z.enum(['mix', 'stems']), range, laneIds, createdAt: z.string().datetime(),
+  trackId: trackId.optional(), renderId: id.optional(),
+  stems: z.array(z.strictObject({ id, kind: z.enum(['lane', 'group']), audioFilename: filename })).max(32).default([]),
+}).refine(value => !value.renderId || value.trackId, 'A bounce render requires its track');
 
 const sessionFields = z.strictObject({
   title, trackId: trackId.nullish(),
@@ -76,13 +82,15 @@ const sessionFields = z.strictObject({
   sections: records(section, 256), master,
   groups: records(group, 8), lanes: records(lane, 32),
   ingredients: records(ingredient, 64),
+  bounces: records(bounce, 512),
 });
 const fields = sessionFields.shape;
 const createFields = sessionFields.extend({
+  importedCodeInert: z.boolean().default(false),
   bpm: fields.bpm.default(120), timeSignature: fields.timeSignature.default([4, 4]),
   key: fields.key.optional(), bars: fields.bars.default(8), sampleRate: fields.sampleRate.default(DAW_SAMPLE_RATE),
   loopRange: fields.loopRange.default(null), sections: fields.sections.default([]), master: master.prefault({}),
-  groups: fields.groups.default([]), lanes: fields.lanes.default([]), ingredients: fields.ingredients.default([]),
+  groups: fields.groups.default([]), lanes: fields.lanes.default([]), ingredients: fields.ingredients.default([]), bounces: fields.bounces.default([]),
 });
 
 export function hasValidDawRouting({ lanes, groups }) {
@@ -104,7 +112,7 @@ const librarySource = z.strictObject({ libraryFilename: filename });
 const takeSource = z.strictObject({ trackId, renderId: id.optional() });
 export const dawCreateSchema = createFields.extend({ source: z.union([takeSource, librarySource]).optional() })
   .refine(({ trackId: outputTrackId, source }) => !outputTrackId || !source, 'Choose one initial audio source');
-export const dawPatchSchema = sessionFields.partial().refine((patch) => Object.keys(patch).length > 0, 'Provide a session field to update');
+export const dawPatchSchema = sessionFields.omit({ bounces: true }).partial().refine((patch) => Object.keys(patch).length > 0, 'Provide a session field to update');
 
 // `laneId` places one take as the only clip of an existing lane (a generated lane's
 // new take) instead of adding a lane, keeping that lane's kind, source and strip.
@@ -132,4 +140,5 @@ export const dawBounceJobSchema = z.strictObject({
   arrangementVersion: z.literal(LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions),
   arrangement: dawSessionSchema,
   bounceOptions: dawBounceSchema,
+  sessionId: dawSessionId.optional(),
 });

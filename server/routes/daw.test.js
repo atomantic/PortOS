@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { request } from '../lib/testHelper.js';
+import { request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
@@ -195,6 +195,38 @@ describe.skipIf(!limiterFfmpeg)('bouncing Synth lanes from the score the browser
     expect(await probeVideoDuration(join(PATHS.music, bounced.audioFilename))).toBeCloseTo(4, 3);
   }, 60_000);
 });
+
+it.skipIf(!limiterFfmpeg)('records a bounce and carries its mix, stems and output track through a bundle', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const sourceName = `fictional-${randomUUID()}.wav`;
+  expect((await runFfmpegProcess({ bin: limiterFfmpeg,
+    args: ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1', join(PATHS.music, sourceName)] })).ok).toBe(true);
+  const session = await create({ title: 'Fictional bounce project', lanes: [{ id: 'tone', name: 'Tone', kind: 'audio', clips: [{
+    id: 'clip', label: 'Tone', audioFilename: sourceName, startSec: 0, durationSec: 1, outSec: 1,
+  }] }] });
+  const queued = await api('post', `/sessions/${session.id}/bounce`, { format: 'wav', scope: 'stems', createTrackTitle: 'Fictional output' });
+  expect(queued.status).toBe(202);
+  const result = await runQueued(queued.body.jobId);
+  const saved = (await api('get', `/sessions/${session.id}`)).body;
+  expect(saved.bounces).toEqual([expect.objectContaining({ id: queued.body.jobId, audioFilename: result.audioFilename,
+    trackId: result.trackId, renderId: result.renderId, scope: 'stems', stems: [expect.objectContaining({ audioFilename: result.stems[0].audioFilename })] })]);
+  expect((await api('patch', `/sessions/${session.id}`, { bounces: [] })).status).toBe(400);
+  const server = await startLoopbackServer(app);
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+    const exported = await fetch(`${base}/sessions/${session.id}/bundle`);
+    expect(exported.status).toBe(200);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()]), 'daw.zip');
+    const imported = await fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+    const restored = await imported.json();
+    expect(imported.status, JSON.stringify(restored)).toBe(201);
+    const [bounce] = restored.bounces;
+    expect(bounce).toMatchObject({ id: queued.body.jobId, trackId: result.trackId, renderId: result.renderId, scope: 'stems' });
+    expect(await probeVideoDuration(join(PATHS.music, bounce.audioFilename))).toBeCloseTo(1, 2);
+    expect(await probeVideoDuration(join(PATHS.music, bounce.stems[0].audioFilename))).toBeCloseTo(1, 2);
+  } finally { await closeLoopbackServer(server); }
+}, 30000);
 
 it('refuses a missing, malformed, oversized or misplaced Synth score before queueing', async () => {
   const song = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4") });';

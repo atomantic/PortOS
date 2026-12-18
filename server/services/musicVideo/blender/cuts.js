@@ -3,6 +3,7 @@ import { copyFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { requireProject } from '../requireProject.js';
 import { blenderRefusal } from '../../film/workspace.js';
+import { requireExecutableFilmSource } from '../../film/owner.js';
 import { blenderNotSynced, readBlenderFilm } from './film.js';
 import { blenderFinishFilter } from './finishFilter.js';
 import { blenderLeadAudio } from './leadAudio.js';
@@ -36,6 +37,7 @@ async function filmLookPass(project, wanted) {
 
 export async function startBlenderCut(projectId, { quality, animatic = false, filmLook = false }) {
   const project = await requireProject(projectId);
+  await requireExecutableFilmSource(musicVideoFilmOwner(projectId));
   await requireFfmpeg();
   if (!(await readBlenderFilm(project)).shots.length) throw blenderNotSynced();
   const { resolveProjectAudioPath } = await import('../projectAudio.js');

@@ -42,7 +42,7 @@ describe('catalogValidation — ingredient types & ref kinds', () => {
   });
 
   it('exposes the documented ref kinds (universe/series/issue/work/creative-director/music-video/storyboard)', () => {
-    expect(REF_KINDS).toEqual(['universe', 'series', 'issue', 'work', 'creative-director', 'music-video', 'storyboard']);
+    expect(REF_KINDS).toEqual(['universe', 'series', 'issue', 'work', 'creative-director', 'music-video', 'storyboard', 'production-film']);
     expect(Object.isFrozen(REF_KINDS)).toBe(true);
   });
 });

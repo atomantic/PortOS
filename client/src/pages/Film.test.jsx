@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, saveWritersRoomFinishing } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, saveWritersRoomFinishing, importFilmBundle } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { filmLookPreset } from '../lib/filmLook.js';
 
 vi.mock('../services/apiWritersRoom.js', () => ({
-  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(),
+  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(),
   saveWritersRoomFinishing: vi.fn(),
 }));
@@ -21,6 +21,7 @@ vi.mock('../services/apiSystem.js', () => ({
 vi.mock('../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({
   createMusicVideoGlitchPainter: () => () => {},
 }));
+vi.mock('../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
 
 vi.mock('../services/apiTracks.js', () => ({
   uploadMusicLibraryFile: vi.fn(), listMusicLibrary: vi.fn(),
@@ -71,6 +72,24 @@ function open(path) {
 }
 
 describe('Film', () => {
+  it('imports a Film bundle and offers an export with a reference mismatch notice', async () => {
+    listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
+    importFilmBundle.mockResolvedValueOnce({ work: { id: 'example' } });
+    getWritersRoomWork.mockResolvedValueOnce({ ...draft, filmBundle: { catalogReport: [{ referenceMismatch: true }],
+      voiceBindings: [{ characterId: 'character-1', voiceId: 'kokoro:af_heart' }], sourceBibles: { characters: [{ id: 'character-1', name: 'Fictional captain' }] }, sourceVideoHistory: [{ id: 'fictional-video' }] } });
+    open('/film');
+    const file = new File(['fictional'], 'film.zip', { type: 'application/zip' });
+    fireEvent.change(screen.getByLabelText('Import Film bundle'), { target: { files: [file] } });
+    await screen.findByText('A boat drifts.');
+    expect(importFilmBundle).toHaveBeenCalledWith(file, { silent: true });
+    expect(screen.getByText(/reference media is retained/i)).toBeInTheDocument();
+    expect(screen.getByText(/voice bindings have not been verified/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fictional captain: kokoro:af_heart/)).toHaveTextContent('Voice models and recordings are not included');
+    expect(screen.getByText(/Collection videos have new local playback entries/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Export bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
+    expect(screen.getByText(/Film bundles do not include voice models or recordings/)).toBeInTheDocument();
+  });
+
   it('opens a paged Writers Room draft, follows shots on the shared timeline and hands only the edited visual prompt to Video Gen', async () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [{ id: 'example', title: 'A Journey', kind: 'screenplay' }], nextCursor: null, total: 1 });
     getWritersRoomWork.mockResolvedValue(draft);

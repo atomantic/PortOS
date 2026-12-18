@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'crypto';
 import { query, withTransaction } from '../../../lib/db.js';
+import { toPgJson } from '../../../lib/pgJson.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { createProjectDbStore } from '../../projectDbStore.js';
@@ -167,4 +168,11 @@ export const mutateProjectRecord = serialized(mutateProjectRecordUnqueued);
 
 export function withProjectMutation(work) {
   return queueWrite(() => work({ mutateProjectRecord: mutateProjectRecordUnqueued }));
+}
+
+/** Insert a validated native-bundle project inside the caller's transaction. */
+export async function createImportedMusicVideoRecord(client, id, project, stored, timestamp) {
+  return client.query(`INSERT INTO music_video_projects (id, status, data, created_at, updated_at, deleted, deleted_at)
+    VALUES ($1, $2, $3::jsonb, $4, $5, false, NULL) ON CONFLICT (id) DO NOTHING RETURNING id`,
+  [id, logic.mirrorStatus(project.status), toPgJson(stored), logic.mirrorTimestamp(project.createdAt, timestamp), logic.mirrorTimestamp(project.updatedAt, timestamp)]);
 }

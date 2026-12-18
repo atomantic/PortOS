@@ -7,9 +7,10 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launchDetached } from '../../lib/launchDetached.js';
 import { assertInsideWithoutSymlinks, blenderRefusal, blenderShotDir, blenderWorkspaceDir } from './workspace.js';
+import { requireExecutableFilmSource } from './owner.js';
 
 export async function openBlenderShot(owner, shotId) {
-  await owner.readRecord();
+  await requireExecutableFilmSource(owner);
   const blend = join(blenderShotDir(owner, shotId), 'shot.blend');
   await assertInsideWithoutSymlinks(blenderWorkspaceDir(owner), blend);
   const info = await lstat(blend).catch(() => null);

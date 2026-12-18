@@ -28,6 +28,10 @@ export default function BlenderReadiness({ blender }) {
     blender.refresh();
   };
 
+  if (blender.state.importedCodeInert) return <section aria-label="Blender readiness" className="text-xs text-port-warning">
+    Review and trust the imported source before checking or running Blender.
+  </section>;
+
   return (
     <section aria-label="Blender readiness" className="min-w-0 space-y-2">
       {contained ? (

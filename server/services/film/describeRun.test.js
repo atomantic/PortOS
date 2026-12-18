@@ -25,7 +25,7 @@ describe.skipIf(process.platform === 'win32')('film Python process-group teardow
   let spawned;
 
   beforeEach(async () => {
-    owner = { workspaceDir: await mkdtemp(join(tmpdir(), 'film-describe-')) };
+    owner = { workspaceDir: await mkdtemp(join(tmpdir(), 'film-describe-')), readRecord: vi.fn(async () => ({ importedCodeInert: false })) };
     const src = join(owner.workspaceDir, 'src');
     await mkdir(src);
     await writeFile(join(src, 'film.py'), 'def describe(ctx): return {"shots": []}\n');
@@ -80,6 +80,12 @@ describe.skipIf(process.platform === 'win32')('film Python process-group teardow
     await vi.advanceTimersByTimeAsync(8_000);
     expect(groupSignal).toHaveBeenCalledWith(-child.pid, 'SIGKILL');
     await expect(pending).resolves.toEqual(expected);
+  });
+
+  it('refuses imported inert source before starting Python', async () => {
+    owner.readRecord.mockResolvedValue({ importedCodeInert: true });
+    await expect(runPythonDescribe({ owner, song: {}, job })).rejects.toMatchObject({ code: 'FILM_IMPORTED_SOURCE_INERT' });
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it('escalates cancellation to the group after the leader and its pipes close', async () => {

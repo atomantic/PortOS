@@ -5,6 +5,8 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
+import { listCatalogIngredientsForRef } from '../../services/apiCatalog.js';
+import { ingredientPath } from '../../lib/ingredientPath.js';
 import { uploadFile } from '../../services/apiMedia.js';
 import {
   getCodeAnimationProject,
@@ -12,6 +14,8 @@ import {
   promoteFilm,
   attachAudio,
   patchFilm,
+  trustImportedFilmSource,
+  listProductionFilmHistory,
 } from '../../services/apiCodeAnimation.js';
 import BlenderFilmPanel from '../musicVideo/BlenderFilmPanel.jsx';
 import FilmLivePreview from '../musicVideo/blender/FilmLivePreview.jsx';
@@ -24,6 +28,7 @@ import { buttonCls, inputCls } from '../musicVideo/blender/blenderStyles.js';
 const api = { ...codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm };
 
 const EVENTS = ['code-animation:changed'];
+const NO_CATALOG_EVENTS = [];
 
 function FilmDetails({ project, onSave, onAudio, busy }) {
   const [draft, setDraft] = useState({});
@@ -46,6 +51,12 @@ export default function ProductionFilm() {
   const resource = useSocketResource(({ signal }) => getCodeAnimationProject(filmId, { signal, silent: true }), {
     namespace: 'code-animation', events: EVENTS, resourceKey: filmId, matchesEvent: payload => payload?.id === filmId,
   });
+  const catalog = useSocketResource(({ signal }) => listCatalogIngredientsForRef('production-film', filmId, { signal, silent: true }), {
+    namespace: 'catalog', events: NO_CATALOG_EVENTS, resourceKey: filmId,
+  });
+  const history = useSocketResource(({ signal }) => listProductionFilmHistory(filmId, { signal, silent: true }), {
+    namespace: 'code-animation', events: EVENTS, resourceKey: `film-history-${filmId}`, matchesEvent: payload => payload?.id === filmId,
+  });
   const blender = useMusicVideoBlender(filmId, { api, socketChannel: 'code-animation:film' });
   const previewItems = useMemo(() => blenderStillPreviewItems(blender.state, path => api.musicVideoBlenderMediaUrl(filmId, path)), [blender.state, filmId]);
   const [preview, setPreview] = useHydratedPreviewRoute(previewItems);
@@ -54,6 +65,7 @@ export default function ProductionFilm() {
   const [tracks, setTracks] = useState([]);
   const [picker, setPicker] = useState(null);
   const [promotion, setPromotion] = useState(null);
+  const [trustReviewed, setTrustReviewed] = useState(false);
   const promote = input => act(async () => {
     const result = await api.promoteFilm(filmId, input, { silent: true });
     setPromotion({ filmId, ...result });
@@ -74,6 +86,33 @@ export default function ProductionFilm() {
   return <div className="min-w-0 space-y-4">
     <Link to="/code-animation/production" className="text-port-accent">All Production projects</Link>
     <h2 className="text-lg font-semibold">{project.title}</h2>
+    <div className="flex flex-wrap items-center gap-3">
+      <a className={buttonCls} href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download>Export Film bundle (preview)</a>
+      <span className="text-xs text-port-text-muted">Preview, not a full backup. Includes the workspace, rendered takes, soundtrack, history and linked Catalog media; external dependencies need review.</span>
+    </div>
+    {project.bundleImport && <p className="text-xs text-port-text-muted">External project links are retained as source provenance. Source references to files outside the workspace need review before rerendering.</p>}
+    {project.film.importedCodeInert && <div className="space-y-2 rounded border border-port-warning p-3 text-sm">
+      <p>Imported source is inert. Review its files before trusting them. Once trusted, a later sync or render can execute them with local access.</p>
+      <label><input type="checkbox" checked={trustReviewed} onChange={event => setTrustReviewed(event.target.checked)} /> I reviewed this source and trust it to run locally.</label>
+      <button type="button" className={buttonCls} disabled={busy || !trustReviewed} onClick={() => act(async () => {
+        const saved = await trustImportedFilmSource(filmId, { silent: true }); resource.updateData(saved); setTrustReviewed(false); await blender.refresh();
+      })}>Trust imported source</button>
+    </div>}
+    <details className="rounded border border-port-border p-3 text-sm">
+      <summary>Linked Catalog items</summary>
+      {catalog.error && <p role="alert">Could not load linked Catalog items.</p>}
+      {Array.isArray(catalog.data) && !catalog.data.length && <p>No linked Catalog items.</p>}
+      <ul>{(catalog.data || []).map(({ ingredient, role }) => <li key={`${ingredient.id}-${role}`}>
+        <Link className="text-port-accent" to={ingredientPath(ingredient)}>{ingredient.name}</Link> · {role}
+      </li>)}</ul>
+      {project.bundleImport?.catalogReport?.some(item => item.metadataMismatch || item.referenceMismatch) && <p className="text-port-warning">Some linked Catalog records or reference images differ from the source. The packaged source media is retained for review before rerendering.</p>}
+    </details>
+    <details className="rounded border border-port-border p-3 text-sm">
+      <summary>Film video history</summary>
+      {history.error && <p role="alert">Could not load Film video history.</p>}
+      {Array.isArray(history.data) && !history.data.length && <p>No published Film videos.</p>}
+      <ul>{(history.data || []).map(item => <li key={item.id}><a className="text-port-accent" href={item.path}>{item.prompt || 'Film video'}</a> · {item.createdAt || 'Date unknown'}</li>)}</ul>
+    </details>
     <FilmDetails key={`details-${filmId}`} project={project} busy={busy}
       onSave={input => act(async () => { const saved = await api.patchFilm(filmId, input, { silent: true }); resource.updateData(saved); await blender.refresh(); return saved; })} onAudio={attach} />
     <div className="flex flex-wrap items-center gap-3">

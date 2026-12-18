@@ -40,6 +40,11 @@ export async function createProjectRecord(id, settings) {
   return present(rows[0]);
 }
 
+/** Insert a validated portable Film into its caller's import transaction. */
+export async function createImportedFilmRecord(client, id, title, data) {
+  await client.query('INSERT INTO code_animation_projects (id, title, data) VALUES ($1, $2, $3)', [id, title, data]);
+}
+
 export async function getProjectRecord(id) {
   const { rows } = await query(`SELECT ${columns} FROM code_animation_projects WHERE id = $1`, [id]);
   return present(rows[0]) || null;

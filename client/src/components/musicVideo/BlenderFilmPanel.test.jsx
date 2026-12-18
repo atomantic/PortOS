@@ -13,6 +13,7 @@ vi.mock('../ui/Toast');
 // The shared Blender setup reads its own API; here it only needs to be present.
 vi.mock('../codeAnimation/ProductionContainment', () => ({ default: ({ onExecutionChange }) => <div data-testid="blender-setup">Blender setup<button type="button" onClick={() => onExecutionChange({ executionMode: 'trusted-local', lanes: { blender: { ready: true } } })}>Report ready Blender</button></div> }));
 vi.mock('../../services/apiMusicVideo.js', () => ({
+  trustImportedMusicVideoBlenderSource: vi.fn(),
   musicVideoFilmApi: {
     getMusicVideoBlender: vi.fn(),
     saveMusicVideoBlenderSettings: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock('../../services/apiMusicVideo.js', () => ({
 import BlenderFilmPanel from './BlenderFilmPanel.jsx';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
 import toast from '../ui/Toast';
-import { musicVideoFilmApi } from '../../services/apiMusicVideo.js';
+import { musicVideoFilmApi, trustImportedMusicVideoBlenderSource } from '../../services/apiMusicVideo.js';
 const {
   assembleMusicVideoBlenderCut, cancelMusicVideoBlenderJob, clearMusicVideoBlenderFrames, createMusicVideoBlenderWorkspace, getMusicVideoBlender, getMusicVideoBlenderFile,
   getMusicVideoBlenderLog, getMusicVideoBlenderUsage, listMusicVideoBlenderFiles, renderMusicVideoBlender, saveMusicVideoBlenderFile, saveMusicVideoBlenderSettings,
@@ -308,6 +309,28 @@ describe('BlenderFilmPanel: shots', () => {
 });
 
 describe('BlenderFilmPanel: getting started', () => {
+  it('explains that imported source can be inspected but cannot be run', async () => {
+    getMusicVideoBlender.mockResolvedValue({ ...blenderFilmState(), importedCodeInert: true });
+    await renderPanel();
+    expect(screen.getByText(/Imported film source is available to inspect/)).toBeInTheDocument();
+    expect(screen.queryByTestId('blender-setup')).not.toBeInTheDocument();
+    expect(within(detail('s010')).getByRole('button', { name: 'Re-render preview' })).toBeDisabled();
+    expect(detail('s010').querySelector('video')).not.toBeNull();
+    openTab('Settings');
+    expect(screen.getByRole('button', { name: 'Sync shots from scripts' })).toBeDisabled();
+    openTab('Shots');
+    const trust = screen.getByRole('button', { name: 'Trust imported Blender source' });
+    expect(trust).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('I reviewed this source and trust it to run locally.'));
+    expect(trust).toBeEnabled();
+    trustImportedMusicVideoBlenderSource.mockResolvedValue({});
+    getMusicVideoBlender.mockResolvedValue(blenderFilmState());
+    fireEvent.click(trust);
+    await waitFor(() => expect(trustImportedMusicVideoBlenderSource).toHaveBeenCalledWith('mv-test', { silent: true }));
+    await waitFor(() => expect(screen.queryByText(/Imported film source is available to inspect/)).not.toBeInTheDocument());
+    openTab('Settings');
+    await waitFor(() => expect(screen.queryByText('Measuring the workspace…')).not.toBeInTheDocument());
+  });
   it('offers a starter workspace and an agent brief when there is no film yet', async () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
@@ -529,6 +552,16 @@ describe('BlenderFilmPanel: settings', () => {
 });
 
 describe('BlenderFilmPanel: cut', () => {
+  it('plays an existing cut but refuses to assemble another while imported source is inert', async () => {
+    getMusicVideoBlender.mockResolvedValue(blenderFilmState({ importedCodeInert: true,
+      cuts: [{ id: 'saved', quality: 'preview', file: 'cuts/preview-saved.mp4', createdAt: '2026-10-01T12:00:00.000Z' }] }));
+    await renderPanel('?btab=cut');
+    expect(screen.getByRole('button', { name: 'Assemble preview cut' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Assemble final cut' })).toBeDisabled();
+    expect(screen.getByLabelText('Preview cut')).toHaveAttribute('src', '/api/music-video/mv-test/blender/media?path=cuts%2Fpreview-saved.mp4');
+    expect(assembleMusicVideoBlenderCut).not.toHaveBeenCalled();
+  });
+
   it('assembles a cut with the chosen options and marks film-look cuts and their gaps', async () => {
     const cuts = [
       { id: 'cut-2', quality: 'preview', file: 'cuts/preview-2.mp4', createdAt: '2026-10-01T12:00:00.000Z', durationSec: 12, missing: ['s030'], stale: ['s020'], rerendered: ['s010'], filmLook: true },

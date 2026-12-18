@@ -97,6 +97,51 @@ async function scaffoldAndSync() {
   expect(response.status).toBe(202); await settled([response.body.job]);
 }
 
+it('keeps imported source inert through edits, promotion and Music Video cloning', async () => {
+  await create();
+  expect((await post(api('/workspace'), { template: 'starter' })).status).toBe(201);
+  const sourceFile = join(ROOT(), 'code-animation', 'films', id, 'src', 'film.py');
+  writeFileSync(sourceFile, "raise RuntimeError('imported source must stay inert')\n");
+  await mutateFilmProject(id, current => ({ film: { ...current.film, importedCodeInert: true } }));
+  state.blender.getCodeAnimationExecution = vi.fn(state.blender.getCodeAnimationExecution);
+  expect((await request(app).get(api())).body.importedCodeInert).toBe(true);
+  expect((await post(api('/sync'))).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(api('/render'), { quality: 'still' })).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(api('/shots/s010/open'))).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(api('/cut'), { quality: 'preview' })).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(api('/shots/s010/motion-references/mr-a/strip'))).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect(state.blender.getCodeAnimationExecution).not.toHaveBeenCalled();
+  expect(state.ffmpeg).toEqual([]);
+  expect((await request(app).put(api('/settings')).send({ previewSamples: 12 })).status).toBe(200);
+  expect((await request(app).get(api())).body.importedCodeInert).toBe(true);
+  expect(state.blender.control.jobs).toEqual([]);
+
+  mkdirSync(join(ROOT(), 'music'), { recursive: true });
+  writeFileSync(join(ROOT(), 'music', 'example.wav'), 'fictional audio');
+  const promoted = await post(`${base()}/promote`, { trackId: 'track' });
+  expect(promoted.status, JSON.stringify(promoted.body)).toBe(201);
+  expect(promoted.body.project.blender.importedCodeInert).toBe(true);
+  const musicApi = `/api/music-video/${promoted.body.project.id}/blender`;
+  expect((await request(app).get(musicApi)).body.importedCodeInert).toBe(true);
+  expect((await post(`${musicApi}/sync`)).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(`${musicApi}/cut`, { quality: 'preview' })).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect(state.ffmpeg).toEqual([]);
+  const { cloneProject } = await import('../services/musicVideo/projects/projectFilmActions.js');
+  const clone = await cloneProject(promoted.body.project.id);
+  expect(clone.blender.importedCodeInert).toBe(true);
+  expect((await post(`/api/music-video/${clone.id}/blender/render`, { quality: 'still' })).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(`${musicApi}/shots/s010/motion-references/mr-a/strip`)).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect(state.blender.getCodeAnimationExecution).not.toHaveBeenCalled();
+  const trustRoute = `/api/music-video/${clone.id}/blender/trust-imported-source`;
+  expect((await post(trustRoute, {})).status).toBe(400);
+  expect((await request(appFor('192.0.2.10')).post(trustRoute).send({ acknowledgeLocalExecution: true })).status).toBe(403);
+  const trust = await post(trustRoute, { acknowledgeLocalExecution: true });
+  expect(trust.status).toBe(200); expect(trust.body.importedCodeInert).toBeUndefined();
+  expect((await request(app).get(musicApi)).body.importedCodeInert).toBe(true);
+  expect(state.ffmpeg).toEqual([]);
+  expect(state.blender.control.jobs).toEqual([]);
+});
+
 it('creates without work, syncs a silent film, renders stills and cuts, and accepts complete finals in Media History', async () => {
   expect(await create()).toMatchObject({ kind: 'film', film: { timeline: { durationSec: 6 }, audio: { filename: null } } });
   expect(listBlenderJobs(owner())).toEqual([]); expect(state.blender.control.jobs).toEqual([]);
@@ -162,6 +207,10 @@ it('preserves host-control refusal and the same contained-Blender explanation', 
     expect([remote.status, remote.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
   }
   expect(state.blender.control.jobs).toEqual([]);
+  const remoteTrust = await request(appFor('192.0.2.10')).post(`${base()}/trust-imported-source`).send({ acknowledgeLocalExecution: true });
+  expect([remoteTrust.status, remoteTrust.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+  const remoteBundle = await request(appFor('192.0.2.10')).get(`${base()}/bundle-stream`);
+  expect([remoteBundle.status, remoteBundle.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
   state.blender.control.executionMode = 'contained';
   for (const [suffix, body] of [['/sync', {}], ['/render', { quality: 'still' }]]) {
     const response = await post(api(suffix), body);

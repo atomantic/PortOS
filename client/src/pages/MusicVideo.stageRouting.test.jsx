@@ -5,7 +5,7 @@ import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZ
 import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
-import { createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
+import { importMusicVideoBundle, trustImportedMusicVideoSource, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
 import { listTracks } from '../services/apiTracks.js';
 
 installMusicVideoPageHooks();
@@ -713,4 +713,41 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
     });
     expect(screen.getByRole('option', { name: 'Cyberverse' })).toBeInTheDocument();
   });
+});
+
+
+describe('Music Video native bundles', () => {
+  it('uploads from the project list and navigates to the imported project', async () => {
+    listMusicVideoProjects.mockResolvedValue([]);
+    importMusicVideoBundle.mockResolvedValue({ project: { id: 'mv-imported' } });
+    render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    const input = await screen.findByLabelText('Import project bundle');
+    const file = new File(['bundle'], 'music-video.zip', { type: 'application/zip' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(importMusicVideoBundle).toHaveBeenCalledWith(file, { silent: true }));
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/music-video/mv-imported'));
+  });
+
+  it('offers the streaming export on the selected project', async () => {
+    listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
+    getMusicVideoProject.mockResolvedValue(PROJECT_WITH_CLIP);
+    render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Export project bundle (preview)' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
+  });
+});
+
+
+it('requires a source review before trusting an imported Music Video', async () => {
+  const project = { ...PROJECT_WITH_CLIP, importedCodeInert: true, bundleImport: { requiresCodeTrust: true, notes: [] } };
+  listMusicVideoProjects.mockResolvedValue([project]);
+  getMusicVideoProject.mockResolvedValue(project);
+  trustImportedMusicVideoSource.mockResolvedValue({ ...project, importedCodeInert: undefined });
+  render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+  const button = await screen.findByRole('button', { name: 'Trust imported source' });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('I reviewed this source and trust it to run locally.'));
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await waitFor(() => expect(trustImportedMusicVideoSource).toHaveBeenCalledWith('mv-1', { silent: true }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Trust imported source' })).not.toBeInTheDocument());
 });

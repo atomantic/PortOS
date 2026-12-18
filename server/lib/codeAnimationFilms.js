@@ -15,6 +15,7 @@ export const createFilmSchema = z.object({
   timeline: filmTimelineSchema,
 }).strict();
 export const patchFilmSchema = createFilmSchema.partial();
+export const trustImportedFilmSchema = z.strictObject({ acknowledgeLocalExecution: z.literal(true) });
 export const filmAudioSchema = z.union([
   z.object({ source: z.literal('track'), trackId: z.string().min(1).max(128) }).strict(),
   z.object({ source: z.literal('upload'), filename: z.string().min(1).max(256).regex(/^[^/\\]+$/) }).strict(),

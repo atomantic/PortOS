@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
-  bounceDawSession, createDawSession, getDawSession, importDawTrack, listDawSessions, patchDawSession,
+  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack, listDawSessions, patchDawSession,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import { createTrack, getTrack, listMusicLibrary, listTracks, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
@@ -14,9 +14,10 @@ import { validateSynthScore } from '../synthPlayer';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
-  deleteDawSession: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
+  deleteDawSession: vi.fn(), exportDawBundle: vi.fn(), importDawBundle: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
   dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
 }));
+vi.mock('../../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../../../hooks/useSseProgress', () => ({
   useSseProgress: vi.fn(() => ({ latest: null, closed: false })),
   isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
@@ -108,6 +109,51 @@ describe('<DawStudio>', () => {
     cleanup();
     vi.clearAllMocks();
     useSseProgress.mockImplementation(() => ({ latest: null, closed: false }));
+  });
+
+  it('exports and imports a session bundle from the session list', async () => {
+    listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, updatedAt: '2026-12-01T00:00:00.000Z' }]);
+    importDawBundle.mockResolvedValue(session());
+    getDawSession.mockResolvedValue(session());
+    renderAt('/music/daw');
+    expect(await screen.findByRole('link', { name: 'Export bundle (preview)' })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
+    expect(screen.getByText(/historical bounces without a session association/)).toBeInTheDocument();
+    expect(screen.getByText(/External artist portraits and album covers/)).toBeInTheDocument();
+    const file = new File(['bundle'], 'test.zip', { type: 'application/zip' });
+    fireEvent.change(screen.getByLabelText('Import DAW bundle'), { target: { files: [file] } });
+    await waitFor(() => expect(importDawBundle).toHaveBeenCalledWith(file, { silent: true }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
+  });
+
+  it('does not compile imported live Synth source when opening the session', async () => {
+    engine.current = null;
+    getDawSession.mockResolvedValue({ ...session(), importedCodeInert: true, lanes: [{
+      ...session().lanes[0], kind: 'synth', synthSource: 'export default 1;', clips: [],
+    }] });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    await screen.findByDisplayValue('Night drive');
+    await waitFor(() => expect(engine.current).not.toBeNull());
+    await act(async () => {});
+    expect(compiler.compile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'PortOS Synth' }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Synth lane' }));
+    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
+    expect(within(inspector).getByText(/Imported source is kept as text/)).toBeInTheDocument();
+    expect(within(inspector).queryByRole('button', { name: 'AI code editor' })).not.toBeInTheDocument();
+    expect(compiler.compile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the new SuperCollider writer and render disabled for imported sessions', async () => {
+    getDawSession.mockResolvedValue({ ...session(), importedCodeInert: true });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lane' }));
+    fireEvent.click((await screen.findAllByRole('tab', { name: 'SuperCollider' }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add SuperCollider lane' }));
+    const inspector = await screen.findByRole('region', { name: 'Lane inspector' });
+    expect(within(inspector).queryByRole('button', { name: 'AI code editor' })).not.toBeInTheDocument();
+    expect(within(inspector).getByRole('button', { name: /render/i })).toBeDisabled();
+    expect(renderSuperCollider).not.toHaveBeenCalled();
   });
 
   it('lists sessions and opens a newly created one', async () => {
