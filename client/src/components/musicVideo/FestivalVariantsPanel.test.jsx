@@ -59,10 +59,10 @@ describe('Festival variants panel', () => {
     api.getMusicVideoFestivalVariants.mockResolvedValue(listing([variant()], 'Turn on the credits ending: the festival name is added as a credits line'));
     render(<FestivalVariantsPanel project={project} />);
     await screen.findByText(/Turn on the credits ending/);
-    expect(screen.getByRole('button', { name: 'Render again' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Render again' })).toBeDisabled());
     fireEvent.change(screen.getByLabelText('Credits role'), { target: { value: 'Official Selection' } });
-    expect(screen.getByRole('button', { name: 'Publish to YouTube (Unlisted)' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save lines' })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Publish to YouTube (Unlisted)' })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save lines' })).toBeEnabled());
   });
 
   const startRender = async () => {
