@@ -1,9 +1,10 @@
 import { EventEmitter } from 'events';
 
 // Event bus for Writers-Room async side effects that need to reach the client
-// after the originating HTTP request has returned. Today it carries one event:
+// after the originating HTTP request has returned:
 //
-//   'scene-image' → { workId, analysisId, sceneId, image }
+//   'scene-image'      → { workId, analysisId, sceneId, image }
+//   'film-development' → { workId, artifactId }  (a Film Development library changed)
 //
 // emitted by `writersRoomSceneImageHook` once an async (local/Codex) storyboard
 // render has been durably filed onto the analysis snapshot. socket.js bridges

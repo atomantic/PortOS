@@ -73,6 +73,45 @@ Each draft version can store 3D blocking for its shots. Blocking plays through t
 
 `PUT /api/writers-room/works/:id/versions/:draftId/previz` replaces one version's blocking. Send `{ baseRevision, baseContentHash, previz: { cast, shots } }`. `baseRevision` is the stored previz revision, or `null` when the version has none. `baseContentHash` is the version's saved screenplay hash. A stale revision returns `409 PREVIZ_CONFLICT`. Blocking edited against an older saved screenplay returns `409 PREVIZ_DRAFT_CONFLICT`. New or changed blocking without a stable shot ID returns `409 PREVIZ_SHOT_ID_REQUIRED`. Unchanged unassigned records can be retained or moved to a valid shot explicitly. Out-of-range values, keys whose times do not increase and references to unknown cast instances return `400`. A refused write leaves the stored blocking unchanged.
 
+## Development
+
+The **Development** panel holds a work's working files: blocking and seating maps, continuity plans, diagrams, wardrobe and set references, comparison clips and interactive offline viewers. It is a dock tab in every layout. Layouts saved before it existed gain the tab in its default pane.
+
+- Import PNG, JPEG, SVG, Markdown, MP4 or a single-file HTML viewer up to 512 MB. Other types are refused. Each upload of an existing file adds a new immutable version. **Make vN current** copies an older version forward, so history is never rewritten.
+- Review is per version. **Approve vN**, **Request changes** and notes apply to the version on screen. Approving an older version leaves the current one pending.
+- Maps and images open with **Fit**, **100%** and zoom steps. Interactive viewers get a large preview. **Download original** saves the exact bytes. `?dev=<id>&v=<n>` deep-links to a file and version.
+- A file can link to one draft revision and to stable shot IDs (named `[[SHOT name]]` notes; positional `auto-N` IDs cannot be linked). **This shot** filters the library by the selected shot, and the import options link new files to it. Links are kept when the script changes. A shot that left the script or a revision that was removed is shown as such until you edit the links.
+- Files are local to this machine, under `data/film-development/<work id>/`. They are not federated to peers and are not packed into Film bundles; the bundle export warns how many will stay behind. A file whose bytes are missing is reported on its card and in the drawer.
+
+### Isolation
+
+Viewer HTML runs in a sandbox with an opaque origin, including when its file URL is opened directly in a tab. Its own inline scripts, `data:` and `blob:` modules, import maps, WebAssembly, canvas and workers work. It cannot reach the network or the PortOS API, navigate the top window, read storage or cookies, or submit forms. SVG is served as an image under a scriptless sandbox and is only ever drawn with `<img>`. Markdown is rendered as text with images off; raw HTML in it is shown as text. Development files are served from `/api/writers-room/works/:id/development`, never from the `/data` static mount.
+
+### API
+
+All routes sit under `/api/writers-room/works/:id/development` and follow the instance password when one is set (agents send `Authorization: Bearer $PORTOS_API_TOKEN`).
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /` | The library, with `missing` flags. |
+| `POST /` | Multipart import: `file`, plus `kind` (map, plan, diagram, reference, comparison, viewer, other), optional `title`, `status`, `draftId`, and `shotIds` and `notes` (JSON arrays). Send `artifactId` instead of `kind` to add a version. |
+| `GET /:artifactId/file?version=N[&download=1]` | The bytes, sandboxed by type; `download=1` returns the original as an attachment. |
+| `PATCH /:artifactId` | `{ title?, draftId?, shotIds? }`. `draftId: null` or `shotIds: []` clears a link. |
+| `POST /:artifactId/restore` | `{ version }` copies that version forward as the new current one. |
+| `POST /:artifactId/review` | `{ status, version?, note? }`. |
+| `POST /:artifactId/notes`, `PATCH /:artifactId/notes/:noteId` | Add a note (`{ text, target?, version? }`) or set `{ resolved }`. |
+| `DELETE /:artifactId` | Remove the file from the library. |
+
+An agent or script can import with curl against the local HTTP port:
+
+```sh
+curl -sS -H "Authorization: Bearer $PORTOS_API_TOKEN" \
+  -F file=@seating.png -F kind=map --form-string 'shotIds=["dinner"]' \
+  http://127.0.0.1:5553/api/writers-room/works/<work-id>/development
+```
+
+A file from another work, an invalid ID or path and a file whose bytes are missing return `404`; an unsupported type or a malformed field returns `400`; a draft that is not part of the work returns `422`.
+
 ## Shared editing boundaries
 
 Writers Room owns the text, versions and story links. Film derives a seconds-based shot list without writing a second script. The Music Video shot timeline, ruler, zoom, transport and text tracks accept that projection. Music Video continues to own beats, lyrics and master-track analysis. Neither path needs to pretend a timed screenplay is a song.

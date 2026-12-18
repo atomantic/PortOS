@@ -288,6 +288,8 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/{musicVideo,film}/**',
       'server/services/{musicVideo,film,previz}*',
       'server/services/{musicVideo,film}/**',
+      'server/services/devArtifacts/**',
+      'client/src/components/devArtifacts/**',
       'server/services/audioMidiTranscription*',
       'client/src/pages/MusicVideo*',
       'client/src/components/musicVideo/!(EidoverseVideoPanel*)',

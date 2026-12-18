@@ -2,9 +2,11 @@
 
 import { createDockPane, createDockSplit } from '../../lib/dockLayout.js';
 
-export const FILM_PANEL_IDS = ['shots', 'stage', 'script', 'timeline', 'takes', 'blocking', 'effects', 'look', 'cast', 'guide', 'soundtrack'];
+// Saved layouts without a newer panel (e.g. 'development') get it appended to
+// its default pane by reconcileDockTree, so older layouts still show it.
+export const FILM_PANEL_IDS = ['shots', 'stage', 'script', 'timeline', 'takes', 'blocking', 'effects', 'look', 'cast', 'guide', 'soundtrack', 'development'];
 
-/** Balanced 3-column production studio: Shots left, Stage + Timeline center, Takes/Blocking/Effects/Film Look + Cast right. */
+/** Balanced 3-column production studio: Shots left, Stage + Timeline center, Takes/Blocking/Effects/Film Look + Cast/Guide/Development right. */
 export const FILM_STUDIO_LAYOUT = createDockSplit('root', 'row', [
   createDockPane('left-shots', ['shots', 'soundtrack'], 'shots'),
   createDockSplit('center-col', 'col', [
@@ -13,13 +15,13 @@ export const FILM_STUDIO_LAYOUT = createDockSplit('root', 'row', [
   ], [0.62, 0.38]),
   createDockSplit('right-col', 'col', [
     createDockPane('right-takes', ['takes', 'blocking', 'effects', 'look'], 'takes'),
-    createDockPane('right-cast', ['cast', 'guide'], 'cast'),
+    createDockPane('right-cast', ['cast', 'guide', 'development'], 'cast'),
   ], [0.6, 0.4]),
 ], [0.21, 0.54, 0.25]);
 
 /** Side-by-side writing layout: Script editor wide on the left, Stage + Timeline + Takes on the right. */
 export const FILM_SCRIPT_LAYOUT = createDockSplit('root', 'row', [
-  createDockPane('script-main', ['script', 'guide'], 'script'),
+  createDockPane('script-main', ['script', 'guide', 'development'], 'script'),
   createDockSplit('script-side', 'col', [
     createDockPane('script-stage', ['stage', 'takes', 'blocking', 'effects', 'look', 'cast'], 'stage'),
     createDockPane('script-timeline', ['timeline', 'shots', 'soundtrack'], 'timeline'),
@@ -33,7 +35,7 @@ export const FILM_REVIEW_LAYOUT = createDockSplit('root', 'row', [
     createDockPane('review-stage', ['stage', 'script'], 'stage'),
     createDockPane('review-timeline', ['timeline'], 'timeline'),
   ], [0.68, 0.32]),
-  createDockPane('review-right', ['look', 'blocking', 'effects', 'cast', 'guide'], 'look', { collapsed: 'right' }),
+  createDockPane('review-right', ['look', 'blocking', 'effects', 'cast', 'guide', 'development'], 'look', { collapsed: 'right' }),
 ], [0.22, 0.56, 0.22]);
 
 export const FILM_LAYOUT_PRESETS = [

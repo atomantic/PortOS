@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
-import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users, Zap } from '../components/icons';
+import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
@@ -11,6 +11,7 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
+import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmWorkspace from '../components/film/FilmBoard';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
@@ -41,6 +42,7 @@ const FILM_PANEL_META = [
   { id: 'cast', title: 'Cast', icon: Users },
   { id: 'guide', title: 'Guide', icon: BookOpen },
   { id: 'soundtrack', title: 'Soundtrack', icon: Music },
+  { id: 'development', title: 'Development', icon: FolderOpen },
 ];
 
 function FilmLibrary() {
@@ -191,6 +193,8 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
   const soundtrack = useFilmSoundtrack({ work: data, onChange, onConflict: onReload });
   const finishing = useFilmFinishing({ work: data, onChange, onConflict: onReload });
   const previz = useFilmPreviz({ work: data, onChange, onConflict: onReload });
+  const development = useFilmDevelopment({ workId });
+  const developmentCount = development.artifacts.length;
   const busy = draft.saving || draft.switchingDraft;
   // A refresh cannot move the text either side of an open shot editor.
   editing.current = script || draft.dirty || busy;
@@ -308,6 +312,11 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
                 <summary className="port-studio-btn cursor-pointer">Export bundle</summary>
                 <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] rounded border border-port-border bg-port-card p-3 shadow-lg">
                   <p className="mb-2 text-xs text-port-text-muted">Preview, not a full backup. Voice assets are not included; verify bindings after import. External links and pending requests are kept as inactive references.</p>
+                  {developmentCount > 0 && (
+                    <p role="status" className="mb-2 text-xs text-port-warning">
+                      {plural(developmentCount, 'Development file')} {developmentCount === 1 ? 'stays' : 'stay'} on this machine and {developmentCount === 1 ? 'is' : 'are'} not included. Download the originals you need from the Development panel.
+                    </p>
+                  )}
                   <a className="port-studio-btn aria-disabled:opacity-50" aria-disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy}
                     href={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy ? undefined : `/api/writers-room/works/${encodeURIComponent(workId)}/film-bundle-stream`}
                     download="portos-film.zip">Download bundle (preview)</a>
@@ -367,6 +376,9 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
         soundtrack={soundtrack}
         finishing={finishing}
         previz={previz}
+        development={development}
+        drafts={data.drafts || []}
+        activeDraftId={data.activeDraftVersionId || null}
         plan={plan}
         title={data.title}
         body={draft.body}
