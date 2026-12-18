@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, NavLink } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
@@ -161,7 +161,8 @@ describe('RunsTab ?run= deep link', () => {
     expect(within(pinned).getByText('old prompt')).toBeInTheDocument();
     expect(api.getRun).toHaveBeenCalledTimes(1);
     expect(api.getRun.mock.calls[0][0]).toBe('run-old');
-    expect(api.getRunPrompt).toHaveBeenCalledWith('run-old', { silent: true });
+    // The pinned card renders before the passive effect that expands it runs.
+    await waitFor(() => expect(api.getRunPrompt).toHaveBeenCalledWith('run-old', { silent: true }));
   });
 
   it('keeps a failed by-id read distinct from a missing run and retries it', async () => {

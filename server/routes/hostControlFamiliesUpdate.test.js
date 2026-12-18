@@ -18,6 +18,7 @@ vi.mock('../services/auth.js', async (importOriginal) => ({
 
 const updateChecker = vi.hoisted(() => ({
   getRemoteInfo: vi.fn(),
+  clearStaleUpdateInProgress: vi.fn(),
 }));
 vi.mock('../services/updateChecker.js', () => updateChecker);
 
@@ -92,6 +93,11 @@ describe('host-control gate on update, brain-link and ask promote writes (#8742,
 
   it('refuses a remote caller before the self-update runs', async () => {
     await expectRemoteRefusal(mounts, ['post', '/api/update/execute', {}, selfUpdate.startPortosSelfUpdate]);
+  });
+
+  // The status read clears stale update locks, so refusal must precede it.
+  it('refuses a remote caller before the self-update status is read or written (#24004)', async () => {
+    await expectRemoteRefusal(mounts, ['get', '/api/update/status', undefined, updateChecker.clearStaleUpdateInProgress]);
   });
 
   it('keeps the pull, the turn promote and the flag-only conversation promote working for local and agent callers', async () => {

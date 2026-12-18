@@ -227,7 +227,7 @@ async function main(argv) {
 
 if (isDirectlyInvoked(import.meta.url)) {
   main(process.argv.slice(2)).then(() => process.exit(0), (error) => {
-    console.error(`❌ ${error.message}`);
+    console.error(`❌ prompt surface: ${error.message}`);
     process.exit(1);
   });
 }

@@ -415,18 +415,37 @@ function advanceAutoReview(projectId, runId) {
   return entry.promise;
 }
 
+// One failed advance can be shared by every caller coalesced onto it; halt once.
+const haltedFailures = new WeakSet();
+
+/**
+ * Advance from a background continuation (a director action's tail or a
+ * completion event). Nothing at boot advances a run again, so an unexpected
+ * step throw stops the run — resumable — instead of leaving it `running` with
+ * nothing in flight. Never rejects.
+ */
+function advanceAutoReviewSafely(projectId, runId) {
+  return advanceAutoReview(projectId, runId).catch(async (err) => {
+    if (err && typeof err === 'object') {
+      if (haltedFailures.has(err)) return null;
+      haltedFailures.add(err);
+    }
+    const message = err?.message || String(err);
+    console.error(`❌ Music Video auto-review ${short(runId)} step failed: ${message}`);
+    await halt(projectId, runId, { status: 'stopped', reason: `A step failed: ${message}`, error: message })
+      .then((out) => publish(projectId, out.project, out.run, { type: 'idle' }))
+      .catch((haltErr) => console.error(`❌ Music Video auto-review halt after step failure failed (projectId=${projectId}, runId=${runId}): ${haltErr.message}`));
+    return null;
+  });
+}
+
 // ---- director actions ----------------------------------------------------
 
 // A review can take minutes, so the director's request returns as soon as the
 // checkpoint is written; the advance continues in the background and reports
 // over the `auto-review` event.
 function advanceInBackground(projectId, runId) {
-  track(advanceAutoReview(projectId, runId).catch(async (err) => {
-    console.error(`❌ Music Video auto-review ${short(runId)} step failed: ${err.message}`);
-    await halt(projectId, runId, { status: 'stopped', reason: `A step failed: ${err.message}`, error: err.message })
-      .then((out) => publish(projectId, out.project, out.run, { type: 'idle' }))
-      .catch((haltErr) => console.error(`❌ Music Video auto-review halt after step failure failed (projectId=${projectId}, runId=${runId}): ${haltErr.message}`));
-  }));
+  track(advanceAutoReviewSafely(projectId, runId));
 }
 
 /** Start a run (explicit director request with limits). Returns `{ project, run }`. */
@@ -531,7 +550,7 @@ function continueFromEvent(projectId, pickRun) {
   return track(getProject(projectId)
     .then((project) => {
       const run = project ? pickRun(project) : null;
-      return run ? advanceAutoReview(projectId, run.id) : null;
+      return run ? advanceAutoReviewSafely(projectId, run.id) : null;
     }));
 }
 

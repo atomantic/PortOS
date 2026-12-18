@@ -10,8 +10,10 @@ export async function getSplashRuntimeStatus({ includeLogs = true, ...host } = {
   const supported = await supportsManagedSplash(host);
   const base = { supported, endpoint: `${SPLASH_ORIGIN}/v1` };
   if (!supported) return { ...base, recentLogs: [], state: 'unsupported', reason: SPLASH_UNSUPPORTED_REASON };
-  // Splash serves one model; the probe reports it whichever reviewed model it is.
-  const [managedState, endpointState] = await Promise.all([getSplashManagedState({ includeLogs }), probeSplashEndpoint()]);
+  // Splash serves one model. Read the managed selection first so the probe picks
+  // that model, not the default, when /v1/models also lists an alias.
+  const managedState = await getSplashManagedState({ includeLogs });
+  const endpointState = await probeSplashEndpoint(managedState.selectedModel || undefined);
   const status = { ...base, ...managedState, ...endpointState };
   if (managedState.managed) {
     if (endpointState.state === 'external' && endpointState.model === managedState.selectedModel) return { ...status, state: 'running' };

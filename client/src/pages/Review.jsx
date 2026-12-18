@@ -17,6 +17,7 @@ import ActionQueueRow, { safeExternalHttpUrl } from '../components/review/Action
 import ActionDetailDrawer from '../components/review/ActionDetailDrawer';
 import ReviewHistoryDisclosure from '../components/review/ReviewHistoryDisclosure';
 import Banner from '../components/ui/Banner';
+import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../lib/formatters';
@@ -48,12 +49,7 @@ const ACTION_VIEWS = [
 ];
 const ACTION_VIEW_IDS = new Set(ACTION_VIEWS.map(({ id }) => id));
 
-const queueItemKey = (itemOrId) => {
-  if (itemOrId && typeof itemOrId === 'object') {
-    return JSON.stringify([itemOrId.id || '', itemOrId.occurrence ?? '', itemOrId.revision ?? '']);
-  }
-  return JSON.stringify([itemOrId || '', '', '']);
-};
+const queueItemKey = (item) => JSON.stringify([item.id || '', item.occurrence ?? '', item.revision ?? '']);
 
 export default function Review() {
   const navigate = useNavigate();
@@ -74,6 +70,12 @@ export default function Review() {
   // canonical action identity, occurrence, and revision.
   const { data: queue, error: queueError, loading: queueLoading, refetch: fetchQueue } = useActionQueue(actionView);
   const [dismissedQueueIds, setDismissedQueueIds] = useState(() => new Set());
+  // Removed rows stay rendered (inert) until their collapse finishes, so focus can move on
+  // to a neighbor even when the refreshed snapshot already dropped them. Keyed by id like
+  // the rendered rows, so a new revision arriving mid-exit cannot strand an entry.
+  const [removingQueueRows, setRemovingQueueRows] = useState(() => new Map());
+  // The list stays mounted in a view after its last row leaves; it is the focus fallback.
+  const [emptiedView, setEmptiedView] = useState(null);
   const [resolvingQueueIds, setResolvingQueueIds] = useState(() => new Set());
   const [pendingHarnessUpdate, setPendingHarnessUpdate] = useState(null);
   const [updatingNode, setUpdatingNode] = useState(false);
@@ -105,6 +107,14 @@ export default function Review() {
   const queueItems = useMemo(
     () => (queue?.items || []).filter(i => !dismissedQueueIds.has(queueItemKey(i))),
     [queue, dismissedQueueIds]);
+  const queueRows = useMemo(() => {
+    const rows = [...queueItems];
+    for (const { item, index, view } of [...removingQueueRows.values()].sort((a, b) => a.index - b.index)) {
+      if (view === actionView && !rows.some(row => row.id === item.id)) rows.splice(index, 0, item);
+    }
+    return rows;
+  }, [queueItems, removingQueueRows, actionView]);
+  const showQueueList = queueRows.length > 0 || emptiedView === actionView;
   const queueSourceErrors = useMemo(
     () => Object.entries(queue?.sources || {}).filter(([, s]) => s.error),
     [queue]);
@@ -135,11 +145,32 @@ export default function Review() {
     }
   }, () => newTodo.trim());
 
-  const handleQueueDismiss = (itemOrId) => {
-    const key = queueItemKey(itemOrId);
+  // Counts drop the item at once; the row itself leaves in finishQueueExit.
+  const handleQueueDismiss = (item) => {
+    const index = queueRows.findIndex(row => row.id === item.id);
+    if (index >= 0) {
+      setRemovingQueueRows(prev => new Map(prev).set(item.id, { item, index, view: actionView }));
+      setEmptiedView(actionView);
+    }
+    setDismissedQueueIds(prev => new Set(prev).add(queueItemKey(item)));
+  };
+
+  const finishQueueExit = (id) => {
+    setRemovingQueueRows(prev => {
+      const next = new Map(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  // A local dismissal only bridges the refresh. The server's snapshot then decides,
+  // so an unsnoozed or reopened item with the same key shows again.
+  const refetchAfterDismiss = async (item) => {
+    await fetchQueue();
+    const key = queueItemKey(item);
     setDismissedQueueIds(prev => {
       const next = new Set(prev);
-      next.add(key);
+      next.delete(key);
       return next;
     });
   };
@@ -157,17 +188,19 @@ export default function Review() {
 
   const handleGitHubUpdated = (item, notification) => {
     const handled = notification.state !== 'open' || !notification.unread || notification.readOnGithub;
-    if (handled) handleQueueDismiss(item);
-    if ((notification.mutedInPortOS || handled) && actionId === item.id) {
+    // A muted alert leaves the queue too, so it exits the same way.
+    const leaving = handled || notification.mutedInPortOS;
+    if (leaving) handleQueueDismiss(item);
+    if (leaving && actionId === item.id) {
       navigate(`/review?view=${actionView}`, { replace: true });
     }
-    void fetchQueue();
+    void (leaving ? refetchAfterDismiss(item) : fetchQueue());
   };
 
   const reconcileQueueOperation = async (item) => {
     // Dismiss immediately, then re-read the canonical source for status views.
     handleQueueDismiss(item);
-    await fetchQueue();
+    await refetchAfterDismiss(item);
     // The refresh can remove the drawer while its action is still in the URL.
     const route = currentActionRoute.current;
     if (actionId === item.id && route?.actionId === actionId && route.actionView === actionView) {
@@ -204,6 +237,8 @@ export default function Review() {
 
   const setActionView = (view) => {
     setDismissedQueueIds(new Set());
+    setRemovingQueueRows(new Map());
+    setEmptiedView(null);
     updateParams({ view });
   };
 
@@ -260,7 +295,7 @@ export default function Review() {
               todos, Ask, CoS, GitHub, Messages, Health, and Backups. Shown whenever there
               are items OR a source failed to load (so the degraded-source notice
               isn't hidden behind an otherwise-empty queue). */}
-          {(queueItems.length > 0 || queueSourceErrors.length > 0 || queue?.partial) && (
+          {(showQueueList || queueSourceErrors.length > 0 || queue?.partial) && (
             <section className="@container/page bg-port-card border border-port-border rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -273,29 +308,35 @@ export default function Review() {
                   </span>
                 )}
               </div>
-              {queueItems.length > 0 && (
-                <div className="space-y-2">
-                  {queueItems.map(item => (
-                    <ActionQueueRow
+              {showQueueList && (
+                <div tabIndex={-1} role="group" aria-label="Action list">
+                  {queueRows.map(item => (
+                    <CollapsibleListItem
                       key={item.id}
-                      item={item}
-                      onSelect={handleQueueSelect}
-                      onDrill={handleQueueDrill}
-                      onResolve={handleQueueResolve}
-                      onPromoteAsk={handleQueuePromoteAsk}
-                      onTriage={handleQueueTriage}
-                      onFeedbackSaved={fetchQueue}
-                      onGitHubUpdated={handleGitHubUpdated}
-                      onNodeUpdate={runNodeUpdate}
-                      nodeUpdatePending={updatingNode || nodeRestarting || Boolean(pendingHarnessUpdate)}
-                      onHarnessUpdate={setPendingHarnessUpdate}
-                      harnessUpdatePending={Boolean(pendingHarnessUpdate) || updatingNode || nodeRestarting}
-                      harnessWarningDays={harnessWarningDays}
-                      onHarnessWarningDays={saveHarnessWarningDays}
-                      actionLink={`/review/${encodeURIComponent(item.id)}?view=${actionView}`}
-                      detailOpen={item.id === actionId}
-                      resolving={resolvingQueueIds.has(item.id)}
-                    />
+                      removing={removingQueueRows.has(item.id)}
+                      onExited={() => finishQueueExit(item.id)}
+                      spacing="0.5rem"
+                    >
+                      <ActionQueueRow
+                        item={item}
+                        onSelect={handleQueueSelect}
+                        onDrill={handleQueueDrill}
+                        onResolve={handleQueueResolve}
+                        onPromoteAsk={handleQueuePromoteAsk}
+                        onTriage={handleQueueTriage}
+                        onFeedbackSaved={fetchQueue}
+                        onGitHubUpdated={handleGitHubUpdated}
+                        onNodeUpdate={runNodeUpdate}
+                        nodeUpdatePending={updatingNode || nodeRestarting || Boolean(pendingHarnessUpdate)}
+                        onHarnessUpdate={setPendingHarnessUpdate}
+                        harnessUpdatePending={Boolean(pendingHarnessUpdate) || updatingNode || nodeRestarting}
+                        harnessWarningDays={harnessWarningDays}
+                        onHarnessWarningDays={saveHarnessWarningDays}
+                        actionLink={`/review/${encodeURIComponent(item.id)}?view=${actionView}`}
+                        detailOpen={item.id === actionId}
+                        resolving={resolvingQueueIds.has(item.id)}
+                      />
+                    </CollapsibleListItem>
                   ))}
                 </div>
               )}

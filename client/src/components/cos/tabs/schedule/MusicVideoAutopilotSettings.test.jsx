@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 
 vi.mock('../../../../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
 vi.mock('../../../../services/apiMoodBoard.js', () => ({
@@ -64,6 +64,22 @@ describe('MusicVideoAutopilotSettings', () => {
       tools: ['image:local'], budgetUsd: 8, instrumental: true, ideaTags: ['song'], moodBoardId: 'mb-1',
       limits: { maxGenerations: 10, maxReviewAttempts: 5 },
     });
+  });
+
+  it('reports unsaved edits until they are saved, and sends one PATCH for a double submit', async () => {
+    let finish;
+    const onUpdate = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    const onDirtyChange = vi.fn();
+    render(<MusicVideoAutopilotSettings taskType="music-video-autopilot" config={{}} onUpdate={onUpdate} updating={false} setUpdating={() => {}} onDirtyChange={onDirtyChange} />);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    fireEvent.change(screen.getByLabelText('Budget cap (USD)'), { target: { value: '8' } });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByText('Save settings'));
+    fireEvent.click(screen.getByText('Save settings'));
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    await act(async () => finish(true));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 
   it('grants and revokes scheduled approvals through the Video settings', async () => {

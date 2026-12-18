@@ -213,7 +213,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
 
 if (isDirectlyInvoked(import.meta.url)) {
   main().catch(err => {
-    console.error(`❌ ${err.message}`);
+    console.error(`❌ jira create ticket: ${err.message}`);
     process.exit(1);
   });
 }

@@ -7,7 +7,14 @@
  */
 
 import { SOCKET_MEDIA_MAX_BYTES } from '../lib/socketPayloadLimits.js';
-import { FABLE_LOOM_PLAY_TEXT_MAX_LENGTH, hostedPlaybackUpdateSchema, hostedSpeechDoneSchema, hostedTextTurnSchema } from '../lib/fableLoom/fableLoomValidation.js';
+import {
+  FABLE_LOOM_PLAY_TEXT_MAX_LENGTH,
+  hostedAudioTargetSchema,
+  hostedEpisodeSwitchSchema,
+  hostedPlaybackUpdateSchema,
+  hostedSpeechDoneSchema,
+  hostedTextTurnSchema,
+} from '../lib/fableLoom/fableLoomValidation.js';
 // Lazy-loaded on first `/fableloom-hosted` client connection so the FableLoom
 // hosted-session service graph stays out of the server boot closure.
 let hostedSessionMod = null;
@@ -56,15 +63,17 @@ export function getHostedNamespace() {
   return hostedNsInstance;
 }
 
-export function registerFableLoomHostedNamespace(io) {
-  if (!io || typeof io.of !== 'function') return null;
-
-  const ns = io.of('/fableloom-hosted');
+/**
+ * Build the namespace's handshake gate and connection handler without attaching them,
+ * so `services/socket.js` can mount the namespace eagerly and load this module on the
+ * first guest handshake.
+ */
+export function createFableLoomHostedHandlers(io, ns) {
   hostedNsInstance = ns;
 
   // `io.use(socketAuthGate)` only covers the default namespace, so every role
   // here must authenticate with this session's join token.
-  ns.use(async (socket, next) => {
+  const authenticate = async (socket, next) => {
     try {
       const auth = socket.handshake.auth || {};
       const query = socket.handshake.query || {};
@@ -103,7 +112,7 @@ export function registerFableLoomHostedNamespace(io) {
     } catch (err) {
       return next(new Error(`AUTH_ERROR: ${err?.message || err}`));
     }
-  });
+  };
 
   const attachHostedConnection = (socket, hostedSession) => {
     const { hostedSessionId: sessionId, hostedRole: role } = socket;
@@ -191,9 +200,14 @@ export function registerFableLoomHostedNamespace(io) {
 
     socket.on('hosted:audio:target', async (data) => {
       if (socket.hostedRole !== 'host') return;
+      const parsed = hostedAudioTargetSchema.safeParse(data);
+      if (!parsed.success) {
+        socket.emit('hosted:error', { code: 'VALIDATION_ERROR', message: 'target must be host or audience' });
+        return;
+      }
       try {
         // The hosted:session:sync broadcast inside updateHostedSession carries audioTarget.
-        await hostedSession.updateHostedSession(sessionId, { audioTarget: data?.target }, { io });
+        await hostedSession.updateHostedSession(sessionId, { audioTarget: parsed.data.target }, { io });
       } catch (err) {
         socket.emit('hosted:error', { code: 'TARGET_UPDATE_FAILED', message: err.message });
       }
@@ -207,13 +221,13 @@ export function registerFableLoomHostedNamespace(io) {
     // room left to answer with a second error frame.
     socket.on('hosted:episode:switch', async (data) => {
       if (socket.hostedRole !== 'host') return;
-      const episodeId = typeof data?.episodeId === 'string' ? data.episodeId : null;
-      if (!episodeId) {
+      const parsed = hostedEpisodeSwitchSchema.safeParse(data);
+      if (!parsed.success) {
         socket.emit('hosted:error', { code: 'EPISODE_ID_REQUIRED', message: 'episodeId is required' });
         return;
       }
       try {
-        await hostedSession.switchHostedEpisode(sessionId, episodeId, { io });
+        await hostedSession.switchHostedEpisode(sessionId, parsed.data.episodeId, { io });
       } catch (err) {
         socket.emit('hosted:error', { code: err.code || 'EPISODE_SWITCH_FAILED', message: err.message });
       }
@@ -369,7 +383,7 @@ export function registerFableLoomHostedNamespace(io) {
     });
   };
 
-  ns.on('connection', (socket) => {
+  const onConnection = (socket) => {
     // Handshake middleware populates `hostedSessionMod` before connection fires;
     // keep the fast path synchronous so listeners attach before client frames
     // arrive, with an async fallback for callers invoking connection directly.
@@ -383,8 +397,17 @@ export function registerFableLoomHostedNamespace(io) {
         console.error(`❌ Failed to load FableLoom hosted session service: ${err?.message || err}`);
         socket.disconnect?.(true);
       });
-  });
+  };
 
+  return { authenticate, onConnection };
+}
+
+export function registerFableLoomHostedNamespace(io) {
+  if (!io || typeof io.of !== 'function') return null;
+  const ns = io.of('/fableloom-hosted');
+  const { authenticate, onConnection } = createFableLoomHostedHandlers(io, ns);
+  ns.use(authenticate);
+  ns.on('connection', onConnection);
   return ns;
 }
 

@@ -41,7 +41,7 @@ import LocalPersistentMindSetupCard from './LocalPersistentMindSetupCard.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
 import LocalLlmBackendCard from './LocalLlmBackendCard.jsx';
 import DownloadPreflightConfirm from '../models/DownloadPreflightConfirm.jsx';
-import { LOCAL_LLM_BACKENDS as BACKENDS, localLlmBackendLabel as labelFor } from '../../lib/localLlmBackends.js';
+import { LOCAL_LLM_BACKENDS as BACKENDS, localLlmBackendLabel as labelFor, isTerminalLocalLlmProgress } from '../../lib/localLlmBackends.js';
 
 // Summarize a migrate result for the success toast (per-model statuses → counts).
 function summarizeMigrate(r) {
@@ -166,10 +166,15 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     const stopReconcile = subscribeSocketReconcile(recover);
     return () => stopReconcile();
   }, [loadRuntime]);
+  const [setupSignal, setSetupSignal] = useState(0);
+  const handleProgress = useCallback((frame) => {
+    applyBundleProgress(frame);
+    if (isTerminalLocalLlmProgress(frame)) setSetupSignal((signal) => signal + 1);
+  }, [applyBundleProgress]);
   const {
     status, loading, loadStatus, runAction, installBackend: installRuntimeBackend,
     actionInProgress, busy, progressMsg, confirmAction, setConfirmAction,
-  } = useLocalLlmStatus({ onRefresh: refreshRuntimes, onProgress: applyBundleProgress });
+  } = useLocalLlmStatus({ onRefresh: refreshRuntimes, onProgress: handleProgress });
   const confirmOpenerRef = useRef(null);
   const openConfirmation = (action, opener) => {
     confirmOpenerRef.current = opener;
@@ -313,9 +318,13 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       return r;
     }),
     null,
-    { onError: (err) => toast.error(`Slotstream download failed: ${err.message}`) },
-  ).then(() => {
-    clearSlotstreamDownload();
+    { onError: (err) => {
+      // A 409 means another transfer owns the bar; leave it alone.
+      if (err?.code !== 'SLOTSTREAM_DOWNLOAD_IN_PROGRESS') clearSlotstreamDownload();
+      toast.error(`Slotstream download failed: ${err.message}`);
+    } },
+  ).then((result) => {
+    if (result) clearSlotstreamDownload();
     return loadRuntime('slotstream');
   });
   const slotstreamDownloadModel = (model) => requestWeightDownload({
@@ -328,7 +337,14 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   // terminal 'canceled' frame from the transfer.
   const [cancelSlotstreamDownload, cancellingSlotstreamDownload] = useAsyncAction(async (model) => {
     const result = await cancelSlotstreamModelDownload(model, { silent: true });
-    toast.info(result?.cancelled ? 'Cancelling checkpoint download…' : 'No checkpoint download is running');
+    if (result?.cancelled) {
+      toast.info('Cancelling checkpoint download…');
+      return;
+    }
+    // Nothing is running server-side, so any remaining bar is stale.
+    toast.info('No checkpoint download is running');
+    clearSlotstreamDownload();
+    loadRuntime('slotstream');
   }, { errorMessage: 'Could not cancel the checkpoint download' });
   const slotstreamRemove = (model, onRemoved) => runAction(
     'slotstream-remove',
@@ -373,7 +389,8 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     }),
     null,
     { onError: (err) => {
-      if (err.code === 'MTPLX_PULL_FAILED') clearMtplxDownload();
+      // BUSY means another pull owns the bar; every other failure leaves none running.
+      if (err?.code !== 'MTPLX_PULL_BUSY') clearMtplxDownload();
       toast.error(`MTPLX download failed: ${err.message}`);
     } },
   ).then((result) => {
@@ -382,8 +399,13 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   });
   const [cancelMtplxPull, cancellingMtplxPull] = useAsyncAction(async () => {
     const result = await cancelMtplxModelPull({ silent: true });
-    if (result.cancelled) toast.info('Cancelling checkpoint download…');
-    else toast.info('No checkpoint download is running');
+    if (result?.cancelled) {
+      toast.info('Cancelling checkpoint download…');
+      return;
+    }
+    toast.info('No checkpoint download is running');
+    clearMtplxDownload();
+    loadRuntime('mtplx');
   });
   const mtplxPull = (model) => requestWeightDownload({
     title: 'Download MTPLX checkpoint',
@@ -607,7 +629,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       <details className="bg-port-card border border-port-border rounded-xl p-4">
         <summary className="cursor-pointer text-sm font-medium text-gray-300">Setup guidance and recommendations</summary>
         <div className="mt-4 space-y-4">
-          <LocalPersistentMindSetupCard />
+          <LocalPersistentMindSetupCard progressSignal={setupSignal} />
           <HardwareLlmRecommendation />
         </div>
       </details>

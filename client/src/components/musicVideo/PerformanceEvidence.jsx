@@ -80,7 +80,7 @@ export default function PerformanceEvidence({ clipSrc, instruction, temporal = n
 
   return (
     <div className="min-w-0 w-full space-y-2 text-xs" aria-label="Performance evidence">
-      <video ref={video} src={clipSrc} controls muted playsInline preload="metadata"
+      <video aria-label="Performance evidence clip" ref={video} src={clipSrc} controls muted playsInline preload="metadata"
         className="w-full max-w-md aspect-video rounded border border-port-border"
         onVolumeChange={() => { if (video.current) video.current.muted = true; }}
         onPlay={play} onPause={pause} onEnded={pause} onSeeking={sync} onTimeUpdate={stopAtOut}

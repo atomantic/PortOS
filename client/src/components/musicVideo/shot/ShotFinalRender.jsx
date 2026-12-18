@@ -94,7 +94,7 @@ export default function ShotFinalRender({ project, scene, onChange, onLocal, fie
       {failed && failedError && <p role="alert" className="break-words text-[11px] text-port-error">{failedError}</p>}
       {playing && file && (
         // The rendered shot as the final render cuts it: film look and text, without the song.
-        <video key={file} src={musicVideoShotRenderUrl(projectId, file)} controls autoPlay loop muted playsInline className="w-full rounded bg-black" />
+        <video aria-label="Final shot render video" key={file} src={musicVideoShotRenderUrl(projectId, file)} controls autoPlay loop muted playsInline className="w-full rounded bg-black" />
       )}
       <ShotColorMatch project={project} scene={scene} onApplied={onLocal} fieldId={fieldId} />
       <ShotFilmLook project={project} scene={scene} onChange={patch => { setPlaying(false); onChange(patch); }} fieldId={fieldId} />

@@ -1,7 +1,13 @@
+import { appListResponse, appRecord } from '../../lib/apiContracts/responseSchemas.js';
 import { callRoute } from '../../test/helpers/hostControlTestHarness.js';
 import { recordingOperatorIo } from '../../test/recordingOperatorIo.js';
 vi.mock('../../services/appQualityFederation.js', () => ({ exportPortosQuality: vi.fn() }));
 import { exportPortosQuality } from '../../services/appQualityFederation.js';
+// The federation route gates on the peer registry before exporting (authorizePeerPull).
+vi.mock('../../services/instances.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  getPeers: async () => [{ id: 'peer-record', instanceId: 'peer', enabled: true, syncEnabled: true, directions: ['outbound'] }],
+}));
 vi.mock('../../services/appQuality.js', () => ({ getAppQualityHistory: vi.fn(async () => ({ points: [], days: 90 })), enrichAppsWithQuality: vi.fn(async apps => apps.map(app => ({ ...app, quality: { score: 75 } }))) }));
 vi.mock('../../services/appQualitySnapshotFile.js', () => ({ publishAppQualitySnapshot: vi.fn(async () => ({ published: true, hash: 'abc1234', path: '.quality.json' })) }));
 vi.mock('../../services/appLaneHealth.js', () => ({ getAppLaneHealth: vi.fn(async () => ({ available: true, windowDays: 60, lanes: [] })) }));
@@ -121,7 +127,11 @@ describe('Apps CRUD Routes', () => {
     errorEvents.on('error', onError);
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const refused = await request(app).get('/api/apps/quality-federation');
+      // An unidentified caller is refused before any export runs.
+      const exports = exportPortosQuality.mock.calls.length;
+      expect((await request(app).get('/api/apps/quality-federation')).status).toBe(403);
+      expect(exportPortosQuality).toHaveBeenCalledTimes(exports);
+      const refused = await request(app).get('/api/apps/quality-federation').set('X-PortOS-Instance-Id', 'peer');
       expect(refused.status).toBe(403);
       expect(refused.body.code).toBe('PEER_PULL_FORBIDDEN');
       expect(onError).toHaveBeenCalledWith(expect.objectContaining({
@@ -209,6 +219,7 @@ describe('Apps CRUD Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body).toHaveLength(1);
       expect(response.body[0].overallStatus).toBe('online');
+      expect(appListResponse.safeParse(response.body)).toMatchObject({ success: true });
     });
 
     it('flags non-git directories with isGitRepo and leaves a missing directory unknown', async () => {
@@ -575,6 +586,7 @@ describe('Apps CRUD Routes', () => {
 
       expect(response.status).toBe(201);
       expect(response.body.id).toBe('app-001');
+      expect(appRecord.safeParse(response.body)).toMatchObject({ success: true });
       expect(appsService.createApp).toHaveBeenCalledWith(expect.objectContaining({ name: 'New App' }));
       expect(appsService.notifyAppsChanged).toHaveBeenCalledWith('create', 'app-001');
     });

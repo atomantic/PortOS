@@ -158,8 +158,8 @@ export const cancelLocalLlmInstall = (backend, modelId, options = {}) =>
 export const deleteLocalLlmModel = (backend, modelId, options = {}) =>
   request('/local-llm/delete', { method: 'POST', body: JSON.stringify({ backend, modelId }), ...options });
 
-export const installLocalLlmBackend = (backend) =>
-  request('/local-llm/install-backend', { method: 'POST', body: JSON.stringify({ backend }) });
+export const installLocalLlmBackend = (backend, options = {}) =>
+  request('/local-llm/install-backend', { method: 'POST', body: JSON.stringify({ backend }), ...options });
 
 // Upgrade an already-installed backend in place (Homebrew on macOS, official
 // Ollama script on Linux). The pull-model path uses this on the OLLAMA_OUTDATED
@@ -167,8 +167,8 @@ export const installLocalLlmBackend = (backend) =>
 export const upgradeLocalLlmBackend = (backend, { acknowledgeBusy, ...options } = {}) =>
   request('/local-llm/upgrade-backend', { method: 'POST', body: JSON.stringify({ backend, acknowledgeBusy }), ...options });
 
-export const controlOllamaService = (action) =>
-  request('/local-llm/ollama-service', { method: 'POST', body: JSON.stringify({ action }) });
+export const controlOllamaService = (action, options = {}) =>
+  request('/local-llm/ollama-service', { method: 'POST', body: JSON.stringify({ action }), ...options });
 
 // Start/stop LM Studio's local server through its own `lms` CLI. No
 // enable/disable counterpart — launch-at-login belongs to the LM Studio app.

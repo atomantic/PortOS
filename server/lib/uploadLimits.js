@@ -21,3 +21,7 @@ export const MAX_SCREENSHOT_BYTES = 10 * 1024 * 1024;
 
 // Assistant speech WAV is sent to the local avatar worker through a bounded pipe.
 export const MAX_AVATAR_WAV_BYTES = 2 * 1024 * 1024;
+
+// A film soundtrack runs for the whole picture: four minutes of 24-bit/96 kHz
+// stereo WAV is about 140 MB, well past the background-music cap.
+export const SOUNDTRACK_UPLOAD_MAX_BYTES = 256 * 1024 * 1024;

@@ -1,5 +1,6 @@
 /** Inspects resident Ollama context sizes and coordinates context-window reloads with in-flight callers. */
 
+import { createMutex } from '../../lib/asyncMutex.js'
 import { withOllamaContextEnv } from '../../lib/ollamaContext.js'
 import {
   appliedEnvCopy,
@@ -52,6 +53,8 @@ async function getRuntimeContextLength(selectedModel = null) {
 const inFlightWork = new Set()
 let drainWaiters = []
 let reloadGate = null
+// Serializes `ensureContextWindow`: concurrent callers must not overlap restarts or clobber each other's gate.
+const withContextLock = createMutex()
 export const CONTEXT_RELOAD_DRAIN_TIMEOUT_MS = 120_000
 
 /**
@@ -106,6 +109,22 @@ async function getResidentModelContext(model) {
 }
 
 /**
+ * Run a daemon restart while holding `reloadGate`, so new runs wait in
+ * `beginOllamaWorkAfterReload` until the restart settles. Only called inside
+ * `withContextLock`, so the gate is never overwritten or cleared by another caller.
+ */
+async function withReloadGate(work) {
+  let openGate
+  reloadGate = new Promise((resolve) => { openGate = resolve })
+  try {
+    return await work()
+  } finally {
+    reloadGate = null
+    openGate()
+  }
+}
+
+/**
  * Hold the Ollama daemon at (at least) `contextLength` tokens, reloading it with
  * that window when it is running at a smaller one.
  *
@@ -119,7 +138,10 @@ async function getResidentModelContext(model) {
  * @param {string|null} [selectedModel] - model the next request will use
  * @returns {Promise<{ applied: boolean, reason: string, contextLength: number|null, runtimeContextLength?: number|null, error?: string }>}
  */
-async function ensureContextWindow(contextLength, selectedModel = null) {
+const ensureContextWindow = (contextLength, selectedModel = null) =>
+  withContextLock(() => ensureContextWindowLocked(contextLength, selectedModel))
+
+async function ensureContextWindowLocked(contextLength, selectedModel) {
   const target = Number(contextLength) > 0 ? Math.floor(Number(contextLength)) : null
   if (!target) return { applied: false, reason: 'not-configured', contextLength: null }
 
@@ -135,7 +157,7 @@ async function ensureContextWindow(contextLength, selectedModel = null) {
   const env = withOllamaContextEnv(appliedEnvCopy(), target)
 
   if (!(await checkOllamaAvailable(true))) {
-    return { ...(await restartWithEnv(env, { tuning: false })), contextLength: target }
+    return { ...(await withReloadGate(() => restartWithEnv(env, { tuning: false }))), contextLength: target }
   }
 
   if (Number(getAppliedContextLength()) >= target && await daemonStillLatched()) {
@@ -179,13 +201,10 @@ async function ensureContextWindow(contextLength, selectedModel = null) {
   // the daemon. Everything below was the same ladder written twice.
   // The gate holds new runs (`beginOllamaWorkAfterReload`) until the restart settles, so none starts on a
   // daemon that is about to be killed.
-  let openGate
-  reloadGate = new Promise((resolve) => { openGate = resolve })
-  try {
-    return { ...(await restartWithEnv(env, { tuning: false })), contextLength: target, runtimeContextLength: currentRuntime }
-  } finally {
-    reloadGate = null
-    openGate()
+  return {
+    ...(await withReloadGate(() => restartWithEnv(env, { tuning: false }))),
+    contextLength: target,
+    runtimeContextLength: currentRuntime
   }
 }
 

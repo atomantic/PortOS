@@ -346,7 +346,9 @@ describe.skipIf(process.platform === 'win32')('offline database cutover', () => 
     successor();
     journal.enterCoordinatorWorker(operation.id, token);
     journal.transition(operation.id, token, 'verifying', 'verified');
-    await new Promise(resolve => setTimeout(resolve, 200));
+    // A server booting at `verified` proves itself and is held too. Its whole
+    // startup also gives the first one many polls in which to slip through.
+    await waitForProof(cutover.launchServer(docker));
     expect(serverEvents().filter(line => line.startsWith('server booted'))).toEqual([]);
     expect(() => journal.assertAdmission()).toThrow();
 

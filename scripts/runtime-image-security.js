@@ -486,7 +486,7 @@ if (isDirectlyInvoked(import.meta.url)) {
   try {
     process.exitCode = runCli(process.argv.slice(2));
   } catch (error) {
-    console.error(`❌ ${error.message}`);
+    console.error(`❌ runtime image security: ${error.message}`);
     process.exitCode = 1;
   }
 }

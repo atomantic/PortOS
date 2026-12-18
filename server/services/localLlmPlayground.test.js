@@ -302,6 +302,23 @@ describe('runLocalLlmTest timeout/abort contract', () => {
     expect(result.text).toBe('thinking aloud');
   });
 
+  it('returns accumulated reasoning on a completed run, separate from the answer', async () => {
+    stubStream(makeReader([sse({ reasoning: 'thinking ' }), sse({ reasoning: 'aloud' }), sse({ content: 'Answer.' })], { abort: false }));
+
+    const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 });
+
+    expect(result.text).toBe('Answer.');
+    expect(result.reasoning).toBe('thinking aloud');
+  });
+
+  it('omits reasoning when there is none or it merely duplicates the text', async () => {
+    stubStream(makeReader([sse({ content: 'Answer.' })], { abort: false }));
+    expect(await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 })).not.toHaveProperty('reasoning');
+
+    stubStream(makeReader([sse({ reasoning: 'only thinking' })], { abort: false }));
+    expect(await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 })).not.toHaveProperty('reasoning');
+  });
+
   it('records TTFT for a reasoning-only run (reasoning marks first-chunk timing)', async () => {
     stubStream(makeReader([sse({ reasoning: 'hmm' })], { abort: false }));
 
@@ -605,6 +622,38 @@ describe('endpoint runtimes in the Playground', () => {
     expect(global.fetch).not.toHaveBeenCalled();
     releaseLocalSlot('http://127.0.0.1:9100/v1');
     expect(isLocalEndpointBusy('http://127.0.0.1:9100/v1')).toBe(false);
+  });
+
+  it('runEndpointLlmTest itself holds the endpoint gate (assessments and capability tests call it directly)', async () => {
+    _resetLocalLlmSlotsForTests();
+    const endpoint = 'http://127.0.0.1:9100/v1';
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => ({
+      read: vi.fn(async () => { await gate; return { done: true, value: undefined }; }),
+      cancel: vi.fn(async () => {}),
+    }) } });
+    const running = runEndpointLlmTest({ runtime: 'mtplx', endpoint, modelId: 'm', prompt: 'hi' });
+    await vi.waitFor(() => expect(isLocalEndpointBusy(endpoint)).toBe(true));
+    release();
+    await running;
+    expect(isLocalEndpointBusy(endpoint)).toBe(false);
+  });
+
+  it('runEndpointLlmTest resolves a canceled result when aborted while queued, leaking no slot', async () => {
+    _resetLocalLlmSlotsForTests();
+    const endpoint = 'http://127.0.0.1:9100/v1';
+    const { acquireLocalSlot, releaseLocalSlot } = await import('../lib/localLlmConcurrency.js');
+    await acquireLocalSlot(endpoint);
+    global.fetch = vi.fn();
+    const controller = new AbortController();
+    const queued = runEndpointLlmTest({ runtime: 'mtplx', endpoint, modelId: 'm', prompt: 'hi', signal: controller.signal });
+    await Promise.resolve();
+    controller.abort();
+    expect(await queued).toMatchObject({ canceled: true, backend: 'mtplx', endpoint });
+    expect(global.fetch).not.toHaveBeenCalled();
+    releaseLocalSlot(endpoint);
+    expect(isLocalEndpointBusy(endpoint)).toBe(false);
   });
 
   it('returns an inline error, not a throw, when the daemon is down', async () => {

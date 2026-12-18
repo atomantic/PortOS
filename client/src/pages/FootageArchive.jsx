@@ -29,7 +29,7 @@ function ArchiveShot({ shot, selected, onSelect, onDownload, busy }) {
   return (
     <article className="min-w-0 overflow-hidden rounded-xl border border-port-border bg-port-card">
       <div className="relative grid aspect-video place-items-center overflow-hidden bg-black text-white">
-        {selected && shot.localVideoUrl ? <video className="h-full w-full" src={shot.localVideoUrl} controls playsInline preload="metadata" />
+        {selected && shot.localVideoUrl ? <video aria-label="Footage archive shot video" className="h-full w-full" src={shot.localVideoUrl} controls playsInline preload="metadata" />
           : <>
             {shot.posterUrl ? <img className="absolute inset-0 h-full w-full object-contain" src={shot.posterUrl} alt="" loading="lazy" />
               : <Film size={36} aria-hidden="true" />}

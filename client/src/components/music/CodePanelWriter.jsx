@@ -54,14 +54,14 @@ function Composer({ score, busy, disabled, code, writing, brief, filmTooLong, wr
   );
 }
 
-function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, score, synthStudio, code, enabled, audioReference }) {
+function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, score, synthStudio, previewRevision, code, enabled, audioReference }) {
   const { instructions, originalError, constrained } = score;
   const freshBody = {
     description: description.trim(), lyrics: lyrics.trim(), scene, guidance: instructions, language,
     ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
     ...(audioReference ? { audioReference } : {}),
   };
-  const separateInputs = synthStudio && !!code.trim();
+  const separateInputs = (synthStudio || previewRevision) && !!code.trim();
   const freshPreview = useModelInputPreview(previewMusicCode, freshBody, { enabled: separateInputs && enabled && !constrained });
   const sentPreview = useModelInputPreview(previewMusicCode, {
     ...freshBody,
@@ -152,7 +152,7 @@ export function useCodeWriter({ mountedRef, briefOverLimit, codeOverLimit, brief
   return { writeError, downloadableSource, recovering, writing, write, recoverLastRun };
 }
 
-export function CodePanelWriter({ writer, score, studio, synthStudio, briefField, hasCode, locked, serverRendered,
+export function CodePanelWriter({ writer, score, studio, synthStudio, previewRevision, briefField, hasCode, locked, serverRendered,
   referenceKey, audioReference, setReferenceSummary, guidance, setGuidance, disabled, busy, code, brief, filmTooLong,
   codeOverLimit, briefOverLimit, description, lyrics, scene, language, fixedLengthSec, providerPicker, lengthField }) {
   const { writeError, downloadableSource, recovering, writing, write, recoverLastRun } = writer;
@@ -196,7 +196,7 @@ export function CodePanelWriter({ writer, score, studio, synthStudio, briefField
   );
   const sentInput = (
     <InputPreviews description={description} lyrics={lyrics} scene={scene} language={language} fixedLengthSec={fixedLengthSec}
-      score={score} synthStudio={synthStudio} code={code} enabled={!!brief && !filmTooLong} audioReference={audioReference} />
+      score={score} synthStudio={synthStudio} previewRevision={previewRevision} code={code} enabled={!!brief && !filmTooLong} audioReference={audioReference} />
   );
   // The studio keeps the AI in one compact block above the code; the panel spreads it over the top.
   return  studio ? (

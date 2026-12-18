@@ -12,6 +12,7 @@ import useFeatureUsageBeacon from './components/featureUsage/useFeatureUsageBeac
 import { readShellBootstrap } from './services/shellBootstrap.js';
 import { lazyWithReload } from './lib/lazyWithReload';
 import lazyDomainRoutes from './routes/lazyDomainRoutes';
+import { RedirectWithSearch, UniverseRouteRedirect } from './routes/redirects';
 import useDocumentTitle from './hooks/useDocumentTitle.js';
 
 // Direct links to other pages should not download the dashboard's grid/editor.
@@ -34,37 +35,11 @@ const Timeline = lazyWithReload(() => import('./pages/Timeline'));
 const Goals = lazyWithReload(() => import('./pages/Goals'));
 const ChiefOfStaff = lazyWithReload(() => import('./pages/ChiefOfStaff'));
 const Ask = lazyWithReload(() => import('./pages/Ask'));
-const MediaGen = lazyWithReload(() => import('./pages/MediaGen'));
-const ImageGen = lazyWithReload(() => import('./pages/ImageGen'));
-const RunwayCreative = lazyWithReload(() => import('./pages/RunwayCreative'));
-const GifGen = lazyWithReload(() => import('./pages/GifGen'));
-const VideoGen = lazyWithReload(() => import('./pages/VideoGen'));
-const PromptFromMediaPage = lazyWithReload(() => import('./pages/PromptFromMediaPage'));
-const MediaHistory = lazyWithReload(() => import('./pages/MediaHistory'));
-const MediaAnnotate = lazyWithReload(() => import('./pages/MediaAnnotate'));
-const FootageArchive = lazyWithReload(() => import('./pages/FootageArchive'));
-const MediaCollections = lazyWithReload(() => import('./pages/MediaCollections'));
-const MediaCollectionDetail = lazyWithReload(() => import('./pages/MediaCollectionDetail'));
-const MediaCollectionSyncView = lazyWithReload(() => import('./pages/MediaCollectionSyncView'));
-const Media3DWorkspace = lazyWithReload(() => import('./pages/Media3DWorkspace'));
-const ThreejsModels = lazyWithReload(() => import('./pages/ThreejsModels'));
 const HtmlPages = lazyWithReload(() => import('./pages/HtmlPages'));
-const Media3D = lazyWithReload(() => import('./pages/Media3D'));
-const BlenderModelDetail = lazyWithReload(() => import('./pages/BlenderModelDetail'));
-const Media3DDetail = lazyWithReload(() => import('./pages/Media3DDetail'));
-const ThreejsModelDetail = lazyWithReload(() => import('./pages/ThreejsModelDetail'));
 const Authors = lazyWithReload(() => import('./pages/Authors'));
 const Music = lazyWithReload(() => import('./pages/Music'));
-const Rounds = lazyWithReload(() => import('./pages/Rounds'));
-const SongBook = lazyWithReload(() => import('./pages/SongBook'));
-const SongBookImport = lazyWithReload(() => import('./pages/SongBookImport'));
-const SongBookViewer = lazyWithReload(() => import('./pages/SongBookViewer'));
-const RoundEditor = lazyWithReload(() => import('./pages/RoundEditor'));
-const RoundsGuide = lazyWithReload(() => import('./pages/RoundsGuide'));
 const CatalogIngredient = lazyWithReload(() => import('./pages/CatalogIngredient'));
 const CreativeCastImport = lazyWithReload(() => import('./pages/CreativeCastImport'));
-const VideoTimeline = lazyWithReload(() => import('./pages/VideoTimeline'));
-const VideoTimelineEditor = lazyWithReload(() => import('./pages/VideoTimelineEditor'));
 const CreativeDirector = lazyWithReload(() => import('./pages/CreativeDirector'));
 const CreativeDirectorDetail = lazyWithReload(() => import('./pages/CreativeDirectorDetail'));
 const CreativeCommissions = lazyWithReload(() => import('./pages/CreativeCommissions'));
@@ -140,12 +115,10 @@ const MusicVideoRoutes = lazyDomainRoutes(() => import('./routes/MusicVideoRoute
 const FableLoomRoutes = lazyDomainRoutes(() => import('./routes/FableLoomRoutes'));
 const UniversesRoutes = lazyDomainRoutes(() => import('./routes/UniversesRoutes'));
 const PipelineRoutes = lazyDomainRoutes(() => import('./routes/PipelineRoutes'));
-
-// Preserve query string + hash on a hand-written redirect.
-function RedirectWithSearch({ to }) {
-  const { search, hash, state } = useLocation();
-  return <Navigate to={`${to}${search}${hash}`} state={state} replace />;
-}
+const MediaRoutes = lazyDomainRoutes(() => import('./routes/MediaRoutes'));
+const ThreeDRoutes = lazyDomainRoutes(() => import('./routes/ThreeDRoutes'));
+const RoundsRoutes = lazyDomainRoutes(() => import('./routes/RoundsRoutes'));
+const SongbookRoutes = lazyDomainRoutes(() => import('./routes/SongbookRoutes'));
 
 // Canon page was folded into Universe Builder; redirect the old sub-route to
 // the builder so deep-links and bookmarks keep working. Strips the trailing
@@ -157,15 +130,6 @@ function RedirectWithSearch({ to }) {
 function CanonRedirect() {
   const { pathname, search } = useLocation();
   return <Navigate to={`${pathname.replace(/\/canon\/?$/, '')}${search}#canon`} replace />;
-}
-
-// Redirect a legacy universe canon mount (`/media/universe-builder/:id/canon`,
-// `/universe-builder/:id/canon`) to the builder, forcing `#canon` to scroll the
-// embedded canon section. The non-canon legacy paths are `previousPaths`.
-function UniverseRouteRedirect({ fromPrefix, to }) {
-  const { pathname, search } = useLocation();
-  const rest = pathname.replace(fromPrefix, '');
-  return <Navigate to={`${to}${rest.replace(/\/canon\/?$/, '')}${search}#canon`} replace />;
 }
 
 // The retired /ai/harnesses/:harnessId/connections[/:connectionId] drawer
@@ -238,7 +202,6 @@ const routeContent = (
         <Route element={<PaddedMain />}>
           <Route index element={<Dashboard />} />
           <Route path="voice/call-host" element={<VoiceCallHost />} />
-          <Route path="3d/:id" element={<Media3DDetail />} />
           <Route path="creative-commission/:id" element={<CreativeCommissionDetail />} />
           <Route path="mood-boards/:id" element={<MoodBoardDetail />} />
           <Route path="decks/:id" element={<DeckDetail />} />
@@ -311,27 +274,6 @@ const routeContent = (
           <Route path="character" element={<CharacterSheet />} />
           <Route path="ask" element={<Ask />} />
           <Route path="ask/:conversationId" element={<Ask />} />
-          <Route path="media" element={<MediaGen />}>
-            <Route index element={<RedirectWithSearch to="/media/image" />} />
-            <Route path="image" element={<ImageGen />} />
-            <Route path="video" element={<VideoGen />} />
-            <Route path="runway" element={<RunwayCreative />} />
-            <Route path="gif" element={<GifGen />} />
-            <Route path="gif/:videoId" element={<GifGen />} />
-            <Route path="prompt" element={<PromptFromMediaPage />} />
-            <Route path="prompt/:examinationId" element={<PromptFromMediaPage />} />
-            <Route path="gallery" element={<MediaHistory key="gallery" galleryRoute />} />
-            <Route path="history" element={<MediaHistory key="history" />} />
-            <Route path="annotate" element={<MediaAnnotate />} />
-            <Route path="annotate/:mediaKey" element={<MediaAnnotate />} />
-            <Route path="archive" element={<FootageArchive />} />
-            <Route path="collections" element={<MediaCollections />} />
-            <Route path="collections/:id" element={<MediaCollectionDetail />} />
-            <Route path="collections/:id/sync" element={<MediaCollectionSyncView />} />
-            <Route path="timeline" element={<VideoTimeline />} />
-            <Route path="timeline/:projectId" element={<VideoTimelineEditor />} />
-            <Route path="universe-builder/:universeId/canon" element={<UniverseRouteRedirect fromPrefix={/^\/media\/universe-builder/} to="/universes" />} />
-          </Route>
           {/* Sprite Manager — a top-level Create page (moved out of the Media
               Gen tabs). The record id is the URL, per the ID-based deep-linking
               convention. */}
@@ -347,12 +289,6 @@ const routeContent = (
           <Route path="film/:workId" element={<Film />} />
           <Route path="film/:workId/script/:shotId?" element={<Film script />} />
           <Route path="film/:workId/shot/:shotId" element={<Film />} />
-          <Route path="3d" element={<Media3DWorkspace />}>
-            <Route index element={<Media3D />} />
-            <Route path="threejs" element={<ThreejsModels />} />
-            <Route path="threejs/:id" element={<ThreejsModelDetail />} />
-          </Route>
-          <Route path="3d/blender/:id/:tab?" element={<BlenderModelDetail />} />
           {/* Index (list) hosts the create drawer at /new; `:id` is now a routed
               detail page (editable config + render history), not a sidebar edit
               drawer. The router ranks the static `new` segment above `:id`, so
@@ -372,12 +308,6 @@ const routeContent = (
           <Route path="wiki/:tab" element={<Wiki />} />
           <Route path="rapid-reader" element={<RapidReaderPage />} />
           <Route path="rapid-reader/:id" element={<RapidReaderPage />} />
-          <Route path="rounds" element={<Rounds />} />
-          <Route path="rounds/guide" element={<RoundsGuide />} />
-          <Route path="rounds/:id" element={<RoundEditor />} />
-          <Route path="songbook" element={<SongBook />} />
-          <Route path="songbook/import" element={<SongBookImport />} />
-          <Route path="songbook/:id" element={<SongBookViewer />} />
           <Route path="casting/import" element={<CreativeCastImport />} />
           <Route path="casting/:id/:tab?" element={<CatalogIngredient />} />
           <Route path="environments/:id/:tab?" element={<CatalogIngredient />} />
@@ -409,7 +339,8 @@ const routeContent = (
           <Route path="music" element={<Music />} />
           <Route path="music/:tab" element={<Music />} />
           <Route path="music/:tab/:id" element={<Music />} />
-          <Route path="music/code/:id/:trackId/:renderId" element={<Music code />} />
+          <Route path="music/daw/code/:language" element={<Music daw />} />
+          <Route path="music/daw/code/:language/:trackId/:renderId" element={<Music daw />} />
           <Route path="writers-room/works/:workId" element={<WritersRoom />} />
         </Route>
         <Route path="devtools/*" element={<DevToolsRoutes />} />
@@ -422,6 +353,10 @@ const routeContent = (
         <Route path="fableloom/*" element={<FableLoomRoutes />} />
         <Route path="universes/*" element={<UniversesRoutes />} />
         <Route path="pipeline/*" element={<PipelineRoutes />} />
+        <Route path="media/*" element={<MediaRoutes />} />
+        <Route path="3d/*" element={<ThreeDRoutes />} />
+        <Route path="rounds/*" element={<RoundsRoutes />} />
+        <Route path="songbook/*" element={<SongbookRoutes />} />
         {/* One redirect per NAV_COMMANDS[].previousPaths entry (server/lib/navManifest.js):
             patterns participate in route ranking; destinations load only on a match. Only redirects
             with their own logic are written by hand below. */}

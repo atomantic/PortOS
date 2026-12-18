@@ -25,6 +25,7 @@
 
 import { execGh, ensureForgeReachable } from './github/github.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
+import { forgeExecOptionsOrSkip } from './forgeExecOptions.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { resolveAppForgeTarget, resolveRepoForgeTarget } from '../lib/workTracker.js';
@@ -78,8 +79,8 @@ export function parseBlockingIssueNumbers(body) {
  * abandoned, which needs a human rather than an automatic unblock. Returns
  * null when the lookup fails, so the number stays absent and reads as open.
  */
-async function resolveGithubBlockerState({ repoSpec, apiHost, fullName }, number) {
-  const raw = await execGh(['api', `repos/${fullName}/issues/${number}`, '--hostname', apiHost], undefined, { backoffKey: repoSpec }).catch((err) => {
+async function resolveGithubBlockerState({ repoSpec, apiHost, fullName, execOpts }, number) {
+  const raw = await execGh(['api', `repos/${fullName}/issues/${number}`, '--hostname', apiHost], undefined, { ...execOpts, backoffKey: repoSpec }).catch((err) => {
     console.error(`❌ blocked-issue-reconcile: blocker lookup #${number} failed for ${repoSpec}: ${err.message}`);
     return null;
   });
@@ -98,13 +99,15 @@ async function resolveGithubBlockerState({ repoSpec, apiHost, fullName }, number
  * left out of the map (reads as open).
  * @returns {Promise<{ blocked: object[], stateByNumber: Map<number,string> }|null>}
  */
-async function getGithubBlockedState(repoSpec, apiHost, fullName) {
-  const forge = await ensureForgeReachable('blocked-issue-reconcile', { hostname: apiHost });
+async function getGithubBlockedState(repoPath, { repoSpec, apiHost, fullName }, app) {
+  const execOpts = await forgeExecOptionsOrSkip('blocked-issue-reconcile', repoPath, app?.forgeAccount);
+  if (!execOpts) return null;
+  const forge = await ensureForgeReachable('blocked-issue-reconcile', { hostname: apiHost, env: execOpts.env });
   if (!forge.ok) return null;
 
   const blockedRaw = await execGh(['issue', 'list', '--repo', repoSpec, '--state', 'open',
     '--label', BLOCKED_LABEL, '--limit', String(GH_LIST_LIMIT),
-    '--json', 'number,title,body,url,author'], undefined, { backoffKey: repoSpec }).catch((err) => {
+    '--json', 'number,title,body,url,author'], undefined, { ...execOpts, backoffKey: repoSpec }).catch((err) => {
     console.error(`❌ blocked-issue-reconcile: gh issue list --label blocked failed for ${repoSpec}: ${err.message}`);
     return null;
   });
@@ -118,7 +121,9 @@ async function getGithubBlockedState(repoSpec, apiHost, fullName) {
     return null;
   }
 
-  const trust = await createGithubActorTrust({ runGh: execGh, host: apiHost, repoFullName: fullName });
+  const trust = await createGithubActorTrust({
+    runGh: (args) => execGh(args, undefined, execOpts), host: apiHost, repoFullName: fullName,
+  });
   const trustedBlocked = [];
   for (const issue of blocked) {
     if (await trust.isTrusted(issue.author?.login)) trustedBlocked.push(issue);
@@ -128,7 +133,7 @@ async function getGithubBlockedState(repoSpec, apiHost, fullName) {
   const numbers = [...blockerNumbers];
   for (let i = 0; i < numbers.length; i += LOOKUP_BATCH) {
     await Promise.all(numbers.slice(i, i + LOOKUP_BATCH).map(async (n) => {
-      const state = await resolveGithubBlockerState({ repoSpec, apiHost, fullName }, n);
+      const state = await resolveGithubBlockerState({ repoSpec, apiHost, fullName, execOpts }, n);
       if (state) stateByNumber.set(n, state);
     }));
   }
@@ -243,7 +248,7 @@ export async function gatherBlockedIssueState(repoPath, { app = null } = {}) {
   if (!target) return null;
 
   let state = null;
-  if (target.forge === 'github') state = await getGithubBlockedState(target.repoSpec, target.apiHost, target.fullName);
+  if (target.forge === 'github') state = await getGithubBlockedState(repoPath, target, app);
   else if (target.forge === 'gitlab') state = await getGitlabBlockedState(repoPath);
   if (!state) return null;
 
@@ -261,13 +266,15 @@ export async function gatherBlockedIssueState(repoPath, { app = null } = {}) {
  * the label removal so an unblock is never silent, mirroring
  * `releaseAbandonedClaims`; a failed comment does not block the removal.
  * @param {object[]} ready - from `gatherBlockedIssueState().ready`
- * @param {{ forge:string, repoSpec:string|null, fullName:string, repoPath:string }} ctx
+ * @param {{ forge:string, repoSpec:string|null, fullName:string, repoPath:string, forgeAccount?:string|null }} ctx
  * @returns {Promise<number>} how many issues were actually unblocked
  */
-export async function unblockIssues(ready, { forge, repoSpec, fullName, repoPath }) {
+export async function unblockIssues(ready, { forge, repoSpec, fullName, repoPath, forgeAccount }) {
   if (!ready?.length) return 0;
   if (forge !== 'github' && forge !== 'gitlab') return 0;
   if (forge === 'github' && !repoSpec) return 0;
+  const execOpts = forge === 'github' ? await forgeExecOptionsOrSkip('blocked-issue-reconcile', repoPath, forgeAccount) : null;
+  if (forge === 'github' && !execOpts) return 0;
 
   let unblocked = 0;
   for (const issue of ready) {
@@ -277,10 +284,10 @@ export async function unblockIssues(ready, { forge, repoSpec, fullName, repoPath
 
     let ok;
     if (forge === 'github') {
-      await execGh(['issue', 'comment', number, '--repo', repoSpec, '--body', commentBody]).catch((err) => {
+      await execGh(['issue', 'comment', number, '--repo', repoSpec, '--body', commentBody], undefined, execOpts).catch((err) => {
         console.error(`❌ blocked-issue-reconcile: could not comment on #${number} in ${fullName}: ${err.message}`);
       });
-      ok = await execGh(['issue', 'edit', number, '--repo', repoSpec, '--remove-label', BLOCKED_LABEL])
+      ok = await execGh(['issue', 'edit', number, '--repo', repoSpec, '--remove-label', BLOCKED_LABEL], undefined, execOpts)
         .then(() => true)
         .catch((err) => {
           console.error(`❌ blocked-issue-reconcile: could not unblock #${number} in ${fullName}: ${err.message}`);

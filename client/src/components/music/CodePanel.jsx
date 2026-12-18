@@ -201,7 +201,7 @@ export default function CodePanel({
     });
   };
 
-  // A host that keeps the language in the URL (`/music/code/:language`) moves
+  // A host that keeps the language in the URL (`/music/daw/code/:language`) moves
   // the panel when the address changes (a ⌘K link, Back).
   useEffect(() => {
     if (LANGUAGES[currentLanguage(initialLanguage)]) switchLanguage(currentLanguage(initialLanguage));

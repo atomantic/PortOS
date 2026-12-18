@@ -1,5 +1,5 @@
 /**
- * OpenCodeInDaw — the Code studio's handoff: a new DAW session holding the
+ * OpenCodeInDaw — the DAW code editor's arrangement handoff: a new DAW session holding the
  * editor's PortOS Synth or SuperCollider code as its first lane. A Synth lane
  * keeps the code's own tempo. The session is created only when the button is
  * pressed.
@@ -39,7 +39,7 @@ export default function OpenCodeInDaw({ code, language, title, disabled = false 
     <>
       <button type="button" className={GHOST_BTN} disabled={disabled || busy || !code.trim()} onClick={open}
         title="Start a DAW session with this code as its first lane">
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <AudioWaveform className="h-4 w-4" />} Open in DAW
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <AudioWaveform className="h-4 w-4" />} Arrange source
       </button>
       {error && <span role="alert" className="text-xs text-port-error">{error}</span>}
     </>

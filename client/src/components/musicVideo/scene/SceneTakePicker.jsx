@@ -218,7 +218,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
         {picked && (
           <div className="space-y-2 rounded border border-port-border p-2">
             {kind === 'video'
-              ? <video key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="w-full aspect-video rounded bg-black object-contain" />
+              ? <video aria-label="Selected take video" key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="w-full aspect-video rounded bg-black object-contain" />
               : <img src={takeImageUrl(picked)} alt="" className="w-full aspect-video rounded bg-black object-contain" />}
             {!picked.ownFrame && usedLabel(picked, shotNumbers) && <p className="text-[11px] text-port-text-muted">{usedLabel(picked, shotNumbers)}</p>}
             {picked.prompt && <p className="line-clamp-2 text-[11px] text-port-text-muted">{picked.prompt}</p>}

@@ -20,6 +20,8 @@ import { stillMoveForCamera } from '../lib/cameraMovements.js';
 const ROOT = () => lazyTempDataRoot('mv-treatment-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+const enqueueJob = vi.hoisted(() => vi.fn(async () => ({ jobId: 'job-take-1' })));
+vi.mock('../services/mediaJobQueue/index.js', async (importOriginal) => ({ ...await importOriginal(), enqueueJob }));
 vi.mock('../services/promptRunner.js', () => ({
   resolveProviderAndModel: vi.fn(async () => ({ provider: { id: 'test-llm', type: 'api', enabled: true }, selectedModel: 'test-model' })),
   runPromptThroughProvider: vi.fn(),
@@ -904,5 +906,48 @@ describe('shot sheet directions (#15587)', () => {
     expect(synced.status).toBe(422);
     expect(synced.body.code).toBe('GENERATED_VIDEO_ALLOWANCE_EXCEEDED');
     expect((await reload(project.id)).treatment.revision).toBe(revision);
+  });
+});
+
+describe('POST /:id/sequence-takes', () => {
+  const take = (id, body) => request(app).post(`${base(id)}/sequence-takes`).send(body);
+  async function framedProject() {
+    const planned = await plannedProject({ backend: 'fal' });
+    seedImage('frame.png');
+    // Three 3 s shots: short enough for one hosted take.
+    const scenes = planned.scenes.map((scene, i) => ({ ...scene, order: i, startSec: i * 3, endSec: i * 3 + 3, referenceImageId: 'frame.png' }));
+    await projects.updateProject(planned.id, { scenes });
+    return reload(planned.id);
+  }
+
+  it('answers a dry run with the plan and price (200), and queues the same prompt on submit (202)', async () => {
+    const project = await framedProject();
+    const sceneIds = project.scenes.slice(0, 2).map((scene) => scene.sceneId);
+
+    const preview = await take(project.id, { sceneIds, dryRun: true });
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ dryRun: true, sceneIds, runSec: 6 });
+    expect(preview.body.estimatedCostUsd).toBeGreaterThan(0);
+    expect(JSON.stringify(preview.body)).not.toContain(ROOT());
+    expect(enqueueJob).not.toHaveBeenCalled();
+
+    const queued = await take(project.id, { sceneIds });
+    expect(queued.status).toBe(202);
+    expect(queued.body).toMatchObject({ dryRun: false, jobId: 'job-take-1', prompt: preview.body.prompt });
+    expect(enqueueJob).toHaveBeenCalledTimes(1);
+    expect(enqueueJob.mock.calls[0][0].params.musicVideo).toMatchObject({ projectId: project.id, sequenceTake: { sceneIds } });
+  });
+
+  it('refuses a malformed body, a skipped shot and an unknown project without queueing', async () => {
+    const project = await framedProject();
+    const [first, second, third] = project.scenes.map((scene) => scene.sceneId);
+
+    expect((await take(project.id, { sceneIds: [first] })).status).toBe(400);
+    expect((await take(project.id, { sceneIds: [first, second], extra: true })).status).toBe(400);
+    const skipped = await take(project.id, { sceneIds: [first, third] });
+    expect(skipped.status).toBe(400);
+    expect(skipped.body.code).toBe('SEQUENCE_TAKE_NOT_CONSECUTIVE');
+    expect((await take('missing-project', { sceneIds: [first, second] })).status).toBe(404);
+    expect(enqueueJob).not.toHaveBeenCalled();
   });
 });

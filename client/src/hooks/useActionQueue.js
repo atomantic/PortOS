@@ -6,7 +6,7 @@
  */
 
 import { subscribeSocketEvent } from './useSocketEvent';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { getReviewQueue } from '../services/apiReview.js';
 import { onSocketReconnect } from '../services/socket';
 import { subscribeVisibility } from './useVisibilityEvent';
@@ -47,30 +47,47 @@ function queueStore(view) {
     state = next;
     for (const notify of listeners) notify();
   };
-  const refresh = (force = false) => {
-    if (inFlight) return inFlight;
-    if (!force && Date.now() - refreshedAt < 1000) return Promise.resolve();
+  // True while a refetch() caller is owed a snapshot requested after its call.
+  let owed = false;
+  const read = async () => {
     const started = generation;
-    inFlight = getReviewQueue({ view, silent: true }).then((data) => {
+    try {
+      const data = await getReviewQueue({ view, silent: true });
       if (!Array.isArray(data?.items) || typeof data.partial !== 'boolean') {
         throw new Error('Invalid Actions response');
       }
-      if (started === generation) {
-        refreshedAt = Date.now();
-        publish({ data, loading: false, error: null });
-      }
-    }).catch((error) => {
-      if (started === generation) publish({ ...state, loading: false, error });
-    }).finally(() => {
+      if (started !== generation) return false;
+      refreshedAt = Date.now();
+      publish({ data, loading: false, error: null });
+    } catch (error) {
+      if (started !== generation) return false;
+      publish({ ...state, loading: false, error });
+    }
+    return true;
+  };
+  // Single flight: a superseded read is discarded and re-run inside the same
+  // promise, so whoever awaits it sees the replacement.
+  const refresh = (force = false) => {
+    if (inFlight) return inFlight;
+    if (!force && Date.now() - refreshedAt < 1000) return Promise.resolve();
+    inFlight = (async () => {
+      let current;
+      do {
+        current = await read();
+        if (current) owed = false;
+        // This read also covers any socket burst still waiting to fire.
+        else if (owed) refreshAfterBurst.cancel();
+      } while (!current && (owed || (listeners.size && !isHidden() && !refreshAfterBurst.pending())));
       inFlight = null;
-      if (started !== generation && listeners.size && !isHidden() && !refreshAfterBurst.pending()) refresh(true);
-    });
+    })();
     return inFlight;
   };
   const refreshAfterBurst = coalesce(() => {
     if (!isHidden()) refresh(true);
   }, EVENT_COALESCE_MS);
-  const invalidate = () => { generation++; refreshAfterBurst.cancel(); refresh(true); };
+  const invalidate = () => { generation++; refreshAfterBurst.cancel(); return refresh(true); };
+  // After a mutation: resolves once a snapshot requested from now on is published (or fails).
+  const refetch = () => { owed = true; return invalidate(); };
   // A hidden tab only marks its snapshot stale: showing it again always re-reads.
   const invalidateFromEvent = () => {
     generation++;
@@ -103,7 +120,7 @@ function queueStore(view) {
       }
     };
   };
-  const store = { subscribe, getSnapshot: () => state, refresh };
+  const store = { subscribe, getSnapshot: () => state, refetch };
   stores.set(view, store);
   return store;
 }
@@ -112,8 +129,7 @@ function queueStore(view) {
 export function useActionQueue(view = 'today') {
   const store = queueStore(view);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const refetch = useCallback(() => store.refresh(true), [store]);
-  return { ...state, refetch };
+  return { ...state, refetch: store.refetch };
 }
 
 /** Test seam: call only after unmounting all consumers. */

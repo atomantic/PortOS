@@ -28,7 +28,11 @@ import DevToolsRoutes from './routes/DevToolsRoutes';
 import FableLoomRoutes from './routes/FableLoomRoutes';
 import ModelsRoutes from './routes/ModelsRoutes';
 import MusicVideoRoutes from './routes/MusicVideoRoutes';
+import MediaRoutes from './routes/MediaRoutes';
 import PipelineRoutes from './routes/PipelineRoutes';
+import RoundsRoutes from './routes/RoundsRoutes';
+import SongbookRoutes from './routes/SongbookRoutes';
+import ThreeDRoutes from './routes/ThreeDRoutes';
 import UniversesRoutes from './routes/UniversesRoutes';
 
 // Each domain module mounted from App.jsx as `<Route path="<prefix>/*" />`. The
@@ -45,6 +49,10 @@ const DOMAIN_MODULES = {
   'music-video': MusicVideoRoutes,
   pipeline: PipelineRoutes,
   universes: UniversesRoutes,
+  media: MediaRoutes,
+  '3d': ThreeDRoutes,
+  rounds: RoundsRoutes,
+  songbook: SongbookRoutes,
 };
 const mountedPrefixes = [];
 
@@ -88,7 +96,8 @@ function prefixRoutes(children, prefix) {
       const inner = prefixRoutes(nested, prefix);
       return inner.length ? [cloneElement(child, undefined, inner)] : [];
     }
-    return [cloneElement(child, { path: index ? prefix : `${prefix}/${path}`, index: undefined })];
+    // `path="/"` is a module's own layout route over its index and children.
+    return [cloneElement(child, { path: index || path === '/' ? prefix : `${prefix}/${path}`, index: undefined })];
   });
 }
 
@@ -171,7 +180,8 @@ describe('App.jsx route ranking', () => {
     ['/shell/iterm', '/shell/iterm'],
     ['/shell/iterm/s1', '/shell/iterm/:itermSessionId'],
     ['/shell/s1', '/shell/:sessionId'],
-    ['/music/code/synth/track-1/take-1', '/music/code/:id/:trackId/:renderId'],
+    ['/music/daw/code/synth/track-1/take-1', '/music/daw/code/:language/:trackId/:renderId'],
+    ['/music/code/synth/track-1/take-1', '/music/code/:language/:trackId/:renderId'],
     ['/catalog/casting', '/catalog/casting'],
     ['/catalog/character/c1', '/catalog/:type/:id'],
     ['/casting/c1', '/casting/:id/:tab?'],

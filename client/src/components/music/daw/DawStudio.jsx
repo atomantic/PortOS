@@ -7,9 +7,10 @@
  * workstation. The selected session lives in the URL so it is deep-linkable.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, Suspense } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../../../lib/router/index.js';
-import { AudioWaveform, Loader2, Plus, Trash2 } from '../../icons';
+import { AudioWaveform, Braces, FolderOpen, Loader2, Plus, Trash2 } from '../../icons';
+import Modal from '../../ui/Modal';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { timeAgo } from '../../../lib/formatters';
@@ -18,6 +19,8 @@ import { getTrack } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 
+const MusicCodeStudio = lazyWithReload(() => import('../MusicCodeStudio'));
+const DawTrackPicker = lazyWithReload(() => import('./DawTrackPicker'));
 const DawWorkspace = lazyWithReload(() => import('./DawWorkspace'));
 
 export const dawSessionPath = (id) => `/music/daw/${encodeURIComponent(id)}`;
@@ -68,6 +71,7 @@ function NewSessionForm({ defaultTitle = 'Untitled session', busyLabel = 'Creati
 }
 
 function SessionList() {
+  const [pickingTrack, setPickingTrack] = useState(false);
   const navigate = useNavigate();
   const list = useSessionList();
   const [confirming, setConfirming] = useState(null);
@@ -82,6 +86,20 @@ function SessionList() {
   };
   return (
     <div className="mx-auto max-w-4xl space-y-4">
+      <section className="rounded-lg border border-port-border bg-port-card p-4">
+        <h2 className="mb-1 text-sm font-semibold text-white">Music workspace</h2>
+        <p className="mb-3 text-xs text-gray-400">Open an existing take, or write, revise and render a track with PortOS Synth, SuperCollider, Tone.js or Strudel.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={PRIMARY_BTN} onClick={() => setPickingTrack(true)}><FolderOpen className="h-4 w-4" /> Open track</button>
+          <Link to="/music/daw/code" className={GHOST_BTN}><Braces className="h-4 w-4" /> Code editor</Link>
+        </div>
+      </section>
+      {pickingTrack && (
+        <Modal open onClose={() => setPickingTrack(false)} ariaLabel="Open music track" size="lg" panelClassName="rounded-lg border border-port-border bg-port-card p-4">
+          <h2 className="mb-3 text-base font-semibold text-white">Open music track</h2>
+          <Suspense fallback={<p role="status">Loading tracks…</p>}><DawTrackPicker /></Suspense>
+        </Modal>
+      )}
       <section className="rounded-lg border border-port-border bg-port-card p-4">
         <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white"><AudioWaveform className="h-4 w-4" /> DAW sessions</h2>
         <p className="mb-3 text-xs text-gray-400">
@@ -127,6 +145,8 @@ function NewSession() {
   const [params] = useSearchParams();
   const trackId = params.get('trackId');
   const renderId = params.get('renderId') || undefined;
+  const libraryFilename = params.get('libraryFilename') || '';
+  const libraryLabel = libraryFilename.slice(0, 200);
   const list = useSessionList();
   const [track, setTrack] = useState({ status: trackId ? 'loading' : 'none', title: '', error: '' });
   const [appending, setAppending] = useState(null);
@@ -143,10 +163,10 @@ function NewSession() {
     return () => { live = false; };
   }, [trackId, attempt]);
 
-  const take = trackId ? { trackId, ...(renderId ? { renderId } : {}) } : null;
+  const take = trackId ? { trackId, ...(renderId ? { renderId } : {}) } : libraryFilename ? { libraryFilename } : null;
+  const sourceTitle = track.title || libraryLabel;
   const create = async (fields) => {
-    const session = await createDawSession(fields, { silent: true });
-    if (take) await importDawTrack(session.id, take, { silent: true });
+    const session = await createDawSession({ ...fields, ...(take && { source: take }) }, { silent: true });
     navigate(dawSessionPath(session.id), { replace: true });
   };
   const append = async (id) => {
@@ -163,10 +183,10 @@ function NewSession() {
     <div className="mx-auto max-w-3xl space-y-4">
       <section className="rounded-lg border border-port-border bg-port-card p-4">
         <h2 className="mb-3 text-sm font-semibold text-white">
-          {take ? `Open “${track.title || '…'}” in a new session` : 'New DAW session'}
+          {take ? `Open “${sourceTitle || '…'}” in a new session` : 'New DAW session'}
         </h2>
         {track.status === 'loading' ? <p className="text-xs text-gray-500">Loading track…</p> : (
-          <NewSessionForm defaultTitle={track.title || 'Untitled session'} submitLabel={take ? 'Create with this take' : 'New session'} onCreate={create} />
+          <NewSessionForm defaultTitle={sourceTitle || 'Untitled session'} submitLabel={take ? 'Create with this take' : 'New session'} onCreate={create} />
         )}
       </section>
       {take && (
@@ -193,7 +213,8 @@ function NewSession() {
 }
 
 export default function DawStudio() {
-  const { id } = useParams();
+  const { id, language } = useParams();
+  if (id === 'code' || language) return <div className="min-h-0 flex-1 overflow-auto"><MusicCodeStudio /></div>;
   if (!id) return <div className="min-h-0 flex-1 overflow-auto p-4"><SessionList /></div>;
   if (id === 'new') return <div className="min-h-0 flex-1 overflow-auto p-4"><NewSession /></div>;
   return <DawWorkspace key={id} sessionId={id} />;

@@ -457,6 +457,18 @@ describe('Review queue-card actions', () => {
     ));
   });
 
+  it('shows a snoozed item again on the same view once the server returns it', async () => {
+    getReviewQueue.mockResolvedValueOnce({ items: [TRIAGE_RECOMMENDATION], sources: {}, partial: false });
+    render(<Review />);
+    const snooze = await screen.findByRole('combobox', { name: 'Snooze Optional answer ready' });
+    fireEvent.change(snooze, { target: { value: String(60 * 60 * 1000) } });
+    await waitFor(() => expect(screen.queryByText(TRIAGE_RECOMMENDATION.title)).not.toBeInTheDocument());
+
+    getReviewQueue.mockResolvedValueOnce({ items: [TRIAGE_RECOMMENDATION], sources: {}, partial: false });
+    await act(async () => socketHandler('review:queue:changed')?.());
+    expect(await screen.findByText(TRIAGE_RECOMMENDATION.title)).toBeInTheDocument();
+  });
+
   it('persists dismissal only for an optional recommendation', async () => {
     getReviewQueue.mockResolvedValueOnce({ items: [TRIAGE_RECOMMENDATION], sources: {}, partial: false });
 
@@ -574,6 +586,60 @@ it('keeps unsaved commitment edits when Esc is pressed', async () => {
   expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
 });
 
+describe('unsaved commitment edits guard the drawer exits', () => {
+  const item = { id: 'todo:example', source: 'todo', sourceRef: 'example', title: 'Example commitment', drillTo: '/brain/todos' };
+
+  async function openDirtyDrawer() {
+    routerState.actionId = item.id;
+    getReviewQueue.mockResolvedValueOnce({ items: [item], sources: {}, partial: false });
+    render(<Review />);
+    const dialog = await screen.findByRole('dialog', { name: item.title });
+    const drawer = within(dialog);
+    const notes = drawer.getByLabelText('Notes');
+    fireEvent.change(notes, { target: { value: 'Unsaved draft' } });
+    return { drawer, notes, backdrop: dialog.previousElementSibling };
+  }
+
+  it('ignores the backdrop and Close while a save is in flight or edits are unsaved', async () => {
+    const write = Promise.withResolvers();
+    updateReviewItem.mockReturnValueOnce(write.promise);
+    const { drawer, notes, backdrop } = await openDirtyDrawer();
+
+    fireEvent.click(backdrop);
+    expect(notes).toHaveValue('Unsaved draft');
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(backdrop);
+    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Open source' }));
+    expect(drawer.queryByText('Discard unsaved commitment edits?')).not.toBeInTheDocument();
+    expect(routerState.navigate).not.toHaveBeenCalled();
+    await act(async () => write.resolve({ title: item.title, description: 'Unsaved draft' }));
+  });
+
+  it('keeps edits on Keep editing and closes on Discard', async () => {
+    const { drawer, notes } = await openDirtyDrawer();
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Keep editing' }));
+    expect(notes).toHaveValue('Unsaved draft');
+    expect(routerState.navigate).not.toHaveBeenCalled();
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Discard' }));
+    expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
+  });
+
+  it('opens the source only after Discard', async () => {
+    const { drawer } = await openDirtyDrawer();
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Open source' }));
+    expect(routerState.navigate).not.toHaveBeenCalled();
+    fireEvent.click(drawer.getByRole('button', { name: 'Discard' }));
+    expect(routerState.navigate).toHaveBeenLastCalledWith(item.drillTo);
+  });
+});
+
 describe.each([
   ['resolve', resolveReviewQueueItem, 'Mark resolved', 'complete'],
   ['triage', triageReviewQueueItem, 'Dismiss this recommendation', 'dismiss'],
@@ -620,7 +686,7 @@ describe.each([
     await act(async () => mutation.resolve({}));
 
     expect(getReviewQueue).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(action.title)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(action.title)).not.toBeInTheDocument());
     expect(routerState.navigate).not.toHaveBeenCalled();
     expect(drawer.getByLabelText('Notes')).toHaveValue('Unsaved notes');
   });
@@ -652,6 +718,40 @@ describe.each([
     expect(getReviewQueue).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog', { name: action.title })).not.toBeInTheDocument();
     expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
+  });
+});
+
+describe('Review queue keyboard focus (#24035)', () => {
+  const rows = ['first', 'second', 'third'].map(name => ({
+    ...TRIAGE_RECOMMENDATION, id: `ask:${name}`, title: `${name} recommendation`,
+  }));
+  const wrapperOf = title => screen.getByRole('button', { name: `Open action ${title}` }).closest('[tabindex="-1"]');
+  const dismiss = title => {
+    const button = within(wrapperOf(title)).getByRole('button', { name: 'Dismiss this recommendation' });
+    button.focus();
+    fireEvent.click(button);
+  };
+
+  it('moves focus to the next, previous, then list container as focused rows leave', async () => {
+    // Each re-read already lacks the dismissed rows, so only the exit keeps them mounted.
+    getReviewQueue
+      .mockResolvedValueOnce({ items: rows, sources: {}, partial: false })
+      .mockResolvedValueOnce({ items: [rows[0], rows[2]], sources: {}, partial: false })
+      .mockResolvedValueOnce({ items: [rows[0]], sources: {}, partial: false })
+      .mockResolvedValueOnce({ items: [], sources: {}, partial: false });
+    render(<Review />);
+    await screen.findByRole('button', { name: `Open action ${rows[0].title}` });
+    const list = screen.getByRole('group', { name: 'Action list' });
+
+    for (const [leaving, destination] of [
+      [rows[1], () => wrapperOf(rows[2].title)],
+      [rows[2], () => wrapperOf(rows[0].title)],
+      [rows[0], () => list],
+    ]) {
+      dismiss(leaving.title);
+      await waitFor(() => expect(screen.queryByText(leaving.title)).not.toBeInTheDocument());
+      expect(document.activeElement).toBe(destination());
+    }
   });
 });
 

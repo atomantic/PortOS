@@ -4,7 +4,7 @@ import {
   createMusicVideoFestivalVariant, deleteMusicVideoFestivalVariant, getMusicVideoFestivalVariants, musicVideoRenderEventsUrl,
   publishMusicVideoFestivalVariant, renderMusicVideoFestivalVariant, updateMusicVideoFestivalVariant,
 } from '../../services/apiMusicVideo.js';
-import { useSseProgress } from '../../hooks/useSseProgress.js';
+import useCurrentSseRun from '../../hooks/useCurrentSseRun.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatCount, formatTime } from '../../lib/formatters.js';
 import { reviewButtonClass as buttonClass, reviewFieldClass as fieldClass } from './controlClasses.js';
@@ -13,18 +13,34 @@ import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
 
 const STATE_LABELS = { current: 'Current', stale: 'Out of date', none: 'Not yet' };
 
-function RenderProgress({ jobId }) {
-  const { latest } = useSseProgress(jobId ? musicVideoRenderEventsUrl(jobId) : null, { enabled: !!jobId, maxFrames: 0 });
-  if (!jobId) return null;
-  if (latest?.type === 'error') return <p role="alert" className="text-port-error">Render failed: {latest.error}</p>;
-  if (latest?.type === 'complete') return <p role="status">Render finished</p>;
-  return <p role="status">Rendering {latest?.progress != null ? `${Math.round(latest.progress * 100)}%` : '…'}</p>;
+const CANCELED_TYPES = ['canceled', 'cancelled'];
+
+// Both settled and in-flight views derive from the CURRENT job's frames only.
+function renderStatus(jobId, { frame, closed }) {
+  if (!jobId) return 'idle';
+  if (frame?.type === 'error') return 'error';
+  if (frame?.type === 'complete') return 'complete';
+  if (CANCELED_TYPES.includes(frame?.type)) return 'canceled';
+  return closed ? 'dropped' : 'rendering';
+}
+
+function RenderProgress({ jobId, run }) {
+  const status = renderStatus(jobId, run);
+  if (status === 'idle') return null;
+  if (status === 'error') return <p role="alert" className="text-port-error">Render failed: {run.frame.error}</p>;
+  if (status === 'complete') return <p role="status">Render finished</p>;
+  if (status === 'canceled') return <p role="status">Render canceled</p>;
+  if (status === 'dropped') return <p role="alert" className="text-port-error">Render progress stream closed unexpectedly</p>;
+  const { frame } = run;
+  return <p role="status">Rendering {frame?.progress != null ? `${Math.round(frame.progress * 100)}%` : '…'}</p>;
 }
 
 function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRemove }) {
   const [draft, setDraft] = useState(variant.lines);
   const [jobId, setJobId] = useState(null);
   const [again, setAgain] = useState(null);
+  const renderRun = useCurrentSseRun(jobId ? musicVideoRenderEventsUrl(jobId) : null, { maxFrames: 0 });
+  const rendering = renderStatus(jobId, renderRun) === 'rendering';
   useEffect(() => { setDraft(variant.lines); }, [variant.lines.titleCardLine, variant.lines.creditsRole, variant.lines.creditsLine]);
   const fieldId = (name) => `festival-variant-${variant.id}-${name}`;
   const dirty = ['titleCardLine', 'creditsRole', 'creditsLine'].some((key) => draft[key] !== variant.lines[key]);
@@ -48,7 +64,7 @@ function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRe
     </div>
     <p className="text-port-text-muted">The title card line replaces the card&apos;s extra line. Blank fields use the festival name.</p>
     <p>Render: {STATE_LABELS[variant.renderState]}{variant.render?.renderedAt ? ` (${formatTime(variant.render.renderedAt)})` : ''}</p>
-    <RenderProgress jobId={jobId} />
+    <RenderProgress jobId={jobId} run={renderRun} />
     <ul className="space-y-1">
       {destinations.map(({ id, label }) => {
         const publication = variant.publications[id];
@@ -68,7 +84,7 @@ function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRe
     </ul>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={buttonClass} disabled={busy || !dirty} onClick={save}>Save lines</button>
-      <button type="button" className={buttonClass} disabled={busy || !!blocker || dirty} onClick={render}>
+      <button type="button" className={buttonClass} disabled={busy || rendering || !!blocker || dirty} onClick={render}>
         {variant.renderState === 'none' ? 'Render variant' : 'Render again'}
       </button>
       {variant.download && <a href={variant.download} download className={`${buttonClass} inline-flex items-center gap-1`}><Download size={14} aria-hidden="true" /> Download file</a>}

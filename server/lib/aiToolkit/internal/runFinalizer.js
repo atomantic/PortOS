@@ -28,6 +28,7 @@ export function createRunFinalizer({
   handleProviderError,
   safeJsonParse,
   consumeActiveStop,
+  consumeRunDeleted = () => false,
   onPersistenceFailure,
   reportFailure = true,
   withAssetPublication = work => work(),
@@ -244,6 +245,14 @@ export function createRunFinalizer({
     try {
       await publishTerminal(async () => {
         admitted = true;
+        if (consumeRunDeleted(runId)) {
+          consumeActiveStop(runId);
+          settleTerminal(() => onComplete?.({
+            runId, success: false, canceled: true, error: 'Run deleted',
+            endTime: new Date().toISOString(), duration: Date.now() - startTime,
+          }), `Run ${runId} onComplete`);
+          return;
+        }
         try {
           if (cause.type === 'success') await finalizeSuccess(cause);
           else if (cause.type === 'timeout') await finalizeTimeout(cause.bound);

@@ -43,7 +43,7 @@ export default function TrackMidiPanel({ trackId, title }) {
     return () => { live = false; };
   }, [trackId]);
 
-  const openInSynth = () => navigate('/music/code/synth', { state: { midiTrack: { trackId, title: title || '' } } });
+  const openInSynth = () => navigate('/music/daw/code/synth', { state: { midiTrack: { trackId, title: title || '' } } });
 
   return (
     <div className="space-y-1">

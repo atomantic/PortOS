@@ -103,7 +103,7 @@ export async function resolveRepoSyncBlock(app, taskType, metadata) {
  */
 export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSchedule) {
   if (taskType !== 'issue-reconcile') return { skip: false, block: '' };
-  const { reconcile, releaseAbandonedClaims, releaseClosedClaims, zombieSignature, formatZombiesForPrompt } = await import('../issueReconcile.js');
+  const { reconcile, activeAgentIssueIds, releaseAbandonedClaims, releaseClosedClaims, zombieSignature, formatZombiesForPrompt } = await import('../issueReconcile.js');
   const autoClose = metadata.autoClose !== false;
   // Routing mirrors resolveAppWorkTracker: JIRA is NEVER auto-selected from the
   // git host — it needs explicit per-app config.
@@ -111,10 +111,18 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
   const jira = (wt?.resolved === 'jira' && app.jira?.enabled && app.jira?.instanceId && app.jira?.projectKey)
     ? { instanceId: app.jira.instanceId, projectKey: app.jira.projectKey }
     : null;
+  // Fail closed: with unknown agent state every live claim would look abandoned.
+  const { readAgentsStateForSafetyCheck } = await import('./cosState.js');
+  const snapshot = await readAgentsStateForSafetyCheck().catch(() => null);
+  if (snapshot?.trusted !== true || !snapshot.agents) {
+    emitLog('warn', `issue-reconcile skipped for ${app.name}: CoS agent records are unreadable`, { appId: app.id });
+    return { skip: true };
+  }
+  const activeAgentIssueNums = activeAgentIssueIds(Object.values(snapshot.agents), app);
   // Pass the app itself, not just `jira`: the forge scan needs its `workTracker`
   // pin to reach a self-hosted github/gitlab whose hostname matches neither
   // auto-detection pattern (issue #3767).
-  const result = await reconcile(app.repoPath, { jira, app }).catch((err) => {
+  const result = await reconcile(app.repoPath, { jira, app, activeAgentIssueNums }).catch((err) => {
     emitLog('warn', `issue-reconcile pre-step failed for ${app.name}: ${err.message}`, { appId: app.id });
     return null;
   });
@@ -125,7 +133,7 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
   // the issue-watcher stamp always has a releaser (issue #6112). Failures are
   // logged inside and simply retried next pass.
   const releasedCount = await releaseAbandonedClaims(result.abandoned, {
-    forge: result.forge, repoSpec: result.repoSpec, fullName: result.fullName, repoPath: app.repoPath,
+    forge: result.forge, repoSpec: result.repoSpec, fullName: result.fullName, repoPath: app.repoPath, forgeAccount: app.forgeAccount,
   }).catch((err) => {
     emitLog('warn', `issue-reconcile could not release abandoned claims for ${app.name}: ${err.message}`, { appId: app.id });
     return 0;
@@ -136,7 +144,7 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
   // Closed issues still labeled `in-progress` (their claim PR merged) would be skipped by the
   // claim queue if reopened, so drop the marker. Label only; failures retry next pass.
   const releasedClosed = await releaseClosedClaims(result.closed, {
-    forge: result.forge, repoSpec: result.repoSpec, fullName: result.fullName, repoPath: app.repoPath,
+    forge: result.forge, repoSpec: result.repoSpec, fullName: result.fullName, repoPath: app.repoPath, forgeAccount: app.forgeAccount,
   }).catch((err) => {
     emitLog('warn', `issue-reconcile could not release closed claims for ${app.name}: ${err.message}`, { appId: app.id });
     return 0;
@@ -157,7 +165,7 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
   });
   if (blockedState?.ready.length) {
     const unblockedCount = await unblockIssues(blockedState.ready, {
-      forge: blockedState.forge, repoSpec: blockedState.repoSpec, fullName: blockedState.fullName, repoPath: app.repoPath,
+      forge: blockedState.forge, repoSpec: blockedState.repoSpec, fullName: blockedState.fullName, repoPath: app.repoPath, forgeAccount: app.forgeAccount,
     }).catch((err) => {
       emitLog('warn', `issue-reconcile could not unblock issues for ${app.name}: ${err.message}`, { appId: app.id });
       return 0;

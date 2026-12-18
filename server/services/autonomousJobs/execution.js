@@ -17,7 +17,7 @@ import { withSpawnCwdEnv } from '../../lib/spawnCwd.js'
 import { validateCommand, redactOutput, ALLOWED_COMMANDS_SORTED } from '../../lib/commandSecurity.js'
 import { withLock } from './constants.js'
 import { loadJobs, saveJobs } from './store.js'
-import { recordJobExecution } from './crud.js'
+import { recordJobExecution, clearTransientJobStatus } from './crud.js'
 import { cosEvents } from '../cos/cosEvents.js'
 import { currentWriteOrigin } from '../../lib/writeOrigin.js'
 import { SCRIPT_HANDLERS } from './scriptHandlers.js'
@@ -32,6 +32,14 @@ const jobExecutionError = (message, { cause, exitCode } = {}) =>
  */
 function isScriptJob(job) {
   return !!(job.type === 'script' && job.scriptHandler && SCRIPT_HANDLERS[job.scriptHandler])
+}
+
+/** A successful Run now closes the job's open failure incidents (the scheduler does this for scheduled fires). */
+async function resolveIncidentsAfterManualRun(jobId) {
+  const { resolveJobIncidents } = await import('./incidents.js')
+  await resolveJobIncidents(jobId).catch(err =>
+    console.error(`❌ Failed to resolve incidents for ${jobId}: ${err.message}`)
+  )
 }
 
 /**
@@ -76,10 +84,7 @@ async function executeScriptJobAdmitted(job, { manual = false } = {}) {
   await (origin ? recordJobExecution(job.id, { origin }) : recordJobExecution(job.id)).catch(err => { maintenance.markCurrentUnsettled(); throw err })
 
   if (manual) {
-    const { resolveJobIncidents } = await import('./incidents.js')
-    await resolveJobIncidents(job.id).catch(err =>
-      console.error(`❌ Failed to resolve incidents for ${job.id}: ${err.message}`)
-    )
+    await resolveIncidentsAfterManualRun(job.id)
   }
   console.log(`✅ Script job completed: ${job.name}`)
 
@@ -89,11 +94,11 @@ async function executeScriptJobAdmitted(job, { manual = false } = {}) {
 /**
  * Execute a shell job directly (no AI agent needed)
  */
-async function executeShellJob(job) {
-  return maintenance.run('shell-job', job.id, () => executeShellJobAdmitted(job));
+async function executeShellJob(job, options) {
+  return maintenance.run('shell-job', job.id, () => executeShellJobAdmitted(job, options));
 }
 
-async function executeShellJobAdmitted(job) {
+async function executeShellJobAdmitted(job, { manual = false } = {}) {
   const validation = validateCommand(job.command)
   if (!validation.valid) {
     throw jobExecutionError(`Invalid shell command: ${validation.error}`)
@@ -173,18 +178,20 @@ async function executeShellJobAdmitted(job) {
             j.lastResult = killed ? 'timeout' : spawnError ? 'error' : code === 0 ? 'success' : 'failure'
             j.runCount = (j.runCount || 0) + 1
             j.updatedAt = j.lastRun
+            if (code === 0) clearTransientJobStatus(j)
             await saveJobs(data)
             cosEvents.emit('jobs:ran', { id: job.id, origin })
           }
         })
       }
-      persist().then(() => {
+      persist().then(async () => {
         if (code !== 0) {
           const message = killed ? `timed out after ${timeoutMs}ms`
             : spawnError ? `spawn error: ${spawnError.message}` : `exited with code ${code}: ${redactedOutput.substring(0, 500)}`
           reject(jobExecutionError(`Shell job "${job.name}" ${message}`, { exitCode: code }))
           return
         }
+        if (manual) await resolveIncidentsAfterManualRun(job.id)
         console.log(`✅ Shell job completed: ${job.name} (exit ${code})`)
         resolve({ success: true, exitCode: code, output: redactedOutput })
       }).catch(persistErr => {

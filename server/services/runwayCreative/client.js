@@ -6,7 +6,7 @@ export const RUNWAY_CREATIVE_ORIGIN = 'https://mcp.runwayml.com';
 export const RUNWAY_CREATIVE_RESOURCE = `${RUNWAY_CREATIVE_ORIGIN}/mcp`;
 export const RUNWAY_CREATIVE_SCOPE = 'api:read_write';
 
-const TOOLS = new Set(['whoami', 'generate_image', 'generate_video', 'get_task']);
+const TOOLS = new Set(['whoami', 'list_models', 'get_model', 'generate_image', 'generate_video', 'get_task']);
 
 export const creativeError = (message, code = 'RUNWAY_CREATIVE_ERROR', status = 502) => new ServerError(message, { status, code });
 

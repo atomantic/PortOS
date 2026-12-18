@@ -1,14 +1,18 @@
-import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useEffect, useRef, useState } from 'react';
 import { useSocket } from '../../hooks/useSocket';
 
 // Checkpoint transfers can outlive their initiating request. A terminal frame
 // clears progress and asks the caller to refresh the local checkpoint cache.
+// A reconnect may have dropped that terminal frame, so an active bar also asks
+// for a refresh then; the server exposes no in-flight flag to clear it against.
 export default function useRuntimeDownloadProgress(eventName, onSettled) {
   const socket = useSocket();
   const [download, setDownload] = useState(null);
   const settled = useRef(onSettled);
   settled.current = onSettled;
+  const active = useRef(false);
+  active.current = download !== null;
 
   useEffect(() => {
     const receive = (frame) => {
@@ -27,7 +31,10 @@ export default function useRuntimeDownloadProgress(eventName, onSettled) {
       }));
     };
     const stopEventName = subscribeSocketEvent(eventName, receive, socket);
-    return () => stopEventName();
+    const stopReconcile = subscribeSocketReconcile(() => {
+      if (active.current) settled.current();
+    });
+    return () => { stopEventName(); stopReconcile(); };
   }, [eventName, socket]);
 
   return [download, () => setDownload(null)];

@@ -204,7 +204,7 @@ router.post('/jobs/:id/trigger', writeOriginScope, asyncHandler(async (req, res)
 
   // Shell jobs execute the command directly
   if (autonomousJobs.isShellJob(job)) {
-    return res.json(await executeTriggeredJob('shell', autonomousJobs.executeShellJob(job)));
+    return res.json(await executeTriggeredJob('shell', autonomousJobs.executeShellJob(job, { manual: true })));
   }
 
   // Script jobs run their built-in handler directly. This is the manual

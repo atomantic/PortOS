@@ -75,7 +75,7 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
   const invocationDescription = config.invocation?.description || 'Runs as part of another automation and is not directly invokable.';
 
   const hasUnsavedPrompt = editingPrompt && promptValue !== (config.prompt || '');
-  const dirty = Boolean(hasUnsavedPrompt || edit.hasUnsavedSchedule);
+  const dirty = Boolean(hasUnsavedPrompt || edit.hasUnsavedSchedule || labelsDraft.isDirty || descriptionDraft.isDirty);
   // Report unsaved drafts to the drawer; clear on unmount so the flag can't stick.
   useEffect(() => {
     onDirtyChange?.(dirty);

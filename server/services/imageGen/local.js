@@ -587,6 +587,12 @@ function reportLocalError({ job, jobId }, reason, lifecycleFields = {}) {
 async function finalizeLocalExit(render, exit) {
   const { jobId, job, outputPath, outputDir } = render;
   try {
+    // The runner writes straight into the gallery, which lists every PNG with or
+    // without a sidecar, so an unfinished render's output must not survive.
+    // (rejectDegenerateFrame removes the frames it rejects.)
+    if (job.canceled || exit.code !== 0 || exit.processError) {
+      await unlinkGuarded(outputPath).catch(() => {});
+    }
     if (job.canceled) {
       dispatchCanceledJob(job, jobId, 'Image generation', () => imageGenEvents.emit('failed', {
         mode: IMAGE_GEN_MODE.LOCAL, generationId: jobId, inputProcessSettled: true, error: 'Canceled',
@@ -654,8 +660,9 @@ function wireLocalChild(render, child, stepwiseDir) {
       void settle();
       return;
     }
-    void withBackupAssetPublication(settle, finishedImageAdmission(imageGenEvents, jobId)).catch(err => {
-      // Admission refused before any gallery writes were permitted.
+    void withBackupAssetPublication(settle, finishedImageAdmission(imageGenEvents, jobId)).catch(async err => {
+      // Admission refused before settle ran; drop the runner's unpublished PNG.
+      await unlinkGuarded(render.outputPath).catch(() => {});
       reportLocalError(render, err?.message || String(err), { inputProcessSettled: true });
       closeJobAfterDelay(jobs, jobId);
     });

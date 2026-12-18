@@ -304,7 +304,7 @@ export default function MediaLightbox({
                - poster paints the thumbnail immediately so there's no blank box
                  while the clip buffers (and a visible frame even if playback is
                  deferred). previewUrl is the video's thumbnail; omit when absent. */
-            <video
+            <video aria-label="Media preview video"
               ref={videoRef}
               src={item.downloadUrl}
               poster={item.previewUrl || undefined}

@@ -274,3 +274,27 @@ it.each([false, true])('retries an unread Spotify status (connected: %s)', async
   expect(await screen.findByText(connected ? 'Connected' : 'Not connected')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+it('search shows only matching tracks, capped, and keeps the preview for a name-only match', async () => {
+  const track = (id, name, artist = 'Someone') => ({ id, name, artists: [{ name: artist }] });
+  const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => track(`${prefix}${i}`, `${prefix} ${i + 1}`));
+  api.getSpotifyStatus.mockResolvedValue({ state: {}, auth: { hasTokens: true } });
+  api.getSpotifyPlaylists.mockResolvedValue({ snapshot: { playlists: [
+    { id: 'p1', name: 'Mixed', tracks: [...numbered('Filler', 10), ...numbered('Needle', 27), track('a', 'By artist', 'The Needles')] },
+    { id: 'p2', name: 'Needle drops', tracks: numbered('Other', 10) },
+  ] } });
+  render(<MemoryRouter><SpotifyTab /></MemoryRouter>);
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: ' NEEDLE ' } });
+
+  expect(screen.queryByText('Filler 1')).not.toBeInTheDocument();
+  expect(screen.getByText('Needle 25')).toBeInTheDocument();
+  expect(screen.queryByText('Needle 26')).not.toBeInTheDocument();
+  expect(screen.getByText('+ 3 more matching track(s)')).toBeInTheDocument();
+  expect(screen.getByText('Other 8')).toBeInTheDocument();
+  expect(screen.queryByText('Other 9')).not.toBeInTheDocument();
+  expect(screen.getByText('+ 2 more track(s)')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'needles' } });
+  expect(screen.getByText('By artist')).toBeInTheDocument();
+  expect(screen.queryByText('Needle 1')).not.toBeInTheDocument();
+});

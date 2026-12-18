@@ -138,7 +138,9 @@ async function upscaleImage({ params: { sourceFilename, source }, signal, emitPr
   }
 }
 
-const runner = createDerivedJobRunner({ label: 'Image upscale', events: imageGenEvents, run: upscaleImage });
+const runner = createDerivedJobRunner({
+  label: 'Image upscale', heavyJobKind: 'Real-ESRGAN image upscale', events: imageGenEvents, run: upscaleImage,
+});
 export const { cancel } = runner;
 
 export async function generateImage({ jobId, sourceFilename, source }) {

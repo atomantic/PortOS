@@ -21,9 +21,6 @@ import { setAIToolkit as setProviderStatusToolkit } from '../provider/providerSt
 import { setAIToolkit as setRunnerToolkit, executeCliRun as executeCliRunFixed, serializeRunDeletion } from '../runner.js';
 import { setAIToolkit as setPromptsToolkit } from '../promptService.js';
 import { initTaskLearning } from '../taskLearning.js';
-import { onProvidersSaved as onProvidersSavedForGraph } from '../provider/providerGraph.js';
-import { rememberProviderBillingClasses } from '../provider/providerBillingClasses.js';
-import { reportRetiredModelPins } from '../modelPinAuditNotifier.js';
 import { prerequisitesMetForRouting } from '../provider/providerPrerequisites.js';
 import { peekFallbackChain } from '../../lib/provider/providerFallbackChainCache.js';
 import { initFallbackChain } from '../provider/providerFallbackChain.js';
@@ -163,15 +160,17 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
       // The same write is also the moment a catalog refresh retires a model a
       // stored pin names, so it re-runs the derive-on-read pin audit and logs
       // the pins that NEWLY went stale (#7328). allSettled, not all: neither
-      // consumer may skip or fail the other.
+      // consumer may skip or fail the other. Each consumer is imported on the
+      // first write so the graph store and notifier subtrees stay off the boot closure.
       onProvidersSaved: (data) => Promise.allSettled([
         // Covers direct toolkit route writes as well as service-shim callers.
         noteReadinessChanged(),
-        onProvidersSavedForGraph(),
-        reportRetiredModelPins(),
+        import('../provider/providerGraph.js').then((mod) => mod.onProvidersSaved()),
+        import('../modelPinAuditNotifier.js').then((mod) => mod.reportRetiredModelPins()),
         // Remember each provider's billing class before a later delete or
         // rename leaves its past usage unclassified.
-        rememberProviderBillingClasses(Object.values(data?.providers || {}))
+        import('../provider/providerBillingClasses.js')
+          .then((mod) => mod.rememberProviderBillingClasses(Object.values(data?.providers || {})))
           .catch((err) => console.error(`❌ Failed to remember provider billing classes: ${err.message}`)),
       ]),
       // Keep the fallback chain off providers whose CLI is not installed on

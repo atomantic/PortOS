@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { hostControlRouteGate } from '../services/authGate.js';
 
 vi.mock('../services/mortalLoomStore.js', () => ({
   getStatus: vi.fn(),
@@ -54,6 +55,28 @@ describe('/api/mortalloom', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).toEqual({ goals: 2, healthMetrics: 31 });
     expect(previewMortalLoomRecoveryCopy).toHaveBeenCalledExactlyOnceWith(id);
+  });
+
+  it.each([
+    ['a password-free remote caller', '192.0.2.10', null, 403],
+    ['the password-free local machine', '127.0.0.1', null, 200],
+    ['a remote signed-in operator', '192.0.2.10', { enabled: true, authenticated: true, method: 'session' }, 200],
+  ])('gates status reads from %s (#24001)', async (_caller, remoteAddress, auth, expected) => {
+    getStatus.mockResolvedValue({ available: false });
+    const gated = express();
+    gated.use((req, _res, next) => {
+      Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress, configurable: true });
+      req.portosAuthContext = auth ?? { enabled: false, authenticated: false, method: null };
+      next();
+    });
+    gated.use(hostControlRouteGate);
+    gated.use('/api/mortalloom', mortalloomRoutes);
+    gated.use(errorMiddleware);
+
+    const res = await request(gated).get('/api/mortalloom/status');
+    expect(res.status).toBe(expected);
+    if (expected === 403) expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect(getStatus).toHaveBeenCalledTimes(expected === 200 ? 1 : 0);
   });
 
   it('serves status without importing', async () => {

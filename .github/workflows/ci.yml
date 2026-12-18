@@ -195,8 +195,26 @@ jobs:
         if: fromJSON(needs.impact.outputs.plan).slashdo
         run: git submodule update --init --depth 1 lib/slashdo || git submodule update --init lib/slashdo
 
+      # The test memo (docs/internal/TEST_MEMO.md): pull requests only
+      # read; trusted full runs save (see the action for the key lineage).
+      - name: Restore the test memo
+        id: test-memo
+        uses: ./.github/actions/test-memo
+        with:
+          suite: server
+          partition: server-${{ matrix.shard }}of${{ strategy.job-total }}
+          # Scoped runs prefer the single merged memo published after trusted
+          # full runs; full-run shards restore and save their own partition.
+          prefer-merged: ${{ fromJSON(needs.impact.outputs.plan).server_mode != 'full' }}
+
+      # Plans the test step's own selection (related reach minus memo hits), so
+      # it runs after the memo restore and under the same keyed environment.
       - name: Check CTC test selection
         id: ctc-selection
+        env:
+          PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
+          CI_EXPECT_SLASHDO_SUBMODULE: ${{ fromJSON(needs.impact.outputs.plan).slashdo }}
+          PORTOS_TEST_QUIET: 1
         run: node scripts/run-ci-tests.js server --check-ctc
 
       # scripts/ml/align_lyrics_ctc_test.py skips its Viterbi cases without numpy
@@ -236,18 +254,6 @@ jobs:
           "$RUNNER_TEMP/ctc-venv/bin/python" -I -c 'import numpy'
           echo "PORTOS_TEST_PYTHON=$RUNNER_TEMP/ctc-venv/bin/python" >> "$GITHUB_ENV"
           echo "CI_EXPECT_NUMPY_PYTHON=true" >> "$GITHUB_ENV"
-
-      # The test memo (docs/internal/TEST_MEMO.md): pull requests only
-      # read; trusted full runs save (see the action for the key lineage).
-      - name: Restore the test memo
-        id: test-memo
-        uses: ./.github/actions/test-memo
-        with:
-          suite: server
-          partition: server-${{ matrix.shard }}of${{ strategy.job-total }}
-          # Scoped runs prefer the single merged memo published after trusted
-          # full runs; full-run shards restore and save their own partition.
-          prefer-merged: ${{ fromJSON(needs.impact.outputs.plan).server_mode != 'full' }}
 
       - name: Run server tests
         id: server-tests
@@ -852,6 +858,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.23.4
+          package-manager-cache: false
 
       - name: Verify the setup security gate
         run: node scripts/checkNodeVersion.js --security

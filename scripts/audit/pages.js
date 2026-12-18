@@ -10,7 +10,7 @@ import { parseAuditCliArgs, renderPagesReport } from './pageAuditCore.js';
 
 let options;
 try { options = parseAuditCliArgs(process.argv.slice(2)); } catch (error) {
-  console.error(`❌ ${error.message}\n${PAGES_USAGE}`);
+  console.error(`❌ audit pages: ${error.message}\n${PAGES_USAGE}`);
   process.exit(1);
 }
 if (options.help) console.log(PAGES_USAGE);

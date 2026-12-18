@@ -23,7 +23,7 @@ export function expandRouteModules(appSource, srcRoot) {
     for (const l of lines) if (/^const \w+ = lazyWithReload\(/.test(l)) imports.push(l.replace("import('../", "import('./"));
     // The module's NotFound fallback duplicates App's own catch-all, so it is dropped.
     return lines.slice(start + 1, end).filter((l) => !/^\s*<Route path="\*"/.test(l)).map((l) => indent + l.trim()
-      .replace(/^<Route (?:index|path=")/, (head) => (head === '<Route index' ? `<Route path="${prefix}"` : `<Route path="${prefix}/`)));
+      .replace(/^<Route (?:index|path="\/"|path=")/, (head) => (head === '<Route index' || head === '<Route path="/"' ? `<Route path="${prefix}"` : `<Route path="${prefix}/`)));
   });
   return [...imports, ...expanded].join('\n');
 }

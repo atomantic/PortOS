@@ -18,10 +18,11 @@ import MusicGenPanel from '../MusicGenPanel';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { activeRenderId, arrangementSeconds } from './dawArrangement.js';
 import { CommitTextarea } from './DawFields';
+import DawLaneCodeWriter from './DawLaneCodeWriter';
+import { DAW_SUPERCOLLIDER_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 
-// The lane field's cap (server/lib/daw/dawValidation.js) and the runtime's limits
+// The runtime's limits
 // (server/lib/superColliderRuntime.js SUPERCOLLIDER_RENDER).
-const SC_SOURCE_MAX = 128 * 1024;
 const SC_SECONDS = { min: 4, max: 300 };
 const SC_TEMPO = { min: 40, max: 240 };
 const TAKE_HISTORY_LIMIT = 8;
@@ -102,7 +103,7 @@ function TakeHistory({ trackId, currentRenderId, refreshKey, onUse }) {
   );
 }
 
-export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake }) {
+export function SuperColliderLanePanel({ session, lane, onChange, onApplySource, onPlaceTake }) {
   const { trackId, ensure } = useLaneTrack(session, lane);
   const [seconds, setSeconds] = useState(() => String(clamp(Math.round(arrangementSeconds(session)), SC_SECONDS)));
   const [job, setJob] = useState(null);
@@ -172,8 +173,10 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
 
   return (
     <div className="space-y-2">
-      <CommitTextarea id={`daw-lane-${lane.id}-sc`} label="SuperCollider code" value={source} maxLength={SC_SOURCE_MAX}
+      <CommitTextarea id={`daw-lane-${lane.id}-sc`} label="SuperCollider code" value={source} maxLength={DAW_SUPERCOLLIDER_SOURCE_MAX}
         rows={12} onCommit={(scSource) => onChange({ scSource })} />
+      <DawLaneCodeWriter language="supercollider" source={source} bpm={clamp(session.bpm, SC_TEMPO)} meter={session.timeSignature}
+        durationSec={validLength ? durationSec : undefined} maxLength={DAW_SUPERCOLLIDER_SOURCE_MAX} onApply={onApplySource} disabled={!!phase} />
       <div className="flex flex-wrap items-end gap-2">
         <label className="w-32">
           <span className={LABEL_CLASS}>Length (s)</span>
@@ -201,7 +204,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onPlaceTake })
       {error && (
         <p role="alert" className="text-xs text-port-error">
           {error.message}
-          {error.unavailable && <> <Link className="text-port-accent underline" to="/music/code/supercollider">Set up SuperCollider in the Code tab</Link></>}
+          {error.unavailable && <> <Link className="text-port-accent underline" to="/music/daw/code/supercollider">Set up SuperCollider in the DAW code editor</Link></>}
         </p>
       )}
       <TakeHistory trackId={trackId} currentRenderId={lane.clips[0]?.sourceRenderId} refreshKey={refreshKey} onUse={onPlaceTake} />

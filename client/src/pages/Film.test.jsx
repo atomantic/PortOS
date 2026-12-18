@@ -2,11 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack } from '../services/apiWritersRoom.js';
+import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(),
-  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(),
+  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(),
+}));
+
+vi.mock('../services/apiTracks.js', () => ({
+  uploadMusicLibraryFile: vi.fn(), listMusicLibrary: vi.fn(),
+  trackAudioUrl: (filename) => `/data/music/${filename}`,
 }));
 
 vi.mock('../services/apiCatalog.js', async importOriginal => ({
@@ -86,6 +92,26 @@ describe('Film', () => {
     fireEvent.click(screen.getByText('Prepare a frame or clip'));
     fireEvent.click(screen.getByRole('button', { name: 'Open Image Gen' }));
     expect(await screen.findByText('/media/image • EXT. HARBOUR - DAY Long lens. A boat drifts.')).toBeInTheDocument();
+  });
+
+  it.each([NaN, Infinity])('syncs a take whose duration is %s and keeps narration through an empty pick', async duration => {
+    getWritersRoomWork.mockResolvedValue(draft);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:narration', revokeObjectURL: () => {} }));
+    open('/film/example');
+    fireEvent.change(await screen.findByLabelText('Take'), { target: { value: '1' } });
+    const video = screen.getByLabelText('Motion');
+    const seek = vi.fn(value => { if (!Number.isFinite(value)) throw new TypeError('The provided double value is non-finite'); });
+    Object.defineProperties(video, {
+      readyState: { value: 1 }, duration: { value: duration }, pause: { value: vi.fn() },
+      currentTime: { get: () => 3, set: seek },
+    });
+    fireEvent.loadedMetadata(video);
+    expect(seek).toHaveBeenLastCalledWith(0);
+    const narration = screen.getByLabelText('Try narration');
+    fireEvent.change(narration, { target: { files: [new File(['a'], 'voice.webm', { type: 'audio/webm' })] } });
+    fireEvent.change(narration, { target: { files: [] } });
+    expect(screen.getByRole('button', { name: 'Remove voice.webm' })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('offers the start on a stale link and does not show another shot as the selection', async () => {
@@ -170,5 +196,70 @@ describe('Film', () => {
     finish('Late import.');
     await Promise.resolve();
     expect(text.value).toBe('My rewrite.');
+  });
+});
+
+describe('Film soundtrack', () => {
+  const track = (role, filename, offsetSec = 0) => ({ role, filename, label: filename, offsetSec, gain: 1, muted: false });
+  const audio = role => document.querySelector(`audio[data-soundtrack="${role}"]`);
+  const loaded = (element, duration) => {
+    Object.defineProperties(element, {
+      readyState: { configurable: true, value: 1 },
+      duration: { configurable: true, value: duration },
+    });
+    element.pause = vi.fn();
+    fireEvent.loadedMetadata(element);
+  };
+
+  it('plays saved tracks on the picture clock, mixes each alone and reports a missing one', async () => {
+    const tracks = [track('score', 'score.wav'), track('effects', 'effects.wav', 2), track('dialogue', 'dialogue.wav')];
+    getWritersRoomWork.mockResolvedValue({
+      ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', soundtrack: { revision: 'r1', tracks } }],
+    });
+    saveWritersRoomSoundtrack.mockImplementation(async (_id, _draftId, { tracks: next }) => ({ revision: 'r2', tracks: next }));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    expect(audio('score')).toHaveAttribute('src', '/data/music/score.wav');
+    loaded(audio('score'), 240);
+    loaded(audio('effects'), 240);
+    loaded(audio('dialogue'), 1);
+
+    const timeline = within(screen.getByRole('region', { name: 'Timeline' }));
+    fireEvent.click(timeline.getByRole('button', { name: /Open shot cabin/ }));
+    await screen.findByText('Come in.', { selector: 'blockquote' });
+    expect(audio('score').currentTime).toBe(4);
+    expect(audio('effects').currentTime).toBe(2);
+    expect(audio('dialogue').currentTime).toBe(1);
+    expect(timeline.getByText('/ 0:10.00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    fireEvent.click(screen.getByLabelText('Mute Score'));
+    await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenCalledWith('example', 'one', {
+      tracks: [{ ...tracks[0], muted: true }, tracks[1], tracks[2]], baseRevision: 'r1',
+    }, { silent: true }));
+    expect(audio('score').muted).toBe(true);
+    expect(audio('effects').muted).toBe(false);
+
+    fireEvent.error(audio('effects'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Effects audio is missing');
+    expect(screen.queryByText(/Playback failed/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Dialogue level')).toHaveValue('1');
+  });
+
+  it('imports a local file and binds it to the active draft version', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one' }] });
+    uploadMusicLibraryFile.mockResolvedValue({ filename: 'music-1.wav' });
+    saveWritersRoomSoundtrack.mockImplementation(async (_id, _draftId, { tracks }) => ({ revision: 'r1', tracks }));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    const file = new File(['x'], 'theme.wav', { type: 'audio/wav' });
+    fireEvent.change(screen.getByLabelText('Upload Master audio'), { target: { files: [file] } });
+    expect(await screen.findByText('theme.wav')).toBeInTheDocument();
+    expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
+      tracks: [track('master', 'music-1.wav')].map(item => ({ ...item, label: 'theme.wav' })), baseRevision: null,
+    }, { silent: true });
+    expect(screen.queryByLabelText('Upload Score audio')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Upload Dialogue audio')).toBeInTheDocument();
   });
 });

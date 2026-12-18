@@ -31,7 +31,7 @@ const RESOURCE_EVENTS = ['backup:changed'];
 // ---------------------------------------------------------------------------
 
 function computeHealth(status) {
-  if (!status || status.status === 'error') return 'critical';
+  if (status.status === 'error') return 'critical';
   // Degraded snapshots need operator attention before recovery.
   if (status.status === 'degraded') return 'warning';
   if (status.status === 'never') return 'warning';
@@ -60,6 +60,14 @@ const HEALTH_STYLES = {
     icon: XCircle
   }
 };
+
+const HEALTH_BACKGROUNDS = {
+  healthy: 'bg-port-success/10',
+  warning: 'bg-port-warning/10',
+  critical: 'bg-port-error/10'
+};
+
+const UNKNOWN_STYLE = { dot: 'bg-gray-500', text: 'text-gray-400' };
 
 const snapshotIdentity = (snapshot) =>
   snapshot.selectionKey || `${snapshot.source || 'current'}/${snapshot.id}`;
@@ -173,7 +181,7 @@ function SnapshotList({ restoring, onRestoringChange }) {
 const BackupWidget = memo(function BackupWidget() {
   // Let errors throw — `useSocketResource` preserves the last-good status on
   // transient failures so a blip doesn't drop the widget to its loading state.
-  const { data: status, updateData: updateStatus } = useSocketResource(
+  const { data: status, loading, error, refetch, updateData: updateStatus } = useSocketResource(
     () => getBackupStatus({ silent: true }),
     {
       events: RESOURCE_EVENTS,
@@ -209,44 +217,82 @@ const BackupWidget = memo(function BackupWidget() {
   // payload is unchanged.
   useTimeTick(60000);
 
-  const health = computeHealth(status);
-  const { dot, text, icon: HealthIcon } = HEALTH_STYLES[health];
+  // An unread or unreadable status is not a health verdict: only a loaded
+  // status reaches `computeHealth`.
+  const health = status ? computeHealth(status) : null;
+  const { dot, text, icon: HealthIcon } = HEALTH_STYLES[health] ?? UNKNOWN_STYLE;
 
   const isRunning = status?.status === 'running';
   const isNever = status?.status === 'never';
 
-  return (
-    <div className="@container min-w-0 bg-port-card border border-port-border rounded-xl p-4">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 mb-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className={`p-2 rounded-lg ${health === 'healthy' ? 'bg-port-success/10' : health === 'warning' ? 'bg-port-warning/10' : 'bg-port-error/10'}`}>
-            <HardDrive className={`w-5 h-5 ${text}`} />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-base @sm:text-lg font-semibold leading-tight text-white">Backup</h2>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-              <span className={`w-2 h-2 rounded-full inline-block ${dot}`} />
-              <span className={text}>
-                {health.charAt(0).toUpperCase() + health.slice(1)}
-              </span>
-              {isRunning && (
-                <span className="text-gray-500 flex items-center gap-1">
-                  <BrailleSpinner />
-                  Running...
+  const header = (
+    <div className="flex items-center justify-between gap-2 mb-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className={`p-2 rounded-lg ${HEALTH_BACKGROUNDS[health] ?? 'bg-port-border/50'}`}>
+          <HardDrive className={`w-5 h-5 ${text}`} />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-base @sm:text-lg font-semibold leading-tight text-white">Backup</h2>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+            {health && (
+              <>
+                <span className={`w-2 h-2 rounded-full inline-block ${dot}`} />
+                <span className={text}>
+                  {health.charAt(0).toUpperCase() + health.slice(1)}
                 </span>
-              )}
-            </div>
+              </>
+            )}
+            {isRunning && (
+              <span className="text-gray-500 flex items-center gap-1">
+                <BrailleSpinner />
+                Running...
+              </span>
+            )}
           </div>
         </div>
-        <Link
-          to="/settings"
-          className="flex shrink-0 items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors min-h-[40px] px-2"
-        >
-          <span className="@max-xs:sr-only">Settings</span>
-          <ChevronRight size={16} />
-        </Link>
       </div>
+      <Link
+        to="/settings"
+        className="flex shrink-0 items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors min-h-[40px] px-2"
+      >
+        <span className="@max-xs:sr-only">Settings</span>
+        <ChevronRight size={16} />
+      </Link>
+    </div>
+  );
+
+  if (!status) {
+    return (
+      <div className="@container min-w-0 bg-port-card border border-port-border rounded-xl p-4">
+        {header}
+        {loading ? (
+          <div className="text-xs text-gray-500">
+            <BrailleSpinner text="Loading backup status..." />
+          </div>
+        ) : (
+          <div role="alert" className="text-xs text-port-warning">
+            <p>Backup status unavailable.</p>
+            <button type="button" onClick={refetch} className="mt-1 min-h-[40px] text-port-accent">
+              Retry
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="@container min-w-0 bg-port-card border border-port-border rounded-xl p-4">
+      {header}
+
+      {error && (
+        <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-port-warning/10 border border-port-warning/20">
+          <p className="text-xs text-port-warning">Backup status refresh failed. Showing the last known status.</p>
+          <button type="button" onClick={refetch} className="min-h-[40px] px-2 text-xs text-port-accent">
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Status info */}
       {!isNever ? (

@@ -7,13 +7,15 @@ import { downloadBlob } from '../../lib/downloadBlob.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { findPaneForPanel } from '../../lib/dockLayout.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
-import { BookOpen, Clapperboard, FileText, Film as FilmIcon, List, Sparkles, Users } from '../icons';
+import { BookOpen, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users } from '../icons';
+import { trackAudioUrl } from '../../services/apiTracks.js';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
 import FilePickerButton from '../ui/FilePickerButton';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import FilmScriptEditor, { ScriptLines } from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
+import FilmSoundtrackPanel from './FilmSoundtrackPanel';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -138,7 +140,7 @@ function FilmStagePanel({
   );
 }
 
-function FilmShotsPanel({ plan, shot, position, select, lines, recording, setRecording, preview, read, voiceRef, audioUrl, sync, setError }) {
+function FilmShotsPanel({ plan, shot, position, select, lines, recording, setRecording, preview, read }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
@@ -198,8 +200,10 @@ function FilmShotsPanel({ plan, shot, position, select, lines, recording, setRec
           className="port-studio-btn"
           accept="audio/*"
           onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
             preview(0);
-            setRecording(event.target.files[0]);
+            setRecording(file);
           }}
         >
           Try narration
@@ -213,17 +217,6 @@ function FilmShotsPanel({ plan, shot, position, select, lines, recording, setRec
           >
             Remove {recording.name}
           </button>
-        )}
-        {audioUrl && (
-          <audio
-            ref={voiceRef}
-            src={audioUrl}
-            preload="auto"
-            onLoadedMetadata={(e) => sync(e.currentTarget, 0)}
-            onError={() => setError('This recording could not be opened.')}
-          >
-            <track kind="captions" />
-          </audio>
         )}
       </div>
     </div>
@@ -298,7 +291,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 
 export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, onChange, onView, onGenerate,
-  disabled, dirty, missing, playingShotRef,
+  disabled, dirty, missing, playingShotRef, soundtrack,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
 }) {
   const [takes, setTakes] = useState({});
@@ -337,7 +330,8 @@ export default function FilmWorkspace({
   }, [castTabActive, castLoaded, onLoadCast]);
 
   const audioUrl = useFileObjectUrl(recording);
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks);
+  const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [track.role, !!playback.trackErrors[track.filename]]));
   const shot = ready && !staleShot ? playback.shot : null;
   if (shot) playingShot.current = shot.sceneId;
 
@@ -395,10 +389,6 @@ export default function FilmWorkspace({
           setRecording={setRecording}
           preview={playback.preview}
           read={playback.read}
-          voiceRef={playback.voice}
-          audioUrl={audioUrl}
-          sync={playback.sync}
-          setError={playback.setError}
         />
       ) : (
         <div className="p-3 text-xs text-port-text-muted">
@@ -503,6 +493,13 @@ export default function FilmWorkspace({
       content: <FilmCastPane workId={workId} title={title} loaded={castLoaded} onLoad={onLoadCast} />,
     },
     {
+      id: 'soundtrack',
+      title: 'Soundtrack',
+      icon: Music,
+      badge: soundtrack.tracks.length || null,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} />,
+    },
+    {
       id: 'guide',
       title: 'Guide',
       icon: BookOpen,
@@ -510,14 +507,46 @@ export default function FilmWorkspace({
     },
   ];
 
+  // The audio elements live outside the dock so hiding a panel never stops them.
   return (
-    <DockWorkspace
-      layout={dockLayout}
-      onLayoutChange={onDockLayoutChange}
-      panels={panels}
-      ariaLabel="Film editor workspace"
-      className="flex-1 min-h-0"
-    />
+    <>
+      <DockWorkspace
+        layout={dockLayout}
+        onLayoutChange={onDockLayoutChange}
+        panels={panels}
+        ariaLabel="Film editor workspace"
+        className="flex-1 min-h-0"
+      />
+      {audioUrl && (
+        <audio
+          ref={playback.voice}
+          src={audioUrl}
+          preload="auto"
+          onLoadedMetadata={(e) => playback.sync(e.currentTarget, 0)}
+          onError={() => playback.setError('This recording could not be opened.')}
+        >
+          <track kind="captions" />
+        </audio>
+      )}
+      {soundtrack.tracks.map((track) => (
+        <audio
+          key={`${track.role}:${track.filename}`}
+          data-soundtrack={track.role}
+          ref={(element) => {
+            if (!element) return;
+            element.volume = track.gain;
+            element.muted = track.muted;
+            playback.trackMedia.current.set(track.role, element);
+          }}
+          src={trackAudioUrl(track.filename)}
+          preload="auto"
+          onLoadedMetadata={(e) => playback.syncTrack(e.currentTarget, track)}
+          onError={() => playback.failTrack(track.filename)}
+        >
+          <track kind="captions" />
+        </audio>
+      ))}
+    </>
   );
 }
 

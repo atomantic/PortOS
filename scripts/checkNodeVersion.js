@@ -149,7 +149,7 @@ export function nodeSecurityBaseline(version = process.versions.node) {
 /** Enforce the known security baseline in setup; other entrypoints keep the compatibility gate. */
 export function assertNodeSecurity({
   version = process.versions.node,
-  onFail = (message) => { console.error(`❌ ${message}`); process.exit(1); },
+  onFail = (message) => { console.error(`❌ node version: ${message}`); process.exit(1); },
   onUnknown = (message) => console.log(`ℹ️ ${message}`),
 } = {}) {
   const { minimum, compliant } = nodeSecurityBaseline(version);
@@ -175,7 +175,7 @@ export function unsupportedNodeMessage(version = process.versions.node) {
 export function assertNodeVersion({
   version = process.versions.node,
   onFail = (message) => {
-    console.error(`❌ ${message}`);
+    console.error(`❌ node version: ${message}`);
     process.exit(1);
   },
 } = {}) {

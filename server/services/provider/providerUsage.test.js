@@ -805,6 +805,12 @@ describe('parseGrokUsage', () => {
     expect(parseGrokUsage(undefined, opts).limits).toEqual([]);
   });
 
+  it('clamps an out-of-range TUI percentage to [0, 100]', () => {
+    const { limits } = parseGrokUsage('Weekly limit: 180%\nMonthly limit: 0.2%', opts);
+    expect(limits.find((l) => l.key === 'weekly')).toMatchObject({ percentUsed: 100, percentRemaining: 0 });
+    expect(limits.find((l) => l.key === 'monthly')).toMatchObject({ percentUsed: 0, percentRemaining: 100 });
+  });
+
   it('takes the freshest (last) frame when the panel is repainted', () => {
     const repainted = 'Weekly limit: 10% Next reset: July 1, 00:00\nWeekly limit: 73% Next reset: August 1, 06:07';
     const { limits } = parseGrokUsage(repainted, opts);
@@ -975,6 +981,20 @@ describe('TUI usage fetchers (via getProviderQuotas)', () => {
     scrapeTuiUsage.mockResolvedValueOnce(AGY_PANEL);
     await getProviderQuotas();
     expect(scrapeTuiUsage).toHaveBeenCalledWith(expect.objectContaining({ command: 'token-cli', args: ['run', 'agy'], slashCommand: '/usage' }));
+  });
+
+  it('gives a provider matching two families to the first family only', async () => {
+    // `grok-gateway` runs the agy binary: it matches both agy (by command) and
+    // grok (by id). familyForProvider assigns it to agy, so the grok card must
+    // drive the genuine grok provider rather than scraping agy under grok's name.
+    getAllProviders.mockResolvedValueOnce({ activeProvider: 'grok', providers: [
+      { id: 'grok-gateway', enabled: true, type: 'tui', command: 'agy' },
+      { id: 'grok-cli', enabled: true, type: 'cli', command: 'grok' },
+    ] });
+    scrapeTuiUsage.mockResolvedValue('Weekly limit: 5% Next reset: Jan 1');
+    await getProviderQuotas({ family: 'grok' });
+    expect(scrapeTuiUsage).toHaveBeenCalledWith(expect.objectContaining({ command: 'grok' }));
+    expect(scrapeTuiUsage).not.toHaveBeenCalledWith(expect.objectContaining({ command: 'agy' }));
   });
 
   it('surfaces a supported Antigravity card with parsed limits', async () => {

@@ -188,7 +188,7 @@ async function live(report, reportPath, upstream) {
     // anything; every other error (execFile embeds cmd/stderr) is reduced to its code/name.
     const harnessCheck = error instanceof assert.AssertionError && !error.generatedMessage ? error.message : null;
     if (harnessCheck) report.criteria[active].check = harnessCheck;
-    console.error(`❌ ${report.reason}`);
+    console.error(`❌ eidoverse acceptance: ${report.reason}`);
     console.error(harnessCheck ? `${error.code}: ${harnessCheck}` : (error.code || error.name));
   } finally {
     if (root) await rm(root, { recursive: true, force: true });

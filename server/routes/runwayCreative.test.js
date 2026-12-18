@@ -47,6 +47,7 @@ describe('Runway Creative operator routes', () => {
   it('rejects foreign billing options before the paid operation', async () => {
     const body = { kind: 'video', model: 'gen-4.5', prompt: 'Synthetic scene' };
     expect((await post('generate', baseUrl, { ...body, apiKey: 'dev-key' })).status).toBe(400);
+    expect((await post('generate', baseUrl, { ...body, settings: { draft: true } })).status).toBe(400);
     expect(mocks.submit).not.toHaveBeenCalled();
     mocks.submit.mockResolvedValue({ id: 'synthetic-task', kind: 'video' });
     expect((await post('generate', baseUrl, body)).status).toBe(202);

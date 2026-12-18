@@ -349,8 +349,8 @@ describe('bootstrap wiring', () => {
   it('runs the pin audit from the providers-saved hook alongside the graph reconcile', () => {
     const hook = SRC.slice(SRC.indexOf('onProvidersSaved:'));
     const consumers = hook.slice(0, hook.indexOf(']'));
-    expect(consumers).toContain('onProvidersSavedForGraph()');
-    expect(consumers).toContain('reportRetiredModelPins()');
+    expect(consumers).toContain('mod.onProvidersSaved()');
+    expect(consumers).toContain('mod.reportRetiredModelPins()');
     // allSettled, not all: one consumer rejecting must not skip or fail the other.
     expect(consumers).toContain('Promise.allSettled');
   });

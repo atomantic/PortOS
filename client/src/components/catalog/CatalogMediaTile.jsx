@@ -34,12 +34,12 @@ export default function CatalogMediaTile({
           <div className="text-[10px] uppercase tracking-wider text-gray-400 flex items-center gap-1">
             <Mic size={10} aria-hidden="true" /> {m.role === 'voice-memo' ? 'voice memo' : 'audio'}
           </div>
-          <audio controls preload="none" src={`/data/audio/${m.mediaKey}`} className="w-full" />
+          <audio aria-label="Catalog audio" controls preload="none" src={`/data/audio/${m.mediaKey}`} className="w-full" />
           {m.caption && <p className="text-[11px] text-gray-300 whitespace-pre-wrap line-clamp-4">{m.caption}</p>}
         </div>
       )}
       {isVideo && (
-        <video controls preload="none" src={`/data/videos/${m.mediaKey}`} className="w-full aspect-square object-contain bg-black" />
+        <video aria-label="Catalog video" controls preload="none" src={`/data/videos/${m.mediaKey}`} className="w-full aspect-square object-contain bg-black" />
       )}
       {!isImage && !isAudio && !isVideo && (
         <div className="w-full aspect-square flex items-center justify-center text-[10px] uppercase tracking-wider text-gray-400 px-1 text-center break-all">

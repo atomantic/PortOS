@@ -69,6 +69,7 @@ const aukNotify = vi.fn();
 const INSTALLERS = [
   {
     name: 'Qwen3-TTS',
+    joinsRunning: true,
     announced: () => emitToOperators.mock.calls.some(([event]) => event === 'voice:qwen3:install-changed'),
     start: perform => modules.qwen3.startQwen3Install({ perform }),
     cancel: () => modules.qwen3.cancelQwen3Install(),
@@ -80,6 +81,7 @@ const INSTALLERS = [
   },
   {
     name: 'Sophon',
+    joinsRunning: true,
     announced: () => emitToOperators.mock.calls.some(([event]) => event === 'voice:realtime:install-changed'),
     start: perform => modules.realtime.startRealtimeInstall(sophon, { host: sophonHost, perform: (_install, job) => perform(job) }),
     cancel: () => modules.realtime.cancelRealtimeInstall(),
@@ -169,11 +171,10 @@ describe.each(INSTALLERS)('$name runtime install contract', (installer) => {
     const steps = childSteps();
     await installer.start(steps.perform);
     await steps.pid;
-    try {
-      await installer.start(steps.perform);
-    } catch (error) {
-      expect(error.status).toBe(409);
-    }
+    const second = Promise.resolve().then(() => installer.start(steps.perform));
+    // A repeat start either joins the running install or is refused; neither runs the steps again.
+    if (installer.joinsRunning) await expect(second).resolves.toMatchObject({ busy: true });
+    else await expect(second).rejects.toMatchObject({ status: 409 });
     expect(steps.perform).toHaveBeenCalledOnce();
   }, 20_000);
 

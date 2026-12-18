@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { hasShutdownHook, runShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { cancel, drain, getHistory, getStats, quiesce, resume, schedule, triggerNow } from './eventScheduler.js';
 
 afterEach(() => {
@@ -47,4 +48,13 @@ it('drains cancelled handlers before DB close and refuses new work during shutdo
   expect(getStats()).toMatchObject({ activeEvents: 0, activeTimers: 0 });
   expect(getHistory({ eventId: 'writing' })[0]).toMatchObject({ success: true, error: null });
   expect(errors).not.toHaveBeenCalled();
+});
+
+// Shutdown reaches the scheduler only through the hook registry (no static import from shutdown.js).
+it('registers quiesce and drain with the shutdown hook registry', async () => {
+  expect(hasShutdownHook('scheduledEvents:quiesce')).toBe(true);
+  expect(hasShutdownHook('scheduledEvents:drain')).toBe(true);
+  runShutdownHook('scheduledEvents:quiesce');
+  expect(await triggerNow('missing')).toBe(false);
+  await expect(runShutdownHook('scheduledEvents:drain')).resolves.toEqual([]);
 });

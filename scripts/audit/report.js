@@ -38,7 +38,7 @@ export async function runAudit(title, defaultDays, collect, markdown) {
     console.log(`# ${title} (last ${options.days} days)\n\n${markdown(report)}`);
   } catch {
     // Node, Git, and JSON errors can include private paths or input excerpts.
-    console.error(`${title} could not read its input.`);
+    console.error(`audit report: ${title} could not read its input.`);
     process.exitCode = 1;
   }
 }

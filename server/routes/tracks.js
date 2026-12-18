@@ -86,6 +86,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { SYNTH_WAV_MAX_BYTES } from '../lib/musicCodeLimits.js';
 import { uploadSingle } from '../lib/multipart.js';
+import { SOUNDTRACK_UPLOAD_MAX_BYTES } from '../lib/uploadLimits.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { probeVideoDuration } from '../lib/ffmpeg.js';
 import * as tracks from '../services/tracks/index.js';
@@ -126,6 +127,7 @@ const audioUpload = (fileSize) => uploadSingle('track', {
 });
 
 const musicUpload = audioUpload(MUSIC_UPLOAD_MAX_BYTES);
+const soundtrackUpload = audioUpload(SOUNDTRACK_UPLOAD_MAX_BYTES);
 const codeUpload = audioUpload(SYNTH_WAV_MAX_BYTES);
 
 // Run a multipart route's pre-import checks. A rejection deletes the temp
@@ -136,6 +138,13 @@ function checkBeforeImport(req, check) {
     throw err;
   });
 }
+
+// Import audio into the shared library without creating a Track record, for
+// surfaces (Film soundtrack) that bind a library file directly.
+router.post('/library/upload', soundtrackUpload, asyncHandler(async (req, res) => {
+  if (!req.file) throw new ServerError('No audio file uploaded', { status: 400, code: 'TRACK_AUDIO_MISSING_FILE' });
+  res.status(201).json(await importUploadedTrack(req.file.path, req.file.originalname));
+}));
 
 // Load a track or 404 — shared by the audio mutation routes.
 async function requireTrack(id) {

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { Check, Download, ExternalLink, Trash2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
@@ -18,8 +19,25 @@ const ROLE_LABELS = { model: 'Target base model', draftModel: 'Drafter', project
  * this row is what turns "The base model was not found at `models/…`" into a
  * thing the user can act on without leaving the page.
  */
-export default function SpecDecodeWeightRow({ entry, progress, onDownload, onCancel, onDelete, disabled }) {
+export default function SpecDecodeWeightRow({ entry, progress, onDownload, onCancel, onDelete, disabled, deleting, cancelling }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const statusRef = useRef(null);
+  const actionsRef = useRef(null);
+  const wasDeleting = useRef(false);
+  // Hold focus on the busy status while the delete runs, then hand it to the
+  // row's next action unless the user has moved elsewhere.
+  useLayoutEffect(() => {
+    if (deleting) {
+      wasDeleting.current = true;
+      statusRef.current?.focus();
+    } else if (wasDeleting.current) {
+      wasDeleting.current = false;
+      const actions = actionsRef.current;
+      if (actions && actions.ownerDocument.activeElement === actions.ownerDocument.body) {
+        (actions.querySelector('button:not(:disabled)') || actions.querySelector('a[href]'))?.focus();
+      }
+    }
+  }, [deleting]);
   if (!entry?.path) return null;
   const label = ROLE_LABELS[entry.role] || entry.role;
   const downloading = Boolean(progress) || entry.downloading;
@@ -36,8 +54,13 @@ export default function SpecDecodeWeightRow({ entry, progress, onDownload, onCan
           <p className="text-[11px] text-gray-500">{label}</p>
           <code className="text-[11px] text-gray-300 break-all">{entry.path}</code>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {entry.exists ? (
+        <div ref={actionsRef} className="flex items-center gap-2 shrink-0">
+          {deleting ? (
+            <span ref={statusRef} role="status" tabIndex={-1} className="flex items-center gap-1.5 text-[11px] text-gray-400">
+              <BrailleSpinner />
+              Deleting {label.toLowerCase()} weights…
+            </span>
+          ) : entry.exists ? (
             isConfirming(entry.role) ? (
               <ConfirmButtonPair
                 prompt={`Delete ${label.toLowerCase()} weights?`}
@@ -76,11 +99,12 @@ export default function SpecDecodeWeightRow({ entry, progress, onDownload, onCan
               <button
                 type="button"
                 onClick={() => onCancel(entry.role)}
-                className="flex items-center gap-1 px-2 py-1 text-[11px] text-port-warning hover:bg-port-warning/10 rounded transition-colors"
+                disabled={cancelling}
+                className="flex items-center gap-1 px-2 py-1 text-[11px] text-port-warning hover:bg-port-warning/10 rounded transition-colors disabled:opacity-50"
                 title={`Cancel download of ${label.toLowerCase()}`}
               >
                 <X size={11} />
-                Cancel
+                {cancelling ? 'Cancelling…' : 'Cancel'}
               </button>
             </>
           ) : entry.downloadable ? (

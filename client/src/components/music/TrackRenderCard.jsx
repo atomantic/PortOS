@@ -53,7 +53,7 @@ export default function TrackRenderCard({
         ) : null}
       </div>
 
-      <audio controls preload="none" src={trackAudioUrl(audioFilename)} className="w-full h-8">
+      <audio aria-label="Rendered track audio" controls preload="none" src={trackAudioUrl(audioFilename)} className="w-full h-8">
         <track kind="captions" />
       </audio>
 

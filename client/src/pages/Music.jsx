@@ -1,9 +1,8 @@
 /**
  * Music studio — generate and organize music with local OSS tools.
  *
- * A hub for the music feature: the stepped **Generate** designer, **Code**
- * (music written as code and played in the browser), **DAW** (multi-track
- * arrangement, mixing and bounce of sessions), **Artists** (reusable
+ * A hub for the music feature: the stepped **Generate** designer, **DAW** (code editing, multi-track
+ * arrangement, mixing and bounce), **Artists** (reusable
  * musical personas, like Authors), **Albums** (ordered track collections with
  * cover art), and **Tracks** (singles or album members, with audio).
  *
@@ -13,7 +12,7 @@
 
 import { Suspense } from 'react';
 import { useParams, useNavigate, Navigate } from '../lib/router/index.js';
-import { Mic, Disc3, AudioLines, AudioWaveform, Braces, Wand2 } from '../components/icons';
+import { Mic, Disc3, AudioLines, AudioWaveform, Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -25,7 +24,6 @@ const ArtistsManager = lazyWithReload(() => import('../components/music/ArtistsM
 const AlbumsManager = lazyWithReload(() => import('../components/music/AlbumsManager'));
 const TracksManager = lazyWithReload(() => import('../components/music/TracksManager'));
 const MusicDesigner = lazyWithReload(() => import('../components/music/MusicDesigner'));
-const MusicCodeStudio = lazyWithReload(() => import('../components/music/MusicCodeStudio'));
 const DawStudio = lazyWithReload(() => import('../components/music/daw/DawStudio'));
 
 // Icon per tab id. The manifest (`tabGroup: 'music'`) owns id/label/order —
@@ -35,7 +33,6 @@ const DawStudio = lazyWithReload(() => import('../components/music/daw/DawStudio
 // Throws at import time on drift.
 const TAB_PRESENTATION = {
   generate: { icon: Wand2 },
-  code: { icon: Braces },
   daw: { icon: AudioWaveform },
   artists: { icon: Mic },
   albums: { icon: Disc3 },
@@ -46,12 +43,12 @@ export const TABS = buildPageNavTabs(getPageNavTabs('music'), TAB_PRESENTATION, 
 
 const VALID = new Set(TABS.map((t) => t.id));
 
-export default function Music({ code = false }) {
+export default function Music({ daw = false }) {
   const { tab } = useParams();
   const navigate = useNavigate();
-  const active = code ? 'code' : tab || 'generate';
-  // The Code and DAW tabs are full-screen studios: no title bar, no padding around them.
-  const studio = active === 'code' || active === 'daw';
+  const active = daw ? 'daw' : tab || 'generate';
+  // The DAW is a full-screen studio: no title bar, no padding around them.
+  const studio = active === 'daw';
   // Unknown tab → redirect to the default rather than render an empty shell.
   if (!VALID.has(active)) return <Navigate to="/music/generate" replace />;
 
@@ -59,7 +56,7 @@ export default function Music({ code = false }) {
     <div className="flex h-full flex-col">
       {!studio && <PageHeader icon={Mic} title="Music" />}
       {/* The studios drop the visible title bar for height; keep a level-one heading for screen readers. */}
-      {studio && <h1 className="sr-only">{active === 'code' ? 'Music code' : 'Music DAW'}</h1>}
+      {studio && <h1 className="sr-only">Music DAW</h1>}
 
       {/* Selection lives in the URL (`/music/:tab`) — TabPills drives onChange
           callbacks rather than links, so we navigate() to keep the route canonical
@@ -81,7 +78,6 @@ export default function Music({ code = false }) {
       >
         <Suspense fallback={<PageSkeleton header="none" label="Loading music section" cards={3} sidebar={false} />}>
           {active === 'generate' && <MusicDesigner />}
-          {active === 'code' && <MusicCodeStudio />}
           {active === 'daw' && <DawStudio />}
           {active === 'artists' && <ArtistsManager />}
           {active === 'albums' && <AlbumsManager />}

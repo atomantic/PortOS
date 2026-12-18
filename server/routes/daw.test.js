@@ -67,6 +67,13 @@ it('creates, lists, reads, serializes patches and soft-deletes sessions', async 
   expect((await api('patch', base, { title: 'Revive' })).status).toBe(404);
 });
 
+it('round trips SuperCollider source larger than the old lane-only limit', async () => {
+  const source = '// ' + 'x'.repeat(128 * 1024) + '\nPbind(\\degree, 0)';
+  const { id } = await create({ title: 'Rich arrangement', lanes: [{ id: 'sc', name: 'Texture', kind: 'supercollider', scSource: source }] });
+  const loaded = await api('get', `/sessions/${id}`);
+  expect(loaded.body.lanes[0].scSource).toBe(source);
+});
+
 const ffmpeg = await findFfmpeg();
 const ffprobe = await findFfprobe();
 it.skipIf(!ffmpeg || !ffprobe)('seeds from the active take and appends aligned stems without losing a concurrent import', async () => {
@@ -89,6 +96,16 @@ it.skipIf(!ffmpeg || !ffprobe)('seeds from the active take and appends aligned s
   expect(lanes.map(({ clips }) => clips[0])).toEqual(expect.arrayContaining(['vocals', 'drums'].map((stemRole) =>
     expect.objectContaining({ audioFilename, sourceTrackId: track.id, startSec: 0, durationSec: 1, stemRole }))));
   expect((await api('post', `${base}/import-track`, { trackId: track.id, stems: [{ audioFilename: '../fixture.wav', stemRole: 'lead' }] })).status).toBe(400);
+  const direct = await create({ title: 'Direct audio', source: { libraryFilename: audioFilename } });
+  expect(direct.lanes[0].clips[0]).toMatchObject({ audioFilename, durationSec: 1 });
+  expect(direct.lanes[0].clips[0]).not.toHaveProperty('sourceTrackId');
+  const appended = await api('post', `${base}/import-track`, { libraryFilename: audioFilename });
+  expect(appended.status).toBe(200);
+  expect(appended.body.lanes).toHaveLength(4);
+  const before = (await api('get', '/sessions')).body.map((item) => item.id);
+  expect((await api('post', '/sessions', { title: 'Missing', source: { libraryFilename: 'missing.wav' } })).status).toBe(404);
+  expect((await api('post', `${base}/import-track`, { libraryFilename: '../fixture.wav' })).status).toBe(400);
+  expect((await api('get', '/sessions')).body.map((item) => item.id)).toEqual(before);
 });
 
 it.skipIf(!ffmpeg || !ffprobe)('places a generated take as the only clip of its own lane', async () => {

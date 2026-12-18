@@ -70,11 +70,7 @@ describe('normalizePinterestFeedUrl', () => {
     ['single pin', 'https://www.pinterest.com/pin/123/'],
     ['API shortener instead of board', 'https://api.pinterest.com/url_shortener/code/redirect/'],
   ])('rejects %s with a 400', (_label, input) => {
-    expect(() => normalizePinterestFeedUrl(input)).toThrow();
-    try { normalizePinterestFeedUrl(input); } catch (e) {
-      expect(e.status).toBe(400);
-      expect(e.code).toBe('INVALID_PINTEREST_URL');
-    }
+    expect(() => normalizePinterestFeedUrl(input)).toThrow(expect.objectContaining({ status: 400, code: 'INVALID_PINTEREST_URL' }));
   });
 });
 

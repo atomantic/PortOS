@@ -33,7 +33,7 @@ const api = await import('../../../services/apiMusicVideo.js');
 const project = { id: 'mv-1', scenes: [{ sceneId: 's2', startSec: 4 }, { sceneId: 's1', startSec: 0 }] };
 const renderPage = (board = {}) => render(
   <MemoryRouter initialEntries={['/music-video/mv-1/assets']}>
-    <AssetsStage board={{ project, takes: { applyPoolMarks: vi.fn(), applyScene: vi.fn() }, onEditShot: vi.fn(), ...board }} />
+    <AssetsStage board={{ project, takes: { applyPoolMarks: vi.fn(), applySceneEdit: vi.fn() }, onEditShot: vi.fn(), ...board }} />
     <Toaster />
   </MemoryRouter>,
 );
@@ -201,8 +201,8 @@ describe('Music video Assets page', () => {
       changes: [{ sceneId: 's1', slot: 'image', action: 'moved', fromAssetId: 'early.png', toAssetId: 'floor.png', previousTakeId: 'take-early' }],
     });
     const applyPoolMarks = vi.fn();
-    const applyScene = vi.fn();
-    renderPage({ takes: { applyPoolMarks, applyScene } });
+    const applySceneEdit = vi.fn();
+    renderPage({ takes: { applyPoolMarks, applySceneEdit } });
     fireEvent.click(await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Bad' }));
 
@@ -213,6 +213,7 @@ describe('Music video Assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Undo/i }));
     await waitFor(() => expect(api.markMusicVideoPoolAssets).toHaveBeenCalledWith('mv-1', [{ kind: 'image', assetId: 'early.png' }], null, { expectedMark: 'bad', silent: true }));
     await waitFor(() => expect(api.selectMusicVideoSceneTake).toHaveBeenCalledWith('mv-1', 's1', 'take-early', { expectedSelectedAssetId: 'floor.png', silent: true }));
+    await waitFor(() => expect(applySceneEdit).toHaveBeenCalledWith('mv-1', { sceneId: 's1' }));
   });
 
   // Uniquely catches Undo losing the ingredient mark that preceded a bad decision.
@@ -229,19 +230,19 @@ describe('Music video Assets page', () => {
 
   it('keeps newer mark and take decisions when guarded Undo conflicts', async () => {
     api.markMusicVideoPoolAssets.mockResolvedValueOnce({ changes: [{ sceneId: 's1', action: 'moved', previousTakeId: 'take-early', toAssetId: 'floor.png' }] });
-    const applyPoolMarks = vi.fn(), applyScene = vi.fn();
-    renderPage({ takes: { applyPoolMarks, applyScene } });
+    const applyPoolMarks = vi.fn(), applySceneEdit = vi.fn();
+    renderPage({ takes: { applyPoolMarks, applySceneEdit } });
     fireEvent.click(await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Bad' }));
     const undo = await screen.findByRole('button', { name: /Undo/i });
     const conflict = Object.assign(new Error('A newer decision was saved'), { code: 'MUSIC_VIDEO_UNDO_CONFLICT' });
     api.markMusicVideoPoolAssets.mockRejectedValueOnce(conflict);
     api.selectMusicVideoSceneTake.mockRejectedValueOnce(conflict);
-    applyPoolMarks.mockClear(); applyScene.mockClear();
+    applyPoolMarks.mockClear(); applySceneEdit.mockClear();
     fireEvent.click(undo);
     expect(await screen.findByText(/Kept newer decisions for asset mark, shot 1/)).toBeTruthy();
     expect(applyPoolMarks).not.toHaveBeenCalled();
-    expect(applyScene).not.toHaveBeenCalled();
+    expect(applySceneEdit).not.toHaveBeenCalled();
   });
 
   // Uniquely catches an in-use file missing the keep-in-use override or the option not being sent.

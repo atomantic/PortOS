@@ -83,7 +83,7 @@ function guardBudgetStatus(files, results, loads) {
   if (over.length === 0) return 0;
   const title = 'Guard over its time budget';
   const detail = `${describeGuardDurations(over)} over the ${(CI_GUARD_BUDGET_MS / 1000).toFixed(1)}s per-guard budget. Speed the check up (read the tree through scripts/lib/guardCorpus.js, which lists and reads it once per runner) rather than raising the budget.`;
-  console.error(`❌ ${title}: ${detail}`);
+  console.error(`❌ run-ci-tests: ${title}: ${detail}`);
   console.error(formatErrorAnnotation(title, detail));
   return 1;
 }
@@ -363,7 +363,7 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
 
 async function main() {
   const input = parseLauncherInput(process.argv.slice(2), process.env);
-  const { scope, workspace, script, mode, repoFiles, checkCtc, checkRemaining, beforeAudioSetup,
+  const { scope, workspace, script, mode, checkCtc, checkRemaining, beforeAudioSetup,
     preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, emptySelectionMessage } = input;
   if (emptySelectionMessage !== null) {
     console.log(emptySelectionMessage);
@@ -376,10 +376,11 @@ async function main() {
     return;
   }
   if (checkCtc) {
-    // Related mode can reach beyond CI_TEST_FILES. Use its full candidate
-    // inventory, which the runner partitions before checking related reach.
-    const { owned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard });
-    writeStepOutput('required', String(NUMPY_PYTHON_SUITES.some((suite) => owned.includes(suite))));
+    // Plan exactly what the test step will run (related reach and memo
+    // verdicts), without publishing anything into the memo. The venv does not
+    // exist yet, so a CTC suite in reach never hits and stays selected.
+    const { plan } = planLauncherMemo(input, { memoDir: resolveMemoDir(), readOnlyMemo: true });
+    writeStepOutput('required', String(NUMPY_PYTHON_SUITES.some((suite) => plan.run.includes(suite))));
     return;
   }
   // process.exitCode, not process.exit(): the runner streams the child's

@@ -95,7 +95,7 @@ function PilotCard({ run, pilot, excerpt, production }) {
       {/* Inline, not a raw-file link: a Home Screen app opens that in place with no way back. */}
       {excerpt?.filename && <details>
         <summary className="cursor-pointer text-port-accent min-h-[44px] pointer-fine:sm:min-h-0 py-1">Watch pilot</summary>
-        <video src={`/data/videos/${encodeURIComponent(excerpt.filename)}`} controls playsInline preload="metadata" className="mt-1 w-full max-h-64 rounded bg-black" />
+        <video aria-label="Autopilot excerpt video" src={`/data/videos/${encodeURIComponent(excerpt.filename)}`} controls playsInline preload="metadata" className="mt-1 w-full max-h-64 rounded bg-black" />
       </details>}
       {pilot.evidence && <p className="text-port-text-muted">Continuous analysis: {pilot.evidence.continuous ? 'verified' : 'unverified'} · Sampled frames: {formatCount(pilot.evidence.continuousFrames)} · Temporal alignment: {pilot.evidence.temporal?.status || 'unverified'}</p>}
       {accepted && <p className="text-port-success break-words">Accepted by {acceptedByLabel(accepted.by)}{accepted.note ? `: ${accepted.note}` : ''}</p>}

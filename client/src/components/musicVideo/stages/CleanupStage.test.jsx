@@ -107,4 +107,36 @@ describe('production cleanup', () => {
     expect(screen.getByText('Superseded — safe to remove')).toBeInTheDocument();
     expect(screen.queryByText('Kept: Old project')).not.toBeInTheDocument();
   });
+
+  it('refreshes in place on record updates and keeps the in-flight cleanup reply', async () => {
+    let resolveCleanup;
+    cleanupMusicVideoRenders.mockReturnValueOnce(new Promise(resolve => { resolveCleanup = resolve; }));
+    const board = updatedAt => ({ project: { id: 'example-project', updatedAt } });
+    const { rerender } = render(<CleanupStage board={board('1')} />);
+    const cleanup = await screen.findByRole('button', { name: 'Remove superseded renders' });
+    const list = screen.getByRole('list', { name: 'Older final renders' });
+    const subscriptions = socket.on.mock.calls.length;
+
+    rerender(<CleanupStage board={board('2')} />);
+    await waitFor(() => expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Inspecting render files…')).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Older final renders' })).toBe(list);
+    expect(socket.on).toHaveBeenCalledTimes(subscriptions);
+
+    fireEvent.click(cleanup);
+    rerender(<CleanupStage board={board('3')} />);
+    expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(2);
+    getMusicVideoRenderCleanup.mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => { resolveCleanup({ finals: [], segments: { stale: [], unusedLooks: [] } }); });
+    expect(screen.getByRole('button', { name: 'Remove superseded renders' })).toBeDisabled();
+    expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(3);
+  });
+
+  it('loads and enables another project while the previous cleanup is still in flight', async () => {
+    cleanupMusicVideoRenders.mockReturnValueOnce(new Promise(() => {}));
+    const { rerender } = render(<CleanupStage board={{ project: { id: 'old-project' } }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove superseded renders' }));
+    rerender(<CleanupStage board={{ project: { id: 'new-project' } }} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove superseded renders' })).toBeEnabled());
+  });
 });

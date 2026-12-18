@@ -37,6 +37,7 @@ import {
   queueWorkWrite, queueFolderWrite, queueExerciseWrite,
 } from './_shared.js';
 import { writersRoomStore } from './store.js';
+import { statMusicTrack } from '../pipeline/musicLibrary.js';
 import { WRITERS_ROOM_WORK_KIND, WRITERS_ROOM_FOLDER_KIND, WRITERS_ROOM_EXERCISE_KIND } from './syncLogic.js';
 
 const store = () => writersRoomStore();
@@ -803,6 +804,8 @@ export function snapshotDraft(workId, { label, baseDraft } = {}) {
         contentFile: `drafts/${newDraftId}.md`,
         createdAt: nowIso(),
         createdFromVersionId: fromId,
+        // A new version starts with the same soundtrack; rebinding is per version.
+        ...(fromDraft?.soundtrack ? { soundtrack: fromDraft.soundtrack } : {}),
         ...(Array.isArray(fromDraft?.referencedIngredientIds)
           ? { referencedIngredientIds: fromDraft.referencedIngredientIds }
           : {}),
@@ -824,6 +827,35 @@ export async function setActiveDraft(workId, draftId) {
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
     return manifest;
+  });
+}
+
+/**
+ * Replace one draft version's Film soundtrack bindings. The bindings carry their
+ * own revision, so a level change never conflicts with a prose save (or the
+ * reverse) but two soundtrack editors cannot overwrite each other. A file that
+ * is already bound may be kept while missing, so the other tracks stay editable.
+ */
+export function saveDraftSoundtrack(workId, draftId, { tracks, baseRevision }) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft) throw notFound('Draft version');
+    if ((draft.soundtrack?.revision ?? null) !== baseRevision) {
+      throw new ServerError('This soundtrack changed elsewhere. Reload the draft to get the latest tracks.', {
+        status: 409, code: 'SOUNDTRACK_CONFLICT',
+      });
+    }
+    const bound = new Set((draft.soundtrack?.tracks ?? []).map((track) => track.filename));
+    for (const { filename } of tracks) {
+      if (!bound.has(filename) && !(await statMusicTrack(filename))) {
+        throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
+      }
+    }
+    draft.soundtrack = { revision: randomUUID(), tracks };
+    manifest.updatedAt = nowIso();
+    await saveManifest(workId, manifest);
+    return draft.soundtrack;
   });
 }
 

@@ -106,9 +106,9 @@ export function indexStderrSources({ root = REPO_ROOT, files } = {}) {
     // template can narrow the candidates without ever printing interpolations.
     const matching = sites.filter(({ tail }) => followsHead(message, head, tail));
     const specific = matching.filter(({ tail }) => !isBare(head, tail));
-    if (!specific.length && (matching.length ? true : sites.every(({ tail }) => isBare(head, tail)))) {
-      return { bare: true, candidates: sites.length };
-    }
+    // A bare marker names no subsystem, so an unmatched head must not fall back
+    // to sites: a variable-first site with a long static tail would win the sort.
+    if (!specific.length && !ALNUM.test(head)) return { bare: true, candidates: sites.length };
     const specificity = ({ tail }) => tail.reduce((length, part) => length + part.length, 0);
     const pool = specific.length ? specific : sites;
     const max = Math.max(...pool.map(specificity));

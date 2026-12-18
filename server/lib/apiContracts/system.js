@@ -1,20 +1,130 @@
-/** Settings, logs, review queue, API docs and agent-context HTTP operation contracts. */
+/** Auth, system health, settings, notifications, logs, review queue, API docs and agent-context HTTP operation contracts. */
 
 import { zodToOpenApiSchema } from '../apiContractSchemas.js';
 import { agentContextMcpInboundSchema } from '../agent/agentContextValidation.js';
 import { reviewQueueQuerySchema } from '../reviewValidation.js';
 import { settingsSlicePatchSchema } from '../settingsSlices.js';
 import { logsQuerySchema, pm2ProcessNameSchema } from '../sharedSchemas.js';
-import { jsonBody, queryParameters } from './shared.js';
+import {
+  agentKeyStatusResponse, authSessionsResponse, authStatusResponse, buildIdentityResponse, dismissedWarningResponse,
+  healthThresholdsResponse, instanceFeaturesResponse, loginResponse, notificationChangeResponse, notificationCountResponse,
+  notificationListResponse, notificationsClearedResponse, notificationsReadAllResponse, okFlag, passwordRiskResponse,
+  passwordStateResponse, revokedSessionsResponse, settingsResponse, shellBootstrapResponse, successFlag,
+  systemHealthResponse, whoamiResponse,
+} from './responseSchemas.js';
+import { jsonBody, jsonResponse, notFound, queryParameters, summarized, validationFailure } from './shared.js';
+
+const unauthorized = { 401: { description: 'Not signed in', 'x-portos-error-codes': ['AUTH_REQUIRED'] } };
+const notificationNotFound = notFound('Notification not found');
 
 export const SYSTEM_API_CONTRACTS = {
+  '/api/auth/status': {
+    get: summarized('Read whether the instance password is set', 'Whether the password gate is enabled; reachable without credentials', { schema: authStatusResponse }),
+  },
+  '/api/auth/password-risk': {
+    get: summarized('Read the password posture', 'Whether a password is set and the revision that invalidates earlier acknowledgements', {
+      schema: passwordRiskResponse,
+      errors: { 503: { description: 'Security settings could not be read', 'x-portos-error-codes': ['AUTH_SETTINGS_UNREADABLE'] } },
+    }),
+  },
+  '/api/auth/whoami': {
+    get: summarized('Confirm the current credential', 'Whether the caller is authenticated and whether authentication is required; reachable without credentials', { schema: whoamiResponse }),
+  },
+  '/api/auth/login': {
+    post: summarized('Sign in with the instance password', 'Authenticated flag; the session cookie is set on the response', {
+      schema: loginResponse,
+      errors: {
+        400: { description: 'Invalid body, or authentication is not enabled', 'x-portos-error-codes': ['VALIDATION_ERROR', 'AUTH_NOT_ENABLED'] },
+        401: { description: 'Wrong password', 'x-portos-error-codes': ['AUTH_BAD_PASSWORD'] },
+        429: { description: 'Too many failed attempts from this source', 'x-portos-error-codes': ['AUTH_RATE_LIMITED'] },
+      },
+    }),
+  },
+  '/api/auth/logout': {
+    post: summarized('Sign out', 'Acknowledgement; every live token on the request is revoked and the cookie cleared', { schema: okFlag }),
+  },
+  '/api/auth/password': {
+    post: summarized('Set or rotate the instance password', 'Enabled flag; the caller stays signed in and every other session is revoked', {
+      schema: passwordStateResponse,
+      errors: { ...validationFailure('Invalid password'), ...unauthorized, 403: { description: 'Caller lacks host authority', 'x-portos-error-codes': ['HOST_CONTROL_FORBIDDEN'] } },
+    }),
+    delete: summarized('Turn the instance password off', 'Enabled flag (false); every session is revoked', {
+      schema: passwordStateResponse,
+      errors: { ...validationFailure('Invalid current password'), ...unauthorized, 403: { description: 'Caller lacks host authority', 'x-portos-error-codes': ['HOST_CONTROL_FORBIDDEN'] } },
+    }),
+  },
+  '/api/auth/sessions': {
+    get: summarized('List live sessions', 'Session ids, labels and expiry times; never the tokens', { schema: authSessionsResponse }),
+    delete: summarized('Revoke every session with a label', 'Acknowledgement and how many sessions were revoked', { schema: revokedSessionsResponse, errors: validationFailure('Invalid label') }),
+  },
+  '/api/auth/sessions/:id': {
+    delete: summarized('Revoke one session', 'Acknowledgement', { schema: okFlag, errors: { 404: { description: 'No such session', 'x-portos-error-codes': ['AUTH_SESSION_NOT_FOUND'] } } }),
+  },
+  '/api/auth/agent-key': {
+    get: summarized('Read the local agent API key state', 'Whether the key is enabled and active, where it lives and when it expires; never the token', { schema: agentKeyStatusResponse }),
+    put: summarized('Enable or disable the local agent API key', 'The resulting key state', { schema: agentKeyStatusResponse, errors: validationFailure('Invalid body') }),
+  },
+  '/api/auth/agent-key/rotate': {
+    post: summarized('Rotate the local agent API key', 'The resulting key state', {
+      schema: agentKeyStatusResponse,
+      errors: { 409: { description: 'The key or the password is off', 'x-portos-error-codes': ['AGENT_KEY_INACTIVE'] } },
+    }),
+  },
+  '/api/system/health': {
+    get: summarized('Read instance identity and liveness', 'Status, uptime, version, host and instance identity, and whether a password is required; reachable without credentials', { schema: systemHealthResponse }),
+  },
+  '/api/system/build': {
+    get: summarized('Read the running build identity', 'Commit, branch and dirty flag of the checkout this process started from; local-only and never part of a sync payload', { schema: buildIdentityResponse }),
+  },
+  '/api/system/health/thresholds': {
+    put: summarized('Set the memory and disk warning thresholds', 'The clamped thresholds that were saved', {
+      schema: healthThresholdsResponse,
+      errors: { 400: { description: 'Invalid or inverted thresholds', 'x-portos-error-codes': ['VALIDATION_ERROR'] }, 503: { description: 'Settings are unavailable' } },
+    }),
+  },
+  '/api/system/health/warnings/:type/dismiss': {
+    post: summarized('Dismiss the current instance of a health warning', 'The recorded message and dismissal time', {
+      schema: dismissedWarningResponse,
+      errors: { 400: { description: 'Invalid or non-dismissible warning type', 'x-portos-error-codes': ['VALIDATION_ERROR'] }, 503: { description: 'Settings are unavailable' } },
+    }),
+    delete: summarized('Undo a health warning dismissal', 'Success flag', {
+      schema: successFlag,
+      errors: { 400: { description: 'Invalid or non-dismissible warning type', 'x-portos-error-codes': ['VALIDATION_ERROR'] }, 503: { description: 'Settings are unavailable' } },
+    }),
+  },
+  '/api/shell/bootstrap': {
+    get: summarized('Read everything the app shell needs to start', 'Theme, instance name, features, voice, maintenance, password posture, update, setup and build slices; a slice that failed to read is absent', { schema: shellBootstrapResponse }),
+  },
+  '/api/settings': {
+    get: summarized('Read settings', 'Settings with secrets removed; host-only details are omitted for a caller without host control', { schema: settingsResponse }),
+    put: summarized('Merge settings', 'Saved settings with protected values redacted', { schema: settingsResponse, errors: validationFailure('Invalid or unknown settings key') }),
+  },
+  '/api/settings/features': {
+    get: summarized('Read instance features and groups', 'Resolved feature states with setup status, and the feature groups', { schema: instanceFeaturesResponse }),
+  },
+  '/api/notifications': {
+    get: summarized('List notifications', 'A notification array, or an object with the array and the unread count when includeCount is set', { schema: notificationListResponse, errors: validationFailure('Invalid query') }),
+    delete: summarized('Clear all notifications', 'Success flag and how many were cleared', { schema: notificationsClearedResponse }),
+  },
+  '/api/notifications/count': {
+    get: summarized('Read the unread notification count', 'The count', { schema: notificationCountResponse }),
+  },
+  '/api/notifications/read-all': {
+    post: summarized('Mark every notification read', 'Success flag and how many changed', { schema: notificationsReadAllResponse }),
+  },
+  '/api/notifications/:id/read': {
+    post: summarized('Mark one notification read', 'Success flag and the notification', { schema: notificationChangeResponse, errors: notificationNotFound }),
+  },
+  '/api/notifications/:id': {
+    delete: summarized('Remove one notification', 'Success flag and the removed notification', { schema: notificationChangeResponse, errors: notificationNotFound }),
+  },
   '/api/settings/slice': {
     patch: {
       summary: 'Atomically merge a partial settings slice',
       description: 'Shallow merge at the allowlisted slice against the freshest persisted settings. Explicit values replace keys and null clears a key per the slice schema. PUT /api/settings merges object slices the same way. Executable and execution-policy changes require operator authority.',
       requestBody: jsonBody(settingsSlicePatchSchema, { io: 'input' }),
       responses: {
-        200: { description: 'Saved settings with protected values redacted' },
+        200: jsonResponse('Saved settings with protected values redacted', settingsResponse),
         400: { description: 'Invalid path, partial settings, or interpreter', 'x-portos-error-codes': ['VALIDATION_ERROR', 'INVALID_PYTHON_PATH'] },
         403: { description: 'Caller lacks host authority for a protected change', 'x-portos-error-codes': ['HOST_CONTROL_FORBIDDEN'] },
         500: { description: 'Persisted settings could not be read or written', 'x-portos-error-codes': ['INTERNAL_ERROR'] },

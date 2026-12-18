@@ -6,8 +6,6 @@ import { getBuildId } from '../lib/buildId.js';
 import { errorRecoverSchema, validateSocketData } from '../lib/socketValidation.js';
 import { registerAgentProcessHandlers } from '../sockets/agentProcesses.js';
 import { registerEidoverseTravelHandlers } from '../sockets/eidoverseTravel.js';
-import { registerFableLoomHostedNamespace } from '../sockets/fableLoomHosted.js';
-import { registerProcessHandlers } from '../sockets/processes.js';
 import { registerBrowserStatusSocket } from './browserStatus.js';
 import { registerGeneratedPreviewHandlers } from './generatedPreview/sessions.js';
 import { getImporterProgressFrames } from './importerEvents.js';
@@ -25,7 +23,8 @@ import { setupDomainBridges } from './socket/domainBridges.js';
 import { setupInstanceBridge } from './socket/instanceBridge.js';
 import { setupMediaGenBridge } from './socket/mediaGenBridge.js';
 import { setupSimpleBridges } from './socket/simpleBridges.js';
-import { lazyAppSockets, lazyItermSockets, lazyLogSockets, lazyShellSockets, lazyVoiceSockets } from './socket/lazySocketRegistrars.js';
+import { registerLazyFableLoomHostedNamespace } from './socket/lazyFableLoomHosted.js';
+import { lazyAppSockets, lazyItermSockets, lazyLogSockets, lazyProcessSockets, lazyShellSockets, lazyVoiceSockets } from './socket/lazySocketRegistrars.js';
 import { createSubscriberRegistry, registerDefaultSubscribers } from './socket/subscribers.js';
 import {
   broadcastToCommandSubscribers,
@@ -128,7 +127,7 @@ const SOCKET_HANDLER_REGISTRARS = [
   registerBuildHandlers,
   registerImporterHandlers,
   lazyAppSockets.register,
-  registerProcessHandlers,
+  lazyProcessSockets.register,
   registerAgentProcessHandlers,
   lazyLogSockets.register,
   registerSubscriptionHandlers,
@@ -159,7 +158,7 @@ function setupEventForwarding() {
 
 export function initSocket(io) {
   registerAuthRevocationHandler(io);
-  registerFableLoomHostedNamespace(io);
+  registerLazyFableLoomHostedNamespace(io);
 
   io.on('connection', (socket) => {
     console.log(`🔌 Client connected: ${socket.id}`);

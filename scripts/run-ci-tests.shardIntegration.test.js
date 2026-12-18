@@ -447,7 +447,7 @@ describe('always-run guard time budget through the real runner (#16551, #16996)'
       expect(enforced.status).toBe(1);
       expect(enforced.stdout.match(/^GUARD_LOAD_LOG$/gm)).toHaveLength(2);
       expect(enforced.stderr).toContain(`::error title=Guard over its time budget::${over}`);
-      expect(enforced.stderr).toContain(`❌ Guard over its time budget: ${over}`);
+      expect(enforced.stderr).toContain(`❌ run-ci-tests: Guard over its time budget: ${over}`);
       expect(ranSets(enforced.stdout)).toEqual([[guardSelector, 'test/guards/repo.guard.test.js'], [`../${scheduled}`], [`../${other}`]]);
       const timings = enforced.stdout.split('\n')
         .filter(line => line.startsWith('⏱️ Guard timing '));
@@ -460,7 +460,7 @@ describe('always-run guard time budget through the real runner (#16551, #16996)'
 
       const slowScheduled = run({ CI_GUARD_BUDGET: 'enforce', FAKE_SLOW_GUARD: `../${scheduled}` });
       expect(slowScheduled.status).toBe(1);
-      expect(slowScheduled.stderr).toContain(`❌ Guard over its time budget: ${scheduled} 6.5s over the 4.0s per-guard budget.`);
+      expect(slowScheduled.stderr).toContain(`❌ run-ci-tests: Guard over its time budget: ${scheduled} 6.5s over the 4.0s per-guard budget.`);
 
       // An over-budget fixture stays in the normal pass and emits no guard timing.
       const ordinary = run({});
@@ -497,12 +497,14 @@ describe('ci.yml shard wiring', () => {
         writeFileSync(output, '');
         execFileSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server', '--check-ctc'], {
           env: { ...process.env, CI_TEST_MODE: mode, CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: JSON.stringify(sources),
-            CI_SHARD: shard, GITHUB_OUTPUT: output, PORTOS_CI_BROWSER_OWNER: 'unit', PORTOS_BROWSER_TEST_PROFILE: undefined },
+            CI_SHARD: shard, GITHUB_OUTPUT: output, PORTOS_TEST_MEMO: 'off', PORTOS_CI_BROWSER_OWNER: 'unit', PORTOS_BROWSER_TEST_PROFILE: undefined },
         });
         return readFileSync(output, 'utf8').trim();
       };
       expect(requiresNumpy('related', [ctc], sources)).toBe('required=true');
       expect(requiresNumpy('related', [], sources)).toBe('required=true');
+      // Related reach decides, not the candidate inventory: an unrelated source needs no venv (#24007).
+      expect(requiresNumpy('related', [], ['server/routes/health.js'])).toBe('required=false');
       expect(requiresNumpy('files', [ctc])).toBe('required=true');
       expect(requiresNumpy('files', ['scripts/ml/avatarforcing/avatarforcing.test.js'])).toBe('required=true');
       expect(requiresNumpy('files', ['scripts/run-ci-tests.test.js'])).toBe('required=false');
@@ -511,5 +513,6 @@ describe('ci.yml shard wiring', () => {
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
-  });
+    // Each related plan analyzes the real server workspace.
+  }, 600_000);
 });

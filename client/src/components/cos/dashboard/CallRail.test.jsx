@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 const voice = vi.hoisted(() => ({ enabled: true, live: false, hostRef: vi.fn(), useVoiceConsole: vi.fn() }));
@@ -69,6 +69,27 @@ describe('Chief of Staff call rail', () => {
     expect(voice.useVoiceConsole).toHaveBeenCalledWith('dock');
     expect(voice.hostRef).toHaveBeenCalledWith(expect.any(HTMLElement));
     expect(rail().getByRole('button', { name: 'Hang up' })).toBeInTheDocument();
+  });
+
+  it('docks a call started while the dashboard is open', () => {
+    const { rerender } = renderRail();
+    voice.live = true;
+    rerender(<MemoryRouter><CallRail /></MemoryRouter>);
+    expect(voice.useVoiceConsole).toHaveBeenCalledWith('dock');
+    expect(rail().getByText('live')).toBeInTheDocument();
+  });
+
+  it('keeps the console between turns and returns to standby when the handset ends the call', () => {
+    voice.live = true;
+    const { rerender } = renderRail();
+    voice.live = false;
+    rerender(<MemoryRouter><CallRail /></MemoryRouter>);
+    expect(rail().getByText('standby')).toBeInTheDocument();
+    expect(rail().getByRole('button', { name: 'Hang up' })).toBeInTheDocument();
+
+    act(() => { window.dispatchEvent(new Event(END_CALL_EVENT)); });
+    expect(rail().getByRole('button', { name: 'Start call' })).toBeInTheDocument();
+    expect(rail().queryByRole('button', { name: 'Hang up' })).not.toBeInTheDocument();
   });
 
   it('points to voice setup instead of a call when voice is off, without reading the channels', () => {

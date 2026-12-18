@@ -76,3 +76,40 @@ describe('background auto-review halt failure logging (#11451)', () => {
       && l.includes('projectId=proj-1') && l.includes('runId=run-1') && l.includes('halt boom'))).toBe(true);
   });
 });
+
+// Uniquely catches an event-driven advance throw leaving the run `running` with
+// nothing in flight: nothing at boot advances it again (#23970).
+it('stops a running run and reports it idle when the advance after an event throws', async () => {
+  const projectId = 'proj-1';
+  const project = {
+    id: projectId,
+    excerpts: [{ id: 'draft', status: 'complete' }],
+    autoReviews: [{ id: 'run-1', status: 'running', limits: { maxAttempts: 2 }, usage: { reviews: 0 }, attempts: [{ excerptId: 'draft' }] }],
+  };
+  // The event finds its run; the advance's own read fails.
+  h.getProject.mockReset().mockResolvedValueOnce(project).mockRejectedValue(new Error('store unreadable'));
+  h.mutate.mockReset().mockImplementation(async (_id, transform) => transform(project));
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  registerBootHooks();
+  // Loaded up front, so the listener's lazy import is not what the wait below measures.
+  const { __testing } = await import('./autoReviewService.js');
+
+  const reported = [];
+  const onReport = (payload) => reported.push(payload);
+  musicVideoEvents.on('auto-review', onReport);
+  try {
+    musicVideoEvents.emit('excerpt-render', { projectId, excerptId: 'draft', status: 'complete' });
+    await vi.waitFor(() => expect(reported).toHaveLength(1));
+    await __testing.settleBackground();
+  } finally {
+    musicVideoEvents.off('auto-review', onReport);
+    errors.mockRestore();
+  }
+
+  expect(reported).toHaveLength(1);
+  expect(reported[0]).toMatchObject({
+    projectId, action: { type: 'idle' },
+    run: { id: 'run-1', status: 'stopped', stopReason: 'A step failed: store unreadable', error: 'store unreadable' },
+  });
+  expect(h.mutate).toHaveBeenCalledOnce();
+});

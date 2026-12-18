@@ -197,6 +197,43 @@ describe('voice:ui lazy-text socket handlers', () => {
   });
 });
 
+describe('voice inbound payload contracts', () => {
+  const stateAfterTurn = async (socket) => {
+    await socket.fire('voice:text', { text: 'hello' });
+    return runTurn.mock.calls.at(-1)[0].state;
+  };
+
+  it('ignores a UI index whose elements are not an array and accepts a well-formed one', async () => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    socket.fire('voice:ui:index', { path: '/x', elements: 'nope' });
+    expect((await stateAfterTurn(socket)).ui).toBeNull();
+    socket.fire('voice:ui:index', { path: '/x', title: null, elements: [{ ref: 1, label: 'Save' }] });
+    expect((await stateAfterTurn(socket)).ui).toMatchObject({ path: '/x', title: null, elements: [{ ref: 1, label: 'Save' }] });
+  });
+
+  it('treats a non-boolean debug-timing flag as off', async () => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    socket.fire('voice:debug:timing', { enabled: 'yes' });
+    expect((await stateAfterTurn(socket)).timingDebug).toBe(false);
+    socket.fire('voice:debug:timing', { enabled: true });
+    expect((await stateAfterTurn(socket)).timingDebug).toBe(true);
+  });
+
+  it('ignores a malformed dictation request instead of changing dictation state', async () => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:dictation:set', { enabled: 'maybe' });
+    await socket.fire('voice:dictation:set', null);
+    expect(socket.emitted.filter((e) => e.event === 'voice:dictation')).toEqual([]);
+    await socket.fire('voice:dictation:set', { enabled: false, date: null });
+    expect(socket.emitted.filter((e) => e.event === 'voice:dictation')).toEqual([
+      { event: 'voice:dictation', payload: { enabled: false, date: null } },
+    ]);
+  });
+});
+
 describe('voice:screenshot:result socket handler', () => {
   it('registers the screenshot-result handler', () => {
     const socket = makeFakeSocket();

@@ -534,6 +534,11 @@ export async function cancelJob(jobId) {
       await persist();
       return { ok: true, status: 'canceling' };
     }
+    if (runningJob.verifyingImage) {
+      // The image is already published; stop verification and complete it.
+      runningJob.verifyingImage.abort(new Error('Canceled during image verification'));
+      return { ok: true, status: 'canceling' };
+    }
     if (isRemoteMediaJob(runningJob) || isTopazUpscale(runningJob)) {
       // Durable intent precedes the adapter call so boot recovery resumes
       // cancellation rather than silently resurrecting the remote render.
@@ -548,7 +553,7 @@ export async function cancelJob(jobId) {
       // its completed event reaches the queue. Refusal must not turn a later
       // finalization failure into a cancellation or leave retry markers set.
       restoreCancellationIntent(runningJob, previousIntent);
-      if (isRemoteMediaJob(runningJob)) await persist();
+      if (isRemoteMediaJob(runningJob) || isTopazUpscale(runningJob)) await persist();
       return { ok: false, code: 'ALREADY_TERMINAL', status: runningJob.status, error: 'Job is already finishing' };
     }
     if (runningJob.params?.videoProduction && CLOUD_VIDEO_GEN_MODES.includes(runningJob.params.mode)) {

@@ -75,3 +75,15 @@ it('reports a managed install as stopped and a PATH-only install as missing', as
   getSplashManagedState.mockResolvedValue({ installed: true, managed: false });
   expect(await getSplashRuntimeStatus(host)).toMatchObject({ installed: true, state: 'stopped' });
 });
+
+it('probes for the managed selected model when the listing leads with its repo alias', async () => {
+  getSplashManagedState.mockResolvedValue({ installed: true, managed: true, selectedModel: 'qwen4-35b-a3b' });
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ status: 'ready' }))
+    .mockResolvedValueOnce(Response.json({ data: [
+      { id: 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M', owned_by: 'splash', max_model_len: 4096 },
+      { id: 'qwen4-35b-a3b', owned_by: 'splash', max_model_len: 262144 },
+    ] }));
+  vi.stubGlobal('fetch', fetch);
+  expect(await getSplashRuntimeStatus(host)).toMatchObject({ state: 'running', model: 'qwen4-35b-a3b', servedContextWindow: 262144 });
+});

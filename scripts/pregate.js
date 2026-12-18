@@ -167,7 +167,7 @@ async function main() {
   try {
     options = parseArgs(process.argv.slice(2));
   } catch (error) {
-    console.error(`❌ ${error.message}\n\n${USAGE}`);
+    console.error(`❌ pregate: ${error.message}\n\n${USAGE}`);
     process.exit(2);
   }
   if (options.help) {

@@ -46,6 +46,9 @@ const effects = vi.hoisted(() => ({
   getNodeRuntimeStatus: vi.fn(async () => ({})),
   getDockerContainmentStatus: vi.fn(async () => ({})),
   listHarnesses: vi.fn(async () => []),
+  getGpuTelemetry: vi.fn(async () => ({})),
+  getActiveProcessing: vi.fn(async () => ({})),
+  readFleetHostStatus: vi.fn(async () => ({ serving: false })),
 }));
 
 vi.mock('../services/auth.js', async (importOriginal) => ({
@@ -124,7 +127,10 @@ vi.mock('../services/updateRepoReadiness.js', () => ({
 }));
 vi.mock('../services/activeProcessing.js', () => ({
   getSystemActivity: effects.getSystemActivity,
+  getGpuTelemetry: effects.getGpuTelemetry,
+  getActiveProcessing: effects.getActiveProcessing,
 }));
+vi.mock('../services/fleetHostNotify.js', () => ({ readFleetHostStatus: effects.readFleetHostStatus }));
 vi.mock('../services/nodeRuntime.js', () => ({
   getNodeRuntimeStatus: effects.getNodeRuntimeStatus,
   repairStartup: vi.fn(),
@@ -184,6 +190,9 @@ const mounts = [
   ['/api/voice', (await import('./voice.js')).default],
   ['/api/docker-containment', (await import('./dockerContainment.js')).default],
   ['/api/harnesses', (await import('./harnesses.js')).default],
+  ['/api/system', (await import('./systemActivity.js')).default],
+  ['/api/system', (await import('./systemHealth.js')).default],
+  ['/api/providers', (await import('./providers/fleetHost.js')).createFleetHostRoutes({ holder: null })],
 ];
 
 const routes = [
@@ -209,6 +218,9 @@ const routes = [
   ['/api/update/node-runtime', effects.getNodeRuntimeStatus],
   ['/api/docker-containment/status', effects.getDockerContainmentStatus],
   ['/api/harnesses?fresh=1', effects.listHarnesses],
+  ['/api/system/gpu-telemetry', effects.getGpuTelemetry],
+  ['/api/system/processing', effects.getActiveProcessing],
+  ['/api/providers/fleet-host?fresh=1', effects.readFleetHostStatus],
 ];
 
 const expectNoSideEffects = () => {
@@ -255,9 +267,22 @@ describe('process-spawning and host-mutating GET routes', () => {
     const app = await hostControlApp(REMOTE_ADDRESS, mounts);
     for (const [path] of routes) {
       const response = await callRoute(app, ['get', path], headers);
-      expect([response.status, response.body.code], path).toEqual([403, code]);
+      // fleet-host is on the peer surface, so only its in-handler gate refuses the refresh.
+      const expected = path.startsWith('/api/providers/fleet-host') ? 'HOST_CONTROL_FORBIDDEN' : code;
+      expect([response.status, response.body.code], path).toEqual([403, expected]);
     }
     expectNoSideEffects();
+  });
+
+  it.each([false, true])('serves a paired peer the cached fleet host status (auth enabled: %s)', async (enabled) => {
+    auth.enabled = enabled;
+    const app = await hostControlApp(REMOTE_ADDRESS, mounts);
+    const response = await callRoute(app, ['get', '/api/providers/fleet-host'], {
+      [PEER_INSTANCE_HEADER]: peer.instanceId,
+      [PEER_AUTH_HEADER]: derivePeerAuthToken(peer.syncSecret, peer.instanceId),
+    });
+    expect(response.status).toBe(200);
+    expect(effects.readFleetHostStatus).toHaveBeenCalledWith({ refresh: false });
   });
 
   it.each([false, true])('refuses originless cross-site browser requests (auth enabled: %s)', async (enabled) => {

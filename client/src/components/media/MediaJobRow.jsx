@@ -196,8 +196,8 @@ function TopazJobSection({ job, canCancel }) {
       {job.status === 'completed' && job.result?.filename && (
         <div className="mt-2 space-y-1 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {topazSource?.filename && <div><p>Original master</p><video controls preload="metadata" src={`/data/videos/${encodeURIComponent(topazSource.filename)}`} className="max-w-full max-h-64" /></div>}
-            <div><p>Topaz result</p><video controls preload="metadata" src={`/data/videos/${encodeURIComponent(job.result.filename)}`} className="max-w-full max-h-64" /></div>
+            {topazSource?.filename && <div><p>Original master</p><video aria-label="Original master video" controls preload="metadata" src={`/data/videos/${encodeURIComponent(topazSource.filename)}`} className="max-w-full max-h-64" /></div>}
+            <div><p>Topaz result</p><video aria-label="Topaz result video" controls preload="metadata" src={`/data/videos/${encodeURIComponent(job.result.filename)}`} className="max-w-full max-h-64" /></div>
           </div>
           <a href={assetDownloadUrl(`/data/videos/${encodeURIComponent(job.result.filename)}`)} download className="text-port-accent">Download upscaled video</a>
         </div>

@@ -8,7 +8,10 @@
  * push/pull divergence is how the gap appeared.
  *
  * `X-PortOS-Instance-Id` is *identification*, not authentication (self-asserted, spoofable
- * on a tailnet); the real control is the optional instance password (`authGate.js`).
+ * on a tailnet); the real control is the optional instance password (`authGate.js`). A PAIRED
+ * peer always proves itself with `X-PortOS-Peer-Auth` (verified by `authGate.js` even when the
+ * password is off), so its id claimed without that verified credential is refused on every
+ * route regardless of the warn-first ramp: otherwise anyone could borrow its sharing scope.
  *
  * WARN-FIRST (peers upgrade independently): a request with no id, an unknown id, or a
  * disallowed peer is still SERVED with one throttled `⚠️` per caller per boot. Only
@@ -21,6 +24,7 @@ import { findPeerById, peerAllowsOutbound, peerOutboundEligible, peerAllowsCateg
 import { getSettings } from '../settings.js';
 import { getPeers } from '../instances.js';
 import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
+import { isPairedPeer } from '../../lib/peerPairing.js';
 
 // Lower-cased because Node/Express normalize incoming header names (outbound spelling: lib/peerHttpClient.js).
 export const PEER_INSTANCE_ID_HEADER = 'x-portos-instance-id';
@@ -30,6 +34,7 @@ export const PULL_DENY_UNIDENTIFIED = 'unidentified-peer';
 export const PULL_DENY_UNKNOWN_PEER = 'unknown-peer';
 export const PULL_DENY_OUTBOUND = 'peer-disallows-outbound';
 export const PULL_DENY_CATEGORY = 'category-disabled';
+export const PULL_DENY_PAIR_AUTH_REQUIRED = 'pair-auth-required';
 
 // One warning per caller per boot, keyed by resolved peer id or the `PULL_DENY_UNIDENTIFIED` bucket.
 const warnedCallers = new Set();
@@ -128,6 +133,13 @@ const pullForbidden = (decision) => new ServerError('peer not authorized for thi
   context: { reason: decision.reason },
 });
 
+// `peer`: the pair token verified by authGate (callerId then comes from the registry, not the
+// header). `basic`: the instance password, which already grants more than any peer scope.
+function hasVerifiedPeerCredential(req) {
+  const ctx = req?.portosAuthContext;
+  return ctx?.authenticated === true && (ctx.method === 'peer' || ctx.method === 'basic');
+}
+
 /**
  * Gate a pull route. Throws a 403 ServerError when denied AND (`alwaysEnforce` or
  * `federation.strictPullAuthorization`); otherwise serves and warns once per caller per boot.
@@ -141,8 +153,13 @@ export async function authorizePeerPull(req, { recordKind = null, syncCategory =
   }
   const callerId = await resolveCallerInstanceId(req);
   const decision = await decidePeerPull({ callerId, recordKind, syncCategory });
-  if (decision.allowed) return decision;
   const label = route || 'pull';
+  if (decision.peer && isPairedPeer(decision.peer) && !hasVerifiedPeerCredential(req)) {
+    const refused = { ...decision, allowed: false, reason: PULL_DENY_PAIR_AUTH_REQUIRED };
+    refuseOnce(refused, label);
+    throw pullForbidden(refused);
+  }
+  if (decision.allowed) return decision;
   // Both routes to a 403 log the same throttled line (the route handler no longer self-logs, and
   // strict mode would otherwise refuse silently). `alwaysEnforce` skips the settings read: it can't change the answer.
   if (alwaysEnforce || await strictPullAuthorizationEnabled()) {

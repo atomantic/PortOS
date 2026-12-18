@@ -4,7 +4,7 @@
  * Applying a profile never starts it, installs a runtime, or pulls a model.
  */
 
-import { SPLASH_MODEL } from '../lib/splashRuntime.js';
+import { SPLASH_MODEL, splashModelById } from '../lib/splashRuntime.js';
 import { SPLASH_API_PRESET_ID, enableSplashApiPreset, isSplashApiPreset, splashPresetOffersInkling } from './splashApiPreset.js';
 import { detectSystemCapabilities } from '../lib/systemCapabilities.js';
 import {
@@ -116,10 +116,15 @@ async function describeSplashMindSetup(profile, profileReadable, recommendation,
   const mindConfigured = hasPersistentMindRoute(profile);
   const mindProfileReady = running && providerEnabled && profile.enabled && profile.providerId === SPLASH_API_PRESET_ID && profile.model === SPLASH_MODEL;
   const canConfigureMind = running && providerUsable && profileReadable && !mindConfigured;
+  const servedOther = runtime.state === 'external' && !running;
+  const otherLabel = splashModelById(runtime.model)?.label ?? runtime.model;
+  const splashDetail = running
+    ? 'Splash is running and serving Inkling 2 Mini. No additional download is needed.'
+    : servedOther
+      ? `Splash is running ${otherLabel}, not Inkling 2 Mini. Switch its model from Splash runtime before setting up Mind.`
+      : 'Splash is already installed. Start it from Splash runtime before setting up Mind.';
   const steps = [
-    step('splash-running', running ? 'ready' : 'todo', running
-      ? 'Splash is running and serving Inkling 2 Mini. No additional download is needed.'
-      : 'Splash is already installed. Start it from Splash runtime before setting up Mind.'),
+    step('splash-running', running ? 'ready' : 'todo', splashDetail),
     step('provider-enabled', providerEnabled ? 'ready' : providerUsable ? 'todo' : 'blocked', providerEnabled
       ? 'The Splash Direct API preset is enabled.'
       : providerUsable

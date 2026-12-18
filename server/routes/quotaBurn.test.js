@@ -61,14 +61,14 @@ import { getActiveApps } from '../services/apps.js';
 import { listSelectableProviders } from '../services/provider/providers.js';
 import quotaBurnRoutes from './quotaBurn.js';
 
-const buildApp = (address = '127.0.0.1') => {
+const buildApp = (address = '127.0.0.1', { mountGate = true } = {}) => {
   const app = express();
   app.use((req, _res, next) => {
     Object.defineProperty(req.socket, 'remoteAddress', { value: address });
     next();
   });
   app.use(authGate);
-  app.use(hostControlRouteGate);
+  if (mountGate) app.use(hostControlRouteGate);
   app.use(express.json());
   app.use('/api/quota-burn', quotaBurnRoutes);
   app.use(errorMiddleware);
@@ -115,6 +115,24 @@ describe('GET /api/quota-burn', () => {
   it('passes ?refresh through to the quota scrape', async () => {
     await request(buildApp()).get('/api/quota-burn?refresh=1');
     expect(getQuotaBurnStatus).toHaveBeenCalledWith({ refresh: true });
+  });
+});
+
+describe('GET /api/quota-burn host control (#24002)', () => {
+  const REMOTE = '192.0.2.10';
+
+  it.each(['', '?refresh=1'])('refuses a password-free remote read%s before any quota work', async (query) => {
+    const res = await request(buildApp(REMOTE)).get(`/api/quota-burn${query}`);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect(getQuotaBurnStatus).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a remote refresh if the mount gate is bypassed', async () => {
+    const res = await request(buildApp(REMOTE, { mountGate: false })).get('/api/quota-burn?refresh=true');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect(getQuotaBurnStatus).not.toHaveBeenCalled();
   });
 });
 
@@ -374,11 +392,14 @@ describe('Quota Burn operator authority (#9030)', () => {
     expect(clearQuotaBurnJobCompletion).toHaveBeenCalledWith('grok', 'example-step');
   });
 
-  it('keeps status and catalog reads available remotely without a password', async () => {
+  it('refuses remote status and catalog reads without a password (#24002)', async () => {
     const app = buildApp('192.0.2.10');
     for (const path of ['/api/quota-burn', '/api/quota-burn/catalog']) {
-      expect((await request(app).get(path)).status).toBe(200);
+      const res = await request(app).get(path);
+      expect(res.status, path).toBe(403);
+      expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
     }
+    expect(getQuotaBurnStatus).not.toHaveBeenCalled();
     expectNoEffects();
   });
 });

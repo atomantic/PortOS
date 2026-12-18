@@ -76,7 +76,16 @@ export default function TestTab({ onRefresh }) {
 
   // Results
   const [results, setResults] = useState([]);
+  // Test ids the last run executed. Snapshotted at dispatch so the Results table
+  // does not change when the live checkbox selection changes after the run.
+  const [ranTestIds, setRanTestIds] = useState([]);
   const [expandedTest, setExpandedTest] = useState(null);
+  // Rows are the tests that ran, plus any test id a received result names, so
+  // toggling checkboxes after a run never hides the responses that came back.
+  const resultTestIds = useMemo(() => new Set([
+    ...ranTestIds,
+    ...results.flatMap(r => (r.results || []).map(tr => tr.testId)),
+  ]), [ranTestIds, results]);
 
   // Generated tests
   const [generatedTests, setGeneratedTests] = useState([]);
@@ -178,12 +187,19 @@ export default function TestTab({ onRefresh }) {
       toast.error('Select at least one provider/model');
       return;
     }
+    // A null testIds makes the server run the entire suite (and spend quota),
+    // so an empty selection must never dispatch.
+    if (selectedTests.length === 0) {
+      toast.error('Select at least one test');
+      return;
+    }
 
     setRunning(true);
     setResults([]);
     setBatchProgress(null);
 
-    const testIds = selectedTests.length > 0 ? selectedTests : null;
+    const testIds = selectedTests;
+    setRanTestIds(testIds);
     const personaId = selectedPersonaId || null;
 
     try {
@@ -409,7 +425,7 @@ export default function TestTab({ onRefresh }) {
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
         <button
           onClick={runTests}
-          disabled={running || selectedProviders.length === 0}
+          disabled={running || selectedProviders.length === 0 || selectedTests.length === 0}
           className="flex items-center justify-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {running ? (
@@ -529,7 +545,7 @@ export default function TestTab({ onRefresh }) {
                 </tr>
               </thead>
               <tbody>
-                {tests.filter(t => selectedTests.includes(t.testId)).map(test => {
+                {tests.filter(t => resultTestIds.has(t.testId)).map(test => {
                   const isExpanded = expandedTest === test.testId;
                   const detailId = `test-detail-${test.testId}`;
                   return (

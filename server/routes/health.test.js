@@ -15,6 +15,7 @@ import { checkGhHealth } from '../services/github/github.js';
 import { getSettingsWithStatus, updateSettingsWith } from '../services/settings.js';
 import { opendir, stat, statfs } from 'fs/promises';
 import { PATHS } from '../lib/paths.js';
+import { buildIdentityResponse, systemHealthResponse } from '../lib/apiContracts/responseSchemas.js';
 import { getVaults } from '../services/obsidian.js';
 import { getAppStatusSummary } from '../services/appProcessStatus.js';
 
@@ -243,6 +244,13 @@ describe('System Health Routes', () => {
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('ok');
     expect(response.body.version).toBeDefined();
+  });
+
+  it('answers health and build with the bodies the OpenAPI document publishes', async () => {
+    const health = await request(app).get('/api/system/health');
+    expect(systemHealthResponse.safeParse(health.body)).toMatchObject({ success: true });
+    const build = await request(app).get('/api/system/build');
+    expect(buildIdentityResponse.safeParse(build.body)).toMatchObject({ success: true });
   });
 
   it('exposes companion-app identity fields (name, instanceId, authRequired, scheme)', async () => {

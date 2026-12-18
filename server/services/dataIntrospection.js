@@ -16,6 +16,7 @@
 
 import { query } from '../lib/db.js';
 import { getDataOverview } from './dataManager.js';
+import { registerDbRestoreCacheReset } from './backup/dbRestoreCacheResets.js';
 
 export const INTROSPECTION_TTL_MS = 45_000;
 
@@ -33,6 +34,7 @@ export function resetIntrospectionCache() {
   cacheBuiltAt = 0;
   inFlight = null;
 }
+registerDbRestoreCacheReset(resetIntrospectionCache);
 
 // Postgres returns bigint columns as strings; coerce defensively.
 const toNumber = (v) => {

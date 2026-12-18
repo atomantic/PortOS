@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Wrench, ArrowRight } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import WidgetUnavailable from '../WidgetUnavailable.jsx';
 import { getAutoFixMetrics } from '../../../services/apiAgents.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { formatDurationMs } from '../../../lib/formatters';
@@ -81,7 +82,7 @@ function TrendSparkline({ trend }) {
 }
 
 function AutoFixMetricsWidget() {
-  const { data, loading } = useSocketResource(
+  const { data, loading, error, refetch } = useSocketResource(
     () => getAutoFixMetrics({ silent: true }),
     {
       namespace: 'cos', events: RESOURCE_EVENTS,
@@ -109,12 +110,21 @@ function AutoFixMetricsWidget() {
   const shell = (children) => (
     <div className="bg-port-card border border-port-border rounded-xl p-4 h-full">
       {header}
+      {error && data && (
+        <div className="mb-3">
+          <WidgetUnavailable message="Auto-fix telemetry is stale" onRetry={refetch} />
+        </div>
+      )}
       {children}
     </div>
   );
 
   if (loading && !data) {
     return shell(<div className="text-xs"><BrailleSpinner text="Loading" /></div>);
+  }
+
+  if (error && !data) {
+    return shell(<WidgetUnavailable message="Auto-fix telemetry unavailable" onRetry={refetch} />);
   }
 
   // Empty state — no diagnostics-bearing tasks yet. Distinct from a 0% rate.

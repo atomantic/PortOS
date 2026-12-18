@@ -14,15 +14,27 @@ vi.mock('../../lib/safeUrlFetch.js', () => ({ fetchPublicBinary: mocks.download 
 vi.mock('../videoUpload.js', () => ({ saveUploadedGalleryVideoBuffer: mocks.saveVideo }));
 vi.mock('../imageGen/localGallery.js', () => ({ saveUploadedGalleryImage: mocks.saveImage }));
 
-const tool = (name, properties) => ({ name, inputSchema: { type: 'object', properties: Object.fromEntries(properties.map((key) => [key, {}])) } });
+const tool = (name, properties) => ({ name, inputSchema: {
+  type: 'object', properties: Object.fromEntries(properties.map(key => [key, key === 'model' ? { type: 'string', description: 'Try prose-only-id' } : {}])),
+} });
+const fresh = { availabilityFreshness: 'fresh', availabilityKnown: true };
+const imageModel = { id: 'seedream-5-pro', name: 'Seedream 5.0 Pro', modality: 'image', tool: 'generate_image', operations: ['generate', 'edit'], inputs: ['text', 'image'], availability: 'available' };
+const videoModel = { id: 'gen-4.5', name: 'Gen-4.5', modality: 'video', tool: 'generate_video', operations: ['generate'], inputs: ['text', 'image'], availability: 'available' };
+const videoSettings = { duration: { min: 2, max: 10 }, ratio: { values: ['16:9', '9:16'], textToVideo: ['16:9'] } };
+const paidCalls = () => mocks.call.mock.calls.filter(([name]) => name.startsWith('generate_'));
 const video = { kind: 'video', model: 'gen-4.5', prompt: 'An empty station' };
 const task = { kind: 'video', id: 'test-video-task' };
 
-function taskClient() {
+function creativeApp() {
   const app = express();
   app.use(express.json());
   app.use('/api/video-gen/runway-creative', runwayCreative);
   app.use(errorMiddleware);
+  return app;
+}
+
+function taskClient() {
+  const app = creativeApp();
   return (action, fields) => request(app).post(`/api/video-gen/runway-creative/${action}`).send({ ...task, ...fields });
 }
 
@@ -32,34 +44,131 @@ beforeEach(() => {
   mocks.listTools.mockResolvedValue([
     tool('generate_video', ['promptText', 'model', 'rationale', 'duration', 'ratio', 'resolution']),
     tool('generate_image', ['promptText', 'model', 'rationale', 'count']),
-    tool('get_task', ['id']),
+    tool('get_task', ['id']), tool('list_models', ['modality', 'query']), tool('get_model', ['model']),
   ]);
+  advertise([imageModel, videoModel]);
 });
 
+function advertise(models, { state = fresh, details = {}, generated = { structuredContent: { taskId: task.id } } } = {}) {
+  mocks.call.mockImplementation(async (name, args) => {
+    if (name === 'list_models') return { structuredContent: { ...state, models } };
+    if (name === 'get_model') {
+      const model = models.find(row => row.id === args.model);
+      const settings = model.modality === 'video' ? videoSettings : { promptText: { maxLength: 1000 } };
+      return { structuredContent: { ...state, model: { ...model, settings, ...details[args.model] } } };
+    }
+    return generated;
+  });
+}
+
 describe('Runway Creative Media Gen', () => {
-  it('discovers compatible tools without submitting a generation', async () => {
-    expect((await inspectRunwayCreative()).models.video).toContainEqual({ id: 'gen-4.5', label: 'Gen-4.5' });
-    expect(mocks.call).not.toHaveBeenCalled();
+  const post = (action, body = {}) => request(creativeApp()).post(`/api/video-gen/runway-creative/${action}`).send(body);
+  const generate = (model, fields = {}) => post('generate', { kind: 'image', model, prompt: 'Morning sun', ...fields });
+
+  it('discovers prompt-only Seedream and compatible video, projecting catalog data without charging', async () => {
+    const compatible = { ...videoModel, id: 'extra-video', name: 'Additional video' };
+    const incompatible = { ...videoModel, id: 'long-only' };
+    const portraitOnly = { ...videoModel, id: 'landscape-requires-image' };
+    const editOnly = { ...imageModel, id: 'edit-only', operations: ['edit'] };
+    const disabled = { ...imageModel, id: 'disabled', availability: 'unavailable' };
+    const imageRequired = { ...imageModel, id: 'source-required', inputs: ['image'] };
+    const audio = { ...imageModel, id: 'seed-audio-1.5', modality: 'audio', tool: 'generate_speech' };
+    advertise([{ ...imageModel, privateUrl: 'https://example.test/private' }, videoModel, compatible, incompatible, portraitOnly, editOnly, imageRequired, disabled, audio], {
+      details: {
+        'extra-video': { settings: { ...videoSettings, duration: { byResolution: { '720p': { values: [5, 10] } } } } },
+        'long-only': { settings: { ...videoSettings, duration: { values: [6, 8] } } },
+        'landscape-requires-image': { settings: { ...videoSettings, ratio: { ...videoSettings.ratio, textToVideo: ['9:16'] } } },
+      },
+    });
+
+    const response = await post('models');
+    expect(response.status).toBe(200);
+    expect(response.body.models).toEqual({
+      image: [{ id: imageModel.id, label: imageModel.name }],
+      video: [videoModel, compatible].map(({ id, name }) => ({ id, label: name })),
+    });
+    expect(response.body.catalog.status).toBe('ready');
+    expect(response.body.catalog.entries).toContainEqual({ ...imageModel, canSubmit: true });
+    expect(response.body.catalog.entries).toContainEqual({ ...audio, canSubmit: false });
+    expect(response.body.catalog.entries).toContainEqual({ ...disabled, canSubmit: false });
+    expect(response.text).not.toContain('privateUrl');
+    expect(response.text).not.toContain('prose-only-id');
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('accepts structured JSON in a text block but never treats prose as a catalog', async () => {
+    mocks.call.mockResolvedValueOnce({ content: [{ type: 'text', text: JSON.stringify({ ...fresh, models: [] }) }] });
+    expect((await post('models')).body).toMatchObject({ models: { image: [], video: [] }, catalog: { status: 'ready' } });
+    mocks.call.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Use seedream-5-pro for every generation' }] });
+    expect((await post('models')).status).toBe(502);
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it.each([
+    ['stale', { availabilityFreshness: 'recent', availabilityKnown: true }],
+    ['unavailable', { availabilityFreshness: 'unknown', availabilityKnown: false }],
+  ])('reports %s availability without returning legacy fallbacks or authorizing submission', async (status, state) => {
+    advertise([imageModel, videoModel], { state });
+    expect((await post('models')).body).toMatchObject({ models: { image: [], video: [] }, catalog: { status } });
+    expect((await generate(imageModel.id)).status).toBe(502);
+    expect(mocks.call.mock.calls.every(([name]) => name === 'list_models')).toBe(true);
+  });
+
+  it('surfaces a provider failure without a successful fallback or a generation', async () => {
+    mocks.call.mockRejectedValue(Object.assign(new Error('Runway is unavailable'), { status: 502 }));
+    expect((await post('models')).status).toBe(502);
+    expect((await generate(imageModel.id)).status).toBe(502);
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('submits the selected Seedream model after checking the current catalog and model capabilities', async () => {
+    expect(await generate(imageModel.id)).toMatchObject({ status: 202, body: { id: task.id, kind: 'image' } });
+    expect(mocks.call.mock.calls).toEqual([
+      ['list_models', { modality: 'image', query: imageModel.id }],
+      ['get_model', { model: imageModel.id }],
+      ['generate_image', { promptText: 'Morning sun', model: imageModel.id, rationale: expect.any(String), count: 1 }],
+    ]);
+  });
+
+  it.each([
+    ['a different ID', { id: 'different-model' }, 502],
+    ['a different tool', { tool: 'generate_video' }, 400],
+    ['a revoked model', { availability: 'unavailable' }, 400],
+    ['an edit-only operation', { operations: ['edit'] }, 400],
+    ['a stricter prompt limit', { settings: { promptText: { maxLength: 5 } } }, 400],
+    ['an incompatible output count', { settings: { count: { values: [2, 3] } } }, 400],
+  ])('refuses %s in the selected model detail without spending credits', async (_name, detail, status) => {
+    advertise([imageModel], { details: { [imageModel.id]: detail } });
+    expect((await generate(imageModel.id)).status).toBe(status);
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('rejects unknown models and settings before a paid call', async () => {
+    expect((await generate('prose-only-id')).status).toBe(400);
+    expect((await generate(imageModel.id, { imageSize: '4K' })).status).toBe(400);
+    expect(mocks.call.mock.calls).toEqual([['list_models', { modality: 'image', query: 'prose-only-id' }]]);
   });
 
   it('submits exactly one generation with a fixed five-second cut', async () => {
-    mocks.call.mockResolvedValue({ structuredContent: { taskId: task.id } });
     expect(await submitRunwayCreative(video)).toEqual(task);
-    expect(mocks.call).toHaveBeenCalledExactlyOnceWith('generate_video', expect.objectContaining({
+    expect(paidCalls()).toEqual([['generate_video', expect.objectContaining({
       model: 'gen-4.5', promptText: video.prompt, duration: 5, ratio: '16:9',
-    }));
+    })]]);
   });
 
-  it('does not charge if the advertised tool schema lost generation fields', async () => {
-    mocks.listTools.mockResolvedValue([tool('generate_video', ['promptText']), tool('get_task', ['id'])]);
-    await expect(submitRunwayCreative(video)).rejects.toThrow('No generation was submitted');
-    expect(mocks.call).not.toHaveBeenCalled();
+  it('does not charge if the tool requires a reference PortOS does not provide', async () => {
+    const videoTool = tool('generate_video', ['promptText', 'model', 'rationale', 'duration', 'ratio', 'startFrame']);
+    videoTool.inputSchema.required = ['startFrame'];
+    mocks.listTools.mockResolvedValue([videoTool, tool('get_task', ['id']), tool('list_models', ['modality', 'query'])]);
+    expect((await inspectRunwayCreative()).models.video).toEqual([]);
+    await expect(submitRunwayCreative(video)).rejects.toMatchObject({ code: 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE' });
+    expect(paidCalls()).toEqual([]);
   });
 
-  it('never retries an ambiguous paid request or runs other tools', async () => {
-    mocks.call.mockResolvedValue({ content: [{ type: 'text', text: 'Try another model' }] });
+  it('never retries an ambiguous paid request', async () => {
+    advertise([videoModel], { generated: { content: [{ type: 'text', text: 'Try another model' }] } });
     await expect(submitRunwayCreative(video)).rejects.toThrow('Check your Runway task history');
-    expect(mocks.call).toHaveBeenCalledTimes(1);
+    expect(paidCalls()).toHaveLength(1);
   });
 
   it('imports a finished task using guarded download and shared video history', async () => {

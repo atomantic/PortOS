@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from '../../lib/http/index.js';
 import { freshQuerySchema } from '../../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
-import { requestHasHostControl } from '../../services/authGate.js';
+import { assertHostControl, requestHasHostControl } from '../../services/authGate.js';
 import { onClientDisconnect, openSseStream } from '../../lib/sseDownload.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { resetProviderReadinessCache } from '../../services/provider/providerReadiness.js';
@@ -11,8 +11,11 @@ export function createFleetHostRoutes(runtimeSetup) {
   const router = Router();
 
   router.get('/fleet-host', asyncHandler(async (req, res) => {
+    const refresh = validateRequest(freshQuerySchema, req.query).fresh === '1';
+    // A forced refresh spawns host probes; peers only read the cached status.
+    if (refresh) assertHostControl(req);
     const { readFleetHostStatus } = await import('../../services/fleetHostNotify.js');
-    res.set('Cache-Control', 'no-store').json(await readFleetHostStatus({ refresh: validateRequest(freshQuerySchema, req.query).fresh === '1' }));
+    res.set('Cache-Control', 'no-store').json(await readFleetHostStatus({ refresh }));
   }));
   // Who has been using this machine's GPU. Never cached: the point of the
   // report is what is happening right now.

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { emitGitHubPlan, githubPlanOutput, FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
+import { emitGitHubPlan, githubPlanOutput } from './ciPlanOutput.js';
 import { TRACKED } from '../fixtures/ciPlanTrackedFiles.js';
 import { buildCiTestPlan, needsSlashdoSubmodule } from '../ci-test-plan.js';
 import {
@@ -1239,7 +1239,7 @@ describe('CI test impact planner', () => {
     expect(buildCiTestPlan(['server/services/worktreeManager.test.js'], { trackedFiles: TRACKED }).full).toBe(false);
   });
 
-  it('routes log socket source to full sharded CI while nearby socket sources stay scoped (#10030)', () => {
+  it('keeps log socket source on a scoped server plan with the Windows contract job (#23982)', () => {
     const trackedFiles = [
       ...TRACKED,
       'server/sockets/logs.js',
@@ -1248,20 +1248,15 @@ describe('CI test impact planner', () => {
       'server/sockets/apps.test.js',
     ];
     const logs = buildCiTestPlan(['server/sockets/logs.js'], { trackedFiles });
-    expect(logs.full).toBe(true);
-    expect(logs.reason).toMatch(/log socket source changed \(broad import fanout\)/);
-    expect(logs.server.mode).toBe('full');
-    expect(logs.client.mode).toBe('full');
+    expect(logs.full).toBe(false);
+    expect(logs.server.mode).toBe('related');
     expect(logs.windows).toBe(true);
-    expect(logs.shards).toEqual({
-      server: shardIndexes('full', FULL_SUITE_SHARDS.server),
-      client: shardIndexes('full', FULL_SUITE_SHARDS.client),
-      browser: [1],
-    });
+    expect(logs.shards.server).toEqual([1]);
 
     const nearbySocket = buildCiTestPlan(['server/sockets/apps.js'], { trackedFiles });
     expect(nearbySocket.full).toBe(false);
     expect(nearbySocket.server.mode).toBe('related');
+    expect(nearbySocket.windows).toBe(false);
     expect(nearbySocket.shards).toEqual({ server: [1], client: [1], browser: [1] });
   });
 

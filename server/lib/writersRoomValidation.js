@@ -2,6 +2,7 @@
 
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
+import { isSafeMusicFilename } from './musicFilename.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS } from './writersRoomPresets.js';
 import { ALL_STYLE_IDS, STYLE_ID } from './writersRoomStylePresets.js';
 import {
@@ -166,6 +167,29 @@ export const writersRoomDraftSaveSchema = z.object({
 export const writersRoomSnapshotSchema = z.object({
   baseDraft,
   label: z.string().trim().min(1).max(100).optional()
+}).strict();
+
+// Film soundtrack bindings for one draft version. A full-length master replaces
+// the score and effects stems; a separate dialogue track may accompany either.
+const soundtrackTrack = z.object({
+  role: z.enum(['master', 'score', 'effects', 'dialogue']),
+  filename: z.string().max(255).refine(isSafeMusicFilename, 'Invalid audio filename'),
+  label: z.string().trim().max(200).default(''),
+  offsetSec: z.number().min(0).max(36_000).default(0),
+  gain: z.number().min(0).max(1).default(1),
+  muted: z.boolean().default(false),
+}).strict();
+
+export const writersRoomSoundtrackSchema = z.object({
+  // The revision the client last saw; null when the draft had no bindings.
+  baseRevision: z.string().max(128).nullable(),
+  tracks: z.array(soundtrackTrack).max(4).superRefine((tracks, ctx) => {
+    const roles = tracks.map((track) => track.role);
+    if (new Set(roles).size !== roles.length) ctx.addIssue({ code: 'custom', message: 'Each soundtrack role can be bound once' });
+    if (roles.includes('master') && (roles.includes('score') || roles.includes('effects'))) {
+      ctx.addIssue({ code: 'custom', message: 'A master track replaces the score and effects tracks' });
+    }
+  }),
 }).strict();
 
 export const writersRoomExerciseCreateSchema = z.object({

@@ -229,7 +229,7 @@ describe('API request lifecycle', () => {
       PORTOS_URL: `http://127.0.0.1:${server.address().port}`,
       PORTOS_AGENT_KEY_FILE: join(tmpdir(), 'portos-missing-key.json'),
     })).resolves.toBe(1);
-    expect(error).toHaveBeenCalledWith('❌ GET /api/auth/whoami → 401');
+    expect(error).toHaveBeenCalledWith('❌ portos-api: GET /api/auth/whoami → 401');
     expect(error).toHaveBeenCalledWith(expect.stringContaining('AUTH_REQUIRED'));
     expect(error).toHaveBeenCalledWith(expect.stringContaining('No credential found'));
   });

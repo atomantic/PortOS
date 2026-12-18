@@ -333,8 +333,8 @@ function exitNativeSetupFailed() {
 }
 
 function handleDockerUnavailable(message, issue) {
-  console.error(`❌ ${message}`);
-  console.error(`   ${getDockerHints(issue)}`);
+  console.error(`❌ setup-db: ${message}`);
+  console.error(`   docker hint: ${getDockerHints(issue)}`);
   console.error('   Restore Docker and re-run: npm run setup:db');
   console.error('   Keeping the selected database unchanged. Setup never switches backends.');
   console.error('   For a fresh native install, select PGMODE=native in .env before setup.');

@@ -65,7 +65,7 @@ export default function useCodeSongLibrary({ code, language, initialLanguage, is
     title: '', language, code: isScoreEngine ? SONG_SYNTH_TEMPLATE : '',
   }, isScoreEngine ? 'Started a new track. Press Play to hear it.' : 'Started a new track. Describe it or enter code.');
 
-  // A demo link (`/music/code/synth?demo=1`) opens that language with its demo
+  // A demo link (`/music/daw/code/synth?demo=1`) opens that language with its demo
   // loaded; a link that names no language with a demo gets the PortOS Synth one.
   useEffect(() => {
     if (!loadDemo) return;

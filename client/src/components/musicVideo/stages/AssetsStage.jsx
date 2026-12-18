@@ -1,5 +1,5 @@
 import TakeMediaImage from '../TakeMediaImage.jsx';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { Activity, Ban, Bookmark, Check, Film, FolderInput, Image as ImageIcon, Library, Pencil, Search, Star, Trash2, Undo2 } from '../../icons';
 import { findCapturedMakingOfItem } from '../MakingOfCaptureContext.js';
@@ -13,6 +13,8 @@ import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
 import { addMusicVideoLibraryMedia, deleteMusicVideoPoolAssets, getMusicVideoMediaPool, importMusicVideoPool, listMusicVideoProjectPicker, markMusicVideoPoolAssets, searchMusicVideoLibrary, searchMusicVideoMediaPool, selectMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
 import { formatCount } from '../../../lib/formatters.js';
+import useMounted from '../../../hooks/useMounted.js';
+import { ownWrite } from '../../../services/socketWriteOrigin.js';
 
 const PROJECT_CHANGED = 'music-video:project:changed';
 const POOL_CHANGED = 'music-video:media-pool:changed';
@@ -84,6 +86,10 @@ export default function AssetsStage({ board }) {
   const [shown, setShown] = useState(PAGE);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [working, setWorking] = useState(false);
+  const mounted = useMounted();
+  // Answers a double click that lands before React renders the disabled controls.
+  const workingRef = useRef(false);
+  const importSeq = useRef(0);
 
   // Typing searches the prompts each file was made from, after a short pause.
   useEffect(() => {
@@ -109,7 +115,15 @@ export default function AssetsStage({ board }) {
   const noun = NOUN[kind];
   const pickedShot = picked?.sceneId ? shotNumbers.get(picked.sceneId) : null;
 
-  const run = (work) => { setWorking(true); setError(null); return work().catch((err) => setError(err?.message || 'That did not work')).finally(() => setWorking(false)); };
+  const run = (work) => {
+    if (workingRef.current) return Promise.resolve();
+    workingRef.current = true;
+    setWorking(true);
+    setError(null);
+    return work()
+      .catch((err) => { if (mounted.current) setError(err?.message || 'That did not work'); })
+      .finally(() => { workingRef.current = false; if (mounted.current) setWorking(false); });
+  };
   // Tapping the active mark clears it.
   const toggleMark = (mark, options = {}) => run(async () => {
     const previousMark = picked.mark || null;
@@ -150,8 +164,8 @@ export default function AssetsStage({ board }) {
                   });
                 for (const change of result.changes) {
                   if (!change.previousTakeId) continue;
-                  await selectMusicVideoSceneTake(projectId, change.sceneId, change.previousTakeId, { expectedSelectedAssetId: change.toAssetId ?? null, silent: true })
-                    .then((placed) => { if (placed?.sceneId) takes?.applyScene?.(projectId, placed); })
+                  await selectMusicVideoSceneTake(projectId, change.sceneId, change.previousTakeId, ownWrite({ expectedSelectedAssetId: change.toAssetId ?? null }))
+                    .then((placed) => { if (placed?.sceneId) takes?.applySceneEdit?.(projectId, placed); })
                     .catch((err) => {
                       if (err?.code !== 'MUSIC_VIDEO_UNDO_CONFLICT') throw err;
                       conflicts.push(shotNumbers.has(change.sceneId) ? `shot ${shotNumbers.get(change.sceneId)}` : 'shot selection');
@@ -186,10 +200,12 @@ export default function AssetsStage({ board }) {
   const [imported, setImported] = useState(null);
   const [librarySearch, setLibrarySearch] = useState(false);
   const openImport = () => {
+    const seq = ++importSeq.current;
+    const current = () => mounted.current && seq === importSeq.current;
     setImporting({ projects: null, fromId: '' });
     listMusicVideoProjectPicker({ limit: 100 }, { silent: true })
-      .then((res) => setImporting((prev) => prev && { ...prev, projects: (res.items || []).filter((p) => p.id !== projectId) }))
-      .catch((err) => { setImporting(null); setError(err?.message || 'Could not list the other videos'); });
+      .then((res) => { if (current()) setImporting((prev) => prev && { ...prev, projects: (res.items || []).filter((p) => p.id !== projectId) }); })
+      .catch((err) => { if (current()) { setImporting(null); setError(err?.message || 'Could not list the other videos'); } });
   };
   const runImport = () => run(async () => {
     const from = importing.projects.find((p) => p.id === importing.fromId);
@@ -226,7 +242,7 @@ export default function AssetsStage({ board }) {
         {picked && (
           <div className="space-y-2 rounded border border-port-border p-2">
             {kind === 'video'
-              ? <video key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />
+              ? <video aria-label="Selected take video" key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />
               : <img src={takeImageUrl(picked)} alt="" className="max-h-[60vh] w-full aspect-video rounded bg-black object-contain" />}
             <p className="text-[11px] text-port-text-muted">
               {[pickedShot ? `Made for shot ${pickedShot}` : 'On the floor', usedLabel(picked, shotNumbers)].filter(Boolean).join(' · ')}
@@ -367,6 +383,8 @@ function LibraryAdd({ projectId, onAdded, onCancel }) {
   const [picked, setPicked] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const mounted = useMounted();
+  const addingRef = useRef(false);
 
   useEffect(() => {
     const q = query.trim();
@@ -388,11 +406,13 @@ function LibraryAdd({ projectId, onAdded, onCancel }) {
   const toggle = (key) => setPicked((prev) => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const items = found?.items || [];
   const add = () => {
+    if (addingRef.current) return;
+    addingRef.current = true;
     setBusy(true); setError(null);
     addMusicVideoLibraryMedia(projectId, items.filter((item) => picked.has(poolKey(item))).map(({ kind, assetId }) => ({ kind, assetId })), { silent: true })
       .then(onAdded)
-      .catch((err) => setError(err?.message || 'Could not add them'))
-      .finally(() => setBusy(false));
+      .catch((err) => { if (mounted.current) setError(err?.message || 'Could not add them'); })
+      .finally(() => { addingRef.current = false; if (mounted.current) setBusy(false); });
   };
 
   return (

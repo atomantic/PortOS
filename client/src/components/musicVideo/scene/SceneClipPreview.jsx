@@ -55,7 +55,7 @@ export default function SceneClipPreview({ project = null, scene, index, perform
             <ShotFinalPreviewPlayer project={project} scene={scene} disabled={settingsBusy || takeBusy || !!generatingVideo} />
           )}
           <div className="relative w-full" hidden={showFinal}>
-            <video
+            <video aria-label="Scene clip preview video"
               ref={clipPlayerRef}
               src={clipSrc}
               className={`block w-full aspect-video ${sceneFrameFit(scene) === 'fill' ? 'object-cover' : 'object-contain'} rounded border border-port-border bg-black`}

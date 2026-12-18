@@ -219,4 +219,38 @@ describe('EpisodeComposer', () => {
       expect(screen.getByRole('button', { name: /Queue episode/i })).toBeDisabled();
     });
   });
+
+  it('does not replay episode 1\'s terminal frame when episode 2 is queued', async () => {
+    lintContinuousVideoEpisode.mockResolvedValue(PASSING_PREVIEW);
+    generateContinuousVideoEpisode
+      .mockResolvedValueOnce({ jobId: 'job-a', status: 'running' })
+      .mockResolvedValueOnce({ jobId: 'job-b', status: 'running' });
+    const onQueued = vi.fn();
+    render(<EpisodeComposer onQueued={onQueued} />);
+    await writeScene();
+    await awaitEnabled(await screen.findByRole('button', { name: /Queue episode/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Queue episode/i }));
+    await waitFor(() => expect(lastEventSource()).toBeTruthy());
+    act(() => lastEventSource().emit({ type: 'complete', result: { jobId: 'job-a' } }));
+    fireEvent.click(await screen.findByText(/Compose another episode/i));
+
+    await writeScene();
+    await awaitEnabled(await screen.findByRole('button', { name: /Queue episode/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Queue episode/i }));
+    await waitFor(() => expect(lastEventSource().url).toContain('job-b'));
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(onQueued).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByText('Generating…')).toBeTruthy();
+  });
+
+  it('shows an inline error with Retry when the lint preview request fails', async () => {
+    lintContinuousVideoEpisode.mockRejectedValueOnce(new Error('lint offline')).mockResolvedValue(PASSING_PREVIEW);
+    render(<EpisodeComposer />);
+    await writeScene();
+    expect(await screen.findByText(/Beat preview failed: lint offline/, {}, { timeout: 2000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Beat preview failed/)).toBeNull(), { timeout: 2000 });
+    await awaitEnabled(await screen.findByRole('button', { name: /Queue episode/i }));
+  });
 });

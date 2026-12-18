@@ -4,7 +4,7 @@ import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../schemaVersions/music.js';
 import { extname } from 'node:path';
 import { isSafeMusicFilename } from '../musicFilename.js';
 import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
-import { DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX } from './dawLimits.js';
+import { DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
 
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 const id = z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/);
@@ -53,7 +53,7 @@ const lane = z.strictObject({
   duckByLaneId: id.nullish(), duckAmount: z.number().min(0).max(1).default(0),
   clips: records(clip, 128).default([]),
   synthSource: synthSource.optional(),
-  scSource: z.string().max(128 * 1024).optional(),
+  scSource: z.string().max(DAW_SUPERCOLLIDER_SOURCE_MAX).optional(),
   midiFilename: z.string().max(AUDIO_FILENAME_MAX).regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_. -]*\.midi?$/i).optional(),
 });
 const section = z.strictObject({ id, label: title, ...rangeFields, color: color.optional() }).refine(hasRange, 'Invalid section range');
@@ -100,17 +100,21 @@ export function hasValidDawRouting({ lanes, groups }) {
 }
 
 export const dawSessionSchema = createFields.refine(hasValidDawRouting, 'Invalid mix group or circular or missing sidechain source');
-export const dawCreateSchema = createFields;
+const librarySource = z.strictObject({ libraryFilename: filename });
+const takeSource = z.strictObject({ trackId, renderId: id.optional() });
+export const dawCreateSchema = createFields.extend({ source: z.union([takeSource, librarySource]).optional() })
+  .refine(({ trackId: outputTrackId, source }) => !outputTrackId || !source, 'Choose one initial audio source');
 export const dawPatchSchema = sessionFields.partial().refine((patch) => Object.keys(patch).length > 0, 'Provide a session field to update');
 
 // `laneId` places one take as the only clip of an existing lane (a generated lane's
 // new take) instead of adding a lane, keeping that lane's kind, source and strip.
-export const dawImportSchema = z.strictObject({
+const trackImport = z.strictObject({
   trackId, renderId: id.optional(),
   stems: z.array(z.strictObject({ audioFilename: filename, stemRole: id, sourceRenderId: id.optional() })).min(1).max(32).optional(),
   laneId: id.optional(),
 }).refine((value) => !value.renderId || !value.stems, 'Choose a take or a set of stems')
   .refine((value) => !value.laneId || !value.stems, 'Place one take, not stems, on an existing lane');
+export const dawImportSchema = z.union([trackImport, librarySource]);
 
 export const dawBounceSchema = z.strictObject({
   range: range.optional(),

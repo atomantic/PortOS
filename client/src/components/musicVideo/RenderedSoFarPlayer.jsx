@@ -69,7 +69,7 @@ export default function RenderedSoFarPlayer({ project }) {
       </div>
       {error && <p role="alert" className="break-words text-[11px] text-port-error">{error}</p>}
       {preview && (
-        <video key={preview.name} src={musicVideoShotRenderUrl(projectId, preview.name)} controls autoPlay playsInline className="w-full rounded bg-black" />
+        <video aria-label="Rendered so far preview video" key={preview.name} src={musicVideoShotRenderUrl(projectId, preview.name)} controls autoPlay playsInline className="w-full rounded bg-black" />
       )}
     </section>
   );
