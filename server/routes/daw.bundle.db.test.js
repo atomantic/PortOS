@@ -119,10 +119,15 @@ it.skipIf(!ready)('retains matching artist and album links and refuses a conflic
     expect((await upload(conflict)).status).toBe(409);
     expect(await getAlbum(album.id)).toEqual(before);
     const missingTrackId = `track-${randomUUID()}`;
-    manifest.albums = [];
+    manifest.albums[0] = before;
     manifest.tracks[0].id = missingTrackId;
-    manifest.tracks[0].albumId = '';
     manifest.session.lanes[0].clips[0].sourceTrackId = missingTrackId;
+    const missingAlbumTrack = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    expect((await upload(missingAlbumTrack)).status).toBe(422);
+    expect(await getAlbum(album.id)).toEqual(before);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [linkedTitle])).rows).toEqual([{ id: track.id }]);
+    manifest.albums = [];
+    manifest.tracks[0].albumId = '';
     const artistOnly = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
     const recreated = await upload(artistOnly);
     const recreatedSession = await recreated.json();
