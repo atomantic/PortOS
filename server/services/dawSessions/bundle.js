@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, open, rm, statfs } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { isUtf8 } from 'node:buffer';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -11,6 +12,7 @@ import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
 import { sendStagedBundle, withStagedBundleExport } from '../../lib/stagedBundleExport.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
+import { localImageFilename } from '../../lib/localImageFilename.js';
 import { z } from '../../lib/schema/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { createZip } from '../../lib/zipWriter.js';
@@ -35,19 +37,32 @@ const HASH = /^[a-f0-9]{64}$/;
 const isMidiFilename = filename => typeof filename === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9_. -]*\.midi?$/i.test(filename)
   && isSafeFilename(filename, ['.mid', '.midi']) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename);
 const isBundleFilename = filename => isDawAudioFilename(filename) || isMidiFilename(filename);
-const assetSchema = z.strictObject({ filename: z.string().max(256).refine(isBundleFilename), sha256: z.string().regex(HASH), size: z.number().int().min(0).max(STAGED_MEDIA_MAX) });
-const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), session: dawSessionSchema,
+const isImageFilename = filename => typeof filename === 'string' && isSafeFilename(filename, ['.png', '.jpg', '.jpeg', '.webp', '.gif'])
+  && !/[\x00-\x1f\x7f:<>"|?*]/.test(filename) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename);
+const imageProvenance = z.strictObject({ filename: z.string().max(255), json: z.string().max(1024 * 1024) });
+const assetSchema = z.strictObject({ area: z.enum(['music', 'images']).optional(), filename: z.string().max(255), sha256: z.string().regex(HASH),
+  size: z.number().int().min(0).max(STAGED_MEDIA_MAX), provenance: z.array(imageProvenance).max(16).optional() });
+const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]), session: dawSessionSchema,
   tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096), artists: z.array(z.unknown()).max(258).optional(), albums: z.array(z.unknown()).max(129).optional() });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const assetKey = (area, filename) => `${area}\u0000${filename}`;
+const sidecarNames = filename => [`${filename.slice(0, -extname(filename).length)}.metadata.json`, `${filename}.metadata.json`];
+function artworkFilename(url) {
+  if (!url) return null;
+  const filename = localImageFilename(url);
+  const path = url.split(/[?#]/, 1)[0];
+  if (!isImageFilename(filename) || (path !== filename && path !== `/data/images/${filename}`)) throw bad('Artist portrait or album cover is an unsupported external dependency', 422);
+  return filename;
+}
 const namesOf = session => [...session.lanes.flatMap(lane => [...lane.clips.map(clip => clip.audioFilename), ...(lane.midiFilename ? [lane.midiFilename] : [])]),
   ...session.ingredients.map(item => item.audioFilename), ...session.bounces.flatMap(bounce => [bounce.audioFilename, ...bounce.stems.map(stem => stem.audioFilename)])];
 const trackIdsOf = session => [...new Set([session.trackId, ...session.lanes.flatMap(lane => lane.clips.map(clip => clip.sourceTrackId)), ...session.bounces.map(bounce => bounce.trackId)].filter(Boolean))];
 const trackNames = track => [track.audioFilename, ...track.renders.map(render => render.audioFilename)].filter(Boolean);
 const jsonEqual = (a, b) => isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
 
-async function readLocalAudio(filename, maximum) {
-  const path = join(PATHS.music, filename);
+async function readLocalMedia(path, maximum) {
+  const filename = path.split('/').at(-1);
   const before = await lstat(path).catch(error => { if (error.code === 'ENOENT') throw bad(`Missing audio: ${filename}`, 409); throw error; });
   if (!before.isFile()) throw bad(`Unsafe audio: ${filename}`, 409);
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -74,7 +89,7 @@ function validateTrack(raw) {
       || (track.audioFilename && !isDawAudioFilename(track.audioFilename))) throw bad('Invalid track record in bundle');
   return track;
 }
-function validateReferences(session, tracks, assets, albums = [], version = 3) {
+function validateReferences(session, tracks, assets, albums = [], version = 3, artists = []) {
   const byId = new Map(tracks.map(track => [track.id, track]));
   const trackIds = trackIdsOf(session);
   const allowed = new Set(trackIds);
@@ -97,8 +112,12 @@ function validateReferences(session, tracks, assets, albums = [], version = 3) {
       throw bad('A bounce references a missing output take');
     }
   }
-  const required = new Set([...namesOf(session), ...tracks.flatMap(trackNames)]);
-  const declared = new Set(assets.map(asset => asset.filename));
+  const required = new Set([...namesOf(session), ...tracks.flatMap(trackNames)].map(filename => assetKey('music', filename)));
+  if (version >= 5) for (const url of [...artists.map(artist => artist.portraitImageUrl), ...albums.map(album => album.coverImageUrl)]) {
+    const filename = artworkFilename(url);
+    if (filename) required.add(assetKey('images', filename));
+  }
+  const declared = new Set(assets.map(asset => assetKey(asset.area ?? 'music', asset.filename)));
   if (declared.size !== assets.length || required.size !== declared.size || [...required].some(name => !declared.has(name))) throw bad('Bundle media references do not match its assets');
 }
 
@@ -130,14 +149,21 @@ export function parseDawBundleManifest(raw) {
   }
   if (artists.some(item => !ARTIST_ID_RE.test(item.id))) throw bad('Invalid artist identity');
   if (albums.some(item => !ALBUM_ID_RE.test(item.id))) throw bad('Invalid album identity');
-  if (artists.some(item => item.portraitImageUrl) || albums.some(item => item.coverImageUrl)) throw bad('Artist portraits or album covers are not yet included', 422);
+  if (version < 5 && (artists.some(item => item.portraitImageUrl) || albums.some(item => item.coverImageUrl))) throw bad('Artist portraits or album covers are not included in this bundle version', 422);
+  if (assets.some(asset => version >= 5 ? (!asset.area || !(asset.area === 'images' ? isImageFilename(asset.filename) : isBundleFilename(asset.filename)))
+    : (asset.area !== undefined || !isBundleFilename(asset.filename)))) throw bad('Invalid DAW media reference');
+  for (const asset of assets) for (const item of asset.provenance ?? []) {
+    if (version < 5 || asset.area !== 'images' || !sidecarNames(asset.filename).includes(item.filename) || !item.json.isWellFormed()
+      || Buffer.byteLength(item.json) > 1024 * 1024) throw bad('Invalid artwork provenance');
+    try { JSON.parse(item.json); } catch { throw bad('Invalid artwork provenance JSON'); }
+  }
   if (version >= 3) {
     const artistIds = new Set(artists.map(item => item.id));
     const albumIds = new Set(albums.map(item => item.id));
     if (tracks.some(track => (track.artistId && !artistIds.has(track.artistId)) || (track.albumId && !albumIds.has(track.albumId)))
       || albums.some(album => album.artistId && !artistIds.has(album.artistId))) throw bad('Missing linked artist or album record');
   }
-  validateReferences(session, tracks, assets, albums, version);
+  validateReferences(session, tracks, assets, albums, version, artists);
   const total = assets.reduce((sum, asset) => sum + asset.size, 0);
   if (!Number.isSafeInteger(total) || total > STAGED_MEDIA_MAX) throw bad('Bundle audio exceeds the staged archive limit', 413);
   return { session, tracks, assets, artists, albums };
@@ -177,25 +203,45 @@ async function collectDawBundle(id, readMedia, maxMediaBytes) {
     if (!artist || artist.deleted) throw bad('A linked artist is missing', 409);
     artists.push(artist);
   }
-  const filenames = [...new Set([...namesOf(session), ...tracks.flatMap(trackNames)])];
-  if (filenames.length > 4096) throw bad('Bundle has too many audio files', 413);
+  const media = new Map();
+  for (const filename of [...namesOf(session), ...tracks.flatMap(trackNames)]) media.set(assetKey('music', filename), { area: 'music', filename });
+  for (const url of [...artists.map(artist => artist.portraitImageUrl), ...albums.map(album => album.coverImageUrl)]) {
+    const filename = artworkFilename(url);
+    if (filename) media.set(assetKey('images', filename), { area: 'images', filename });
+  }
+  if (media.size > 4096) throw bad('Bundle has too many media files', 413);
   const assets = [], contents = new Map();
   let total = 0;
-  for (const filename of filenames) {
-    if (!isBundleFilename(filename)) throw bad('Invalid media filename');
-    const staged = await readMedia(join(PATHS.music, filename), filename, maxMediaBytes - total);
+  for (const { area, filename } of media.values()) {
+    if (!(area === 'images' ? isImageFilename(filename) : isBundleFilename(filename))) throw bad('Invalid media filename');
+    const staged = await readMedia(join(PATHS[area], filename), filename, maxMediaBytes - total);
     total += staged.size;
     const { sha256 } = staged;
-    assets.push({ filename, sha256, size: staged.size });
+    const asset = { area, filename, sha256, size: staged.size };
+    if (area === 'images') {
+      const provenance = [...(_bundleImport?.artworkProvenance?.find(item => item.filename === filename)?.provenance ?? [])];
+      for (const sidecar of sidecarNames(filename)) {
+        const path = join(PATHS.images, sidecar);
+        const exists = await lstat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+        if (!exists) continue;
+        const bytes = await readLocalMedia(path, 1024 * 1024);
+        if (!isUtf8(bytes)) throw bad('Artwork provenance is not UTF-8', 422);
+        const item = { filename: sidecar, json: bytes.toString('utf8') };
+        try { JSON.parse(item.json); } catch { throw bad('Artwork provenance is invalid JSON', 422); }
+        if (!provenance.some(value => value.filename === item.filename && value.json === item.json)) provenance.push(item);
+      }
+      if (provenance.length) asset.provenance = provenance;
+    }
+    assets.push(asset);
     contents.set(sha256, staged.value);
   }
-  validateReferences(session, tracks, assets, albums, 4);
-  return { manifest: { format: 'portos.daw.bundle', version: 4, session, tracks, assets, artists, albums }, contents };
+  validateReferences(session, tracks, assets, albums, 5, artists);
+  return { manifest: { format: 'portos.daw.bundle', version: 5, session, tracks, assets, artists, albums }, contents };
 }
 
 export async function exportDawBundle(id) {
-  const { manifest: payload, contents } = await collectDawBundle(id, async (_path, filename, limit) => {
-    const value = await readLocalAudio(filename, limit);
+  const { manifest: payload, contents } = await collectDawBundle(id, async (path, _filename, limit) => {
+    const value = await readLocalMedia(path, limit);
     return { value, size: value.length, sha256: hash(value) };
   }, DAW_BUNDLE_MAX_BYTES - MANIFEST_MAX);
   parseDawBundleManifest(payload);
@@ -253,6 +299,9 @@ export async function importDawBundle(bytes) {
 export async function importDawBundlePlan({ session, tracks, assets, artists = [], albums = [], contents }, archiveHash) {
   if (!HASH.test(archiveHash ?? '')) throw bad('DAW archive identity is missing');
   const fileBackend = isFileBackend();
+  const artworkProvenance = assets.filter(asset => asset.area === 'images' && asset.provenance?.length)
+    .map(asset => ({ filename: asset.filename, provenance: asset.provenance }));
+  if (fileBackend && artworkProvenance.length) throw bad('Artwork provenance import requires PostgreSQL', 422);
   const instanceId = fileBackend ? null : await getInstanceId();
   if (!fileBackend && (!instanceId || instanceId === UNKNOWN_INSTANCE_ID)) throw bad('This installation needs an identity before importing a DAW bundle', 422);
   const rawId = createHash('sha256').update(JSON.stringify(['portos-daw-import-v1', instanceId, archiveHash])).digest('hex').slice(0, 32);
@@ -300,7 +349,7 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
     }
   };
   await checkLinked();
-  const byFilename = new Map(assets.map(asset => [asset.filename, asset]));
+  const byFilename = new Map(assets.filter(asset => (asset.area ?? 'music') === 'music').map(asset => [asset.filename, asset]));
   for (const track of tracks) {
     const local = await getTrack(track.id);
     if (local && !jsonEqual(local, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
@@ -315,7 +364,7 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
       existing.set(track.id, local.id);
     }
   }
-  const filenameMap = new Map(assets.map(asset => [asset.filename, `bundle-${asset.sha256}${extname(asset.filename).toLowerCase()}`]));
+  const filenameMap = new Map(assets.filter(asset => (asset.area ?? 'music') === 'music').map(asset => [asset.filename, `bundle-${asset.sha256}${extname(asset.filename).toLowerCase()}`]));
   const remap = filename => filenameMap.get(filename) ?? filename;
   for (const asset of assets) {
     const source = contents.get(asset.sha256);
@@ -324,17 +373,20 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
     } else if (typeof source !== 'string' || !await copyCheckedFile(source, asset.sha256, asset.size, undefined, { error: bad })) throw bad('Bundle media checksum or size mismatch');
   }
   return withBackupAssetPublication(async () => {
-    await mkdir(PATHS.music, { recursive: true });
-    const scratch = await mkdtemp(join(PATHS.music, '.daw-bundle-'));
+    const scratch = new Map();
     try {
       for (const [index, asset] of assets.entries()) {
-        const path = join(PATHS.music, remap(asset.filename));
-        const staged = join(scratch, String(index));
+        const area = asset.area ?? 'music';
+        const directory = PATHS[area];
+        await mkdir(directory, { recursive: true });
+        const path = join(directory, area === 'music' ? remap(asset.filename) : asset.filename);
         if (await copyCheckedFile(path, asset.sha256, asset.size, undefined, { error: message => bad(message, 409) })) continue;
-        const space = await statfs(PATHS.music);
+        const space = await statfs(directory);
         const free = space.bavail * space.bsize;
         const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
         if (asset.size > free - reserve) throw new ServerError('Insufficient space to stage DAW media', { status: 507, code: 'DAW_BUNDLE_NO_SPACE' });
+        if (!scratch.has(area)) scratch.set(area, await mkdtemp(join(directory, '.daw-bundle-')));
+        const staged = join(scratch.get(area), String(index));
         const file = await open(staged, 'wx');
         try {
           const source = contents.get(asset.sha256);
@@ -345,11 +397,11 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
         try { await link(staged, path); }
         catch (error) {
           if (error.code !== 'EEXIST') throw error;
-          if (!await copyCheckedFile(path, asset.sha256, asset.size, undefined, { error: message => bad(message, 409) })) throw bad('Conflicting destination audio', 409);
+          if (!await copyCheckedFile(path, asset.sha256, asset.size, undefined, { error: message => bad(message, 409) })) throw bad('Conflicting destination media', 409);
         }
       }
-      await syncDirectory(PATHS.music);
-    } finally { await rm(scratch, { recursive: true, force: true }); }
+      for (const area of new Set(assets.map(asset => asset.area ?? 'music'))) await syncDirectory(PATHS[area]);
+    } finally { await Promise.all([...scratch.values()].map(path => rm(path, { recursive: true, force: true }))); }
     // Resolve the backend before the music transaction checks out a client.
     // A cold backend may need pool connections for schema/health initialization.
     let committedSession;
@@ -386,7 +438,7 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
       bounces: session.bounces.map(bounce => ({ ...bounce, audioFilename: remap(bounce.audioFilename),
         ...(bounce.trackId ? { trackId: existing.get(bounce.trackId) } : {}),
         stems: bounce.stems.map(stem => ({ ...stem, audioFilename: remap(stem.audioFilename) })) })) };
-      if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId });
+      if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId, artworkProvenance });
     });
     // The unsupported file backend has no shared crash-atomic transaction.
     return committedSession ?? createDawSession(restored);

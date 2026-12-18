@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createWriteStream, openAsBlob } from 'node:fs';
-import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { afterAll, expect, it, vi } from 'vitest';
 import { chromium } from 'playwright-core';
+import sharp from 'sharp';
 import { resolveTestChrome } from '../../scripts/lib/testChrome.js';
 import express from '../lib/http/index.js';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
@@ -196,10 +197,17 @@ it.skipIf(!ready)('retains matching artist and album links and refuses a conflic
 
 it.skipIf(!ready)('round trips a linked album and its tracks outside the session on a clean target', async () => {
   await mkdir(PATHS.music, { recursive: true });
+  await mkdir(PATHS.images, { recursive: true });
+  const images = [`portrait-${randomUUID()}.png`, `cover-${randomUUID()}.png`];
+  const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await Promise.all(images.map(file => writeFile(join(PATHS.images, file), imageBytes)));
+  const sidecar = images[0].replace('.png', '.metadata.json');
+  const provenance = '{"model":"fictional","prompt":"a fictional portrait"}';
+  await writeFile(join(PATHS.images, sidecar), provenance);
   const files = [`album-a-${randomUUID()}.wav`, `album-b-${randomUUID()}.wav`];
   await Promise.all(files.map((file, index) => writeFile(join(PATHS.music, file), `fictional album track ${index}`)));
-  const artist = await createArtist({ name: linkedTitle });
-  const album = await createAlbum({ title: linkedTitle, artistId: artist.id });
+  const artist = await createArtist({ name: linkedTitle, portraitImageUrl: `/data/images/${images[0]}` });
+  const album = await createAlbum({ title: linkedTitle, artistId: artist.id, coverImageUrl: `/data/images/${images[1]}` });
   const tracks = [];
   for (const file of files) tracks.push(await createTrack({ title: linkedTitle, artistId: artist.id, albumId: album.id, audioFilename: file }));
   await updateAlbum(album.id, { trackIds: tracks.map(track => track.id) });
@@ -221,18 +229,34 @@ it.skipIf(!ready)('round trips a linked album and its tracks outside the session
     await query('DELETE FROM tracks WHERE id = ANY($1)', [tracks.map(track => track.id)]);
     await query('DELETE FROM albums WHERE id = $1', [album.id]);
     await query('DELETE FROM artists WHERE id = $1', [artist.id]);
+    await Promise.all(images.map(file => unlink(join(PATHS.images, file))));
+    await unlink(join(PATHS.images, sidecar));
     const upload = () => { const form = new FormData(); form.append('file', new Blob([zip]), 'album.zip'); return fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form }); };
+    await writeFile(join(PATHS.images, images[0]), 'unrelated image');
+    expect((await upload()).status).toBe(409);
+    expect(await readFile(join(PATHS.images, images[0]), 'utf8')).toBe('unrelated image');
+    expect((await query('SELECT id FROM artists WHERE id = $1', [artist.id])).rows).toEqual([]);
+    await unlink(join(PATHS.images, images[0]));
     fixture.failSession = true;
     expect((await upload()).status).toBe(500);
     expect((await query('SELECT id FROM artists WHERE id = $1', [artist.id])).rows).toEqual([]);
     expect((await query('SELECT id FROM albums WHERE id = $1', [album.id])).rows).toEqual([]);
-    expect((await query('SELECT id FROM tracks WHERE title = $1', [linkedTitle])).rows).toEqual([]);
+    expect((await query("SELECT id FROM tracks WHERE data->>'albumId' = $1", [album.id])).rows).toEqual([]);
     fixture.failSession = false;
     const imported = await upload();
     const restored = await imported.json();
     expect(imported.status, JSON.stringify(restored)).toBe(201);
     const restoredAlbum = await getAlbum(album.id);
-    expect(restoredAlbum.artistId).toBe(artist.id);
+    expect(restoredAlbum).toMatchObject({ artistId: artist.id, coverImageUrl: `/data/images/${images[1]}` });
+    const restoredArtist = (await query('SELECT data FROM artists WHERE id = $1', [artist.id])).rows[0].data;
+    expect(restoredArtist.portraitImageUrl).toBe(`/data/images/${images[0]}`);
+    for (const file of images) {
+      const bytes = await readFile(join(PATHS.images, file));
+      expect(bytes).toEqual(imageBytes);
+      expect((await sharp(bytes).metadata())).toMatchObject({ width: 1, height: 1 });
+    }
+    expect(restored.bundleImport.artworkProvenance).toEqual([{ filename: images[0], provenance: [{ filename: sidecar, json: provenance }] }]);
+    expect(await readFile(join(PATHS.images, sidecar)).then(() => true, error => error.code === 'ENOENT' ? false : Promise.reject(error))).toBe(false);
     expect(restoredAlbum.trackIds).toHaveLength(2);
     expect(restored.lanes[0].clips[0].sourceTrackId).toBe(restoredAlbum.trackIds[0]);
     for (const [index, id] of restoredAlbum.trackIds.entries()) {
@@ -241,6 +265,12 @@ it.skipIf(!ready)('round trips a linked album and its tracks outside the session
       expect(await readFile(join(PATHS.music, track.audioFilename), 'utf8')).toBe(`fictional album track ${index}`);
     }
     expect((await (await upload()).json()).id).toBe(restored.id);
+    const reexport = await fetch(`${base}/sessions/${restored.id}/bundle`);
+    expect(reexport.status).toBe(200);
+    const entries = readZipArchive(Buffer.from(await reexport.arrayBuffer()));
+    const roundTripManifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
+    expect(roundTripManifest.assets.find(asset => asset.area === 'images' && asset.filename === images[0]).provenance)
+      .toEqual([{ filename: sidecar, json: provenance }]);
   } finally { fixture.failSession = false; await closeLoopbackServer(server); }
 });
 

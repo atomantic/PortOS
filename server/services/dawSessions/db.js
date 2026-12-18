@@ -11,12 +11,12 @@ export const { list, get, create, update, remove } = createLwwRecordDbBackend({
 });
 
 /** Insert a stable import identity only inside the caller's music transaction. */
-export async function createImported(input, { client, id, archiveSha256, instanceId }) {
+export async function createImported(input, { client, id, archiveSha256, instanceId, artworkProvenance = [] }) {
   if (!client || !/^daw-[0-9a-f-]+$/.test(id) || !/^[a-f0-9]{64}$/.test(archiveSha256) || !instanceId) {
     throw new ServerError('Invalid DAW import identity', { status: 409, code: 'DAW_BUNDLE_CONFLICT' });
   }
   const now = new Date().toISOString();
-  const record = { ...buildSession(input, { id, now }), bundleImport: { archiveSha256, instanceId } };
+  const record = { ...buildSession(input, { id, now }), bundleImport: { archiveSha256, instanceId, ...(artworkProvenance.length ? { artworkProvenance } : {}) } };
   const result = await client.query(
     `INSERT INTO daw_sessions (id, title, data, created_at, updated_at, deleted, deleted_at)
      VALUES ($1, $2, $3::jsonb, $4, $4, FALSE, NULL) ON CONFLICT (id) DO NOTHING`,

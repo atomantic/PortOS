@@ -15,7 +15,7 @@ vi.mock('../services/instances.js', async original => mockNoPeers(await original
 vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
 const { PATHS } = await import('../lib/fileUtils.js');
 const { createTrack, getTrack } = await import('../services/tracks/index.js');
-const { createArtist } = await import('../services/artists/index.js');
+const { createArtist, getArtist } = await import('../services/artists/index.js');
 const { createAlbum, getAlbum, updateAlbum } = await import('../services/albums/index.js');
 const { default: routes } = await import('./daw.js');
 const app = express();
@@ -26,9 +26,12 @@ afterAll(cleanup);
 
 it('reuses matching artist and album identities without changing the existing album', async () => {
   await mkdir(PATHS.music, { recursive: true });
+  await mkdir(PATHS.images, { recursive: true });
   await writeFile(join(PATHS.music, 'album-fixture.wav'), 'fictional album audio');
-  const artist = await createArtist({ name: 'Fictional album artist' });
-  const album = await createAlbum({ title: 'Fictional album', artistId: artist.id });
+  await writeFile(join(PATHS.images, 'album-portrait.png'), 'fictional portrait');
+  await writeFile(join(PATHS.images, 'album-cover.png'), 'fictional cover');
+  const artist = await createArtist({ name: 'Fictional album artist', portraitImageUrl: '/data/images/album-portrait.png' });
+  const album = await createAlbum({ title: 'Fictional album', artistId: artist.id, coverImageUrl: '/data/images/album-cover.png' });
   const track = await createTrack({ title: 'Fictional album track', artistId: artist.id, albumId: album.id, audioFilename: 'album-fixture.wav' });
   await updateAlbum(album.id, { trackIds: [track.id] });
   const before = await getAlbum(album.id);
@@ -54,7 +57,19 @@ it('reuses matching artist and album identities without changing the existing al
     const imported = await upload(zip);
     expect(imported.status).toBe(201);
     expect((await imported.json()).lanes[0].clips[0].sourceTrackId).toBe(track.id);
+    expect(await getArtist(artist.id)).toEqual(artist);
     expect(await getAlbum(album.id)).toEqual(before);
+    await writeFile(join(PATHS.images, 'album-cover.png'), 'unrelated image');
+    expect((await upload(zip)).status).toBe(409);
+    expect(await readFile(join(PATHS.images, 'album-cover.png'), 'utf8')).toBe('unrelated image');
+    expect(await getArtist(artist.id)).toEqual(artist);
+    expect(await getAlbum(album.id)).toEqual(before);
+    await writeFile(join(PATHS.images, 'album-cover.png'), 'fictional cover');
+    const unsafe = structuredClone(manifest);
+    unsafe.assets.find(asset => asset.area === 'images').provenance = [{ filename: '../private.metadata.json', json: '{}' }];
+    const unsafeZip = createZip([{ name: 'manifest.json', data: JSON.stringify(unsafe) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    expect((await upload(unsafeZip)).status).toBe(400);
+    expect(await readFile(join(PATHS.images, 'album-cover.png'), 'utf8')).toBe('fictional cover');
     manifest.albums[0].title = 'Conflicting album';
     const conflict = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
     expect((await upload(conflict)).status).toBe(409);
@@ -87,7 +102,7 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const zip = Buffer.from(await exported.arrayBuffer());
     const entries = readZipArchive(zip);
     const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
-    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 4, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }], artists: [{ id: artist.id }] });
+    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 5, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }], artists: [{ id: artist.id }] });
     const upload = async bytes => {
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'application/zip' }), 'daw.zip');
@@ -118,11 +133,15 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     expect(copiedTrack).toMatchObject({ title: track.title, renders: [{ id: 'take-one', source: 'upload' }] });
     expect(copiedTrack.artistId).toBe(artist.id);
     expect(await readFile(join(PATHS.music, copiedTrack.renders[0].audioFilename))).toEqual(audio);
+    const version4 = structuredClone(manifest);
+    version4.version = 4;
+    version4.assets = version4.assets.map(({ area: _area, ...asset }) => asset);
+    expect((await upload(packageWith(version4))).status).toBe(201);
     const old = structuredClone(manifest);
     old.version = 1;
     delete old.session.bounces;
     old.session.lanes = old.session.lanes.filter(lane => lane.kind !== 'midi');
-    old.assets = old.assets.filter(asset => asset.filename !== 'part.mid');
+    old.assets = old.assets.filter(asset => asset.filename !== 'part.mid').map(({ area: _area, ...asset }) => asset);
     const oldDigests = new Set(old.assets.map(asset => asset.sha256));
     const oldZip = createZip([{ name: 'manifest.json', data: JSON.stringify(old) }, ...entries.filter(entry => entry.name.startsWith('assets/') && oldDigests.has(entry.name.slice(7))).map(entry => ({ name: entry.name, data: entry.read() }))]);
     expect((await upload(oldZip)).status).toBe(201);
