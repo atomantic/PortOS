@@ -31,7 +31,7 @@ const isMidiFilename = filename => typeof filename === 'string' && /^[a-zA-Z0-9_
   && isSafeFilename(filename, ['.mid', '.midi']) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename);
 const isBundleFilename = filename => isDawAudioFilename(filename) || isMidiFilename(filename);
 const assetSchema = z.strictObject({ filename: z.string().max(256).refine(isBundleFilename), sha256: z.string().regex(HASH), size: z.number().int().min(0).max(STAGED_MEDIA_MAX) });
-const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.literal(1), session: dawSessionSchema,
+const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2)]), session: dawSessionSchema,
   tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096) });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -134,7 +134,7 @@ async function collectDawBundle(id, readMedia, maxMediaBytes) {
     contents.set(sha256, staged.value);
   }
   validateReferences(session, tracks, assets);
-  return { manifest: { format: 'portos.daw.bundle', version: 1, session, tracks, assets }, contents };
+  return { manifest: { format: 'portos.daw.bundle', version: 2, session, tracks, assets }, contents };
 }
 
 export async function exportDawBundle(id) {

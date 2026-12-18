@@ -46,7 +46,7 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const zip = Buffer.from(await exported.arrayBuffer());
     const entries = readZipArchive(zip);
     const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
-    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 1, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }] });
+    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 2, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }] });
     const upload = async bytes => {
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'application/zip' }), 'daw.zip');
@@ -76,6 +76,14 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const copiedTrack = await getTrack(copied.lanes[0].clips[0].sourceTrackId);
     expect(copiedTrack).toMatchObject({ title: track.title, renders: [{ id: 'take-one', source: 'upload' }] });
     expect(await readFile(join(PATHS.music, copiedTrack.renders[0].audioFilename))).toEqual(audio);
+    const old = structuredClone(manifest);
+    old.version = 1;
+    delete old.session.bounces;
+    old.session.lanes = old.session.lanes.filter(lane => lane.kind !== 'midi');
+    old.assets = old.assets.filter(asset => asset.filename !== 'part.mid');
+    const oldDigests = new Set(old.assets.map(asset => asset.sha256));
+    const oldZip = createZip([{ name: 'manifest.json', data: JSON.stringify(old) }, ...entries.filter(entry => entry.name.startsWith('assets/') && oldDigests.has(entry.name.slice(7))).map(entry => ({ name: entry.name, data: entry.read() }))]);
+    expect((await upload(oldZip)).status).toBe(201);
     const missingAlbum = structuredClone(other);
     missingAlbum.tracks[0].albumId = 'album-example';
     expect((await upload(packageWith(missingAlbum))).status).toBe(422);

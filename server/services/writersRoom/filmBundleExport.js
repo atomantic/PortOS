@@ -107,7 +107,7 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       assets.push(asset);
       contents.set(sha256, staged.value);
     }
-    return { manifest: { format: 'portos.film.bundle', version: 1, project: { work, drafts, bibles }, catalog, assets }, contents };
+    return { manifest: { format: 'portos.film.bundle', version: 2, project: { work, drafts, bibles }, catalog, assets }, contents };
   });
 }
 

@@ -133,5 +133,9 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     const savedReference = reopened.filmBundle.media.find(asset => asset.filename === 'reference.png');
     expect(savedReference.provenance).toEqual({ prompt: 'fictional source prompt' });
     expect((await (await fetch(`http://127.0.0.1:${server.address().port}/data/images/${savedReference.localFilename}`)).text())).toBe('fictional reference image');
+    const legacy = writeFilmBundleArchive({ ...manifest, version: 1 }, bytesByHash);
+    const legacyForm = new FormData();
+    legacyForm.append('file', new Blob([legacy]), 'film-v1.zip');
+    expect((await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: legacyForm })).status).toBe(201);
   } finally { await closeLoopbackServer(server); }
 });

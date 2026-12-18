@@ -20,7 +20,7 @@ export const isFilmBundleAssetName = (area, filename) => Object.hasOwn(extension
 const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0).max(MAX_STAGED_MEDIA_BYTES), provenance: z.unknown().optional() })
   .refine(value => isFilmBundleAssetName(value.area, value.filename), 'Unsafe media filename');
-const envelope = z.strictObject({ format: z.literal('portos.film.bundle'), version: z.literal(1),
+const envelope = z.strictObject({ format: z.literal('portos.film.bundle'), version: z.union([z.literal(1), z.literal(2)]),
   project: z.unknown(), catalog: z.unknown(), assets: z.array(asset).max(4096) });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'FILM_BUNDLE_INVALID' });
 const digest = value => createHash('sha256').update(value).digest('hex');
