@@ -94,7 +94,11 @@ describe('Runway Creative Media Gen', () => {
     expect(response.status).toBe(200);
     expect(response.body.models).toEqual({
       image: [{ id: imageModel.id, label: imageModel.name }],
-      video: [videoModel, compatible].map(({ id, name }) => ({ id, label: name })), audio: [],
+      video: [
+        { id: videoModel.id, label: videoModel.name, ratios: ['16:9'], durations: [2, 3, 4, 5, 6, 7, 8, 9, 10] },
+        { id: compatible.id, label: compatible.name, ratios: ['16:9'], durations: [5, 10] },
+      ],
+      audio: [],
     });
     expect(response.body.catalog.status).toBe('ready');
     expect(response.body.catalog.entries).toContainEqual({ ...imageModel, canSubmit: true });
@@ -453,7 +457,7 @@ describe('Runway Creative stills with aspect ratio and gallery references', () =
     ['a still whose bytes are not PNG, JPEG or WebP', { referenceImages: ['loop.png'] }, 'RUNWAY_CREATIVE_REFERENCE'],
     ['a path instead of a gallery filename', { referenceImages: ['../settings/runway.png'] }, 'VALIDATION_ERROR'],
     ['a repeated still', { referenceImages: ['previz.png', 'previz.png'] }, 'VALIDATION_ERROR'],
-    ['a ratio on video', { kind: 'video', model: videoModel.id, ratio: '16:9' }, 'VALIDATION_ERROR'],
+    ['a start frame on an image', { startFrame: 'previz.png' }, 'VALIDATION_ERROR'],
   ])('refuses %s before uploading or generating', async (_name, change, code) => {
     for (const name of ['a.png', 'b.png']) await writeFile(join(PATHS.images, name), PNG);
     const response = await post('generate', { ...still, ...change });
@@ -492,5 +496,151 @@ describe('Runway Creative stills with aspect ratio and gallery references', () =
     expect(mocks.saveImage).toHaveBeenCalledExactlyOnceWith(Buffer.from('synthetic').toString('base64'), null, still.prompt, {
       model: imageModel.id, aspectRatio: '16:9', referenceImageFilenames: ['previz.png', 'cast.jpg'],
     });
+  });
+});
+
+describe('Runway Creative video with gallery frames, duration and settings', () => {
+  const post = (action, body = {}) => request(creativeApp()).post(`/api/video-gen/runway-creative/${action}`).send(body);
+  const twoFrame = { ...videoModel, id: 'wan-3.0-prime', name: 'WAN 3.0 Prime', inputs: ['text', 'image'] };
+  const startOnly = { ...videoModel, id: 'gen-4.5', name: 'Gen-4.5' };
+  const textOnly = { ...videoModel, id: 'text-clip', name: 'Text clip', inputs: ['text'] };
+  const settings = {
+    duration: { byResolution: { '720p': { values: [5, 6] }, '1080p': { values: [5] } } },
+    ratio: { values: ['16:9', '9:16'], textToVideo: ['16:9'] },
+    resolution: { values: ['720p', '1080p'] },
+  };
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const staged = ['https://media.runwayml.com/start.png', 'https://d1example.cloudfront.net/end.png'];
+  const frame = { type: 'object', additionalProperties: false, properties: { uri: { type: 'string' } } };
+  const clipTools = () => {
+    const generateVideo = tool('generate_video', ['promptText', 'model', 'rationale', 'duration', 'ratio', 'resolution']);
+    Object.assign(generateVideo.inputSchema.properties, { startFrame: frame, endFrame: frame, generateAudio: { type: 'boolean' } });
+    const complete = tool('complete_upload', ['filename', 'mimeType', 'uploadId', 'rationale']);
+    complete.inputSchema.properties.parts = { type: 'array', items: { type: 'object', properties: { partNumber: { type: 'number' }, etag: { type: 'string' } } } };
+    return [generateVideo, tool('init_upload', ['filename', 'mimeType', 'fileSize', 'rationale']), complete,
+      tool('get_task', ['id']), tool('list_models', ['modality', 'query']), tool('get_model', ['model'])];
+  };
+  const clip = { kind: 'video', model: twoFrame.id, prompt: 'Dawn over the platform' };
+  const sent = { promptText: clip.prompt, model: twoFrame.id, rationale: expect.any(String) };
+
+  beforeEach(async () => {
+    mocks.listTools.mockResolvedValue(clipTools());
+    advertise([twoFrame, startOnly, textOnly], { details: {
+      [twoFrame.id]: { settings: { ...settings, endFrame: true, generateAudio: true } },
+      [startOnly.id]: { settings },
+      [textOnly.id]: { settings },
+    } });
+    mocks.uploadImages.mockResolvedValue(staged);
+    await mkdir(PATHS.images, { recursive: true });
+    for (const name of ['start.png', 'end.png']) await writeFile(join(PATHS.images, name), PNG);
+  });
+
+  it('exposes frames, resolutions, durations and audio only where the tool and model both advertise them, without charging', async () => {
+    const { body } = await post('models');
+    const mimeTypes = ['image/png', 'image/jpeg', 'image/webp'];
+    expect(body.models.video).toEqual([
+      { id: twoFrame.id, label: twoFrame.name, ratios: ['16:9'], durations: [5], audio: true,
+        resolutions: [{ value: '720p', durations: [5, 6] }, { value: '1080p', durations: [5] }],
+        frames: { end: true, ratios: ['16:9', '9:16'], mimeTypes } },
+      { id: startOnly.id, label: startOnly.name, ratios: ['16:9'], durations: [5],
+        resolutions: [{ value: '720p', durations: [5, 6] }, { value: '1080p', durations: [5] }],
+        frames: { end: false, ratios: ['16:9', '9:16'], mimeTypes } },
+      { id: textOnly.id, label: textOnly.name, ratios: ['16:9'], durations: [5],
+        resolutions: [{ value: '720p', durations: [5, 6] }, { value: '1080p', durations: [5] }] },
+    ]);
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('stages the ordered start and end frames and sends a six-second 720p take with only provider handles', async () => {
+    const body = { ...clip, startFrame: 'start.png', endFrame: 'end.png', duration: 6, resolution: '720p', ratio: '9:16', audio: true };
+    expect(await post('generate', body)).toMatchObject({ status: 202, body: { id: task.id, kind: 'video' } });
+    expect(mocks.uploadImages).toHaveBeenCalledExactlyOnceWith(mocks, [
+      expect.objectContaining({ filename: 'start.png', mimeType: 'image/png' }),
+      expect.objectContaining({ filename: 'end.png', mimeType: 'image/png' }),
+    ], expect.any(Function));
+    expect(paidCalls()).toEqual([['generate_video', {
+      ...sent, duration: 6, ratio: '9:16', resolution: '720p', generateAudio: true,
+      startFrame: { uri: staged[0] }, endFrame: { uri: staged[1] },
+    }]]);
+    expect(JSON.stringify(paidCalls())).not.toContain(PATHS.images);
+  });
+
+  it('sends a start-only take on a model that advertises a start frame only', async () => {
+    const body = { kind: 'video', model: startOnly.id, prompt: clip.prompt, startFrame: 'start.png', duration: 5 };
+    mocks.uploadImages.mockResolvedValue([staged[0]]);
+    expect((await post('generate', body)).status).toBe(202);
+    expect(paidCalls()).toEqual([['generate_video', { ...sent, model: startOnly.id, duration: 5, ratio: '16:9', startFrame: { uri: staged[0] } }]]);
+  });
+
+  it('keeps legacy requests unchanged: a five-second 16:9 text take', async () => {
+    expect((await post('generate', clip)).status).toBe(202);
+    expect(paidCalls()).toEqual([['generate_video', { ...sent, duration: 5, ratio: '16:9' }]]);
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+  });
+
+  it('previews the exact prompt and settings without uploading or generating', async () => {
+    const body = { ...clip, startFrame: 'start.png', endFrame: 'end.png', duration: 6, resolution: '720p', ratio: '9:16' };
+    expect(await post('preview', body)).toMatchObject({ status: 200, body: {
+      model: twoFrame.id, prompt: clip.prompt, settings: { duration: 6, ratio: '9:16', resolution: '720p', audio: false },
+      frames: [{ role: 'start', filename: 'start.png' }, { role: 'end', filename: 'end.png' }],
+    } });
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it.each([
+    ['an invalid duration for the resolution', { duration: 6, resolution: '1080p' }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['a duration the model does not list', { duration: 9 }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['a resolution the model does not list', { resolution: '4k' }, 'VALIDATION_ERROR'],
+    ['a resolution the tool does not accept', { resolution: '480p' }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['a fractional duration', { duration: 5.5 }, 'VALIDATION_ERROR'],
+    ['an end frame without a start frame', { endFrame: 'end.png' }, 'VALIDATION_ERROR'],
+    ['the same still as both frames', { startFrame: 'start.png', endFrame: 'start.png' }, 'VALIDATION_ERROR'],
+    ['an end frame on a start-only model', { model: startOnly.id, startFrame: 'start.png', endFrame: 'end.png' }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['a start frame on a text-only model', { model: textOnly.id, startFrame: 'start.png' }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['generated audio on a model without it', { model: startOnly.id, audio: true }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['a text-only ratio with a frame', { startFrame: 'start.png', ratio: '4:3' }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['a missing gallery frame', { startFrame: 'removed.png' }, 'RUNWAY_CREATIVE_REFERENCE'],
+    ['a path instead of a gallery filename', { startFrame: '../settings/runway.png' }, 'VALIDATION_ERROR'],
+    ['a URL instead of a gallery filename', { startFrame: 'https://example.test/frame.png' }, 'VALIDATION_ERROR'],
+  ])('refuses %s before uploading or generating', async (_name, change, code) => {
+    for (const action of ['generate', 'preview']) {
+      expect(await post(action, { ...clip, ...change })).toMatchObject({ status: 400, body: { code } });
+    }
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('refuses a frame type Runway cannot stage before uploading', async () => {
+    const tools = clipTools();
+    tools.find(item => item.name === 'init_upload').inputSchema.properties.mimeType = { type: 'string', enum: ['image/jpeg'] };
+    mocks.listTools.mockResolvedValue(tools);
+    expect(await post('generate', { ...clip, startFrame: 'start.png' }))
+      .toMatchObject({ status: 400, body: { code: 'RUNWAY_CREATIVE_REFERENCE' } });
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('accepts a bare-string frame field when the tool declares one', async () => {
+    const tools = clipTools();
+    Object.assign(tools[0].inputSchema.properties, { startFrame: { type: 'string' } });
+    mocks.listTools.mockResolvedValue(tools);
+    mocks.uploadImages.mockResolvedValue([staged[0]]);
+    expect((await post('generate', { ...clip, startFrame: 'start.png' })).status).toBe(202);
+    expect(paidCalls()[0][1].startFrame).toBe(staged[0]);
+  });
+
+  it('saves the original prompt, model, settings and frame filenames with the imported clip, retrying by task ID', async () => {
+    mocks.call.mockResolvedValue({ structuredContent: { kind: 'video', taskId: task.id, url: 'https://media.runwayml.com/clip.mp4' } });
+    mocks.download.mockResolvedValue({ buffer: Buffer.from('synthetic') });
+    mocks.saveVideo.mockResolvedValue({ id: 'upload-clip' });
+    const selections = { prompt: clip.prompt, model: twoFrame.id, ratio: '9:16', duration: 6, resolution: '720p', audio: true, startFrame: 'start.png', endFrame: 'end.png' };
+    expect(await post('import', { ...task, ...selections })).toMatchObject({ status: 200, body: { key: 'video:upload-clip' } });
+    expect(mocks.saveVideo).toHaveBeenCalledExactlyOnceWith(Buffer.from('synthetic'), 'Runway Creative', clip.prompt, {
+      modelId: `runway-creative:${twoFrame.id}`, aspectRatio: '9:16', duration: 6, resolution: '720p', generatedAudio: true,
+      sourceImageFile: 'start.png', lastImageFile: 'end.png',
+    });
+    expect(mocks.call.mock.calls.every(([name]) => name === 'get_task')).toBe(true);
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
   });
 });

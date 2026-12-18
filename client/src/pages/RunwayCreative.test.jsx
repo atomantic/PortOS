@@ -58,7 +58,7 @@ describe('Media Gen Runway Creative', () => {
     const submits = api.mock.calls.filter(([path]) => path.endsWith('/generate'));
     expect(submits).toHaveLength(1);
     const submittedImport = api.mock.calls.find(([path]) => path.endsWith('/import'));
-    expect(JSON.parse(submittedImport[1].body)).toEqual({ ...task, prompt: 'The empty platform' });
+    expect(JSON.parse(submittedImport[1].body)).toEqual({ ...task, prompt: 'The empty platform', model: 'gen-4.5' });
     expect(JSON.parse(submits[0][1].body)).toEqual({ kind: 'video', model: 'gen-4.5', prompt: 'The empty platform' });
   });
 
@@ -103,6 +103,84 @@ describe('Media Gen Runway Creative', () => {
     await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
     expect(window.location.search).toBe('');
     expect(api.mock.calls[0][0]).toBe(`${root}/callback`);
+  });
+});
+
+describe('Runway Creative video frames and shot settings', () => {
+  const frames = { end: true, ratios: ['16:9', '9:16'], mimeTypes: ['image/png'] };
+  const prime = {
+    id: 'wan-3.0-prime', label: 'WAN 3.0 Prime', ratios: ['16:9'], durations: [5],
+    resolutions: [{ value: '720p', durations: [5, 6] }], frames, audio: true,
+  };
+  const startOnly = { id: 'gen-4.5', label: 'Gen-4.5', ratios: ['16:9'], durations: [5, 10], frames: { ...frames, end: false } };
+  const previewed = { model: prime.id, prompt: 'Dawn over the platform', settings: { duration: 6, ratio: '16:9', resolution: '720p', audio: true },
+    frames: [{ role: 'start', filename: 'previz.png' }, { role: 'end', filename: 'cast.png' }] };
+  const mockApi = (extra = {}) => api.mockImplementation(async (path) => ({
+    status: { connected: true },
+    models: { catalog: { status: 'ready' }, models: { video: [prime, startOnly] } },
+    generate: task, preview: previewed, task: { status: 'ready' }, import: { key: 'video:upload-example' }, ...extra,
+  })[path.split('/').at(-1)]);
+  const load = async () => {
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    await screen.findByRole('combobox', { name: 'Model' });
+  };
+  const choose = async (button, still) => {
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    fireEvent.click(await screen.findByRole('button', { name: `Pick ${still}` }));
+  };
+  const bodies = suffix => api.mock.calls.filter(([path]) => path.endsWith(suffix)).map(([, options]) => JSON.parse(options.body));
+
+  it('submits a two-frame six-second 720p take with audio, shows the exact request, and imports with the same settings', async () => {
+    mockApi();
+    await load();
+    await choose('Choose start frame', 'previz.png');
+    await choose('Choose end frame', 'cast.png');
+    expect([...document.querySelectorAll('img')].map(img => img.getAttribute('src'))).toEqual(['/data/image-thumbnails/previz.webp', '/data/image-thumbnails/cast.webp']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Resolution' }), { target: { value: '720p' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Duration' }), { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Generate audio' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Dawn over the platform' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' }));
+    expect(await screen.findByText('Dawn over the platform', { selector: 'pre' })).toBeInTheDocument();
+    expect(screen.getByText('6 seconds, 16:9, 720p, with generated audio')).toBeInTheDocument();
+    expect(screen.getByText('End frame: cast.png')).toBeInTheDocument();
+    const sent = { kind: 'video', model: prime.id, prompt: 'Dawn over the platform', ratio: '16:9', resolution: '720p', duration: 6, audio: true, startFrame: 'previz.png', endFrame: 'cast.png' };
+    expect(bodies('/preview')).toEqual([sent]);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    expect(bodies('/generate')).toEqual([sent]);
+    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Media History' }));
+    await screen.findByRole('link', { name: 'Open result' });
+    // The take keeps its prompt, model, settings and frame filenames; the stills stay where they were saved.
+    expect(bodies('/import')).toEqual([{ id: task.id, ...sent }]);
+  });
+
+  it('offers only a start frame on a start-only model and drops an end frame when switching to it', async () => {
+    mockApi();
+    await load();
+    await choose('Choose start frame', 'previz.png');
+    await choose('Choose end frame', 'cast.png');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: startOnly.id } });
+    expect(screen.queryByRole('button', { name: /end frame/i })).toBeNull();
+    expect(screen.getByText('Gen-4.5 uses a start frame only.')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Dawn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    expect(bodies('/generate')).toEqual([{ kind: 'video', model: startOnly.id, prompt: 'Dawn', ratio: '16:9', startFrame: 'previz.png' }]);
+  });
+
+  it('keeps a legacy prompt-only request unchanged and refuses an unsupported gallery file', async () => {
+    mockApi();
+    await load();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Plain take' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    expect(bodies('/generate')).toEqual([{ kind: 'video', model: prime.id, prompt: 'Plain take' }]);
+    await choose('Choose start frame', 'loop.gif');
+    expect(screen.getByRole('alert')).toHaveTextContent('PNG, JPEG or WebP');
+    expect(screen.getByRole('button', { name: 'Choose end frame' })).toBeDisabled();
   });
 });
 

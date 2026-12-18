@@ -29,7 +29,7 @@ afterAll(async () => { if (http) await closeLoopbackServer(http); });
 describe('Runway Creative operator routes', () => {
   it('uses host control for the credential and generation surface', () => {
     expect(isHostControlRoute('GET', `${mount}/status`)).toBe(true);
-    for (const endpoint of ['connect', 'callback', 'disconnect', 'models', 'generate', 'task', 'import']) {
+    for (const endpoint of ['connect', 'callback', 'disconnect', 'models', 'generate', 'preview', 'task', 'import']) {
       expect(isHostControlRoute('POST', `${mount}/${endpoint}`)).toBe(true);
     }
   });

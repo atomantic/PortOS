@@ -86,3 +86,13 @@ it('stops before storing a still if Runway initializes a different file type', a
   await expect(uploadCreativeImages(client, [{ ...file, mimeType: 'image/png' }], x => x)).rejects.toThrow('did not initialize');
   expect(mocks.put).not.toHaveBeenCalled();
 });
+
+it('accepts a provider CloudFront asset URL for a still but not for a video, and never a lookalike host', async () => {
+  const single = { ...init, numberOfParts: 1, partSizeBytes: 9, uploadUrls: [url(1)] };
+  const complete = assetUrl => ({ call: vi.fn().mockResolvedValueOnce(single).mockResolvedValueOnce({ kind: 'upload_complete', assetUrl }) });
+  const cdn = 'https://d1example.cloudfront.net/still.png';
+  expect(await uploadCreativeImages(complete(cdn), [{ ...file, mimeType: 'image/png' }], x => x)).toEqual([cdn]);
+  await expect(uploadCreativeImages(complete('https://d1example.cloudfront.net.example.net/still.png'), [{ ...file, mimeType: 'image/png' }], x => x))
+    .rejects.toThrow('supported reference asset');
+  await expect(uploadCreativeReference(complete(cdn), file, limits, x => x)).rejects.toThrow('supported reference asset');
+});

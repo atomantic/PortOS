@@ -111,7 +111,7 @@ Disconnect removes the local credential; revoke the PortOS connection in Runway
 if you want to revoke it remotely as well.
 
 Check the connection to load the workspace's current Runway Creative model
-catalog. PortOS offers compatible images, five-second 16:9 videos,
+catalog. PortOS offers compatible images, videos,
 and Seed Audio models that are available to the connected workspace. Seedream variants can
 appear when the catalog reports access. PortOS verifies the model's operation and
 settings again before submitting. If Runway returns stale or unknown availability,
@@ -149,6 +149,28 @@ generates from the prompt alone. In `/models`, an image entry carries `ratios`
 and `references` (`min`, `max`, `mimeTypes`) only when it supports them.
 **Save to Media History** records the model, ratio and reference filenames
 with the still, and shows the saved pixel size so you can check the framing.
+
+For **Video**, a request with only a model and prompt stays a five-second 16:9 text
+take. The shot settings come from the live `generate_video` schema and model detail,
+and each appears only when both advertise it: **Aspect ratio**, **Resolution**,
+**Duration** (the lengths valid for the chosen resolution), **Generate audio**, and
+a gallery **Start frame** and optional **End frame**. A start frame needs a model
+with image input and a `startFrame` tool field; an end frame also needs the model
+to advertise `endFrame` (WAN 3.0 Prime does, Gen-4.5 does not). Frames use the same
+local PNG, JPEG or WebP checks and generic-name Creative upload as image references,
+and only provider asset handles (including the HTTPS CloudFront asset URLs some image
+uploads return from `complete_upload`) reach `generate_video`. Image-to-video uses the
+model's explicit ratio list, not its text-to-video one. PortOS rejects invalid
+durations, resolutions, ratios, missing stills and an end frame on a start-only model before
+any upload or paid call. **Preview exact request** (`POST /preview`) runs those checks
+and shows the prompt as sent, the settings and the frame filenames without generating.
+PortOS shows no credit estimate; the workspace bills the generation. **Save to Media
+History** records the model, ratio, duration, resolution, audio flag and frame filenames
+(`sourceImageFile`, `lastImageFile`) with the clip, so a Film take keeps its source
+stills in the gallery. The pending task keeps its ID, so a failed import is retried
+without generating again. In `/models`, a video entry carries `ratios`, `durations`,
+`resolutions` (`value`, `durations`), `frames` (`end`, `ratios`, `mimeTypes`) and `audio`
+only when supported.
 
 Choose **Audio (voice or soundtrack)** to send a script or sound direction to
 Seed Audio 1.0 or 1.5. If Runway advertises the compatible video reference

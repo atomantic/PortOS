@@ -68,14 +68,14 @@ export function buildUploadHistoryEntry({ id, filename, thumbnail, durationSec, 
  * entry (`{ id, filename, thumbnail, source: 'upload', … }`); the served file
  * is `/data/videos/<filename>`.
  */
-export async function saveUploadedGalleryVideoBuffer(buffer, originalName = '', generationPrompt) {
+export async function saveUploadedGalleryVideoBuffer(buffer, originalName = '', generationPrompt, generation) {
   if (!Buffer.isBuffer(buffer)) {
     throw new ServerError('Invalid video upload', { status: 400, code: 'VALIDATION_ERROR' });
   }
   if (buffer.length === 0) {
     throw new ServerError('Empty video upload', { status: 400, code: 'VALIDATION_ERROR' });
   }
-  return persistGalleryVideo(buffer, originalName, buffer.length, (outPath) => atomicWrite(outPath, buffer), generationPrompt);
+  return persistGalleryVideo(buffer, originalName, buffer.length, (outPath) => atomicWrite(outPath, buffer), generationPrompt, undefined, generation);
 }
 
 // Read only the container signature; copy the streamed file without buffering it.
@@ -97,7 +97,7 @@ export async function saveUploadedGalleryVideoFile(tempPath, originalName = '', 
     }, undefined, archiveSource);
 }
 
-async function persistGalleryVideo(header, originalName, size, write, generationPrompt, archiveSource) {
+async function persistGalleryVideo(header, originalName, size, write, generationPrompt, archiveSource, generation) {
   const ext = detectVideoContainer(header);
   if (!ext) {
     throw new ServerError('Unsupported video format (expected MP4, MOV/M4V, or WebM)', { status: 400, code: 'UNSUPPORTED_VIDEO' });
@@ -130,6 +130,7 @@ async function persistGalleryVideo(header, originalName, size, write, generation
         ...(generationPrompt ? { prompt: generationPrompt, sentPrompt: generationPrompt } : {}),
         ...(metadata.model ? { modelId: metadata.model } : {}),
         ...(metadata.cfgScale != null ? { guidanceScale: metadata.cfgScale } : {}),
+        ...generation,
         ...(tags === null ? { importWarnings: ['Embedded prompt metadata could not be inspected (ffprobe unavailable or invalid media).'] } : {}),
       };
       await mutateVideoHistory((history) => { history.unshift(entry); return history; });
