@@ -40,6 +40,7 @@ export default function DockWorkspace({
   headerSize = DOCK_HEADER_PX,
   railSize = DOCK_RAIL_PX,
   className = '',
+  flush = false,
 }) {
   const idPrefix = useId();
   const canvasRef = useRef(null);
@@ -254,7 +255,7 @@ export default function DockWorkspace({
   return (
     <div
       aria-label={ariaLabel}
-      className={`port-dock-workspace p-1.5 ${className}`}
+      className={`port-dock-workspace ${flush ? '' : 'p-1.5'} ${className}`}
     >
       <span role="status" className="sr-only">{announcement}</span>
 

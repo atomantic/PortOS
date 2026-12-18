@@ -14,6 +14,7 @@ export default function DockLayoutMenu({
   onFocusPanel,
   onResetLayout,
   label = 'Workspace layout',
+  buttonText,
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef(null);
@@ -81,7 +82,7 @@ export default function DockLayoutMenu({
       <button
         ref={triggerRef}
         type="button"
-        className="port-studio-btn min-w-7 px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        className={`port-studio-btn min-w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${buttonText ? '' : 'px-1.5'}`}
         aria-label={label}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -89,6 +90,7 @@ export default function DockLayoutMenu({
         onClick={() => setOpen((v) => !v)}
       >
         <LayoutGrid size={14} aria-hidden="true" />
+        {buttonText && <span>{buttonText}</span>}
       </button>
 
       {open && createPortal(

@@ -7,6 +7,6 @@ export default function DailyActionsWidget() {
   return <ActionQueuePreview
     title="Daily recommendations"
     sources={['product']}
-    scopeDescription="Product recommendations only. Required actions from other sources are not shown here."
+    summary
   />;
 }

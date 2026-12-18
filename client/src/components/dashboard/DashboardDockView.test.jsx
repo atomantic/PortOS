@@ -19,7 +19,8 @@ describe('DashboardDockView', () => {
   it('renders widgets inside dockable panes and switches to tabbed deck preset', () => {
     render(
       <DashboardDockView
-        layoutId="default"
+        layoutId="fixture"
+        menuHost={document.body}
         grid={grid}
         visibleWidgets={widgets}
         renderWidget={({ id }) => <div>Widget body: {id}</div>}
@@ -39,7 +40,7 @@ describe('DashboardDockView', () => {
     expect(screen.getByText('Widget body: cos')).toBeVisible();
   });
   it('preserves prior presets and custom tab placement by arrangement, and resets only the open one', () => {
-    const everythingKey = 'portos.dock.dashboard-default.v1';
+    const everythingKey = 'portos.dock.dashboard-fixture.v1';
     const focusKey = 'portos.dock.dashboard-focus.v1';
     const pane = (id, tabs, activeTab) => ({ type: 'pane', id, tabs, activeTab });
     const priorPreset = {
@@ -55,12 +56,13 @@ describe('DashboardDockView', () => {
     const view = (id, name, visible = widgets) => <DashboardDockView
       key={id}
       layoutId={id}
+      menuHost={document.body}
       layoutName={name}
       grid={grid.filter(({ id }) => visible.some((widget) => widget.id === id))}
       visibleWidgets={visible}
       renderWidget={({ id }) => <div>Widget body: {id}</div>}
     />;
-    const { rerender } = render(view('default', 'Everything'));
+    const { rerender } = render(view('fixture', 'Everything'));
     const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
     expect(screen.getByRole('tab', { name: 'Apps Grid' }).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', 'legacy-apps');
     rerender(view('focus', 'Focus', widgets.filter(({ id }) => id !== 'apps')));
@@ -69,7 +71,7 @@ describe('DashboardDockView', () => {
     expect(tabNames()).toEqual(['System Health', 'Apps Grid', 'Chief of Staff']);
     expect(screen.getByRole('tab', { name: 'Chief of Staff' })).toHaveAttribute('aria-selected', 'true');
 
-    rerender(view('default', 'Everything'));
+    rerender(view('fixture', 'Everything'));
     fireEvent.click(screen.getByRole('button', { name: 'Dashboard dock layout' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Match Everything arrangement' }));
     expect(screen.getByRole('tab', { name: 'Apps Grid' }).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', 'widget-apps');
