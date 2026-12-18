@@ -128,5 +128,12 @@ export default function useDawSession(id) {
       timerRef.current = null;
       return drain();
     }, [drain]),
+    /** Drop queued edits (for example after deleting the active session). */
+    discard: useCallback(() => {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+      pendingRef.current = null;
+      setSave({ status: 'saved', error: '' });
+    }, []),
   };
 }

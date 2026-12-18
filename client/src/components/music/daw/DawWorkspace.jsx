@@ -807,7 +807,10 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
         currentSessionId={session?.id ?? null}
         onOpenSession={openSession}
         onAddTakeToSession={session ? importTake : null}
-        onCloseProject={() => navigate('/music/daw')}
+        onCloseProject={(options) => {
+          if (options?.deleted) daw.discard();
+          navigate('/music/daw');
+        }}
       />
 
       {session && (

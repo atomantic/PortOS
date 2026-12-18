@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
-  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack,
+  bounceDawSession, createDawSession, deleteDawSession, getDawSession, importDawBundle, importDawTrack,
   listDawProjects, listDawSessions, openDawTrackProject, patchDawSession,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
@@ -431,6 +431,29 @@ describe('<DawStudio>', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Close project' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+  });
+
+  it('closes the active project and drops pending edits when deleting the currently open session from the browser', async () => {
+    getDawSession.mockResolvedValue(session());
+    listDawSessions.mockResolvedValue([
+      { id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, updatedAt: '2026-12-01T00:00:00.000Z' },
+    ]);
+    deleteDawSession.mockResolvedValue({});
+    renderAt(`/music/daw/${SESSION_ID}`);
+
+    const bpm = await screen.findByLabelText('BPM');
+    fireEvent.change(bpm, { target: { value: '108' } });
+    fireEvent.blur(bpm);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    const dialog = await screen.findByRole('dialog', { name: 'DAW projects and tracks' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete Night drive' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(deleteDawSession).toHaveBeenCalledWith(SESSION_ID));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
+    expect(screen.queryByRole('dialog', { name: 'DAW projects and tracks' })).not.toBeInTheDocument();
+    expect(patchDawSession).not.toHaveBeenCalled();
   });
 
   it('splits and duplicates the selected clip from the keyboard', async () => {

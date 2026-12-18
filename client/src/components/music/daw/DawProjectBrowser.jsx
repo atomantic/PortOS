@@ -106,6 +106,7 @@ function BrowserBody({
   currentSessionId = null,
   onOpenSession,
   onAddTakeToSession,
+  onCloseProject = null,
   onClose,
   embedded = false,
 }) {
@@ -198,7 +199,13 @@ function BrowserBody({
 
   const handleDeleteSession = async (id) => {
     setConfirmDeleteId(null);
-    await deleteDawSession(id).then(() => list.dropSession(id)).catch(() => {});
+    await deleteDawSession(id).then(() => {
+      list.dropSession(id);
+      if (id === currentSessionId) {
+        onCloseProject?.({ deleted: true });
+        onClose?.();
+      }
+    }).catch(() => {});
   };
 
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -568,6 +575,7 @@ export default function DawProjectBrowser({
         currentSessionId={currentSessionId}
         onOpenSession={onOpenSession}
         onAddTakeToSession={onAddTakeToSession}
+        onCloseProject={onCloseProject}
         onClose={onClose}
       />
     </Modal>
