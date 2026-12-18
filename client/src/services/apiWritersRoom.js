@@ -86,6 +86,14 @@ export const saveWritersRoomFinishing = (id, draftId, { filmLook, shots, baseRev
     ...options,
   });
 
+// Film 3D previz (blocking, sets and cameras by shot ID) for one draft version.
+export const saveWritersRoomPreviz = (id, draftId, { previz, baseRevision, baseContentHash }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/previz`, {
+    method: 'PUT',
+    body: JSON.stringify({ previz, baseRevision, baseContentHash }),
+    ...options,
+  });
+
 // Analysis (AI passes — evaluate / format / script)
 export const listWritersRoomAnalyses = (workId, options = {}) =>
   request(`/writers-room/works/${enc(workId)}/analysis`, options);

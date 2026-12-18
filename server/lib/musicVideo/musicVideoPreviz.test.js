@@ -124,6 +124,15 @@ describe('greybox previz playback', () => {
     expect(previzFrameAt(p, places, 9)).toBeNull();
   });
 
+  // Catches tracks saved before head turns existed drawing a turned head, a scaled figure or an eyeline.
+  it('plays legacy tracks with a neutral head, adult scale and no gaze', () => {
+    const tracks = [{ subjectId: 'c-ana', placeSubjectId: 'p-street', keys: [{ timeSec: 0, position: [1, 0, 2], facingDegrees: 30 }, { timeSec: 4, position: [1, 0, 2], facingDegrees: 60 }] }];
+    const cut = { id: 'cut-s1', sceneId: 's1', startSec: 0, endSec: 4, placeSubjectId: 'p-street', viewShotId: 'wide', holderSubjectId: null, visibleSubjectIds: null, aimSubjectId: null };
+    const frame = previzFrameAt(project([scene('s1', 0, 4)], { previz: { cuts: [cut], tracks } }), places, 2);
+    expect(frame.actors[0]).toMatchObject({ facingDegrees: 45, head: { yaw: 0, pitch: 0, roll: 0 }, scale: 1, gaze: false, eyeHeight: 1.6 });
+    expect(frame.camera).toMatchObject({ position: [0, 3, 10], target: [0, 1, 0], focalLengthMm: 28 });
+  });
+
   // Catches people seeded at y=0 and a held camera measured from y=0 on a hill, which leaves them floating above the road.
   it('stands seeded people on a sloped set and measures a held camera from the holder\'s feet', () => {
     const hill = {

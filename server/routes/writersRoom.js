@@ -18,10 +18,11 @@ import {
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
   writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema
 } from '../lib/pipelineValidation.js';
+import { writersRoomPrevizSchema } from '../lib/film/filmPrevizValidation.js';
 import {
   listFolders, createFolder, deleteFolder,
   listWorks, listWorksPage, getWorkWithBody, createWork, updateWork, deleteWork,
-  saveDraftBody, snapshotDraft, saveDraftSoundtrack, saveDraftFinishing, setActiveDraft,
+  saveDraftBody, snapshotDraft, saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz, setActiveDraft,
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
 } from '../services/writersRoom/local.js';
 import {
@@ -164,6 +165,11 @@ router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, r
 router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomFinishingSchema, req.body ?? {});
   res.json(await saveDraftFinishing(req.params.id, req.params.draftId, data));
+}));
+
+router.put('/works/:id/versions/:draftId/previz', asyncHandler(async (req, res) => {
+  const data = validateRequest(writersRoomPrevizSchema, req.body ?? {});
+  res.json(await saveDraftPreviz(req.params.id, req.params.draftId, data));
 }));
 
 // ---------- exercises ----------

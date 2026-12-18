@@ -143,6 +143,16 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     });
     expect(finishingResponse.status).toBe(200);
     const finishing = await finishingResponse.json();
+    const contentHash = (await (await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}`)).json())
+      .drafts.find(draft => draft.id === next.activeDraftVersionId).contentHash;
+    const previzResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/versions/${next.activeDraftVersionId}/previz`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevision: null, baseContentHash: contentHash, previz: {
+        cast: [{ id: 'i-ada', name: 'Fictional Ada', ingredientId: 'cat-chr-example' }, { id: 'i-extra', name: 'Extra', ingredientId: 'cat-chr-unlinked', scale: 0.6 }],
+        shots: { s1: { set: { kind: 'catalog', ingredientId: 'cat-chr-example' }, blocking: [{ instanceId: 'i-ada', keys: [{ at: 0, position: [0, 0, 0], facingDegrees: 0, head: { yaw: 45, pitch: 0, roll: 0 } }] }] } },
+      } }),
+    });
+    expect(previzResponse.status).toBe(200);
+    const previz = await previzResponse.json();
     const response = await fetch(url);
     expect(response.status).toBe(200);
     const zip = Buffer.from(await response.arrayBuffer());
@@ -152,6 +162,9 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(manifest.project.drafts.map(item => item.body)).toEqual([expect.stringContaining('First draft.'), expect.stringContaining('Second draft.')]);
     expect(manifest.project.work.drafts[1].soundtrack.tracks[0].filename).toBe('score.wav');
     expect(manifest.project.work.drafts[1].finishing).toEqual(finishing);
+    expect(manifest.project.work.drafts[1].previz).toEqual(previz);
+    const invalidPreviz = structuredClone(manifest); invalidPreviz.project.work.drafts[1].previz.shots.s1.holderId = 'i-nobody';
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(invalidPreviz, bytesByHash))).toThrow();
     const invalidFinishing = structuredClone(manifest); invalidFinishing.project.work.drafts[1].finishing.shots.s1.transitionIn = 'invalid';
     expect(() => planFilmBundleImport(writeFilmBundleArchive(invalidFinishing, bytesByHash))).toThrow();
     expect(manifest.catalog.ingredients[0]).toMatchObject({ name: 'Fictional Ada', roleForExportedRef: 'cast' });
@@ -189,6 +202,10 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     const reopened = await (await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${result.work.id}`)).json();
     expect(reopened.activeDraftBody).toContain('Second draft.');
     expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).finishing).toEqual(finishing);
+    // Blocking comes back with Catalog ids remapped to the linked identity; an id the import did not link stays for repair.
+    const restoredPreviz = reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).previz;
+    expect(restoredPreviz.cast.map(instance => instance.ingredientId)).toEqual(['cat-chr-canonical', 'cat-chr-unlinked']);
+    expect(restoredPreviz.shots.s1).toEqual({ ...previz.shots.s1, set: { kind: 'catalog', ingredientId: 'cat-chr-canonical' } });
     const rendered = reopened.filmBundle.media.find(asset => asset.filename === 'shot.png');
     expect(reopened.activeDraftBody).toContain(`[[TAKE ${rendered.localFilename}]]`);
     const displayed = await fetch(`http://127.0.0.1:${server.address().port}/data/images/${rendered.localFilename}`);
