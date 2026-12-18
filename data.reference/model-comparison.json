@@ -64710,6 +64710,340 @@
       "tokensPerSecond": null,
       "quota": null,
       "notes": "Estimate for the v4.3.2 view only, using the same family method as the gpt-6.3-astra estimates so the generations compare consistently. AA never published gpt-6.2-astra on v4.3.2; the cross-family v5.0.1-to-v4.3.2 calibration (47 pairs, RMS 2.8) over-predicts the measured gpt-6-astra efforts by 1.3-3.0 points. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-helium-minimal",
+      "provider": "Google",
+      "model": "gemini-helium",
+      "effort": "minimal",
+      "configuration": "Google Gemini Helium; thinking_level=minimal; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 21,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort minimal."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 238,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini Helium at effort minimal via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~10.8k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-helium-low",
+      "provider": "Google",
+      "model": "gemini-helium",
+      "effort": "low",
+      "configuration": "Google Gemini Helium; thinking_level=low; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 25,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort low."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 220,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini Helium at effort low via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~13.9k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-helium-medium",
+      "provider": "Google",
+      "model": "gemini-helium",
+      "effort": "medium",
+      "configuration": "Google Gemini Helium; thinking_level=medium; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 40,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort medium."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 257,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini Helium at effort medium via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~44.3k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-helium-high",
+      "provider": "Google",
+      "model": "gemini-helium",
+      "effort": "high",
+      "configuration": "Google Gemini Helium; thinking_level=high; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 50,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort high."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 254,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini Helium at effort high via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~97k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-helium-xhigh",
+      "provider": "Google",
+      "model": "gemini-helium",
+      "effort": "xhigh",
+      "configuration": "Google Gemini Helium; thinking_level=xhigh; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 55,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort xhigh."
+        }
+      },
+      "costPerTask": {
+        "value": 3.8,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 cost per Intelligence Index task in USD at effort xhigh, as published on the public model page; Google API prices; not a quote for a PortOS task or subscription quota."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 251,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-helium",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini Helium at effort xhigh via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~166k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-4-hydrogen-low",
+      "provider": "Google",
+      "model": "gemini-4-hydrogen",
+      "effort": "low",
+      "configuration": "Google Gemini 4 Hydrogen; thinking_level=low; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 22,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort low."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 177,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini 4 Hydrogen at effort low via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~16k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-4-hydrogen-medium",
+      "provider": "Google",
+      "model": "gemini-4-hydrogen",
+      "effort": "medium",
+      "configuration": "Google Gemini 4 Hydrogen; thinking_level=medium; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 36,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort medium."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 181,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini 4 Hydrogen at effort medium via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~44.6k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-4-hydrogen-high",
+      "provider": "Google",
+      "model": "gemini-4-hydrogen",
+      "effort": "high",
+      "configuration": "Google Gemini 4 Hydrogen; thinking_level=high; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 47,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort high."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 187,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini 4 Hydrogen at effort high via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~96.3k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "aa-web-v5.1-gemini-4-hydrogen-xhigh",
+      "provider": "Google",
+      "model": "gemini-4-hydrogen",
+      "effort": "xhigh",
+      "configuration": "Google Gemini 4 Hydrogen; thinking_level=xhigh; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 50,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 (nine evaluations incl. AA-Briefcase v1.1, Terminal-Bench 4.1, FrontierCode-AA 2.0, HLE-Diamond); headline score as published on the public model page (rounded to an integer), effort xhigh."
+        }
+      },
+      "costPerTask": {
+        "value": 3.61,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.1 cost per Intelligence Index task in USD at effort xhigh, as published on the public model page; Google API prices; not a quote for a PortOS task or subscription quota."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": {
+        "value": 188,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for Gemini 4 Hydrogen at effort xhigh via the Google API, measured by the publisher on its hardware/time of retrieval."
+        }
+      },
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Public Artificial Analysis v5.1 evidence; AA reports ~169k output tokens per index task at this effort. Task cost is published for xhigh only on the page text; other efforts' task costs remain unsourced (not derived by multipliers). Index v5.1 is not yet a selectable anchor in PortOS; stored under its own versioned name. No inference benchmarks run by PortOS."
+    },
+    {
+      "id": "google-gemini-helium-pricing-2026-12-18-standard",
+      "provider": "Google",
+      "model": "gemini-helium",
+      "effort": "unspecified",
+      "configuration": "Gemini API standard tier; uncached input / output tokens incl. thinking",
+      "billing": "api",
+      "benchmark": "Official API pricing (2026-12-18)",
+      "quality": null,
+      "costPerTask": null,
+      "inputPerMillion": {
+        "value": 1.5,
+        "source": {
+          "url": "https://aistudio.google.com/docs/latest-model",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Publisher list price, USD per million uncached input tokens, standard tier, stated on the Google AI Studio model comparison and Gemini Helium launch post; also reported by Artificial Analysis."
+        }
+      },
+      "outputPerMillion": {
+        "value": 7.5,
+        "source": {
+          "url": "https://aistudio.google.com/docs/latest-model",
+          "retrievedAt": "2026-12-18T00:00:00.000Z",
+          "methodology": "Publisher list price, USD per million output tokens (Google Cloud docs state output includes thinking tokens), standard tier."
+        }
+      },
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Retrieved 2026-12-18. Launch post: https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/ ; docs: https://docs.cloud.google.com/gemini/platform/models/gemini/helium . 1,048,576-token context; no context-length tiers published; implicit cache read discount 95% (AA); Batch API generic 50% reduction not tied to Helium. Google says Helium matches Hydrogen's top intelligence score at default thinking with >40% fewer output tokens (vendor claim)."
     }
   ]
 }
