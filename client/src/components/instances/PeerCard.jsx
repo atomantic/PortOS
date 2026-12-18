@@ -22,6 +22,7 @@ import PeerHostEditor from './PeerHostEditor';
 import PeerAuthEditor from './PeerAuthEditor';
 import SyncCategoriesPanel from './SyncCategoriesPanel';
 import SyncStatusSection from './SyncStatusSection';
+import { GreeblePressureBank } from '../greebles';
 
 const STATUS_COLORS = {
   online: 'text-port-success',
@@ -37,38 +38,56 @@ const STATUS_ICONS = {
 
 function HealthSummary({ health, version }) {
   if (!health) return <span className="text-gray-500 text-xs">No data</span>;
+  const memPct = health.system?.memory?.usagePercent;
+  const cpuPct = health.system?.cpu?.usagePercent;
+  const hasLoad = Number.isFinite(memPct) || Number.isFinite(cpuPct);
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-      {version && (
-        <div className="flex items-center gap-1.5 text-gray-400 col-span-2">
-          <Tag size={12} />
-          <span>v{version}</span>
+    <div className="space-y-2">
+      {hasLoad && (
+        <div className="overflow-hidden rounded-md">
+          <GreeblePressureBank
+            channels={[
+              { label: 'MEM', ratio: Number.isFinite(memPct) ? memPct / 100 : null, tone: (memPct ?? 0) >= 85 ? 'warning' : 'accent2' },
+              { label: 'CPU', ratio: Number.isFinite(cpuPct) ? cpuPct / 100 : null, tone: (cpuPct ?? 0) >= 85 ? 'warning' : 'accent' },
+            ]}
+            height={34}
+            tooltip={`Peer load — Memory ${memPct ?? '?'}%, CPU ${cpuPct ?? '?'}%`}
+            decorative
+          />
         </div>
       )}
-      <div className="flex items-center gap-1.5 text-gray-400">
-        <HardDrive size={12} />
-        <span>Mem {health.system?.memory?.usagePercent ?? '?'}%</span>
-      </div>
-      <div className="flex items-center gap-1.5 text-gray-400">
-        <Cpu size={12} />
-        <span>CPU {health.system?.cpu?.usagePercent ?? '?'}%</span>
-      </div>
-      <div className="flex items-center gap-1.5 text-gray-400">
-        <Activity size={12} />
-        <span>Up {health.system?.uptimeFormatted ?? '?'}</span>
-      </div>
-      <div className="flex items-center gap-1.5 text-gray-400">
-        <MonitorSmartphone size={12} />
-        <span>{health.apps?.total ?? '?'} apps</span>
-      </div>
-      {health.cos && (
-        <div className="flex items-center gap-1.5 text-gray-400 col-span-2">
-          <Bot size={12} />
-          {/* `queuedTasks: null` means the pending list could not be read, not that
-              nothing is waiting — render it as unknown rather than a confident zero. */}
-          <span>{health.cos.activeAgents ?? 0} agents, {health.cos.queuedTasks ?? '?'} queued</span>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+        {version && (
+          <div className="flex items-center gap-1.5 text-gray-400 col-span-2">
+            <Tag size={12} />
+            <span>v{version}</span>
+          </div>
+        )}
+        <div className="flex items-center gap-1.5 text-gray-400">
+          <HardDrive size={12} />
+          <span>Mem {memPct ?? '?'}%</span>
         </div>
-      )}
+        <div className="flex items-center gap-1.5 text-gray-400">
+          <Cpu size={12} />
+          <span>CPU {cpuPct ?? '?'}%</span>
+        </div>
+        <div className="flex items-center gap-1.5 text-gray-400">
+          <Activity size={12} />
+          <span>Up {health.system?.uptimeFormatted ?? '?'}</span>
+        </div>
+        <div className="flex items-center gap-1.5 text-gray-400">
+          <MonitorSmartphone size={12} />
+          <span>{health.apps?.total ?? '?'} apps</span>
+        </div>
+        {health.cos && (
+          <div className="flex items-center gap-1.5 text-gray-400 col-span-2">
+            <Bot size={12} />
+            {/* `queuedTasks: null` means the pending list could not be read, not that
+                nothing is waiting — render it as unknown rather than a confident zero. */}
+            <span>{health.cos.activeAgents ?? 0} agents, {health.cos.queuedTasks ?? '?'} queued</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

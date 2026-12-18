@@ -21,6 +21,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import { PeerCard } from '../components/instances/PeerCard';
 import { AddPeerForm } from '../components/instances/AddPeerDrawer';
 import SelfCard from '../components/instances/SelfCard';
+import { GreebleNetworkTopology } from '../components/greebles';
 
 export { AddPeerForm, PeerCard };
 
@@ -51,6 +52,7 @@ function InstancesContent() {
   // once here rather than per card: it's a single local-file read, and every
   // card needs a slice of it. Running a check is on-demand per card.
   const [parityReports, setParityReports] = useState({});
+  const [syncingPeers, setSyncingPeers] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
   const [snapshotError, setSnapshotError] = useState(false);
   const [snapshotLoaded, setSnapshotLoaded] = useState(false);
@@ -107,7 +109,19 @@ function InstancesContent() {
     };
     const stopPeersUpdated = subscribeSocketEvent('instances:peers:updated', handlePeersUpdated);
     const stopSyncProgress = subscribeSocketEvent('sync:progress', (payload) => {
-      if (payload?.phase !== 'complete' || !payload.peerId || !payload.cursor) return;
+      if (!payload?.peerId) return;
+      if (payload.phase === 'start') {
+        setSyncingPeers((prev) => new Set(prev).add(payload.peerId));
+        return;
+      }
+      if (payload.phase !== 'complete') return;
+      setSyncingPeers((prev) => {
+        if (!prev.has(payload.peerId)) return prev;
+        const next = new Set(prev);
+        next.delete(payload.peerId);
+        return next;
+      });
+      if (!payload.cursor) return;
       const { peerId, cursor } = payload;
       pendingCursorUpdates.current?.set(peerId, cursor);
       setSyncStatus((status) => ({
@@ -200,26 +214,44 @@ function InstancesContent() {
             )}
 
             {peers.length > 0 && (
-              <div>
-                <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider mb-3">
-                  Peers ({peers.length})
-                </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {peers.map(peer => (
-                    // Reports key on instanceId (the stable federation identity), but
-                    // a peer audited before it was ever probed files under its local
-                    // registry id — mirror that fallback here or its report reads as
-                    // "not checked".
-                    <PeerCard
-                      key={peer.id}
-                      peer={peer}
-                      onRefresh={fetchData}
-                      syncStatus={syncStatus}
-                      tailnetInfo={tailnetInfo}
-                      parityReport={parityReports[peer.instanceId] ?? parityReports[peer.id] ?? null}
-                      focused={focusedPeerId === peer.id}
-                    />
-                  ))}
+              <div className="space-y-4">
+                <div className="overflow-hidden rounded-xl">
+                  <GreebleNetworkTopology
+                    selfLabel={self?.name || 'THIS NODE'}
+                    peers={peers.map((peer) => ({
+                      id: peer.id,
+                      name: peer.name || peer.address,
+                      status: peer.status,
+                      mutual: peer.directions?.includes('inbound') && peer.directions?.includes('outbound'),
+                      syncing: syncingPeers.has(peer.instanceId) || syncingPeers.has(peer.id),
+                      latencyMs: peer.lastProbe?.latencyMs ?? null,
+                    }))}
+                    height={Math.min(180, Math.max(96, 48 + peers.length * 24))}
+                    title={`Federation mesh topology — ${peers.filter((p) => p.status === 'online').length} of ${peers.length} peers online`}
+                    decorative
+                  />
+                </div>
+                <div>
+                  <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider mb-3">
+                    Peers ({peers.length})
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {peers.map(peer => (
+                      // Reports key on instanceId (the stable federation identity), but
+                      // a peer audited before it was ever probed files under its local
+                      // registry id — mirror that fallback here or its report reads as
+                      // "not checked".
+                      <PeerCard
+                        key={peer.id}
+                        peer={peer}
+                        onRefresh={fetchData}
+                        syncStatus={syncStatus}
+                        tailnetInfo={tailnetInfo}
+                        parityReport={parityReports[peer.instanceId] ?? parityReports[peer.id] ?? null}
+                        focused={focusedPeerId === peer.id}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
             )}

@@ -37,6 +37,7 @@ export const INSTANCE_FEATURES_WITHOUT_AREA = Object.freeze(['cos-task-templates
 export const SHARED_CODE_DIRS = Object.freeze({
   'client/src/components/featureUsage': 'Records page dwell across all ranked areas.',
   'client/src/components/graphCanvas': 'Provides canvas and drag controls for several graph editors.',
+  'client/src/components/greebles': 'Provides theme-aware canvas telemetry instruments across dashboard, health, CoS, usage, and federation views.',
   'client/src/components/icons': 'Provides icons to the entire client.',
   'client/src/components/install': 'Provides runtime installation dialogs across creation and provider pages.',
   'client/src/components/integrations': 'Shares integration management UI between DataDog and Jira.',

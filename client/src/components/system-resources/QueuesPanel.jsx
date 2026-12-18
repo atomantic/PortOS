@@ -4,6 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import MediaJobsQueue from '../media/MediaJobsQueue.jsx';
 import BrailleSpinner from '../BrailleSpinner.jsx';
 import Banner from '../ui/Banner.jsx';
+import { GreebleRelayBank } from '../greebles';
 import toast from '../ui/Toast.jsx';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { getCosTasks, forceSpawnTask } from '../../services/apiAgents.js';
@@ -73,6 +74,27 @@ export default function QueuesPanel() {
     refetch();
   };
 
+  const queueSlots = useMemo(() => {
+    if (!queueKnown) return [];
+    const totalShown = Math.max(6, Math.min(12, running.length + pending.length));
+    const slots = [];
+    for (let i = 0; i < Math.min(running.length, totalShown); i++) {
+      slots.push({ label: `R${i + 1}`, state: 'active', tone: 'accent', pulse: true });
+    }
+    const approvalSlots = Math.min(awaitingApproval.length, totalShown - slots.length);
+    for (let i = 0; i < approvalSlots; i++) {
+      slots.push({ label: 'APR', state: 'active', tone: 'accent2', pulse: false });
+    }
+    const readyPending = Math.min(pending.length - awaitingApproval.length, totalShown - slots.length);
+    for (let i = 0; i < readyPending; i++) {
+      slots.push({ label: `Q${i + 1}`, state: 'queued', tone: 'warning', pulse: false });
+    }
+    while (slots.length < totalShown) {
+      slots.push({ state: 'idle' });
+    }
+    return slots;
+  }, [queueKnown, running.length, pending.length, awaitingApproval.length]);
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -81,6 +103,20 @@ export default function QueuesPanel() {
         <CountCard label="Need approval" value={queueKnown ? awaitingApproval.length : '—'} tone={queueKnown && awaitingApproval.length ? 'text-purple-300' : 'text-white'} />
         <CountCard label="Queue sources" value={queueKnown ? '2' : '—'} />
       </div>
+
+      {queueKnown && (
+        <div className="overflow-hidden rounded-xl">
+          <GreebleRelayBank
+            title="Agent dispatch bus"
+            slots={queueSlots}
+            tone={running.length > 0 ? 'accent' : pending.length > 0 ? 'warning' : 'success'}
+            animate={running.length > 0}
+            height={44}
+            tooltip={`Queue relay bus — ${running.length} running, ${pending.length} pending, ${awaitingApproval.length} awaiting approval`}
+            decorative
+          />
+        </div>
+      )}
 
       <MediaJobsQueue className="min-h-[120px]" />
 

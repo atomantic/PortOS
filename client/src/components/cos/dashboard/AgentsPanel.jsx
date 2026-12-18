@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Cpu } from '../../icons';
+import { GreebleRelayBank } from '../../greebles';
 import ListLoadError from '../../ui/ListLoadError';
 import useAgentRunControls from '../useAgentRunControls';
 import AgentCard from '../tabs/AgentCard';
@@ -20,6 +21,15 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
   const [relaunchingAgent, setRelaunchingAgent] = useState(null);
   const running = agents.filter(agent => agent.status === 'running');
   const slots = Number.isFinite(maxAgents) ? ` / ${maxAgents}` : '';
+  const slotCapacity = Number.isFinite(maxAgents) && maxAgents > 0 ? Math.max(maxAgents, running.length) : Math.max(4, running.length);
+  const agentRelaySlots = useMemo(() => (
+    Array.from({ length: Math.min(12, slotCapacity) }, (_, idx) => {
+      const occupant = running[idx];
+      if (!occupant) return { label: `S${idx + 1}`, state: 'idle' };
+      const hasLiveOutput = Boolean(liveOutputs?.[occupant.id]);
+      return { label: `A${idx + 1}`, state: 'active', tone: hasLiveOutput ? 'success' : 'accent', pulse: true };
+    })
+  ), [slotCapacity, running, liveOutputs]);
 
   const { kill: handleKill, pause: handlePause } = useAgentRunControls(onRefresh, { pauseReason: 'Paused from the CoS dashboard' });
 
@@ -35,6 +45,18 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
       toLabel="All agents"
       bodyClassName="p-2"
     >
+      {agentsLoaded && !agentsError && (
+        <div className="mb-2 overflow-hidden rounded-md">
+          <GreebleRelayBank
+            slots={agentRelaySlots}
+            tone={running.length > 0 ? 'accent' : 'muted'}
+            animate={running.length > 0}
+            height={30}
+            tooltip={`Agent concurrency slots — ${running.length}${slots} running`}
+            decorative
+          />
+        </div>
+      )}
       {agentsError && <ListLoadError what="active agents" error={{ message: agentsError }} onRetry={onRetryAgents} className="mb-2" />}
       {!agentsLoaded && !agentsError && <PanelEmpty>Loading agents…</PanelEmpty>}
       {agentsLoaded && !agentsError && running.length === 0 && (

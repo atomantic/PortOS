@@ -2,6 +2,7 @@ import { RefreshCw } from '../icons';
 import Pill from '../ui/Pill';
 import { timeAgo } from '../../lib/formatters';
 import ProviderQuotaBody from './ProviderQuotaBody';
+import { GreebleRings } from '../greebles';
 
 // One subscription-quota card per enabled provider family. Providers with no
 // queryable usage surface (supported: false) render a muted note, never an
@@ -27,12 +28,37 @@ export default function ProviderQuotaCard({ quota, resetTimeZone, onRefresh, ref
       diagnostics = diagnostics.slice(1);
     }
   }
+  const measuredLimits = (quota.limits || []).filter((limit) => Number.isFinite(limit?.percentUsed));
+  const quotaRings = measuredLimits.slice(0, 4).map((limit) => ({
+    value: limit.percentUsed,
+    warn: 70,
+    critical: 90,
+    tone: 'success',
+  }));
+  const worstQuotaPct = measuredLimits.reduce((hi, limit) => Math.max(hi, limit.percentUsed), 0);
+  const quotaRingTone = worstQuotaPct >= 90 ? 'error' : worstQuotaPct >= 70 ? 'warning' : 'success';
+
   return (
     <div className="min-w-0 bg-port-card border border-port-border rounded-lg p-2 sm:rounded-xl sm:p-4">
       <div className="flex items-center justify-between gap-1 sm:gap-2 mb-1 sm:mb-2">
         {/* min-w-0 so the provider name shrinks with the card instead of being
             crushed to nothing by the fixed-width controls beside it. */}
-        <h3 className="min-w-0 text-sm sm:text-base font-semibold text-white truncate">{quota.label}</h3>
+        <div className="flex min-w-0 items-center gap-2">
+          {quotaRings.length > 0 && (
+            <div className="hidden sm:block shrink-0">
+              <GreebleRings
+                rings={quotaRings}
+                tone={quotaRingTone}
+                width={32}
+                height={32}
+                className="rounded"
+                title={measuredLimits.slice(0, 4).map((l) => `${l.label}: ${l.percentUsed}% used`).join(' · ')}
+                decorative
+              />
+            </div>
+          )}
+          <h3 className="min-w-0 text-sm sm:text-base font-semibold text-white truncate">{quota.label}</h3>
+        </div>
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {quota.plan && quota.plan !== 'unknown' && (
             <Pill tone="context" size="xs" className="hidden sm:inline-flex">{quota.plan}</Pill>

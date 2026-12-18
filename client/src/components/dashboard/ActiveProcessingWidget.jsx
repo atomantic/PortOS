@@ -1,7 +1,8 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, Layers3, Package, Terminal, X } from '../icons';
+import { GreeblePressureBank, GreebleRelayBank } from '../greebles';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { getGpuTelemetry } from '../../services/apiSystem.js';
 import { formatBytes, formatCount } from '../../lib/formatters';
@@ -244,7 +245,31 @@ function GpuUtilization({ gpu }) {
     const percent = sample?.utilizationPercent;
     return `${label} ${percent == null ? 'utilization unknown' : `${Math.round(percent)}% utilized`}`;
   });
-  return <div className="mt-3 text-[11px] text-gray-500">{readings.join(' · ')}</div>;
+  const measurable = gpus.some((sample) => Number.isFinite(sample?.utilizationPercent));
+  return (
+    <div className="mt-3 space-y-1.5">
+      {measurable && (
+        <div className="overflow-hidden rounded-lg">
+          <GreeblePressureBank
+            channels={gpus.map((sample, index) => {
+              const pct = sample?.utilizationPercent;
+              return {
+                label: gpus.length > 1 ? `GPU ${index + 1}` : 'GPU',
+                ratio: Number.isFinite(pct) ? pct / 100 : null,
+                tone: (pct ?? 0) >= 90 ? 'warning' : 'accent',
+                active: (pct ?? 0) > 5,
+              };
+            })}
+            animate={gpus.some((sample) => (sample?.utilizationPercent ?? 0) > 5)}
+            height={Math.min(72, 16 + gpus.length * 16)}
+            tooltip={readings.join(' · ')}
+            decorative
+          />
+        </div>
+      )}
+      <div className="text-[11px] text-gray-500">{readings.join(' · ')}</div>
+    </div>
+  );
 }
 
 function deriveProcessingSummary(snapshot, status, telemetry) {
@@ -324,11 +349,38 @@ function ActiveProcessingWidget() {
     appOperations, runningJobs, gpu, ollama, hasTimedActivity,
   } = deriveProcessingSummary(snapshot, status, telemetry);
   const now = useTimeTick(1000, { enabled: visible && hasTimedActivity });
+  const laneSlots = useMemo(() => {
+    const agentActive = (agents?.active ?? 0) > 0;
+    const agentQueued = (agents?.queued ?? 0) > 0;
+    const renderActive = runningJobs > 0;
+    const renderQueued = jobs.some((job) => job.status === 'queued');
+    const llmActive = (llm?.active ?? 0) > 0;
+    const mindActive = Boolean(mind?.thinking);
+    const mindQueued = Boolean(mind?.queued);
+    const gpuActive = Boolean(gpu?.laneBusy) || (gpu?.gpus ?? []).some((g) => (g?.utilizationPercent ?? 0) > 5);
+    return [
+      { label: 'AGT', state: agentActive ? 'active' : agentQueued ? 'queued' : 'idle', tone: 'accent', pulse: agentActive },
+      { label: 'RND', state: renderActive ? 'active' : renderQueued ? 'queued' : 'idle', tone: 'accent2', pulse: renderActive },
+      { label: 'LLM', state: llmActive ? 'active' : 'idle', tone: 'accent', pulse: llmActive },
+      { label: 'MIND', state: mindActive ? 'active' : mindQueued ? 'queued' : 'idle', tone: 'success', pulse: mindActive },
+      { label: 'GPU', state: gpuActive ? 'active' : gpu?.status === 'available' ? 'online' : 'idle', tone: gpuActive ? 'warning' : 'success', pulse: gpuActive },
+    ];
+  }, [agents, runningJobs, jobs, llm, mind, gpu]);
   return (
     <div ref={rootRef} className="@container h-full rounded-xl border border-port-border bg-port-card p-4">
       <ActivityHeader confirmed={confirmed} idle={idle} activity={activity} />
       {snapshot ? (
         <>
+          <div className="mb-3 overflow-hidden rounded-lg">
+            <GreebleRelayBank
+              slots={laneSlots}
+              tone={idle ? 'muted' : 'accent'}
+              animate={!idle && visible}
+              height={34}
+              tooltip="Live subsystem bus — Agents, Rendering, LLM, Mind, GPU"
+              decorative
+            />
+          </div>
           <ActivityMetrics idle={idle} gpu={gpu} agents={agents} runningJobs={runningJobs} llm={llm} mind={mind} />
           <MediaJobsLane jobs={jobs} now={now} />
           <RenderLane renders={renders} now={now} />

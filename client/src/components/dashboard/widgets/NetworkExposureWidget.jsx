@@ -19,6 +19,7 @@ import { getNetworkExposure } from '../../../services/apiSystem.js';
 import { isLoopbackOrigin, describeMicAvailability } from '../../../lib/loopbackHost.js';
 import NetworkSetupGuide from '../../NetworkSetupGuide.jsx';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
+import { GreebleRadar } from '../../greebles';
 
 function CertModeBadge({ mode, host }) {
   if (mode === 'tailscale') {
@@ -100,6 +101,14 @@ const NetworkExposureWidget = memo(function NetworkExposureWidget() {
   const exposedOverInsecureWan =
     !httpsEnabled && bind?.audience === 'all-interfaces';
 
+  const postureBlips = [
+    { angle: -Math.PI * 0.72, distance: 0.45, tone: httpsEnabled ? 'success' : 'warning' },
+    { angle: -Math.PI * 0.18, distance: 0.64, tone: exposedOverInsecureWan ? 'error' : bind?.audience === 'loopback-only' ? 'success' : 'accent' },
+    { angle: Math.PI * 0.32, distance: 0.54, tone: loopbackMirror?.enabled ? 'accent' : 'muted' },
+    { angle: Math.PI * 0.82, distance: 0.74, tone: mic.available ? 'success' : 'warning' },
+  ];
+  const radarTone = exposedOverInsecureWan ? 'error' : httpsEnabled ? 'success' : 'warning';
+
   return (
     <div className="@container min-w-0 bg-port-card border border-port-border rounded-xl p-4">
       <div className="flex items-center justify-between gap-2 mb-4">
@@ -118,6 +127,18 @@ const NetworkExposureWidget = memo(function NetworkExposureWidget() {
               </span>
             </div>
           </div>
+        </div>
+        <div className="hidden @xs:block shrink-0">
+          <GreebleRadar
+            blips={postureBlips}
+            tone={radarTone}
+            sweeping={!exposedOverInsecureWan}
+            width={52}
+            height={52}
+            className="rounded-lg"
+            title={`Network posture — ${scheme.toUpperCase()}, ${bind.audience}, mic ${mic.available ? 'ready' : 'blocked'}`}
+            decorative
+          />
         </div>
       </div>
 
