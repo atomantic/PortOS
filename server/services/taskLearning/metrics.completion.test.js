@@ -21,7 +21,7 @@ vi.mock('../../lib/fileUtils.js', () => fx.fileUtilsFactory());
 import { readFile } from 'fs/promises';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { SKIP_LEARNING_VERDICT } from '../../lib/learningVerdict.js';
-import { clearLearningCache } from './store.js';
+import { clearLearningCache, computeWindowedStats } from './store.js';
 import { recordTaskCompletion, recalculateModelTierMetrics } from './metrics.js';
 import { getLearningInsights } from './insights.js';
 
@@ -605,5 +605,78 @@ describe('TaskLearning - recordTaskCompletion aggregate folds', () => {
     readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
     await recordTaskCompletion({ id: 'agent-heavy', metadata: { modelTier: 'heavy' }, result: { success: true, duration: 1000 } }, task);
     expect(savedData.correlationWindow).toEqual([expect.objectContaining({ taskType: 'user-task', tier: 'heavy', bad: false })]);
+  });
+});
+
+describe('TaskLearning - recordTaskCompletion preserves agent.completedAt (#24013)', () => {
+  let savedData;
+  const DAY = 24 * 60 * 60 * 1000;
+  const task = { description: 'Fix UI', taskType: 'user', metadata: {} };
+  const failed = (completedAt, id = 'old-agent') => ({
+    id,
+    completedAt,
+    metadata: { modelTier: 'heavy', taskDescription: 'Fix UI' },
+    result: { success: false, duration: 1000, errorAnalysis: { category: 'unknown', message: 'boom', origin: 'output-scan' } }
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearLearningCache();
+    savedData = null;
+    atomicWrite.mockImplementation(async (_path, data) => {
+      savedData = data;
+    });
+    readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
+  });
+
+  it('keeps a 60-day-old backfilled failure outside every 30-day recency window', async () => {
+    const old = new Date(Date.now() - 60 * DAY).toISOString();
+    await recordTaskCompletion(failed(old), task);
+
+    const bucket = savedData.byTaskType['user-task'];
+    expect(bucket.recentOutcomes.at(-1).t).toBe(old);
+    expect(computeWindowedStats(bucket.recentOutcomes).windowedFailed).toBe(0);
+    expect(savedData.routingAccuracy['user-task'].heavy.lastAttempt).toBe(old);
+    expect(savedData.errorPatterns.unknown.lastOccurred).toBe(old);
+    expect(savedData.recentUnknownErrors.at(-1).recordedAt).toBe(old);
+    expect(savedData.failureSignatures.unknown.recent.at(-1).recordedAt).toBe(old);
+    expect(savedData.failureSignatures.unknown.lastOccurred).toBe(old);
+    expect(savedData.correlationWindow.at(-1).recordedAt).toBe(old);
+  });
+
+  it('stamps the environmental-failure bucket with the original time', async () => {
+    const old = new Date(Date.now() - 60 * DAY).toISOString();
+    await recordTaskCompletion({ ...failed(old), result: { success: false, errorAnalysis: { category: 'billing-error', message: 'x' } } }, task);
+    expect(savedData.environmentalFailures['billing-error'].lastOccurred).toBe(old);
+  });
+
+  it('never moves a last-occurred stamp backwards and keeps the ring chronological', async () => {
+    const recent = new Date(Date.now() - 1 * DAY).toISOString();
+    const old = new Date(Date.now() - 60 * DAY).toISOString();
+    await recordTaskCompletion(failed(recent, 'a-recent'), task);
+    clearLearningCache();
+    readFile.mockResolvedValue(JSON.stringify(savedData));
+    await recordTaskCompletion(failed(old, 'a-old'), task);
+
+    const bucket = savedData.byTaskType['user-task'];
+    expect(bucket.lastCompleted).toBe(recent);
+    expect(savedData.routingAccuracy['user-task'].heavy.lastAttempt).toBe(recent);
+    expect(savedData.errorPatterns.unknown.lastOccurred).toBe(recent);
+    expect(savedData.failureSignatures.unknown.lastOccurred).toBe(recent);
+    const ts = bucket.recentOutcomes.map(o => o.t);
+    expect(ts).toEqual([...ts].sort());
+    expect(ts.at(-1)).toBe(recent);
+  });
+
+  it('falls back to now for an absent, unparseable or future completedAt', async () => {
+    for (const completedAt of [undefined, 'not-a-date', new Date(Date.now() + 30 * DAY).toISOString()]) {
+      clearLearningCache();
+      readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
+      const before = Date.now();
+      await recordTaskCompletion(failed(completedAt, `agent-${completedAt}`), task);
+      const stamped = Date.parse(savedData.byTaskType['user-task'].recentOutcomes.at(-1).t);
+      expect(stamped).toBeGreaterThanOrEqual(before);
+      expect(stamped).toBeLessThanOrEqual(Date.now());
+    }
   });
 });

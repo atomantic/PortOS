@@ -80,7 +80,15 @@ export function appendRecentOutcome(metrics, { success, at, durationMs } = {}) {
   // "not recorded" into "instant", which is exactly the sentinel the churn
   // detector must not trip on for pre-instrumentation history.
   if (Number.isFinite(durationMs) && durationMs >= 0) sample.d = durationMs;
-  metrics.recentOutcomes.push(sample);
+  // Keep the ring chronological: a backfilled archived run is older than the
+  // newest live sample, and the windowed reads slice by array order.
+  const ring = metrics.recentOutcomes;
+  // Only ISO stamps are ordered: `Date.parse` leniently reads arbitrary strings.
+  const isoMs = (t) => (typeof t === 'string' && /^\d{4}-\d\d-\d\dT/.test(t) ? Date.parse(t) : NaN);
+  const sampleMs = isoMs(sample.t);
+  let i = ring.length;
+  while (i > 0 && isoMs(ring[i - 1]?.t) > sampleMs) i--;
+  ring.splice(i, 0, sample);
   if (metrics.recentOutcomes.length > RECENT_OUTCOMES_CAP) {
     metrics.recentOutcomes = metrics.recentOutcomes.slice(-RECENT_OUTCOMES_CAP);
   }
