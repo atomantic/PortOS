@@ -530,6 +530,16 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await page.getByText('Review pending changes', { exact: true }).waitFor({ timeout: 8000 });
       await page.getByText('idle', { exact: true }).waitFor({ timeout: 8000 });
       const menu = page.getByRole('button', { name: 'Dashboard dock layout' });
+      // The body drops its grid-mode padding as Dock mounts; the dock re-fits on the next
+      // ResizeObserver tick, so wait for panes to reach the header edges before measuring.
+      await page.waitForFunction(() => {
+        const header = document.querySelector('[aria-label="Dashboard dock layout"]')?.closest('.border-b')?.getBoundingClientRect();
+        const rects = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect());
+        return header && rects.length === 6
+          && Math.round(Math.min(...rects.map(({ left }) => left))) === Math.round(header.left)
+          && Math.round(Math.min(...rects.map(({ top }) => top))) === Math.round(header.bottom)
+          && Math.round(Math.max(...rects.map(({ right }) => right))) === Math.round(header.right);
+      }, undefined, { timeout: 8000 });
       const geometry = await menu.evaluate((button) => {
         const aside = document.getElementById('app-sidebar');
         const header = button.closest('.border-b').getBoundingClientRect();
