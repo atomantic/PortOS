@@ -90,6 +90,7 @@ export default function Dashboard() {
   const [gridIsMobile, setGridIsMobile] = useState(false);
   const [viewMode, setViewMode] = useState(() => (safeReadStorage(DASHBOARD_VIEW_MODE_KEY) === 'dock' ? 'dock' : 'grid'));
   const [bodyRef, dashboardWidth] = useContainerWidth();
+  const [dockMenuHost, setDockMenuHost] = useState(null);
   const canDock = dashboardWidth >= 1000;
   const showDock = canDock && !editingGrid && viewMode === 'dock';
   const toggleViewMode = () => {
@@ -399,7 +400,7 @@ export default function Dashboard() {
   return (
     <PageLayout
       bodyProps={{ ref: bodyRef }}
-      bodyClassName={showDock ? 'flex flex-col gap-3 overflow-hidden p-4 md:p-6' : 'overflow-auto space-y-3 p-4 md:p-6'}
+      bodyClassName={showDock ? 'flex flex-col overflow-hidden' : 'overflow-auto space-y-3 p-4 md:p-6'}
       header={(
         /* The shared PageHeader owns the page <h1> (#7245) — it must precede
             FirstRunCard so the rendered outline opens at level 1 and the card's
@@ -435,6 +436,7 @@ export default function Dashboard() {
                   <span className="max-sm:sr-only">{viewMode === 'dock' ? 'Grid view' : 'Dock view'}</span>
                 </button>
               )}
+              {showDock && visibleWidgets.length > 0 && <div ref={setDockMenuHost} />}
               {layoutsConfirmed && !editingGrid && !showDock && activeLayout && visibleWidgets.length > 0 && (
                 <button
                   type="button"
@@ -518,6 +520,7 @@ export default function Dashboard() {
             layoutId={activeLayout?.id}
             grid={renderGrid}
             layoutName={activeLayout?.name}
+            menuHost={dockMenuHost}
             visibleWidgets={visibleWidgets}
             renderWidget={renderWidget}
           />

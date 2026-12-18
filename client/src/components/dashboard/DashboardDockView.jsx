@@ -1,14 +1,16 @@
 // An above-the-fold dashboard; secondary widgets remain reachable as Dock tabs.
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import useDockLayout from '../../hooks/useDockLayout.js';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import DockLayoutMenu from '../ui/dock/DockLayoutMenu.jsx';
 import { buildDashboardDockLayout, buildDashboardTabColumns } from './dashboardDockLayout.js';
+import { buildDashboardDockPreset } from './dashboardDockPresets.js';
 
 const ARRANGEMENT_PRESET = 'dashboard-arrangement';
 
-export default function DashboardDockView({ layoutId, layoutName, grid, visibleWidgets, renderWidget }) {
+export default function DashboardDockView({ layoutId, layoutName, grid, visibleWidgets, renderWidget, menuHost }) {
   const viewportRef = useRef(null);
   const [height, setHeight] = useState(650);
   useLayoutEffect(() => {
@@ -25,7 +27,8 @@ export default function DashboardDockView({ layoutId, layoutName, grid, visibleW
 
   const widgetIds = useMemo(() => visibleWidgets.map((widget) => widget.id), [visibleWidgets]);
   const orderedIds = useMemo(() => grid.map(({ id }) => id), [grid]);
-  const defaultLayout = useMemo(() => buildDashboardDockLayout(grid, height), [grid, height]);
+  const defaultLayout = useMemo(() => buildDashboardDockPreset(layoutId, orderedIds, height)
+    ?? buildDashboardDockLayout(grid, height), [layoutId, orderedIds, grid, height]);
   const presets = useMemo(() => [
     { id: ARRANGEMENT_PRESET, label: `Match ${layoutName || 'dashboard'} arrangement`, layout: defaultLayout },
     { id: 'cols-3', label: 'Three tabbed columns', layout: buildDashboardTabColumns(orderedIds, 3) },
@@ -51,9 +54,8 @@ export default function DashboardDockView({ layoutId, layoutName, grid, visibleW
   );
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col gap-1.5">
-      <div className="flex shrink-0 items-center justify-between gap-2 px-1 text-xs text-port-text-muted">
-        <span>Drag tabs to group or split widgets. Drag dividers to resize.</span>
+    <div ref={viewportRef} className="flex flex-1 min-h-0 flex-col">
+      {menuHost && createPortal(
         <DockLayoutMenu
           presets={presets}
           activePresetId={dock.activePresetId}
@@ -62,17 +64,18 @@ export default function DashboardDockView({ layoutId, layoutName, grid, visibleW
           onFocusPanel={dock.focusPanel}
           onResetLayout={dock.resetLayout}
           label="Dashboard dock layout"
-        />
-      </div>
-      <div ref={viewportRef} className="flex flex-1 min-h-0 flex-col">
-        {dock.layout && <DockWorkspace
-          layout={dock.layout}
-          onLayoutChange={dock.setLayout}
-          panels={panels}
-          ariaLabel="Dashboard dock workspace"
-          className="flex-1 min-h-0"
-        />}
-      </div>
+          buttonText="Dock layout"
+        />,
+        menuHost,
+      )}
+      {dock.layout && <DockWorkspace
+        layout={dock.layout}
+        onLayoutChange={dock.setLayout}
+        panels={panels}
+        ariaLabel="Dashboard dock workspace"
+        flush
+        className="flex-1 min-h-0"
+      />}
     </div>
   );
 }

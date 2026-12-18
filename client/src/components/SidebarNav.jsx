@@ -789,10 +789,10 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
         `}
       >
         {/* Header with logo and collapse toggle */}
-        <div className={`flex items-center p-4 border-b border-port-border ${collapsed ? 'lg:justify-center' : 'justify-between'}`}>
+        <div className={`flex min-h-12 shrink-0 items-center px-3 border-b border-port-border ${collapsed ? 'lg:justify-center' : 'justify-between'}`}>
           {/* Expanded: logo + text */}
           <div className={`flex items-center gap-2 ${collapsed ? 'lg:hidden' : ''}`}>
-            <Logo size={28} className="shrink-0" />
+            <Logo size={24} className="shrink-0" />
             <span className="text-port-accent font-semibold whitespace-nowrap">PortOS</span>
           </div>
           {/* Collapsed: just logo, clickable to expand */}
@@ -804,7 +804,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
               title="Expand sidebar"
               aria-label="Expand sidebar"
             >
-              <Logo size={28} ariaLabel="PortOS logo - click to expand sidebar" />
+              <Logo size={24} ariaLabel="PortOS logo - click to expand sidebar" />
             </button>
           )}
           {/* Expanded: collapse button */}

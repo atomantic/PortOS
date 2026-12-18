@@ -66,11 +66,11 @@ describe('canonical action previews', () => {
     const bell = await screen.findByRole('button', { name: 'Notifications (2 required actions)' });
     const daily = screen.getByRole('region', { name: 'Daily recommendations' });
     expect(within(daily).getByRole('heading', { name: 'Daily recommendations', level: 2 })).toBeInTheDocument();
-    expect(within(daily).getByText('Product recommendations only. Required actions from other sources are not shown here.')).toBeInTheDocument();
-    expect(within(daily).getByText('0 required in this view')).toBeInTheDocument();
+    expect(within(daily).queryByText('Product recommendations only. Required actions from other sources are not shown here.')).not.toBeInTheDocument();
+    expect(within(daily).queryByText('0 required in this view')).not.toBeInTheDocument();
     expect(within(daily).queryByText('Disk needs attention')).not.toBeInTheDocument();
     expect(within(daily).queryByText('Thread needs follow-up')).not.toBeInTheDocument();
-    expect(within(daily).getByRole('heading', { name: 'Optional recommendations', level: 3 })).toBeInTheDocument();
+    expect(within(daily).queryByRole('heading', { name: 'Optional recommendations', level: 3 })).not.toBeInTheDocument();
     expect(within(daily).getByRole('link', { name: 'View all actions' })).toHaveAttribute('href', '/review?view=today');
     const actions = screen.getByRole('region', { name: 'Actions' });
     expect(within(actions).getByRole('heading', { name: 'Actions', level: 2 })).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe('canonical action previews', () => {
     act(() => mock.on.mock.calls.find(([event]) => event === 'brain:threads:changed')[1]());
     await waitFor(() => expect(screen.queryByText('Disk needs attention')).not.toBeInTheDocument());
     expect(bell).toHaveAccessibleName('Notifications (no action items)');
-    expect(screen.getAllByText('Optional recommendations')).toHaveLength(4);
+    expect(screen.getAllByText('Optional recommendations')).toHaveLength(3);
   });
 
   it('reports loading, failure, and lower bounds without flashing a healthy empty state', async () => {
@@ -144,7 +144,7 @@ describe('canonical action previews', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: /Notifications/ }));
     const daily = screen.getByRole('region', { name: 'Daily recommendations' });
-    expect(within(daily).getByText('No recommendations in this view.')).toBeInTheDocument();
+    expect(within(daily).getByText('No recommendations today.')).toBeInTheDocument();
     expect(within(daily).queryByText(/limited preview|unavailable|incomplete/)).not.toBeInTheDocument();
     const notices = screen.getAllByText(/Showing a limited preview of Stored review obligations/);
     expect(notices).toHaveLength(2);
@@ -162,7 +162,7 @@ describe('canonical action previews', () => {
     const notice = await screen.findByText(/Could not load Stored review obligations/);
     expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: 'View source details' })).toHaveAttribute('href', '/review?view=today');
-    expect(within(screen.getByRole('region', { name: 'Daily recommendations' })).getByText('No recommendations in this view.')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Daily recommendations' })).getByText('No recommendations today.')).toBeInTheDocument();
   });
 
   it('drops an older response when completion invalidates a pending read', async () => {
@@ -173,7 +173,7 @@ describe('canonical action previews', () => {
     act(() => mock.on.mock.calls.find(([event]) => event === 'review:queue:changed')[1]());
     await act(async () => finish(envelope()));
     await waitFor(() => expect(screen.getAllByText('All caught up!')).toHaveLength(2));
-    expect(screen.getByText('No recommendations in this view.')).toBeInTheDocument();
+    expect(screen.getByText('No recommendations today.')).toBeInTheDocument();
     expect(screen.queryByText('Disk needs attention')).not.toBeInTheDocument();
   });
 });

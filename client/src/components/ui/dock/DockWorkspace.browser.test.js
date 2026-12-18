@@ -92,6 +92,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       },
       viteConfig: (temp) => ({
         configFile: false,
+        define: { __APP_VERSION__: JSON.stringify('preview') },
         root,
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
@@ -116,6 +117,8 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
               import Film from '/src/pages/Film.jsx';
               import DawStudio from '/src/components/music/daw/DawStudio.jsx';
               import Dashboard from '/src/pages/Dashboard.jsx';
+              import SidebarNav from '/src/components/SidebarNav.jsx';
+              import { NotificationBellProvider } from '/src/components/NotificationBell.jsx';
               import DashboardDockView from '/src/components/dashboard/DashboardDockView.jsx';
               import '/src/index.css';
               import '/src/styles/themes/day.css';
@@ -126,6 +129,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
 
               const params = new URLSearchParams(location.search);
               const route = params.get('route') || '/film/film-demo';
+              const sidebar = params.has('sidebar');
               const theme = getTheme(params.get('theme') || 'lumen-glass-day');
               const rootEl = document.documentElement;
               rootEl.dataset.portTheme = theme.id;
@@ -139,7 +143,8 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
               const h = React.createElement;
               createRoot(document.getElementById('root')).render(
                 h(MemoryRouter, { initialEntries: [route] },
-                  h('main', { style: { height: '100dvh', width: '100vw', overflow: 'hidden' } },
+                  sidebar && h(NotificationBellProvider, null, h(SidebarNav, { collapsed: false, setCollapsed() {}, mobileOpen: false, closeMobileNav() {}, desktopNav: true })),
+                  h('main', { style: { height: '100dvh', marginLeft: sidebar ? '16rem' : 0, overflow: 'hidden' } },
                     h(Routes, null,
                       h(Route, { path: '/film/:workId', element: h(Film) }),
                       h(Route, { path: '/film/:workId/shot/:shotId', element: h(Film) }),
@@ -187,7 +192,8 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
 
   afterAll(() => fixture?.close());
 
-  async function wireRoutes(page) {
+  async function wireRoutes(page, { dashboardPreview = false } = {}) {
+    let activeDashboardLayout = dashboardPreview ? 'default' : 'fixture';
     await page.route('**/api/**', (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname === '/api/system/health/details') return route.fulfill({
@@ -196,7 +202,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
           system: {
             uptimeFormatted: '1 hour',
             memory: { usagePercent: 25, usedFormatted: '4 GB', totalFormatted: '16 GB' },
-            cpu: { usagePercent: 20, usedFormatted: '20%' },
+            cpu: { usagePercent: 20, cores: 10 },
             disk: { usagePercent: 30, usedFormatted: '30 GB', totalFormatted: '100 GB' },
           },
         },
@@ -204,12 +210,40 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       if (pathname === '/api/network-exposure/status') return route.fulfill({
         json: { scheme: 'https', httpsEnabled: true, bind: { host: '127.0.0.1', port: 5555, audience: 'loopback-only' }, cert: { mode: 'self-signed' }, loopbackMirror: { enabled: false }, setup: { complete: true } },
       });
+      if (pathname === '/api/dashboard/layouts/active') {
+        activeDashboardLayout = route.request().postDataJSON().id;
+        return route.fulfill({ json: { activeLayoutId: activeDashboardLayout } });
+      }
       if (pathname === '/api/dashboard/layouts') {
-        const widgets = ['quick-brain', 'quick-task', 'quick-stats', 'active-processing', 'system-health', 'review-hub', 'network-exposure', 'apps'];
+        const widgets = dashboardPreview ? [
+          'daily-actions', 'quick-task', 'quick-brain', 'quick-image', 'open-threads', 'upcoming-tasks',
+          'review-hub', 'active-processing', 'system-health', 'apps', 'backup', 'quick-stats', 'network-exposure', 'cos',
+        ] : ['quick-brain', 'quick-task', 'quick-stats', 'active-processing', 'system-health', 'review-hub', 'network-exposure', 'apps'];
         const grid = widgets.map((id, order) => ({ id, x: order === 0 ? 0 : ((order - 1) % 3) * 4, w: order === 0 ? 12 : 4, order, h: 4 }));
-        return route.fulfill({ json: { activeLayoutId: 'default', layouts: [{ id: 'default', name: 'Everything', widgets, grid }] } });
+        const layouts = [{ id: dashboardPreview ? 'default' : 'fixture', name: 'Everything', widgets, grid }];
+        if (dashboardPreview) {
+          layouts.push({ id: 'focus', name: 'Focus', widgets: ['quick-task', 'upcoming-tasks', 'system-health'], grid: [] });
+        }
+        return route.fulfill({ json: { activeLayoutId: activeDashboardLayout, layouts } });
       }
       if (pathname.startsWith('/api/writers-room/works/')) return route.fulfill({ json: SYNTHETIC_WORK });
+      if (dashboardPreview && pathname === '/api/apps') return route.fulfill({ json: [
+        { id: 'demo', name: 'Example App', overallStatus: 'online', processes: [] },
+      ] });
+      if (dashboardPreview && pathname === '/api/system/activity') return route.fulfill({ json: {
+        activity: { idle: true, activeCount: 0, queuedCount: 0 }, jobs: [], renders: [],
+      } });
+      if (dashboardPreview && pathname === '/api/review/queue') return route.fulfill({ json: {
+        sources: {}, partial: false,
+        items: [
+          { id: 'product:plan', source: 'product', title: 'Set a focus for today', isRecommendation: true },
+          { id: 'product:inbox', source: 'product', title: 'Review saved ideas', isRecommendation: true },
+        ],
+      } });
+      if (dashboardPreview && pathname === '/api/cos/upcoming') return route.fulfill({ json: [
+        { taskType: 'code-quality', description: 'Review pending changes', status: 'ready', intervalType: 'cron' },
+        { taskType: 'documentation', description: 'Refresh project notes', status: 'scheduled', intervalType: 'cron', eligibleInFormatted: '25m', successRate: null },
+      ] });
       if (pathname === '/api/daw/projects') return route.fulfill({ json: { sessions: [
         { id: 'daw-demo', title: SYNTHETIC_DAW.title, bpm: 120, timeSignature: [4, 4], laneCount: 1 },
         { id: 'daw-next', title: 'Second session', bpm: 120, timeSignature: [4, 4], laneCount: 1 },
@@ -487,6 +521,102 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await dock.waitFor({ timeout: 8000 });
       await expect.poll(() => tabs.first().textContent()).toBe(moved);
       expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  it('shows the curated Dock flush under its page-header menu and keeps the sidebar compact', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1512, height: 850 }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page, { dashboardPreview: true });
+      await page.addInitScript(() => localStorage.setItem('portos-nav-pinned', JSON.stringify(['/cos/tasks', '/music/daw'])));
+      await page.goto(`${fixture.origin}dock-test?route=/dashboard&theme=lumen-glass-day&sidebar=1`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: 'Dock view', exact: true }).click({ timeout: 8000 });
+      await page.getByPlaceholder('Thought, URL, or YouTube link...').waitFor({ timeout: 8000 });
+      await page.getByRole('region', { name: 'Daily recommendations' }).getByText('Set a focus for today', { exact: true }).waitFor({ timeout: 8000 });
+      await page.getByText('Review pending changes', { exact: true }).waitFor({ timeout: 8000 });
+      await page.getByText('idle', { exact: true }).waitFor({ timeout: 8000 });
+      const menu = page.getByRole('button', { name: 'Dashboard dock layout' });
+      const geometry = await menu.evaluate((button) => {
+        const aside = document.getElementById('app-sidebar');
+        const header = button.closest('.border-b').getBoundingClientRect();
+        const paneRects = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect());
+        return {
+          inPageHeader: button.closest('.border-b').querySelector('h1')?.textContent,
+          left: Math.min(...paneRects.map(({ left }) => left)),
+          top: Math.min(...paneRects.map(({ top }) => top)),
+          right: Math.max(...paneRects.map(({ right }) => right)),
+          bottom: Math.max(...paneRects.map(({ bottom }) => bottom)),
+          header: [header.left, header.bottom, header.right],
+          sidebarHeaderHeight: aside.firstElementChild.getBoundingClientRect().height,
+          count: paneRects.length,
+        };
+      });
+      expect(geometry.inPageHeader).toBe('Dashboard');
+      expect([geometry.left, geometry.top, geometry.right].map(Math.round)).toEqual(geometry.header);
+      expect(Math.round(geometry.bottom)).toBe(850);
+      expect(geometry.count).toBe(6);
+      expect(geometry.sidebarHeaderHeight).toBeLessThanOrEqual(50);
+      expect(await page.getByText(/Drag tabs to group|Product recommendations only/).count()).toBe(0);
+      await menu.click();
+      await page.getByRole('menuitemradio', { name: 'Match Everything arrangement' }).waitFor({ timeout: 3000 });
+      await page.keyboard.press('Escape');
+      if (process.env.PORTOS_DOCK_SCREENSHOTS) {
+        await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, 'PortOS-dashboard-dock-preview.png') });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  it('restores the selected dashboard arrangement, view, and separate Dock preset on reload', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 800 }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page, { dashboardPreview: true });
+      await page.goto(`${fixture.origin}dock-test?route=/dashboard`, { waitUntil: 'domcontentloaded' });
+      const selectArrangement = async (from, to) => {
+        await page.getByRole('button', { name: `Dashboard layout: ${from}` }).click({ timeout: 8000 });
+        const saved = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/dashboard/layouts/active'
+          && response.ok() && response.request().postDataJSON().id === (to === 'Everything' ? 'default' : 'focus'));
+        await page.getByRole('group', { name: 'Dashboard layout menu' }).getByRole('button', { name: to, exact: true }).click({ timeout: 5000 });
+        await saved;
+      };
+      const dockMode = page.getByRole('button', { name: 'Dock view', exact: true });
+      const gridMode = page.getByRole('button', { name: 'Grid view', exact: true });
+      const dock = page.locator('[aria-label="Dashboard dock workspace"]');
+      const dockMenu = page.getByRole('button', { name: 'Dashboard dock layout' });
+      const twoColumns = page.getByRole('menuitemradio', { name: 'Two tabbed columns' });
+      await selectArrangement('Everything', 'Focus');
+      await dockMode.click();
+      await dockMenu.click();
+      await twoColumns.click();
+
+      await selectArrangement('Focus', 'Everything');
+      await dockMenu.click();
+      expect(await page.getByRole('menuitemradio', { name: 'Match Everything arrangement' }).getAttribute('aria-checked')).toBe('true');
+      await page.keyboard.press('Escape');
+      await selectArrangement('Everything', 'Focus');
+      await gridMode.click();
+
+      // Omit the local same-day override so the selection must come from the instance.
+      await page.evaluate(() => {
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith('dashboard:userPick:')) localStorage.removeItem(key);
+        }
+      });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: 'Dashboard layout: Focus' }).waitFor({ timeout: 8000 });
+      await dockMode.waitFor({ timeout: 8000 });
+      expect(await dock.count()).toBe(0);
+      await dockMode.click();
+
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: 'Dashboard layout: Focus' }).waitFor({ timeout: 8000 });
+      await gridMode.waitFor({ timeout: 8000 });
+      await dockMenu.click();
+      expect(await twoColumns.getAttribute('aria-checked')).toBe('true');
     } finally {
       await page.close();
     }
