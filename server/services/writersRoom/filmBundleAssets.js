@@ -16,8 +16,14 @@ async function matchesExisting(path, expected, size) {
   return copyCheckedFile(path, expected, size, undefined, { error: fail });
 }
 
+/** Distinguish independent asset references even when their bytes are identical. */
+export function filmBundleAssetLocalName(asset, { preserveIdentity = false } = {}) {
+  const suffix = preserveIdentity ? `-${hash(Buffer.from(keyOf(asset.area, asset.filename))).slice(0, 20)}` : '';
+  return `film-${asset.sha256}${suffix}${extname(asset.filename).toLowerCase()}`;
+}
+
 /** The caller must keep the returned source-to-local mapping and provenance in the imported work. */
-export async function publishFilmBundleAssets(assets, bytesByHash) {
+export async function publishFilmBundleAssets(assets, bytesByHash, { preserveIdentity = false } = {}) {
   if (!Array.isArray(assets) || assets.length > 4096 || !(bytesByHash instanceof Map)) throw fail('Invalid Film media plan');
   const planned = [];
   const names = new Set();
@@ -32,7 +38,7 @@ export async function publishFilmBundleAssets(assets, bytesByHash) {
     const key = keyOf(asset.area, asset.filename);
     if (names.has(key)) throw fail('Duplicate Film media reference');
     names.add(key);
-    const filename = `film-${asset.sha256}${extname(asset.filename).toLowerCase()}`;
+    const filename = filmBundleAssetLocalName(asset, { preserveIdentity });
     planned.push({ ...asset, key, localFilename: filename, path: join(PATHS[asset.area], filename) });
   }
   return withBackupAssetPublication(async () => {

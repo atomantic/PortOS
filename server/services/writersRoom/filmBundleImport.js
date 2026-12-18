@@ -1,6 +1,5 @@
 /** Import a validated Film bundle without replacing existing records or running source code. */
 import { createHash, randomUUID } from 'node:crypto';
-import { extname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -12,7 +11,7 @@ import { catalogMediaAttachSchema } from '../../lib/catalog/catalogValidation.js
 import { z } from '../../lib/schema/index.js';
 import { sanitizeBibleList } from '../../lib/storyBible.js';
 import { planFilmBundleImport } from './filmBundleImportPlan.js';
-import { publishFilmBundleAssets } from './filmBundleAssets.js';
+import { filmBundleAssetLocalName, publishFilmBundleAssets } from './filmBundleAssets.js';
 import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';
 import { filmBibleMedia, filmBundleMediaAreas, remapFilmTakeReferences } from './filmBundleReferences.js';
 import { createImportedFilmWork } from './local.js';
@@ -50,7 +49,7 @@ function workStyle(work) {
   return validateRequest(writersRoomWorkUpdateSchema, patch);
 }
 
-export function catalogMediaPlan(catalog, assets) {
+export function catalogMediaPlan(catalog, assets, { preserveIdentity = false } = {}) {
   const bySource = new Map();
   for (const item of catalog.ingredients) {
     if (!bySource.has(item.id)) bySource.set(item.id, new Map());
@@ -58,7 +57,7 @@ export function catalogMediaPlan(catalog, assets) {
     for (const entry of item.media) {
       const asset = assets.get(sourceKey(filmBundleMediaAreas[entry.kind], entry.mediaKey));
       if (!asset) throw fail('A Catalog media asset is missing');
-      const mediaKey = `film-${asset.sha256}${extname(entry.mediaKey).toLowerCase()}`;
+      const mediaKey = filmBundleAssetLocalName(asset, { preserveIdentity });
       const fields = validateRequest(catalogMediaAttachSchema, { mediaKey, kind: entry.kind, role: entry.role ?? null, caption: entry.caption ?? null });
       const metadata = validateRequest(metadataSchema, entry.metadata ?? {});
       const library = validateRequest(metadataSchema, entry.library ?? {});

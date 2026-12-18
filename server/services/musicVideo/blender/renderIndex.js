@@ -15,9 +15,9 @@ const readBlenderRenders = (id, ...args) => readFilmRenders(musicVideoFilmOwner(
  */
 export async function blenderFilmReadState(project) {
   const manifest = await readBlenderManifest(project.id);
-  const { settings } = normalizeBlenderRecord(project.blender);
+  const { settings, importedCodeInert } = normalizeBlenderRecord(project.blender);
   const shots = manifest?.shots || [];
-  const renders = shots.length ? await readBlenderRenders(project.id, manifest, { project, settings, finalsOnly: true }) : {};
+  const renders = shots.length ? await readBlenderRenders(project.id, manifest, { project, settings, finalsOnly: true, skipCodeClosures: importedCodeInert === true }) : {};
   return { shots: summarizeBlenderShots(shots, renders), finalStale: blenderFinalStale(project, shots, renders) };
 }
 

@@ -23,6 +23,8 @@ import {
 import { activeDcp } from '../../services/musicVideo/dcp.js';
 import { musicVideoReferenceBreakdownSchema } from '../../lib/musicVideo/routeValidation/misc.js';
 import { Router } from '../../lib/http/index.js';
+import { unlink } from 'node:fs/promises';
+import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../../lib/bundleUpload.js';
 import { finishedOutsideBlocker } from '../../lib/musicVideo/musicVideoFinishedOutside.js';
 import { musicVideoCompletionBlocker } from '../../lib/musicVideo/musicVideoCompletion.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
@@ -83,6 +85,25 @@ const projectPaging = (query, useCursor) => {
   return parsePagination(useCursor && Number.isInteger(cursor) && cursor >= 0 ? { ...query, offset: String(cursor) } : query,
     { defaultLimit: 50, maxLimit: 500 });
 };
+
+// Native bundles are separate from editorial timeline interchange.
+router.post('/import-bundle', bundleUpload, asyncHandler(async (req, res) => {
+  if (!req.file) throw new ServerError('Upload a Music Video bundle', { status: 400, code: 'VALIDATION_ERROR' });
+  const abort = new AbortController(), onClose = () => { if (!res.writableFinished) abort.abort(); };
+  res.once('close', onClose);
+  try {
+    if (!await isStoredZip64(req.file.path)) throw new ServerError('Unsupported Music Video bundle format', { status: 400, code: 'MUSIC_VIDEO_BUNDLE_INVALID' });
+    res.status(201).json(await (await import('../../services/musicVideo/bundle.js')).importMusicVideoBundle(req.file.path, { signal: abort.signal }));
+  } catch (error) { throw bundleSpaceError(error); }
+  finally { res.off('close', onClose); await unlink(req.file.path).catch(() => {}); }
+}));
+router.get('/:id/bundle-stream', asyncHandler(async (req, res) => {
+  const abort = new AbortController(), onClose = () => { if (!res.writableFinished) abort.abort(); };
+  res.once('close', onClose);
+  try { await (await import('../../services/musicVideo/bundle.js')).streamMusicVideoBundle(req.params.id, res, { signal: abort.signal }); }
+  catch (error) { throw bundleSpaceError(error); }
+  finally { res.off('close', onClose); }
+}));
 
 // Unpaged requests return cards in store order; explicit pagination without summary=1 returns full records.
 router.get('/', asyncHandler(async (req, res) => {

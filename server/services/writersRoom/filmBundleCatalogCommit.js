@@ -15,7 +15,8 @@ import { assertValidWorkId } from './_shared.js';
 export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new Map(), mediaBySource = new Map(), dryRun = false, client: transactionClient, refKind = 'work' } = {}) {
   const { items } = validateRequest(filmBundleCatalogSchema, { workId, items: rawItems });
   if (refKind === 'work') assertValidWorkId(workId);
-  else if (refKind !== 'production-film' || !/^[A-Za-z0-9_-]{1,100}$/.test(workId)) {
+  else if (!['production-film', 'music-video'].includes(refKind) || !/^[A-Za-z0-9_-]{1,100}$/.test(workId)
+    || (refKind === 'music-video' && !workId.startsWith('mv-'))) {
     throw new ServerError('Invalid Film Catalog target', { status: 400, code: 'FILM_BUNDLE_CATALOG_INVALID' });
   }
   const apply = async client => {

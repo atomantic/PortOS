@@ -5,7 +5,7 @@ import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZ
 import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
-import { createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
+import { importMusicVideoBundle, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
 import { listTracks } from '../services/apiTracks.js';
 
 installMusicVideoPageHooks();
@@ -712,5 +712,26 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
       expect(screen.queryByText(/Could not load universes/)).not.toBeInTheDocument();
     });
     expect(screen.getByRole('option', { name: 'Cyberverse' })).toBeInTheDocument();
+  });
+});
+
+
+describe('Music Video native bundles', () => {
+  it('uploads from the project list and navigates to the imported project', async () => {
+    listMusicVideoProjects.mockResolvedValue([]);
+    importMusicVideoBundle.mockResolvedValue({ project: { id: 'mv-imported' } });
+    render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    const input = await screen.findByLabelText('Import project bundle');
+    const file = new File(['bundle'], 'music-video.zip', { type: 'application/zip' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(importMusicVideoBundle).toHaveBeenCalledWith(file, { silent: true }));
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/music-video/mv-imported'));
+  });
+
+  it('offers the streaming export on the selected project', async () => {
+    listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
+    getMusicVideoProject.mockResolvedValue(PROJECT_WITH_CLIP);
+    render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Export project bundle' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
   });
 });

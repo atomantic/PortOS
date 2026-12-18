@@ -16,6 +16,7 @@ import {
   listMusicVideoProjectSummaries,
   listMusicVideoProjectVersions,
   createMusicVideoProject,
+  importMusicVideoBundle,
   cloneMusicVideoProject,
   updateMusicVideoProject,
   deleteMusicVideoProject,
@@ -93,6 +94,7 @@ export default function MusicVideo() {
   // The index and picker read bounded summaries; an open project is its own
   // single-record fetch (#10169), so neither load can fail the other.
   const [selectedProject, setSelectedProject] = useState(null);
+  const [bundleImporting, setBundleImporting] = useState(false);
   // The last failed/absent read of the open project, keyed by id so it never
   // outlives a navigation; it stays up during a retry and clears on success.
   const [selectedFault, setSelectedFault] = useState(null);
@@ -604,6 +606,16 @@ export default function MusicVideo() {
         subtitle={selected ? null : 'Beat-aware music videos — autopilot or hands-on'}
         actions={(
           <>
+            {selectedId ? <a className="port-studio-btn" href={`/api/music-video/${encodeURIComponent(selectedId)}/bundle-stream`} download>Export project bundle</a>
+              : <label className="port-studio-btn">{bundleImporting ? 'Importing…' : 'Import project bundle'}
+                <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
+                  const file = event.target.files?.[0]; event.target.value = '';
+                  if (!file || bundleImporting) return;
+                  setBundleImporting(true);
+                  try { const result = await importMusicVideoBundle(file, { silent: true }); navigate(`/music-video/${encodeURIComponent(result.project.id)}`); }
+                  catch (error) { toast.error(error?.message || 'Could not import Music Video bundle'); }
+                  finally { setBundleImporting(false); }
+                }} /></label>}
             <label htmlFor="mv-project-picker" className="sr-only">Project</label>
             <select
               id="mv-project-picker"
@@ -666,6 +678,11 @@ export default function MusicVideo() {
       />
 
       <div id={MUSIC_VIDEO_SCROLL_ID} className="min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6">
+        {!selected && <p className="mb-4 text-xs text-port-text-muted">Bundles currently support footage-based projects. Executable compositions, Blender, and some external dependencies are not supported.</p>}
+        {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-4">
+          {(selected.bundleImport.notes || []).map(note => <p key={note}>{note}</p>)}
+          {(selected.bundleImport.catalogReport || []).some(item => item.metadataMismatch || item.referenceMismatch) && <p>A reused Catalog item differs from the source. Review its references before rendering again.</p>}
+        </Banner>}
         {projectsError && !selected && (
           <Banner tone="error" size="md" title="Music video projects unavailable" className="mb-4" actions={(
             <button
