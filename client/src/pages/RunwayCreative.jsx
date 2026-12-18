@@ -319,7 +319,7 @@ export default function RunwayCreative() {
                   {preview?.key === requestKey && (
                     <div className="space-y-1 text-sm" aria-live="polite">
                       <p className="text-port-muted">Sent to {preview.model} exactly as written:</p>
-                      <pre className="whitespace-pre-wrap rounded border border-port-border p-2">{preview.prompt}</pre>
+                      <pre className="whitespace-pre-wrap break-words rounded border border-port-border p-2">{preview.prompt}</pre>
                       <p>{preview.settings.duration} seconds, {preview.settings.ratio}{preview.settings.resolution ? `, ${preview.settings.resolution}` : ''}{preview.settings.audio ? ', with generated audio' : ''}</p>
                       {preview.frames.map(({ role, filename }) => <p key={role}>{role === 'start' ? 'Start' : 'End'} frame: {filename}</p>)}
                       <p className="text-port-muted">Credits are billed by your Runway workspace; PortOS does not show an estimate before you generate.</p>
