@@ -4,27 +4,33 @@ import FilmLookControls from '../media/FilmLookControls.jsx';
 import FilmLookPreview from '../media/FilmLookPreview.jsx';
 import TemplateEffectsControls from './TemplateEffectsControls.jsx';
 import useFilmLookPresets from '../../hooks/useFilmLookPresets.js';
+import useFilmPlayheadFrame, { usePlayheadScene } from '../../hooks/useFilmPlayheadFrame.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
+import { scenePosterSrc } from '../../lib/musicVideoPreview.js';
 
-// The look on one shot's still, right above the sliders: a single SVG filter
-// evaluation per change, which a phone can afford where a playing video can't.
-function ShotSample({ shots, sample, onPick, look, previewLabel = null }) {
+const dockedPreviewElement = () => (typeof document === 'undefined' ? null : document.querySelector('[data-preview-picture]'));
+
+// The look on the playhead frame or a chosen shot's still/poster, right above the sliders:
+// a single SVG filter evaluation per change, which a phone can afford where a playing video can't.
+function ShotSample({ shots, sample, src, onPick, look, previewLabel = null }) {
   const selectId = useId();
-  if (!shots.length || !sample) return null;
+  if (!src) return null;
   return (
     <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
-      <div className="flex items-center gap-2 text-xs">
-        <label htmlFor={selectId} className="text-port-text-muted">Sample</label>
-        <select id={selectId} value={sample.scene.sceneId} onChange={(event) => onPick(event.target.value)}
-          className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 pointer-fine:sm:min-h-0">
-          {shots.map(({ scene, number }) => (
-            <option key={scene.sceneId} value={scene.sceneId}>Shot {number}{scene.sectionLabel ? ` · ${scene.sectionLabel}` : ''}</option>
-          ))}
-        </select>
-      </div>
+      {shots.length > 0 && sample && (
+        <div className="flex items-center gap-2 text-xs">
+          <label htmlFor={selectId} className="text-port-text-muted">Sample</label>
+          <select id={selectId} value={sample.scene.sceneId} onChange={(event) => onPick(event.target.value)}
+            className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 pointer-fine:sm:min-h-0">
+            {shots.map(({ scene, number }) => (
+              <option key={scene.sceneId} value={scene.sceneId}>Shot {number}{scene.sectionLabel ? ` · ${scene.sectionLabel}` : ''}</option>
+            ))}
+          </select>
+        </div>
+      )}
       <FilmLookPreview
-        src={`/data/images/${sample.scene.referenceImageId}`}
-        alt={`Shot ${sample.number}`}
+        src={src}
+        alt={sample ? `Shot ${sample.number}` : 'Playhead frame'}
         look={look}
         previewLabel={previewLabel}
         showControls
@@ -43,7 +49,7 @@ function ShotSample({ shots, sample, onPick, look, previewLabel = null }) {
  * filter, a footage render gets it as a finishing pass over the finished cut,
  * and a still is baked only from Film look in the image viewer.
  */
-export default function FilmLookPanel({ project, activeSceneId = null, onEditLocal, onSave }) {
+export default function FilmLookPanel({ project, activeSceneId = null, posters = null, songClock = null, onEditLocal, onSave }) {
   const saved = useFilmLookPresets();
   const overscanId = useId();
   const documentMode = project.composition?.mode === 'document';
@@ -53,12 +59,28 @@ export default function FilmLookPanel({ project, activeSceneId = null, onEditLoc
   const [overscanDraft, setOverscanDraft] = useState(null);
   const [pickedId, setPickedId] = useState(null);
   const [hovered, setHovered] = useState(null);
+  const scenes = project.scenes || [];
   const shots = useMemo(
-    () => (project.scenes || []).map((scene, index) => ({ scene, number: index + 1 })).filter(({ scene }) => scene.referenceImageId),
-    [project.scenes],
+    () => scenes
+      .map((scene, index) => ({
+        scene,
+        number: index + 1,
+        src: posters?.get(scene.sceneId) ?? scenePosterSrc(scene, scenes),
+      }))
+      .filter(({ src }) => Boolean(src)),
+    [scenes, posters],
   );
-  const sample = shots.find(({ scene }) => scene.sceneId === (pickedId || activeSceneId)) || shots[0] || null;
-  const sampleSrc = sample ? `/data/images/${sample.scene.referenceImageId}` : null;
+  const playheadHit = usePlayheadScene(scenes, songClock, activeSceneId, Boolean(songClock));
+  const followId = pickedId || playheadHit?.scene?.sceneId || activeSceneId;
+  const sample = shots.find(({ scene }) => scene.sceneId === followId) || shots[0] || null;
+  const livePlayheadSrc = useFilmPlayheadFrame({
+    container: dockedPreviewElement,
+    fallbackSrc: sample?.src || null,
+    songClock,
+    active: Boolean(songClock) && !pickedId,
+    revision: playheadHit?.scene?.sceneId || '',
+  });
+  const sampleSrc = pickedId ? (sample?.src || null) : (livePlayheadSrc || sample?.src || null);
 
   const commitOverscan = (raw) => {
     setOverscanDraft(null);
@@ -86,7 +108,7 @@ export default function FilmLookPanel({ project, activeSceneId = null, onEditLoc
         <span className="text-port-text-muted">% of each edge, cropped before the matte and the look</span>
       </div>
       {documentMode && <TemplateEffectsControls project={project} onChange={onEditLocal} onCommit={(patch) => { onEditLocal(patch); onSave(patch); }} />}
-      <ShotSample shots={shots} sample={sample} onPick={setPickedId} look={hovered?.look || project.filmLook} previewLabel={hovered?.label || null} />
+      <ShotSample shots={shots} sample={sample} src={sampleSrc} onPick={setPickedId} look={hovered?.look || project.filmLook} previewLabel={hovered?.label || null} />
       <FilmLookControls
         look={project.filmLook}
         compact

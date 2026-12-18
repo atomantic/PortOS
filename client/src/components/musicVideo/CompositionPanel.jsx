@@ -2,9 +2,10 @@ import { RenderFailure } from './RenderStatusPanel.jsx';
 import GradePanel from './GradePanel.jsx';
 import FilmLookPanel from './FilmLookPanel.jsx';
 import TypographyPanel from './TypographyPanel.jsx';
-import { Suspense } from 'react';
+import { Suspense, useMemo } from 'react';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { FILM_LOOK_ANCHOR, renderStyleLabel } from './compositionDraft.js';
+import { blenderShotPosters } from './shot/shotCardHelpers.js';
 import { MUSIC_VIDEO_MEDIA_MODE_LABELS, musicVideoMediaMode } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 
 // Render styles are mutually exclusive, so only the chosen style's panel is fetched.
@@ -31,7 +32,17 @@ export default function CompositionPanel({ board }) {
   const { project, locked, audioUrl } = board;
   const mode = project.composition?.mode;
   const blender = mode === 'blender';
-  const filmLook = <FilmLookPanel project={project} activeSceneId={board.activeSceneId} onEditLocal={board.editProjectLocal} onSave={board.saveProjectFields} />;
+  const posters = useMemo(() => blenderShotPosters(project, board.blender), [project, board.blender]);
+  const filmLook = (
+    <FilmLookPanel
+      project={project}
+      activeSceneId={board.activeSceneId}
+      posters={posters}
+      songClock={board.songClock}
+      onEditLocal={board.editProjectLocal}
+      onSave={board.saveProjectFields}
+    />
+  );
   const failure = <RenderFailure project={project} renderJob={board.renderJob} onPatchShots={board.onPatchShots} />;
   return (
     <>

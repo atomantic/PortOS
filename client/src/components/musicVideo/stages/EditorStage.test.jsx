@@ -4,10 +4,11 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
-import { PROJECT_WITH_CLIP, PROJECT_ANALYZED, MV_ROUTES, LocationProbe, NavTo, installMusicVideoPageHooks } from '../../../test/musicVideoPageMocks.jsx';
+import { PROJECT_WITH_CLIP, PROJECT_ANALYZED, MV_ROUTES, LocationProbe, NavTo, editResult, installMusicVideoPageHooks } from '../../../test/musicVideoPageMocks.jsx';
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { listMusicVideoProjects, renderMusicVideoExcerpt } from '../../../services/apiMusicVideo.js';
+import { listMusicVideoProjects, renderMusicVideoExcerpt, updateMusicVideoProject, updateMusicVideoScene } from '../../../services/apiMusicVideo.js';
+import { filmLookPreset } from '../../../lib/filmLook.js';
 
 // The effects library's canvas thumbnails need a real 2D context.
 vi.mock('../../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({ createMusicVideoGlitchPainter: () => () => {} }));
@@ -187,5 +188,82 @@ describe('MusicVideo editor page', () => {
     expect(screen.getByRole('button', { name: 'Clear Range' })).toBeDisabled();
     expect(screen.queryByRole('slider', { name: 'In point' })).not.toBeInTheDocument();
     expect(renderMusicVideoExcerpt).toHaveBeenCalledTimes(1);
+  });
+
+  it('edits whole-video and playhead-shot Film Look on the full editor with live playhead frame previews', async () => {
+    const observers = new Map();
+    vi.stubGlobal('ResizeObserver', vi.fn(function observer(callback) {
+      return {
+        observe: (element) => observers.set(element, callback),
+        disconnect: () => {
+          for (const [element, registered] of observers) {
+            if (registered === callback) observers.delete(element);
+          }
+        },
+      };
+    }));
+    const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,PLAYHEADFRAME');
+    try {
+      updateMusicVideoProject.mockImplementation(async (_id, patch) => ({
+        edit: editResult(PROJECT.scenes, [], { updatedAt: '2026-02-01T00:00:00.000Z', project: patch }),
+      }));
+      updateMusicVideoScene.mockImplementation(async (_id, sceneId, patch) => ({
+        ...PROJECT,
+        scenes: PROJECT.scenes.map((scene) => (scene.sceneId === sceneId ? { ...scene, ...patch } : scene)),
+      }));
+      listMusicVideoProjects.mockResolvedValue([{
+        ...PROJECT,
+        excerpts: [{ id: 'fixture', startSec: 0, endSec: 12, status: 'complete', filename: 'fixture.mp4' }],
+      }]);
+      renderAt('/music-video/mv-1/editor?play=excerpt:fixture');
+      const video = await screen.findByLabelText('Draft excerpt preview');
+      Object.defineProperties(video, {
+        readyState: { value: 4, configurable: true },
+        videoWidth: { value: 1280, configurable: true },
+        videoHeight: { value: 720, configurable: true },
+      });
+
+      const preview = screen.getByRole('complementary', { name: 'Preview' });
+      const timeline = screen.getByRole('region', { name: 'Timeline' });
+      const stage = [...observers.keys()].find((element) => element.parentElement?.role === 'tabpanel'
+        && element.contains(preview) && element.contains(timeline));
+      expect(stage).toBeDefined();
+      await act(async () => { observers.get(stage)([{ target: stage, contentRect: { width: 1024 } }]); });
+
+      // Switch the full-editor sidebar from Effects to Film Look.
+      const lookTab = screen.getByRole('tab', { name: /Film Look/ });
+      fireEvent.click(lookTab);
+      const lookRegion = screen.getByRole('region', { name: 'Film look' });
+      expect(within(lookRegion).getByTestId('film-look-image')).toHaveAttribute('src', 'data:image/jpeg;base64,PLAYHEADFRAME');
+      // Preset preview tiles also render over the live playhead frame instead of a static stand-in.
+      const kodakBtn = within(lookRegion).getByRole('button', { name: 'Kodak Vision3 500T' });
+      expect(kodakBtn.querySelector('img')).toHaveAttribute('src', 'data:image/jpeg;base64,PLAYHEADFRAME');
+
+      // Apply a film stock preset to the whole video from the full editor.
+      fireEvent.click(kodakBtn);
+      const vision500t = filmLookPreset('kodak-vision3-500t');
+      await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-1', { filmLook: vision500t }, expect.objectContaining({ silent: true })));
+      expect(lookTab).toHaveTextContent('On');
+
+      // Toggle live Film Look preview on the editor player.
+      const liveBtn = within(lookRegion).getByRole('button', { name: 'Live on player' });
+      const initialPressed = liveBtn.getAttribute('aria-pressed');
+      fireEvent.click(liveBtn);
+      expect(liveBtn).toHaveAttribute('aria-pressed', initialPressed === 'true' ? 'false' : 'true');
+
+      // Override the shot at the playhead directly from the Film Look tab.
+      const shotSelect = within(lookRegion).getByRole('combobox', { name: 'Film look' });
+      fireEvent.change(shotSelect, { target: { value: 'super8-trix' } });
+      await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-1', 's1', { filmLook: filmLookPreset('super8-trix') }, expect.objectContaining({ silent: true })));
+
+      // Tapping an in-shot effects lane on the timeline switches the sidebar straight back to Effects.
+      const inShotLane = within(timeline).getByRole('button', { name: /In-shot effects of Shot 1/ });
+      fireEvent.click(inShotLane);
+      expect(screen.getByRole('tab', { name: 'Effects' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('region', { name: 'Effects' })).toBeVisible();
+    } finally {
+      toDataURL.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

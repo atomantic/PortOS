@@ -1,12 +1,18 @@
 import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import useContainerWidth from '../../../hooks/useContainerWidth.js';
+import useFilmPlayheadFrame, { usePlayheadScene } from '../../../hooks/useFilmPlayheadFrame.js';
+import { Aperture, ChevronDown, ChevronUp, Zap } from '../../icons';
 import Drawer from '../../Drawer';
+import TabPills, { TabPanel } from '../../ui/TabPills.jsx';
 import ShotTimeline from '../shot/ShotTimeline.jsx';
+import EditorFilmLookPanel from './EditorFilmLookPanel.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/shotCardHelpers.js';
 import { reorderedSceneIds, timelineShots } from '../../../lib/musicVideoTimeline.js';
+import { scenePosterSrc } from '../../../lib/musicVideoPreview.js';
 import { plannedTransitions } from '../../../../../server/lib/musicVideo/musicVideoCutEffects.js';
+import { hasMusicVideoFilmLook } from '../../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { isLayeredComposition } from '../../../lib/musicVideoLayers.js';
 import { projectHasAudio } from '../../../lib/musicVideoStages.js';
 import { scenePlayableClipId } from '../../../../../server/lib/musicVideo/musicVideoSourceTake.js';
@@ -110,11 +116,39 @@ export default function EditorStage({ board }) {
     [layered, storyboardRows, project.cameras]);
   const [stageRef, stageWidth] = useContainerWidth();
   const wideStage = stageWidth >= WIDE_EDITOR_WIDTH;
+  const toolsPrefix = useId();
+  const [sideTab, setSideTab] = useState('effects');
+  const [narrowLookOpen, setNarrowLookOpen] = useState(false);
   const [libraryEl, setLibraryEl] = useState(null);
   const [previewCell, setPreviewCell] = useState(null);
   const previewWidth = usePreviewFit(wideStage ? previewCell : null);
   const [screenEl, setScreenEl] = useState(null);
   const screenHeight = useScreenFill(wideStage ? screenEl : null);
+  const posters = useMemo(() => blenderShotPosters(project, board.blender), [project, board.blender]);
+  const lookOpen = wideStage ? sideTab === 'look' : narrowLookOpen;
+  const playheadHit = usePlayheadScene(scenes, board.songClock, activeSceneId, wideStage || narrowLookOpen);
+  const playheadScene = playheadHit?.scene || null;
+  const playheadFallbackSrc = useMemo(() => {
+    if (playheadScene) {
+      const src = posters.get(playheadScene.sceneId) ?? scenePosterSrc(playheadScene, scenes);
+      if (src) return src;
+    }
+    for (const scene of scenes) {
+      const src = posters.get(scene.sceneId) ?? scenePosterSrc(scene, scenes);
+      if (src) return src;
+    }
+    return null;
+  }, [playheadScene, posters, scenes]);
+  const playheadFrameSrc = useFilmPlayheadFrame({
+    container: previewCell,
+    fallbackSrc: playheadFallbackSrc,
+    songClock: board.songClock,
+    active: wideStage || narrowLookOpen,
+    captureWhilePlaying: lookOpen,
+    revision: playheadScene?.sceneId || '',
+  });
+  const openEffectsTab = useCallback(() => setSideTab('effects'), []);
+  const lookActive = hasMusicVideoFilmLook(project);
   // Audio layers over the song: shown at once, saved in order with the board's other project saves.
   const editAudioLayers = (audioLayers) => {
     board.editProjectLocal({ audioLayers });
@@ -159,11 +193,12 @@ export default function EditorStage({ board }) {
   };
   const timeline = (
     <ShotTimeline project={project} activeSceneId={activeSceneId} songClock={board.songClock} shotName={shotName}
-      posters={blenderShotPosters(project, board.blender)}
+      posters={posters} playheadPicture={playheadFrameSrc}
       onSeek={board.seekInSong} onOpenShot={openShot}
       onMoveCut={board.locked ? null : (sceneId, edge, t) => (edge === 'end' ? board.onMoveSceneEnd(sceneId, t) : board.onMoveSceneStart(sceneId, t))}
       onReorder={board.locked || orderOwned ? null : reorder}
       effectOptions={effectOptions} onEditShot={board.locked ? null : editShot}
+      onOpenEffects={wideStage ? openEffectsTab : null}
       onSplitShot={board.locked || orderOwned || !board.onSplitScene ? null : (sceneId, atSec) => board.onSplitScene(sceneId, null, atSec)}
       onPreview={(t, play, songOnly) => board.seekInSong?.(t, { play, pause: !play, songOnly })}
       range={board.editorRange} onRangeChange={board.setEditorRange}
@@ -172,7 +207,29 @@ export default function EditorStage({ board }) {
       onAddAudioLayer={board.replaceProject ? addAudioLayer : null}
       onEditAudioLayers={board.saveProjectFields ? editAudioLayers : null} />
   );
-  const panelCls = 'min-h-0 overflow-y-auto rounded-lg border border-port-border bg-port-card';
+  const filmLookPanel = (
+    <EditorFilmLookPanel
+      project={project}
+      playheadScene={playheadScene}
+      playheadFrameSrc={playheadFrameSrc}
+      posters={posters}
+      shotName={shotName}
+      locked={board.locked}
+      onEditLocal={board.editProjectLocal}
+      onSave={board.saveProjectFields}
+      onEditShot={board.locked ? null : editShot}
+    />
+  );
+  const panelCls = 'min-h-0 rounded-lg border border-port-border bg-port-card';
+  const sideTabs = [
+    { id: 'effects', label: 'Effects', icon: Zap },
+    {
+      id: 'look',
+      label: 'Film Look',
+      icon: Aperture,
+      trailing: lookActive ? <span className="rounded bg-port-accent/20 px-1 py-px text-[10px] text-port-accent">On</span> : null,
+    },
+  ];
   return (
     <div ref={stageRef} className="min-w-0">
       <div ref={setScreenEl} style={wideStage && screenHeight ? { height: screenHeight } : undefined}
@@ -180,11 +237,47 @@ export default function EditorStage({ board }) {
           ? 'grid h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-3rem)] min-h-[32rem] grid-rows-[minmax(0,1fr)_auto] gap-3'
           : 'space-y-3'}>
         <div className={wideStage ? 'flex min-h-0 min-w-0 gap-3' : undefined}>
-          {wideStage && <section ref={setLibraryEl} aria-label="Effects" className={`${panelCls} w-[clamp(16rem,28%,24rem)] shrink-0`} />}
+          {wideStage && (
+            <div className={`${panelCls} flex w-[clamp(16rem,28%,24rem)] shrink-0 flex-col overflow-hidden`}>
+              <TabPills
+                tabs={sideTabs}
+                activeTab={sideTab}
+                onChange={setSideTab}
+                variant="underline"
+                size="sm"
+                stretch
+                ariaLabel="Editor tools"
+                controlsIdPrefix={toolsPrefix}
+                className="shrink-0"
+              />
+              <TabPanel prefix={toolsPrefix} tabId={sideTab} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <section ref={setLibraryEl} aria-label="Effects" hidden={sideTab !== 'effects'} className="min-h-0 flex-1 overflow-y-auto" />
+                {sideTab === 'look' && <div className="min-h-0 flex-1 overflow-y-auto p-2.5">{filmLookPanel}</div>}
+              </TabPanel>
+            </div>
+          )}
           <div ref={setPreviewCell} className={wideStage ? 'flex min-h-0 min-w-0 flex-1 items-start justify-center overflow-y-auto' : undefined}>
             <div className="w-full min-w-0" style={wideStage && previewWidth > 0 ? { maxWidth: previewWidth } : undefined}>{board.previewDock}</div>
           </div>
         </div>
+        {!wideStage && (
+          <div className={panelCls}>
+            <button
+              type="button"
+              aria-expanded={narrowLookOpen}
+              onClick={() => setNarrowLookOpen((open) => !open)}
+              className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs font-medium text-port-text pointer-fine:sm:min-h-[34px]"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Aperture size={14} className="text-port-accent" aria-hidden="true" />
+                Film Look
+                {lookActive && <span className="rounded bg-port-accent/20 px-1.5 py-px text-[10px] text-port-accent">On</span>}
+              </span>
+              {narrowLookOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+            </button>
+            {narrowLookOpen && <div className="border-t border-port-border p-2.5">{filmLookPanel}</div>}
+          </div>
+        )}
         <div className={wideStage ? 'max-h-[45dvh] min-h-0 overflow-y-auto' : undefined}>{timeline}</div>
       </div>
       {/* The shot draws its own header (thumbnail, timing, previous / next, close). */}
