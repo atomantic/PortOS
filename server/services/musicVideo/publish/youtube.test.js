@@ -57,19 +57,27 @@ describe.each([['YouTube', youtubeAdapter], ['YouTube Shorts', shortsAdapter]])(
     expect(page.log.some(([kind]) => kind === 'setFiles')).toBe(false);
   });
 
-  it('answers the not-for-kids, no-paid-promotion and altered-content radios and picks Public', async () => {
+  it('does not touch either AI disclosure radio by default and picks Public', async () => {
     const page = fakePage();
     await adapter.prepare(page, payload);
     const hits = clicked(page).join('\n');
     expect(hits).toContain('VIDEO_MADE_FOR_KIDS_NOT_MFK');
     expect(hits).toContain('VIDEO_PAID_PRODUCT_PLACEMENT_NO');
-    expect(hits).toContain('VIDEO_HAS_ALTERED_CONTENT_YES');
+    expect(hits).not.toContain('VIDEO_HAS_ALTERED_CONTENT');
     expect(hits).toContain('name=PUBLIC');
     expect(hits).not.toContain('#done-button');
     expect(page.log).toContainEqual(['setFiles', 'input[type=file][name=Filedata]', '/v/song.mp4']);
   });
 
-  it('fails the draft when a required disclosure radio is missing', async () => {
+  it.each(['yes', 'no'])('sets only the requested AI disclosure (%s)', async (youtubeAiDisclosure) => {
+    const page = fakePage();
+    await adapter.prepare(page, { ...payload, youtubeAiDisclosure });
+    expect(clicked(page).filter((sel) => sel.includes('VIDEO_HAS_ALTERED_CONTENT'))).toEqual([
+      `tp-yt-paper-radio-button[name=VIDEO_HAS_ALTERED_CONTENT_${youtubeAiDisclosure.toUpperCase()}]`,
+    ]);
+  });
+
+  it('fails the draft when the selected disclosure radio is missing', async () => {
     const page = fakePage();
     const base = page.locator;
     page.locator = (sel) => {
@@ -77,7 +85,7 @@ describe.each([['YouTube', youtubeAdapter], ['YouTube Shorts', shortsAdapter]])(
       if (/ALTERED_CONTENT/.test(sel)) el.click = async () => { throw new Error('Timeout 60000ms exceeded'); };
       return el;
     };
-    await expect(adapter.prepare(page, payload)).rejects.toThrow(/disclose altered or synthetic content/);
+    await expect(adapter.prepare(page, { ...payload, youtubeAiDisclosure: 'yes' })).rejects.toThrow(/set AI disclosure to yes/);
   });
 
   it('leaves captions for the director when Studio shows no subtitles control', async () => {

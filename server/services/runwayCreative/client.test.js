@@ -21,8 +21,7 @@ describe('Runway Creative MCP wire protocol', () => {
     });
     vi.stubGlobal('fetch', remote);
     const client = await openCreativeMcp('test-bearer');
-    expect(await client.listTools()).toEqual([{ name: 'generate_video' }, { name: 'list_models' }, { name: 'get_model' }]);
-    await expect(client.call('generate_speech', {})).rejects.toThrow('Unsupported');
+    expect(await client.listTools()).toEqual([{ name: 'generate_video' }, { name: 'list_models' }, { name: 'get_model' }, { name: 'generate_speech' }]);
     await expect(client.call('run_workflow', {})).rejects.toThrow('Unsupported');
     await client.close();
     expect(remote.mock.calls[2]).toEqual([

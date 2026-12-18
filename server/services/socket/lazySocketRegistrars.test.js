@@ -10,6 +10,7 @@ const REAL = {
   shell: () => import('../../sockets/shell.js').then((m) => m.registerShellHandlers),
   logs: () => import('../../sockets/logs.js').then((m) => m.registerLogHandlers),
   iterm: () => import('../../sockets/iterm.js').then((m) => m.registerItermHandlers),
+  processes: () => import('../../sockets/processes.js').then((m) => m.registerProcessHandlers),
 };
 
 describe('lazy socket registrar manifests', () => {

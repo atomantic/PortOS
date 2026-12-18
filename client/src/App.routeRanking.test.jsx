@@ -20,6 +20,41 @@ vi.mock('./hooks/useDocumentTitle.js', () => ({ default: () => {} }));
 vi.mock('./components/featureUsage/useFeatureUsageBeacon', () => ({ default: () => {} }));
 
 import App from './App.jsx';
+import AiRoutes from './routes/AiRoutes';
+import AppsRoutes from './routes/AppsRoutes';
+import CatalogRoutes from './routes/CatalogRoutes';
+import CodeAnimationRoutes from './routes/CodeAnimationRoutes';
+import DevToolsRoutes from './routes/DevToolsRoutes';
+import FableLoomRoutes from './routes/FableLoomRoutes';
+import ModelsRoutes from './routes/ModelsRoutes';
+import MusicVideoRoutes from './routes/MusicVideoRoutes';
+import MediaRoutes from './routes/MediaRoutes';
+import PipelineRoutes from './routes/PipelineRoutes';
+import RoundsRoutes from './routes/RoundsRoutes';
+import SongbookRoutes from './routes/SongbookRoutes';
+import ThreeDRoutes from './routes/ThreeDRoutes';
+import UniversesRoutes from './routes/UniversesRoutes';
+
+// Each domain module mounted from App.jsx as `<Route path="<prefix>/*" />`. The
+// ranking below is asserted over the whole flattened table, so every module's
+// routes are spliced back in under their prefix.
+const DOMAIN_MODULES = {
+  ai: AiRoutes,
+  apps: AppsRoutes,
+  catalog: CatalogRoutes,
+  'code-animation': CodeAnimationRoutes,
+  devtools: DevToolsRoutes,
+  fableloom: FableLoomRoutes,
+  models: ModelsRoutes,
+  'music-video': MusicVideoRoutes,
+  pipeline: PipelineRoutes,
+  universes: UniversesRoutes,
+  media: MediaRoutes,
+  '3d': ThreeDRoutes,
+  rounds: RoundsRoutes,
+  songbook: SongbookRoutes,
+};
+const mountedPrefixes = [];
 
 let router;
 let routeTree;
@@ -47,6 +82,35 @@ function probeTree(children, parent = '') {
       { element: <RouteProbe label={label} Outlet={router.Outlet} /> },
       child.props.children ? probeTree(child.props.children, full) : undefined,
     );
+  });
+}
+
+// A module's routes with `prefix` restored. Its `*` fallback is dropped: App's
+// own catch-all is what the flat table had. A shell left with no routes goes too.
+function prefixRoutes(children, prefix) {
+  return Children.toArray(children).flatMap((child) => {
+    if (!isValidElement(child)) return [child];
+    const { path, index, children: nested } = child.props;
+    if (path === '*') return [];
+    if (path == null && !index) {
+      const inner = prefixRoutes(nested, prefix);
+      return inner.length ? [cloneElement(child, undefined, inner)] : [];
+    }
+    // `path="/"` is a module's own layout route over its index and children.
+    return [cloneElement(child, { path: index || path === '/' ? prefix : `${prefix}/${path}`, index: undefined })];
+  });
+}
+
+function expandDomainModules(children) {
+  return Children.toArray(children).flatMap((child) => {
+    if (!isValidElement(child)) return [child];
+    if (child.type === Fragment) return [<Fragment key={child.key}>{expandDomainModules(child.props.children)}</Fragment>];
+    const prefix = child.props.path?.endsWith('/*') ? child.props.path.slice(0, -2) : null;
+    if (prefix && DOMAIN_MODULES[prefix]) {
+      mountedPrefixes.push(prefix);
+      return prefixRoutes(DOMAIN_MODULES[prefix]().props.children, prefix);
+    }
+    return [child.props.children ? cloneElement(child, undefined, expandDomainModules(child.props.children)) : child];
   });
 }
 
@@ -85,7 +149,11 @@ describe('App.jsx route ranking', () => {
     router = await vi.importActual('./lib/router/index.js');
     const { unmount } = render(<router.MemoryRouter><App /></router.MemoryRouter>);
     unmount();
-    routeTree = probeTree(captured.routes);
+    routeTree = probeTree(expandDomainModules(captured.routes));
+  });
+
+  it('splices in every domain module App.jsx mounts', () => {
+    expect([...mountedPrefixes].sort()).toEqual(Object.keys(DOMAIN_MODULES).sort());
   });
 
   it('captures the whole route table', () => {

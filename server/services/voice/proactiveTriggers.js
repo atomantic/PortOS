@@ -37,7 +37,6 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { errorEvents } from '../../lib/errorHandler.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import { getNotifications, notificationEvents } from '../notifications.js';
-import { speakProactive as defaultSpeak } from './proactiveSpeech.js';
 import { getVoiceConfig } from './config.js';
 import { TIMED_COOLDOWN_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
 
@@ -68,6 +67,13 @@ export const DEFAULT_ESCALATE_AFTER_MINUTES = 10;
 const defaultRequestCall = async (input) => {
   const { requestUserCall } = await import('../persistent/persistentMindCallCapability.js');
   return requestUserCall(input);
+};
+
+// Imported lazily: proactiveSpeech.js pulls in TTS synthesis, which nothing needs
+// until a trigger actually speaks.
+const defaultSpeak = async (...args) => {
+  const { speakProactive } = await import('./proactiveSpeech.js');
+  return speakProactive(...args);
 };
 
 // Spoken lines should be short — synthesis is capped at MAX_PROACTIVE_TEXT_LEN

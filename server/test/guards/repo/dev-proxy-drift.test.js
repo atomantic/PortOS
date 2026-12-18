@@ -81,9 +81,9 @@ const navPaths = NAV_COMMANDS.map((command) => command.path);
  * would mean pulling a JSX parser into the SERVER test runner, whose CI job
  * installs only the server's dependencies — so this tracks depth itself.
  */
-function clientRoutePaths(source) {
+function clientRoutePaths(source, base = []) {
   const paths = [];
-  const stack = [];
+  const stack = [...base];
   // Drive off BOTH tags: the closer is what unwinds nesting. Reading only
   // openers makes the stack grow forever, so everything after the first
   // container route inherits its segment (`/sprites` becomes `/media/sprites`)
@@ -119,6 +119,16 @@ function clientRoutePaths(source) {
     }
     if (!selfClosing) stack.push(path);
     TAGS.lastIndex = end + 1;
+  }
+  return paths;
+}
+
+/** App.jsx's routes plus those of every lazy domain module it mounts (`<Route path="x/*" element={<XRoutes />}>`). */
+function appRoutePaths() {
+  const app = read('client/src/App.jsx');
+  const paths = clientRoutePaths(app);
+  for (const [, prefix, component] of app.matchAll(/path="([^"]+)\/\*" element=\{<(\w+Routes)\s*\/>\}/g)) {
+    paths.push(...clientRoutePaths(read(`client/src/routes/${component}.jsx`), [prefix]));
   }
   return paths;
 }
@@ -171,13 +181,13 @@ describe('the asset table vs what the server mounts', () => {
 });
 
 describe('server-owned prefixes vs the client router', () => {
-  const routePaths = [...new Set([...navPaths, ...clientRoutePaths(read('client/src/App.jsx'))])];
+  const routePaths = [...new Set([...navPaths, ...appRoutePaths()])];
 
   it('resolves App.jsx\'s nesting in BOTH directions', () => {
     // Asserting on the UNION would prove nothing — NAV_COMMANDS alone satisfies
     // it, so `clientRoutePaths` could return [] and stay green. Both halves of
     // the scan get their own probe because each fails silently, as a PASS:
-    const scanned = clientRoutePaths(read('client/src/App.jsx'));
+    const scanned = appRoutePaths();
 
     // ...a child must inherit its parent's segment (a per-tag regex ends at the
     // `>` inside `element={<MediaGen />}` and reads this as a sibling, `/image`);
@@ -190,6 +200,9 @@ describe('server-owned prefixes vs the client router', () => {
     expect(scanned).toContain('/sprites');
     expect(scanned).toContain('/writers-room');
     expect(routePaths).toContain('/data');
+
+    // ...and a lazy domain module's routes resolve under their mount prefix.
+    expect(scanned).toContain('/devtools/dashboard');
   });
 
   it('declares every client route that lives under a server-owned prefix', () => {

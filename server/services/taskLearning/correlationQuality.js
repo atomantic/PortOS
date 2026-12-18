@@ -29,7 +29,7 @@ export const CORRELATION_QUALITY_THRESHOLD = 0.8;
  *   risky, computed from history BEFORE this completion (a genuine prediction,
  *   not leakage). bad — did the run actually fail or miss its declared criteria.
  */
-export function recordCorrelationSample(data, { taskType, tier, predictedRisk, bad } = {}) {
+export function recordCorrelationSample(data, { taskType, tier, predictedRisk, bad, at } = {}) {
   if (!data) return data;
   if (!Array.isArray(data.correlationWindow)) data.correlationWindow = [];
 
@@ -38,7 +38,7 @@ export function recordCorrelationSample(data, { taskType, tier, predictedRisk, b
     tier: tier ?? null,
     predictedRisk: !!predictedRisk,
     bad: !!bad,
-    recordedAt: new Date().toISOString()
+    recordedAt: at || new Date().toISOString()
   });
 
   if (data.correlationWindow.length > MAX_CORRELATION_SAMPLES) {

@@ -147,4 +147,53 @@ describe('TaskLearning - resetTaskTypeLearning', () => {
     // 100000 - 500000 would be -400000; the clamp pins it at 0.
     expect(savedData.totals.successDurationMs).toBe(0);
   });
+
+  it('purges only the reset type\'s byTaskTypeExecution buckets', async () => {
+    const data = makeLearningData({
+      byTaskTypeExecution: {
+        'self-improve:ui|p|m|default': { completed: 5, succeeded: 5 },
+        'self-improve:ui|p|m|high': { completed: 5, succeeded: 5 },
+        'user-task|p|m|default': { completed: 5, succeeded: 5 }
+      }
+    });
+    readFile.mockResolvedValue(JSON.stringify(data));
+
+    await resetTaskTypeLearning('self-improve:ui');
+
+    expect(Object.keys(savedData.byTaskTypeExecution)).toEqual(['user-task|p|m|default']);
+  });
+
+  it('unwinds byModelTier.successDurationMs and keeps avgDurationMs accurate', async () => {
+    const data = makeLearningData({
+      byTaskType: {
+        'self-improve:ui': { completed: 10, succeeded: 5, failed: 5, totalDurationMs: 100000, successDurationMs: 50000, avgDurationMs: 10000, successRate: 50 },
+        'user-task': { completed: 10, succeeded: 10, failed: 0, totalDurationMs: 100000, avgDurationMs: 10000, successRate: 100 }
+      },
+      routingAccuracy: { 'self-improve:ui': { 'user-specified': { succeeded: 5, failed: 5 } } },
+      byModelTier: {
+        'user-specified': { completed: 20, succeeded: 15, failed: 5, totalDurationMs: 200000, successDurationMs: 150000, avgDurationMs: 10000 }
+      },
+      totals: { completed: 20, succeeded: 15, failed: 5, totalDurationMs: 200000, successDurationMs: 150000 }
+    });
+    readFile.mockResolvedValue(JSON.stringify(data));
+
+    await resetTaskTypeLearning('self-improve:ui');
+
+    const tier = savedData.byModelTier['user-specified'];
+    expect(tier.successDurationMs).toBe(100000);
+    expect(tier.avgDurationMs).toBe(10000);
+  });
+
+  it('never drives totals negative', async () => {
+    const data = makeLearningData({
+      totals: { completed: 1, succeeded: 0, failed: 0, totalDurationMs: 10, avgDurationMs: 0 }
+    });
+    readFile.mockResolvedValue(JSON.stringify(data));
+
+    await resetTaskTypeLearning('self-improve:ui');
+
+    for (const f of ['completed', 'succeeded', 'failed', 'totalDurationMs']) {
+      expect(savedData.totals[f]).toBeGreaterThanOrEqual(0);
+    }
+  });
 });

@@ -20,7 +20,7 @@ vi.mock('../services/musicVideo/render.js', () => ({
   renderMusicVideoVariant: vi.fn(async (_projectId, variant) => { h.variant = variant; return { jobId: 'job-variant-1' }; }),
 }));
 vi.mock('../services/musicVideo/publish/payloads.js', () => ({
-  buildPublishPayload: vi.fn(() => ({ video: { dir: 'videos', name: 'kit-master.mp4' }, title: 'Example Song', description: 'About the song', tags: [], thumbnail: null, captions: null })),
+  buildPublishPayload: vi.fn((_target, _project, { youtubeAiDisclosure }) => ({ youtubeAiDisclosure, video: { dir: 'videos', name: 'kit-master.mp4' }, title: 'Example Song', description: 'About the song', tags: [], thumbnail: null, captions: null })),
 }));
 vi.mock('../services/musicVideo/publish/browser.js', () => ({
   serializeBrowserOperation: (fn) => fn(),
@@ -72,7 +72,7 @@ describe('festival variant routes', () => {
     await expect(call('post', '/:id/festival-variants', { id }, { festival: 'example ai film festival' })).rejects.toThrow(/already has a variant/);
     await expect(call('post', '/:id/festival-variants/:variantId/render', { id, variantId: variant.id })).rejects.toThrow(/Render the final video first/);
 
-    await projects.updateProject(id, READY);
+    await projects.updateProject(id, { ...READY, publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'yes' } } } });
     const params = { id, variantId: variant.id };
     expect(await call('post', '/:id/festival-variants/:variantId/render', params)).toEqual({ jobId: 'job-variant-1' });
     const rendered = h.variant.apply(await projects.getProject(id));
@@ -91,7 +91,7 @@ describe('festival variant routes', () => {
     await writeFile(join(PATHS.videos, 'variant.mp4'), 'video');
     listed = await call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' });
     expect(youtubeAdapter.prepare).toHaveBeenCalledWith(h.pages[0], expect.objectContaining({
-      visibility: 'unlisted', title: 'Example Song (Example AI Film Festival)', video: { path: join(PATHS.videos, 'variant.mp4') },
+      visibility: 'unlisted', youtubeAiDisclosure: 'yes', title: 'Example Song (Example AI Film Festival)', video: { path: join(PATHS.videos, 'variant.mp4') },
     }));
     expect(listed.variants[0].publications['youtube-unlisted']).toMatchObject({ state: 'current', url: 'https://youtu.be/example01', historyId: 'job-variant-1' });
     await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' })).rejects.toThrow(/Publish again/);

@@ -534,6 +534,11 @@ export async function cancelJob(jobId) {
       await persist();
       return { ok: true, status: 'canceling' };
     }
+    if (runningJob.verifyingImage) {
+      // The image is already published; stop verification and complete it.
+      runningJob.verifyingImage.abort(new Error('Canceled during image verification'));
+      return { ok: true, status: 'canceling' };
+    }
     if (isRemoteMediaJob(runningJob) || isTopazUpscale(runningJob)) {
       // Durable intent precedes the adapter call so boot recovery resumes
       // cancellation rather than silently resurrecting the remote render.

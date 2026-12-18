@@ -400,8 +400,61 @@ describe('mediaJobQueue', () => {
     imageGenEvents.emit('completed', { generationId: reroll.id, filename: 'reroll.png' });
     await waitFor(() => mediaJobQueue.getJob(reroll.id).status === 'completed');
     expect(stubs.verifyImage).toHaveBeenCalledTimes(2);
-    expect(stubs.verifyImage).toHaveBeenLastCalledWith({ filename: 'reroll.png', prompt: params.prompt, profileId: params.verificationProfileId });
+    expect(stubs.verifyImage).toHaveBeenLastCalledWith({ filename: 'reroll.png', prompt: params.prompt, profileId: params.verificationProfileId, signal: expect.any(AbortSignal) });
     expect(mediaJobQueue.listJobs()).toHaveLength(3);
+  });
+
+  it('keeps a published image completed while slow verification outlasts the idle watchdog', async () => {
+    process.env.MEDIA_JOB_WATCHDOG_IMAGE_MS = '50';
+    await importFresh();
+    try {
+      stubs.generateImage.mockResolvedValue({});
+      let release;
+      stubs.verifyImage.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'slow vlm', verifyImage: true } });
+      await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+      imageGenEvents.emit('completed', { generationId: jobId, filename: 'slow.png' });
+      await waitFor(() => stubs.verifyImage.mock.calls.length === 1);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(mediaJobQueue.getJob(jobId).status).toBe('running');
+      release({ verdict: 'pass' });
+      await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+      expect(mediaJobQueue.getJob(jobId).result).toMatchObject({ filename: 'slow.png', verification: { verdict: 'pass' } });
+    } finally { delete process.env.MEDIA_JOB_WATCHDOG_IMAGE_MS; }
+  });
+
+  it('aborts in-flight verification on cancel and still completes the published image', async () => {
+    stubs.generateImage.mockResolvedValue({});
+    let seen;
+    stubs.verifyImage.mockImplementation(({ signal }) => new Promise((_resolve, reject) => {
+      seen = signal;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }));
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'cancel vlm', verifyImage: true } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'cancel.png' });
+    await waitFor(() => stubs.verifyImage.mock.calls.length === 1);
+    const result = await mediaJobQueue.cancelJob(jobId);
+    expect(result).toMatchObject({ ok: true, status: 'canceling' });
+    expect(seen.aborted).toBe(true);
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+    expect(mediaJobQueue.getJob(jobId).result.filename).toBe('cancel.png');
+  });
+
+  it('completes a finished profiled image when cancel aborts its verification', async () => {
+    stubs.generateImageCodex.mockResolvedValue({});
+    stubs.finishVisualProfile.mockImplementation(async ({ result }) => ({ ...result, filename: 'example-finished.png' }));
+    stubs.verifyImage.mockImplementation(({ signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }));
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'Example', visualProfile: { version: 1 }, verifyImage: true } });
+    await waitFor(() => stubs.generateImageCodex.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'example-source.png' });
+    await waitFor(() => stubs.verifyImage.mock.calls.length === 1);
+    expect(await mediaJobQueue.cancelJob(jobId)).toMatchObject({ ok: true, status: 'canceling' });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status !== 'running');
+    expect(mediaJobQueue.getJob(jobId)).toMatchObject({ status: 'completed', result: { filename: 'example-finished.png' } });
+    expect(mediaJobQueue.listJobs().some(job => job.params.parentJobId === jobId)).toBe(false);
   });
 
   it('verifies a profiled peer render and submits a fresh peer reroll with the next seed', async () => {

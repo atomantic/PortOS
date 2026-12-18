@@ -209,6 +209,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   socialFormat: z.enum(['youtube', 'native']),
   linksComment: z.boolean(),
   includeChapters: z.boolean(),
+  youtubeAiDisclosure: z.enum(['studio', 'yes', 'no']),
   // Facebook: turn on the post's AI label (default on).
   aiLabel: z.boolean(),
   territory: z.string().max(40),
@@ -252,7 +253,8 @@ export const musicVideoPublishPrepareSchema = z.object({
 const postOptionValue = z.union([z.string().max(25000), z.boolean(), z.number().finite()]);
 
 const postOptionsEntry = z.object(Object.fromEntries(Object.keys(musicVideoPublishPrepareSchema.shape)
-  .filter((k) => k !== 'again').map((k) => [k, postOptionValue]))).partial().strict();
+  .filter((k) => k !== 'again').map((k) => [k, postOptionValue])))
+  .extend({ youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure }).partial().strict();
 
 const musicVideoPublishPostOptionsSchema = z.object(Object.fromEntries(MUSIC_VIDEO_PUBLISH_TARGETS
   .map((t) => [t, postOptionsEntry]))).partial().strict();

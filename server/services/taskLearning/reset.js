@@ -10,6 +10,7 @@
  */
 
 import { ownRecord } from '../../lib/objects.js';
+import { EXECUTION_KEY_SEPARATOR } from '../../lib/executionDurationKey.js';
 import {
   withLock,
   calculateDurationETA,
@@ -94,7 +95,7 @@ export async function resetTaskTypeLearning(taskType) {
  *
  * Unwinds: `totals` (+ recomputed max/ETA), `errorPatterns`, `byModelTier` (via
  * `routingAccuracy`, which must be read BEFORE it is deleted), `routingAccuracy`,
- * `byTaskType`, `failureSignatures` (#2619), and `correlationWindow` (#2619).
+ * `byTaskType`, `byTaskTypeExecution`, `failureSignatures` (#2619), and `correlationWindow` (#2619).
  *
  * Does NOT touch `environmentalFailures` — that is a separate ledger fed only by
  * real outages, so removing it is a policy decision belonging to the caller (see
@@ -114,10 +115,10 @@ export function removeTaskTypeFromLearningData(data, taskType) {
   // loadLearningData applies at runtime haven't been layered on — and an aggregate
   // this function throws on would block boot rather than repair anything.
   if (data.totals && typeof data.totals === 'object') {
-    data.totals.completed -= metrics.completed;
-    data.totals.succeeded -= metrics.succeeded;
-    data.totals.failed -= metrics.failed;
-    data.totals.totalDurationMs -= metrics.totalDurationMs;
+    data.totals.completed = Math.max(0, (Number(data.totals.completed) || 0) - (Number(metrics.completed) || 0));
+    data.totals.succeeded = Math.max(0, (Number(data.totals.succeeded) || 0) - (Number(metrics.succeeded) || 0));
+    data.totals.failed = Math.max(0, (Number(data.totals.failed) || 0) - (Number(metrics.failed) || 0));
+    data.totals.totalDurationMs = Math.max(0, (Number(data.totals.totalDurationMs) || 0) - (Number(metrics.totalDurationMs) || 0));
     if (data.totals.successDurationMs) {
       data.totals.successDurationMs = Math.max(0, data.totals.successDurationMs - (metrics.successDurationMs || 0));
     }
@@ -155,8 +156,13 @@ export function removeTaskTypeFromLearningData(data, taskType) {
         if (tierTotal > 0 && metrics.avgDurationMs > 0) {
           tierMetrics.totalDurationMs = Math.max(0, tierMetrics.totalDurationMs - (metrics.avgDurationMs * tierTotal));
         }
+        // Same per-succeeded estimate for the success-only sum that ETA reads first.
+        if (counts.succeeded > 0 && metrics.succeeded > 0 && metrics.successDurationMs > 0) {
+          const share = (metrics.successDurationMs / metrics.succeeded) * counts.succeeded;
+          tierMetrics.successDurationMs = Math.max(0, (tierMetrics.successDurationMs || 0) - share);
+        }
         tierMetrics.avgDurationMs = tierMetrics.completed > 0
-          ? Math.round(tierMetrics.totalDurationMs / tierMetrics.completed)
+          ? calculateDurationETA(tierMetrics).avgDurationMs
           : 0;
         // Clean up empty tiers
         if (tierMetrics.completed <= 0) {
@@ -169,6 +175,12 @@ export function removeTaskTypeFromLearningData(data, taskType) {
 
   // Remove the task type entry
   delete data.byTaskType[taskType];
+
+  // Execution-scoped ETA buckets (`taskType|provider|model|effort`) outrank
+  // byTaskType in getTaskDurationEstimate, so leaving them keeps pre-reset ETAs live.
+  for (const key of Object.keys(data.byTaskTypeExecution || {})) {
+    if (key.split(EXECUTION_KEY_SEPARATOR)[0] === taskType) delete data.byTaskTypeExecution[key];
+  }
 
   // Purge the task type's samples from the enriched failure signatures (#2619).
   // Each `recent[]` sample carries its `taskType` and drives

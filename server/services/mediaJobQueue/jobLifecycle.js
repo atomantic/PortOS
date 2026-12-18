@@ -55,6 +55,7 @@ async function verifyCompletedImage(job, result, enqueueJob, signal) {
         filename: result.filename,
         prompt: job.params?.remoteMedia?.request?.prompt ?? job.params?.reviewedReferenceRequest?.prompt ?? job.params?.prompt ?? '',
         profileId: job.params?.verificationProfileId || vs?.defaultProfileId,
+        signal,
       }).catch(() => null);
       if (verification) {
         result.verification = verification;
@@ -141,11 +142,9 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, enqueueJob
             const finished = await finishVisualProfileImage({ result, profile: job.params.visualProfile,
               revision: job.params.visualProfileRevision, applyFilmFinish, signal: controller.signal, onCleanupFailure: () => permit.markUnsettled() });
             controller.signal.throwIfAborted();
-            if (finished.filename) {
-              clearTimeout(finishWatchdog);
-              await verifyCompletedImage(job, finished, enqueueJob, controller.signal);
-              controller.signal.throwIfAborted();
-            }
+            // The finished image is published; an abort during verification only
+            // skips the reroll and must not discard it as a failed finish.
+            if (finished.filename) await verifyCompletedImage(job, finished, enqueueJob, controller.signal);
             await terminate('completed', j => { recordRefs(j); j.result = finished; }, remoteInputsDisposable === true);
           } catch (error) {
             await terminate(job.cancelRequested ? 'canceled' : 'failed', j => {
@@ -161,8 +160,21 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, enqueueJob
       // A gallery upscale already verifies its measured output. Generation
       // verification can invoke a model and reroll based on a render prompt.
       if (job.kind === 'image' && job.params?.mode !== 'realesrgan' && result?.filename) {
+        if (job.verifyingImage || !canRequestCancellation(job)) return;
+        // The image is already published and VLM passes emit no progress, so the
+        // idle watchdog must not fail it; a bounded, cancelable controller owns the wait.
+        const controller = new AbortController();
+        job.verifyingImage = controller;
+        const verifyTimer = setTimeout(() => {
+          controller.abort(new Error('Image verification exceeded its 3-minute deadline'));
+        }, VISUAL_PROFILE_FINISH_TIMEOUT_MS);
+        verifyTimer.unref?.();
+        if (job.cancelRequested) controller.abort(new Error('Canceled during image verification'));
+        stopWatchdog();
         trackTerminalOperation(permit.run(async () => {
-          await verifyCompletedImage(job, result, enqueueJob);
+          try {
+            await verifyCompletedImage(job, result, enqueueJob, controller.signal);
+          } finally { clearTimeout(verifyTimer); delete job.verifyingImage; }
           await terminate('completed', (j) => { recordRefs(j); j.result = result; }, remoteInputsDisposable === true);
         }).catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] terminal handler failed: ${e.message}`)));
         return;

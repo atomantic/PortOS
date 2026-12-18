@@ -6,10 +6,14 @@ import { galleryLookupSchema, galleryQuerySchema } from '../imageGalleryReadVali
 import { generateSchema as imageGenerateSchema, imageUpscaleBodySchema } from '../imageGenValidation.js';
 import { videoDownloadAnalysisBodySchema, videoDownloadIdParamSchema } from '../mediaGenerationValidation.js';
 import { videoCanvasSchema } from '../mediaModels/videoCanvas.js';
+import {
+  RUNWAY_VIDEO_REFERENCE_MAX_BYTES, runwayCreativeGenerateSchema, runwayCreativeUploadGenerateSchema,
+} from '../runwayCreativeValidation.js';
 import { promptPreviewBodySchema } from '../videoGenValidation.js';
 import { cancelOperation, jsonBody, queryParameters, summarized, validationFailure } from './shared.js';
 
 const imageGenerateBody = { schema: zodToOpenApiSchema(imageGenerateSchema, { io: 'input' }) };
+const runwayUploadFields = zodToOpenApiSchema(runwayCreativeUploadGenerateSchema, { io: 'input' });
 const queued = 'Media queue job ID, queue position and status; progress follows on the job event stream';
 
 export const MEDIA_API_CONTRACTS = {
@@ -33,6 +37,33 @@ export const MEDIA_API_CONTRACTS = {
         202: { description: 'Media queue job ID, position and status' },
         400: { description: 'Invalid or oversized still, or runtime unavailable', 'x-portos-error-codes': ['VALIDATION_ERROR', 'IMAGE_UPSCALE_SOURCE_INVALID', 'IMAGE_UPSCALE_SOURCE_TOO_LARGE', 'REALESRGAN_NOT_READY'] },
         404: { description: 'Image bytes are unavailable locally', 'x-portos-error-codes': ['IMAGE_UPSCALE_SOURCE_MISSING'] },
+      },
+    },
+  },
+  '/api/video-gen/runway-creative/generate': {
+    post: {
+      summary: 'Submit one credit-bearing Runway Creative generation',
+      description: 'Submit JSON for image, video, audio, or audio with a finished Runway video task ID. Multipart uploads a selected MP4 to Runway and uses it to condition one audio generation. No automatic retry or provider fallback.',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: zodToOpenApiSchema(runwayCreativeGenerateSchema, { io: 'input' }) },
+          'multipart/form-data': {
+            schema: {
+              ...runwayUploadFields,
+              required: [...runwayUploadFields.required, 'video'],
+              properties: { ...runwayUploadFields.properties, video: {
+                type: 'string', format: 'binary',
+                description: `MP4 reference clip, at most ${RUNWAY_VIDEO_REFERENCE_MAX_BYTES} bytes.`,
+              } },
+            },
+            encoding: { video: { contentType: 'video/mp4' } },
+          },
+        },
+      },
+      responses: {
+        202: { description: 'Runway task ID and output kind' },
+        400: { description: 'Unsupported model, reference clip, or input' },
       },
     },
   },

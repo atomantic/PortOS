@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { musicVideoConceptSchema, musicVideoSceneCreateSchema, musicVideoSceneUpdateSchema, musicVideoVisualSpecSchema } from './musicVideoValidation.js';
-import { musicVideoPublishPrepareSchema } from './routeValidation/publish.js';
+import { musicVideoPublishPrepareSchema, musicVideoPublishCopyPatchSchema } from './routeValidation/publish.js';
 import { MUSIC_VIDEO_MAX_SUBJECTS } from './musicVideoLimits.js';
 
 describe('musicVideoPublishPrepareSchema (DistroKid release answers)', () => {
@@ -15,6 +15,19 @@ describe('musicVideoPublishPrepareSchema (DistroKid release answers)', () => {
     expect(parse({ previewStartSec: -1 }).success).toBe(false);
     expect(parse({ previewStartSec: 3601 }).success).toBe(false);
     expect(parse({ stores: ['spotify'] }).success).toBe(false);
+  });
+});
+
+describe('YouTube AI disclosure', () => {
+  it.each(['studio', 'yes', 'no'])('accepts %s for drafts and saved projects', (youtubeAiDisclosure) => {
+    const choice = { youtubeAiDisclosure };
+    expect(musicVideoPublishPrepareSchema.parse(choice)).toEqual(choice);
+    expect(musicVideoPublishCopyPatchSchema.parse({ postOptions: { youtube: choice, shorts: choice } })).toEqual({ postOptions: { youtube: choice, shorts: choice } });
+  });
+
+  it('does not accept ambiguous boolean or string values', () => {
+    expect(musicVideoPublishPrepareSchema.safeParse({ youtubeAiDisclosure: true }).success).toBe(false);
+    expect(musicVideoPublishCopyPatchSchema.safeParse({ postOptions: { youtube: { youtubeAiDisclosure: 'unknown' } } }).success).toBe(false);
   });
 });
 

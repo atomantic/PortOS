@@ -37,6 +37,19 @@ function taskIdFrom(value) {
   return taskIdSchema.safeParse(id).data ?? null;
 }
 
+function audioOutputs(task) {
+  const items = Array.isArray(task.outputs) ? task.outputs : task.artifacts;
+  const audio = Array.isArray(items) ? items.filter(item => (item?.kind ?? item?.type) === 'audio') : [];
+  const rows = audio.length ? audio : task.kind === 'audio' ? [task] : [];
+  if (rows.length > 32) throw creativeError('Runway returned too many files to import together. Open them in Runway.');
+  return rows.map((item, index) => {
+    const url = providerAsset(item.url ?? item.assetUrl);
+    const label = typeof item.name === 'string' && item.name.trim().length && item.name.length <= 120
+      && !/[\p{Cc}]/u.test(item.name) && item.name.isWellFormed() ? item.name.trim() : `Audio ${index + 1}`;
+    return { index, label, url };
+  }).filter(row => row.url);
+}
+
 function outputUrlFrom(value, kind) {
   if (value.kind === kind && typeof value.assetUrl === 'string') return value.assetUrl;
   if (value.kind === kind && typeof value.url === 'string') return value.url;
@@ -59,8 +72,23 @@ export function inspectRunwayCreative() {
 
 export function submitRunwayCreative(request) {
   return withClient(async (client) => {
-    const { tool, args } = await verifyCreativeSubmission(client, request);
+    const { tool, args, videoReference, acceptsArgs } = await verifyCreativeSubmission(client, request);
+    if (request.referenceFile) {
+      const { uploadCreativeReference } = await import('./referenceUpload.js');
+      args.seedAudio.referenceVideo = await uploadCreativeReference(client, request.referenceFile, videoReference, payload);
+      if (!acceptsArgs(args)) throw creativeError('Runway did not accept the uploaded reference shape. No generation was started.');
+    } else if (videoReference) {
+      let reference;
+      try { reference = await readTask(client, request.referenceTaskId, 'video'); }
+      catch { throw creativeError('Use the task ID of a finished Runway video.', 'RUNWAY_CREATIVE_REFERENCE', 400); }
+      if (reference.status !== 'ready' || !(reference.duration >= videoReference.min && reference.duration <= videoReference.max)) {
+        throw creativeError(`Use a finished video with a verified duration of ${videoReference.min}–${videoReference.max} seconds. Split longer cuts into scenes.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
+      }
+    }
     const result = payload(await client.call(tool, args));
+    if (request.kind === 'audio' && result.kind !== 'task_pending') {
+      throw creativeError('Runway did not accept the audio request. Check your Runway task history before submitting again.');
+    }
     const id = taskIdFrom(result);
     if (!id) throw creativeError('Runway did not return a task ID. Check your Runway task history before submitting again.');
     return { id, kind: request.kind };
@@ -70,39 +98,58 @@ export function submitRunwayCreative(request) {
 async function readTask(client, id, kind) {
   const value = payload(await client.call('get_task', { id }));
   const task = value.task ?? value;
-  if (task.taskId !== undefined && task.taskId !== id) throw creativeError('Runway returned a different task. Check its task history.');
+  if ((task.taskId !== undefined && task.taskId !== id) || (kind === 'audio' && task.taskId !== id)) throw creativeError('Runway returned a different task. Check its task history.');
   const status = typeof task.status === 'string' ? task.status.toUpperCase() : null;
+  if (task.kind === 'task_pending' && !status) return { status: 'running' };
+  if (task.kind === 'task_failed') return { status: 'failed' };
   if (['QUEUED', 'PENDING', 'THROTTLED', 'RUNNING', 'PROCESSING'].includes(status)) return { status: 'running' };
   if (['FAILED', 'CANCELED', 'CANCELLED'].includes(status)) return { status: 'failed' };
   // Creative can return the finished media directly, with no status field.
   // Require the matching task and original URL for that response shape.
   const directMedia = task === value && task.status === undefined
-    && task.taskId === id && task.kind === kind && typeof task.url === 'string';
+    && task.taskId === id && task.kind === kind
+    && (typeof task.url === 'string' || (kind === 'audio' && Array.isArray(task.outputs)));
   if (!directMedia && status !== 'SUCCEEDED') throw creativeError('Runway did not return a recognized task status. Check its task history.');
+  if (kind === 'audio') {
+    const outputs = audioOutputs(task);
+    if (!outputs.length) throw creativeError('Runway did not expose a supported audio file to import. Open the result in Runway.');
+    return { status: 'ready', outputs };
+  }
   const url = providerAsset(directMedia ? task.url : outputUrlFrom(task, kind));
   if (!url) throw creativeError('Runway completed the task, but did not expose a supported file to import. Open it in Runway.');
   // Some Creative responses carry a signed URL and additional private fields.
   // Project only prompt text from the verified task, never its entire payload.
   const prompt = [task.prompt, task.promptText].find(text => typeof text === 'string'
     && text.length <= GENERATION_METADATA_LIMITS.prompt && text.trim() && !text.includes('\0') && text.isWellFormed());
-  return { status: 'ready', url, prompt };
+  const duration = typeof task.meta?.duration === 'number' ? task.meta.duration : null;
+  return { status: 'ready', url, prompt, duration };
 }
 
 export async function getRunwayCreativeTask({ id, kind }) {
   const result = await withClient((client) => readTask(client, id, kind));
-  return { status: result.status };
+  return { status: result.status, ...(result.outputs ? { outputs: result.outputs.map(({ index, label }) => ({ index, label })) } : {}) };
 }
 
 /** The remote result URL is never accepted from a caller, exposed, or sent an OAuth header. */
-export async function importRunwayCreativeTask({ id, kind, prompt }) {
+export async function importRunwayCreativeTask({ id, kind, prompt, model, outputIndex = 0, referenceTaskId, uploadedReference }) {
   const result = await withClient((client) => readTask(client, id, kind));
   if (result.status !== 'ready') throw creativeError('The Runway result is not ready to import.', 'RUNWAY_CREATIVE_NOT_READY', 409);
-  const file = await fetchPublicBinary(result.url.href, {
-    blockPrivate: true, maxBytes: kind === 'video' ? 128 * 1024 * 1024 : 24 * 1024 * 1024, timeoutMs: 120_000,
+  const output = result.outputs?.find(item => item.index === outputIndex);
+  const url = kind === 'audio' ? output?.url : result.url;
+  if (!url) throw creativeError('That Runway output is no longer available to import.', 'RUNWAY_CREATIVE_OUTPUT_MISSING', 400);
+  const file = await fetchPublicBinary(url.href, {
+    blockPrivate: true, maxBytes: (kind === 'image' ? 24 : 128) * 1024 * 1024, timeoutMs: 120_000,
   }).catch(() => null);
   if (!file?.buffer) throw creativeError('Could not download the Runway result. Try importing again without regenerating.');
   // A task with only a status and output URL can still carry the original
   // submission via the operator's pending task. Never send it back to Runway.
+  if (kind === 'audio') {
+    const { saveCreativeAudio } = await import('./audioImport.js');
+    const title = result.outputs.length === 1
+      ? referenceTaskId || uploadedReference ? 'Runway soundtrack' : 'Runway voice take'
+      : `Runway · ${output.label}`;
+    return saveCreativeAudio(file.buffer, { title, model, prompt, referenceTaskId, ...(uploadedReference ? { uploadedReference } : {}) });
+  }
   const generationPrompt = result.prompt ?? prompt;
   const saved = kind === 'video'
     ? await saveUploadedGalleryVideoBuffer(file.buffer, 'Runway Creative', generationPrompt)

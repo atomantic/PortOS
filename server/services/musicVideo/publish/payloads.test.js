@@ -29,6 +29,15 @@ const evidence = () => captureMusicVideoEvidence({ scenes: [] }, { startSec: 0, 
 const project = (over = {}, excerpts = [{ status: 'complete', aspect: '9:16', filename: 'cut-a.mp4', startSec: 10, endSec: 30, dependencies: evidence() }]) => ({ scenes: [], publishKit: kit(over), excerpts });
 
 describe('buildPublishPayload (#9282)', () => {
+  it.each(['youtube', 'shorts'])('previews the same disclosure that %s will send to Studio', (target) => {
+    const video = project();
+    for (const [choice, text] of [['studio', 'Leave unchanged in YouTube Studio'], ['yes', 'Yes'], ['no', 'No']]) {
+      const payload = buildPublishPayload(target, video, { youtubeAiDisclosure: choice });
+      expect(payload.youtubeAiDisclosure).toBe(choice === 'studio' ? undefined : choice);
+      expect(publishPreviewParts(target, video, payload)).toContainEqual({ label: 'AI disclosure', text });
+    }
+  });
+
   it('uploads the master, thumbnail and captions without adding chapters by default', () => {
     const p = buildPublishPayload('youtube', project());
     expect(p.video).toEqual({ dir: 'videos', name: 'master.mp4' });

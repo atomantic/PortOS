@@ -7,8 +7,6 @@ import { createHttpDrain } from '../../lib/httpDrain.js';
 import { createEventLoopLagProbe } from '../../lib/eventLoopLagProbe.js';
 import { hasShutdownHook, runShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { isSmokeBoot, SMOKE_SHUTDOWN_MESSAGE } from '../../lib/runtimeEnv.js';
-import { quiesce as quiesceScheduledEvents, drain as drainScheduledEvents } from '../eventScheduler.js';
-import { flushPendingUsageWrites } from '../usage/usage.js';
 import { activeAgents, dispatchingAgentIds } from '../agent/agentState.js';
 import { flushSettingsLedger } from '../settings.js';
 import { logFailureWithStack as logBootstrapFailure } from '../../lib/failureLogging.js';
@@ -119,11 +117,11 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     // during teardown must not promote a waiting job the process is about to
     // abandon — the next boot fails a running record but restores a queued one.
     runShutdownHook('mediaJobQueue:quiesce');
-    quiesceScheduledEvents();
+    runShutdownHook('scheduledEvents:quiesce');
     // Start alongside the request drain so a stuck background handler spends
     // no additional shutdown budget. The DB remains open until both settle.
     const scheduledEventsDrained = withGrace('Scheduled events', HTTP_DRAIN_WINDOW_MS, ({ finish, finishWithError }) =>
-      drainScheduledEvents().then(
+      Promise.resolve(runShutdownHook('scheduledEvents:drain')).then(
         () => finish('✅ Scheduled events drained'),
         (err) => finishWithError('⚠️ Scheduled events drain failed', err),
       ));
@@ -375,7 +373,7 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     await scheduledEventsDrained;
     await catalogFilingFlushed;
     await usageBackfillStopped;
-    await flushPendingUsageWrites().catch(err => logBootstrapFailure('❌ Usage ledger flush failed', err));
+    await Promise.resolve(runShutdownHook('usage:flush')).catch(err => logBootstrapFailure('❌ Usage ledger flush failed', err));
     await settingsLedgerFlushed;
     timing.mark('dbPool');
     const { close } = await import('../../lib/db.js');
