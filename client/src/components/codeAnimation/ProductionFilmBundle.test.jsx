@@ -38,7 +38,7 @@ it('shows the bundle download and linked Catalog match, and requires explicit tr
   render(<MemoryRouter initialEntries={['/code-animation/production/films/film-1/shots']}><Routes>
     <Route path="/code-animation/production/films/:filmId/:tab" element={<ProductionFilm />} />
   </Routes></MemoryRouter>);
-  expect(screen.getByRole('link', { name: 'Export Film bundle' })).toHaveAttribute('href', '/api/code-animation/films/film-1/bundle-stream');
+  expect(screen.getByRole('link', { name: 'Export Film bundle (preview)' })).toHaveAttribute('href', '/api/code-animation/films/film-1/bundle-stream');
   expect(screen.getByRole('link', { name: 'Renamed cast member', hidden: true })).toHaveAttribute('href', '/casting/cat-new');
   expect(screen.getByText(/reference images differ/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Earlier take', hidden: true })).toHaveAttribute('href', '/data/videos/old-take.mp4');

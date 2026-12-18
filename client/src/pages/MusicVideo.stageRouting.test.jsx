@@ -732,7 +732,7 @@ describe('Music Video native bundles', () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     getMusicVideoProject.mockResolvedValue(PROJECT_WITH_CLIP);
     render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
-    expect(await screen.findByRole('link', { name: 'Export project bundle' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
+    expect(await screen.findByRole('link', { name: 'Export project bundle (preview)' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
   });
 });
 

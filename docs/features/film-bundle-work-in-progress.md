@@ -1,4 +1,6 @@
-# Film bundle implementation status
+# Project bundle preview
+
+These native bundles are a portability preview, not a full backup. They carry PortOS project state and assets within the limits below. For disaster recovery, use the established backup workflow. Native manifests are distinct from editorial timeline interchange: OpenTimelineIO and any future Runway adapter cover timeline exchange, not complete PortOS project state.
 
 The Writers Room Film page exports version 5 `portos.film.bundle` ZIPs and imports versions 1–5 when they contain the referenced project data. DAW exports version 6 `portos.daw.bundle` ZIPs and imports versions 1–6. The Film bundle carries the work and draft versions, per-work bibles, linked Catalog records, referenced `[[TAKE ...]]` images and videos, soundtrack files, supported Catalog media, work collections and their image/video history media, and image provenance. Import validates the archive and its references before writing, creates a work with new work and draft IDs, rewrites media references, and maps draft and bible Catalog IDs. It retains source records and media provenance on the imported work. Imported source content is never executed.
 

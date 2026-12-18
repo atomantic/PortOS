@@ -607,7 +607,7 @@ export default function MusicVideo() {
         subtitle={selected ? null : 'Beat-aware music videos — autopilot or hands-on'}
         actions={(
           <>
-            {selectedId ? <a className="port-studio-btn" href={`/api/music-video/${encodeURIComponent(selectedId)}/bundle-stream`} download>Export project bundle</a>
+            {selectedId ? <a className="port-studio-btn" href={`/api/music-video/${encodeURIComponent(selectedId)}/bundle-stream`} download>Export project bundle (preview)</a>
               : <label className="port-studio-btn">{bundleImporting ? 'Importing…' : 'Import project bundle'}
                 <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
                   const file = event.target.files?.[0]; event.target.value = '';
@@ -679,7 +679,7 @@ export default function MusicVideo() {
       />
 
       <div id={MUSIC_VIDEO_SCROLL_ID} className="min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6">
-        {!selected && <p className="mb-4 text-xs text-port-text-muted">Bundles support footage, code, and document compositions. Blender and some external dependencies are not supported.</p>}
+        {!selected && <p className="mb-4 text-xs text-port-text-muted">Preview, not a full backup. Bundles support footage, code, and document compositions. Blender and some external dependencies are not supported.</p>}
         {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-4">
           {(selected.bundleImport.notes || []).map(note => <p key={note}>{note}</p>)}
           {(selected.bundleImport.catalogReport || []).some(item => item.metadataMismatch || item.referenceMismatch) && <p>A reused Catalog item differs from the source. Review its references before rendering again.</p>}

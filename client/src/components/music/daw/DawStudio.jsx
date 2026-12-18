@@ -124,7 +124,7 @@ function SessionList() {
         </div>
         {bundleError && <p role="alert" className="mt-2 text-xs text-port-error">{bundleError}</p>}
       </section>
-      <p className="text-xs text-port-warning">Bundles do not include historical bounces without a session association because their owner cannot be established. External artist portraits and album covers are unsupported and will cause export to be refused.</p>
+      <p className="text-xs text-port-warning">Preview, not a full backup. Bundles do not include historical bounces without a session association because their owner cannot be established. External artist portraits and album covers are unsupported and will cause export to be refused.</p>
       {list.status === 'error' ? (
         <LoadFailedState title="Could not load DAW sessions" hint={list.error} onRetry={list.reload} />
       ) : list.status === 'loading' && !list.sessions.length ? (
@@ -143,7 +143,7 @@ function SessionList() {
               </Link>
               <a className={`${GHOST_BTN} aria-disabled:opacity-50`} aria-disabled={bundleBusy}
                 href={bundleBusy ? undefined : `/api/daw/sessions/${encodeURIComponent(session.id)}/bundle-stream`}
-                download="portos-daw.zip">Export bundle</a>
+                download="portos-daw.zip">Export bundle (preview)</a>
               {confirming === session.id ? (
                 <ConfirmButtonPair prompt="Delete?" confirmText="Delete" tone="error" ariaLabel={`Confirm delete ${session.title}`}
                   onConfirm={() => remove(session.id)} onCancel={() => setConfirming(null)} />

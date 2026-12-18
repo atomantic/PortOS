@@ -116,7 +116,7 @@ describe('<DawStudio>', () => {
     importDawBundle.mockResolvedValue(session());
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
-    expect(await screen.findByRole('link', { name: 'Export bundle' })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
+    expect(await screen.findByRole('link', { name: 'Export bundle (preview)' })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
     expect(screen.getByText(/historical bounces without a session association/)).toBeInTheDocument();
     expect(screen.getByText(/External artist portraits and album covers/)).toBeInTheDocument();
     const file = new File(['bundle'], 'test.zip', { type: 'application/zip' });

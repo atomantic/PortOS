@@ -150,7 +150,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
         return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: fileBackend ? new Date().toISOString() : new Date(Date.parse(timestamp) + index).toISOString(),
           createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
           ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),
-          ...(soundtrack ? { soundtrack } : {}), body };
+          ...(soundtrack ? { soundtrack } : {}), ...(source.finishing ? { finishing: source.finishing } : {}), body };
       });
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));
       const voiceBindings = project.bibles.characters.filter(character => character.voiceId).map(character => ({ characterId: character.id, voiceId: character.voiceId }));

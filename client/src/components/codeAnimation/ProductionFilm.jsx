@@ -86,8 +86,8 @@ export default function ProductionFilm() {
     <Link to="/code-animation/production" className="text-port-accent">All Production projects</Link>
     <h2 className="text-lg font-semibold">{project.title}</h2>
     <div className="flex flex-wrap items-center gap-3">
-      <a className={buttonCls} href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download>Export Film bundle</a>
-      <span className="text-xs text-port-text-muted">Includes the workspace, rendered takes, soundtrack, history and linked Catalog media.</span>
+      <a className={buttonCls} href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download>Export Film bundle (preview)</a>
+      <span className="text-xs text-port-text-muted">Preview, not a full backup. Includes the workspace, rendered takes, soundtrack, history and linked Catalog media; external dependencies need review.</span>
     </div>
     {project.bundleImport && <p className="text-xs text-port-text-muted">External project links are retained as source provenance. Source references to files outside the workspace need review before rerendering.</p>}
     {project.film.importedCodeInert && <div className="space-y-2 rounded border border-port-warning p-3 text-sm">

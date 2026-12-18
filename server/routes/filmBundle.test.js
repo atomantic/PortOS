@@ -27,6 +27,7 @@ const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../servi
 const { planFilmBundleImport } = await import('../services/writersRoom/filmBundleImportPlan.js');
 const { default: routes } = await import('./writersRoom.js');
 const app = express();
+app.use(express.json());
 app.use('/api/writers-room', routes);
 app.use('/data/images', express.static(PATHS.images));
 app.use('/data/image-refs', express.static(PATHS.imageRefs));
@@ -137,6 +138,11 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
   const server = await startLoopbackServer(app);
   const url = `http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/film-bundle`;
   try {
+    const finishingResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/versions/${next.activeDraftVersionId}/finishing`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevision: null, filmLook: null, shots: { s1: { transitionIn: 'camera-flash' } } }),
+    });
+    expect(finishingResponse.status).toBe(200);
+    const finishing = await finishingResponse.json();
     const response = await fetch(url);
     expect(response.status).toBe(200);
     const zip = Buffer.from(await response.arrayBuffer());
@@ -145,6 +151,9 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(plan.items).toMatchObject([{ id: 'cat-chr-example', roles: ['cast'], media: [{ kind: 'reference', sha256: expect.any(String) }] }]);
     expect(manifest.project.drafts.map(item => item.body)).toEqual([expect.stringContaining('First draft.'), expect.stringContaining('Second draft.')]);
     expect(manifest.project.work.drafts[1].soundtrack.tracks[0].filename).toBe('score.wav');
+    expect(manifest.project.work.drafts[1].finishing).toEqual(finishing);
+    const invalidFinishing = structuredClone(manifest); invalidFinishing.project.work.drafts[1].finishing.shots.s1.transitionIn = 'invalid';
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(invalidFinishing, bytesByHash))).toThrow();
     expect(manifest.catalog.ingredients[0]).toMatchObject({ name: 'Fictional Ada', roleForExportedRef: 'cast' });
     const reference = manifest.assets.find(asset => asset.filename === 'reference.png');
     expect(reference.provenance).toEqual({ prompt: 'fictional source prompt' });
@@ -179,6 +188,7 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(result.work.drafts).toHaveLength(2);
     const reopened = await (await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${result.work.id}`)).json();
     expect(reopened.activeDraftBody).toContain('Second draft.');
+    expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).finishing).toEqual(finishing);
     const rendered = reopened.filmBundle.media.find(asset => asset.filename === 'shot.png');
     expect(reopened.activeDraftBody).toContain(`[[TAKE ${rendered.localFilename}]]`);
     const displayed = await fetch(`http://127.0.0.1:${server.address().port}/data/images/${rendered.localFilename}`);
