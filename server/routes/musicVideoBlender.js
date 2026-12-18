@@ -1,11 +1,12 @@
 /** Music Video keeps its finishing and Board projections around the shared routes. */
 import { createFilmRoutes } from './filmRoutes.js';
+import { Router } from '../lib/http/index.js';
 import { musicVideoFilmOwner } from '../services/musicVideo/blender/owner.js';
 import { trustImportedFilmSchema } from '../lib/codeAnimationFilms.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 
-const router = createFilmRoutes({
+const sharedRoutes = createFilmRoutes({
   async resolveOwner(id) {
     const owner = musicVideoFilmOwner(id);
     await owner.readRecord();
@@ -20,6 +21,9 @@ const router = createFilmRoutes({
     return startBlenderCut(owner.id, input);
   },
 });
+
+const router = Router();
+router.use('/', sharedRoutes);
 
 // Explicitly trusts only this installation's copied Blender workspace; starts no job.
 router.post('/:id/blender/trust-imported-source', asyncHandler(async (req, res) => {

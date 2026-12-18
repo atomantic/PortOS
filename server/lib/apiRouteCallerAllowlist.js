@@ -131,6 +131,9 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/system/maintenance/runner-owner/:agentId',
   ]),
   'operator-workflow': Object.freeze([
+    // The bounded ZIP export endpoints are documented for operators needing a conventional non-ZIP64 archive.
+    'GET /api/daw/sessions/:id/bundle',
+    'GET /api/writers-room/works/:id/film-bundle',
     // docs/API.md: inspect workspace status through the API Explorer.
     'POST /api/git/status',
     // docs/features/tailcat-peers.md: inspect devices without the management snapshot.
