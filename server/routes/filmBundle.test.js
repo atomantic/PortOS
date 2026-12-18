@@ -22,7 +22,7 @@ const { PATHS } = await import('../lib/fileUtils.js');
 const { sanitizeCharacter } = await import('../lib/storyBible.js');
 const { createWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
 const { createCharacter } = await import('../services/writersRoom/characters.js');
-const { addItem, getCollection, updateCollection } = await import('../services/mediaCollections.js');
+const { addItem, getCollection, removeItem, updateCollection } = await import('../services/mediaCollections.js');
 const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
 const { planFilmBundleImport } = await import('../services/writersRoom/filmBundleImportPlan.js');
 const { default: routes } = await import('./writersRoom.js');
@@ -59,6 +59,10 @@ it('copies an image collection with its cover and source metadata without changi
     expect(await readFile(join(PATHS.images, restored.items[0].ref), 'utf8')).toBe('fictional gallery image');
     expect(result.work.filmBundle.sourceCollection).toEqual(before);
     expect(await getCollection(collection.id)).toEqual(before);
+    await writeFile(join(PATHS.images, 'same-image.png'), 'fictional gallery image');
+    await addItem(collection.id, { kind: 'image', ref: 'same-image.png' });
+    expect((await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`)).status).toBe(422);
+    await removeItem(collection.id, 'image:same-image.png');
     await addItem(collection.id, { kind: 'video', ref: 'fictional-video' });
     expect((await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`)).status).toBe(422);
   } finally { await closeLoopbackServer(server); }

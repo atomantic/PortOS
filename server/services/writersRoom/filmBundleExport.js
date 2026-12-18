@@ -52,7 +52,11 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
   return queueWorkWrite(workId, async () => {
     const work = await getWork(workId);
     if (!Array.isArray(work.drafts) || !work.drafts.length || work.drafts.length > 200) throw fail('Film needs between 1 and 200 draft versions');
-    const collection = work.mediaCollectionId ? await (await import('../mediaCollections.js')).getCollection(work.mediaCollectionId) : null;
+    const collections = work.mediaCollectionId ? await import('../mediaCollections.js') : null;
+    const collection = collections ? await collections.getCollection(work.mediaCollectionId).catch(error => {
+      if (error.code === collections.ERR_NOT_FOUND) throw fail('The Film work collection is missing');
+      throw error;
+    }) : null;
     if (collection?.items.some(item => item.kind !== 'image')) throw fail('Film collections containing video history items are not yet supported', 422);
     const catalog = await exportSliceForRef('work', workId);
     const bibles = { characters: await listCharacters(workId), places: await listPlaces(workId), objects: await listObjects(workId) };
@@ -109,6 +113,14 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       if (provenance !== undefined) asset.provenance = provenance;
       assets.push(asset);
       contents.set(sha256, staged.value);
+    }
+    if (collection) {
+      const byFilename = new Map(assets.filter(asset => asset.area === 'images').map(asset => [asset.filename, asset]));
+      const localNames = collection.items.map(item => {
+        const asset = byFilename.get(item.ref);
+        return `film-${asset.sha256}${extname(item.ref).toLowerCase()}`;
+      });
+      if (new Set(localNames).size !== localNames.length) throw fail('Distinct Film collection images resolve to the same destination', 422);
     }
     return { manifest: { format: 'portos.film.bundle', version: 3, project: { work, drafts, bibles, ...(collection ? { collection } : {}) }, catalog, assets }, contents };
   });
