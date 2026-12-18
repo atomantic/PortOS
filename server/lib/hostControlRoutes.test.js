@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { hostControlGetRouteFor, isHostControlRoute, READ_ACCESS_BY_MOUNT, readAccessMountFor } from './hostControlRoutes.js';
 
 describe('isHostControlRoute (#16018)', () => {
+  it.each([
+    '/api/daw/sessions/example/bundle', '/api/daw/sessions/example/bundle-stream',
+    '/api/writers-room/works/example/film-bundle', '/api/writers-room/works/example/film-bundle-stream',
+  ])('gates the private bundle download %s', path => {
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+  });
   it.each(['config', 'logs', 'update-preflight'])('classifies managed browser %s reads as host control', (endpoint) => {
     const path = `/api/browser/${endpoint}`;
     expect(hostControlGetRouteFor('GET', path)).toBe(`GET ${path}`);
