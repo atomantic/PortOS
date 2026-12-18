@@ -9,6 +9,7 @@ import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 
 import GpuQuietHoursControls from './GpuQuietHoursControls.jsx';
 import Pill from '../ui/Pill';
+import { GreeblePressureBank } from '../greebles';
 import { formatCount, timeAgo } from '../../lib/formatters';
 import {
   FEDERATED_MEDIA_KINDS,
@@ -143,6 +144,26 @@ export default function MediaCapacityPanel({ media }) {
         </p>
       ) : (
         <>
+          <div className="mt-3 overflow-hidden rounded-lg">
+            <GreeblePressureBank
+              title="Render lane pressure"
+              channels={LANES.map(({ id, label, aggregate }) => {
+                const lane = media.lanes[id] || { running: 0, limit: 1, queued: 0 };
+                const denom = aggregate ? Math.max(4, lane.running + lane.queued) : Math.max(1, lane.limit || 1);
+                const saturated = !aggregate && lane.running >= lane.limit;
+                return {
+                  label,
+                  ratio: Math.min(1, (lane.running + lane.queued * 0.35) / denom),
+                  tone: saturated ? 'warning' : lane.running > 0 ? 'accent' : 'muted',
+                  active: lane.running > 0,
+                };
+              })}
+              animate={media.totals.running > 0}
+              height={62}
+              tooltip={`Media render pressure — ${media.totals.running} running, ${media.totals.queued} queued`}
+              decorative
+            />
+          </div>
           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
             {LANES.map(({ id, label, help, aggregate }) => (
               <LaneRow key={id} label={label} help={help} aggregate={aggregate} lane={media.lanes[id]} />

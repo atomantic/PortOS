@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Wrench, ArrowRight } from '../../icons';
+import { GreeblePressureBank, GreebleScope } from '../../greebles';
 import BrailleSpinner from '../../BrailleSpinner';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
 import { getAutoFixMetrics } from '../../../services/apiAgents.js';
@@ -40,44 +41,34 @@ const renderKey = (d) =>
     trend: d?.trend ?? null,
   });
 
-// Inline SVG sparkline of the daily success-rate trend. No chart dependency —
-// a handful of points plotted on a 0–100 y-axis. Days with a null rate (no
-// denominator) are skipped so a gap doesn't read as 0%.
+const TIER_TONES = {
+  1: 'success',
+  2: 'accent',
+  3: 'warning',
+  4: 'error',
+};
+
+// Oscilloscope trace of the daily success-rate trend on a 0-100% scale.
+// Days with a null rate (no denominator) are skipped so a gap doesn't read as 0%.
 function TrendSparkline({ trend }) {
   const points = (trend || []).filter((d) => d.successRate != null);
   if (points.length < 2) return null;
-
-  const W = 120;
-  const H = 28;
-  const stepX = W / (points.length - 1);
-  const coords = points.map((d, i) => {
-    const x = i * stepX;
-    const y = H - d.successRate * H; // 0% at bottom, 100% at top
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
   const last = points[points.length - 1];
-  const lastX = (points.length - 1) * stepX;
-  const lastY = H - last.successRate * H;
+  const values = points.map((d) => Math.round(d.successRate * 100));
 
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      width={W}
-      height={H}
-      className="overflow-visible"
-      role="img"
-      aria-label={`Success-rate trend, latest ${pct(last.successRate)}`}
-    >
-      <polyline
-        points={coords.join(' ')}
-        fill="none"
-        style={{ stroke: 'rgb(var(--port-accent))' }}
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <circle cx={lastX} cy={lastY} r="2" style={{ fill: 'rgb(var(--port-accent))' }} />
-    </svg>
+    <GreebleScope
+      values={values}
+      min={0}
+      max={100}
+      tone={last.successRate >= 0.75 ? 'success' : last.successRate >= 0.45 ? 'warning' : 'error'}
+      label="RATE"
+      unit="%"
+      width={136}
+      height={44}
+      className="rounded-lg"
+      ariaLabel={`Success-rate trend, latest ${pct(last.successRate)}`}
+    />
   );
 }
 
@@ -153,6 +144,21 @@ function AutoFixMetricsWidget() {
           <TrendSparkline trend={trend} />
         </div>
       </div>
+
+      {byTier?.length > 0 && (
+        <div className="mb-3 overflow-hidden rounded-lg">
+          <GreeblePressureBank
+            channels={byTier.map((t) => ({
+              label: `T${t.tier}`,
+              ratio: t.successRate ?? 0,
+              tone: TIER_TONES[t.tier] || 'accent',
+            }))}
+            height={Math.min(72, 12 + byTier.length * 14)}
+            tooltip="Recovery success rate by fallback tier"
+            decorative
+          />
+        </div>
+      )}
 
       <div className="space-y-1.5 mb-3">
         {(byTier || []).map((t) => (

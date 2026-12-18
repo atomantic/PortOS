@@ -16,7 +16,7 @@ import {
   RefreshCw,
   X
 } from '../../icons';
-import { MicroGlyph } from '../../micrographics';
+import { GreebleRings, GreebleRelayBank } from '../../greebles';
 import { useHealthWarningDismiss } from '../../../hooks/useHealthWarningDismiss.jsx';
 import { HEALTH_STYLE, pctTone, healthMeterTone, resolveHealthThresholds } from '../../../lib/healthStyle.js';
 
@@ -37,34 +37,53 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
     setRefreshing(false);
   };
 
-  // Decorative chrome that reflects real state — top row reads as a HUD
-  // readout (memory/cpu/proc/apps/disk), rows below fade so the eye
-  // doesn't read it as a chart. Computed before the early returns below
-  // so React's hook count stays stable across renders.
+  // Real telemetry rings (outer → inner: Memory, CPU, Disk) + subsystem relay
+  // bus (Processes, Services, CoS). Computed before the early return so React's
+  // hook order stays stable across renders.
   const memPct = health?.system?.memory?.usagePercent;
   const cpuPct = health?.system?.cpu?.usagePercent;
   const diskPct = Object.hasOwn(health?.system || {}, 'dataDisk')
     ? health.system.dataDisk?.usagePercent : health?.system?.disk?.usagePercent;
   const procOnline = health?.processes?.online;
   const procTotal = health?.processes?.total;
+  const procErrored = health?.processes?.errored;
   const appOnline = health?.apps?.online;
   const appTotal = health?.apps?.total;
-  const matrixIntensity = useMemo(() => {
-    const cells = new Array(25).fill(0.18);
-    const norm = (pct) => Math.max(0.18, Math.min(1, (pct ?? 0) / 100));
-    cells[0] = norm(memPct);
-    cells[1] = norm(cpuPct);
-    cells[2] = procTotal ? Math.max(0.25, procOnline / procTotal) : 0.25;
-    cells[3] = appTotal ? Math.max(0.25, appOnline / appTotal) : 0.25;
-    cells[4] = norm(diskPct);
-    for (let row = 1; row < 5; row++) {
-      const decay = 1 - row * 0.18;
-      for (let col = 0; col < 5; col++) {
-        cells[row * 5 + col] = Math.max(0.18, cells[col] * decay);
-      }
-    }
-    return cells;
-  }, [memPct, cpuPct, diskPct, procOnline, procTotal, appOnline, appTotal]);
+  const appErrored = health?.apps?.error;
+  const cosRunning = health?.cos?.running;
+  const cosPaused = health?.cos?.paused;
+  const cosActiveAgents = health?.cos?.activeAgents;
+  const diskWarn = health?.thresholds?.diskWarn ?? 90;
+  const diskCritical = health?.thresholds?.diskCritical ?? 98;
+
+  const resourceRings = useMemo(() => [
+    { value: memPct, tone: 'accent2' },
+    { value: cpuPct, tone: 'accent' },
+    { value: diskPct, warn: diskWarn, critical: diskCritical, tone: 'success' },
+  ], [memPct, cpuPct, diskPct, diskWarn, diskCritical]);
+
+  const subsystemSlots = useMemo(() => {
+    const procState = procTotal == null ? 'idle'
+      : procErrored > 0 ? 'error'
+        : procOnline < procTotal ? 'warning'
+          : 'online';
+    const appState = appTotal == null || appTotal === 0 ? 'idle'
+      : appErrored > 0 ? 'error'
+        : appOnline < appTotal ? 'warning'
+          : 'online';
+    const cosState = cosRunning == null ? 'idle'
+      : !cosRunning ? 'idle'
+        : cosPaused ? 'warning'
+          : 'active';
+    return [
+      { label: 'MEM', state: memPct != null ? 'online' : 'idle', tone: 'accent2' },
+      { label: 'CPU', state: cpuPct != null ? 'online' : 'idle', tone: 'accent', pulse: (cpuPct ?? 0) >= 65 },
+      { label: 'PROC', state: procState, tone: 'success' },
+      { label: 'SVC', state: appState, tone: 'success' },
+      { label: 'DISK', state: diskPct == null ? 'idle' : diskPct >= diskCritical ? 'error' : diskPct >= diskWarn ? 'warning' : 'online', tone: 'success' },
+      { label: 'COS', state: cosState, tone: 'accent', pulse: Boolean(cosRunning && !cosPaused && (cosActiveAgents ?? 0) > 0) },
+    ];
+  }, [memPct, cpuPct, diskPct, diskWarn, diskCritical, procOnline, procTotal, procErrored, appOnline, appTotal, appErrored, cosRunning, cosPaused, cosActiveAgents]);
 
   // Don't render if no data
   if (!health) {
@@ -103,13 +122,19 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
             </div>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 @sm:gap-3">
-          <span
-            className={`hidden @sm:inline-flex ${healthStyle.color}`}
-            title="Live load matrix — top row reflects memory/cpu/proc/apps/disk"
-          >
-            <MicroGlyph variant="matrix" size={28} intensity={matrixIntensity} />
-          </span>
+        <div className="flex shrink-0 items-center gap-1 @sm:gap-2">
+          <div className="hidden @sm:block">
+            <GreebleRings
+              rings={resourceRings}
+              tone={overallHealth === 'critical' ? 'error' : overallHealth === 'warning' ? 'warning' : 'success'}
+              active={Boolean(cos?.running && !cos?.paused)}
+              width={44}
+              height={44}
+              className="rounded"
+              title={`Resource rings — Memory ${memPct ?? '—'}%, CPU ${cpuPct ?? '—'}%, Disk ${diskPct ?? '—'}%`}
+              decorative
+            />
+          </div>
           <button
             type="button"
             onClick={handleRefresh}
@@ -163,6 +188,18 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
           ))}
         </div>
       )}
+
+      {/* Subsystem relay strip — glanceable health across mem/cpu/proc/services/disk/CoS */}
+      <div className="mb-3 overflow-hidden rounded-lg">
+        <GreebleRelayBank
+          slots={subsystemSlots}
+          tone={overallHealth === 'critical' ? 'error' : overallHealth === 'warning' ? 'warning' : 'accent'}
+          animate={subsystemSlots.some((slot) => slot.pulse)}
+          height={34}
+          tooltip="Subsystem status bus — MEM, CPU, PROC, SVC, DISK, COS"
+          decorative
+        />
+      </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-2 @sm:grid-cols-3 @2xl:grid-cols-5 gap-3">

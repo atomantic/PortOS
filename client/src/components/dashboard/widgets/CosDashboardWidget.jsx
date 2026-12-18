@@ -1,7 +1,8 @@
 // Summarizes CoS activity, agent capacity, and recent work on the dashboard.
 
-import { useState, useId, memo } from 'react';
+import { useState, useId, memo, useMemo } from 'react';
 import { Link } from '../../../lib/router/index.js';
+import { GreebleGauge, GreebleScope } from '../../greebles';
 import {
   CheckCircle,
   Clock,
@@ -141,13 +142,28 @@ const CosDashboardWidget = memo(function CosDashboardWidget() {
             </p>
           </div>
         </div>
-        <Link
-          to="/cos/tasks"
-          className="flex shrink-0 items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors min-h-[40px] px-2"
-        >
-          <span className="@max-xs:sr-only">View Details</span>
-          <ChevronRight size={16} />
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          {learningSummary?.overallSuccessRate != null && (
+            <div className="hidden @sm:block">
+              <GreebleGauge
+                value={learningSummary.overallSuccessRate}
+                tone={learningSummary.status === 'critical' ? 'error' : learningSummary.status === 'warning' ? 'warning' : 'accent2'}
+                width={44}
+                height={44}
+                className="rounded"
+                title={`Learning success rate: ${learningSummary.overallSuccessRate}%`}
+                decorative
+              />
+            </div>
+          )}
+          <Link
+            to="/cos/tasks"
+            className="flex shrink-0 items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors min-h-[40px] px-2"
+          >
+            <span className="@max-xs:sr-only">View Details</span>
+            <ChevronRight size={16} />
+          </Link>
+        </div>
       </div>
 
       {/* Stats Grid */}
@@ -312,6 +328,11 @@ const HEATMAP_SHADES = ['', 'bg-emerald-900/50', 'bg-emerald-700/60', 'bg-emeral
  * Shows daily run volume as colored squares
  */
 function ActivityCalendar({ data }) {
+  // Flatten non-future daily task counts for the oscilloscope run-volume silhouette.
+  const dailySeries = useMemo(
+    () => (data.weeks || []).flat().filter((day) => !day.isFuture).map((day) => day.tasks || 0),
+    [data.weeks],
+  );
   // Calculate intensity level (0-4) based on tasks completed
   const getIntensityLevel = (tasks) => {
     if (tasks === 0) return 0;
@@ -344,6 +365,22 @@ function ActivityCalendar({ data }) {
           <ChevronRight size={12} />
         </Link>
       </div>
+
+      {/* Run volume scope trace */}
+      {dailySeries.length >= 2 && (
+        <div className="mb-2 overflow-hidden rounded-lg">
+          <GreebleScope
+            values={dailySeries}
+            min={0}
+            tone="success"
+            label="RUNS"
+            width="100%"
+            height={36}
+            title={`Daily agent run volume across ${dailySeries.length} days`}
+            decorative
+          />
+        </div>
+      )}
 
       {/* Calendar Grid */}
       <div className="overflow-x-auto scrollbar-hide">

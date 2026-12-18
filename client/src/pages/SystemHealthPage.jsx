@@ -24,6 +24,7 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import { HEALTH_STYLE, pctTone, healthMeterTone, resolveHealthThresholds } from '../lib/healthStyle.js';
+import { GreebleGauge, GreeblePressureBank } from '../components/greebles';
 
 const READINESS_EVENTS = ['system:health:changed'];
 
@@ -310,7 +311,26 @@ function SystemHealthOverview() {
               Process manager (PM2) status unavailable.
             </p>
           ) : health.topProcesses && health.topProcesses.length > 0 ? (
-            <div className="space-y-1">
+            <>
+              <div className="mb-3 overflow-hidden rounded-lg">
+                <GreeblePressureBank
+                  title="Process memory pressure"
+                  channels={(() => {
+                    const maxMem = Math.max(1, ...health.topProcesses.map((p) => p.memory ?? 0));
+                    return health.topProcesses.slice(0, 5).map((p) => ({
+                      label: p.name,
+                      ratio: p.memory != null ? p.memory / maxMem : Math.min(1, (p.cpu ?? 0) / 100),
+                      tone: p.status === 'errored' ? 'error' : p.status !== 'online' ? 'warning' : 'accent',
+                      active: p.status === 'online' && (p.cpu ?? 0) > 1,
+                    }));
+                  })()}
+                  animate={health.topProcesses.some((p) => p.status === 'online' && (p.cpu ?? 0) > 1)}
+                  height={Math.min(96, 20 + Math.min(5, health.topProcesses.length) * 14)}
+                  tooltip="Relative memory pressure across top PM2 processes"
+                  decorative
+                />
+              </div>
+              <div className="space-y-1">
               {health.topProcesses.map((p) => (
                 <div key={p.name} className="flex items-center gap-3 px-3 py-2 rounded-lg bg-port-bg/40 hover:bg-port-bg/60 text-sm">
                   <span className={`w-2 h-2 rounded-full ${p.status === 'online' ? 'bg-port-success' : p.status === 'errored' ? 'bg-port-error' : 'bg-gray-500'}`} />
@@ -323,6 +343,7 @@ function SystemHealthOverview() {
                 </div>
               ))}
             </div>
+            </>
           ) : (
             <p className="text-gray-500 text-sm">No PM2 processes reporting.</p>
           )}
@@ -379,20 +400,36 @@ function SystemHealthOverview() {
 }
 
 function ResourceCard({ icon: Icon, label, pct, warn, critical, sub }) {
+  const gaugeTone = warn == null ? 'accent' : healthMeterTone(pct, warn, critical);
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-4">
-      <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-gray-500 mb-2">
-        <Icon size={14} />
-        {label}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-gray-500 mb-2">
+            <Icon size={14} />
+            {label}
+          </div>
+          <div className={`text-3xl font-bold ${warn == null ? 'text-port-accent' : pctTone(pct, warn, critical)}`}>{Math.round(pct)}%</div>
+          <div className="text-xs text-gray-500 mt-1">{sub}</div>
+        </div>
+        <GreebleGauge
+          value={pct}
+          warn={warn}
+          critical={critical}
+          tone={gaugeTone}
+          width={68}
+          height={68}
+          className="rounded-lg"
+          title={`${label}: ${Math.round(pct)}%`}
+          decorative
+        />
       </div>
-      <div className={`text-3xl font-bold ${warn == null ? 'text-port-accent' : pctTone(pct, warn, critical)}`}>{Math.round(pct)}%</div>
-      <div className="text-xs text-gray-500 mt-1">{sub}</div>
       <ProgressBar
         percent={pct}
         label={label}
         role="meter"
         valueText={`${Math.round(pct)}%`}
-        tone={warn == null ? 'accent' : healthMeterTone(pct, warn, critical)}
+        tone={gaugeTone}
         track="border"
         className="mt-3"
       />
