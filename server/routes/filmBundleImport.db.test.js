@@ -13,7 +13,7 @@ import { createZip } from '../lib/zipWriter.js';
 import { readZipArchive } from '../lib/zipArchive.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 
-const fixture = vi.hoisted(() => ({ root: '' }));
+const fixture = vi.hoisted(() => ({ root: '', importPg: false, failWork: false }));
 vi.mock('../lib/paths.js', async original => {
   const actual = await original();
   const wrapped = makePathsProxy(actual, { dataRoot: () => fixture.root });
@@ -23,6 +23,15 @@ vi.mock('../lib/paths.js', async original => {
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
 vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'film-bundle-test', UNKNOWN_INSTANCE_ID: 'unknown' }));
+vi.mock('../lib/pgFileFacade.js', async original => ({ ...await original(), isFileBackend: () => !fixture.importPg }));
+vi.mock('../services/writersRoom/db.js', async original => {
+  const actual = await original();
+  return { ...actual, persistWorkTx: async (...args) => {
+    const result = await actual.persistWorkTx(...args);
+    if (fixture.failWork) throw new Error('injected failure after work insert');
+    return result;
+  } };
+});
 const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('Film bundle import API', health.connected, health.error);
 if (ready) await ensureSchema();
@@ -44,6 +53,8 @@ const { default: routes } = await import('./writersRoom.js');
 
 afterAll(async () => {
   if (ready) {
+    await query('DELETE FROM writers_room_draft_versions WHERE work_id = ANY($1)', [workIds]);
+    await query('DELETE FROM writers_room_works WHERE id = ANY($1)', [workIds]);
     await query('DELETE FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = ANY($2)', ['work', workIds]);
     await query('DELETE FROM catalog_ingredient_media WHERE ingredient_id = ANY($1)', [ids]);
     await query('DELETE FROM catalog_ingredient_merges WHERE id = $1', [mergeId]);
@@ -57,6 +68,50 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ready)('Film bundle import against a clean destination and existing Catalog', () => {
+  it('rolls back Catalog and work together when publication fails', async () => {
+    const sourceRoot = createTempDataRoot('portos-film-tx-source-');
+    const destinationRoot = createTempDataRoot('portos-film-tx-target-');
+    roots.push(sourceRoot, destinationRoot);
+    fixture.root = sourceRoot;
+    const source = await createWork({ title: 'Transactional fictional film', kind: 'screenplay' });
+    workIds.push(source.id);
+    const item = await createIngredient({ type: 'character', name: `Fictional tx ${randomUUID()}`, payload: {}, tags: [] });
+    ids.push(item.id);
+    await linkIngredientToRef(item.id, 'work', source.id, 'cast');
+    const app = express();
+    app.use(express.json());
+    app.use('/api/writers-room', routes);
+    app.use(errorMiddleware);
+    const server = await startLoopbackServer(app);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const exported = await fetch(`${base}/api/writers-room/works/${source.id}/film-bundle`);
+      expect(exported.status).toBe(200);
+      const zip = Buffer.from(await exported.arrayBuffer());
+      await query('DELETE FROM catalog_ingredient_refs WHERE ingredient_id = $1', [item.id]);
+      await query('DELETE FROM catalog_ingredient_revisions WHERE ingredient_id = $1', [item.id]);
+      await query('DELETE FROM catalog_ingredients WHERE id = $1', [item.id]);
+      fixture.root = destinationRoot;
+      fixture.importPg = true;
+      const upload = () => { const form = new FormData(); form.append('file', new Blob([zip]), 'film.zip'); return fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form }); };
+      fixture.failWork = true;
+      expect((await upload()).status).toBe(500);
+      expect((await query('SELECT id FROM catalog_ingredients WHERE id = $1', [item.id])).rows).toEqual([]);
+      expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [source.title])).rows).toEqual([]);
+      expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1', [item.id])).rows).toEqual([]);
+      fixture.failWork = false;
+      const response = await upload();
+      const result = await response.json();
+      expect(response.status, JSON.stringify(result)).toBe(201);
+      workIds.push(result.work.id);
+      expect((await query('SELECT id FROM writers_room_works WHERE id = $1', [result.work.id])).rows).toEqual([{ id: result.work.id }]);
+      expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1 AND deleted = false', [item.id])).rows).toEqual([{ ref_id: result.work.id }]);
+    } finally {
+      fixture.importPg = false;
+      fixture.failWork = false;
+      await closeLoopbackServer(server);
+    }
+  });
   it('creates a missing Catalog item on a clean target and reuses it on retry', async () => {
     const sourceRoot = createTempDataRoot('portos-film-source-');
     const destinationRoot = createTempDataRoot('portos-film-target-');

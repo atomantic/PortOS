@@ -12,10 +12,10 @@ import { planFilmBundleCatalog } from './filmBundleCatalog.js';
 import { assertValidWorkId } from './_shared.js';
 
 /** Source reference bytes stay with the Film bundle; no existing Catalog media is changed. */
-export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new Map(), mediaBySource = new Map(), dryRun = false } = {}) {
+export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new Map(), mediaBySource = new Map(), dryRun = false, client: transactionClient } = {}) {
   const { items } = validateRequest(filmBundleCatalogSchema, { workId, items: rawItems });
   assertValidWorkId(workId);
-  return withTransaction(async client => {
+  const apply = async client => {
     // Match the lock order of Catalog identity merge before resolving IDs or adding refs.
     await lockCatalog(client);
     const resolvedById = new Map();
@@ -51,5 +51,6 @@ export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new 
     return plan.map(({ sourceId, targetId, action, metadataMismatch, referenceMismatch }) => ({
       sourceId, targetId, action, metadataMismatch, referenceMismatch,
     }));
-  });
+  };
+  return transactionClient ? apply(transactionClient) : withTransaction(apply);
 }

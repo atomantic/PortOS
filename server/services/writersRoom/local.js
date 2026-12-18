@@ -22,9 +22,11 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { writersRoomWorksQuerySchema } from '../../lib/pipelineValidation.js';
 import { randomUUID, createHash } from 'crypto';
 import { isUtf8 } from 'node:buffer';
-import { readFile } from 'fs/promises';
+import { mkdir, readFile } from 'fs/promises';
+import { dirname } from 'node:path';
 import { atomicWrite, ensureDir, rmGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { afterTransactionCommit } from '../../lib/db.js';
 import { journalConflict, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../../lib/conflictJournal.js';
 import { parseTsMs } from '../../lib/lwwTimestamp.js';
 import { countWords } from '../../lib/textUtils.js';
@@ -433,19 +435,32 @@ export async function createWork({ folderId = null, title, kind = 'short-story' 
 }
 
 /** Persist a validated Film import under fresh IDs; callers hold the backup publication lease. */
-export function createImportedFilmWork({ id, title, kind, status, style, drafts, activeDraftVersionId, bibles, provenance }) {
+export function createImportedFilmWork({ id, title, kind, status, style, drafts, activeDraftVersionId, bibles, provenance, client }) {
   return queueWorkWrite(id, async () => withBackupAssetPublication(async () => {
     const directory = wrWorkDir(id);
-    if (await store().readWork(id, { includeDeleted: true })) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+    if (client) {
+      const { rowCount } = await client.query('SELECT id FROM writers_room_works WHERE id = $1', [id]);
+      if (rowCount) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+    } else if (await store().readWork(id, { includeDeleted: true })) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     const now = nowIso();
     const manifest = { id, folderId: null, title, kind, status, ...style, activeDraftVersionId,
       drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta)), createdAt: now, updatedAt: now, filmBundle: provenance };
+    await ensureDir(dirname(directory));
+    try { await mkdir(directory); }
+    catch (error) {
+      if (error.code === 'EEXIST') throw new ServerError('Film import directory already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+      throw error;
+    }
     await ensureDir(`${directory}/drafts`);
     for (const draft of drafts) await atomicWrite(wrDraftPath(id, draft.id), draft.body);
     for (const [filename, key] of [['characters.json', 'characters'], ['places.json', 'places'], ['objects.json', 'objects']]) {
       if (bibles[key].length) await atomicWrite(`${directory}/${filename}`, { [key]: bibles[key], updatedAt: now });
     }
-    await saveManifest(id, manifest);
+    if (client) {
+      const { persistWorkTx } = await import('./db.js');
+      await persistWorkTx(client, manifest, { insertOnly: true });
+      afterTransactionCommit(client, () => emitRecordUpdated(WRITERS_ROOM_WORK_KIND, id));
+    } else await saveManifest(id, manifest);
     return manifest;
   }));
 }

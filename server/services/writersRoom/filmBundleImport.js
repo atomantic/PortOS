@@ -4,6 +4,8 @@ import { extname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { withTransaction } from '../../lib/db.js';
+import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { writersRoomWorkUpdateSchema } from '../../lib/writersRoomValidation.js';
 import { catalogMediaAttachSchema } from '../../lib/catalog/catalogValidation.js';
@@ -102,25 +104,28 @@ export async function importFilmBundle(zip) {
   const initial = await linkFilmBundleCatalog(workId, items, { dryRun: true });
   return withBackupAssetPublication(async () => {
     const published = await publishFilmBundleAssets([...assets.values()], bytesByHash);
-    const linked = await linkFilmBundleCatalog(workId, items, { mediaBySource });
-    const identityMap = new Map(linked.map(item => [item.sourceId, item.targetId]));
-    const bibles = Object.fromEntries(bibleKinds.map(([key]) => [key, mapBibleIds(project.bibles[key], identityMap)]));
-    const drafts = sourceWork.drafts.map(source => {
-      const id = draftIds.get(source.id);
-      const body = remapFilmTakeReferences(bodies.get(source.id), published);
-      const soundtrack = source.soundtrack ? { revision: randomUUID(), tracks: source.soundtrack.tracks.map(track => ({
-        ...track, filename: published.get(sourceKey('music', track.filename)).filename,
-      })) } : undefined;
-      return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: new Date().toISOString(),
-        createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
-        ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),
-        ...(soundtrack ? { soundtrack } : {}), body };
-    });
-    const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));
-    const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, media, catalogReport: linked,
-      notes: ['External project links and live-mode settings are retained as source metadata and are not activated.'] };
-    const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, style,
-      drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance });
-    return { work, report: { catalog: linked, metadataRetained: provenance.notes, preflightChanged: !isDeepStrictEqual(initial, linked) } };
+    const commit = async client => {
+      const linked = await linkFilmBundleCatalog(workId, items, { mediaBySource, client });
+      const identityMap = new Map(linked.map(item => [item.sourceId, item.targetId]));
+      const bibles = Object.fromEntries(bibleKinds.map(([key]) => [key, mapBibleIds(project.bibles[key], identityMap)]));
+      const drafts = sourceWork.drafts.map(source => {
+        const id = draftIds.get(source.id);
+        const body = remapFilmTakeReferences(bodies.get(source.id), published);
+        const soundtrack = source.soundtrack ? { revision: randomUUID(), tracks: source.soundtrack.tracks.map(track => ({
+          ...track, filename: published.get(sourceKey('music', track.filename)).filename,
+        })) } : undefined;
+        return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: new Date().toISOString(),
+          createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
+          ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),
+          ...(soundtrack ? { soundtrack } : {}), body };
+      });
+      const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));
+      const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, media, catalogReport: linked,
+        notes: ['External project links and live-mode settings are retained as source metadata and are not activated.'] };
+      const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, style,
+        drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, client });
+      return { work, report: { catalog: linked, metadataRetained: provenance.notes, preflightChanged: !isDeepStrictEqual(initial, linked) } };
+    };
+    return isFileBackend() ? commit() : withTransaction(commit);
   });
 }
