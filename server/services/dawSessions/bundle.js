@@ -9,6 +9,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { ServerError } from '../../lib/errorHandler.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
+import { sendStagedBundle, withStagedBundleExport } from '../../lib/stagedBundleExport.js';
 import { z } from '../../lib/schema/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { createZip } from '../../lib/zipWriter.js';
@@ -100,7 +101,7 @@ export function parseDawBundleManifest(raw) {
   return { session, tracks, assets };
 }
 
-export async function exportDawBundle(id) {
+async function collectDawBundle(id, readMedia, maxMediaBytes) {
   const { id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted, bundleImport: _bundleImport, ...fields } = await getDawSession(id);
   const session = validateRequest(dawSessionSchema, fields);
   const tracks = [];
@@ -117,20 +118,39 @@ export async function exportDawBundle(id) {
   let total = 0;
   for (const filename of filenames) {
     if (!isDawAudioFilename(filename)) throw bad('Invalid audio filename');
-    const bytes = await readLocalAudio(filename, DAW_BUNDLE_MAX_BYTES - MANIFEST_MAX - total);
-    total += bytes.length;
-    const sha256 = hash(bytes);
-    assets.push({ filename, sha256, size: bytes.length });
-    contents.set(sha256, bytes);
+    const staged = await readMedia(join(PATHS.music, filename), filename, maxMediaBytes - total);
+    total += staged.size;
+    const { sha256 } = staged;
+    assets.push({ filename, sha256, size: staged.size });
+    contents.set(sha256, staged.value);
   }
   validateReferences(session, tracks, assets);
-  const payload = { format: 'portos.daw.bundle', version: 1, session, tracks, assets };
-  if (!manifestSchema.safeParse(payload).success) throw bad('Session cannot be represented by this bundle version', 422);
+  return { manifest: { format: 'portos.daw.bundle', version: 1, session, tracks, assets }, contents };
+}
+
+export async function exportDawBundle(id) {
+  const { manifest: payload, contents } = await collectDawBundle(id, async (_path, filename, limit) => {
+    const value = await readLocalAudio(filename, limit);
+    return { value, size: value.length, sha256: hash(value) };
+  }, DAW_BUNDLE_MAX_BYTES - MANIFEST_MAX);
+  parseDawBundleManifest(payload);
   const manifest = JSON.stringify(payload);
   if (Buffer.byteLength(manifest) > MANIFEST_MAX) throw bad('Bundle manifest exceeds 4 MiB', 413);
   const zip = createZip([{ name: 'manifest.json', data: manifest }, ...[...contents].map(([digest, data]) => ({ name: `assets/${digest}`, data }))]);
   if (zip.length > DAW_BUNDLE_MAX_BYTES) throw bad('Bundle exceeds 64 MiB', 413);
   return zip;
+}
+
+/** Stage immutable source audio before streaming an uncompressed ZIP64. */
+export async function streamDawBundle(id, res, { signal } = {}) {
+  return withStagedBundleExport(async ({ snapshot }) => {
+    const { manifest, contents } = await collectDawBundle(id, async path => {
+      const staged = await snapshot(path);
+      return { value: staged.path, size: staged.size, sha256: staged.sha256 };
+    }, STAGED_MEDIA_MAX);
+    parseDawBundleManifest(manifest);
+    await sendStagedBundle(res, { manifest, contents, filename: 'portos-daw.zip', signal });
+  }, { signal });
 }
 
 function parseBundle(bytes) {

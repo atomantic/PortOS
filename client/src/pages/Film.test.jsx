@@ -2,9 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, importFilmBundle, exportFilmBundle } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, importFilmBundle } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
-import { downloadBlob } from '../lib/downloadBlob.js';
 
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
@@ -65,16 +64,13 @@ describe('Film', () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
     importFilmBundle.mockResolvedValueOnce({ work: { id: 'example' } });
     getWritersRoomWork.mockResolvedValueOnce({ ...draft, filmBundle: { catalogReport: [{ referenceMismatch: true }] } });
-    const bundle = new Blob(['fictional'], { type: 'application/zip' });
-    exportFilmBundle.mockResolvedValueOnce(bundle);
     open('/film');
     const file = new File(['fictional'], 'film.zip', { type: 'application/zip' });
     fireEvent.change(screen.getByLabelText('Import Film bundle'), { target: { files: [file] } });
     await screen.findByText('A boat drifts.');
     expect(importFilmBundle).toHaveBeenCalledWith(file, { silent: true });
     expect(screen.getByText(/reference media is retained/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Export bundle' }));
-    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(bundle, 'portos-film.zip', 'application/zip'));
+    expect(screen.getByRole('link', { name: 'Export bundle' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
   });
 
   it('opens a paged Writers Room draft, follows shots on the shared timeline and hands only the edited visual prompt to Video Gen', async () => {

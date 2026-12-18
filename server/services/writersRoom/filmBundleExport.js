@@ -12,9 +12,10 @@ import { listCharacters } from './characters.js';
 import { listPlaces } from './places.js';
 import { listObjects } from './objects.js';
 import { exportSliceForRef } from '../catalogDB/facets.js';
-import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName, writeFilmBundleArchive } from './filmBundleArchive.js';
+import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName, validateFilmBundleEnvelope, writeFilmBundleArchive } from './filmBundleArchive.js';
 import { filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
-import { planFilmBundleImport } from './filmBundleImportPlan.js';
+import { planFilmBundleImport, planFilmBundleManifest } from './filmBundleImportPlan.js';
+import { sendStagedBundle, withStagedBundleExport } from '../../lib/stagedBundleExport.js';
 
 const MAX_MEDIA_BYTES = FILM_BUNDLE_MAX_BYTES - 4 * 1024 * 1024;
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'FILM_BUNDLE_EXPORT' });
@@ -46,8 +47,8 @@ async function readFileSnapshot(path, limit, { optional = false } = {}) {
   } finally { await handle.close(); }
 }
 
-/** Returns a ZIP only after every referenced byte has been read and verified. */
-export async function exportFilmBundle(workId) {
+/** Snapshot work state and obtain each media file from the selected staging strategy. */
+async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
   return queueWorkWrite(workId, async () => {
     const work = await getWork(workId);
     if (!Array.isArray(work.drafts) || !work.drafts.length || work.drafts.length > 200) throw fail('Film needs between 1 and 200 draft versions');
@@ -88,11 +89,11 @@ export async function exportFilmBundle(workId) {
     let total = 0;
     for (const { area, filename, expectedSha, expectedSize, provenance } of byName.values()) {
       if (!isFilmBundleAssetName(area, filename)) throw fail('A Film media reference has an unsafe filename', 422);
-      const bytes = await readFileSnapshot(join(PATHS[area], filename), MAX_MEDIA_BYTES - total);
-      total += bytes.length;
-      const sha256 = sha(bytes);
-      if (expectedSha && (sha256 !== expectedSha || bytes.length !== expectedSize)) throw fail('Retained Film media changed');
-      const asset = { area, filename, sha256, size: bytes.length };
+      const staged = await readMedia(join(PATHS[area], filename), maxMediaBytes - total);
+      total += staged.size;
+      const { sha256 } = staged;
+      if (expectedSha && (sha256 !== expectedSha || staged.size !== expectedSize)) throw fail('Retained Film media changed');
+      const asset = { area, filename, sha256, size: staged.size };
       if (area === 'images') {
         const stem = filename.slice(0, -extname(filename).length);
         const sidecar = await readFileSnapshot(join(PATHS.images, `${stem}.metadata.json`), 1024 * 1024, { optional: true })
@@ -103,12 +104,36 @@ export async function exportFilmBundle(workId) {
       }
       if (provenance !== undefined) asset.provenance = provenance;
       assets.push(asset);
-      contents.set(sha256, bytes);
+      contents.set(sha256, staged.value);
     }
-    const zip = writeFilmBundleArchive({ format: 'portos.film.bundle', version: 1, project: { work, drafts, bibles }, catalog, assets }, contents);
-    const plan = planFilmBundleImport(zip);
+    return { manifest: { format: 'portos.film.bundle', version: 1, project: { work, drafts, bibles }, catalog, assets }, contents };
+  });
+}
+
+/** Legacy bounded ZIP for existing API callers. */
+export async function exportFilmBundle(workId) {
+  const { manifest, contents } = await collectFilmBundle(workId, async (path, limit) => {
+    const value = await readFileSnapshot(path, limit);
+    return { value, size: value.length, sha256: sha(value) };
+  }, MAX_MEDIA_BYTES);
+  const zip = writeFilmBundleArchive(manifest, contents);
+  const plan = planFilmBundleImport(zip);
+  const { validateFilmBundleForRestore } = await import('./filmBundleImport.js');
+  validateFilmBundleForRestore(plan);
+  return zip;
+}
+
+/** Stage an immutable snapshot, validate it, then stream its ZIP64 bytes. */
+export async function streamFilmBundle(workId, res, { signal } = {}) {
+  return withStagedBundleExport(async ({ snapshot }) => {
+    const { manifest: raw, contents } = await collectFilmBundle(workId, async path => {
+      const staged = await snapshot(path);
+      return { value: staged.path, size: staged.size, sha256: staged.sha256 };
+    }, 100 * 1024 ** 3);
+    const manifest = validateFilmBundleEnvelope(raw, { staged: true });
+    const plan = planFilmBundleManifest(manifest, contents);
     const { validateFilmBundleForRestore } = await import('./filmBundleImport.js');
     validateFilmBundleForRestore(plan);
-    return zip;
-  });
+    await sendStagedBundle(res, { manifest, contents, filename: 'portos-film.zip', signal });
+  }, { signal });
 }

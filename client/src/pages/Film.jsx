@@ -18,7 +18,7 @@ import useWritingLibrary from '../hooks/useWritingLibrary';
 import useMounted from '../hooks/useMounted';
 import useAsyncAction from '../hooks/useAsyncAction';
 import { useSocketResource } from '../hooks/useSocketResource';
-import { createWritersRoomWork, exportFilmBundle, getWritersRoomWork, importFilmBundle } from '../services/apiWritersRoom';
+import { createWritersRoomWork, getWritersRoomWork, importFilmBundle } from '../services/apiWritersRoom';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
 import { formatDateTime, plural } from '../lib/formatters';
@@ -107,7 +107,7 @@ function FilmLibrary() {
           <FilePickerButton className="port-studio-btn" accept=".zip,application/zip" disabled={importing} onChange={importBundle}>
             {importing ? 'Importing…' : 'Import Film bundle'}
           </FilePickerButton>
-          <span className="text-xs text-port-text-muted">ZIP up to 64 MiB. A failed import can leave copied media or Catalog items.</span>
+          <span className="text-xs text-port-text-muted">ZIP64 bundles require PostgreSQL and available disk space.</span>
           {importError && <p role="alert" className="basis-full text-xs text-port-error">{importError}</p>}
         </div>
 
@@ -178,9 +178,6 @@ function FilmWork({ workId, shotId, script }) {
 
 function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) {
   const navigate = useNavigate();
-  const mounted = useMounted();
-  const [bundleBusy, setBundleBusy] = useState(false);
-  const [bundleError, setBundleError] = useState('');
   const [castLoaded, setCastLoaded] = useState(false);
   const playingShotRef = useRef(null);
   const workId = data.id;
@@ -188,13 +185,6 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
   const draft = useWorkDraftPersistence({ work: data, onChange, guardScopePath: base });
   const soundtrack = useFilmSoundtrack({ work: data, onChange, onConflict: onReload });
   const busy = draft.saving || draft.switchingDraft;
-  const exportBundle = async () => {
-    setBundleBusy(true);
-    setBundleError('');
-    try { downloadBlob(await exportFilmBundle(workId, { silent: true }), 'portos-film.zip', 'application/zip'); }
-    catch (error) { if (mounted.current) setBundleError(error.message || 'Could not export Film bundle'); }
-    finally { if (mounted.current) setBundleBusy(false); }
-  };
   // A refresh cannot move the text either side of an open shot editor.
   editing.current = script || draft.dirty || busy;
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
@@ -307,9 +297,9 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
               >
                 Export .fountain
               </button>
-              <button type="button" className="port-studio-btn" disabled={draft.dirty || busy || soundtrack.busy || bundleBusy} onClick={exportBundle}>
-                {bundleBusy ? 'Exporting…' : 'Export bundle'}
-              </button>
+              <a className="port-studio-btn aria-disabled:opacity-50" aria-disabled={draft.dirty || busy || soundtrack.busy}
+                href={draft.dirty || busy || soundtrack.busy ? undefined : `/api/writers-room/works/${encodeURIComponent(workId)}/film-bundle-stream`}
+                download="portos-film.zip">Export bundle</a>
               <Link to={editPath(workId)} className="port-studio-btn max-lg:hidden" title="Edit in Writers Room">
                 Writers Room
               </Link>
@@ -328,7 +318,6 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
       }
       bodyClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
     >
-      {bundleError && <p role="alert" className="shrink-0 px-3 py-1 text-xs text-port-error">{bundleError}</p>}
       {data.filmBundle?.catalogReport?.some(item => item.referenceMismatch || item.metadataMismatch) && (
         <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
           Imported reference media is retained. Catalog details or reference images differ or could not be verified; review them before rerendering.

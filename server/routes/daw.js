@@ -49,6 +49,16 @@ router.get('/sessions/:id/bundle', asyncHandler(async (req, res) => {
   res.send(zip);
 }));
 
+router.get('/sessions/:id/bundle-stream', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { streamDawBundle } = await import('../services/dawSessions/bundle.js');
+  const abort = new AbortController();
+  const onClose = () => { if (!res.writableFinished) abort.abort(); };
+  res.once('close', onClose);
+  try { await streamDawBundle(validateRequest(dawSessionId, req.params.id), res, { signal: abort.signal }); }
+  finally { res.off('close', onClose); }
+}));
+
 router.get('/sessions', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   res.json(await listDawSessions());

@@ -37,4 +37,13 @@ router.get('/works/:id/film-bundle', asyncHandler(async (req, res) => {
   res.set('Content-Disposition', 'attachment; filename="portos-film.zip"');
   res.send(zip);
 }));
+router.get('/works/:id/film-bundle-stream', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { streamFilmBundle } = await import('../services/writersRoom/filmBundleExport.js');
+  const abort = new AbortController();
+  const onClose = () => { if (!res.writableFinished) abort.abort(); };
+  res.once('close', onClose);
+  try { await streamFilmBundle(req.params.id, res, { signal: abort.signal }); }
+  finally { res.off('close', onClose); }
+}));
 export default router;

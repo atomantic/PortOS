@@ -4,9 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
-  bounceDawSession, createDawSession, exportDawBundle, getDawSession, importDawBundle, importDawTrack, listDawSessions, patchDawSession,
+  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack, listDawSessions, patchDawSession,
 } from '../../../services/apiDaw.js';
-import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import { createTrack, getTrack, listMusicLibrary, listTracks, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { renderSuperCollider } from '../../../services/apiMusic.js';
@@ -108,13 +107,10 @@ describe('<DawStudio>', () => {
 
   it('exports and imports a session bundle from the session list', async () => {
     listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, updatedAt: '2026-12-01T00:00:00.000Z' }]);
-    const bundle = new Blob(['bundle'], { type: 'application/zip' });
-    exportDawBundle.mockResolvedValue(bundle);
     importDawBundle.mockResolvedValue(session());
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
-    fireEvent.click(await screen.findByRole('button', { name: 'Export bundle' }));
-    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(bundle, 'portos-daw.zip', 'application/zip'));
+    expect(await screen.findByRole('link', { name: 'Export bundle' })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
     const file = new File(['bundle'], 'test.zip', { type: 'application/zip' });
     fireEvent.change(screen.getByLabelText('Import DAW bundle'), { target: { files: [file] } });
     await waitFor(() => expect(importDawBundle).toHaveBeenCalledWith(file, { silent: true }));

@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, openAsBlob } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createWriteStream, existsSync, openAsBlob } from 'node:fs';
 import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,6 @@ import { createTempDataRoot, cleanupTempDataRoots, makePathsProxy, mockNoPeers, 
 import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
 import { createZip } from '../lib/zipWriter.js';
 import { readZipArchive } from '../lib/zipArchive.js';
-import { streamStoredZip } from '../lib/streamingZip.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 
 const fixture = vi.hoisted(() => ({ root: '', importPg: false, failWork: false }));
@@ -80,6 +79,10 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     fixture.root = sourceRoot;
     const source = await createWork({ title: `Fictional large film ${randomUUID()}`, kind: 'screenplay' });
     workIds.push(source.id);
+    await mkdir(PATHS.videos, { recursive: true });
+    const file = await open(join(PATHS.videos, 'large.mp4'), 'wx');
+    try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
+    await saveDraftBody(source.id, 'INT. FICTIONAL ROOM\n[[TAKE large.mp4]]');
     const app = express();
     app.use(express.json());
     app.use('/api/writers-room', routes);
@@ -88,22 +91,10 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     const server = await startLoopbackServer(app);
     const base = `http://127.0.0.1:${server.address().port}`;
     try {
-      const exported = await fetch(`${base}/api/writers-room/works/${source.id}/film-bundle`);
+      const exported = await fetch(`${base}/api/writers-room/works/${source.id}/film-bundle-stream`);
       expect(exported.status).toBe(200);
-      const smallZip = Buffer.from(await exported.arrayBuffer());
-      const manifest = JSON.parse(readZipArchive(smallZip).find(entry => entry.name === 'manifest.json').read().toString());
-      const body = 'INT. FICTIONAL ROOM\n[[TAKE large.mp4]]';
-      manifest.project.drafts[0].body = body;
-      manifest.project.work.drafts[0].contentHash = createHash('sha256').update(body).digest('hex');
-      const media = join(sourceRoot, 'large-fixture.mp4');
-      const file = await open(media, 'wx');
-      try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
-      const hash = createHash('sha256');
-      for await (const chunk of createReadStream(media)) hash.update(chunk);
-      const digest = hash.digest('hex');
-      manifest.assets = [{ area: 'videos', filename: 'large.mp4', sha256: digest, size: 65 * 1024 * 1024 }];
       const zipPath = join(sourceRoot, 'large.zip');
-      await pipeline(Readable.from(streamStoredZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, { name: `assets/${digest}`, path: media }])), createWriteStream(zipPath));
+      await pipeline(Readable.fromWeb(exported.body), createWriteStream(zipPath));
       fixture.root = destinationRoot;
       fixture.importPg = true;
       const upload = async () => {

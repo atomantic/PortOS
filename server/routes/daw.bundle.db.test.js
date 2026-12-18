@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, openAsBlob } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createWriteStream, openAsBlob } from 'node:fs';
 import { mkdir, open, readdir, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -12,8 +12,6 @@ import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
-import { readZipArchive } from '../lib/zipArchive.js';
-import { streamStoredZip } from '../lib/streamingZip.js';
 
 const fixture = vi.hoisted(() => ({ failSession: false }));
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-db-' });
@@ -57,7 +55,8 @@ afterAll(async () => {
 
 it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an injected failure', async () => {
   await mkdir(PATHS.music, { recursive: true });
-  await writeFile(join(PATHS.music, 'large-source.wav'), 'small fictional audio');
+  const file = await open(join(PATHS.music, 'large-source.wav'), 'wx');
+  try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
   const track = await createTrack({ title: largeTitle, audioFilename: 'large-source.wav' });
   const app = express();
   app.use(express.json());
@@ -72,18 +71,10 @@ it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an inject
         audioFilename: 'large-source.wav', sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
     expect(sourceResponse.status).toBe(201);
     const source = await sourceResponse.json();
-    const exported = await fetch(`${base}/api/daw/sessions/${source.id}/bundle`);
+    const exported = await fetch(`${base}/api/daw/sessions/${source.id}/bundle-stream`);
     expect(exported.status).toBe(200);
-    const manifest = JSON.parse(readZipArchive(Buffer.from(await exported.arrayBuffer())).find(entry => entry.name === 'manifest.json').read().toString());
-    const media = join(PATHS.data, 'large-fictional.wav');
-    const file = await open(media, 'wx');
-    try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
-    const hash = createHash('sha256');
-    for await (const chunk of createReadStream(media)) hash.update(chunk);
-    const digest = hash.digest('hex');
-    manifest.assets = [{ filename: 'large-source.wav', sha256: digest, size: 65 * 1024 * 1024 }];
     const zip = join(PATHS.data, 'large-daw.zip');
-    await pipeline(Readable.from(streamStoredZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, { name: `assets/${digest}`, path: media }])), createWriteStream(zip));
+    await pipeline(Readable.fromWeb(exported.body), createWriteStream(zip));
     await query('DELETE FROM tracks WHERE id = $1', [track.id]);
     const upload = async () => {
       const form = new FormData();
