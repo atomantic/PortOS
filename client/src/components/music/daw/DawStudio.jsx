@@ -7,10 +7,9 @@
  * workstation. The selected session lives in the URL so it is deep-linkable.
  */
 
-import { useCallback, useEffect, useState, Suspense } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../../../lib/router/index.js';
-import { AudioWaveform, Braces, FolderOpen, Loader2, Plus, Trash2 } from '../../icons';
-import Modal from '../../ui/Modal';
+import { AudioWaveform, Loader2, Plus, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { timeAgo } from '../../../lib/formatters';
@@ -19,9 +18,9 @@ import FilePickerButton from '../../ui/FilePickerButton';
 import { getTrack } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
+import DawTrackPicker from './DawTrackPicker';
 
 const MusicCodeStudio = lazyWithReload(() => import('../MusicCodeStudio'));
-const DawTrackPicker = lazyWithReload(() => import('./DawTrackPicker'));
 const DawWorkspace = lazyWithReload(() => import('./DawWorkspace'));
 
 export const dawSessionPath = (id) => `/music/daw/${encodeURIComponent(id)}`;
@@ -72,7 +71,6 @@ function NewSessionForm({ defaultTitle = 'Untitled session', busyLabel = 'Creati
 }
 
 function SessionList() {
-  const [pickingTrack, setPickingTrack] = useState(false);
   const navigate = useNavigate();
   const list = useSessionList();
   const [confirming, setConfirming] = useState(null);
@@ -101,30 +99,21 @@ function SessionList() {
       <section className="rounded-lg border border-port-border bg-port-card p-4">
         <h2 className="mb-1 text-sm font-semibold text-white">Music workspace</h2>
         <p className="mb-3 text-xs text-gray-400">Open an existing take, or write, revise and render a track with PortOS Synth, SuperCollider, Tone.js or Strudel.</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={PRIMARY_BTN} onClick={() => setPickingTrack(true)}><FolderOpen className="h-4 w-4" /> Open track</button>
-          <Link to="/music/daw/code" className={GHOST_BTN}><Braces className="h-4 w-4" /> Code editor</Link>
-        </div>
+        <DawTrackPicker />
       </section>
-      {pickingTrack && (
-        <Modal open onClose={() => setPickingTrack(false)} ariaLabel="Open music track" size="lg" panelClassName="rounded-lg border border-port-border bg-port-card p-4">
-          <h2 className="mb-3 text-base font-semibold text-white">Open music track</h2>
-          <Suspense fallback={<p role="status">Loading tracks…</p>}><DawTrackPicker /></Suspense>
-        </Modal>
-      )}
       <section className="rounded-lg border border-port-border bg-port-card p-4">
         <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white"><AudioWaveform className="h-4 w-4" /> DAW sessions</h2>
         <p className="mb-3 text-xs text-gray-400">
           Arrange audio takes, PortOS Synth and SuperCollider parts on one timeline, mix them, and bounce the result to a track.
         </p>
         <NewSessionForm onCreate={create} />
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <FilePickerButton className={GHOST_BTN} accept=".zip,application/zip" disabled={bundleBusy} onChange={importBundle}>Import DAW bundle</FilePickerButton>
-          <span className="text-xs text-gray-400">ZIP64 bundles require PostgreSQL and available disk space.</span>
-        </div>
-        {bundleError && <p role="alert" className="mt-2 text-xs text-port-error">{bundleError}</p>}
       </section>
-      <p className="text-xs text-port-warning">Preview, not a full backup. Bundles do not include historical bounces without a session association because their owner cannot be established. External artist portraits and album covers are unsupported and will cause export to be refused.</p>
+      <details className="rounded-lg border border-port-border bg-port-card p-3">
+        <summary className="cursor-pointer text-sm font-medium text-port-text">Project bundles (preview)</summary>
+        <p className="my-2 text-xs text-port-text-muted">For moving sessions between instances, not a full backup. Older bounces without a session link are not included. External artist portraits and album covers must be made local before exporting.</p>
+        <FilePickerButton className={GHOST_BTN} accept=".zip,application/zip" disabled={bundleBusy} onChange={importBundle}>Import DAW bundle</FilePickerButton>
+        {bundleError && <p role="alert" className="mt-2 text-xs text-port-error">{bundleError}</p>}
+      </details>
       {list.status === 'error' ? (
         <LoadFailedState title="Could not load DAW sessions" hint={list.error} onRetry={list.reload} />
       ) : list.status === 'loading' && !list.sessions.length ? (
@@ -141,9 +130,15 @@ function SessionList() {
                   {session.bpm} BPM · {session.timeSignature.join('/')} · {session.laneCount} {session.laneCount === 1 ? 'lane' : 'lanes'} · edited {timeAgo(session.updatedAt)}
                 </span>
               </Link>
-              <a className={`${GHOST_BTN} aria-disabled:opacity-50`} aria-disabled={bundleBusy}
-                href={bundleBusy ? undefined : `/api/daw/sessions/${encodeURIComponent(session.id)}/bundle-stream`}
-                download="portos-daw.zip">Export bundle (preview)</a>
+              <details className="relative">
+                <summary className={`${GHOST_BTN} cursor-pointer`}>Export bundle</summary>
+                <div className="absolute right-0 z-20 mt-1 w-64 max-w-[calc(100vw-1rem)] rounded border border-port-border bg-port-card p-3 shadow-lg">
+                  <p className="mb-2 text-xs text-port-text-muted">Preview: older bounces without a session link are not included. External artwork must be made local first.</p>
+                  <a className={`${GHOST_BTN} aria-disabled:opacity-50`} aria-disabled={bundleBusy}
+                    href={bundleBusy ? undefined : `/api/daw/sessions/${encodeURIComponent(session.id)}/bundle-stream`}
+                    download="portos-daw.zip">Download bundle (preview)</a>
+                </div>
+              </details>
               {confirming === session.id ? (
                 <ConfirmButtonPair prompt="Delete?" confirmText="Delete" tone="error" ariaLabel={`Confirm delete ${session.title}`}
                   onConfirm={() => remove(session.id)} onCancel={() => setConfirming(null)} />

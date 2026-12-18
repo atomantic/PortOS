@@ -86,8 +86,9 @@ describe('Film', () => {
     expect(screen.getByText(/voice bindings have not been verified/i)).toBeInTheDocument();
     expect(screen.getByText(/Fictional captain: kokoro:af_heart/)).toHaveTextContent('Voice models and recordings are not included');
     expect(screen.getByText(/Collection videos have new local playback entries/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Export bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
-    expect(screen.getByText(/Film bundles do not include voice models or recordings/)).toBeInTheDocument();
+    expect(screen.getByText(/voice assets are not included/i)).not.toBeVisible();
+    fireEvent.click(screen.getByText('Export bundle', { selector: 'summary' }));
+    expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
   });
 
   it('opens a paged Writers Room draft, follows shots on the shared timeline and hands only the edited visual prompt to Video Gen', async () => {

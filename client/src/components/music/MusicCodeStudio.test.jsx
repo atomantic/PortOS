@@ -124,7 +124,7 @@ describe('<MusicCodeStudio>', () => {
     renderAt('/music/daw/code/synth/track-1/deleted');
     expect(await screen.findByText('Could not load this take.')).toBeInTheDocument();
     expect(panel.props.disabled).toBe(true);
-    fireEvent.click(screen.getByRole('link', { name: 'Back to code editor' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Start a new track' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw\/code$/));
     expect(panel.props.disabled).toBe(false);
   });

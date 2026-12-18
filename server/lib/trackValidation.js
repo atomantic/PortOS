@@ -185,7 +185,7 @@ export const chimeraSchema = z.object({
 
 // `?view=summary` swaps the full records for picker-sized rows (id, title, artist,
 // durationSec, audioFilename, createdAt); the default stays the full record array.
-export const trackListQuerySchema = paginationQuerySchema.extend({ view: z.enum(['summary']).optional() });
+export const trackListQuerySchema = paginationQuerySchema.extend({ view: z.enum(['summary']).optional(), q: z.string().trim().max(200).optional() });
 
 export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
 export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();

@@ -4,7 +4,7 @@ import { currentCodeLanguage as currentLanguage } from './studio/savedCodeSong.j
 import { SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
 
-export default function useCodeSongLibrary({ code, language, initialLanguage, isScoreEngine, replaceCode, busy,
+export default function useCodeSongLibrary({ code, language, initialLanguage, replaceCode, busy,
   take, lengthTypedRef, setLengthInput, loadDemo, onDemoLoaded, initialStored, remixSong, onRemixLoaded, onSongLoaded }) {
   const [loadedTitle, setLoadedTitle] = useState('');
   const loadedSongRef = useRef(null);
@@ -61,9 +61,9 @@ export default function useCodeSongLibrary({ code, language, initialLanguage, is
     if (target) onRemixLoaded?.(target);
   }, [remixSong, busy]);
   // Start in the selected language, without reusing the saved track's identity.
-  const startNewTrack = () => loadLibrarySong({
-    title: '', language, code: isScoreEngine ? SONG_SYNTH_TEMPLATE : '',
-  }, isScoreEngine ? 'Started a new track. Press Play to hear it.' : 'Started a new track. Describe it or enter code.');
+  const startNewTrack = (target = language) => loadLibrarySong({
+    title: '', language: target, code: target === 'synth' ? SONG_SYNTH_TEMPLATE : '',
+  }, target === 'synth' ? 'Started a new track. Press Play to hear it.' : 'Started a new track. Describe it or enter code.');
 
   // A demo link (`/music/daw/code/synth?demo=1`) opens that language with its demo
   // loaded; a link that names no language with a demo gets the PortOS Synth one.

@@ -13,7 +13,7 @@
  * always the first row.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Music, Plus, Search } from '../../icons';
 import useCancelableDebounce from '../../../hooks/useCancelableDebounce';
 import { listCodeSongs } from '../../../services/apiTracks.js';
@@ -34,15 +34,18 @@ const matches = (words, ...fields) => {
  * `demos`: `[{ id, title, language, song }]`. `languages`: `{ [id]: label }`,
  * the languages the editor can open. `onPick({ title, language, code, trackId? })`.
  * `onNew()` starts a new track. `current` is the open track's title, shown in the empty field.
+ * DAW hosts supply a paged `searchSaved` and select its summary row via `onSavedPick`.
  */
-export default function CodeSongLibrary({ demos = [], languages = {}, onPick, onNew, current = '', disabled = false }) {
+export default function CodeSongLibrary({ demos = [], languages = {}, onPick, onNew, current = '', disabled = false, searchSaved = listCodeSongs, onSavedPick, newTrackHint = 'Start in the selected language' }) {
+  const listId = useId();
+  const optionId = (index) => `${listId}-option-${index}`;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const rootRef = useRef(null);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   // null until the first page of this search arrives; `failed` keeps a load error apart from an empty library.
-  const [page, setPage] = useState({ items: null, total: 0, failed: false });
+  const [page, setPage] = useState({ items: null, total: 0, failed: false, search: '' });
   const [loadingMore, setLoadingMore] = useState(false);
   const [opening, setOpening] = useState(null);
   const requestRef = useRef(0);
@@ -52,17 +55,17 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
   useEffect(() => {
     if (!open) return undefined;
     const request = ++requestRef.current;
-    setPage({ items: null, total: 0, failed: false });
-    listCodeSongs({ q: search, limit: PAGE }, { silent: true })
+    setPage({ items: null, total: 0, failed: false, search });
+    searchSaved({ q: search, limit: PAGE }, { silent: true })
       .then((res) => {
         if (request !== requestRef.current) return;
-        setPage({ items: Array.isArray(res?.items) ? res.items : [], total: Number(res?.total) || 0, failed: false });
+        setPage({ items: Array.isArray(res?.items) ? res.items : [], total: Number(res?.total) || 0, failed: false, search });
       })
       .catch(() => {
-        if (request === requestRef.current) setPage({ items: [], total: 0, failed: true });
+        if (request === requestRef.current) setPage({ items: [], total: 0, failed: true, search });
       });
     return () => { requestRef.current += 1; };
-  }, [open, search]);
+  }, [open, search, searchSaved]);
 
   const type = (value) => {
     setQuery(value);
@@ -90,13 +93,18 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
   const loadMore = async () => {
     const request = requestRef.current;
     setLoadingMore(true);
-    const res = await listCodeSongs({ q: search, limit: PAGE, offset: page.items.length }).catch(() => null);
+    const res = await searchSaved({ q: search, limit: PAGE, offset: page.items.length }).catch(() => null);
     setLoadingMore(false);
     if (request !== requestRef.current || !Array.isArray(res?.items)) return;
     setPage((prev) => ({ ...prev, items: [...prev.items, ...res.items], total: Number(res.total) || prev.total }));
   };
 
   const openSaved = async (row) => {
+    if (onSavedPick) {
+      onSavedPick(row);
+      close();
+      return;
+    }
     setOpening(row.trackId);
     const song = await loadSavedCodeSong(row.trackId, row.renderId).catch(() => null);
     setOpening(null);
@@ -107,14 +115,17 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shownDemos = demos.filter((demo) => matches(words, demo.title, languages[demo.language] || demo.language, 'demo'));
-  const saved = page.items || [];
+  // Hide prior results while the debounced query catches up, including for keyboard picks.
+  const settled = query.trim() === search && page.search === search;
+  const saved = settled ? page.items || [] : [];
 
   // One flat list for the keyboard: New track, then saved songs, then demos.
   const options = [
     { key: 'new', run: () => { onNew?.(); close(); } },
-    ...saved.map((row) => ({ key: `saved-${row.trackId}`, row, disabled: !languages[row.language] || opening !== null, run: () => openSaved(row) })),
+    ...saved.map((row) => ({ key: `saved-${row.trackId}-${row.renderId || ''}`, row, disabled: (!onSavedPick && !languages[row.language]) || opening !== null, run: () => openSaved(row) })),
     ...shownDemos.map((demo) => ({ key: `demo-${demo.id}`, demo, run: () => { onPick?.({ title: demo.title, language: demo.language, code: demo.song }); close(); } })),
   ];
+  const pendingSearch = !settled || page.items === null;
   const at = Math.min(active, options.length - 1);
   const step = (by) => {
     for (let next = at + by; next >= 0 && next < options.length; next += by) {
@@ -132,11 +143,11 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
       else step(event.key === 'ArrowDown' ? 1 : -1);
     } else if (event.key === 'Enter' && open && !event.repeat) {
       event.preventDefault();
-      if (!options[at].disabled) options[at].run();
+      if (!options[at].disabled && !(query.trim() && at === 0 && active !== 0)) options[at].run();
     }
   };
   const optionProps = (index) => ({
-    id: `track-search-option-${index}`,
+    id: optionId(index),
     role: 'option',
     'aria-selected': index === at,
     type: 'button',
@@ -157,11 +168,12 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
         type="search"
         role="combobox"
         aria-label="Search tracks"
-        aria-expanded={open}
-        aria-controls="track-search-list"
+        aria-expanded={open && !disabled}
+        aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={open ? `track-search-option-${at}` : undefined}
+        aria-activedescendant={open && !disabled ? optionId(at) : undefined}
         autoComplete="off"
+        maxLength={200}
         value={query}
         disabled={disabled}
         onChange={(event) => type(event.target.value)}
@@ -173,9 +185,9 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
         className={`${FIELD_CLASS} min-h-[40px] pl-9`}
       />
       </div>
-      {open && (
+      {open && !disabled && (
         <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-[60vh] max-w-[28rem] space-y-2 overflow-auto rounded-lg border border-port-border bg-port-card p-2 shadow-xl">
-          <div id="track-search-list" role="listbox" aria-label="Tracks" className="space-y-1">
+          <div id={listId} role="listbox" aria-label="Tracks" className="space-y-1">
             {options.map((option, index) => {
               if (option.key === 'new') {
                 return (
@@ -184,7 +196,7 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
                       <Plus className="h-4 w-4 shrink-0 text-port-accent" aria-hidden="true" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-white">New track</span>
-                        <span className="block truncate text-xs text-gray-500">Start in the selected language</span>
+                        <span className="block truncate text-xs text-gray-500">{newTrackHint}</span>
                       </span>
                     </button>
                   </div>
@@ -197,7 +209,7 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
                     <button
                       {...optionProps(index)}
                       disabled={option.disabled}
-                      title={languages[row.language] ? undefined : `${row.language} songs can no longer be opened here`}
+                      title={onSavedPick || languages[row.language] ? undefined : `${row.language} songs can no longer be opened here`}
                       onClick={option.run}
                     >
                       {opening === row.trackId
@@ -206,7 +218,7 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-white">{row.title || 'Untitled'}</span>
                         <span className="block truncate text-xs tabular-nums text-gray-500">
-                          {[languages[row.language] || row.language, row.tempoBpm ? `${row.tempoBpm} BPM` : '', row.durationSec ? formatDurationSec(row.durationSec) : '', row.savedAt ? formatDate(row.savedAt) : ''].filter(Boolean).join(' · ')}
+                          {[row.artist, languages[row.language] || row.language, row.tempoBpm ? `${row.tempoBpm} BPM` : '', row.durationSec ? formatDurationSec(row.durationSec) : '', row.savedAt ? formatDate(row.savedAt) : ''].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                     </button>
@@ -227,17 +239,17 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
               );
             })}
           </div>
-          {page.items === null && (
+          {pendingSearch && (
             <p role="status" className="flex items-center gap-2 px-1 text-xs text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading your songs…</p>
           )}
-          {page.failed && <p role="alert" className="px-1 text-xs text-port-error">Your saved songs could not be loaded.</p>}
-          {page.items !== null && !page.failed && !saved.length && !shownDemos.length && (
+          {!pendingSearch && page.failed && <p role="alert" className="px-1 text-xs text-port-error">Your saved songs could not be loaded.</p>}
+          {!pendingSearch && !page.failed && !saved.length && !shownDemos.length && (
             <p className="px-1 text-xs text-gray-500">No songs match.</p>
           )}
-          {page.items !== null && !page.failed && !saved.length && !search && shownDemos.length > 0 && (
+          {!pendingSearch && !page.failed && !saved.length && !search && shownDemos.length > 0 && (
             <p className="px-1 text-xs text-gray-500">Songs you save as a take appear here.</p>
           )}
-          {saved.length < page.total && (
+          {!pendingSearch && saved.length < page.total && (
             <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={loadMore} disabled={loadingMore} className={GHOST_BTN}>
               {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>Show more ({page.total - saved.length})</span>
