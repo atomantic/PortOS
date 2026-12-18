@@ -325,7 +325,11 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
       )}
       {data.filmBundle?.voiceBindings?.length > 0 && (
         <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
-          Imported voice bindings have not been verified on this installation. Review them before generating speech.
+          Imported voice bindings have not been verified on this installation. Voice models and recordings are not included; review these before generating speech:{' '}
+          {data.filmBundle.voiceBindings.map(binding => {
+            const character = data.filmBundle.sourceBibles?.characters?.find(item => item.id === binding.characterId);
+            return `${character?.name ? `${character.name}: ` : ''}${binding.voiceId}`;
+          }).join(', ')}.
         </p>
       )}
       {(data.filmBundle?.sourceCollection?.universeId || data.filmBundle?.sourceCollection?.seriesId || data.filmBundle?.sourceCollection?.primaryInstanceId) && (
