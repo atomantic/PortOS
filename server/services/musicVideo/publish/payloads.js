@@ -205,6 +205,11 @@ function linksComment(kit, options, self) {
   return { firstComment: lines.join('\n') || null, crossLinks: [...lead.map((l) => l.target), ...others.carried] };
 }
 
+function youtubeDisclosure(options) {
+  const { youtubeAiDisclosure } = options;
+  return youtubeAiDisclosure === 'yes' || youtubeAiDisclosure === 'no' ? { youtubeAiDisclosure } : {};
+}
+
 const BUILDERS = {
   youtube: (project, kit, options = {}) => {
     if (!kit.master?.filename) throw missing('Build the publishing kit first — it names the final render to upload');
@@ -213,6 +218,7 @@ const BUILDERS = {
       video: { dir: 'videos', name: kit.master.filename },
       title: requireTitle('youtube', text(kit.copy?.youtube?.title)),
       ...youtubeDescription(kit, options),
+      ...youtubeDisclosure(options),
       tags: (kit.copy?.youtube?.tags || []).map(text).filter(Boolean),
       thumbnail: youtubeThumbnailFile(kit),
       captions: kit.captionsFilename ? { dir: 'videos', name: kit.captionsFilename } : null,
@@ -222,7 +228,7 @@ const BUILDERS = {
     const cut = pickVerticalCut(project, options);
     const url = fullVideoUrl(kit);
     const description = [text(kit.copy?.shorts?.description), url && !text(kit.copy?.shorts?.description).includes(url) ? `Full video: ${url}` : ''].filter(Boolean).join('\n\n');
-    return { video: { dir: 'videos', name: cut.filename }, title: requireTitle('shorts', text(kit.copy?.shorts?.title)), description, tags: [], thumbnail: null, captions: null };
+    return { video: { dir: 'videos', name: cut.filename }, title: requireTitle('shorts', text(kit.copy?.shorts?.title)), description, ...youtubeDisclosure(options), tags: [], thumbnail: null, captions: null };
   },
   tiktok: (project, kit, options = {}) => {
     const cut = pickVerticalCut(project, options);
@@ -487,6 +493,9 @@ export function publishPreviewParts(platform, project, payload) {
     }
     default:
       break;
+  }
+  if (platform === 'youtube' || platform === 'shorts') {
+    add('AI disclosure', p.youtubeAiDisclosure ? yesNo(p.youtubeAiDisclosure === 'yes') : 'Leave unchanged in YouTube Studio');
   }
   return rows;
 }

@@ -65,8 +65,11 @@ function adapter(label) {
       await step(label, 'mark it not made for kids', () => page.locator('tp-yt-paper-radio-button[name=VIDEO_MADE_FOR_KIDS_NOT_MFK]').click({ timeout: T }));
       await step(label, 'open the advanced details', () => page.locator('#toggle-button').filter({ hasText: 'Show more' }).first().click({ timeout: T }));
       await step(label, 'declare no paid promotion', () => page.locator('tp-yt-paper-radio-button[name=VIDEO_PAID_PRODUCT_PLACEMENT_NO]').click({ timeout: T }));
-      // The singer is a realistic AI-generated person: YouTube requires the disclosure.
-      await step(label, 'disclose altered or synthetic content', () => page.locator('tp-yt-paper-radio-button[name=VIDEO_HAS_ALTERED_CONTENT_YES]').click({ timeout: T }));
+      const disclosure = payload.youtubeAiDisclosure;
+      if (disclosure === 'yes' || disclosure === 'no') {
+        const radio = `tp-yt-paper-radio-button[name=VIDEO_HAS_ALTERED_CONTENT_${disclosure.toUpperCase()}]`;
+        await step(label, `set AI disclosure to ${disclosure}`, () => page.locator(radio).click({ timeout: T }));
+      }
       if (payload.tags?.length) {
         await step(label, 'add the tags', async () => {
           await page.locator("input[aria-label='Tags']").click();

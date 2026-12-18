@@ -204,16 +204,37 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
         {[...cuts].reverse().map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
       </select>));
   };
-  if (VERTICAL_TARGETS.includes(target)) return <div className="grid sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}</div>;
-  if (target === 'youtube' && kit.chapters?.length) {
+  const vertical = VERTICAL_TARGETS.includes(target);
+  if (target === 'youtube' || target === 'shorts') {
     return (
-      <label htmlFor={idFor('includeChapters')} className="flex min-h-11 items-center gap-2 text-xs">
-        <input id={idFor('includeChapters')} type="checkbox" checked={options.includeChapters === true}
-          onChange={(e) => setOption('includeChapters', e.target.checked)} />
-        Add chapters to the YouTube description
-      </label>
+      <div className="grid sm:grid-cols-2 gap-2 items-end">
+        {vertical && cutPicker()}
+        {fitted}
+        {field('youtubeAiDisclosure', 'AI disclosure', (
+          <>
+            <select id={idFor('youtubeAiDisclosure')} aria-label="AI disclosure" value={options.youtubeAiDisclosure || 'studio'} className={inputCls}
+              aria-describedby={idFor('youtubeAiDisclosureHelp')} onChange={(e) => setOption('youtubeAiDisclosure', e.target.value)}>
+              <option value="studio">Decide in YouTube Studio (default)</option>
+              <option value="yes">Yes, disclose AI use</option>
+              <option value="no">No, disclosure not required</option>
+            </select>
+            <p id={idFor('youtubeAiDisclosureHelp')} className="text-[11px] text-port-text-muted">
+              Choose Yes for AI-generated music that is the focus of the video or qualifying realistic AI content.
+              {' '}<a className="underline" href="https://support.google.com/youtube/answer/14328491" target="_blank" rel="noreferrer">YouTube’s disclosure rules</a>
+            </p>
+          </>
+        ))}
+        {target === 'youtube' && !!kit.chapters?.length && (
+          <label htmlFor={idFor('includeChapters')} className="flex min-h-11 items-center gap-2 text-xs">
+            <input id={idFor('includeChapters')} type="checkbox" checked={options.includeChapters === true}
+              onChange={(e) => setOption('includeChapters', e.target.checked)} />
+            Add chapters to the YouTube description
+          </label>
+        )}
+      </div>
     );
   }
+  if (vertical) return <div className="grid sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}</div>;
   if (target === 'sunoHook') {
     return (
       <div className="grid sm:grid-cols-2 gap-2 items-end">
