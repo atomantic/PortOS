@@ -63,13 +63,14 @@ describe('Film', () => {
   it('imports a Film bundle and offers an export with a reference mismatch notice', async () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
     importFilmBundle.mockResolvedValueOnce({ work: { id: 'example' } });
-    getWritersRoomWork.mockResolvedValueOnce({ ...draft, filmBundle: { catalogReport: [{ referenceMismatch: true }] } });
+    getWritersRoomWork.mockResolvedValueOnce({ ...draft, filmBundle: { catalogReport: [{ referenceMismatch: true }], voiceBindings: [{ voiceId: 'kokoro:af_heart' }] } });
     open('/film');
     const file = new File(['fictional'], 'film.zip', { type: 'application/zip' });
     fireEvent.change(screen.getByLabelText('Import Film bundle'), { target: { files: [file] } });
     await screen.findByText('A boat drifts.');
     expect(importFilmBundle).toHaveBeenCalledWith(file, { silent: true });
     expect(screen.getByText(/reference media is retained/i)).toBeInTheDocument();
+    expect(screen.getByText(/voice bindings have not been verified/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Export bundle' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
   });
 

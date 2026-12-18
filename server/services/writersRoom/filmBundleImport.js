@@ -14,7 +14,7 @@ import { sanitizeBibleList } from '../../lib/storyBible.js';
 import { planFilmBundleImport } from './filmBundleImportPlan.js';
 import { publishFilmBundleAssets } from './filmBundleAssets.js';
 import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';
-import { filmBundleMediaAreas, remapFilmTakeReferences } from './filmBundleReferences.js';
+import { filmBibleMedia, filmBundleMediaAreas, remapFilmTakeReferences } from './filmBundleReferences.js';
 import { createImportedFilmWork } from './local.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 
@@ -22,16 +22,6 @@ const fail = message => new ServerError(message, { status: 422, code: 'FILM_BUND
 const bibleKinds = [['characters', 'character', 'wr-char-'], ['places', 'place', 'wr-place-'], ['objects', 'object', 'wr-object-']];
 const sourceKey = (area, filename) => `${area}\u0000${filename}`;
 const metadataSchema = z.record(z.string(), z.unknown());
-const hasContent = value => Array.isArray(value) ? value.length > 0 : value && typeof value === 'object' ? Object.keys(value).length > 0 : value !== null && value !== undefined && value !== '';
-
-function validateBibleFiles(value, key = '') {
-  // Writers Room bible image/voice attachments have separate stores not yet packaged.
-  if (/(?:imageRefs?|videoRefs?|audioRefs?|mediaKey|sheet(?:Id|Filename|Ref)|voiceId)$/i.test(key) && hasContent(value)) {
-    throw fail('Film bible media or voice references are not yet supported');
-  }
-  if (Array.isArray(value)) value.forEach(item => validateBibleFiles(item));
-  else if (value && typeof value === 'object') Object.entries(value).forEach(([name, item]) => validateBibleFiles(item, name));
-}
 
 function mapBibleIds(value, ids, key = '') {
   if (key === 'ingredientId' && typeof value === 'string' && value) {
@@ -45,7 +35,6 @@ function mapBibleIds(value, ids, key = '') {
 
 function validateBibles(bibles, catalogIds) {
   for (const [key, kind, idPrefix] of bibleKinds) {
-    validateBibleFiles(bibles[key]);
     const sanitized = sanitizeBibleList(bibles[key], kind, { idPrefix, preserveTimestamps: true });
     if (!isDeepStrictEqual(sanitized, bibles[key])) throw fail(`Film ${key} data cannot be restored without loss`);
     // Prove all Catalog pointers are resolvable before publishing anything.
@@ -134,7 +123,13 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       const published = await publishFilmBundleAssets([...assets.values()], bytesByHash);
       const linked = await linkFilmBundleCatalog(workId, items, { mediaBySource, client });
       const identityMap = new Map(linked.map(item => [item.sourceId, item.targetId]));
-      const bibles = Object.fromEntries(bibleKinds.map(([key]) => [key, mapBibleIds(project.bibles[key], identityMap)]));
+      const bibles = Object.fromEntries(bibleKinds.map(([key]) => [key, filmBibleMedia(mapBibleIds(project.bibles[key], identityMap), filename => {
+        const asset = published.get(sourceKey('imageRefs', filename));
+        if (!asset) throw fail('A Film bible image is missing');
+        return asset.filename;
+      })]));
+      // Pending generation tokens are retained in sourceBibles, not resumed.
+      bibles.characters = bibles.characters.map(character => ({ ...character, referenceSheetRequests: {} }));
       const drafts = sourceWork.drafts.map((source, index) => {
         const id = draftIds.get(source.id);
         const body = remapFilmTakeReferences(bodies.get(source.id), published);
@@ -147,9 +142,11 @@ export async function importFilmBundlePlan(plan, archiveHash) {
           ...(soundtrack ? { soundtrack } : {}), body };
       });
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));
-      const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, media, catalogReport: linked,
+      const voiceBindings = project.bibles.characters.filter(character => character.voiceId).map(character => ({ characterId: character.id, voiceId: character.voiceId }));
+      const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, media, catalogReport: linked, voiceBindings,
         ...(!fileBackend ? { archiveSha256: archiveHash, importInstanceId: instanceId } : {}),
-        notes: ['External project links and live-mode settings are retained as source metadata and are not activated.'] };
+        notes: ['External project links, live-mode settings and pending sheet requests are retained as source metadata and are not activated.',
+          ...(voiceBindings.length ? ['Imported voice bindings are unverified on this installation; review them before generating speech.'] : [])] };
       const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, style,
         drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, client, ...(client ? { timestamp } : {}) });
       return { work, report: { catalog: linked, metadataRetained: provenance.notes, preflightChanged: !isDeepStrictEqual(initial, linked) } };

@@ -47,6 +47,7 @@ const [oldId, canonicalId, otherId] = ids;
 const mergeId = `film-test-${randomUUID()}`;
 const workIds = [];
 const { PATHS } = await import('../lib/fileUtils.js');
+const { sanitizeCharacter } = await import('../lib/storyBible.js');
 const { createWork, saveDraftBody, snapshotDraft } = await import('../services/writersRoom/local.js');
 const { createCharacter } = await import('../services/writersRoom/characters.js');
 const { createPlace } = await import('../services/writersRoom/places.js');
@@ -82,6 +83,14 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     const source = await createWork({ title: `Fictional large film ${randomUUID()}`, kind: 'screenplay' });
     workIds.push(source.id);
     await mkdir(PATHS.videos, { recursive: true });
+    await mkdir(PATHS.imageRefs, { recursive: true });
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    await writeFile(join(PATHS.imageRefs, 'fictional.png'), png);
+    const created = await createCharacter(source.id, { name: 'Fictional voice', voiceId: 'kokoro:af_heart' });
+    const character = sanitizeCharacter({ ...created, imageRefs: ['fictional.png'], primaryImageRef: 'fictional.png',
+      referenceSheetImageRef: 'fictional.png', referenceSheetRequests: { standard: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } },
+    { idPrefix: 'wr-char-', preserveTimestamps: true });
+    await writeFile(join(PATHS.data, 'writers-room', 'works', source.id, 'characters.json'), JSON.stringify({ characters: [character], updatedAt: character.updatedAt }));
     const file = await open(join(PATHS.videos, 'large.mp4'), 'wx');
     try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
     await saveDraftBody(source.id, 'INT. FICTIONAL ROOM\n[[TAKE large.mp4]]');
@@ -134,10 +143,14 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       const result = await imported.json();
       expect(imported.status, JSON.stringify(result)).toBe(201);
       workIds.push(result.work.id);
-      const asset = result.work.filmBundle.media[0];
+      const asset = result.work.filmBundle.media.find(entry => entry.area === 'videos');
       const opened = await fetch(`${base}/data/videos/${asset.localFilename}`, { headers: { range: 'bytes=0-31' } });
       expect(opened.status).toBe(206);
       expect(Buffer.from(await opened.arrayBuffer())).toEqual(Buffer.alloc(32));
+      expect(result.work.filmBundle.voiceBindings).toEqual([{ characterId: character.id, voiceId: 'kokoro:af_heart' }]);
+      const restoredBible = JSON.parse(await readFile(join(destinationRoot, 'writers-room', 'works', result.work.id, 'characters.json'), 'utf8'));
+      expect(restoredBible.characters[0]).toMatchObject({ voiceId: 'kokoro:af_heart', referenceSheetRequests: {} });
+      expect(await readFile(join(PATHS.imageRefs, restoredBible.characters[0].primaryImageRef))).toEqual(png);
       const retry = await upload();
       const retried = await retry.json();
       expect(retry.status).toBe(201);

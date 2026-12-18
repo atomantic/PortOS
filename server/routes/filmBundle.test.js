@@ -1,4 +1,4 @@
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -19,15 +19,56 @@ vi.mock('../services/writersRoom/filmBundleCatalogCommit.js', () => ({ linkFilmB
   sourceId: item.id, targetId: 'cat-chr-canonical', action: 'reuse', metadataMismatch: true, referenceMismatch: true,
 }))) }));
 const { PATHS } = await import('../lib/fileUtils.js');
+const { sanitizeCharacter } = await import('../lib/storyBible.js');
 const { createWork, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
+const { createCharacter } = await import('../services/writersRoom/characters.js');
 const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
 const { planFilmBundleImport } = await import('../services/writersRoom/filmBundleImportPlan.js');
 const { default: routes } = await import('./writersRoom.js');
 const app = express();
 app.use('/api/writers-room', routes);
 app.use('/data/images', express.static(PATHS.images));
+app.use('/data/image-refs', express.static(PATHS.imageRefs));
 app.use(errorMiddleware);
 afterAll(cleanup);
+
+it('round trips Bible reference images and keeps voice bindings visible for review', async () => {
+  await Promise.all([PATHS.imageRefs, PATHS.images].map(path => mkdir(path, { recursive: true })));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await Promise.all(['portrait.png', 'sheet.png'].map(name => writeFile(join(PATHS.imageRefs, name), png)));
+  await writeFile(join(PATHS.images, 'reference.png'), png);
+  const work = await createWork({ title: 'Fictional Bible film', kind: 'screenplay' });
+  const created = await createCharacter(work.id, { name: 'Fictional voice', voiceId: 'kokoro:af_heart' });
+  const character = sanitizeCharacter({ ...created, imageRefs: ['portrait.png'], primaryImageRef: 'portrait.png',
+    identityPack: { assets: [{ role: 'neutral', imageRef: 'portrait.png', approved: true }], avoid: [] },
+    referenceSheetImageRef: 'sheet.png', referenceSheets: { blueprint: 'sheet.png' },
+    referenceSheetRequests: { standard: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } }, { idPrefix: 'wr-char-', preserveTimestamps: true });
+  const characterPath = join(PATHS.data, 'writers-room', 'works', work.id, 'characters.json');
+  await writeFile(characterPath, JSON.stringify({ characters: [character], updatedAt: character.updatedAt }));
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    expect(exported.status).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    const form = new FormData();
+    form.append('file', new Blob([zip]), 'film.zip');
+    const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+    const result = await imported.json();
+    expect(imported.status, JSON.stringify(result)).toBe(201);
+    expect(result.work.filmBundle.voiceBindings).toEqual([{ characterId: character.id, voiceId: 'kokoro:af_heart' }]);
+    expect(result.work.filmBundle.sourceBibles.characters[0].referenceSheetRequests).toEqual(character.referenceSheetRequests);
+    const entries = await (await fetch(`${base}/api/writers-room/works/${result.work.id}/characters`)).json();
+    expect(entries[0]).toMatchObject({ voiceId: 'kokoro:af_heart', referenceSheetRequests: {} });
+    const restored = entries[0];
+    expect(restored.primaryImageRef).toBe(restored.imageRefs[0]);
+    expect(restored.identityPack.assets[0].imageRef).toBe(restored.imageRefs[0]);
+    expect(restored.referenceSheetImageRef).toBe(restored.referenceSheets.blueprint);
+    expect(await readFile(join(PATHS.imageRefs, restored.imageRefs[0]))).toEqual(png);
+    expect(await readFile(join(PATHS.imageRefs, restored.referenceSheetImageRef))).toEqual(png);
+    expect((await fetch(`${base}/data/image-refs/${restored.imageRefs[0]}`)).status).toBe(200);
+  } finally { await closeLoopbackServer(server); }
+});
 
 it('exports draft versions, linked Catalog metadata, soundtrack and exact referenced image bytes at the HTTP boundary', async () => {
   const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');

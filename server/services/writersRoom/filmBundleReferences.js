@@ -1,5 +1,34 @@
 /** References used by both Film export and import validation. */
+import { ServerError } from '../../lib/errorHandler.js';
+
 export const filmBundleMediaAreas = Object.freeze({ portrait: 'images', reference: 'images', video: 'videos', audio: 'audio', model: 'models' });
+
+/** Visit and optionally remap Bible gallery, prop, identity-pack and sheet images. */
+export function filmBibleMedia(value, map, key = '') {
+  const invalid = () => new ServerError('Unsupported Film bible media reference', { status: 422, code: 'FILM_BUNDLE_UNSUPPORTED' });
+  if (key === 'imageRefs') {
+    if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !item)) throw invalid();
+    return value.map(map);
+  }
+  if (['imageRef', 'primaryImageRef', 'referenceSheetImageRef'].includes(key)) {
+    if (value === null || value === undefined || value === '') return value;
+    if (typeof value !== 'string') throw invalid();
+    return map(value);
+  }
+  if (key === 'referenceSheets') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
+    return Object.fromEntries(Object.entries(value).map(([variant, filename]) => {
+      if (typeof filename !== 'string' || !filename) throw invalid();
+      return [variant, map(filename)];
+    }));
+  }
+  if (/(?:imageRefs?|videoRefs?|audioRefs?|mediaKey|sheet(?:Id|Filename|Ref))$/i.test(key) && value !== null && value !== undefined && value !== '') {
+    if (!Array.isArray(value) || value.length) throw invalid();
+  }
+  if (Array.isArray(value)) return value.map(item => filmBibleMedia(item, map));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, filmBibleMedia(item, map, name)]));
+  return value;
+}
 
 export function filmTakeReferences(body) {
   const refs = [];

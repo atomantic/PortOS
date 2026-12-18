@@ -323,6 +323,11 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
           Imported reference media is retained. Catalog details or reference images differ or could not be verified; review them before rerendering.
         </p>
       )}
+      {data.filmBundle?.voiceBindings?.length > 0 && (
+        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
+          Imported voice bindings have not been verified on this installation. Review them before generating speech.
+        </p>
+      )}
       <UnsavedChangesConfirm
         guard={draft.routeGuard}
         when={!busy}

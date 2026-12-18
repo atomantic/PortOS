@@ -13,7 +13,7 @@ import { listPlaces } from './places.js';
 import { listObjects } from './objects.js';
 import { exportSliceForRef } from '../catalogDB/facets.js';
 import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName, validateFilmBundleEnvelope, writeFilmBundleArchive } from './filmBundleArchive.js';
-import { filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
+import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
 import { planFilmBundleImport, planFilmBundleManifest } from './filmBundleImportPlan.js';
 import { sendStagedBundle, withStagedBundleExport } from '../../lib/stagedBundleExport.js';
 
@@ -56,6 +56,7 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
     const bibles = { characters: await listCharacters(workId), places: await listPlaces(workId), objects: await listObjects(workId) };
     const drafts = [];
     const references = [];
+    filmBibleMedia(bibles, filename => { references.push({ area: 'imageRefs', filename }); return filename; });
     for (const draft of work.drafts) {
       const bytes = await readFileSnapshot(wrDraftPath(workId, draft.id), 5_000_000);
       if (!isUtf8(bytes) || (draft.contentHash && sha(bytes) !== draft.contentHash)) throw fail('A Film draft is invalid or changed during export');

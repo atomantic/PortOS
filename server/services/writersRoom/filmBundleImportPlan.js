@@ -9,14 +9,14 @@ import { writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js'
 import { filmBundleCatalogSchema } from '../../lib/filmBundleCatalogValidation.js';
 import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
 import { readFilmBundleArchive } from './filmBundleArchive.js';
-import { filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
+import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
 
 const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().min(1).max(100),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), createdFromVersionId: z.string().regex(DRAFT_ID_RE).nullable().optional(),
   referencedIngredientIds: z.array(z.string().min(1).max(120)).max(500).optional(),
   soundtrack: z.object({ revision: z.string().max(128), tracks: writersRoomSoundtrackSchema.shape.tracks }).passthrough().optional(),
 }).passthrough();
-const retainedMedia = z.object({ area: z.enum(['images', 'videos', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
+const retainedMedia = z.object({ area: z.enum(['images', 'imageRefs', 'videos', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   localFilename: z.string().min(1).max(255), sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0) }).passthrough();
 const work = z.object({ id: z.string().regex(WORK_ID_RE), title: z.string().trim().min(1).max(300),
   kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
@@ -89,6 +89,7 @@ export function planFilmBundleManifest(manifest, bytesByHash) {
     return asset;
   };
   for (const body of draftById.values()) for (const ref of filmTakeReferences(body)) need(ref.area, ref.filename);
+  filmBibleMedia(project.bibles, filename => { need('imageRefs', filename); return filename; });
   for (const value of project.work.drafts) for (const track of value.soundtrack?.tracks ?? []) need('music', track.filename);
   for (const retained of project.work.filmBundle?.media ?? []) {
     const current = need(retained.area, retained.localFilename);
