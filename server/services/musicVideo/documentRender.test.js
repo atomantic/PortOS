@@ -80,7 +80,7 @@ vi.mock('../htmlComposition/browser.js', () => ({
 
 const { runFfmpegProcess, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
 const { PATHS } = await import('../../lib/paths.js');
-const { encodeDocumentComposition, documentRenderClock, openIsolatedDocumentPreview, resolveSceneMedia } = await import('./documentRender.js');
+const { encodeDocumentComposition, documentRenderClock, openIsolatedDocumentPreview, prepareDocumentRender, documentNativePlayback, resolveSceneMedia } = await import('./documentRender.js');
 const { buildDocumentPreview } = await import('./documentPreview.js');
 
 afterAll(() => cleanupTempDataRoots());
@@ -691,4 +691,14 @@ it('carries video and shot template controls unchanged through preview and final
   expect(browser.seen.data.scenes[0].templateEffects).toEqual({ grain: 0.1 });
   expect(preview.html).toContain(`window.PORTOS_MV = ${JSON.stringify(browser.seen.data).replace(/</g, '\\u003c')}`);
   expect(browser.seen.data.effectFrames.length).toBeGreaterThan(0);
+});
+
+
+it('never opens an inert imported document for preview or render', async () => {
+  const project = { id: 'mv-inert', importedCodeInert: true, composition: { mode: 'document' } };
+  await expect(prepareDocumentRender(project)).rejects.toMatchObject({ status: 409, code: 'MUSIC_VIDEO_IMPORTED_SOURCE_INERT' });
+  await expect(openIsolatedDocumentPreview({ project, jobId: 'inert' })).rejects.toMatchObject({ status: 409, code: 'MUSIC_VIDEO_IMPORTED_SOURCE_INERT' });
+  await expect(encodeDocumentComposition({ project })).rejects.toMatchObject({ status: 409, code: 'MUSIC_VIDEO_IMPORTED_SOURCE_INERT' });
+  expect(await documentNativePlayback(project)).toEqual({ native: false, reason: 'imported-source-inert' });
+  expect(browser.seen).toBeNull();
 });

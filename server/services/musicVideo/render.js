@@ -295,7 +295,7 @@ export async function renderMusicVideoVariant(projectId, variant, options = {}) 
 
 async function renderAdmittedMusicVideo(projectId, options, permit, variant = null) {
   const project = await requireProject(projectId);
-  if (project.composition?.mode === 'code') requireTrustedMusicVideoSource(project);
+  if (['code', 'document'].includes(project.composition?.mode)) requireTrustedMusicVideoSource(project);
   if (project.composition?.mode === 'blender') await requireExecutableFilmSource({ readRecord: async () => project.blender });
   assertProductionApproval(project, 'storyboard', { startedBy: options?.startedBy });
   if (typeof options?.codeDirectory === 'string' && options.codeDirectory) {

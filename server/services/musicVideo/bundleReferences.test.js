@@ -15,8 +15,8 @@ it('keeps same-named image and video references distinct across the board, marks
   expect(restored.concept.subjects[0].ingredientId).toBe('cat-new');
 });
 
-it('refuses unsupported document compositions, live jobs and ambiguous untyped asset references', () => {
-  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'document' } }, null, [])).toThrow(/documents and drafts/);
+it('refuses unsupported modes, live jobs and ambiguous untyped asset references', () => {
+  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'document' } }, null, [])).not.toThrow();
   expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'eidoverse' } }, null, [])).toThrow(/Eidoverse.*external dependency/);
   expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'blender' } }, null, [])).toThrow(/Blender workspaces/);
   expect(() => collectMusicVideoReferences({ ...sample(), composition: 'code' }, null, [])).toThrow(/Invalid/);

@@ -119,7 +119,7 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     });
     fixture.root = targetRoot;
     const unsafeForm = new FormData(); unsafeForm.append('file', new Blob([unsafeZip]), 'unsafe.zip');
-    expect((await fetch(`${base}/import-bundle`, { method: 'POST', body: unsafeForm })).status).toBe(422);
+    expect((await fetch(`${base}/import-bundle`, { method: 'POST', body: unsafeForm })).status).toBe(400);
     expect((await query('SELECT id FROM music_video_projects WHERE data->>\'name\' = $1', [project.name])).rows).toEqual([{ id: project.id }]);
     await mkdir(PATHS.images, { recursive: true }); await writeFile(join(PATHS.images, 'new-reference.png'), 'newer reference');
     for (const [id, name] of [[canonicalId, 'Fictional Renamed'], [otherId, 'Fictional Original']]) await createIngredient({ id, type: 'character', name, payload: {}, tags: [] });

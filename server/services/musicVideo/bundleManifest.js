@@ -10,10 +10,11 @@ import { musicVideoCollectionId } from '../mediaCollections/ownerAdapters.js';
 import { isFilmBundleAssetName } from '../writersRoom/filmBundleArchive.js';
 import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';
 import { collectMusicVideoReferences, remapMusicVideoReferences } from './bundleReferences.js';
+import { documentBundleSchema, validateDocuments } from './bundles/documents.js';
 
 const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string(),
   size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/), provenance: z.unknown().optional() });
-const schema = z.strictObject({ format: z.literal('portos.music-video.bundle'), version: z.literal(1), project: z.unknown(), collection: z.unknown().nullable(),
+const schema = z.strictObject({ format: z.literal('portos.music-video.bundle'), version: z.union([z.literal(1), z.literal(2)]), documents: z.array(documentBundleSchema).max(256).optional(), project: z.unknown(), collection: z.unknown().nullable(),
   catalog: z.unknown(), history: z.array(z.unknown()).max(1000), audio: z.unknown().nullable(), assets: z.array(asset).max(4095) });
 const bad = message => new ServerError(message, { status: 400, code: 'MUSIC_VIDEO_BUNDLE_INVALID' });
 const keyOf = (area, filename) => `${area}\u0000${filename}`;
@@ -39,6 +40,9 @@ export function validateMusicVideoBundle(raw) {
     const sanitized = sanitizeCollection(collection);
     if (!sanitized || !isDeepStrictEqual(sanitized, collection) || collection.deleted || collection.id !== musicVideoCollectionId(project?.id)) throw bad('Invalid Music Video collection');
   }
+  const hasDocument = project?.composition?.mode === 'document' || project?.composition?.document || project?.composition?.documentDraft;
+  if ((manifest.version === 1 && (hasDocument || manifest.documents !== undefined)) || (manifest.version === 2 && !Array.isArray(manifest.documents))) throw bad('Music Video document bundle version is invalid');
+  if (manifest.version === 2) validateDocuments(project, manifest.documents);
   const refs = collectMusicVideoReferences(project, collection, history);
   const assets = new Map();
   for (const item of manifest.assets) {
@@ -98,7 +102,7 @@ export function validateMusicVideoBundle(raw) {
   remapMusicVideoReferences(project, { images: new Map([...refs.images].map(id => [id, id])), videos: new Map([...refs.videos].map(id => [id, id])),
     catalog: new Map(items.map(item => [item.id, item.id])) });
   const digests = new Map(); let total = 0;
-  for (const item of manifest.assets) {
+  for (const item of [...manifest.assets, ...(manifest.documents || []).flatMap(document => document.files)]) {
     const previous = digests.get(item.sha256);
     if (previous !== undefined && previous !== item.size) throw bad('Conflicting Music Video media sizes');
     if (previous === undefined) { digests.set(item.sha256, item.size); total += item.size; }

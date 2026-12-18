@@ -24,9 +24,8 @@ export function assertSupportedMusicVideoBundle(project) {
     || (project.uploadedAudioFilename != null && typeof project.uploadedAudioFilename !== 'string')) throw fail('Invalid Music Video project fields');
   const composition = project.composition || {};
   if (composition.mode === 'eidoverse' || composition.eidoverseScene) throw fail('This Music Video depends on an Eidoverse scene; that external dependency is not yet supported by the bundle');
-  if (composition.mode === 'document' || composition.document || composition.documentDraft) throw fail('Music Video composition documents and drafts are not yet supported by the bundle');
   if (composition.mode === 'blender' || project.blender) throw fail('Music Video Blender workspaces are not yet supported by the bundle');
-  if (!['concat', 'composed', 'code'].includes(composition.mode || 'concat') || project.scenes.some(scene => scene?.codeClip || scene?.visualLayer === 'code')) {
+  if (!['concat', 'composed', 'code', 'document'].includes(composition.mode || 'concat') || project.scenes.some(scene => scene?.codeClip || scene?.visualLayer === 'code')) {
     throw fail('This Music Video contains a mode or code-driven shot not yet supported by the bundle');
   }
   if (composition.codeVideo) {

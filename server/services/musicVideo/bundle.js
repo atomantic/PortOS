@@ -31,6 +31,8 @@ import { projectTakeAssets } from './mediaPool.js';
 import * as projectLogic from './projectsLogic.js';
 import { collectMusicVideoReferences, remapMusicVideoReferences } from './bundleReferences.js';
 import { validateMusicVideoBundle } from './bundleManifest.js';
+import { remapDocumentDirectories, snapshotDocuments, validateGeneratedIndexes } from './bundles/documents.js';
+import { publishWorkspace } from '../film/bundleWorkspace.js';
 
 const bad = message => new ServerError(message, { status: 400, code: 'MUSIC_VIDEO_BUNDLE_INVALID' });
 const conflict = message => new ServerError(message, { status: 409, code: 'MUSIC_VIDEO_BUNDLE_CONFLICT' });
@@ -102,8 +104,11 @@ export async function streamMusicVideoBundle(id, res, { signal } = {}) {
       const asset = { area: ref.area, filename: ref.filename, sha256: staged.sha256, size: staged.size, ...(provenance === undefined ? {} : { provenance }) };
       assets.push(asset); byName.set(key, asset); contents.set(staged.sha256, staged.path);
     }
-    const manifest = { format: 'portos.music-video.bundle', version: 1, project: JSON.parse(JSON.stringify(project)), collection,
-      catalog, history, audio, assets };
+    const hasDocuments = project.composition?.mode === 'document' || project.composition?.document || project.composition?.documentDraft;
+    const docSnapshot = hasDocuments ? await snapshotDocuments(project, snapshot, { signal }) : null;
+    if (docSnapshot) for (const [digest, path] of docSnapshot.contents) contents.set(digest, path);
+    const manifest = { format: 'portos.music-video.bundle', version: docSnapshot ? 2 : 1, ...(docSnapshot ? { documents: docSnapshot.documents } : {}),
+      project: JSON.parse(JSON.stringify(project)), collection, catalog, history, audio, assets };
     const plan = validateMusicVideoBundle(manifest);
     catalogMediaPlan(catalog, plan.assets, { preserveIdentity: true });
     if (!isDeepStrictEqual(await requireSource(id), project)) throw conflict('Music Video changed during export');
@@ -183,6 +188,8 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
       if (required > free - Math.max(256 * 1024 * 1024, Math.floor(free * 0.05))) throw new ServerError('Insufficient space to stage Music Video', { status: 507, code: 'BUNDLE_NO_SPACE' });
       const archiveHash = await archive.sha256(), sources = new Map();
       for (const sha of digests.keys()) sources.set(sha, await archive.extract(`assets/${sha}`, sha));
+      const documents = plan.manifest.documents || [];
+      const documentManifests = plan.manifest.version === 2 ? await validateGeneratedIndexes(project, documents, sources) : [];
       const instance = await getInstanceId();
       if (!instance || instance === UNKNOWN_INSTANCE_ID) throw conflict('Installation identity is unavailable');
       const stableId = (kind, source = '') => {
@@ -192,6 +199,12 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
         return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
       };
       const id = `mv-${stableId('project')}`;
+      const documentMap = new Map(documents.map(doc => [doc.directory, `music-video/${id}/composition/doc-${stableId('document', doc.directory)}`]));
+      const documentAliases = Object.fromEntries([
+        ...Object.entries(project.bundleImport?.documentAliases || {}).map(([source, current]) => [source, documentMap.get(current)]),
+        ...documentMap,
+      ]);
+      if (Object.keys(documentAliases).length > 4096 || Object.values(documentAliases).some(value => !value)) throw bad('Music Video document provenance exceeds its limits');
       const sourceTime = Date.parse(project.createdAt), timestamp = Number.isFinite(sourceTime) && sourceTime >= 0 && sourceTime < 8e15 ? new Date(sourceTime).toISOString() : '2000-01-01T00:00:00.000Z';
       const commit = async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`portos:music-video-import:${id}`]);
@@ -203,11 +216,12 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
         }
         await linkFilmBundleCatalog(id, items, { refKind: 'music-video', dryRun: true, client });
         const published = await publishFilmBundleAssets([...assets.values()], sources, { preserveIdentity: true });
+        for (const doc of documents) await publishWorkspace(join(PATHS.data, ...documentMap.get(doc.directory).split('/')), { exists: true, directories: doc.directories, files: doc.files }, sources, { conflict });
         const linked = await linkFilmBundleCatalog(id, items, { refKind: 'music-video', mediaBySource, client });
         const videos = await publishMusicVideoHistory(history, published, stableId, id, project.id, timestamp);
         const imageMap = new Map([...refs.images].map(name => [name, published.get(keyOf('images', name))?.filename]));
         const identityMap = new Map(linked.map(entry => [entry.sourceId, entry.targetId]));
-        const mapped = remapMusicVideoReferences(project, { images: imageMap, videos, catalog: identityMap });
+        const mapped = remapDocumentDirectories(remapMusicVideoReferences(project, { images: imageMap, videos, catalog: identityMap }), documentMap);
         const basePool = collection || fallbackCollection(project, refs, timestamp);
         const pool = basePool && completeCollection(project, basePool, history, timestamp);
         if (!pool) throw bad('Music Video pool cannot be restored');
@@ -218,13 +232,23 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
         }
         const notes = ['The packaged soundtrack is attached locally; any source track link and project lineage are retained as provenance.',
           'Source image metadata and video history are retained as provenance; verify reused Catalog references before rendering again.'];
-        const requiresCodeTrust = mapped.composition?.mode === 'code' || !!mapped.composition?.codeVideo;
+        const requiresCodeTrust = ['code', 'document'].includes(mapped.composition?.mode) || !!mapped.composition?.codeVideo || !!mapped.composition?.document || !!mapped.composition?.documentDraft;
         const result = { ...mapped, id, parentProjectId: null, rootProjectId: null, trackId: null,
           ...(requiresCodeTrust ? { importedCodeInert: true } : {}),
           uploadedAudioFilename: audio ? published.get(keyOf('music', audio.filename)).filename : null,
-          bundleImport: { archiveSha256: archiveHash, instanceId: instance, requiresCodeTrust, sourceProject: project, sourceCatalog: catalog,
+          bundleImport: { archiveSha256: archiveHash, instanceId: instance, requiresCodeTrust, ...(documents.length ? { documentAliases } : {}), sourceProject: project, sourceCatalog: catalog,
             sourceHistory: history, sourceCollection: collection, sourceAudio: audio, catalogReport: linked, notes,
             media: [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(keyOf(asset.area, asset.filename)).filename })) } };
+        if (documentManifests.length) {
+          const { basisFor, matchesBasis, matchesStructuralBasis } = await import('./documentGeneration.js');
+          const { presentMusicVideoDependencies } = await import('../../lib/musicVideo/musicVideoDependencies.js');
+          const presentedSource = presentMusicVideoDependencies(project), presentedResult = presentMusicVideoDependencies(result);
+          const entries = documentManifests.map(manifest => ({ sourceBasis: manifest.basis, sourceStructuralBasis: manifest.structuralBasis || null,
+            ...(matchesBasis(presentedSource, manifest) ? { targetBasis: basisFor(presentedResult, !!manifest.structuralBasis) } : {}),
+            ...(matchesStructuralBasis(presentedSource, manifest) ? { targetStructuralBasis: basisFor(presentedResult, false) } : {}) }))
+            .filter(entry => entry.targetBasis || entry.targetStructuralBasis);
+          if (entries.length) result.bundleImport.documentBasis = entries;
+        }
         const prepared = projectLogic.beforeSave(result), stored = projectLogic.toStored(prepared);
         if (!isDeepStrictEqual(projectLogic.afterLoad(stored), result)) throw conflict('Music Video project cannot be restored without changing its state');
         const created = await createImportedMusicVideoRecord(client, id, result, stored, timestamp);

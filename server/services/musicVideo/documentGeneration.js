@@ -128,7 +128,7 @@ function styleGrammarLines(project) {
   return ['FILM STYLE GRAMMAR (medium rules; the approved palette and the lyric-readability rules always win over any colour or type it implies):', renderFilmStyleGrammarPrompt(id)];
 }
 
-function basisFor(project, includeEvents = true) {
+export function basisFor(project, includeEvents = true) {
   // These are all inputs that can change which pixels or authoring directions
   // a section means. A new candidate cannot publish across such an edit.
   const input = {
@@ -161,10 +161,24 @@ const eventInputs = (project) => ({
   reactiveSections: project.composition?.reactiveSections || [],
 });
 
-function matchesBasis(project, manifest) {
-  if (manifest.structuralBasis) return manifest.basis === basisFor(project);
-  const inputs = eventInputs(project);
-  return !inputs.narrativeEvents.length && !inputs.reactiveSections.length && manifest.basis === basisFor(project, false);
+function importedBasisMatch(project, manifest, kind, current) {
+  const entries = project.bundleImport?.documentBasis;
+  return Array.isArray(entries) && entries.some(entry => entry && entry.sourceBasis === manifest.basis
+    && entry.sourceStructuralBasis === (manifest.structuralBasis || null) && entry[kind] === current);
+}
+
+export function matchesBasis(project, manifest) {
+  if (!manifest.structuralBasis) {
+    const inputs = eventInputs(project);
+    if (inputs.narrativeEvents.length || inputs.reactiveSections.length) return false;
+  }
+  const current = basisFor(project, !!manifest.structuralBasis);
+  return manifest.basis === current || importedBasisMatch(project, manifest, 'targetBasis', current);
+}
+
+export function matchesStructuralBasis(project, manifest) {
+  const current = basisFor(project, false);
+  return (manifest.structuralBasis || manifest.basis) === current || importedBasisMatch(project, manifest, 'targetStructuralBasis', current);
 }
 
 function affectedEventSections(before, after) {
@@ -297,7 +311,9 @@ async function priorManifest(project) {
   const files = await readDocumentFiles({ ...project, composition: { ...project.composition, document: pointer } }, { requireLyricVisibility: false, requireSelectedEffects: false });
   const file = files.get('manifest.json');
   if (!file) throw fail('The generated document manifest is missing', 'COMPOSITION_DOCUMENT_MISSING', 409);
-  return { pointer, manifest: await readGeneratedManifest(file.abs) };
+  const manifest = await readGeneratedManifest(file.abs);
+  if (manifest.baseDocumentDirectory) manifest.baseDocumentDirectory = project.bundleImport?.documentAliases?.[manifest.baseDocumentDirectory] || manifest.baseDocumentDirectory;
+  return { pointer, manifest };
 }
 
 // A section regenerate or event revision edits the current generated candidate; refuse
@@ -305,7 +321,7 @@ async function priorManifest(project) {
 async function loadRevisionBase(project, context, { sectionId, eventRevision, expectedDraft }) {
   if (!sectionId && !eventRevision) return null;
   const prior = await priorManifest(project);
-  if (eventRevision ? (prior.manifest.structuralBasis || prior.manifest.basis) !== context.structuralBasis : !matchesBasis(project, prior.manifest)) throw fail('The treatment or selected media changed — generate a fresh document', 'COMPOSITION_DRAFT_STALE', 409);
+  if (eventRevision ? !matchesStructuralBasis(project, prior.manifest) : !matchesBasis(project, prior.manifest)) throw fail('The treatment or selected media changed — generate a fresh document', 'COMPOSITION_DRAFT_STALE', 409);
   if (project.composition?.documentDraft
     && (project.composition?.document?.directory || null) !== (prior.manifest.baseDocumentDirectory || null)) {
     throw fail('The selected document changed — generate a fresh candidate', 'COMPOSITION_DRAFT_STALE', 409);
@@ -557,7 +573,7 @@ export async function readMixedMediaCandidate(projectId) {
     source: pointer,
     sections: (manifest.song?.sections || []).map(({ id, label, startSec, endSec }) => ({ id, label, startSec, endSec })),
     providerId: manifest.providerId, model: manifest.model,
-    eventRevisionAvailable: !resolved.unresolved.length && (manifest.structuralBasis || manifest.basis) === basisFor(project, false)
+    eventRevisionAvailable: !resolved.unresolved.length && matchesStructuralBasis(project, manifest)
       && affectedEventSections(manifest.song, currentSong).length > 0,
     comparisons: (manifest.changedSectionIds || []).map((id) => ({
       sectionId: id,

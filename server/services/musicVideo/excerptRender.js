@@ -359,7 +359,7 @@ export async function renderSeekedWindow(stored, { startSec, endSec, aspect, fad
 
 export async function startExcerptRender(projectId, { startSec, endSec, aspect = null, fade = false }, { revisionId = null, pilotSceneId = null, verifyCurrent = null } = {}) {
   const stored = await requireProject(projectId);
-  if (stored.composition?.mode === 'code') requireTrustedMusicVideoSource(stored);
+  if (['code', 'document'].includes(stored.composition?.mode)) requireTrustedMusicVideoSource(stored);
   if (stored.composition?.mode === 'blender') await requireExecutableFilmSource({ readRecord: async () => stored.blender });
   await verifyCurrent?.(stored);
   const project = pilotSceneId ? productionPilotRenderProject(stored, pilotSceneId) : stored;

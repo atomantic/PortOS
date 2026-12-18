@@ -81,12 +81,12 @@ export default function useCompositionPreview({
   const titleCard = useMemo(() => normalizeTitleCard(project.titleCard), [project.titleCard]);
   const revision = lyrics ? playthroughVersion(project) : documentPreviewRevision(project, { draft, documentVersion });
   const request = useMemo(() => {
-    if (!wanted || !revision || !doc) return null;
+    if (!wanted || !revision || !doc || (!lyrics && project.importedCodeInert)) return null;
     return {
       kind: 'music-video', projectId: project.id, draft: !!draft, lyrics: !!lyrics, revision,
       ...(documentVersion ? { documentVersion: documentVersion.directory } : {}),
     };
-  }, [wanted, revision, doc, project.id, draft, lyrics, documentVersion]);
+  }, [wanted, revision, doc, project.id, project.importedCodeInert, draft, lyrics, documentVersion]);
   const controls = useMemo(() => ({ look: filmLook, card: titleCard }), [filmLook, titleCard]);
   const onCanvasLens = useCanvasLensReporter(!lyrics && !documentVersion && doc?.source?.kind === 'generated' ? doc.directory : null);
   const preview = useGeneratedPreview({ active: !!request, request, controls, onCanvasLens });

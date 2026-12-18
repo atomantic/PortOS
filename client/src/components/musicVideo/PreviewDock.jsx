@@ -103,7 +103,7 @@ function VideoPreview({ source, scenes, projectName, seekRequest, collapsed, onE
 
 // Rebuild the drawing data when its inputs change; switching sources alone does not ask again.
 function useDocumentPlayback(project) {
-  const directory = (project.composition?.mode === 'document' && project.composition?.document?.directory) || '';
+  const directory = (!project.importedCodeInert && project.composition?.mode === 'document' && project.composition?.document?.directory) || '';
   const target = `${project.id}|${directory}`;
   const revision = hashString(JSON.stringify([directory, project.composition, project.scenes, project.audioAnalysis,
     project.lyricCues, project.lyricMarkers, project.titleCard, project.lyricOverlayEnabled, project.productionReview, project.cameras, project.colorMatch, project.treatment, project.templateEffects]));
@@ -129,6 +129,7 @@ function useDocumentPlayback(project) {
  * until the server has answered, so the worker is not started just to be dropped.
  */
 function DocumentPreview({ project, playback, audioUrl, seekRequest, collapsed, onEditShot, onProject }) {
+  if (project.importedCodeInert) return <p role="status" className="text-xs text-port-warning">Imported document source is inert. Review and trust it before previewing.</p>;
   if (!playback) return <p className={`text-xs text-port-text-muted ${collapsed ? 'max-xl:hidden' : ''}`}>Loading the composition…</p>;
   return playback.native && (playback.data || !hasTemplateBeatReaction(project))
     ? <StoryboardAnimatic project={project} audioUrl={audioUrl} seekRequest={seekRequest} collapsed={collapsed} onEditShot={onEditShot} variant="document" nativeData={playback.data} />
