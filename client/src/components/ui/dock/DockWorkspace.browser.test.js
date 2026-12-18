@@ -106,7 +106,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
             if (/\/services\/socket(?:\.js)?$/.test(id)) return '\0dock-socket';
           },
           load(id) {
-            if (id === '\0dock-socket') return 'export default { connected: false, on() {}, off() {}, emit() {} };';
+            if (id === '\0dock-socket') return 'export default { connected: false, on() {}, off() {}, emit() {} }; export const onSocketReconnect = () => () => {};';
             if (id !== '\0dock-fixture.jsx') return;
             return `
               import React from 'react';
@@ -115,6 +115,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
               import { getTheme } from '/src/themes/portosThemes.js';
               import Film from '/src/pages/Film.jsx';
               import DawStudio from '/src/components/music/daw/DawStudio.jsx';
+              import Dashboard from '/src/pages/Dashboard.jsx';
               import DashboardDockView from '/src/components/dashboard/DashboardDockView.jsx';
               import '/src/index.css';
               import '/src/styles/themes/day.css';
@@ -145,11 +146,14 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
                       h(Route, { path: '/film/:workId/script/:shotId?', element: h(Film, { script: true }) }),
                       h(Route, { path: '/music/daw/:id?', element: h(DawStudio) }),
                       h(Route, { path: '/music/daw/track/:trackId', element: h(DawStudio) }),
+                      h(Route, { path: '/dashboard', element: h(Dashboard) }),
                       h(Route, {
                         path: '/dashboard-dock',
                         element: h('div', { className: 'flex h-full flex-col p-2' },
                           h(DashboardDockView, {
                             layoutId: 'demo',
+                            grid: ['w-health', 'w-cos', 'w-apps', 'w-activity'].map((id, index) =>
+                              ({ id, x: (index % 2) * 6, w: 6, order: index, h: 3 })),
                             visibleWidgets: [
                               { id: 'w-health', label: 'System Health' },
                               { id: 'w-cos', label: 'Chief of Staff' },
@@ -186,6 +190,25 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
   async function wireRoutes(page) {
     await page.route('**/api/**', (route) => {
       const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/system/health/details') return route.fulfill({
+        json: {
+          overallHealth: 'healthy', warnings: [], apps: { online: 0, total: 0 },
+          system: {
+            uptimeFormatted: '1 hour',
+            memory: { usagePercent: 25, usedFormatted: '4 GB', totalFormatted: '16 GB' },
+            cpu: { usagePercent: 20, usedFormatted: '20%' },
+            disk: { usagePercent: 30, usedFormatted: '30 GB', totalFormatted: '100 GB' },
+          },
+        },
+      });
+      if (pathname === '/api/network-exposure/status') return route.fulfill({
+        json: { scheme: 'https', httpsEnabled: true, bind: { host: '127.0.0.1', port: 5555, audience: 'loopback-only' }, cert: { mode: 'self-signed' }, loopbackMirror: { enabled: false }, setup: { complete: true } },
+      });
+      if (pathname === '/api/dashboard/layouts') {
+        const widgets = ['quick-brain', 'quick-task', 'quick-stats', 'active-processing', 'system-health', 'review-hub', 'network-exposure', 'apps'];
+        const grid = widgets.map((id, order) => ({ id, x: order === 0 ? 0 : ((order - 1) % 3) * 4, w: order === 0 ? 12 : 4, order, h: 4 }));
+        return route.fulfill({ json: { activeLayoutId: 'default', layouts: [{ id: 'default', name: 'Everything', widgets, grid }] } });
+      }
       if (pathname.startsWith('/api/writers-room/works/')) return route.fulfill({ json: SYNTHETIC_WORK });
       if (pathname === '/api/daw/projects') return route.fulfill({ json: { sessions: [
         { id: 'daw-demo', title: SYNTHETIC_DAW.title, bpm: 120, timeSignature: [4, 4], laneCount: 1 },
@@ -402,4 +425,71 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await page.close();
     }
   }, 30000);
+  it('keeps the Dashboard header flush, groups Everything into tabs, and falls back to grid on narrow screens', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 740 }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/dashboard&theme=black-ice-terminal`, { waitUntil: 'domcontentloaded' });
+      const dockToggle = page.getByRole('button', { name: 'Dock view', exact: true });
+      const header = page.getByRole('heading', { name: 'Dashboard', exact: true });
+      const headerGeometry = () => header.evaluate((el) => {
+        const bounds = el.closest('.border-b').getBoundingClientRect();
+        return [bounds.x, bounds.y, bounds.width];
+      });
+      await dockToggle.waitFor({ timeout: 8000 });
+      expect(await headerGeometry()).toEqual([0, 0, 1440]);
+      await dockToggle.click();
+      const dock = page.locator('[aria-label="Dashboard dock workspace"]');
+      await dock.waitFor({ timeout: 8000 });
+      expect(await headerGeometry()).toEqual([0, 0, 1440]);
+      await expect.poll(() => dock.locator('[data-pane-id]').count()).toBeLessThan(8);
+      expect(await dock.locator('[data-pane-id]').count()).toBeGreaterThan(1);
+      const divider = dock.getByRole('separator', { name: 'Resize adjacent columns' }).first();
+      await divider.waitFor({ timeout: 3000 });
+      const dividerBefore = await divider.getAttribute('aria-valuenow');
+      await divider.press('ArrowRight');
+      await expect.poll(() => divider.getAttribute('aria-valuenow')).not.toBe(dividerBefore);
+
+      const overflow = dock.locator('[data-pane-id="more-widgets"]');
+      const tabs = overflow.getByRole('tab');
+      expect(await tabs.count()).toBeGreaterThan(1);
+      const moved = await tabs.last().textContent();
+      const start = await tabs.last().boundingBox();
+      const target = await tabs.first().boundingBox();
+      await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(target.x + target.width * 0.3, target.y + target.height / 2, { steps: 10 });
+      await page.mouse.up();
+      await expect.poll(() => tabs.first().textContent()).toBe(moved);
+      await tabs.first().click();
+      expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
+      const bounds = await dock.boundingBox();
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(740);
+      const minHeight = await dock.locator('[data-pane-id]').evaluateAll((panes) =>
+        Math.min(...panes.map((pane) => pane.getBoundingClientRect().height)));
+      expect(minHeight).toBeGreaterThan(120);
+
+      if (process.env.PORTOS_DOCK_SCREENSHOTS) {
+        await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, 'dashboard-everything-terminal.png') });
+      }
+      await page.setViewportSize({ width: 390, height: 780 });
+      await dock.waitFor({ state: 'detached' });
+      expect(await headerGeometry()).toEqual([0, 0, 390]);
+      expect(await dockToggle.count()).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+      await page.setViewportSize({ width: 1440, height: 740 });
+      await dock.waitFor({ timeout: 8000 });
+      expect(await tabs.first().textContent()).toBe(moved);
+      expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await dock.waitFor({ timeout: 8000 });
+      await expect.poll(() => tabs.first().textContent()).toBe(moved);
+      expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
 });

@@ -201,7 +201,6 @@ const routeContent = (
       <Route path="/fableloom/join" element={<FableLoomHostedJoin />} />
       <Route path="/" element={<Layout />}>
         <Route element={<PaddedMain />}>
-          <Route index element={<Dashboard />} />
           <Route path="voice/call-host" element={<VoiceCallHost />} />
           <Route path="creative-commission/:id" element={<CreativeCommissionDetail />} />
           <Route path="mood-boards/:id" element={<MoodBoardDetail />} />
@@ -209,6 +208,7 @@ const routeContent = (
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route element={<FullWidthMain />}>
+          <Route index element={<Dashboard />} />
           <Route path="eidoverse" element={<Eidoverse />} />
           {/* /prompts and legacy ?tab= links redirect onto /prompts/:tab inside the page. */}
           <Route path="prompts" element={<PromptManager />} />

@@ -1,29 +1,44 @@
-// Renders Dashboard widgets inside the shared DockWorkspace with drag-to-tab, split resizing, and layout presets.
+// An above-the-fold dashboard; secondary widgets remain reachable as Dock tabs.
 
-import { useMemo } from 'react';
-import { buildGridDockTree, createDockPane } from '../../lib/dockLayout.js';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useDockLayout from '../../hooks/useDockLayout.js';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import DockLayoutMenu from '../ui/dock/DockLayoutMenu.jsx';
+import { buildDashboardDockLayout, buildDashboardTabColumns } from './dashboardDockLayout.js';
 
-export default function DashboardDockView({ layoutId, visibleWidgets, renderWidget }) {
-  const widgetIds = useMemo(() => visibleWidgets.map((w) => w.id), [visibleWidgets]);
-  const defaultLayout = useMemo(() => buildGridDockTree(widgetIds, 3), [widgetIds]);
-  const presets = useMemo(() => {
-    if (!widgetIds.length) return [];
-    return [
-      { id: 'cols-3', label: '3 columns', layout: buildGridDockTree(widgetIds, 3) },
-      { id: 'cols-2', label: '2 columns', layout: buildGridDockTree(widgetIds, 2) },
-      { id: 'tabbed', label: 'Single tabbed deck', layout: createDockPane('deck', widgetIds, widgetIds[0]) },
-    ];
-  }, [widgetIds]);
+const ARRANGEMENT_PRESET = 'dashboard-arrangement';
+
+export default function DashboardDockView({ layoutId, layoutName, grid, visibleWidgets, renderWidget }) {
+  const viewportRef = useRef(null);
+  const [height, setHeight] = useState(650);
+  useLayoutEffect(() => {
+    const element = viewportRef.current;
+    const sync = () => {
+      if (element.clientHeight > 0) setHeight(element.clientHeight);
+    };
+    sync();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const widgetIds = useMemo(() => visibleWidgets.map((widget) => widget.id), [visibleWidgets]);
+  const orderedIds = useMemo(() => grid.map(({ id }) => id), [grid]);
+  const defaultLayout = useMemo(() => buildDashboardDockLayout(grid, height), [grid, height]);
+  const presets = useMemo(() => [
+    { id: ARRANGEMENT_PRESET, label: `Match ${layoutName || 'dashboard'} arrangement`, layout: defaultLayout },
+    { id: 'cols-3', label: 'Three tabbed columns', layout: buildDashboardTabColumns(orderedIds, 3) },
+    { id: 'cols-2', label: 'Two tabbed columns', layout: buildDashboardTabColumns(orderedIds, 2) },
+    { id: 'tabbed', label: 'Single tabbed deck', layout: buildDashboardTabColumns(orderedIds, 1) },
+  ], [defaultLayout, layoutName, orderedIds]);
 
   const dock = useDockLayout({
     workspaceId: `dashboard-${layoutId || 'default'}`,
-    version: 1,
     defaultLayout,
     presets,
     panelIds: widgetIds,
+    followDefault: true,
   });
 
   const panels = useMemo(
@@ -35,30 +50,28 @@ export default function DashboardDockView({ layoutId, visibleWidgets, renderWidg
     [visibleWidgets, renderWidget],
   );
 
-  if (!panels.length || !dock.layout) return null;
-
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2 px-1 text-xs text-port-text-muted">
-        <span>Drag widget tabs to group or split panes · Drag dividers to resize</span>
+    <div className="flex flex-1 min-h-0 flex-col gap-1.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-1 text-xs text-port-text-muted">
+        <span>Drag tabs to group or split widgets. Drag dividers to resize.</span>
         <DockLayoutMenu
           presets={presets}
           activePresetId={dock.activePresetId}
           panels={panels}
-          onApplyPreset={dock.applyPreset}
+          onApplyPreset={(id) => id === ARRANGEMENT_PRESET ? dock.resetLayout() : dock.applyPreset(id)}
           onFocusPanel={dock.focusPanel}
           onResetLayout={dock.resetLayout}
           label="Dashboard dock layout"
         />
       </div>
-      <div className="h-[calc(100dvh-9rem)] min-h-[540px] flex flex-col">
-        <DockWorkspace
+      <div ref={viewportRef} className="flex flex-1 min-h-0 flex-col">
+        {dock.layout && <DockWorkspace
           layout={dock.layout}
           onLayoutChange={dock.setLayout}
           panels={panels}
           ariaLabel="Dashboard dock workspace"
           className="flex-1 min-h-0"
-        />
+        />}
       </div>
     </div>
   );

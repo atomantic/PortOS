@@ -11,6 +11,7 @@ import WidgetSkeleton from '../components/dashboard/WidgetSkeleton';
 import FirstRunCard from '../components/onboarding/FirstRunCard.jsx';
 import { DASHBOARD_LAYOUT_CHANGED } from '../constants/events.js';
 import PageHeader from '../components/PageHeader';
+import PageLayout from '../components/PageLayout';
 import { ChevronsDownUp, Columns3, GripHorizontal, LayoutGrid, Monitor, Move, Save, X } from '../components/icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { getApps } from '../services/apiApps.js';
@@ -25,6 +26,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import toast from '../components/ui/Toast';
 import { pickActiveLayoutId, recordManualLayoutPick } from '../lib/timeWindow.js';
 import { createLayoutSwitcher } from '../lib/layoutSwitch.js';
+import useContainerWidth from '../hooks/useContainerWidth.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
 const HEALTH_EVENTS = ['system:health:changed'];
@@ -87,16 +89,13 @@ export default function Dashboard() {
   // handles that aren't on screen.
   const [gridIsMobile, setGridIsMobile] = useState(false);
   const [viewMode, setViewMode] = useState(() => (safeReadStorage(DASHBOARD_VIEW_MODE_KEY) === 'dock' ? 'dock' : 'grid'));
+  const [bodyRef, dashboardWidth] = useContainerWidth();
+  const canDock = dashboardWidth >= 1000;
+  const showDock = canDock && !editingGrid && viewMode === 'dock';
   const toggleViewMode = () => {
-    setViewMode((prev) => {
-      const next = prev === 'dock' ? 'grid' : 'dock';
-      safeWriteStorage(DASHBOARD_VIEW_MODE_KEY, next);
-      if (next === 'dock') {
-        setEditingGrid(false);
-        setDraftGrid(null);
-      }
-      return next;
-    });
+    const next = viewMode === 'dock' ? 'grid' : 'dock';
+    safeWriteStorage(DASHBOARD_VIEW_MODE_KEY, next);
+    setViewMode(next);
   };
   const { features } = useInstanceFeatures();
 
@@ -398,86 +397,89 @@ export default function Dashboard() {
   const healthLabel = health ? 'Server online' : healthLoading ? 'Checking server' : 'Server offline';
 
   return (
-    <div className="space-y-3">
-      {/* The shared PageHeader owns the page <h1> (#7245) — it must precede
-          FirstRunCard so the rendered outline opens at level 1 and the card's
-          own heading sits one level under it. The server-health status rides in
-          the actions slot, PageHeader's documented place for status badges. */}
-      <PageHeader
-        compact
-        title="Dashboard"
-        actions={(
-          <>
-            {(!layoutKnown || needsHealth) && <span
-              role="status"
-              className={`text-xs ${health ? 'text-port-success' : healthLoading ? 'text-gray-400' : 'text-port-error'}`}
-            >
-              {healthLabel}
-            </span>}
-            {layoutsConfirmed && layouts.length > 0 && !editingGrid && (
-              <LayoutPicker
-                layouts={layouts}
-                activeLayoutId={activeLayoutId}
-                onSelect={selectLayout}
-                onEdit={() => setEditorOpen(true)}
-              />
-            )}
-            {!editingGrid && visibleWidgets.length > 0 && (
-              <button
-                type="button"
-                onClick={toggleViewMode}
-                aria-pressed={viewMode === 'dock'}
-                className="port-studio-btn"
-                title={viewMode === 'dock' ? 'Switch to classic 12-column grid' : 'Switch to dockable split-pane workspace'}
+    <PageLayout
+      bodyProps={{ ref: bodyRef }}
+      bodyClassName={showDock ? 'flex flex-col gap-3 overflow-hidden p-4 md:p-6' : 'overflow-auto space-y-3 p-4 md:p-6'}
+      header={(
+        /* The shared PageHeader owns the page <h1> (#7245) — it must precede
+            FirstRunCard so the rendered outline opens at level 1 and the card's
+            own heading sits one level under it. The server-health status rides in
+            the actions slot, PageHeader's documented place for status badges. */
+        <PageHeader
+          title="Dashboard"
+          actions={(
+            <>
+              {(!layoutKnown || needsHealth) && <span
+                role="status"
+                className={`text-xs ${health ? 'text-port-success' : healthLoading ? 'text-gray-400' : 'text-port-error'}`}
               >
-                {viewMode === 'dock' ? <LayoutGrid size={13} aria-hidden="true" /> : <Columns3 size={13} aria-hidden="true" />}
-                <span className="max-sm:sr-only">{viewMode === 'dock' ? 'Grid view' : 'Dock view'}</span>
-              </button>
-            )}
-            {layoutsConfirmed && !editingGrid && viewMode === 'grid' && activeLayout && visibleWidgets.length > 0 && (
-              <button
-                type="button"
-                onClick={startGridEdit}
-                className="port-studio-btn"
-                title="Reorder, move and resize widgets"
-              >
-                <Move size={13} aria-hidden="true" />
-                <span className="max-sm:sr-only">Arrange</span>
-              </button>
-            )}
-            {editingGrid && (
-              <>
+                {healthLabel}
+              </span>}
+              {layoutsConfirmed && layouts.length > 0 && !editingGrid && (
+                <LayoutPicker
+                  layouts={layouts}
+                  activeLayoutId={activeLayoutId}
+                  onSelect={selectLayout}
+                  onEdit={() => setEditorOpen(true)}
+                />
+              )}
+              {canDock && layoutsConfirmed && !editingGrid && visibleWidgets.length > 0 && (
                 <button
                   type="button"
-                  onClick={cancelGridEdit}
-                  disabled={savingGrid}
+                  onClick={toggleViewMode}
+                  aria-pressed={viewMode === 'dock'}
                   className="port-studio-btn"
+                  title={viewMode === 'dock' ? 'Switch to classic 12-column grid' : 'Switch to dockable split-pane workspace'}
                 >
-                  <X size={13} aria-hidden="true" />
-                  <span className="max-sm:sr-only">Cancel</span>
+                  {viewMode === 'dock' ? <LayoutGrid size={13} aria-hidden="true" /> : <Columns3 size={13} aria-hidden="true" />}
+                  <span className="max-sm:sr-only">{viewMode === 'dock' ? 'Grid view' : 'Dock view'}</span>
                 </button>
+              )}
+              {layoutsConfirmed && !editingGrid && !showDock && activeLayout && visibleWidgets.length > 0 && (
                 <button
                   type="button"
-                  onClick={saveGridEdit}
-                  disabled={savingGrid}
-                  className="port-studio-btn port-studio-btn-primary"
+                  onClick={startGridEdit}
+                  className="port-studio-btn"
+                  title="Reorder, move and resize widgets"
                 >
-                  <Save size={13} aria-hidden="true" />
-                  <span className="max-sm:sr-only">{savingGrid ? 'Saving…' : 'Save layout'}</span>
+                  <Move size={13} aria-hidden="true" />
+                  <span className="max-sm:sr-only">Arrange</span>
                 </button>
-              </>
-            )}
-            <Link
-              to="/ambient"
-              className="port-studio-btn"
-              title="Ambient display mode"
-            >
-              <Monitor size={13} aria-hidden="true" />
-              <span className="max-sm:sr-only">Ambient</span>
-            </Link>
-          </>
-        )}
-      />
+              )}
+              {editingGrid && (
+                <>
+                  <button
+                    type="button"
+                    onClick={cancelGridEdit}
+                    disabled={savingGrid}
+                    className="port-studio-btn"
+                  >
+                    <X size={13} aria-hidden="true" />
+                    <span className="max-sm:sr-only">Cancel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveGridEdit}
+                    disabled={savingGrid}
+                    className="port-studio-btn port-studio-btn-primary"
+                  >
+                    <Save size={13} aria-hidden="true" />
+                    <span className="max-sm:sr-only">{savingGrid ? 'Saving…' : 'Save layout'}</span>
+                  </button>
+                </>
+              )}
+              <Link
+                to="/ambient"
+                className="port-studio-btn"
+                title="Ambient display mode"
+              >
+                <Monitor size={13} aria-hidden="true" />
+                <span className="max-sm:sr-only">Ambient</span>
+              </Link>
+            </>
+          )}
+        />
+      )}>
       <FirstRunCard />
 
       {dataError && !appsError && (
@@ -510,9 +512,12 @@ export default function Dashboard() {
       )}
 
       {visibleWidgets.length > 0 && (
-        viewMode === 'dock' ? (
+        showDock ? (
           <DashboardDockView
+            key={activeLayout?.id}
             layoutId={activeLayout?.id}
+            grid={renderGrid}
+            layoutName={activeLayout?.name}
             visibleWidgets={visibleWidgets}
             renderWidget={renderWidget}
           />
@@ -561,6 +566,6 @@ export default function Dashboard() {
           onDuplicate={duplicateLayout}
         />
       )}
-    </div>
+    </PageLayout>
   );
 }
