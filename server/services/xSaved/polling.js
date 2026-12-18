@@ -1,19 +1,21 @@
 /**
  * X saved-post polling: read the owner's likes and bookmarks in the managed
- * browser, enrich previews from X's public syndication endpoint, and drive the
- * scheduled watch checks.
+ * browser, enrich previews from X's public syndication endpoint (with the public
+ * FxTwitter and VxTwitter embed APIs as fallbacks), and drive the scheduled
+ * watch checks.
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { fetchPublicText } from '../../lib/safeUrlFetch.js';
-import { buildSyndicationUrl, parseXPostUrl } from '../../lib/xPostMedia.js';
+import { buildXPostLookupUrls, parseXPostResponse, parseXPostUrl } from '../../lib/xPostMedia.js';
 import {
   X_SAVED_SIGNALS_VERSION,
   deriveXSavedSignals,
   isXSavedWatchDue,
   normalizeXSavedWatch,
   suggestXSavedActions,
+  xSavedPostFromFallback,
 } from '../../lib/xSavedPosts.js';
 import { executeXBrowserRead } from '../../integrations/x/index.js';
 import { normalizeXSavedFrontier, X_SAVED_FRONTIER_SIZE } from '../../integrations/x/browserReader.js';
@@ -30,25 +32,57 @@ const FETCH_TIMEOUT_MS = 15_000;
 const JSON_HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; PortOS/1.0)', Accept: 'application/json' };
 const checksInFlight = new Map();
 
-async function readSyndication(remoteId) {
+// The lookup body cap matches the mood-board importer; a post payload is a few KiB.
+const MAX_LOOKUP_BYTES = 1024 * 1024;
+
+async function fetchLookup(url) {
   let status = null;
-  const raw = await fetchPublicText(buildSyndicationUrl(remoteId), {
+  const raw = await fetchPublicText(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
     headers: JSON_HEADERS,
+    maxBytes: MAX_LOOKUP_BYTES,
+    blockPrivate: true,
     acceptResponse: (response) => { status = response.status; return true; },
   }).catch(() => null);
-  if (status === 403 || status === 404) return { ok: false, definite: true };
-  if (raw === null) return { ok: false, definite: false };
-  if (!raw.trim()) return { ok: false, definite: true };
-  try {
-    const json = JSON.parse(raw);
-    if (!json || typeof json !== 'object' || Array.isArray(json)) return { ok: false, definite: false };
-    const tombstone = json && typeof json === 'object'
-      && (json.tombstone || /tombstone/i.test(json.__typename || '') || Array.isArray(json.errors));
-    return tombstone ? { ok: false, definite: true } : { ok: true, json };
-  } catch {
-    return { ok: false, definite: false };
+  return { status, raw };
+}
+
+// One endpoint's verdict: `{ json }` for a readable post, `{ gone: true }` when the endpoint
+// confirms the post is deleted or private, `{}` when it says nothing either way.
+function readLookup(source, { status, raw }, remoteId) {
+  if (source === 'syndication') {
+    // X refuses direct syndication requests with 403 for public posts too, so only a 404,
+    // an empty body or a tombstone from X confirms the post is gone.
+    if (status === 404) return { gone: true };
+    if (raw === null) return {};
+    if (!raw.trim()) return { gone: true };
+    let json;
+    try { json = JSON.parse(raw); } catch { return {}; }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) return {};
+    const tombstone = json.tombstone || /tombstone/i.test(json.__typename || '') || Array.isArray(json.errors);
+    return tombstone ? { gone: true } : { json };
   }
+  // FxTwitter answers a deleted post with 404 and a protected one with 401. VxTwitter answers
+  // both with an HTML page or a bot challenge, so it can only ever supply a post.
+  if (source === 'fxtwitter' && (status === 404 || status === 401)) return { gone: true };
+  const parsed = raw === null ? null : parseXPostResponse(raw, source);
+  const json = parsed?.ok ? xSavedPostFromFallback(parsed.json, source) : null;
+  return json?.id_str === remoteId ? { json } : {};
+}
+
+/**
+ * Read a post's public details from X's syndication endpoint, falling back to the public
+ * FxTwitter and VxTwitter embed APIs when it refuses, errors or tombstones. `definite` marks a
+ * post that no endpoint could read and at least one confirmed gone.
+ */
+async function readPublicPost(remoteId) {
+  let gone = false;
+  for (const { source, url } of buildXPostLookupUrls(remoteId)) {
+    const read = readLookup(source, await fetchLookup(url), remoteId);
+    if (read.json) return { ok: true, json: read.json };
+    gone ||= Boolean(read.gone);
+  }
+  return { ok: false, definite: gone };
 }
 
 // A failed backfill can preserve a past preview without claiming it was re-derived.
@@ -60,7 +94,7 @@ const needsSignalInspection = (versionParam) => `(
 
 /** Fetch the post's public details and store its signals and suggested checklist. */
 async function enrichPost(accountId, remoteId, { refresh = false, check = false } = {}) {
-  const read = await readSyndication(remoteId);
+  const read = await readPublicPost(remoteId);
   const json = read.ok ? read.json : null;
   if (refresh && (!read.ok || json?.id_str !== remoteId || typeof json.text !== 'string')) {
     throw new ServerError('Could not refresh the saved post preview. Check whether the post is still public on X and try again.', {

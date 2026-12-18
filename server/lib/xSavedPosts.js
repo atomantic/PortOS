@@ -2,7 +2,8 @@
  * Pure triage signals and the suggested checklist for the owner's saved X posts (likes and bookmarks).
  *
  * The signals come from X's public syndication JSON for one post (the same
- * payload the mood-board importer reads) and are deterministic: whether the
+ * payload the mood-board importer reads, or a FxTwitter/VxTwitter fallback
+ * mapped into its fields by `xSavedPostFromFallback`) and are deterministic: whether the
  * post carries a video or photos, which outbound links it has, and which code
  * repositories those links name. The checklist is only a suggestion. The
  * triage agent, the Persistent Mind or the owner picks the actions, because a
@@ -280,6 +281,84 @@ const softwareSuggestionReason = (signals) => {
     ? `The quoted post links ${quotedRepos.map((repo) => repo.slug).join(', ')}.`
     : 'The quoted post looks like it is about software or models.';
 };
+
+const MEDIA_TYPES = Object.freeze({ photo: 'photo', image: 'photo', video: 'video', gif: 'animated_gif' });
+const MAX_FALLBACK_MEDIA = 20;
+// VxTwitter carries no link entities, so its outbound links are read from the text. Trailing
+// sentence punctuation is not part of the URL.
+const TEXT_URL = /https?:\/\/[^\s<>"']+/g;
+const textUrls = (text) => (typeof text === 'string' ? text.match(TEXT_URL) || [] : [])
+  .slice(0, MAX_LINKS * 2).map((url) => ({ expanded_url: url.replace(/[.,;:!?)\]]+$/, '') }));
+
+const mediaDetailsOf = (entries) => (Array.isArray(entries) ? entries : [])
+  .map((entry) => MEDIA_TYPES[entry?.type]).filter(Boolean).slice(0, MAX_FALLBACK_MEDIA)
+  .map((type) => ({ type }));
+
+// The syndication-shaped fields `deriveXSavedSignals` and the preview columns read. Fields the
+// fallback API cannot supply stay absent, never guessed.
+const fallbackPost = ({ id, text, handle, createdAt, media, links, playerUrl, replyToId, replyToHandle, quote }) => ({
+  id_str: id,
+  ...(typeof text === 'string' ? { text } : {}),
+  ...(typeof handle === 'string' ? { user: { screen_name: handle } } : {}),
+  ...(typeof createdAt === 'string' ? { created_at: createdAt } : {}),
+  mediaDetails: media,
+  entities: { urls: links },
+  ...(typeof playerUrl === 'string' ? { card: { binding_values: { player_url: { string_value: playerUrl } } } } : {}),
+  ...(replyToId !== undefined && replyToId !== null ? { in_reply_to_status_id_str: replyToId } : {}),
+  ...(typeof replyToHandle === 'string' ? { in_reply_to_screen_name: replyToHandle } : {}),
+  ...(quote ? { quoted_tweet: quote } : {}),
+});
+
+const fromFxTwitter = (tweet, nested = false) => {
+  if (!tweet || typeof tweet !== 'object' || Array.isArray(tweet)) return null;
+  const id = numericStatusId(tweet.id);
+  if (!id) return null;
+  const media = tweet.media && typeof tweet.media === 'object' ? tweet.media : {};
+  const entries = Array.isArray(media.all) ? media.all
+    : [...(Array.isArray(media.photos) ? media.photos : []), ...(Array.isArray(media.videos) ? media.videos : [])];
+  const facets = Array.isArray(tweet.raw_text?.facets) ? tweet.raw_text.facets : [];
+  return fallbackPost({
+    id,
+    text: tweet.text,
+    handle: tweet.author?.screen_name,
+    createdAt: tweet.created_at,
+    media: mediaDetailsOf(entries),
+    links: facets.filter((facet) => facet?.type === 'url').slice(0, MAX_LINKS * 2)
+      .map((facet) => ({ expanded_url: facet.replacement })),
+    playerUrl: media.external?.url,
+    replyToId: tweet.replying_to_status,
+    replyToHandle: tweet.replying_to,
+    quote: nested ? null : fromFxTwitter(tweet.quote, true),
+  });
+};
+
+const fromVxTwitter = (post, nested = false) => {
+  if (!post || typeof post !== 'object' || Array.isArray(post)) return null;
+  const id = numericStatusId(post.tweetID);
+  if (!id) return null;
+  return fallbackPost({
+    id,
+    text: post.text,
+    handle: post.user_screen_name,
+    createdAt: post.date,
+    media: mediaDetailsOf(post.media_extended),
+    links: textUrls(post.text),
+    replyToId: post.replyingToID,
+    replyToHandle: post.replyingTo,
+    quote: nested ? null : fromVxTwitter(post.qrt, true),
+  });
+};
+
+/**
+ * Map a validated FxTwitter (`{ tweet }`) or VxTwitter payload into the syndication fields
+ * `deriveXSavedSignals` reads, or null when it names no valid post. Every field is still
+ * validated downstream (handles, status ids, link schemes), so this only renames.
+ */
+export function xSavedPostFromFallback(json, source) {
+  if (source === 'fxtwitter') return fromFxTwitter(json?.tweet);
+  if (source === 'vxtwitter') return fromVxTwitter(json);
+  return null;
+}
 
 /** The ordered checklist a reviewer starts from, each with the observed reason. */
 export function suggestXSavedActions(signals) {

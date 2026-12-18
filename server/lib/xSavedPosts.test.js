@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import partialNote from './fixtures/xSavedPartialNote.json' with { type: 'json' };
 import {
   X_SAVED_SIGNALS_VERSION, deriveXSavedSignals, isXSavedWatchDue, normalizeXSavedWatch, repoFromUrl, settleXSavedTaskEntry, suggestXSavedActions,
+  xSavedPostFromFallback,
 } from './xSavedPosts.js';
 
 const actions = (json) => suggestXSavedActions(deriveXSavedSignals(json)).map((s) => s.action);
@@ -406,6 +407,81 @@ describe('saved X post triage signals', () => {
     })).toEqual([
       { action: 'just-liked', reason: 'No media or software link was found.' },
     ]);
+  });
+});
+
+describe('saved X post fallback payloads', () => {
+  const fxTweet = {
+    id: '1201',
+    text: 'Our open-source tool ships today',
+    author: { screen_name: 'Example_Author' },
+    created_at: 'Wed Oct 26 18:45:58 +0000 2022',
+    raw_text: {
+      text: 'Our open-source tool ships today https://t.co/abc',
+      facets: [
+        { type: 'url', original: 'https://t.co/abc', replacement: 'https://github.com/example-org/example-tool' },
+        { type: 'media', original: 'https://t.co/def', replacement: 'https://x.com/example_author/status/1201/photo/1' },
+      ],
+    },
+    media: {
+      all: [{ type: 'photo', url: 'https://pbs.twimg.com/media/a.jpg' }, { type: 'video', url: 'https://video.twimg.com/a.mp4' }],
+      external: { type: 'video', url: 'https://www.youtube.com/embed/Ab1_cD2-eF3' },
+    },
+    replying_to: 'parent_author',
+    replying_to_status: '1200',
+    quote: { id: '1199', text: 'The quoted demo', author: { screen_name: 'quoted_author' }, media: { photos: [{ type: 'photo' }] } },
+  };
+
+  it('maps a FxTwitter post into readable signals with media, links, reply and quote context', () => {
+    const post = xSavedPostFromFallback({ code: 200, tweet: fxTweet }, 'fxtwitter');
+    expect(post).toMatchObject({
+      id_str: '1201', text: fxTweet.text, user: { screen_name: 'Example_Author' }, created_at: fxTweet.created_at,
+    });
+    expect(deriveXSavedSignals(post)).toMatchObject({
+      readable: true,
+      partialText: false,
+      hasVideo: true,
+      imageCount: 1,
+      externalVideo: { provider: 'youtube', url: 'https://www.youtube.com/watch?v=Ab1_cD2-eF3' },
+      links: [{ url: 'https://github.com/example-org/example-tool', host: 'github.com' }],
+      repos: [{ forge: 'github', slug: 'example-org/example-tool' }],
+      software: true,
+      quotesPost: true,
+      replyParent: { statusId: '1200', authorHandle: 'parent_author' },
+      quotedPost: { statusId: '1199', authorHandle: 'quoted_author', text: 'The quoted demo', imageCount: 1, hasVideo: false },
+    });
+  });
+
+  it('maps a VxTwitter post, reading its links from the text', () => {
+    const post = xSavedPostFromFallback({
+      tweetID: '1301',
+      text: 'Try https://github.com/example-org/other-tool. Also https://t.co/xyz',
+      user_screen_name: 'vx_author',
+      date: 'Tue Mar 21 20:50:14 +0000 2006',
+      media_extended: [{ type: 'image' }, { type: 'image' }, { type: 'gif' }],
+      replyingTo: null,
+      replyingToID: null,
+      qrt: { tweetID: '1300', text: 'Quoted', user_screen_name: 'quoted_vx', media_extended: [{ type: 'video' }] },
+    }, 'vxtwitter');
+    expect(post).toMatchObject({ id_str: '1301', user: { screen_name: 'vx_author' } });
+    const signals = deriveXSavedSignals(post);
+    expect(signals).toMatchObject({
+      readable: true,
+      hasVideo: true,
+      imageCount: 2,
+      links: [{ url: 'https://github.com/example-org/other-tool', host: 'github.com' }],
+      quotedPost: { statusId: '1300', authorHandle: 'quoted_vx', hasVideo: true },
+    });
+    expect(signals.replyParent).toBeUndefined();
+  });
+
+  it('rejects payloads without a valid status id and never nests quotes deeper than one level', () => {
+    expect(xSavedPostFromFallback({ tweet: { ...fxTweet, id: 'not-a-number' } }, 'fxtwitter')).toBeNull();
+    expect(xSavedPostFromFallback({ tweet: null }, 'fxtwitter')).toBeNull();
+    expect(xSavedPostFromFallback({ tweetID: 1301 }, 'vxtwitter')).toBeNull();
+    expect(xSavedPostFromFallback({ tweet: fxTweet }, 'syndication')).toBeNull();
+    const nested = xSavedPostFromFallback({ tweet: { ...fxTweet, quote: { ...fxTweet.quote, quote: fxTweet } } }, 'fxtwitter');
+    expect(nested.quoted_tweet.quoted_tweet).toBeUndefined();
   });
 });
 

@@ -5,7 +5,7 @@
  * }`, host-gated), lookup URL builders (`buildSyndicationUrl`/`syndicationToken`,
  * `buildFxTwitterUrl`, `buildVxTwitterUrl`, `buildXPostLookupUrls`), `parseXPostResponse(raw,
  * source)`, and `extractXPostMedia(json)` (→ `{ images, video }`). Feeds the mood-board X post
- * importer.
+ * importer and the saved-post preview lookup (`services/xSaved/polling.js`).
  *
  * `parseXPostUrl` validates a pasted post URL and reduces it to a status id
  * plus a username-independent canonical URL (the mood-board importer's
