@@ -124,6 +124,7 @@ function SessionList() {
         </div>
         {bundleError && <p role="alert" className="mt-2 text-xs text-port-error">{bundleError}</p>}
       </section>
+      <p className="text-xs text-port-warning">Bundles do not include historical bounces without a session association because their owner cannot be established. External artist portraits and album covers are unsupported and will cause export to be refused.</p>
       {list.status === 'error' ? (
         <LoadFailedState title="Could not load DAW sessions" hint={list.error} onRetry={list.reload} />
       ) : list.status === 'loading' && !list.sessions.length ? (

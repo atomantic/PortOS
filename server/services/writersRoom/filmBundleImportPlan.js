@@ -133,5 +133,5 @@ export function planFilmBundleManifest(manifest, bytesByHash) {
   validateRequest(filmBundleCatalogSchema, { workId: project.work.id, items });
   const catalogIds = new Set(items.map(item => item.id));
   if (project.work.drafts.some(value => value.referencedIngredientIds?.some(id => !catalogIds.has(id)))) throw fail('A draft references an absent Catalog identity');
-  return { project, catalog, items, assets, bytesByHash };
+  return { project, catalog, items, assets, bytesByHash, portability: manifest.portability ?? null };
 }

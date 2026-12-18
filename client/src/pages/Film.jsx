@@ -318,6 +318,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
       }
       bodyClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
     >
+      <p className="shrink-0 px-3 py-1 text-xs text-port-warning">Film bundles do not include voice models or recordings; voice bindings are unverified. External project links and pending generation requests are retained as metadata, not activated. Other external dependencies need separate review.</p>
       {data.filmBundle?.catalogReport?.some(item => item.referenceMismatch || item.metadataMismatch) && (
         <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
           Imported reference media is retained. Catalog details or reference images differ or could not be verified; review them before rerendering.

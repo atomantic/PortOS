@@ -10,6 +10,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { ServerError } from '../../lib/errorHandler.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
+import { dawPortability, portabilitySchema } from '../../lib/projectBundles/portability.js';
 import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { localImageFilename } from '../../lib/localImageFilename.js';
@@ -42,8 +43,8 @@ const isImageFilename = filename => typeof filename === 'string' && isSafeFilena
 const imageProvenance = z.strictObject({ filename: z.string().max(255), json: z.string().max(1024 * 1024) });
 const assetSchema = z.strictObject({ area: z.enum(['music', 'images']).optional(), filename: z.string().max(255), sha256: z.string().regex(HASH),
   size: z.number().int().min(0).max(STAGED_MEDIA_MAX), provenance: z.array(imageProvenance).max(16).optional() });
-const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]), session: dawSessionSchema,
-  tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096), artists: z.array(z.unknown()).max(258).optional(), albums: z.array(z.unknown()).max(129).optional() });
+const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]), session: dawSessionSchema,
+  tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096), artists: z.array(z.unknown()).max(258).optional(), albums: z.array(z.unknown()).max(129).optional(), portability: portabilitySchema.optional() });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const assetKey = (area, filename) => `${area}\u0000${filename}`;
@@ -136,6 +137,7 @@ export function parseDawBundleManifest(raw) {
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) throw bad('Invalid or unsupported bundle manifest');
   const { session, assets, version } = parsed.data;
+  if ((version === 6) !== !!parsed.data.portability) throw bad('DAW bundle portability report is missing or incompatible');
   const tracks = parsed.data.tracks.map(validateTrack);
   const artists = parsed.data.artists ?? [];
   const albums = parsed.data.albums ?? [];
@@ -166,7 +168,7 @@ export function parseDawBundleManifest(raw) {
   validateReferences(session, tracks, assets, albums, version, artists);
   const total = assets.reduce((sum, asset) => sum + asset.size, 0);
   if (!Number.isSafeInteger(total) || total > STAGED_MEDIA_MAX) throw bad('Bundle audio exceeds the staged archive limit', 413);
-  return { session, tracks, assets, artists, albums };
+  return { session, tracks, assets, artists, albums, portability: parsed.data.portability ?? null };
 }
 
 async function collectDawBundle(id, readMedia, maxMediaBytes) {
@@ -236,7 +238,7 @@ async function collectDawBundle(id, readMedia, maxMediaBytes) {
     contents.set(sha256, staged.value);
   }
   validateReferences(session, tracks, assets, albums, 5, artists);
-  return { manifest: { format: 'portos.daw.bundle', version: 5, session, tracks, assets, artists, albums }, contents };
+  return { manifest: { format: 'portos.daw.bundle', version: 6, portability: dawPortability(), session, tracks, assets, artists, albums }, contents };
 }
 
 export async function exportDawBundle(id) {
@@ -278,7 +280,7 @@ function parseBundle(bytes) {
   }
   let raw;
   try { raw = JSON.parse(members.get('manifest.json').read().toString('utf8')); } catch { throw bad('Invalid bundle manifest'); }
-  const { session, tracks, assets, artists, albums } = parseDawBundleManifest(raw);
+  const { session, tracks, assets, artists, albums, portability } = parseDawBundleManifest(raw);
   const digests = new Set(assets.map(asset => asset.sha256));
   if (members.size !== digests.size + 1 || [...digests].some(digest => !members.has(`assets/${digest}`))) throw bad('Missing or unexpected bundle media');
   const contents = new Map();
@@ -288,7 +290,7 @@ function parseBundle(bytes) {
     if (hash(data) !== digest || assets.some(asset => asset.sha256 === digest && asset.size !== data.length)) throw bad('Bundle media checksum or size mismatch');
     contents.set(digest, data);
   }
-  return { session, tracks, assets, artists, albums, contents };
+  return { session, tracks, assets, artists, albums, portability, contents };
 }
 
 export async function importDawBundle(bytes) {
@@ -296,7 +298,7 @@ export async function importDawBundle(bytes) {
 }
 
 /** `plan` and the archive digest must have been fully verified before calling. */
-export async function importDawBundlePlan({ session, tracks, assets, artists = [], albums = [], contents }, archiveHash) {
+export async function importDawBundlePlan({ session, tracks, assets, artists = [], albums = [], portability = null, contents }, archiveHash) {
   if (!HASH.test(archiveHash ?? '')) throw bad('DAW archive identity is missing');
   const fileBackend = isFileBackend();
   const artworkProvenance = assets.filter(asset => asset.area === 'images' && asset.provenance?.length)
@@ -438,7 +440,7 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
       bounces: session.bounces.map(bounce => ({ ...bounce, audioFilename: remap(bounce.audioFilename),
         ...(bounce.trackId ? { trackId: existing.get(bounce.trackId) } : {}),
         stems: bounce.stems.map(stem => ({ ...stem, audioFilename: remap(stem.audioFilename) })) })) };
-      if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId, artworkProvenance });
+      if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId, artworkProvenance, portability });
     });
     // The unsupported file backend has no shared crash-atomic transaction.
     return committedSession ?? createDawSession(restored);

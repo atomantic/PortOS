@@ -100,12 +100,15 @@ it('round trips Bible reference images and keeps voice bindings visible for revi
     const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
     expect(exported.status).toBe(200);
     const zip = Buffer.from(await exported.arrayBuffer());
+    const { manifest } = readFilmBundleArchive(zip);
+    expect(manifest).toMatchObject({ version: 5, portability: { status: 'limited', limitations: expect.arrayContaining([expect.objectContaining({ code: 'voice_assets' }), expect.objectContaining({ code: 'external_links' })]) } });
     const form = new FormData();
     form.append('file', new Blob([zip]), 'film.zip');
     const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
     const result = await imported.json();
     expect(imported.status, JSON.stringify(result)).toBe(201);
     expect(result.work.filmBundle.voiceBindings).toEqual([{ characterId: character.id, voiceId: 'kokoro:af_heart' }]);
+    expect(result.work.filmBundle.sourcePortability).toEqual(manifest.portability);
     expect(result.work.filmBundle.sourceBibles.characters[0].referenceSheetRequests).toEqual(character.referenceSheetRequests);
     const entries = await (await fetch(`${base}/api/writers-room/works/${result.work.id}/characters`)).json();
     expect(entries[0]).toMatchObject({ voiceId: 'kokoro:af_heart', referenceSheetRequests: {} });
@@ -148,6 +151,8 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(bytesByHash.get(reference.sha256).toString()).toBe('fictional reference image');
     expect(bytesByHash.get(manifest.assets.find(asset => asset.filename === 'shot.png').sha256)).toEqual(image);
     expect(bytesByHash.get(manifest.assets.find(asset => asset.filename === 'score.wav').sha256).toString()).toBe('fictional score');
+    const missingReport = structuredClone(manifest); delete missingReport.portability;
+    expect(() => writeFilmBundleArchive(missingReport, bytesByHash)).toThrow(/portability report/);
     const corrupted = structuredClone(manifest);
     corrupted.project.drafts[0].body += 'altered';
     expect(() => planFilmBundleImport(writeFilmBundleArchive(corrupted, bytesByHash))).toThrow(/draft/i);
@@ -182,7 +187,8 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     const savedReference = reopened.filmBundle.media.find(asset => asset.filename === 'reference.png');
     expect(savedReference.provenance).toEqual({ prompt: 'fictional source prompt' });
     expect((await (await fetch(`http://127.0.0.1:${server.address().port}/data/images/${savedReference.localFilename}`)).text())).toBe('fictional reference image');
-    const legacy = writeFilmBundleArchive({ ...manifest, version: 1 }, bytesByHash);
+    const { portability: _portability, ...oldManifest } = manifest;
+    const legacy = writeFilmBundleArchive({ ...oldManifest, version: 1 }, bytesByHash);
     const legacyForm = new FormData();
     legacyForm.append('file', new Blob([legacy]), 'film-v1.zip');
     expect((await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: legacyForm })).status).toBe(201);

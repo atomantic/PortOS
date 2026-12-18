@@ -103,7 +103,7 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const zip = Buffer.from(await exported.arrayBuffer());
     const entries = readZipArchive(zip);
     const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
-    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 5, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }], artists: [{ id: artist.id }] });
+    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 6, portability: { status: 'limited', limitations: expect.arrayContaining([expect.objectContaining({ code: 'unattributed_bounces' })]) }, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }], artists: [{ id: artist.id }] });
     const upload = async bytes => {
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'application/zip' }), 'daw.zip');
@@ -150,12 +150,16 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     expect(copiedTrack).toMatchObject({ title: track.title, renders: [{ id: 'take-one', source: 'upload' }] });
     expect(copiedTrack.artistId).toBe(artist.id);
     expect(await readFile(join(PATHS.music, copiedTrack.renders[0].audioFilename))).toEqual(audio);
+    const withoutReport = structuredClone(manifest); delete withoutReport.portability;
+    expect((await upload(packageWith(withoutReport))).status).toBe(400);
     const version4 = structuredClone(manifest);
     version4.version = 4;
+    delete version4.portability;
     version4.assets = version4.assets.map(({ area: _area, ...asset }) => asset);
     expect((await upload(packageWith(version4))).status).toBe(201);
     const old = structuredClone(manifest);
     old.version = 1;
+    delete old.portability;
     delete old.session.bounces;
     old.session.lanes = old.session.lanes.filter(lane => lane.kind !== 'midi');
     old.assets = old.assets.filter(asset => asset.filename !== 'part.mid').map(({ area: _area, ...asset }) => asset);
@@ -180,5 +184,24 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const badZip = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map((entry, index) => ({ name: entry.name, data: index ? entry.read() : 'tampered' }))]);
     expect((await upload(badZip)).status).toBe(400);
     expect((await upload(createZip([{ name: '../escape', data: 'bad' }]))).status).toBe(400);
+  } finally { await closeLoopbackServer(server); }
+});
+
+
+it('refuses external artwork with an explicit export error', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  await writeFile(join(PATHS.music, 'external-art-fixture.wav'), 'fictional audio');
+  const artist = await createArtist({ name: 'Fictional external art', portraitImageUrl: 'https://example.test/portrait.png' });
+  const track = await createTrack({ title: 'Fictional external art track', artistId: artist.id, audioFilename: 'external-art-fixture.wav' });
+  const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  try {
+    const created = await fetch(`${base}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Fictional artwork',
+      lanes: [{ id: 'lane', name: 'Audio', kind: 'audio', clips: [{ id: 'clip', label: 'Take', audioFilename: 'external-art-fixture.wav',
+        sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
+    const session = await created.json(); expect(created.status).toBe(201);
+    for (const path of ['bundle', 'bundle-stream']) {
+      const response = await fetch(`${base}/sessions/${session.id}/${path}`);
+      expect(response.status).toBe(422); expect(await response.text()).toMatch(/unsupported external dependency/);
+    }
   } finally { await closeLoopbackServer(server); }
 });

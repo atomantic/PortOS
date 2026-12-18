@@ -6,6 +6,7 @@ import { isSafeFilename } from '../../lib/pathSafety.js';
 import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
 import { createZip } from '../../lib/zipWriter.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { portabilitySchema } from '../../lib/projectBundles/portability.js';
 
 export const FILM_BUNDLE_MAX_BYTES = 64 * 1024 * 1024;
 export const FILM_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
@@ -21,8 +22,8 @@ export const isFilmBundleAssetName = (area, filename) => Object.hasOwn(extension
 const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0).max(MAX_STAGED_MEDIA_BYTES), provenance: z.unknown().optional() })
   .refine(value => isFilmBundleAssetName(value.area, value.filename), 'Unsafe media filename');
-const envelope = z.strictObject({ format: z.literal('portos.film.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
-  project: z.unknown(), catalog: z.unknown(), assets: z.array(asset).max(4096) });
+const envelope = z.strictObject({ format: z.literal('portos.film.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  project: z.unknown(), catalog: z.unknown(), assets: z.array(asset).max(4096), portability: portabilitySchema.optional() });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'FILM_BUNDLE_INVALID' });
 const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -30,6 +31,7 @@ export function validateFilmBundleEnvelope(raw, { staged = false } = {}) {
   const result = envelope.safeParse(raw);
   if (!result.success) throw bad('Invalid or unsupported Film bundle manifest');
   const manifest = result.data;
+  if ((manifest.version === 5) !== !!manifest.portability) throw bad('Film bundle portability report is missing or incompatible');
   const names = new Set();
   let total = 0;
   for (const entry of manifest.assets) {

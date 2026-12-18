@@ -75,6 +75,7 @@ describe('Film', () => {
     expect(screen.getByText(/Fictional captain: kokoro:af_heart/)).toHaveTextContent('Voice models and recordings are not included');
     expect(screen.getByText(/Collection videos have new local playback entries/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Export bundle' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
+    expect(screen.getByText(/Film bundles do not include voice models or recordings/)).toBeInTheDocument();
   });
 
   it('opens a paged Writers Room draft, follows shots on the shared timeline and hands only the edited visual prompt to Video Gen', async () => {

@@ -155,7 +155,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));
       const voiceBindings = project.bibles.characters.filter(character => character.voiceId).map(character => ({ characterId: character.id, voiceId: character.voiceId }));
       const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, sourceCollection: project.collection ?? null,
-        sourceVideoHistory: project.videoHistory ?? [], media, catalogReport: linked, voiceBindings,
+        sourceVideoHistory: project.videoHistory ?? [], media, catalogReport: linked, voiceBindings, sourcePortability: plan.portability ?? null,
         ...(!fileBackend ? { archiveSha256: archiveHash, importInstanceId: instanceId } : {}),
         notes: ['External project links, live-mode settings and pending sheet requests are retained as source metadata and are not activated.',
           ...(project.collection ? ['Source collection ownership, machine and removal history are retained as metadata and are not linked to destination records.'] : []),

@@ -255,6 +255,7 @@ it.skipIf(!ready)('round trips a linked album and its tracks outside the session
       expect(bytes).toEqual(imageBytes);
       expect((await sharp(bytes).metadata())).toMatchObject({ width: 1, height: 1 });
     }
+    expect(restored.bundleImport.sourcePortability).toMatchObject({ status: 'limited', limitations: expect.arrayContaining([expect.objectContaining({ code: 'unattributed_bounces' })]) });
     expect(restored.bundleImport.artworkProvenance).toEqual([{ filename: images[0], provenance: [{ filename: sidecar, json: provenance }] }]);
     expect(await readFile(join(PATHS.images, sidecar)).then(() => true, error => error.code === 'ENOENT' ? false : Promise.reject(error))).toBe(false);
     expect(restoredAlbum.trackIds).toHaveLength(2);
