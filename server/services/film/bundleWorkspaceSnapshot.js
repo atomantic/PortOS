@@ -1,0 +1,58 @@
+/**
+ * Snapshot a project-owned workspace tree for a native bundle. This deliberately
+ * refuses entries it cannot represent instead of quietly exporting a partial tree.
+ * The callback is the bounded, no-follow staged bundle snapshotter.
+ */
+import { lstat, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { ServerError } from '../../lib/errorHandler.js';
+
+const MAX_DEPTH = 16;
+const MAX_ENTRIES = 4095; // one ZIP entry is reserved for the manifest
+const MAX_PATH_BYTES = 1024;
+const fail = (message, status = 409) => new ServerError(message, { status, code: 'FILM_WORKSPACE_BUNDLE_EXPORT' });
+const sameDirectory = (a, b) => a.isDirectory() && b.isDirectory() && a.dev === b.dev && a.ino === b.ino
+  && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+
+/** Return relative file paths and staged content, including explicit empty directories. */
+export async function snapshotFilmWorkspace(root, snapshot, { signal } = {}) {
+  const files = [], directories = [], names = new Set();
+  let count = 0;
+  async function visit(directory, relative, depth) {
+    signal?.throwIfAborted();
+    const before = await lstat(directory).catch(error => {
+      if (error.code === 'ENOENT') throw fail('A Film workspace directory is missing');
+      throw error;
+    });
+    if (!before.isDirectory() || before.isSymbolicLink()) throw fail('A Film workspace directory is unsafe');
+    const entries = await readdir(directory, { withFileTypes: true });
+    entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (const entry of entries) {
+      signal?.throwIfAborted();
+      const name = entry.name;
+      const path = relative ? `${relative}/${name}` : name;
+      if (!name || name === '.' || name === '..' || /[\\/<>:"|?*\x00-\x1f\x7f]/.test(name) || /[. ]$/.test(name)
+        || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)
+        || Buffer.byteLength(name) > 255 || Buffer.byteLength(path) > MAX_PATH_BYTES) throw fail('A Film workspace path cannot be represented');
+      // Case-folding and Unicode normalization prevent distinct source names
+      // from clobbering each other on common destination filesystems.
+      const key = path.normalize('NFC').toLowerCase();
+      if (names.has(key)) throw fail('Film workspace paths collide on a destination filesystem');
+      names.add(key);
+      if (++count > MAX_ENTRIES) throw fail('Film workspace has too many entries', 413);
+      const absolute = join(directory, name);
+      if (entry.isDirectory()) {
+        if (depth >= MAX_DEPTH) throw fail('Film workspace nesting exceeds the bundle limit', 413);
+        directories.push(path);
+        await visit(absolute, path, depth + 1);
+      } else if (entry.isFile()) {
+        const staged = await snapshot(absolute);
+        files.push({ path, stagedPath: staged.path, size: staged.size, sha256: staged.sha256 });
+      } else throw fail('Film workspace contains a symbolic link or unsupported filesystem entry');
+    }
+    const after = await lstat(directory);
+    if (!sameDirectory(before, after)) throw fail('Film workspace changed during export');
+  }
+  await visit(root, '', 0);
+  return { files, directories };
+}
