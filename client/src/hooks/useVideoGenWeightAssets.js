@@ -20,9 +20,13 @@ const LTX25_REFERENCE_ID = 'ic-ingredients-25';
  * `model` and `ic` are `useVideoGenForm()` groups. `rendersOffMachine` turns
  * the gate off for a hosted lane, whose weights live with the provider.
  */
-export function useVideoGenWeightAssets({ model, ic, catalogLoading, rendersOffMachine }) {
+export function useVideoGenWeightAssets({ lane, model, ic, references, catalogLoading, rendersOffMachine }) {
   const { modelId, currentModel, speedProfileId, textEncoderOptions, textEncoderId, setTextEncoderId } = model;
   const { icSpec, icModeActive } = ic;
+  const ltx25ImageRefsActive = !rendersOffMachine
+    && lane?.mode === 'image'
+    && currentModel?.runtime === 'ltx25'
+    && Boolean(references?.referenceImageFiles?.some(Boolean));
   // Inline cache-status badge for the picked video model + the active text
   // encoder (a separate ~7-25 GB HF pull). Drives the "Available" / "Download"
   // affordance under the Model select, so users learn about the multi-GB
@@ -93,9 +97,14 @@ export function useVideoGenWeightAssets({ model, ic, catalogLoading, rendersOffM
       name: `The ${selectedTextEncoder?.label || 'selected'} text encoder`, repairLabel: 'Repair text encoder',
     },
     {
-      key: 'ic-lora', id: icSpec?.mode, label: `${icSpec?.label || 'IC-LoRA'} weight`,
-      applies: icModeActive, status: icWeightStatus, keyPrefix: icSpec?.mode,
-      name: `The ${icSpec?.label || 'IC-LoRA'} weight`, repairLabel: `Repair ${icSpec?.label || 'IC-LoRA'}`,
+      key: 'ic-lora',
+      id: icModeActive ? icSpec?.mode : (ltx25ImageRefsActive ? LTX25_REFERENCE_ID : null),
+      label: `${icModeActive ? (icSpec?.label || 'IC-LoRA') : 'LTX 2.5 References'} weight`,
+      applies: icModeActive || ltx25ImageRefsActive,
+      status: icModeActive ? icWeightStatus : ltx25ReferenceStatus,
+      keyPrefix: icModeActive ? icSpec?.mode : LTX25_REFERENCE_ID,
+      name: `The ${icModeActive ? (icSpec?.label || 'IC-LoRA') : 'LTX 2.5 References'} weight`,
+      repairLabel: `Repair ${icModeActive ? (icSpec?.label || 'IC-LoRA') : 'LTX 2.5 References'}`,
     },
   ], { loading: modelDownload.loading, downloading: modelDownload.downloading, enabled: !rendersOffMachine });
   const sharedEncoderAsset = assets.find(asset => asset.key === 'shared-encoder');

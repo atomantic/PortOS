@@ -57,8 +57,16 @@ export const VIDEO_REFERENCE_IMAGE_FIELDS = Object.freeze(
   Array.from({ length: MAX_VIDEO_REFERENCE_IMAGES + 1 }, (_, i) => `referenceImage${i + 1}`),
 );
 
+// Indexed multipart slots for one-off reference image uploads attached to a
+// single video generation (staged under data/uploads/ and removed on completion,
+// never added to the gallery).
+export const MAX_REFERENCE_IMAGE_UPLOADS = 8;
+export const REFERENCE_IMAGE_UPLOAD_FIELDS = Object.freeze(
+  Array.from({ length: MAX_REFERENCE_IMAGE_UPLOADS }, (_, i) => `referenceImageUpload${i}`),
+);
+
 export const PREVIEW_UPLOAD_FIELDS = Object.freeze([
   'sourceImage', 'lastImage', 'audioFile',
-  ...REFERENCE_AUDIO_FIELDS, ...VIDEO_REFERENCE_IMAGE_FIELDS,
+  ...REFERENCE_AUDIO_FIELDS, ...VIDEO_REFERENCE_IMAGE_FIELDS, ...REFERENCE_IMAGE_UPLOAD_FIELDS,
   'icReference', 'runwayVideo', 'runwayCharacterVideo',
 ]);

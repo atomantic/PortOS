@@ -56,4 +56,33 @@ describe('ReferenceImagesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove reference image 2' }));
     expect(p.onRemove).toHaveBeenCalledWith(0);
   });
+
+  it('supports uploading one-off reference images for a video and revokes preview URLs on unmount', () => {
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:ref-upload');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      const upload = new File(['x'], 'party.png', { type: 'image/png' });
+      const onUpload = vi.fn();
+      const onUploadFiles = vi.fn();
+      const { container, unmount } = render(
+        <ReferenceImagesPanel {...props()} files={[upload]} onUpload={onUpload} onUploadFiles={onUploadFiles} />,
+      );
+      expect(screen.getByAltText('Reference image 2')).toHaveAttribute('src', 'blob:ref-upload');
+      expect(screen.getByText(/Uploaded for this video only/i)).toBeTruthy();
+
+      const fileInputs = container.querySelectorAll('input[type="file"]');
+      const replacement = new File(['y'], 'hero.png', { type: 'image/png' });
+      fireEvent.change(fileInputs[0], { target: { files: [replacement] } });
+      expect(onUpload).toHaveBeenCalledWith(0, replacement);
+
+      fireEvent.change(fileInputs[1], { target: { files: [replacement] } });
+      expect(onUploadFiles).toHaveBeenCalledWith([replacement]);
+
+      unmount();
+      expect(revokeSpy).toHaveBeenCalledWith('blob:ref-upload');
+    } finally {
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
+    }
+  });
 });

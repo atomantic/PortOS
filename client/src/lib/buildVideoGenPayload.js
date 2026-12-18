@@ -4,6 +4,8 @@
  */
 
 import { supportsLtxDiffusionDecoder } from '../../../server/lib/ltxVideoDecoder.js';
+import { IC_LORA_MODES } from '../../../server/lib/icLoraRegistry.js';
+import { MAX_REFERENCE_IMAGE_UPLOADS } from '../../../server/lib/videoGenRequestFields.js';
 import { isDefaultA2vLoraStages } from './videoLoraStages.js';
 import { composeStyledPrompt, stylePromptAdditions } from './composeStyledPrompt';
 import { universeStylePreset, withUniverseLabel } from './universeStylePreset.js';
@@ -25,6 +27,8 @@ import { isDefaultVideoStreamingMode } from './videoStreamingMode.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from './higgsfieldVideoModels.js';
 import { falExtraReferenceLimit, getFalVideoModel } from './falVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from './googleVideoModels.js';
+import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../../../server/lib/geminiWebVideo.js';
+import { GROK_CLIP_REFERENCE_LIMIT } from './grokVideoClip.js';
 import { hostedClipBodyFields, hostedClipSetFields } from './hostedVideoClipFields.js';
 
 const stylePresetsFor = (selectedUniverse, stylePreset) => [
@@ -98,14 +102,42 @@ const omitReactorSeed = (reactorSeed) => (
   reactorSeed === '' || reactorSeed === null || reactorSeed === undefined ? undefined : reactorSeed
 );
 
+// Split ordered reference image entries (gallery filenames and one-off Blob/File
+// uploads) into the wire fields `referenceImageFiles` + `referenceImageUpload0..N`.
+const isUploadBlob = (entry) => typeof Blob !== 'undefined' && entry instanceof Blob;
+
+function splitReferenceImages(entries = [], max = Infinity) {
+  const capped = (entries || []).filter(Boolean).slice(0, max);
+  const files = [];
+  const uploads = [];
+  for (const entry of capped) {
+    if (isUploadBlob(entry)) uploads.push(entry);
+    else if (typeof entry === 'string') files.push(entry);
+  }
+  const uploadFields = Object.fromEntries(
+    uploads.slice(0, MAX_REFERENCE_IMAGE_UPLOADS).map((blob, i) => [`referenceImageUpload${i}`, blob]),
+  );
+  return {
+    files,
+    uploads,
+    uploadFields,
+    payloadFields: {
+      ...(files.length ? { referenceImageFiles: files } : {}),
+      ...uploadFields,
+    },
+  };
+}
+
 function grokVideoSubmission({
-  composed, grokDuration, width, height, mode, sourceImageFile, sourceImageUpload,
+  composed, grokDuration, referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload,
 }) {
+  const refs = mode === 'image' ? splitReferenceImages(referenceImageFiles, GROK_CLIP_REFERENCE_LIMIT) : null;
   return {
     backend: 'grok',
     prompt: composed.prompt,
     negativePrompt: composed.negativePrompt,
     grokDuration,
+    ...(refs ? refs.payloadFields : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
   };
@@ -117,7 +149,7 @@ function falVideoSubmission({
   const clip = hostedClips.fal || {};
   const falModel = getFalVideoModel(clip.modelId);
   // A model without reference images never gets the rows a previous pick left behind (its panel is hidden).
-  const referenceFiles = referenceImageFiles.filter(Boolean).slice(0, falExtraReferenceLimit(falModel, mode));
+  const refs = splitReferenceImages(referenceImageFiles, falExtraReferenceLimit(falModel, mode));
   return {
     backend: 'fal',
     prompt: composed.prompt,
@@ -125,17 +157,19 @@ function falVideoSubmission({
     // fal's length goes as picked, '' included; the schema reads '' as unset.
     ...hostedClipBodyFields('fal', { duration: clip.duration }),
     ...pickedClipFields('fal', { ...clip, duration: undefined }),
-    ...(referenceFiles.length ? { referenceImageFiles: referenceFiles } : {}),
+    ...refs.payloadFields,
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
   };
 }
 
 // Gemini's web composer has no length control and only two aspect ratios, which the size picks between.
-function geminiVideoSubmission({ composed, width, height, mode, sourceImageFile, sourceImageUpload }) {
+function geminiVideoSubmission({ composed, referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload }) {
+  const refs = mode === 'image' ? splitReferenceImages(referenceImageFiles, GEMINI_WEB_CLIP_REFERENCE_LIMIT) : null;
   return {
     backend: 'gemini',
     prompt: composed.prompt,
+    ...(refs ? refs.payloadFields : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
   };
@@ -150,13 +184,13 @@ function higgsfieldVideoSubmission({
   const clip = hostedClips.higgsfield || {};
   // A family without a reference route never gets the rows a previous pick left behind (its panel is hidden).
   const family = getHiggsfieldVideoModel(clip.modelId) || getHiggsfieldVideoModel(HIGGSFIELD_DEFAULT_VIDEO_MODEL);
-  const referenceFiles = mode === 'image' || !family.maxReferenceImages ? [] : referenceImageFiles.filter(Boolean);
+  const refs = mode === 'image' || !family.maxReferenceImages ? null : splitReferenceImages(referenceImageFiles, family.maxReferenceImages);
   return {
     backend: 'higgsfield',
     prompt: composed.prompt,
     negativePrompt: composed.negativePrompt,
     ...pickedClipFields('higgsfield', clip),
-    ...(referenceFiles.length ? { referenceImageFiles: referenceFiles } : {}),
+    ...(refs ? refs.payloadFields : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
   };
@@ -171,13 +205,13 @@ function googleVideoSubmission({
   const clip = hostedClips.google || {};
   // A model without reference images never gets the rows a previous pick left behind (its panel is hidden).
   const model = getGoogleVideoModel(clip.modelId) || getGoogleVideoModel(GOOGLE_DEFAULT_VIDEO_MODEL);
-  const referenceFiles = mode === 'image' || !model.maxReferenceImages ? [] : referenceImageFiles.filter(Boolean);
+  const refs = mode === 'image' || !model.maxReferenceImages ? null : splitReferenceImages(referenceImageFiles, model.maxReferenceImages);
   return {
     backend: 'google',
     prompt: composed.prompt,
     negativePrompt: composed.negativePrompt,
     ...pickedClipFields('google', clip),
-    ...(referenceFiles.length ? { referenceImageFiles: referenceFiles } : {}),
+    ...(refs ? refs.payloadFields : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
   };
@@ -204,13 +238,13 @@ function runwayVideoSubmission({
     ...(mode === 'character-performance' ? { runwayBodyControl: runwayInputs.bodyControl ?? true, runwayExpressionIntensity: runwayInputs.expressionIntensity ?? 3 } : {}),
     ...hostedClipSetFields('runway', { seed: runwayInputs.seed == null || runwayInputs.seed === '' ? undefined : Number(runwayInputs.seed) }),
   };
-  const referenceFiles = referenceImageFiles.filter(Boolean);
+  const refs = mode === 'image' ? splitReferenceImages(referenceImageFiles) : null;
   return {
     backend: 'runway',
     prompt: composed.prompt,
     negativePrompt: composed.negativePrompt,
     ...pickedClipFields('runway', clip),
-    ...(mode === 'image' && referenceFiles.length ? { referenceImageFiles: referenceFiles } : {}),
+    ...(refs ? refs.payloadFields : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
   };
@@ -310,11 +344,11 @@ function icReferenceFields({
 // along to one that would reject it.
 function referenceImageFields({ currentModel, referenceImageFiles = [], referenceVideoIds = [], referenceAudioFiles = [] }) {
   const max = Number(currentModel?.maxReferenceImages) || 0;
-  const files = max > 1 ? referenceImageFiles.filter(Boolean).slice(0, max - 1) : [];
+  const refs = max > 1 ? splitReferenceImages(referenceImageFiles, max - 1) : null;
   const clips = referenceVideoIds.filter(Boolean).slice(0, Number(currentModel?.maxReferenceVideos) || 0);
   const voices = referenceAudioFiles.slice(0, Number(currentModel?.maxReferenceAudios) || 0);
   return {
-    ...(files.length ? { referenceImageFiles: files } : {}),
+    ...(refs ? refs.payloadFields : {}),
     ...(clips.length ? { referenceVideoIds: clips } : {}),
     // The streaming parser keeps one file per field name, hence indexed slots.
     ...Object.fromEntries(voices.map((file, i) => [`referenceAudio${i}`, file])),
@@ -383,6 +417,14 @@ function localVideoSubmission(args, { composed, withEnvelope, effectiveDisableAu
   } = args;
   const legacyFflf = mode === 'fflf' && !keyframesActive;
   const h3SpeedProfile = currentModel?.speedProfiles?.some((p) => p.id === args.speedProfileId && isMiniMaxH3SpeedProfile(p));
+  // Supporting images picked right on the Image tab for LTX-2.5 ride through the
+  // LTX 2.5 Ingredients IC-LoRA pipeline while preserving the starting frame.
+  const ltx25Refs = mode === 'image' && currentModel?.runtime === 'ltx25'
+    ? splitReferenceImages(args.referenceImageFiles, IC_LORA_MODES['ingredients-25'].maxReferences)
+    : null;
+  const hasLtx25SupportingRefs = Boolean(ltx25Refs && (ltx25Refs.files.length || ltx25Refs.uploads.length));
+  const effectiveMode = hasLtx25SupportingRefs ? 'ic-ingredients-25' : mode;
+  const effectiveChaining = hasLtx25SupportingRefs ? false : chainingActive;
   return {
     backend: 'local',
     prompt: withEnvelope(prompt),
@@ -394,20 +436,33 @@ function localVideoSubmission(args, { composed, withEnvelope, effectiveDisableAu
     steps: h3SpeedProfile ? '' : (steps || ''),
     guidanceScale: h3SpeedProfile ? '' : (guidanceScale || ''),
     seed: seed ?? '',
-    ...(currentModel?.supportsWarmBatch && !chainingActive && batchSize > 1 ? { batchSize } : {}),
+    ...(currentModel?.supportsWarmBatch && !effectiveChaining && batchSize > 1 ? { batchSize } : {}),
     tiling: currentModel?.supportsTiling === false ? 'auto' : tiling,
-    ...localOptionalFields(args),
+    ...localOptionalFields({ ...args, mode: effectiveMode, chainingActive: effectiveChaining }),
     disableAudio: effectiveDisableAudio ? 'true' : 'false',
     // Only meaningful on a runtime the GPU-watchdog mitigation applies to —
     // absent otherwise so an unrelated model's render never carries a stale
     // choice.
     ...(currentModel?.sleepsDisplayDuringRender ? { displaySleep: displaySleepEnabled ? 'true' : 'false' } : {}),
-    ...conditioningFields(args),
+    ...conditioningFields({
+      ...args,
+      mode: effectiveMode,
+      i2vReferenceMode: hasLtx25SupportingRefs ? '' : args.i2vReferenceMode,
+    }),
     ...loraFields(args),
-    ...frameSourceFields({ ...args, runtime: currentModel?.runtime, legacyFflf }),
-    ...icReferenceFields(args),
+    ...frameSourceFields({ ...args, mode: effectiveMode, runtime: currentModel?.runtime, legacyFflf }),
+    ...(hasLtx25SupportingRefs
+      ? {
+          icReference: '',
+          icReferenceVideoIds: '',
+          icReferenceImageFiles: ltx25Refs.files.length ? ltx25Refs.files : undefined,
+          ...ltx25Refs.uploadFields,
+          icStrength: args.icStrength || '',
+          icSkipStage2: '',
+        }
+      : icReferenceFields(args)),
     ...referenceImageFields(args),
-    ...chunkFields({ chainingActive, chunks, beats, contextFrames, currentModel }),
+    ...chunkFields({ chainingActive: effectiveChaining, chunks, beats, contextFrames, currentModel }),
   };
 }
 

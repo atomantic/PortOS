@@ -1,11 +1,16 @@
 import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ShieldCheck } from '../icons';
+import { RefreshCw, ShieldCheck, Upload } from '../icons';
 import MediaCard from '../media/MediaCard';
 import FavoritesFilterChip from '../media/FavoritesFilterChip';
 import BatchVerificationBar from '../media/BatchVerificationBar';
+import FilePickerButton from '../ui/FilePickerButton';
+import toast from '../ui/Toast';
+import useMounted from '../../hooks/useMounted';
 import useBatchImageVerification from '../../hooks/useBatchImageVerification';
 import { DEFAULT_VERIFICATION_PROFILE } from '../../lib/imageVerificationProfiles';
+import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../../lib/fileUpload';
+import { uploadGalleryImage } from '../../services/apiImageVideo';
 
 export default function ImageGenGallerySections({ gallery, cards }) {
   const {
@@ -19,6 +24,8 @@ export default function ImageGenGallerySections({ gallery, cards }) {
   } = cards;
 
   const hiddenId = useId();
+  const mounted = useMounted();
+  const [uploading, setUploading] = useState(false);
   const [verifyMode, setVerifyMode] = useState(false);
   const [verifyProfile, setVerifyProfile] = useState(DEFAULT_VERIFICATION_PROFILE);
   const verification = useBatchImageVerification({
@@ -44,6 +51,31 @@ export default function ImageGenGallerySections({ gallery, cards }) {
     setSelectedVerify([]);
   };
 
+  const handleUploadToGallery = async (event) => {
+    const picked = Array.from(event.target.files || []);
+    if (!picked.length || uploading) return;
+    setUploading(true);
+    let uploadedCount = 0;
+    let lastError = null;
+    for (const file of picked) {
+      const invalid = validateImageFile(file);
+      if (invalid) { lastError = invalid; continue; }
+      const saved = await uploadGalleryImage(file, { silent: true }).catch((err) => {
+        lastError = err?.message || 'Upload failed';
+        return null;
+      });
+      if (!mounted.current) return;
+      if (saved?.filename) uploadedCount += 1;
+    }
+    if (!mounted.current) return;
+    setUploading(false);
+    if (uploadedCount > 0) {
+      refreshGallery?.();
+      toast.success(uploadedCount === 1 ? 'Uploaded image to gallery' : `Uploaded ${uploadedCount} images to gallery`);
+    }
+    if (lastError) toast.error(lastError);
+  };
+
   return (
     <>
       {galleryError && <button type="button" onClick={refreshGallery} className="text-port-accent min-h-[44px]">Gallery could not be loaded. Retry</button>}
@@ -52,6 +84,18 @@ export default function ImageGenGallerySections({ gallery, cards }) {
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-xs font-medium text-gray-400 uppercase tracking-wide">Recent renders ({Math.min(visibleGallery.length, 5)} of {galleryTotal})</h2>
             <div className="flex items-center gap-2">
+              <FilePickerButton
+                multiple
+                accept={UPLOAD_IMAGE_ACCEPT}
+                disabled={uploading}
+                onChange={handleUploadToGallery}
+                title="Upload images to your gallery"
+                className="flex items-center gap-1 px-2 py-1 text-xs rounded border border-port-border text-gray-400 hover:text-white hover:bg-port-border/50 disabled:opacity-50"
+              >
+                {uploading
+                  ? <><RefreshCw className="w-3.5 h-3.5 animate-spin" /><span>Uploading…</span></>
+                  : <><Upload className="w-3.5 h-3.5" /><span>Upload</span></>}
+              </FilePickerButton>
               <button
                 type="button"
                 aria-pressed={verifyMode}

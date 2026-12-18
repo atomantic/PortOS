@@ -84,11 +84,11 @@ const H3_REF2VA = {
 const MODELS = [MLX, LTX2];
 const MODEL_CONTEXT = { defaultModel: MLX.id };
 
-const render = ({ models = MODELS, modelContext = MODEL_CONTEXT, availableLoras = [], grokEnabled = false, url = '/media/video' } = {}) => {
+const render = ({ models = MODELS, modelContext = MODEL_CONTEXT, availableLoras = [], grokEnabled = false, url = '/media/video', ...extra } = {}) => {
   const wrapper = ({ children }) => <MemoryRouter initialEntries={[url]}>{children}</MemoryRouter>;
   return renderHook(
     (props) => useVideoGenForm(props),
-    { wrapper, initialProps: { models, modelContext, availableLoras, grokEnabled } },
+    { wrapper, initialProps: { models, modelContext, availableLoras, grokEnabled, ...extra } },
   );
 };
 
@@ -1286,6 +1286,55 @@ describe('useVideoGenForm — i2v reference mode (#4874)', () => {
     // no reference left for a promise to be about.
     expect(result.current.mode).toBe('text');
     await waitFor(() => expect(result.current.i2vReferenceMode).toBe('anchor'));
+  });
+
+  it('allows adding up to 7 supporting reference images on Gemini and Grok in Image mode only', async () => {
+    for (const [flag, laneName] of [['geminiEnabled', 'gemini'], ['grokEnabled', 'grok']]) {
+      const { result } = render({ [flag]: true });
+      act(() => {
+        result.current.handleBackendChange(laneName);
+        result.current.handleModeChange('text');
+      });
+      act(() => result.current.addReferenceImage());
+      expect(result.current.referenceImageFiles).toEqual([]);
+
+      act(() => result.current.handleModeChange('image'));
+      for (let i = 0; i < 9; i += 1) act(() => result.current.addReferenceImage());
+      expect(result.current.referenceImageFiles).toHaveLength(7);
+    }
+  });
+
+  it('allows adding up to 8 supporting reference images on local LTX-2.5 in Image mode and snaps frames to 121+ single clip', async () => {
+    const { result } = render({
+      models: [LTX25],
+      modelContext: { defaultModel: LTX25.id },
+    });
+    await waitFor(() => expect(result.current.modelId).toBe(LTX25.id));
+    act(() => {
+      result.current.handleModeChange('image');
+      result.current.setNumFrames(97);
+      result.current.setChunks(2);
+    });
+    for (let i = 0; i < 10; i += 1) act(() => result.current.addReferenceImage());
+    expect(result.current.referenceImageFiles).toHaveLength(8);
+    expect(result.current.numFrames).toBeGreaterThanOrEqual(121);
+    expect((result.current.numFrames - 1) % 8).toBe(0);
+    expect(result.current.chunks).toBe(1);
+
+    act(() => {
+      result.current.pickSourceImage('start.png');
+      result.current.updateReferenceImage(0, 'characters.png');
+    });
+    const payload = result.current.buildGeneratePayload();
+    expect(payload.mode).toBe('ic-ingredients-25');
+    expect(payload.sourceImageFile).toBe('start.png');
+    expect(payload.icReferenceImageFiles).toEqual(['characters.png']);
+
+    const oneOff = new File(['img'], 'party.png', { type: 'image/png' });
+    act(() => result.current.addReferenceImageFiles([oneOff]));
+    const mixed = result.current.buildGeneratePayload();
+    expect(mixed.icReferenceImageFiles).toEqual(['characters.png']);
+    expect(mixed.referenceImageUpload0).toBe(oneOff);
   });
 });
 

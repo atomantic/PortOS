@@ -7,6 +7,7 @@ import {
   VIDEO_REFERENCE_IMAGE_FIELDS,
   MAX_VIDEO_REFERENCE_IMAGES,
   videoReferenceImageSlots,
+  referenceImageUploadFiles,
 } from './requestFields.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { videoLoraFamily, isMiniMaxH3Runtime, isLtx2FamilyRuntime, isAudioToVideoRuntime } from '../../lib/runners.js';
@@ -45,19 +46,29 @@ export const unknownVideoModelMessage = (modelId) => (CLOUD_VIDEO_GEN_MODES.incl
   ? `Unknown modelId: ${modelId}. ${modelId} is a renderer: send backend: "${modelId}" instead of modelId`
   : `Unknown modelId: ${modelId}`);
 
-/** Hosted lanes cannot consume the generic reference inputs used by local models, except the image picks of Runway, Higgsfield, Google and a fal model whose catalog entry takes reference images (hostedSubmission.js). */
+/** Hosted lanes cannot consume the generic reference inputs used by local models, except the image picks of Grok, Gemini, Runway, Higgsfield, Google and a fal model whose catalog entry takes reference images (hostedSubmission.js). */
 export function hostedReferenceInputsError({ backend, body, uploads = {} }) {
   if (backend === VIDEO_GEN_MODE.LOCAL) return null;
   const falModel = backend === VIDEO_GEN_MODE.FAL ? getFalVideoModel(body.falModelId) : null;
-  const takesImages = backend === VIDEO_GEN_MODE.RUNWAY || backend === VIDEO_GEN_MODE.HIGGSFIELD || backend === VIDEO_GEN_MODE.GOOGLE
+  const isCastLane = backend === VIDEO_GEN_MODE.GROK || backend === VIDEO_GEN_MODE.GEMINI;
+  const takesImages = isCastLane || backend === VIDEO_GEN_MODE.RUNWAY || backend === VIDEO_GEN_MODE.HIGGSFIELD || backend === VIDEO_GEN_MODE.GOOGLE
     || !!falModel?.referenceImages;
-  const refusedImages = !!body.referenceImageFiles?.length && !body.guidanceImageFile && !takesImages;
+  const uploadedImages = referenceImageUploadFiles(uploads).length;
+  const hasRefImages = Boolean(body.referenceImageFiles?.length || uploadedImages);
+  const refusedImages = hasRefImages && !body.guidanceImageFile && !takesImages;
   const otherReferences = !!body.referenceVideoIds?.length || REFERENCE_AUDIO_FIELDS.some((field) => uploads[field]);
-  if (!refusedImages && !otherReferences) return null;
-  return new ServerError(refusedImages && !otherReferences && falModel
-    ? `${falModel.label} takes no reference images. Pick a fal.ai reference model such as Seedance 2.5 (reference), or drop the reference images.`
-    : 'Reference images, clips and voice clips are only used by local reference-to-video models and, for images, Runway, Higgsfield, Veo and fal.ai models that take them.',
-  { status: 400, code: 'VIDEO_REFERENCE_INPUTS_LOCAL_ONLY' });
+  if (refusedImages || otherReferences) {
+    return new ServerError(refusedImages && !otherReferences && falModel
+      ? `${falModel.label} takes no reference images. Pick a fal.ai reference model such as Seedance 2.5 (reference), or drop the reference images.`
+      : 'Reference images, clips and voice clips are only used by local reference-to-video models and, for images, Grok, Gemini, Runway, Higgsfield, Veo and fal.ai models that take them.',
+    { status: 400, code: 'VIDEO_REFERENCE_INPUTS_LOCAL_ONLY' });
+  }
+  if (isCastLane && hasRefImages && !body.guidanceImageFile && !uploads.sourceImage && !body.sourceImageFile) {
+    return new ServerError('Supporting reference images need a source image (starting frame) to animate.', {
+      status: 400, code: 'VIDEO_REFERENCE_IMAGES_NEED_SOURCE',
+    });
+  }
+  return null;
 }
 
 /**
@@ -314,7 +325,8 @@ function assertIcLoraRequest({ icSpec, body, uploads, backend }) {
       { status: 400, code: 'IC_LORA_REFERENCE_KIND_MISMATCH' },
     );
   }
-  if (!wantsImages && body.icReferenceImageFiles?.length) {
+  const uploadedRefImages = referenceImageUploadFiles(uploads).length;
+  if (!wantsImages && (body.icReferenceImageFiles?.length || uploadedRefImages)) {
     throw new ServerError(
       `${icSpec.label} mode conditions on a reference clip — pass icReference / icReferenceVideoIds, not icReferenceImageFiles.`,
       { status: 400, code: 'IC_LORA_REFERENCE_KIND_MISMATCH' },
@@ -336,7 +348,7 @@ function assertIcLoraRequest({ icSpec, body, uploads, backend }) {
   // upload is exactly 1, every history id resolves 1:1 or throws, and every
   // gallery filename resolves 1:1 or throws.
   const refCount = wantsImages
-    ? (body.icReferenceImageFiles?.length || 0)
+    ? (body.icReferenceImageFiles?.length || 0) + uploadedRefImages
     : (uploads.icReference ? 1 : 0) + (body.icReferenceVideoIds?.length || 0);
   if (refCount === 0) {
     // Special-cased ahead of the bounds assertion purely for actionability —
@@ -380,7 +392,7 @@ export function resolveRequestedVideoBackend({ body, uploads, settings, localOnl
     && !uploads.audioFile
     && !uploads.icReference && !body.icReferenceVideoIds?.length && !body.icReferenceImageFiles?.length
     // A storyboard panel's references are the guided render's own inputs (storyboardGuidance.js).
-    && (body.guidanceImageFile || !body.referenceImageFiles?.length) && !body.referenceVideoIds?.length
+    && (body.guidanceImageFile || (!body.referenceImageFiles?.length && !referenceImageUploadFiles(uploads).length)) && !body.referenceVideoIds?.length
     && !REFERENCE_AUDIO_FIELDS.some((field) => uploads[field])
     && !body.extendFromVideoId
     && !body.keyframes?.length

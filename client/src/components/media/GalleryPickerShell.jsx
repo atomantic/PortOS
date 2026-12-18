@@ -34,7 +34,7 @@ export default function GalleryPickerShell({
               >
                 {upload.uploading
                   ? <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Uploading…</>
-                  : <><Upload className="h-3.5 w-3.5" /> Upload</>}
+                  : <><Upload className="h-3.5 w-3.5" /> {upload.label || 'Upload'}</>}
               </FilePickerButton>
             )}
             <button

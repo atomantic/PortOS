@@ -382,6 +382,8 @@ function buildLocalVideoJobRecord({
       audioFilePath,
       icReferencePaths: resolvedIcReferencePaths,
     }),
+    ...(resolvedSourceImage ? { sourceImageFile: basename(resolvedSourceImage) } : {}),
+    ...(resolvedLastImage ? { lastImageFile: basename(resolvedLastImage) } : {}),
     ...(visualConditioning ? { visualConditioning } : {}),
     // Stamp the experimental fast-path so A/B analysis can tell a two-stage
     // render apart from a user who happened to pick 8 steps — comparing it

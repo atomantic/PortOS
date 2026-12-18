@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { buildLightboxMeta, describeCleanedLineage, formatSpeedProfileLabel } from './lightboxMeta.js';
+import { buildLightboxMeta, describeCleanedLineage, extractVideoSourceImages, formatSpeedProfileLabel } from './lightboxMeta.js';
 
 describe('lightboxMeta', () => {
   it('drops empty rows and keeps populated ones', () => {
@@ -22,5 +22,28 @@ describe('lightboxMeta', () => {
     expect(describeCleanedLineage({ cleanedFrom: 'a.png', filmLookFrom: 'b.png', cleanLevel: 'resize-squeeze' }))
       .toBe('Cleaned (resize-squeeze) from a.png');
     expect(describeCleanedLineage({})).toBeNull();
+  });
+
+  it('extracts start frame, end frame, guidance, and deduped reference images for videos while flagging ephemeral uploads', () => {
+    const images = extractVideoSourceImages({
+      kind: 'video',
+      raw: {
+        sourceImageFile: 'start.png',
+        lastImageFile: 'video-last-12345678-1234-4123-8123-1234567890ab.png',
+        icReferenceNames: ['hero.png', 'control.mp4', 'video-ic-ref-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp'],
+        castReferenceFiles: ['hero.png', 'party.jpg'],
+        storyboardGuidance: { guidanceImageFile: 'board.png', referenceImageFiles: ['set.png'] },
+      },
+    });
+    expect(images).toEqual([
+      { filename: 'start.png', role: 'Start frame', ephemeralUpload: false },
+      { filename: 'video-last-12345678-1234-4123-8123-1234567890ab.png', role: 'End frame', ephemeralUpload: true },
+      { filename: 'board.png', role: 'Guidance', ephemeralUpload: false },
+      { filename: 'hero.png', role: 'Reference 1', ephemeralUpload: false },
+      { filename: 'video-ic-ref-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp', role: 'Reference 2', ephemeralUpload: true },
+      { filename: 'party.jpg', role: 'Reference 3', ephemeralUpload: false },
+      { filename: 'set.png', role: 'Reference 4', ephemeralUpload: false },
+    ]);
+    expect(extractVideoSourceImages({ kind: 'image', raw: { sourceImageFile: 'start.png' } })).toEqual([]);
   });
 });

@@ -1,3 +1,7 @@
+import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../../../../server/lib/geminiWebVideo.js';
+import { IC_LORA_MODES, icLoraFrameIssue } from '../../../../server/lib/icLoraRegistry.js';
+import { icResolutionIssue } from '../../lib/videoGenParams.js';
+import { GROK_CLIP_REFERENCE_LIMIT } from '../../lib/grokVideoClip.js';
 import FramePanel from './FramePanel';
 import KeyframePanel from './KeyframePanel';
 import AudioPanel from './AudioPanel';
@@ -16,7 +20,7 @@ export default function VideoGenSourceInputsPanel({
   lane, model, sampler, frames, keyframes, extend, audio, ic, references,
   fal, runway, higgsfield, google, visibleHistory, rendersOffMachine, onBrowse, weights,
 }) {
-  const { mode, isRunway, isFal, isHiggsfield, isGoogle } = lane;
+  const { mode, isGrok, isRunway, isFal, isGemini, isHiggsfield, isGoogle } = lane;
   const { currentModel, visibleModels } = model;
   const { numFrames, fps, width, height, i2vReferenceMode, referenceModeSupported } = sampler;
   const {
@@ -27,7 +31,7 @@ export default function VideoGenSourceInputsPanel({
   const { keyframesSupported, keyframesActive } = keyframes;
   const { audioFile, setAudioFile, setAudioDurationSec, a2vDurationError } = audio;
   const {
-    referenceImageFiles, addReferenceImage, removeReferenceImage,
+    referenceImageFiles, addReferenceImage, addReferenceImageFiles, updateReferenceImage, removeReferenceImage,
     referenceVideoIds, maxReferenceVideos, addReferenceVideo, pickReferenceVideo, removeReferenceVideo,
     referenceAudioFiles, maxReferenceAudios, addReferenceAudio, removeReferenceAudio,
   } = references;
@@ -153,12 +157,48 @@ export default function VideoGenSourceInputsPanel({
         />
       )}
 
+      {!rendersOffMachine && mode === 'image' && currentModel?.runtime === 'ltx25' && (() => {
+        const ltx25Spec = IC_LORA_MODES['ingredients-25'];
+        const hasRefs = referenceImageFiles.some(Boolean);
+        const frameIssue = hasRefs ? icLoraFrameIssue(ltx25Spec, numFrames) : null;
+        const resolutionIssue = hasRefs ? icResolutionIssue(ltx25Spec, width, height) : null;
+        return (
+          <div className="space-y-1">
+            <ReferenceImagesPanel
+              maxImages={ltx25Spec.maxReferences + 1}
+              files={referenceImageFiles}
+              onAdd={addReferenceImage}
+              onBrowse={browseReference}
+              onUpload={updateReferenceImage}
+              onUploadFiles={addReferenceImageFiles}
+              onRemove={removeReferenceImage}
+            />
+            <p className="text-xs text-port-text-muted">
+              Optional. Uses the LTX 2.5 Ingredients adapter to extract characters, props, or visual elements from supporting images alongside your starting frame (121+ frames, single clip).
+            </p>
+            {frameIssue && (
+              <p role="status" className="text-xs text-port-warning">{frameIssue}</p>
+            )}
+            {resolutionIssue && (
+              <p role="status" className="text-xs text-port-warning">{resolutionIssue}</p>
+            )}
+            {hasRefs && weights?.ltx25ReferenceStatus && !weights.ltx25ReferenceStatus.cached && (
+              <p role="status" className="text-xs text-port-warning">
+                Download the LTX 2.5 Ingredients adapter under Model settings before generating with supporting images.
+              </p>
+            )}
+          </div>
+        );
+      })()}
+
       {!rendersOffMachine && Number(currentModel?.maxReferenceImages) > 1 && (
         <ReferenceImagesPanel
           maxImages={Number(currentModel.maxReferenceImages)}
           files={referenceImageFiles}
           onAdd={addReferenceImage}
           onBrowse={browseReference}
+          onUpload={updateReferenceImage}
+          onUploadFiles={addReferenceImageFiles}
           onRemove={removeReferenceImage}
           maxVideos={maxReferenceVideos}
           videoIds={referenceVideoIds}
@@ -173,6 +213,40 @@ export default function VideoGenSourceInputsPanel({
         />
       )}
 
+      {isGemini && mode === 'image' && (
+        <div className="space-y-1">
+          <ReferenceImagesPanel
+            maxImages={GEMINI_WEB_CLIP_REFERENCE_LIMIT + 1}
+            files={referenceImageFiles}
+            onAdd={addReferenceImage}
+            onBrowse={browseReference}
+            onUpload={updateReferenceImage}
+            onUploadFiles={addReferenceImageFiles}
+            onRemove={removeReferenceImage}
+          />
+          <p className="text-xs text-port-text-muted">
+            Optional. Supporting images (e.g. characters, outfits, or props to incorporate) are attached after your start frame in order. Mention what to pull from each image in your prompt.
+          </p>
+        </div>
+      )}
+
+      {isGrok && mode === 'image' && (
+        <div className="space-y-1">
+          <ReferenceImagesPanel
+            maxImages={GROK_CLIP_REFERENCE_LIMIT + 1}
+            files={referenceImageFiles}
+            onAdd={addReferenceImage}
+            onBrowse={browseReference}
+            onUpload={updateReferenceImage}
+            onUploadFiles={addReferenceImageFiles}
+            onRemove={removeReferenceImage}
+          />
+          <p className="text-xs text-port-text-muted">
+            Optional. Grok pins your start frame as frame one and passes these supporting images via reference-to-video to incorporate their characters or visual elements.
+          </p>
+        </div>
+      )}
+
       {isRunway && mode === 'image' && runwayModel?.referenceImages && (
         <div className="space-y-1">
           <ReferenceImagesPanel
@@ -180,6 +254,8 @@ export default function VideoGenSourceInputsPanel({
             files={referenceImageFiles}
             onAdd={addReferenceImage}
             onBrowse={browseReference}
+            onUpload={updateReferenceImage}
+            onUploadFiles={addReferenceImageFiles}
             onRemove={removeReferenceImage}
           />
           <p className="text-xs text-port-text-muted">
@@ -198,6 +274,8 @@ export default function VideoGenSourceInputsPanel({
             files={referenceImageFiles}
             onAdd={addReferenceImage}
             onBrowse={browseReference}
+            onUpload={updateReferenceImage}
+            onUploadFiles={addReferenceImageFiles}
             onRemove={removeReferenceImage}
           />
           <p className="text-xs text-port-text-muted">
@@ -216,6 +294,8 @@ export default function VideoGenSourceInputsPanel({
             files={referenceImageFiles}
             onAdd={addReferenceImage}
             onBrowse={browseReference}
+            onUpload={updateReferenceImage}
+            onUploadFiles={addReferenceImageFiles}
             onRemove={removeReferenceImage}
           />
           <p className="text-xs text-port-text-muted">
@@ -232,6 +312,8 @@ export default function VideoGenSourceInputsPanel({
             files={referenceImageFiles}
             onAdd={addReferenceImage}
             onBrowse={browseReference}
+            onUpload={updateReferenceImage}
+            onUploadFiles={addReferenceImageFiles}
             onRemove={removeReferenceImage}
           />
           <p className="text-xs text-port-text-muted">

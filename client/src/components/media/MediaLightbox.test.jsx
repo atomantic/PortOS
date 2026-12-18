@@ -684,3 +684,26 @@ describe('MediaLightbox delete and hide', () => {
     expect(screen.getByRole('button', { name: 'Unhide' })).toBeTruthy();
   });
 });
+
+describe('MediaLightbox video source and reference images', () => {
+  it('renders clickable gallery thumbnails and non-gallery placeholders for video inputs', () => {
+    const onClose = vi.fn();
+    const conditionedVideo = {
+      ...videoItem,
+      raw: {
+        ...videoItem.raw,
+        sourceImageFile: 'start.png',
+        icReferenceNames: ['character.png', 'video-ic-ref-11111111-2222-4333-8444-555555555555.png'],
+      },
+    };
+    render(<MemoryRouter><MediaLightbox item={conditionedVideo} onClose={onClose} /></MemoryRouter>);
+    expect(screen.getByRole('region', { name: 'Source and reference images' })).toBeTruthy();
+    const startImg = screen.getByAltText('Start frame: start.png');
+    expect(startImg).toHaveAttribute('src', '/data/images/start.png');
+    expect(startImg.closest('a')).toHaveAttribute('href', '/media/history?preview=image%3Astart.png');
+    const refImg = screen.getByAltText('Reference 1: character.png');
+    expect(refImg).toHaveAttribute('src', '/data/images/character.png');
+    expect(screen.getByText('Uploaded for render')).toBeTruthy();
+    expect(screen.getByText('One-off upload')).toBeTruthy();
+  });
+});

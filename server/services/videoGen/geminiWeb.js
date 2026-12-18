@@ -143,6 +143,7 @@ async function generateVideoPrepared({
     castReferences,
     promptAdditions,
   });
+  const castReferenceFiles = castReferences.map((ref) => ref?.path).filter(Boolean).map((p) => basename(p));
   const meta = {
     id: jobId,
     prompt: (prompt || '').trim(),
@@ -153,6 +154,9 @@ async function generateVideoPrepared({
     filename,
     createdAt: new Date().toISOString(),
     mode: refining ? 'video' : sourceImagePath ? 'image' : 'text',
+    ...(sourceImagePath ? { sourceImageFile: basename(sourceImagePath) } : {}),
+    ...(lastImagePath ? { lastImageFile: basename(lastImagePath) } : {}),
+    ...(castReferenceFiles.length ? { castReferenceFiles } : {}),
     ...(refining ? { refinedFrom: refinement?.sourceId } : {}),
     ...(shotInstruction?.audioWindow ? { audioWindow: shotInstruction.audioWindow } : {}),
   };

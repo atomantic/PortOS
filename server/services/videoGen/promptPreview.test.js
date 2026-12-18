@@ -107,4 +107,36 @@ describe('previewVideoPrompt', () => {
     await expect(previewVideoPrompt({ backend: 'grok', prompt, musicVideo, sourceImageFile: 'missing.png' }))
       .rejects.toMatchObject({ status: 400, code: 'MUSIC_VIDEO_SOURCE_REQUIRED' });
   });
+
+  it('previews Grok gallery supporting images alongside a start frame via reference_to_video', async () => {
+    resolveGalleryImage.mockImplementation((file) => `/example/${file}`);
+    const result = await previewVideoPrompt({
+      backend: 'grok', prompt, sourceImageFile: 'start.png', referenceImageFiles: ['characters.png'],
+    });
+    expect(result.backend).toBe('grok');
+    expect(result.sentPrompt).toContain('reference_to_video');
+    expect(result.sentPrompt).toContain('first_frame');
+    expect(result.sentPrompt).toContain('<IMAGE_1>');
+  });
+
+  it('refuses Grok or Gemini gallery supporting images without a start frame in preview', async () => {
+    await expect(previewVideoPrompt({ backend: 'grok', prompt, referenceImageFiles: ['characters.png'] }))
+      .rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_IMAGES_NEED_SOURCE' });
+    getSettings.mockResolvedValueOnce({ videoGen: { gemini: { enabled: true } } });
+    await expect(previewVideoPrompt({ backend: 'gemini', prompt, referenceImageFiles: ['characters.png'] }))
+      .rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_IMAGES_NEED_SOURCE' });
+  });
+
+  it('previews Gemini gallery supporting images alongside a start frame and enforces the 7-image cap', async () => {
+    getSettings.mockResolvedValue({ videoGen: { gemini: { enabled: true } } });
+    resolveGalleryImage.mockImplementation((file) => `/example/${file}`);
+    const ok = await previewVideoPrompt({
+      backend: 'gemini', prompt, sourceImageFile: 'start.png', referenceImageFiles: ['characters.png'],
+    });
+    expect(ok).toMatchObject({ backend: 'gemini', sentPrompt: prompt });
+    await expect(previewVideoPrompt({
+      backend: 'gemini', prompt, sourceImageFile: 'start.png',
+      referenceImageFiles: Array.from({ length: 8 }, (_, i) => `char-${i}.png`),
+    })).rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_IMAGES_TOO_MANY' });
+  });
 });
