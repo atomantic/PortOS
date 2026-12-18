@@ -1,10 +1,12 @@
 /** Runway Creative is operator-only; these routes never use a Runway Dev key. */
+import { unlink } from 'node:fs/promises';
+import { optionalUpload } from '../lib/multipart.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { isLoopbackHostname, parseBrowserOrigin, requestOriginFrom } from '../lib/oauthOrigin.js';
 import {
-  runwayCreativeStartSchema, runwayCreativeCallbackSchema, runwayCreativeGenerateSchema, runwayCreativeTaskSchema, runwayCreativeImportSchema,
+  runwayCreativeStartSchema, runwayCreativeCallbackSchema, runwayCreativeGenerateSchema, runwayCreativeTaskSchema, runwayCreativeImportSchema, runwayCreativeUploadGenerateSchema, RUNWAY_VIDEO_REFERENCE_MAX_BYTES,
 } from '../lib/runwayCreativeValidation.js';
 
 const router = Router();
@@ -46,10 +48,18 @@ router.post('/models', asyncHandler(async (_req, res) => {
   res.json(await inspectRunwayCreative());
 }));
 
-router.post('/generate', asyncHandler(async (req, res) => {
-  const input = validateRequest(runwayCreativeGenerateSchema, req.body);
-  const { submitRunwayCreative } = await import('../services/runwayCreative/media.js');
-  res.status(202).json(await submitRunwayCreative(input));
+router.post('/generate', optionalUpload('video', { limits: { fileSize: RUNWAY_VIDEO_REFERENCE_MAX_BYTES, parts: 4 } }), asyncHandler(async (req, res) => {
+  try {
+    const multipart = req.headers['content-type']?.toLowerCase().startsWith('multipart/form-data');
+    const input = validateRequest(multipart ? runwayCreativeUploadGenerateSchema : runwayCreativeGenerateSchema, req.body);
+    if (multipart && (!req.file?.size || !/\.mp4$/i.test(req.file.originalname))) {
+      throw new ServerError('Choose an MP4 for the Runway soundtrack.', { status: 400, code: 'RUNWAY_CREATIVE_REFERENCE' });
+    }
+    const { submitRunwayCreative } = await import('../services/runwayCreative/media.js');
+    res.status(202).json(await submitRunwayCreative(req.file ? { ...input, referenceFile: req.file } : input));
+  } finally {
+    if (req.file) await unlink(req.file.path).catch(() => {});
+  }
 }));
 
 router.post('/task', asyncHandler(async (req, res) => {

@@ -1,10 +1,10 @@
 /** Validate Creative workspace model capabilities against the single-output Media Gen request. */
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { runwayCreativeModelIdSchema } from '../../lib/runwayCreativeValidation.js';
+import { RUNWAY_SEED_AUDIO_MODELS, RUNWAY_VIDEO_AUDIO_SECONDS, runwayCreativeModelIdSchema } from '../../lib/runwayCreativeValidation.js';
 import { z } from '../../lib/schema/index.js';
 import { creativeError } from './client.js';
 
-const generationTools = { image: 'generate_image', video: 'generate_video' };
+const generationTools = { image: 'generate_image', video: 'generate_video', audio: 'generate_speech' };
 const rationale = 'The user explicitly requested one generation in PortOS Media Gen.';
 const identifier = z.string().max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/);
 const modelRow = z.object({
@@ -30,12 +30,14 @@ const stringLimit = z.union([z.literal(true), z.object({
 })]);
 const settings = z.object({
   promptText: z.union([z.literal(true), z.object({ maxLength: z.number().int().positive() })]).optional(),
+  text: z.union([z.literal(true), z.object({ maxLength: z.number().int().positive() })]).optional(),
+  seedAudio: z.literal(true).optional(),
   count: numberLimit.optional(),
   duration: z.union([z.literal(true), numericRange.extend({ byResolution: z.record(z.string(), numericRange).optional() })]).optional(),
   ratio: stringLimit.optional(),
   resolution: stringLimit.optional(),
 });
-const detailSchema = z.object({ ...availability, model: modelRow.extend({ settings }) });
+const detailSchema = z.object({ ...availability, model: modelRow.extend({ settings: settings.default({}) }) });
 
 const catalogState = (result) => {
   if (result.availabilityFreshness === 'recent') return 'stale';
@@ -62,6 +64,10 @@ function supportsCall(tool, args) {
       if (!Object.hasOwn(props, key)) return false;
       const field = props[key];
       const type = typeof value;
+      if (Array.isArray(value)) return field?.type === 'array'
+        && (field.minItems ?? 0) <= value.length && (field.maxItems ?? Infinity) >= value.length
+        && value.every(item => field.items?.type === 'object' && supportsCall({ inputSchema: field.items }, item));
+      if (type === 'object') return field?.additionalProperties === false && supportsCall({ inputSchema: field }, value);
       return field && (field.type === undefined || field.type === type || (field.type === 'integer' && Number.isInteger(value)))
         && (field.enum === undefined || (Array.isArray(field.enum) && field.enum.includes(value)))
         && (!Object.hasOwn(field, 'const') || field.const === value)
@@ -85,7 +91,8 @@ async function listModels(client, tools, args = {}) {
 
 const eligible = (row, kind) => Object.hasOwn(generationTools, kind)
   && row.modality === kind && row.tool === generationTools[kind] && row.availability === 'available'
-  && row.operations.includes('generate') && row.inputs?.includes('text');
+  && row.operations.includes('generate') && row.inputs?.includes('text')
+  && (kind !== 'audio' || RUNWAY_SEED_AUDIO_MODELS.includes(row.id));
 
 const acceptsNumber = (limit, value) => limit === true || !!limit
   && (limit.values !== undefined || limit.min !== undefined || limit.max !== undefined)
@@ -105,13 +112,42 @@ function acceptsDuration(limit, duration, resolution) {
 
 function acceptsSettings(row, args) {
   const limits = row.settings;
+  if (row.modality === 'audio') {
+    const max = Math.min(row.id === 'seed-audio-1.0' ? 2048 : Infinity, limits.text?.maxLength ?? Infinity);
+    return args.text.length <= max && (!args.seedAudio || acceptsVideoReference(row));
+  }
   if (args.promptText.length > (limits.promptText?.maxLength ?? Infinity)) return false;
   if (row.modality === 'image') return limits.count === undefined || acceptsNumber(limits.count, args.count);
   return acceptsDuration(limits.duration, args.duration, args.resolution) && acceptsString(limits.ratio, args.ratio)
     && (args.resolution === undefined || acceptsString(limits.resolution, args.resolution));
 }
 
-function generationArgs(kind, model, promptText) {
+const acceptsVideoReference = row => row.id === 'seed-audio-1.5'
+  && row.inputs?.includes('video') && row.settings.seedAudio === true;
+
+function referenceLimits(speechTool) {
+  const seconds = speechTool?.inputSchema?.properties?.seedAudio?.properties?.referenceVideo?.properties?.durationSeconds;
+  if (seconds?.type !== 'number') return null;
+  const min = Math.max(RUNWAY_VIDEO_AUDIO_SECONDS.min, seconds.minimum ?? 0);
+  const max = Math.min(RUNWAY_VIDEO_AUDIO_SECONDS.max, seconds.maximum ?? Infinity);
+  return min <= max ? { min, max } : null;
+}
+
+const uploadReference = { url: 'https://media.runwayml.com/reference.mp4', durationSeconds: RUNWAY_VIDEO_AUDIO_SECONDS.min };
+const canUpload = (tools, speech, row) => {
+  const find = name => tools.find(tool => tool.name === name);
+  return supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', uploadReference))
+    && supportsCall(find('init_upload'), { filename: 'portos-reference.mp4', fileSize: 1, mimeType: 'video/mp4', rationale })
+    && supportsCall(find('complete_upload'), {
+      uploadId: 'discovery-only', filename: 'portos-reference.mp4', mimeType: 'video/mp4', rationale,
+      parts: [{ partNumber: 1, etag: 'discovery-only' }],
+    });
+};
+
+function generationArgs(kind, model, promptText, reference) {
+  if (kind === 'audio') return { model, text: promptText, rationale,
+    ...(reference ? { seedAudio: { referenceVideo: reference } } : {}),
+  };
   return {
     model, promptText, rationale,
     ...(kind === 'video' ? { duration: 5, ratio: '16:9', ...(model === 'seedance-2.5' ? { resolution: '720p' } : {}) } : { count: 1 }),
@@ -128,7 +164,8 @@ async function verifyModel(client, tools, row, args) {
   if (catalogState(detail.data) !== 'ready') {
     throw creativeError('Runway could not confirm current access to this model. Refresh models before generating.', 'RUNWAY_CREATIVE_CATALOG_UNVERIFIED');
   }
-  return eligible(detail.data.model, row.modality) && acceptsSettings(detail.data.model, args);
+  const model = detail.data.model;
+  return eligible(model, row.modality) && acceptsSettings(model, args) ? model : null;
 }
 
 export async function discoverCreativeModels(client) {
@@ -136,7 +173,7 @@ export async function discoverCreativeModels(client) {
   requireTool(tools, 'get_task', { id: 'discovery-only' });
   const result = await listModels(client, tools);
   const status = catalogState(result);
-  const models = { image: [], video: [] };
+  const models = { image: [], video: [], audio: [] };
   const rows = result.models.filter(row => row.modality !== '3d');
   // List rows advertise the operation and inputs, but only details describe video lengths and ratios.
   const candidates = status === 'ready' ? rows.filter(row => eligible(row, row.modality)) : [];
@@ -149,16 +186,28 @@ export async function discoverCreativeModels(client) {
     catch (error) { lookupError ??= error; return false; }
   });
   if (lookupError) throw lookupError;
-  const choices = new Set(candidates.filter((_, index) => supported[index]));
+  const choices = new Map(candidates.map((row, index) => [row, supported[index]]));
   const entries = rows.map(row => {
-    const canSubmit = choices.has(row);
-    if (canSubmit) models[row.modality].push({ id: row.id, label: row.name });
+    const detail = choices.get(row);
+    const canSubmit = !!detail;
+    if (canSubmit) {
+      const speech = tools.find(tool => tool.name === row.tool);
+      const limits = row.modality === 'audio' && acceptsVideoReference(detail) ? referenceLimits(speech) : null;
+      const taskReference = limits && supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', { taskId: 'discovery-only' }));
+      const localUpload = limits && canUpload(tools, speech, row);
+      const videoReference = taskReference || localUpload ? { ...limits, ...(localUpload ? { localUpload: true } : {}),
+        ...(!taskReference ? { taskUnavailable: true } : {}) } : null;
+      models[row.modality].push({ id: row.id, label: row.name, ...(row.modality === 'audio' ? {
+        promptLimit: Math.min(row.id === 'seed-audio-1.0' ? 2048 : 8000, detail.settings.text?.maxLength ?? Infinity),
+        ...(videoReference ? { videoReference } : {}),
+      } : {}) });
+    }
     return { ...row, canSubmit };
   });
   return { models, catalog: { status, entries } };
 }
 
-export async function verifyCreativeSubmission(client, { kind, model, prompt }) {
+export async function verifyCreativeSubmission(client, { kind, model, prompt, referenceTaskId, referenceFile }) {
   const tools = await client.listTools();
   requireTool(tools, 'get_task', { id: 'discovery-only' });
   const result = await listModels(client, tools, { modality: kind, query: model });
@@ -166,10 +215,16 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt }) 
     throw creativeError('Runway could not confirm current access to this model. Refresh models before generating.', 'RUNWAY_CREATIVE_CATALOG_UNVERIFIED');
   }
   const row = result.models.find(entry => entry.id === model && entry.modality === kind);
-  const args = generationArgs(kind, model, prompt);
-  if (!row || !eligible(row, kind) || !supportsCall(tools.find(tool => tool.name === row.tool), args)
+  const tool = tools.find(item => item.name === row?.tool);
+  const wantsVideo = referenceFile || referenceTaskId;
+  const videoReference = wantsVideo ? referenceLimits(tool) : null;
+  const args = generationArgs(kind, model, prompt, referenceFile && videoReference
+    ? { ...uploadReference, durationSeconds: videoReference.min }
+    : referenceTaskId ? { taskId: referenceTaskId } : null);
+  if (!row || !eligible(row, kind) || !supportsCall(tool, args) || (wantsVideo && !videoReference)
+    || (referenceFile && !canUpload(tools, tool, row))
     || !await verifyModel(client, tools, row, args)) {
     throw creativeError('This model cannot run the current PortOS request. Refresh models or choose another model.', 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE', 400);
   }
-  return { tool: generationTools[kind], args };
+  return { tool: generationTools[kind], args, videoReference, acceptsArgs: value => supportsCall(tool, value) };
 }

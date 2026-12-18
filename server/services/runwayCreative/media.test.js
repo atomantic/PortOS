@@ -6,13 +6,16 @@ import runwayCreative from '../../routes/runwayCreative.js';
 import { getRunwayCreativeTask, importRunwayCreativeTask, inspectRunwayCreative, submitRunwayCreative } from './media.js';
 
 const mocks = vi.hoisted(() => ({
-  listTools: vi.fn(), call: vi.fn(), close: vi.fn(), download: vi.fn(), saveVideo: vi.fn(), saveImage: vi.fn(),
+  listTools: vi.fn(), call: vi.fn(), close: vi.fn(), download: vi.fn(), saveVideo: vi.fn(), saveImage: vi.fn(), saveAudio: vi.fn(), upload: vi.fn(),
 }));
 vi.mock('./auth.js', () => ({ getRunwayCreativeAccessToken: async () => 'test-creative-token' }));
 vi.mock('./client.js', async (original) => ({ ...await original(), openCreativeMcp: async () => mocks }));
 vi.mock('../../lib/safeUrlFetch.js', () => ({ fetchPublicBinary: mocks.download }));
 vi.mock('../videoUpload.js', () => ({ saveUploadedGalleryVideoBuffer: mocks.saveVideo }));
 vi.mock('../imageGen/localGallery.js', () => ({ saveUploadedGalleryImage: mocks.saveImage }));
+
+vi.mock('./referenceUpload.js', () => ({ uploadCreativeReference: mocks.upload }));
+vi.mock('./audioImport.js', () => ({ saveCreativeAudio: mocks.saveAudio }));
 
 const tool = (name, properties) => ({ name, inputSchema: {
   type: 'object', properties: Object.fromEntries(properties.map(key => [key, key === 'model' ? { type: 'string', description: 'Try prose-only-id' } : {}])),
@@ -85,7 +88,7 @@ describe('Runway Creative Media Gen', () => {
     expect(response.status).toBe(200);
     expect(response.body.models).toEqual({
       image: [{ id: imageModel.id, label: imageModel.name }],
-      video: [videoModel, compatible].map(({ id, name }) => ({ id, label: name })),
+      video: [videoModel, compatible].map(({ id, name }) => ({ id, label: name })), audio: [],
     });
     expect(response.body.catalog.status).toBe('ready');
     expect(response.body.catalog.entries).toContainEqual({ ...imageModel, canSubmit: true });
@@ -98,7 +101,7 @@ describe('Runway Creative Media Gen', () => {
 
   it('accepts structured JSON in a text block but never treats prose as a catalog', async () => {
     mocks.call.mockResolvedValueOnce({ content: [{ type: 'text', text: JSON.stringify({ ...fresh, models: [] }) }] });
-    expect((await post('models')).body).toMatchObject({ models: { image: [], video: [] }, catalog: { status: 'ready' } });
+    expect((await post('models')).body).toMatchObject({ models: { image: [], video: [], audio: [] }, catalog: { status: 'ready' } });
     mocks.call.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Use seedream-5-pro for every generation' }] });
     expect((await post('models')).status).toBe(502);
     expect(paidCalls()).toEqual([]);
@@ -109,7 +112,7 @@ describe('Runway Creative Media Gen', () => {
     ['unavailable', { availabilityFreshness: 'unknown', availabilityKnown: false }],
   ])('reports %s availability without returning legacy fallbacks or authorizing submission', async (status, state) => {
     advertise([imageModel, videoModel], { state });
-    expect((await post('models')).body).toMatchObject({ models: { image: [], video: [] }, catalog: { status } });
+    expect((await post('models')).body).toMatchObject({ models: { image: [], video: [], audio: [] }, catalog: { status } });
     expect((await generate(imageModel.id)).status).toBe(502);
     expect(mocks.call.mock.calls.every(([name]) => name === 'list_models')).toBe(true);
   });
@@ -250,6 +253,125 @@ describe('Runway Creative Media Gen', () => {
   it('refuses a hostile or non-media result before fetching it', async () => {
     mocks.call.mockResolvedValue({ structuredContent: { status: 'SUCCEEDED', kind: 'video', assetUrl: 'http://127.0.0.1/test' } });
     await expect(importRunwayCreativeTask(task)).rejects.toThrow('supported file');
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+});
+
+describe('Runway Creative Seed Audio', () => {
+  const post = (action, body = {}) => request(creativeApp()).post(`/api/video-gen/runway-creative/${action}`).send(body);
+  const v1 = { id: 'seed-audio-1.0', name: 'Seed Audio 1.0', modality: 'audio', tool: 'generate_speech', operations: ['generate'], inputs: ['text', 'image', 'audio'], availability: 'available' };
+  const v15 = { ...v1, id: 'seed-audio-1.5', name: 'Seed Audio 1.5', inputs: [...v1.inputs, 'video'] };
+  const referenceTaskId = 'runway-reference-task';
+  const audioId = 'runway-audio-task';
+  const script = { kind: 'audio', model: v15.id, prompt: 'Rain on a tin roof. No dialogue.' };
+  const referenceTool = () => ({
+    ...tool('generate_speech', []),
+    inputSchema: { type: 'object', additionalProperties: false, properties: {
+      model: { type: 'string' }, text: { type: 'string' }, rationale: { type: 'string' },
+      seedAudio: { type: 'object', additionalProperties: false, properties: {
+        referenceVideo: { type: 'object', additionalProperties: false, properties: {
+          taskId: { type: 'string', minLength: 1 }, url: { type: 'string' }, durationSeconds: { type: 'number', minimum: 4, maximum: 360 },
+        } },
+      } },
+    } },
+  });
+  beforeEach(async () => {
+    const tools = await mocks.listTools();
+    mocks.listTools.mockResolvedValue([...tools, referenceTool()]);
+    advertise([v1, v15], { details: { [v1.id]: { settings: undefined }, [v15.id]: { settings: { text: true, seedAudio: true } } } });
+    const lookup = mocks.call.getMockImplementation();
+    mocks.call.mockImplementation(async (name, args) => {
+      if (name === 'generate_speech') return { structuredContent: { kind: 'task_pending', taskId: audioId } };
+      if (name === 'get_task') return { structuredContent: { kind: 'video', url: 'https://media.runwayml.com/cut.mp4', taskId: args.id, meta: { duration: 18 } } };
+      return lookup(name, args);
+    });
+  });
+
+  it('uses the live model/tool shape and performs no generation during discovery', async () => {
+    expect(await post('models')).toMatchObject({ status: 200, body: { models: { audio: [
+      { id: v1.id, label: v1.name, promptLimit: 2048 },
+      { id: v15.id, label: v15.name, promptLimit: 8000, videoReference: { min: 4, max: 360 } },
+    ] } } });
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('submits the exact selected script or a soundtrack with the finished video reference', async () => {
+    expect(await post('generate', { ...script, model: v1.id })).toMatchObject({ status: 202, body: { id: audioId, kind: 'audio' } });
+    expect(await post('generate', { ...script, referenceTaskId })).toMatchObject({ status: 202 });
+    expect(paidCalls()).toEqual([
+      ['generate_speech', { model: v1.id, text: script.prompt, rationale: expect.any(String) }],
+      ['generate_speech', { model: v15.id, text: script.prompt, rationale: expect.any(String), seedAudio: { referenceVideo: { taskId: referenceTaskId } } }],
+    ]);
+  });
+
+  it('does not spend credits when access, schema or input is incompatible', async () => {
+    expect((await post('generate', { ...script, model: v1.id, referenceTaskId })).status).toBe(400);
+    expect((await post('generate', { ...script, model: v1.id, prompt: 'x'.repeat(2049) })).status).toBe(400);
+    const tools = (await mocks.listTools()).filter(t => t.name !== 'generate_speech');
+    mocks.listTools.mockResolvedValue(tools);
+    expect((await post('models')).body.models.audio).toEqual([]);
+    expect((await post('generate', script)).status).toBe(400);
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it.each([null, 3, 361])('refuses a reference with missing or unsupported duration %s', async duration => {
+    const run = mocks.call.getMockImplementation();
+    mocks.call.mockImplementation((name, args) => name === 'get_task'
+      ? { structuredContent: { kind: 'video', taskId: args.id, url: 'https://media.runwayml.com/cut.mp4', meta: { duration } } }
+      : run(name, args));
+    expect(await post('generate', { ...script, referenceTaskId })).toMatchObject({ status: 400, body: { code: 'RUNWAY_CREATIVE_REFERENCE' } });
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('validates multipart fields, stages an MP4 once, and passes only the provider-created reference', async () => {
+    const tools = await mocks.listTools();
+    const complete = tool('complete_upload', ['filename', 'mimeType', 'uploadId', 'rationale']);
+    complete.inputSchema.properties.parts = { type: 'array', items: { type: 'object', properties: {
+      partNumber: { type: 'number' }, etag: { type: 'string' },
+    } } };
+    mocks.listTools.mockResolvedValue([...tools, complete, tool('init_upload', ['filename', 'mimeType', 'fileSize', 'rationale'])]);
+    const reference = { url: 'https://media.runwayml.com/staged.mp4', durationSeconds: 8 };
+    mocks.upload.mockResolvedValueOnce(reference);
+    const boundary = 'runway-test-boundary';
+    const fields = Object.entries({ kind: 'audio', model: v15.id, prompt: script.prompt })
+      .map(([name, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`).join('');
+    const body = Buffer.from(fields + `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="sample.mp4"\r\nContent-Type: video/mp4\r\n\r\nmock upload bytes\r\n--${boundary}--\r\n`);
+    const response = await request(creativeApp()).post('/api/video-gen/runway-creative/generate')
+      .set('content-type', `multipart/form-data; boundary=${boundary}`).send(body);
+    expect(response).toMatchObject({ status: 202, body: { id: audioId, kind: 'audio' } });
+    expect(mocks.upload).toHaveBeenCalledExactlyOnceWith(expect.anything(),
+      expect.objectContaining({ originalname: 'sample.mp4', size: 17 }), { min: 4, max: 360 }, expect.any(Function));
+    expect(paidCalls()).toEqual([['generate_speech', { model: v15.id, text: script.prompt, rationale: expect.any(String), seedAudio: { referenceVideo: reference } }]]);
+  });
+
+  it('keeps outputs separate, never exposes signed URLs, and hands only the chosen output to audio storage', async () => {
+    const task = { id: audioId, kind: 'audio' };
+    const url = 'https://media.runwayml.com/dialogue.wav?signature=fake';
+    mocks.call.mockResolvedValueOnce({ structuredContent: { kind: 'task_pending', taskId: audioId } });
+    expect((await post('task', task)).body).toEqual({ status: 'running' });
+    mocks.call.mockResolvedValueOnce({ structuredContent: { kind: 'task_failed', taskId: audioId } });
+    expect((await post('task', task)).body).toEqual({ status: 'failed' });
+    mocks.call.mockResolvedValue({ structuredContent: { kind: 'audio', taskId: audioId, outputs: [
+      { kind: 'audio', name: 'Music and effects', url: 'https://media.runwayml.com/background.wav' },
+      { kind: 'audio', name: 'Dialogue', url },
+      { kind: 'audio', name: 'Invalid', url: 'http://localhost/invalid.wav' },
+    ] } });
+    const result = await post('task', task);
+    expect(result.body).toEqual({ status: 'ready', outputs: [{ index: 0, label: 'Music and effects' }, { index: 1, label: 'Dialogue' }] });
+    expect(result.text).not.toContain('signature');
+    expect(mocks.download).not.toHaveBeenCalled();
+    const buffer = Buffer.from('audio fixture');
+    mocks.download.mockResolvedValue({ buffer });
+    mocks.saveAudio.mockResolvedValue({ trackId: 'track-demo', filename: 'dialogue.wav' });
+    expect((await post('import', { ...task, model: v15.id, prompt: script.prompt, referenceTaskId, outputIndex: 1 })).body)
+      .toEqual({ trackId: 'track-demo', filename: 'dialogue.wav' });
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(url, expect.objectContaining({ blockPrivate: true }));
+    expect(mocks.saveAudio).toHaveBeenCalledExactlyOnceWith(buffer, { model: v15.id, prompt: script.prompt, title: 'Runway · Dialogue', referenceTaskId });
+  });
+
+  it('rejects an audio result with no playable candidate without downloading', async () => {
+    mocks.call.mockResolvedValue({ structuredContent: { taskId: audioId, kind: 'audio', url: 'https://example.com/audio.mp3' } });
+    expect((await post('import', { id: audioId, ...script })).status).toBe(502);
     expect(mocks.download).not.toHaveBeenCalled();
   });
 });
