@@ -53,6 +53,11 @@ function assertBoundedJson(root) {
 /** Does not publish files or records. Bibles and remaining work fields still need import-specific validation. */
 export function planFilmBundleImport(zip) {
   const { manifest, bytesByHash } = readFilmBundleArchive(zip);
+  return planFilmBundleManifest(manifest, bytesByHash);
+}
+
+/** The caller must first validate the envelope and verify every supplied asset. */
+export function planFilmBundleManifest(manifest, bytesByHash) {
   assertBoundedJson(manifest);
   const project = validateRequest(projectSchema, manifest.project);
   const catalog = validateRequest(catalogSchema, manifest.catalog);

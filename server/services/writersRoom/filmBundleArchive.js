@@ -8,7 +8,9 @@ import { createZip } from '../../lib/zipWriter.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 export const FILM_BUNDLE_MAX_BYTES = 64 * 1024 * 1024;
-const MANIFEST_MAX = 4 * 1024 * 1024;
+export const FILM_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
+const MANIFEST_MAX = FILM_MANIFEST_MAX_BYTES;
+const MAX_STAGED_MEDIA_BYTES = 100 * 1024 ** 3;
 const extensions = Object.freeze({
   images: ['.png', '.jpg', '.jpeg', '.webp', '.gif'], videos: ['.mp4', '.mov', '.m4v', '.webm'],
   music: ['.wav', '.mp3', '.m4a', '.ogg', '.flac'], audio: ['.wav', '.mp3', '.m4a', '.ogg', '.webm', '.aac'], models: ['.glb'],
@@ -16,14 +18,14 @@ const extensions = Object.freeze({
 export const isFilmBundleAssetName = (area, filename) => Object.hasOwn(extensions, area) && isSafeFilename(filename, extensions[area])
   && !/[\x00-\x1f\x7f:<>"|?*]/.test(filename) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename);
 const asset = z.strictObject({ area: z.enum(['images', 'videos', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0).max(FILM_BUNDLE_MAX_BYTES), provenance: z.unknown().optional() })
+  sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0).max(MAX_STAGED_MEDIA_BYTES), provenance: z.unknown().optional() })
   .refine(value => isFilmBundleAssetName(value.area, value.filename), 'Unsafe media filename');
 const envelope = z.strictObject({ format: z.literal('portos.film.bundle'), version: z.literal(1),
   project: z.unknown(), catalog: z.unknown(), assets: z.array(asset).max(4096) });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'FILM_BUNDLE_INVALID' });
 const digest = value => createHash('sha256').update(value).digest('hex');
 
-function validateEnvelope(raw) {
+export function validateFilmBundleEnvelope(raw, { staged = false } = {}) {
   const result = envelope.safeParse(raw);
   if (!result.success) throw bad('Invalid or unsupported Film bundle manifest');
   const manifest = result.data;
@@ -34,14 +36,16 @@ function validateEnvelope(raw) {
     if (names.has(key)) throw bad('Duplicate Film media reference');
     names.add(key);
     total += entry.size;
-    if (total > FILM_BUNDLE_MAX_BYTES - MANIFEST_MAX) throw bad('Film media exceeds 60 MiB', 413);
+    if (!Number.isSafeInteger(total) || total > (staged ? MAX_STAGED_MEDIA_BYTES : FILM_BUNDLE_MAX_BYTES - MANIFEST_MAX)) {
+      throw bad(staged ? 'Film media exceeds the staged archive limit' : 'Film media exceeds 60 MiB', 413);
+    }
   }
   return manifest;
 }
 
 /** `bytesByHash` contains exact media bytes; hash and count must match the manifest. */
 export function writeFilmBundleArchive(rawManifest, bytesByHash) {
-  const manifest = validateEnvelope(rawManifest);
+  const manifest = validateFilmBundleEnvelope(rawManifest);
   const manifestBytes = Buffer.from(JSON.stringify(manifest));
   if (manifestBytes.length > MANIFEST_MAX) throw bad('Film manifest exceeds 4 MiB', 413);
   const digests = new Set(manifest.assets.map(entry => entry.sha256));
@@ -74,7 +78,7 @@ export function readFilmBundleArchive(bytes) {
     if (!isUtf8(data)) throw new Error('Invalid UTF-8');
     raw = JSON.parse(data.toString('utf8'));
   } catch { throw bad('Invalid Film manifest'); }
-  const manifest = validateEnvelope(raw);
+  const manifest = validateFilmBundleEnvelope(raw);
   const digests = new Set(manifest.assets.map(entry => entry.sha256));
   if (members.size !== digests.size + 1 || [...digests].some(hash => !members.has(`assets/${hash}`))) throw bad('Missing or unexpected Film media');
   const bytesByHash = new Map();
