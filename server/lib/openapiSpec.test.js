@@ -271,6 +271,12 @@ describe('route-derived request contracts', () => {
     expect(missing).toEqual([]);
     expect(unpublished.sort()).toEqual([...UNPUBLISHED_CORE_INPUTS.keys()].sort());
     expect(operation(spec, 'POST /api/image-gen/generate').requestBody.content['multipart/form-data']).toBeDefined();
+    const runway = operation(spec, 'POST /api/video-gen/runway-creative/generate').requestBody.content;
+    expect(runway['application/json'].schema).toHaveProperty('anyOf');
+    expect(runway['multipart/form-data'].schema).toMatchObject({
+      required: ['kind', 'model', 'prompt', 'video'],
+      properties: { video: { type: 'string', format: 'binary' } },
+    });
   });
 
   it('publishes the same schema objects the routes validate with', async () => {

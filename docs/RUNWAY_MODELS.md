@@ -111,17 +111,16 @@ Disconnect removes the local credential; revoke the PortOS connection in Runway
 if you want to revoke it remotely as well.
 
 Check the connection to load the workspace's current Runway Creative model
-catalog. PortOS offers models that support a prompt-only image or a five-second
-16:9 video and are available to the connected workspace. Seedream variants can
+catalog. PortOS offers compatible prompt-only images, five-second 16:9 videos,
+and Seed Audio models that are available to the connected workspace. Seedream variants can
 appear when the catalog reports access. PortOS verifies the model's operation and
 settings again before submitting. If Runway returns stale or unknown availability,
 refresh models to check access again.
 
 `POST /api/video-gen/runway-creative/models` returns `models.image` and
-`models.video` for the picker, plus `catalog.status` and validated
+`models.video` and `models.audio` for the picker, plus `catalog.status` and validated
 `catalog.entries` with modality, tool, operations, inputs, availability and
-`canSubmit`. Available audio entries have `canSubmit: false`. A failed catalog
-request returns an error. These image and video requests generate one output,
+`canSubmit`. A failed catalog request returns an error. Each submission starts one job,
 always in Credits Mode, even if the web app offers Unlimited Mode. PortOS does
 not try a second provider or retry an ambiguous generation. Use **Check status**
 and **Save to Media History** to import a completed task. Refreshing status or
@@ -135,3 +134,17 @@ original submission, even after a reload or an edit to the next prompt.
 API clients can supply that same optional `prompt` alongside `id` and `kind`
 when posting to `/api/video-gen/runway-creative/import`. If neither source
 provides it, the importer still looks for prompt metadata in the media file.
+
+Choose **Audio (voice or soundtrack)** to send a script or sound direction to
+Seed Audio 1.0 or 1.5. If Runway advertises the compatible video reference
+tools, 1.5 can make a sound bed from a finished Runway video task or from an
+MP4 you explicitly upload (128 MiB maximum). PortOS checks the reference is
+within the advertised 4–360 second range before generating. Split longer cuts
+into scenes. Leave the reference blank for a standalone take; there is no
+preset voice picker for these models.
+
+**Check status** exposes separately downloadable audio outputs only when
+Runway returns them separately. Save each one to **Music Tracks** to play it
+or select it in the DAW or Film soundtrack picker. PortOS verifies the audio
+locally and saves the selected model and submitted text. A mixed output stays
+mixed; PortOS does not split stems, silently change providers, or restart a job.

@@ -92,3 +92,35 @@ describe('Media Gen Runway Creative', () => {
     expect(api.mock.calls[0][0]).toBe(`${root}/callback`);
   });
 });
+
+describe('Runway Seed Audio', () => {
+  it('submits one selected MP4 and saves separate outputs without exposing their remote URLs', async () => {
+    const model = { id: 'seed-audio-1.5', label: 'Seed Audio 1.5', promptLimit: 8000, videoReference: { min: 4, max: 360, localUpload: true } };
+    const outputs = [{ index: 0, label: 'Sound bed' }, { index: 1, label: 'Dialogue' }];
+    api.mockImplementation(async (path) => ({
+      status: { connected: true },
+      models: { catalog: { status: 'ready' }, models: { audio: [model] } },
+      generate: { id: 'synthetic-audio', kind: 'audio' },
+      task: { status: 'ready', outputs },
+      import: { trackId: 'track-dialogue', filename: 'dialogue.wav' },
+    })[path.split('/').at(-1)]);
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
+    const file = new File(['test fixture'], 'cut.mp4', { type: 'video/mp4' });
+    fireEvent.change(screen.getByLabelText('Upload an MP4 to Runway'), { target: { files: [file] } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Soundtrack direction' }), { target: { value: 'Quiet background.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save Dialogue to Music Tracks' }));
+    expect(await screen.findByRole('link', { name: 'Open Music Tracks' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Dialogue')).toHaveAttribute('src', '/data/music/dialogue.wav');
+    expect(screen.getByRole('button', { name: 'Save Sound bed to Music Tracks' })).toBeEnabled();
+    const submits = api.mock.calls.filter(([path]) => path.endsWith('/generate'));
+    expect(submits).toHaveLength(1);
+    expect(Object.fromEntries(submits[0][1].body)).toEqual({ kind: 'audio', model: model.id, prompt: 'Quiet background.', video: file });
+    const [, options] = api.mock.calls.find(([path]) => path.endsWith('/import'));
+    expect(JSON.parse(options.body)).toMatchObject({ kind: 'audio', model: model.id, prompt: 'Quiet background.', outputIndex: 1, uploadedReference: true });
+  });
+});

@@ -21,6 +21,8 @@ export default function RunwayCreative() {
   const [kind, setKind] = useState('video');
   const [model, setModel] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [referenceTaskId, setReferenceTaskId] = useState('');
+  const [referenceFile, setReferenceFile] = useState(null);
   const [task, setTask] = useState(() => safeReadJsonSession(TASK_KEY));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -67,6 +69,15 @@ export default function RunwayCreative() {
 
   const choices = models?.[kind] ?? [];
   const selected = choices.some(({ id }) => id === model) ? model : choices[0]?.id ?? '';
+  const choice = choices.find(item => item.id === selected);
+  const promptLimit = choice?.promptLimit ?? PROMPT_LIMIT;
+  const reference = choice?.videoReference;
+  const videoFile = reference?.localUpload ? referenceFile : null;
+  const referenceId = reference && !reference.taskUnavailable && !videoFile ? referenceTaskId.trim() : '';
+  const soundtrack = !!(referenceId || videoFile);
+  const invalidFile = videoFile && (!/\.mp4$/i.test(videoFile.name) || videoFile.size === 0 || videoFile.size > 128 * 1024 * 1024);
+  const canGenerate = !!connected && !!selected && !!prompt.trim() && task?.status !== 'running'
+    && !invalidFile && !isTextOverLimit(prompt, promptLimit) && (!referenceId || /^[A-Za-z0-9_-]{8,120}$/.test(referenceId));
   const connect = () => act(async () => {
     const { authorizationUrl } = await runwayCreativeConnect({ origin: window.location.origin }, OPTIONS);
     const url = new URL(authorizationUrl);
@@ -82,10 +93,17 @@ export default function RunwayCreative() {
   });
   const generate = (event) => {
     event.preventDefault();
-    if (!connected || !selected || !prompt.trim() || task?.status === 'running') return;
+    if (!canGenerate) return;
     void act(async () => {
-      const result = await runwayCreativeGenerate({ kind, model: selected, prompt }, OPTIONS);
-      applyTask({ id: result.id, kind: result.kind, prompt: prompt.trim(), status: 'running' });
+      const input = { kind, model: selected, prompt: prompt.trim(), ...(referenceId ? { referenceTaskId: referenceId } : {}) };
+      let body = input;
+      if (videoFile) {
+        body = new FormData();
+        for (const [key, value] of Object.entries(input)) body.set(key, value);
+        body.set('video', videoFile);
+      }
+      const result = await runwayCreativeGenerate(body, OPTIONS);
+      applyTask({ ...input, ...(videoFile ? { uploadedReference: true } : {}), id: result.id, kind: result.kind, status: 'running' });
     });
   };
 
@@ -93,7 +111,7 @@ export default function RunwayCreative() {
     <section className="mx-auto flex max-w-3xl flex-col gap-4">
       <div>
         <h2 className="text-xl font-semibold">Runway Creative</h2>
-        <p className="text-sm text-port-muted">Generate a still or a five-second landscape clip with your Runway workspace credits. This never uses the separate Runway Dev balance. Every generation here uses Credits Mode.</p>
+        <p className="text-sm text-port-muted">Generate images, video, or audio with your Runway workspace credits. This never uses the separate Runway Dev balance. Every generation here uses Credits Mode.</p>
       </div>
       {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
       {connected === null && <p role="status">Checking Runway connection…</p>}
@@ -112,6 +130,7 @@ export default function RunwayCreative() {
                 <select id="runway-creative-kind" className={field} value={kind} onChange={(event) => { setKind(event.target.value); setModel(''); }}>
                   <option value="video">Video (5 seconds, 16:9)</option>
                   <option value="image">Image</option>
+                  <option value="audio">Audio (voice or soundtrack)</option>
                 </select>
               </label>
               <label className="space-y-1" htmlFor="runway-creative-model">Model
@@ -120,20 +139,50 @@ export default function RunwayCreative() {
                   {choices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
                 </select>
               </label>
-              <label className="space-y-1" htmlFor="runway-creative-prompt">Prompt
-                <LimitedTextarea id="runway-creative-prompt" rows={4} limit={PROMPT_LIMIT} className={field} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+              {kind === 'audio' && !choices.length && <p role="status">This Runway workspace did not advertise a compatible Seed Audio model.</p>}
+              {reference && (
+                <fieldset className="space-y-2">
+                  <legend>Video reference (optional)</legend>
+                  {reference.localUpload && <label className="block space-y-1" htmlFor="runway-creative-video">Upload an MP4 to Runway
+                    <input type="file" id="runway-creative-video" accept="video/mp4,.mp4" className={field} onChange={event => setReferenceFile(event.target.files?.[0] ?? null)} />
+                  </label>}
+                  {!reference.taskUnavailable && <label className="block space-y-1" htmlFor="runway-creative-reference">Runway video task ID {reference.localUpload ? '(instead of an upload)' : ''}
+                    <input id="runway-creative-reference" disabled={!!videoFile} className={field} value={referenceTaskId} onChange={event => setReferenceTaskId(event.target.value)} />
+                  </label>}
+                  <p className="text-sm text-port-muted">Use a video between {reference.min} and {reference.max} seconds. Split longer cuts into scenes. {reference.localUpload && 'MP4 uploads are limited to 128 MiB. '}Leave blank for a voice take.</p>
+                  {invalidFile && <p role="alert" className="text-sm text-port-error">Choose a nonempty MP4 no larger than 128 MiB.</p>}
+                </fieldset>
+              )}
+              <label className="space-y-1" htmlFor="runway-creative-prompt">{kind === 'audio' ? soundtrack ? 'Soundtrack direction' : 'Script or sound description' : 'Prompt'}
+                <LimitedTextarea id="runway-creative-prompt" rows={4} limit={promptLimit} className={field} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
               </label>
-              <div><button type="submit" className={button} disabled={busy || task?.status === 'running' || !selected || !prompt.trim() || isTextOverLimit(prompt, PROMPT_LIMIT)}>Generate with Runway credits</button></div>
+              <div><button type="submit" className={button} disabled={busy || !canGenerate}>Generate with Runway credits</button></div>
             </form>
           )}
           {task && (
             <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-              <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.status === 'imported' ? 'Saved to Media History.' : 'Runway reported a failed generation.'}</p>
+              <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.status === 'imported' ? task.kind === 'audio' ? 'Saved to Music Tracks.' : 'Saved to Media History.' : 'Runway reported a failed generation.'}</p>
               {task.status === 'running' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                const { status } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
-                applyTask(status === 'failed' ? { id: task.id, kind: task.kind, status } : { ...task, status });
+                const { status, outputs } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
+                applyTask(status === 'failed' ? { id: task.id, kind: task.kind, status } : { ...task, status, ...(outputs ? { outputs } : {}) });
               })}>Check status</button>}
-              {task.status === 'ready' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
+              {task.status === 'ready' && task.kind === 'audio' && task.outputs?.map(({ index, label }) => {
+                const saved = task.savedAudio?.[index];
+                return saved ? (
+                  <audio key={index} aria-label={label} controls src={`/data/music/${encodeURIComponent(saved.filename)}`} />
+                ) : (
+                  <button key={index} type="button" className={button} disabled={busy} onClick={() => act(async () => {
+                    const { id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference } = task;
+                    const savedTrack = await runwayCreativeImport({
+                      id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference, outputIndex: index,
+                    }, OPTIONS);
+                    applyTask({ ...task, savedAudio: { ...task.savedAudio, [index]: savedTrack } });
+                  })}>Save {label} to Music Tracks</button>
+                );
+              })}
+              {task.status === 'ready' && task.kind === 'audio' && Object.keys(task.savedAudio ?? {}).length > 0 &&
+                <Link className="underline" to="/music/tracks">Open Music Tracks</Link>}
+              {task.status === 'ready' && task.kind !== 'audio' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
                 const { key } = await runwayCreativeImport({ id: task.id, kind: task.kind, prompt: task.prompt }, OPTIONS);
                 applyTask({ id: task.id, kind: task.kind, key, status: 'imported' });
               })}>Save to Media History</button>}
