@@ -35,13 +35,14 @@ export async function withStagedFilmBundleZip64(path, operation, { signal } = {}
       const sources = new Map();
       const plan = planFilmBundleManifest(manifest, sources);
       validateFilmBundleForRestore(plan);
+      const archiveHash = await archive.sha256();
       const required = [...expected.values()].reduce((sum, size) => sum + size, 0);
       const space = await statfs(tmpdir());
       const free = space.bavail * space.bsize;
       const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
       if (required > free - reserve) throw new ServerError('Insufficient space to stage Film media', { status: 507, code: 'FILM_BUNDLE_NO_SPACE' });
       for (const digest of expected.keys()) sources.set(digest, await archive.extract(`assets/${digest}`, digest));
-      return operation(plan);
+      return operation(plan, archiveHash);
     }, { signal });
   } catch (error) {
     if (error.code === 'INVALID_STORED_ZIP64') throw bad('Malformed or unsupported Film ZIP64');

@@ -1,7 +1,11 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream, existsSync, openAsBlob } from 'node:fs';
+import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import sharp from 'sharp';
@@ -11,6 +15,7 @@ import { createTempDataRoot, cleanupTempDataRoots, makePathsProxy, mockNoPeers, 
 import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
 import { createZip } from '../lib/zipWriter.js';
 import { readZipArchive } from '../lib/zipArchive.js';
+import { streamStoredZip } from '../lib/streamingZip.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 
 const fixture = vi.hoisted(() => ({ root: '', importPg: false, failWork: false }));
@@ -68,6 +73,101 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ready)('Film bundle import against a clean destination and existing Catalog', () => {
+  it('streams a 65 MiB ZIP64 render through the endpoint and resumes after publication fails', async () => {
+    const sourceRoot = createTempDataRoot('portos-film-large-source-');
+    const destinationRoot = createTempDataRoot('portos-film-large-target-');
+    roots.push(sourceRoot, destinationRoot);
+    fixture.root = sourceRoot;
+    const source = await createWork({ title: `Fictional large film ${randomUUID()}`, kind: 'screenplay' });
+    workIds.push(source.id);
+    const app = express();
+    app.use(express.json());
+    app.use('/api/writers-room', routes);
+    app.use('/data', express.static(destinationRoot));
+    app.use(errorMiddleware);
+    const server = await startLoopbackServer(app);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const exported = await fetch(`${base}/api/writers-room/works/${source.id}/film-bundle`);
+      expect(exported.status).toBe(200);
+      const smallZip = Buffer.from(await exported.arrayBuffer());
+      const manifest = JSON.parse(readZipArchive(smallZip).find(entry => entry.name === 'manifest.json').read().toString());
+      const body = 'INT. FICTIONAL ROOM\n[[TAKE large.mp4]]';
+      manifest.project.drafts[0].body = body;
+      manifest.project.work.drafts[0].contentHash = createHash('sha256').update(body).digest('hex');
+      const media = join(sourceRoot, 'large-fixture.mp4');
+      const file = await open(media, 'wx');
+      try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(media)) hash.update(chunk);
+      const digest = hash.digest('hex');
+      manifest.assets = [{ area: 'videos', filename: 'large.mp4', sha256: digest, size: 65 * 1024 * 1024 }];
+      const zipPath = join(sourceRoot, 'large.zip');
+      await pipeline(Readable.from(streamStoredZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, { name: `assets/${digest}`, path: media }])), createWriteStream(zipPath));
+      fixture.root = destinationRoot;
+      fixture.importPg = true;
+      const upload = async () => {
+        const form = new FormData();
+        form.append('file', await openAsBlob(zipPath, { type: 'application/zip' }), 'film.zip');
+        return fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+      };
+      fixture.failWork = true;
+      expect((await upload()).status).toBe(500);
+      expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [source.title])).rows).toEqual([]);
+      fixture.failWork = false;
+      const imported = await upload();
+      const result = await imported.json();
+      expect(imported.status, JSON.stringify(result)).toBe(201);
+      workIds.push(result.work.id);
+      const asset = result.work.filmBundle.media[0];
+      const opened = await fetch(`${base}/data/videos/${asset.localFilename}`, { headers: { range: 'bytes=0-31' } });
+      expect(opened.status).toBe(206);
+      expect(Buffer.from(await opened.arrayBuffer())).toEqual(Buffer.alloc(32));
+      const retry = await upload();
+      const retried = await retry.json();
+      expect(retry.status).toBe(201);
+      expect(retried.work.id).toBe(result.work.id);
+      expect(retried.report.reusedImport).toBe(true);
+      expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [source.title])).rows).toEqual([{ id: result.work.id }]);
+    } finally {
+      fixture.importPg = false;
+      fixture.failWork = false;
+      await closeLoopbackServer(server);
+    }
+  }, 30000);
+
+  it('cleans up an interrupted multipart upload', async () => {
+    const suffix = randomUUID().replaceAll('-', '');
+    const app = express();
+    app.use('/api/writers-room', routes);
+    app.use(errorMiddleware);
+    const server = await startLoopbackServer(app);
+    const boundary = `fixture${suffix}`;
+    const request = httpRequest(`http://127.0.0.1:${server.address().port}/api/writers-room/works/import-film-bundle`, {
+      method: 'POST', headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+    request.on('error', () => {});
+    try {
+      request.write(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="fixture.${suffix}"\r\nContent-Type: application/zip\r\n\r\n`);
+      request.write(Buffer.alloc(1024 * 1024));
+      let found = [];
+      for (let i = 0; i < 100 && !found.length; i++) {
+        found = (await readdir(tmpdir())).filter(name => name.startsWith('upload-') && name.endsWith(`.${suffix}`));
+        if (!found.length) await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      expect(found).toHaveLength(1);
+      request.destroy();
+      for (let i = 0; i < 100 && found.length; i++) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        found = (await readdir(tmpdir())).filter(name => name.startsWith('upload-') && name.endsWith(`.${suffix}`));
+      }
+      expect(found).toEqual([]);
+    } finally {
+      request.destroy();
+      await closeLoopbackServer(server);
+    }
+  });
+
   it('rolls back Catalog and work together when publication fails', async () => {
     const sourceRoot = createTempDataRoot('portos-film-tx-source-');
     const destinationRoot = createTempDataRoot('portos-film-tx-target-');

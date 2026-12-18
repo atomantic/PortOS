@@ -4,17 +4,29 @@ import { readFile, unlink } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { uploadSingle } from '../lib/multipart.js';
+import { bundleUpload, isStoredZip64 } from '../lib/bundleUpload.js';
+import { isFileBackend } from '../lib/pgFileFacade.js';
 import { FILM_BUNDLE_MAX_BYTES } from '../services/writersRoom/filmBundleArchive.js';
 
 const router = Router();
-const bundleUpload = uploadSingle('file', { limits: { fileSize: FILM_BUNDLE_MAX_BYTES, parts: 1 } });
 router.post('/works/import-film-bundle', bundleUpload, asyncHandler(async (req, res) => {
   if (!req.file) throw new ServerError('Upload a Film bundle', { status: 400, code: 'VALIDATION_ERROR' });
   try {
     validateRequest(emptyQuerySchema, req.query);
-    const { importFilmBundle } = await import('../services/writersRoom/filmBundleImport.js');
-    res.status(201).json(await importFilmBundle(await readFile(req.file.path)));
+    const { importFilmBundle, importFilmBundlePlan } = await import('../services/writersRoom/filmBundleImport.js');
+    if (await isStoredZip64(req.file.path)) {
+      if (isFileBackend()) throw new ServerError('Large Film imports require PostgreSQL', { status: 422, code: 'FILM_BUNDLE_UNSUPPORTED' });
+      const { withStagedFilmBundleZip64 } = await import('../services/writersRoom/filmBundleZip64.js');
+      const abort = new AbortController();
+      const onClose = () => { if (!res.writableFinished) abort.abort(); };
+      res.once('close', onClose);
+      try {
+        res.status(201).json(await withStagedFilmBundleZip64(req.file.path, (plan, archiveHash) => importFilmBundlePlan(plan, archiveHash), { signal: abort.signal }));
+      } finally { res.off('close', onClose); }
+    } else {
+      if (req.file.size > FILM_BUNDLE_MAX_BYTES) throw new ServerError('Unsupported or oversized Film ZIP', { status: 413, code: 'FILM_BUNDLE_INVALID' });
+      res.status(201).json(await importFilmBundle(await readFile(req.file.path)));
+    }
   } finally { await unlink(req.file.path).catch(() => {}); }
 }));
 router.get('/works/:id/film-bundle', asyncHandler(async (req, res) => {

@@ -135,6 +135,17 @@ export async function withSeekableStoredZip64(path, callback, options = {}) {
     const requireEntry = name => { const entry = entries.get(name); if (!entry) throw invalid('ZIP64 member is missing'); return entry; };
     const result = await callback({
       entries: [...entries.values()].map(({ name, size }) => ({ name, size })),
+      async sha256() {
+        const digest = createHash('sha256');
+        for (let offset = 0; offset < original.size;) {
+          signal?.throwIfAborted();
+          const chunk = await readAt(file, offset, Math.min(CHUNK, original.size - offset));
+          digest.update(chunk);
+          offset += chunk.length;
+        }
+        await check();
+        return digest.digest('hex');
+      },
       async readSmall(name, maxBytes) {
         const entry = requireEntry(name);
         if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || entry.size > maxBytes) throw invalid('ZIP64 member exceeds buffer limit');
@@ -179,6 +190,7 @@ export async function withTemporaryStoredZip64(path, callback, options = {}) {
     return await withSeekableStoredZip64(path, archive => callback({
       entries: archive.entries,
       readSmall: archive.readSmall,
+      sha256: archive.sha256,
       extract: (name, sha256, extractionOptions) => archive.extract(name, directory, sha256, extractionOptions),
     }), options);
   } finally { await rm(directory, { recursive: true, force: true }); }
