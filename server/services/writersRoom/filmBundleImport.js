@@ -17,6 +17,7 @@ import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';
 import { filmBibleMedia, filmBundleMediaAreas, remapFilmTakeReferences } from './filmBundleReferences.js';
 import { createImportedFilmWork } from './local.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
+import { publishFilmCollection } from './filmBundleCollection.js';
 
 const fail = message => new ServerError(message, { status: 422, code: 'FILM_BUNDLE_UNSUPPORTED' });
 const bibleKinds = [['characters', 'character', 'wr-char-'], ['places', 'place', 'wr-place-'], ['objects', 'object', 'wr-object-']];
@@ -122,6 +123,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       const initial = await linkFilmBundleCatalog(workId, items, { dryRun: true, client });
       const published = await publishFilmBundleAssets([...assets.values()], bytesByHash);
       const linked = await linkFilmBundleCatalog(workId, items, { mediaBySource, client });
+      const collectionId = await publishFilmCollection(project.collection, fileBackend ? randomUUID() : stableId('collection'), published, client);
       const identityMap = new Map(linked.map(item => [item.sourceId, item.targetId]));
       const bibles = Object.fromEntries(bibleKinds.map(([key]) => [key, filmBibleMedia(mapBibleIds(project.bibles[key], identityMap), filename => {
         const asset = published.get(sourceKey('imageRefs', filename));
@@ -143,12 +145,13 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       });
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));
       const voiceBindings = project.bibles.characters.filter(character => character.voiceId).map(character => ({ characterId: character.id, voiceId: character.voiceId }));
-      const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, media, catalogReport: linked, voiceBindings,
+      const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, sourceCollection: project.collection ?? null, media, catalogReport: linked, voiceBindings,
         ...(!fileBackend ? { archiveSha256: archiveHash, importInstanceId: instanceId } : {}),
         notes: ['External project links, live-mode settings and pending sheet requests are retained as source metadata and are not activated.',
+          ...(project.collection ? ['Source collection ownership, machine and removal history are retained as metadata and are not linked to destination records.'] : []),
           ...(voiceBindings.length ? ['Imported voice bindings are unverified on this installation; review them before generating speech.'] : [])] };
       const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, style,
-        drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, client, ...(client ? { timestamp } : {}) });
+        drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, mediaCollectionId: collectionId, client, ...(client ? { timestamp } : {}) });
       return { work, report: { catalog: linked, metadataRetained: provenance.notes, preflightChanged: !isDeepStrictEqual(initial, linked) } };
     };
     return fileBackend ? commit() : withTransaction(commit);

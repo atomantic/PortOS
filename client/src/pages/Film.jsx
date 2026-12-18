@@ -328,6 +328,11 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
           Imported voice bindings have not been verified on this installation. Review them before generating speech.
         </p>
       )}
+      {(data.filmBundle?.sourceCollection?.universeId || data.filmBundle?.sourceCollection?.seriesId || data.filmBundle?.sourceCollection?.primaryInstanceId) && (
+        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
+          The source collection’s external owner or machine link was retained as metadata and needs review.
+        </p>
+      )}
       <UnsavedChangesConfirm
         guard={draft.routeGuard}
         when={!busy}

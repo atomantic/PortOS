@@ -52,10 +52,13 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
   return queueWorkWrite(workId, async () => {
     const work = await getWork(workId);
     if (!Array.isArray(work.drafts) || !work.drafts.length || work.drafts.length > 200) throw fail('Film needs between 1 and 200 draft versions');
+    const collection = work.mediaCollectionId ? await (await import('../mediaCollections.js')).getCollection(work.mediaCollectionId) : null;
+    if (collection?.items.some(item => item.kind !== 'image')) throw fail('Film collections containing video history items are not yet supported', 422);
     const catalog = await exportSliceForRef('work', workId);
     const bibles = { characters: await listCharacters(workId), places: await listPlaces(workId), objects: await listObjects(workId) };
     const drafts = [];
     const references = [];
+    for (const item of collection?.items ?? []) references.push({ area: 'images', filename: item.ref });
     filmBibleMedia(bibles, filename => { references.push({ area: 'imageRefs', filename }); return filename; });
     for (const draft of work.drafts) {
       const bytes = await readFileSnapshot(wrDraftPath(workId, draft.id), 5_000_000);
@@ -107,7 +110,7 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       assets.push(asset);
       contents.set(sha256, staged.value);
     }
-    return { manifest: { format: 'portos.film.bundle', version: 2, project: { work, drafts, bibles }, catalog, assets }, contents };
+    return { manifest: { format: 'portos.film.bundle', version: 3, project: { work, drafts, bibles, ...(collection ? { collection } : {}) }, catalog, assets }, contents };
   });
 }
 

@@ -436,7 +436,7 @@ export async function createWork({ folderId = null, title, kind = 'short-story' 
 }
 
 /** Persist a validated Film import under fresh IDs; callers hold the backup publication lease. */
-export function createImportedFilmWork({ id, title, kind, status, style, drafts, activeDraftVersionId, bibles, provenance, client, timestamp }) {
+export function createImportedFilmWork({ id, title, kind, status, style, drafts, activeDraftVersionId, bibles, provenance, mediaCollectionId, client, timestamp }) {
   return queueWorkWrite(id, async () => withBackupAssetPublication(async () => {
     const directory = wrWorkDir(id);
     if (client) {
@@ -444,7 +444,7 @@ export function createImportedFilmWork({ id, title, kind, status, style, drafts,
       if (rowCount) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     } else if (await store().readWork(id, { includeDeleted: true })) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     const now = timestamp ?? nowIso();
-    const manifest = { id, folderId: null, title, kind, status, ...style, activeDraftVersionId,
+    const manifest = { id, folderId: null, title, kind, status, ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
       drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta)), createdAt: now, updatedAt: now, filmBundle: provenance };
     if (client) {
       await publishFilmWorkFiles({ id, drafts, bibles, timestamp: now });

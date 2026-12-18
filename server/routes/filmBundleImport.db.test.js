@@ -48,7 +48,8 @@ const mergeId = `film-test-${randomUUID()}`;
 const workIds = [];
 const { PATHS } = await import('../lib/fileUtils.js');
 const { sanitizeCharacter } = await import('../lib/storyBible.js');
-const { createWork, saveDraftBody, snapshotDraft } = await import('../services/writersRoom/local.js');
+const { createWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft } = await import('../services/writersRoom/local.js');
+const { addItem, getCollection } = await import('../services/mediaCollections.js');
 const { createCharacter } = await import('../services/writersRoom/characters.js');
 const { createPlace } = await import('../services/writersRoom/places.js');
 const { createObject } = await import('../services/writersRoom/objects.js');
@@ -204,6 +205,11 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     fixture.root = sourceRoot;
     const source = await createWork({ title: 'Transactional fictional film', kind: 'screenplay' });
     workIds.push(source.id);
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'collection.png'), 'fictional collection image');
+    const sourceCollection = await ensureWorkMediaCollection(source.id);
+    await addItem(sourceCollection.id, { kind: 'image', ref: 'collection.png' });
+    const originalCollection = await getCollection(sourceCollection.id);
     const item = await createIngredient({ type: 'character', name: `Fictional tx ${randomUUID()}`, payload: {}, tags: [] });
     ids.push(item.id);
     await linkIngredientToRef(item.id, 'work', source.id, 'cast');
@@ -242,6 +248,10 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       const result = await response.json();
       expect(response.status, JSON.stringify(result)).toBe(201);
       expect(result.work.id).toBe(partialWork);
+      const collection = await getCollection(result.work.mediaCollectionId);
+      expect(collection.id).not.toBe(sourceCollection.id);
+      expect(await readFile(join(PATHS.images, collection.items[0].ref), 'utf8')).toBe('fictional collection image');
+      expect(result.work.filmBundle.sourceCollection).toEqual(originalCollection);
       workIds.push(result.work.id);
       expect((await query('SELECT id FROM writers_room_works WHERE id = $1', [result.work.id])).rows).toEqual([{ id: result.work.id }]);
       expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1 AND deleted = false', [item.id])).rows).toEqual([{ ref_id: result.work.id }]);
@@ -249,6 +259,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       const reused = await retried.json();
       expect(retried.status, JSON.stringify(reused)).toBe(201);
       expect(reused.work.id).toBe(result.work.id);
+      expect(reused.work.mediaCollectionId).toBe(collection.id);
       expect(reused.report.reusedImport).toBe(true);
       expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [source.title])).rows).toEqual([{ id: result.work.id }]);
       expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1 AND deleted = false', [item.id])).rows).toEqual([{ ref_id: result.work.id }]);
@@ -345,6 +356,9 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     await writeFile(join(PATHS.images, 'reference.png'), image);
     await writeFile(join(PATHS.images, 'reference.metadata.json'), JSON.stringify({ prompt: 'fictional older reference' }));
     const source = await createWork({ title: 'Fictional film', kind: 'screenplay' });
+    await writeFile(join(PATHS.images, 'gallery.png'), 'fictional collection media');
+    const collection = await ensureWorkMediaCollection(source.id);
+    await addItem(collection.id, { kind: 'image', ref: 'gallery.png' });
     await createCharacter(source.id, { name: 'Fictional Pilot', personality: 'Curious' });
     const charactersPath = join(PATHS.data, 'writers-room', 'works', source.id, 'characters.json');
     const characters = JSON.parse(await readFile(charactersPath, 'utf8'));
@@ -401,6 +415,9 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
           expect.objectContaining({ sourceId: objectId, targetId: objectId, action: 'reuse' }),
         ]));
         const opened = await (await fetch(`${base}/api/writers-room/works/${result.work.id}`)).json();
+        const restoredCollection = await getCollection(opened.mediaCollectionId);
+        expect(restoredCollection.id).not.toBe(collection.id);
+        expect(await readFile(join(PATHS.images, restoredCollection.items[0].ref), 'utf8')).toBe('fictional collection media');
         expect(opened.drafts).toHaveLength(2);
         expect(opened.drafts[1].createdFromVersionId).toBe(opened.drafts[0].id);
         expect(opened.drafts[1].referencedIngredientIds).toEqual([canonicalId]);

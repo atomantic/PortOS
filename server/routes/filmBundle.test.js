@@ -20,8 +20,9 @@ vi.mock('../services/writersRoom/filmBundleCatalogCommit.js', () => ({ linkFilmB
 }))) }));
 const { PATHS } = await import('../lib/fileUtils.js');
 const { sanitizeCharacter } = await import('../lib/storyBible.js');
-const { createWork, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
+const { createWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
 const { createCharacter } = await import('../services/writersRoom/characters.js');
+const { addItem, getCollection, updateCollection } = await import('../services/mediaCollections.js');
 const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
 const { planFilmBundleImport } = await import('../services/writersRoom/filmBundleImportPlan.js');
 const { default: routes } = await import('./writersRoom.js');
@@ -31,6 +32,37 @@ app.use('/data/images', express.static(PATHS.images));
 app.use('/data/image-refs', express.static(PATHS.imageRefs));
 app.use(errorMiddleware);
 afterAll(cleanup);
+
+it('copies an image collection with its cover and source metadata without changing the original', async () => {
+  await mkdir(PATHS.images, { recursive: true });
+  await writeFile(join(PATHS.images, 'collection.png'), 'fictional gallery image');
+  await writeFile(join(PATHS.images, 'reference.png'), 'fictional reference');
+  const work = await createWork({ title: 'Fictional collection film', kind: 'screenplay' });
+  const collection = await ensureWorkMediaCollection(work.id);
+  await addItem(collection.id, { kind: 'image', ref: 'collection.png' });
+  await updateCollection(collection.id, { coverKey: 'image:collection.png' });
+  const before = await getCollection(collection.id);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    expect(exported.status).toBe(200);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()]), 'film.zip');
+    const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+    const result = await imported.json();
+    expect(imported.status, JSON.stringify(result)).toBe(201);
+    expect(result.work.mediaCollectionId).not.toBe(collection.id);
+    const restored = await getCollection(result.work.mediaCollectionId);
+    expect(restored.items).toHaveLength(1);
+    expect(restored.coverKey).toBe(`image:${restored.items[0].ref}`);
+    expect(await readFile(join(PATHS.images, restored.items[0].ref), 'utf8')).toBe('fictional gallery image');
+    expect(result.work.filmBundle.sourceCollection).toEqual(before);
+    expect(await getCollection(collection.id)).toEqual(before);
+    await addItem(collection.id, { kind: 'video', ref: 'fictional-video' });
+    expect((await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`)).status).toBe(422);
+  } finally { await closeLoopbackServer(server); }
+});
 
 it('round trips Bible reference images and keeps voice bindings visible for review', async () => {
   await Promise.all([PATHS.imageRefs, PATHS.images].map(path => mkdir(path, { recursive: true })));
