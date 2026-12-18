@@ -473,6 +473,10 @@ export const hostedPlaybackUpdateSchema = z.object({
   activeHoldIndex: hostedSessionPatchSchema.shape.activeHoldIndex,
 });
 
+export const hostedAudioTargetSchema = z.object({ target: hostedSessionPatchSchema.shape.audioTarget.unwrap() });
+
+export const hostedEpisodeSwitchSchema = z.object({ episodeId: z.string().min(1) });
+
 export const hostedSpeechDoneSchema = z.object({
   turnId: z.string().uuid(),
   status: z.enum(['ended', 'failed', 'aborted']),

@@ -11,6 +11,7 @@ import {
   MAX_STILL_SEC,
   MAX_VOLUME,
 } from './videoTimelineConstraints.js';
+import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 
 // Lane schemas mirror server/services/videoTimeline/segments.js. Zod is the
 // coarse shape/bounds gate at the edge; the service validators re-check the
@@ -30,7 +31,13 @@ const outAfterIn = [
 ];
 
 const clipTrimFields = {
-  clipId: z.string().guid(),
+  // A clip names a video-history row, and that store holds more than this
+  // install's UUID generations: uploads and Runway Creative imports mint
+  // `upload-<hex8>` ids, and peers/downloads supply their own. Share the one
+  // filename-safe history-id contract so every legitimate row can be placed
+  // while a path segment or `..` still cannot parse; the render resolves the
+  // real entry and contains its file under data/videos.
+  clipId: historyRecordIdSchema,
   inSec: z.number().min(0),
   outSec: z.number().min(0),
 };

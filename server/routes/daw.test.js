@@ -67,6 +67,13 @@ it('creates, lists, reads, serializes patches and soft-deletes sessions', async 
   expect((await api('patch', base, { title: 'Revive' })).status).toBe(404);
 });
 
+it('round trips SuperCollider source larger than the old lane-only limit', async () => {
+  const source = '// ' + 'x'.repeat(128 * 1024) + '\nPbind(\\degree, 0)';
+  const { id } = await create({ title: 'Rich arrangement', lanes: [{ id: 'sc', name: 'Texture', kind: 'supercollider', scSource: source }] });
+  const loaded = await api('get', `/sessions/${id}`);
+  expect(loaded.body.lanes[0].scSource).toBe(source);
+});
+
 const ffmpeg = await findFfmpeg();
 const ffprobe = await findFfprobe();
 it.skipIf(!ffmpeg || !ffprobe)('seeds from the active take and appends aligned stems without losing a concurrent import', async () => {

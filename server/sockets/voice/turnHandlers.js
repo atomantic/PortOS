@@ -3,6 +3,16 @@
 import { randomUUID } from 'node:crypto';
 import { MAX_UI_TEXT_CHARS, truncateOnWordBoundary } from '../../lib/voice/uiTextLimits.js';
 import { isVoiceRequestId } from '../../lib/socketAccessPolicy.js';
+import {
+  voiceDebugTimingSchema,
+  voiceDictationSetSchema,
+  voiceImageRemoveSchema,
+  voiceInterruptSchema,
+  voiceScreenshotResultSchema,
+  voiceUiIndexSchema,
+  voiceUiReadResponseSchema,
+  voiceVisionStateSchema,
+} from '../../lib/voice/socketValidation.js';
 import { socketHasCurrentHostControl } from '../../services/authGate.js';
 import { isIsoDate } from '../../services/brain/brainJournal.js';
 import { getVoiceConfig } from '../../services/voice/config.js';
@@ -167,7 +177,8 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   // interrupt (Stop, a mode switch) discards them.
   const onInterrupt = (payload) => {
     state.ctrl?.abort();
-    if (payload?.bargeIn !== true) state.unansweredSpeech = null;
+    const parsed = voiceInterruptSchema.safeParse(payload ?? {});
+    if (!parsed.success || parsed.data.bargeIn !== true) state.unansweredSpeech = null;
     socket.emit('voice:idle', { reason: 'interrupted' });
   };
 
@@ -186,7 +197,9 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   // Explicit UI control — user toggled dictation from the Daily Log page.
   // Enabling is gated on voice.enabled; disabling is always allowed as cleanup.
   const onDictationSet = async (payload) => {
-    const { enabled, date } = payload && typeof payload === 'object' ? payload : {};
+    const parsed = voiceDictationSetSchema.safeParse(payload);
+    if (!parsed.success) return;
+    const { enabled, date } = parsed.data;
     if (enabled) {
       const ok = await ensureEnabled('dictation');
       if (isClosed()) return;
@@ -205,9 +218,9 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   // Client pushes the current page's DOM index whenever voice is enabled
   // and the user navigates or the DOM mutates.
   const onUiIndex = (payload) => {
-    if (!payload || typeof payload !== 'object') return;
-    const { path, title, elements, text, textOnDemand } = payload;
-    if (!Array.isArray(elements)) return;
+    const parsed = voiceUiIndexSchema.safeParse(payload);
+    if (!parsed.success) return;
+    const { path, title, elements, text, textOnDemand } = parsed.data;
     // Cap elements at 200 to bound prompt size from a malicious or runaway client.
     const MAX_ELEMENTS = 200;
     const filtered = elements
@@ -242,15 +255,16 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
 
   // Client replies to a voice:screenshot:request with a base64 data URL (capped at 8 MiB).
   const onScreenshotResult = (payload) => {
-    if (!payload || typeof payload !== 'object') return;
-    const { requestId, dataUrl: raw } = payload;
+    const parsed = voiceScreenshotResultSchema.safeParse(payload);
+    if (!parsed.success) return;
+    const { requestId, dataUrl: raw } = parsed.data;
     const dataUrl = (typeof raw === 'string' && raw.startsWith('data:image/') && raw.length <= MAX_SCREENSHOT_BYTES)
       ? raw
       : null;
     const resolve = state.screenshotWaiters.get(requestId);
     if (resolve) {
       state.screenshotWaiters.delete(requestId);
-      resolve(dataUrl ? { dataUrl, signature: payload.signature, name: payload.name } : null);
+      resolve(dataUrl ? { dataUrl, signature: parsed.data.signature, name: parsed.data.name } : null);
     }
   };
 
@@ -277,22 +291,26 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   };
 
   const onImageRemove = (payload) => {
-    if (typeof payload?.id === 'string') removeImage(state, payload.id, (event, data) => socket.emit(event, data));
+    const parsed = voiceImageRemoveSchema.safeParse(payload);
+    if (parsed.success) removeImage(state, parsed.data.id, (event, data) => socket.emit(event, data));
   };
 
   const onVisionState = (payload) => {
-    setTabSharing(state, payload?.live === true);
+    const parsed = voiceVisionStateSchema.safeParse(payload);
+    setTabSharing(state, parsed.success && parsed.data.live);
   };
 
   const onDebugTiming = (payload) => {
-    state.timingDebug = payload?.enabled === true;
+    const parsed = voiceDebugTimingSchema.safeParse(payload);
+    state.timingDebug = parsed.success && parsed.data.enabled;
   };
 
   // Lazy visible-text reply. Re-apply the shared ~8 KB word-boundary cap
   // server-side so a runaway client can't blow past it, then resolve the waiter.
   const onUiReadResponse = (payload) => {
-    if (!payload || typeof payload !== 'object') return;
-    const { requestId, text } = payload;
+    const parsed = voiceUiReadResponseSchema.safeParse(payload);
+    if (!parsed.success) return;
+    const { requestId, text } = parsed.data;
     const capped = typeof text === 'string' ? truncateOnWordBoundary(text, MAX_UI_TEXT_CHARS) : null;
     const resolve = state.uiTextWaiters.get(requestId);
     if (resolve) {

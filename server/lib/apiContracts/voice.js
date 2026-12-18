@@ -2,7 +2,8 @@
 
 import { voiceSynthesizeBodySchema } from '../apiContractSchemas.js';
 import { TTS_ENGINE_IDS } from '../voiceEngines.js';
-import { jsonBody } from './shared.js';
+import { voiceEnginesResponse } from './responseSchemas.js';
+import { jsonBody, jsonResponse } from './shared.js';
 
 export const VOICE_API_CONTRACTS = {
   '/api/voice/public/synthesize': {
@@ -34,7 +35,7 @@ export const VOICE_API_CONTRACTS = {
     get: {
       summary: 'List engines',
       description: 'Discover available TTS engines and the configured default voice per engine.',
-      responses: { 200: { description: 'Engine list and defaults', content: { 'application/json': { schema: { type: 'object' } } } } },
+      responses: { 200: jsonResponse('Engine list, the active engine and the default voice per engine', voiceEnginesResponse) },
       'x-portos-tool': { name: 'voice.list-engines', version: 1, policy: { privacy: 'internal', sideEffect: 'read', async: false } },
     },
   },

@@ -128,6 +128,16 @@ describe('validateSegments', () => {
     expect(validateSegments([{ clipId: CLIP_A, inSec: 0, outSec: 2 }])[0]).toMatchObject({ type: 'clip', clipId: CLIP_A });
   });
 
+  // The service is also reached without the HTTP schema (peer-authored and
+  // v1 payloads), so it holds the same history-id contract on its own.
+  it('accepts an upload-style history id and refuses a path-like one', () => {
+    expect(validateSegments([{ type: 'clip', clipId: 'upload-1a2b3c4d', inSec: 0, outSec: 2 }])[0].clipId)
+      .toBe('upload-1a2b3c4d');
+    for (const clipId of ['../video-projects', 'videos/upload-1a2b3c4d', 'upload..x', '.hidden']) {
+      expect(() => validateSegments([{ type: 'clip', clipId, inSec: 0, outSec: 2 }])).toThrow(/invalid clipId/);
+    }
+  });
+
   it('rejects an inverted trim', () => {
     expect(() => validateSegments([{ type: 'clip', clipId: CLIP_A, inSec: 2, outSec: 1 }]))
       .toThrow(/inSec\/outSec invalid/);

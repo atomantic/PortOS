@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { cosLifecycleResponse, cosPauseResponse, cosStatusResponse } from '../lib/apiContracts/responseSchemas.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-cos-status-routes-' });
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makeProxy(await importOriginal()));
@@ -148,6 +149,17 @@ describe('cosStatusRoutes', () => {
     const res = await request(app).post(`/api/cos/${action}`);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, unchanged: true });
+  });
+
+  it('answers status and lifecycle calls with the bodies the OpenAPI document publishes', async () => {
+    const conforms = (schema, body) => expect(schema.safeParse(body), JSON.stringify(body)).toMatchObject({ success: true });
+    const { setDaemonRunning } = await import('../services/cos/cosState.js');
+    setDaemonRunning(true);
+    conforms(cosStatusResponse, (await request(app).get('/api/cos')).body);
+    conforms(cosLifecycleResponse, (await request(app).post('/api/cos/start')).body);
+    conforms(cosPauseResponse, (await request(app).post('/api/cos/pause').send({ reason: 'Contract check' })).body);
+    conforms(cosStatusResponse, (await request(app).get('/api/cos')).body);
+    conforms(cosLifecycleResponse, (await request(app).post('/api/cos/resume')).body);
   });
 
   it('returns HTTP 200 and the original timestamp for a repeated pause request', async () => {
