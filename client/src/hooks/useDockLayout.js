@@ -10,7 +10,7 @@ function loadInitialState(key, defaultLayout, presets, panelIds, followDefault) 
   const saved = safeReadJsonStorage(key, null);
   if (saved && saved.tree) {
     return {
-      tree: reconcileDockTree(saved.tree, defaultLayout, panelIds),
+      tree: followDefault ? saved.tree : reconcileDockTree(saved.tree, defaultLayout, panelIds),
       presetId: typeof saved.presetId === 'string' ? saved.presetId : null,
     };
   }
@@ -45,13 +45,24 @@ export default function useDockLayout({ workspaceId, version = 1, defaultLayout,
 
   // Reconcile when available panel IDs change without wiping user arrangements.
   useEffect(() => {
+    if (followDefault) return;
     setState((prev) => {
-      if (followDefault && !prev.tree) return prev;
       const reconciled = reconcileDockTree(prev.tree, defaultRef.current, panelIdsRef.current);
       if (JSON.stringify(reconciled) === JSON.stringify(prev.tree)) return prev;
       return { ...prev, tree: reconciled };
     });
   }, [panelKey, followDefault]);
+
+  // Dashboard widgets can appear after the cached first paint. Project the
+  // saved tree onto today's visible panels without forgetting their tab order.
+  const layout = useMemo(() => {
+    if (!followDefault) return state.tree;
+    return state.tree ? reconcileDockTree(state.tree, defaultLayout, panelIds) : defaultLayout;
+  }, [state.tree, defaultLayout, panelIds, followDefault]);
+  const visibleTree = useCallback((tree) => {
+    if (!followDefault) return tree;
+    return tree ? reconcileDockTree(tree, defaultRef.current, panelIdsRef.current) : defaultRef.current;
+  }, [followDefault]);
 
   const persist = useCallback((nextState) => {
     safeWriteJsonStorage(key, nextState);
@@ -59,14 +70,14 @@ export default function useDockLayout({ workspaceId, version = 1, defaultLayout,
 
   const setLayout = useCallback((updater) => {
     setState((prev) => {
-      const current = followDefault && !prev.tree ? defaultRef.current : prev.tree;
+      const current = visibleTree(prev.tree);
       const nextTree = typeof updater === 'function' ? updater(current) : updater;
       if (!nextTree || nextTree === current) return prev;
       const next = { tree: nextTree, presetId: null };
       persist(next);
       return next;
     });
-  }, [persist, followDefault]);
+  }, [persist, visibleTree]);
 
   const applyPreset = useCallback((presetId) => {
     const preset = presets.find((p) => p.id === presetId);
@@ -85,19 +96,19 @@ export default function useDockLayout({ workspaceId, version = 1, defaultLayout,
 
   const focusPanel = useCallback((panelId) => {
     setState((prev) => {
-      const current = followDefault && !prev.tree ? defaultRef.current : prev.tree;
+      const current = visibleTree(prev.tree);
       const nextTree = focusDockPanel(current, panelId);
       if (nextTree === current) return prev;
       const next = { ...prev, tree: nextTree };
       persist(next);
       return next;
     });
-  }, [persist, followDefault]);
+  }, [persist, visibleTree]);
 
   const isModified = useMemo(() => state.presetId === null, [state.presetId]);
 
   return {
-    layout: state.tree ?? (followDefault ? defaultLayout : null),
+    layout,
     setLayout,
     activePresetId: state.presetId,
     applyPreset,

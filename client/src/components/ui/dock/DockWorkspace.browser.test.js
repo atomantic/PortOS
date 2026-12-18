@@ -483,6 +483,10 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await dock.waitFor({ timeout: 8000 });
       expect(await tabs.first().textContent()).toBe(moved);
       expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await dock.waitFor({ timeout: 8000 });
+      await expect.poll(() => tabs.first().textContent()).toBe(moved);
+      expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
     } finally {
       await page.close();
     }

@@ -38,4 +38,47 @@ describe('DashboardDockView', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Chief of Staff' }));
     expect(screen.getByText('Widget body: cos')).toBeVisible();
   });
+  it('preserves prior presets and custom tab placement by arrangement, and resets only the open one', () => {
+    const everythingKey = 'portos.dock.dashboard-default.v1';
+    const focusKey = 'portos.dock.dashboard-focus.v1';
+    const pane = (id, tabs, activeTab) => ({ type: 'pane', id, tabs, activeTab });
+    const priorPreset = {
+      presetId: 'cols-3',
+      tree: { type: 'split', id: 'legacy', direction: 'row', sizes: [1, 1, 1], children: [
+        pane('legacy-apps', ['apps'], 'apps'), pane('legacy-cos', ['cos'], 'cos'), pane('legacy-health', ['health'], 'health'),
+      ] },
+    };
+    const custom = { presetId: null, tree: pane('custom-focus', ['health', 'apps', 'cos'], 'cos') };
+    localStorage.setItem(everythingKey, JSON.stringify(priorPreset));
+    localStorage.setItem(focusKey, JSON.stringify(custom));
+
+    const view = (id, name, visible = widgets) => <DashboardDockView
+      key={id}
+      layoutId={id}
+      layoutName={name}
+      grid={grid.filter(({ id }) => visible.some((widget) => widget.id === id))}
+      visibleWidgets={visible}
+      renderWidget={({ id }) => <div>Widget body: {id}</div>}
+    />;
+    const { rerender } = render(view('default', 'Everything'));
+    const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
+    expect(screen.getByRole('tab', { name: 'Apps Grid' }).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', 'legacy-apps');
+    rerender(view('focus', 'Focus', widgets.filter(({ id }) => id !== 'apps')));
+    expect(tabNames()).toEqual(['System Health', 'Chief of Staff']);
+    rerender(view('focus', 'Focus'));
+    expect(tabNames()).toEqual(['System Health', 'Apps Grid', 'Chief of Staff']);
+    expect(screen.getByRole('tab', { name: 'Chief of Staff' })).toHaveAttribute('aria-selected', 'true');
+
+    rerender(view('default', 'Everything'));
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard dock layout' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Match Everything arrangement' }));
+    expect(screen.getByRole('tab', { name: 'Apps Grid' }).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', 'widget-apps');
+    expect(localStorage.getItem(everythingKey)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(focusKey))).toEqual(custom);
+
+    rerender(view('focus', 'Focus'));
+    expect(tabNames()).toEqual(['System Health', 'Apps Grid', 'Chief of Staff']);
+    expect(screen.getByRole('tab', { name: 'Chief of Staff' })).toHaveAttribute('aria-selected', 'true');
+  });
+
 });
