@@ -1,38 +1,57 @@
 /** Publish verified Film bundle media without replacing a destination file. */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, rm, statfs } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName } from './filmBundleArchive.js';
+import { isFilmBundleAssetName } from './filmBundleArchive.js';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const fail = message => new ServerError(message, { status: 409, code: 'FILM_BUNDLE_MEDIA_CONFLICT' });
 const keyOf = (area, filename) => `${area}\u0000${filename}`;
+const MAX_MEDIA_BYTES = 100 * 1024 ** 3;
+const CHUNK_BYTES = 64 * 1024;
 
-async function matchesExisting(path, expected, size) {
+// A staged source or existing destination is never read through a symlink, and
+// its size, identity and timestamps must remain stable throughout the copy.
+async function copyCheckedFile(path, expected, size, output) {
   const before = await lstat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
   if (!before) return false;
-  if (!before.isFile() || before.size !== size) throw fail('Film media destination already contains different data');
+  if (!before.isFile() || before.size !== size) throw fail('Film media destination or source contains different data');
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.ino !== before.ino || info.dev !== before.dev || info.size !== size) throw fail('Film media destination changed');
-    const data = Buffer.alloc(size + 1);
+    if (!info.isFile() || info.ino !== before.ino || info.dev !== before.dev || info.size !== size) throw fail('Film media source changed');
+    const digest = createHash('sha256');
+    const buffer = Buffer.alloc(CHUNK_BYTES);
     let offset = 0;
-    while (offset < data.length) {
-      const { bytesRead } = await file.read(data, offset, data.length - offset, offset);
-      if (!bytesRead) break;
+    while (offset < size) {
+      const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, size - offset), offset);
+      if (!bytesRead) throw fail('Film media source ended early');
+      const chunk = buffer.subarray(0, bytesRead);
+      digest.update(chunk);
+      if (output) {
+        let written = 0;
+        while (written < bytesRead) {
+          const result = await output.write(chunk, written, bytesRead - written);
+          if (!result.bytesWritten) throw fail('Could not stage Film media');
+          written += result.bytesWritten;
+        }
+      }
       offset += bytesRead;
     }
     const after = await file.stat();
-    if (offset !== size || after.size !== size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs || hash(data.subarray(0, offset)) !== expected) {
-      throw fail('Film media destination already contains different data');
+    if (after.size !== size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs || digest.digest('hex') !== expected) {
+      throw fail('Film media destination or source contains different data');
     }
     return true;
   } finally { await file.close(); }
+}
+
+async function matchesExisting(path, expected, size) {
+  return copyCheckedFile(path, expected, size);
 }
 
 /** The caller must keep the returned source-to-local mapping and provenance in the imported work. */
@@ -43,9 +62,11 @@ export async function publishFilmBundleAssets(assets, bytesByHash) {
   let total = 0;
   for (const asset of assets) {
     if (!isFilmBundleAssetName(asset.area, asset.filename) || !/^[a-f0-9]{64}$/.test(asset.sha256 ?? '')
-      || !Number.isSafeInteger(asset.size) || asset.size < 0 || (total += asset.size) > FILM_BUNDLE_MAX_BYTES - 4 * 1024 * 1024) throw fail('Invalid Film media reference');
-    const bytes = bytesByHash.get(asset.sha256);
-    if (!Buffer.isBuffer(bytes) || bytes.length !== asset.size || hash(bytes) !== asset.sha256) throw fail('Film media checksum or size mismatch');
+      || !Number.isSafeInteger(asset.size) || asset.size < 0 || (total += asset.size) > MAX_MEDIA_BYTES) throw fail('Invalid Film media reference');
+    const source = bytesByHash.get(asset.sha256);
+    if (Buffer.isBuffer(source)) {
+      if (source.length !== asset.size || hash(source) !== asset.sha256) throw fail('Film media checksum or size mismatch');
+    } else if (typeof source !== 'string' || !await copyCheckedFile(source, asset.sha256, asset.size)) throw fail('Film media checksum or size mismatch');
     const key = keyOf(asset.area, asset.filename);
     if (names.has(key)) throw fail('Duplicate Film media reference');
     names.add(key);
@@ -59,10 +80,19 @@ export async function publishFilmBundleAssets(assets, bytesByHash) {
       for (const [index, asset] of planned.entries()) {
         await mkdir(PATHS[asset.area], { recursive: true });
         if (!await matchesExisting(asset.path, asset.sha256, asset.size)) {
+          const available = await statfs(PATHS[asset.area]);
+          const free = available.bavail * available.bsize;
+          const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
+          if (asset.size > free - reserve) throw new ServerError('Insufficient space to stage Film media', { status: 507, code: 'FILM_BUNDLE_NO_SPACE' });
           if (!scratch.has(asset.area)) scratch.set(asset.area, await mkdtemp(join(PATHS[asset.area], '.film-bundle-')));
           const staged = join(scratch.get(asset.area), String(index));
           const file = await open(staged, 'wx');
-          try { await file.writeFile(bytesByHash.get(asset.sha256)); await file.sync(); } finally { await file.close(); }
+          try {
+            const source = bytesByHash.get(asset.sha256);
+            if (Buffer.isBuffer(source)) await file.writeFile(source);
+            else if (!await copyCheckedFile(source, asset.sha256, asset.size, file)) throw fail('Film media source disappeared');
+            await file.sync();
+          } finally { await file.close(); }
           try { await link(staged, asset.path); }
           catch (error) {
             if (error.code !== 'EEXIST') throw error;

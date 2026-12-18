@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
@@ -33,4 +34,26 @@ it('publishes exact media without overwriting a collision and retains its source
   await writeFile(conflicting, 'unrelated');
   await expect(publishFilmBundleAssets([other], new Map([[otherHash, otherBytes]]))).rejects.toMatchObject({ code: 'FILM_BUNDLE_MEDIA_CONFLICT' });
   expect((await readFile(conflicting)).toString()).toBe('unrelated');
+});
+
+it('copies a staged file larger than 64 MiB with bounded reads and safely reuses it', async () => {
+  await mkdir(PATHS.data, { recursive: true });
+  const source = join(PATHS.data, 'staged-fictional-media');
+  const file = await open(source, 'wx');
+  try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(source)) digest.update(chunk);
+  const sha256 = digest.digest('hex');
+  const asset = { area: 'videos', filename: 'fictional.mp4', sha256, size: 65 * 1024 * 1024 };
+  const sources = new Map([[sha256, source]]);
+  const first = await publishFilmBundleAssets([asset], sources);
+  const destination = join(PATHS.videos, first.get('videos\u0000fictional.mp4').filename);
+  expect((await stat(destination)).size).toBe(asset.size);
+  const actual = createHash('sha256');
+  for await (const chunk of createReadStream(destination)) actual.update(chunk);
+  expect(actual.digest('hex')).toBe(sha256);
+  expect(await publishFilmBundleAssets([asset], sources)).toEqual(first);
+  await writeFile(source, 'changed');
+  await expect(publishFilmBundleAssets([asset], sources)).rejects.toMatchObject({ code: 'FILM_BUNDLE_MEDIA_CONFLICT' });
+  expect((await stat(destination)).size).toBe(asset.size);
 });
